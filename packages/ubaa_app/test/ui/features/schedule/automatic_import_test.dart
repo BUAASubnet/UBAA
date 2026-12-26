@@ -7,15 +7,10 @@ void main() {
   for (final boundary in ['账号或路线变化', '离开课表']) {
     testWidgets('学期弹窗期间$boundary不应用迟到选择', (tester) async {
       final key = GlobalKey<ScheduleFlowState>();
-      final queries = <FeatureQuery>[];
+      final selectedTerms = <String>[];
       var epoch = 0;
       var visible = true;
       late StateSetter update;
-      const query = FeatureQuery(
-        view: FeatureQueryView.scheduleWeek,
-        term: '原学期',
-        week: 3,
-      );
       await tester.pumpWidget(
         MaterialApp(
           home: StatefulBuilder(
@@ -33,32 +28,24 @@ void main() {
                 ),
                 body: ScheduleFlow(
                   key: key,
-                  query: query,
+                  term: '原学期',
+                  week: 3,
                   visible: visible,
                   epoch: epoch,
-                  snapshot: FeatureSnapshot(
-                    feature: FeatureId.schedule,
-                    status: FeatureLoadStatus.empty,
-                    readContext: FeatureReadContext(
-                      query: query,
-                      requestRevision: 1,
-                    ),
-                  ),
-                  loadWeeks: (_, _) async => const FeatureResult.empty(),
-                  loadTerms: (_) async => const FeatureResult.success(
-                    details: [
-                      FeatureDetail(
-                        title: '新学期',
-                        presentation: TermPresentation(
-                          code: 'next-term',
-                          selected: false,
-                          index: 1,
-                        ),
+                  loadWeeks: (_, _) async =>
+                      const ReadResult<List<Week>>(data: <Week>[]),
+                  loadTerms: (_) async => const ReadResult<List<Term>>(
+                    data: [
+                      Term(
+                        itemCode: 'next-term',
+                        itemName: '新学期',
+                        selected: false,
+                        itemIndex: 1,
                       ),
                     ],
                   ),
-                  onQuery: (value) async {
-                    queries.add(value);
+                  onSelectTerm: (term) async {
+                    selectedTerms.add(term);
                   },
                   child: const SizedBox(),
                 ),
@@ -80,39 +67,29 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('新学期'));
       await tester.pumpAndSettle();
-      expect(queries, isEmpty);
+      expect(selectedTerms, isEmpty);
     });
   }
 
   testWidgets('隐藏页不下载，进入后每学期一次，切周与重建不重复', (tester) async {
     var visible = false;
     var epoch = 0;
-    var query = const FeatureQuery(
-      view: FeatureQueryView.scheduleWeeks,
-      term: '本学期',
-    );
+    var term = '本学期';
+    int? week;
     final starts = <String>[];
     Future<void> render() async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: ScheduleFlow(
-              snapshot: FeatureSnapshot(
-                feature: FeatureId.schedule,
-                status: FeatureLoadStatus.empty,
-                resolvedRoute: ConnectionMode.direct,
-                readContext: FeatureReadContext(
-                  query: query,
-                  requestRevision: 1,
-                ),
-              ),
-              query: query,
+              term: term,
+              week: week,
               visible: visible,
               epoch: epoch,
-              loadWeeks: (_, _) async => const FeatureResult.empty(),
-              onQuery: (_) async {},
-              onSave: (term) async {
-                starts.add(term);
+              loadWeeks: (_, _) async =>
+                  const ReadResult<List<Week>>(data: <Week>[]),
+              onSave: (value) async {
+                starts.add(value);
               },
               child: const SizedBox(),
             ),
@@ -127,22 +104,15 @@ void main() {
     visible = true;
     await render();
     expect(starts, ['本学期']);
-    query = const FeatureQuery(
-      view: FeatureQueryView.scheduleWeek,
-      term: '本学期',
-      week: 3,
-    );
+    week = 3;
     await render();
     visible = false;
     await render();
     visible = true;
     await render();
     expect(starts, ['本学期']);
-    query = const FeatureQuery(
-      view: FeatureQueryView.scheduleWeek,
-      term: '另一学期',
-      week: 2,
-    );
+    term = '另一学期';
+    week = 2;
     await render();
     expect(starts, ['本学期', '另一学期']);
     epoch++;
@@ -153,29 +123,16 @@ void main() {
   for (final status in ScheduleImportStatus.values) {
     testWidgets('已有$status任务不会因重新进入课表自动重试', (tester) async {
       var starts = 0;
-      const query = FeatureQuery(
-        view: FeatureQueryView.scheduleWeek,
-        term: '本学期',
-        week: 3,
-      );
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: ScheduleFlow(
-              snapshot: FeatureSnapshot(
-                feature: FeatureId.schedule,
-                status: FeatureLoadStatus.empty,
-                resolvedRoute: ConnectionMode.direct,
-                readContext: FeatureReadContext(
-                  query: query,
-                  requestRevision: 1,
-                ),
-              ),
-              query: query,
+              term: '本学期',
+              week: 3,
               visible: true,
               epoch: 0,
-              loadWeeks: (_, _) async => const FeatureResult.empty(),
-              onQuery: (_) async {},
+              loadWeeks: (_, _) async =>
+                  const ReadResult<List<Week>>(data: <Week>[]),
               imports: {'本学期': ScheduleImportState(status: status)},
               onSave: (_) async {
                 starts++;

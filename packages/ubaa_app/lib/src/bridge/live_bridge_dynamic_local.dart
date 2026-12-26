@@ -3,7 +3,6 @@ import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';
 import 'bridge_exceptions.dart';
-import 'features/academic/projection.dart';
 import 'support/mapping.dart';
 
 Future<Object?> readLiveLocalDynamicSlot(
@@ -85,10 +84,14 @@ Future<Object?> readLiveLocalDynamicSlot(
       );
       if (r == null) return null;
       final (data, meta) = r;
-      return bridgeWeekResult(
-        data,
-        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
-        route: meta.route,
+      return ReadResult<WeeklySchedule>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: bridgePersistedEvidence(
+          meta.fetchedAt ?? 0,
+          meta.complete,
+          accountId,
+        ),
       );
     case ScheduleWeeksKey():
       final r = await client.scheduleWeeks(
@@ -97,9 +100,14 @@ Future<Object?> readLiveLocalDynamicSlot(
       );
       if (r == null) return null;
       final (data, meta) = r;
-      return bridgeWithEvidence(
-        bridgeWeeksResult(data, route: meta.route),
-        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
+      return ReadResult<List<Week>>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: bridgePersistedEvidence(
+          meta.fetchedAt ?? 0,
+          meta.complete,
+          accountId,
+        ),
       );
     case SpocDetailKey():
       final r = await client.spocAssignment(

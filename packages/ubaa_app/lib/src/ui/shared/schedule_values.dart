@@ -1,7 +1,7 @@
 import 'package:ubaa_app/domain.dart';
 
-int uiCourseStart(FeatureDetail detail) {
-  final value = (detail.presentation as TodayCoursePresentation).time ?? '';
+int uiCourseStart(TodayClass course) {
+  final value = course.time ?? '';
   final match = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(value);
   if (match == null) return 9999;
   final hour = int.parse(match[1]!), minute = int.parse(match[2]!);
@@ -13,14 +13,7 @@ String uiSavedScheduleTime(DateTime value) {
   return '${campus.month}月${campus.day}日 ${campus.hour.toString().padLeft(2, '0')}:${campus.minute.toString().padLeft(2, '0')}';
 }
 
-bool uiScheduled(ScheduleCoursePresentation course) =>
-    course.dayOfWeek != null &&
-    course.dayOfWeek! >= 1 &&
-    course.dayOfWeek! <= 7 &&
-    course.beginSection != null &&
-    course.beginSection! > 0 &&
-    course.endSection != null &&
-    course.endSection! >= course.beginSection!;
+bool uiScheduled(CourseClass course) => course.isScheduled;
 
 bool uiIsWeeklyScheduleQuery(FeatureQuery? query) =>
     query?.view == FeatureQueryView.scheduleWeek ||

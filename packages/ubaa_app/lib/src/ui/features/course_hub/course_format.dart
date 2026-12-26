@@ -120,7 +120,7 @@ String courseHubWhen(DateTime instant, DateTime now) {
 }
 
 /// 一条每周排课：“星期三 · 第 3–4 节 · 09:50–11:25”。
-String? courseHubSlotWhen(ScheduleCoursePresentation p) {
+String? courseHubSlotWhen(CourseClass p) {
   final day = p.dayOfWeek;
   final parts = [
     if (day != null && day >= 1 && day <= 7) uiWeekdays[day - 1],

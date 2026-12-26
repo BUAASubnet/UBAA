@@ -2,6 +2,7 @@ part of 'shell.dart';
 
 extension UbaaShellFeaturePages on _UbaaMainShellState {
   bool _isTypedFeature(FeatureId feature) =>
+      feature == FeatureId.schedule ||
       feature == FeatureId.classroom ||
       feature == FeatureId.evaluation ||
       feature == FeatureId.libbook ||
@@ -106,30 +107,7 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
   }
 
   Widget _buildFeaturePageBody(FeatureId feature, FeatureReadPage page) =>
-      switch (feature) {
-        FeatureId.schedule => ScheduleDetailView.forPage(
-          page,
-          visible: page.isCurrent,
-          readCacheEpoch: _contentEpoch,
-          loadTerms: _host.loadScheduleTerms,
-          loadWeeks: _host.loadScheduleWeeks,
-          imports: _host.scheduleImports,
-          onSave: _host.saveScheduleImport,
-          onCancelImport: _host.cancelScheduleImport,
-        ),
-        FeatureId.spoc ||
-        FeatureId.judge ||
-        FeatureId.bykc ||
-        FeatureId.classroom ||
-        FeatureId.evaluation ||
-        FeatureId.libbook ||
-        FeatureId.ygdk ||
-        FeatureId.signin ||
-        FeatureId.cgyy ||
-        FeatureId.hangzhouCgyy ||
-        FeatureId.exam ||
-        FeatureId.grades => const SizedBox.shrink(),
-      };
+      const SizedBox.shrink();
 }
 
 class _FeatureRouteHost extends StatefulWidget {
@@ -342,7 +320,12 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
       ValueNotifier<ResourceSlot<dynamic>?>(null);
   ResourceStore? _fallbackStore;
   Future<void> Function()? _refreshAction;
+  VoidCallback? _selectTermAction;
   bool _disposed = false;
+
+  void _registerSelectTerm(VoidCallback? action) {
+    _selectTermAction = action;
+  }
 
   ResourceStore get _store =>
       widget.shell._host.store ?? (_fallbackStore ??= ResourceStore());
@@ -459,46 +442,53 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
   Widget _buildTypedSyncStatus(
     BuildContext context,
     Future<void> Function()? refresh,
-  ) => ValueListenableBuilder<ResourceSlot<dynamic>?>(
-    valueListenable: _syncSlot,
-    builder: (context, slot, _) {
-      if (slot == null || slot.isDisposed) {
-        return UiSyncStatus(
-          key: ValueKey(('feature', widget.feature)),
-          activity: SyncActivity.idle,
-          updatedAt: null,
-          onRefresh: refresh,
-          refreshTooltip: '刷新当前查询',
-        );
-      }
-      return ValueListenableBuilder<SlotState<dynamic>>(
-        valueListenable: slot,
-        builder: (context, state, _) {
-          final hasContent = state.hasData || state.updatedAt != null;
-          final rawActivity = widget.shell._pulling != 0 || !hasContent
-              ? SyncActivity.idle
-              : state.activity;
-          final userRefreshing =
-              hasContent &&
-              widget.shell._pulling == 0 &&
-              widget.shell._refreshes.containsKey(widget.feature);
-          final data = state.data;
-          final updatedAt =
-              state.updatedAt ??
-              (data is ReadMetadata ? data.evidence?.fetchedAt : null);
+  ) {
+    final refreshTooltip =
+        widget.feature == FeatureId.schedule &&
+            widget.shell._host.saveScheduleImport != null
+        ? '刷新'
+        : '刷新当前查询';
+    return ValueListenableBuilder<ResourceSlot<dynamic>?>(
+      valueListenable: _syncSlot,
+      builder: (context, slot, _) {
+        if (slot == null || slot.isDisposed) {
           return UiSyncStatus(
             key: ValueKey(('feature', widget.feature)),
-            activity: userRefreshing
-                ? SyncActivity.userRefreshing
-                : rawActivity,
-            updatedAt: updatedAt,
+            activity: SyncActivity.idle,
+            updatedAt: null,
             onRefresh: refresh,
-            refreshTooltip: '刷新当前查询',
+            refreshTooltip: refreshTooltip,
           );
-        },
-      );
-    },
-  );
+        }
+        return ValueListenableBuilder<SlotState<dynamic>>(
+          valueListenable: slot,
+          builder: (context, state, _) {
+            final hasContent = state.hasData || state.updatedAt != null;
+            final rawActivity = widget.shell._pulling != 0 || !hasContent
+                ? SyncActivity.idle
+                : state.activity;
+            final userRefreshing =
+                hasContent &&
+                widget.shell._pulling == 0 &&
+                widget.shell._refreshes.containsKey(widget.feature);
+            final data = state.data;
+            final updatedAt =
+                state.updatedAt ??
+                (data is ReadMetadata ? data.evidence?.fetchedAt : null);
+            return UiSyncStatus(
+              key: ValueKey(('feature', widget.feature)),
+              activity: userRefreshing
+                  ? SyncActivity.userRefreshing
+                  : rawActivity,
+              updatedAt: updatedAt,
+              onRefresh: refresh,
+              refreshTooltip: refreshTooltip,
+            );
+          },
+        );
+      },
+    );
+  }
 
   Widget _buildPageBody({required bool isCurrentRoute}) {
     final shell = widget.shell;
@@ -606,6 +596,21 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
       );
     }
     return switch (widget.feature) {
+      FeatureId.schedule => SchedulePage(
+        store: store,
+        cacheEpoch: shell._contentEpoch,
+        visible: isCurrentRoute,
+        initialTerm: widget.initialQuery?.term,
+        initialWeek: widget.initialQuery?.week,
+        loadTerms: host.loadScheduleTerms,
+        loadWeeks: host.loadScheduleWeeks,
+        imports: host.scheduleImports,
+        onSave: host.saveScheduleImport,
+        onCancelImport: host.cancelScheduleImport,
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+        onRegisterSelectTerm: _registerSelectTerm,
+      ),
       FeatureId.classroom => ClassroomPage(
         store: store,
         initialCampus: widget.initialQuery?.campus,
@@ -696,6 +701,13 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
         initialTab: widget.initialQuery?.view == FeatureQueryView.cgyyOrders
             ? CgyyTab.orders
             : CgyyTab.reservation,
+        onTabChanged: (tab) {
+          shell._featureMemory
+              .of(widget.feature)
+              .activeQuery = tab == CgyyTab.orders
+              ? const FeatureQuery(view: FeatureQueryView.cgyyOrders)
+              : null;
+        },
         initialSiteId: widget.initialQuery?.siteId,
         initialDate: widget.initialQuery?.date,
         onlyAvailable: shell._cgyyOnlyAvailable,
@@ -809,6 +821,19 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
           FeatureQueryView.examNotArranged => ExamFilter.notArranged,
           _ => ExamFilter.all,
         },
+        onFilterChanged: (filter) {
+          shell._featureMemory
+              .of(FeatureId.exam)
+              .activeQuery = switch (filter) {
+            ExamFilter.all => null,
+            ExamFilter.arranged => const FeatureQuery(
+              view: FeatureQueryView.examArranged,
+            ),
+            ExamFilter.notArranged => const FeatureQuery(
+              view: FeatureQueryView.examNotArranged,
+            ),
+          };
+        },
         loadTerms: host.loadExamTerms,
         onRegisterRefresh: _registerRefresh,
         onSyncSlotChanged: _setSyncSlot,
@@ -867,7 +892,6 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
         onRegisterRefresh: _registerRefresh,
         onSyncSlotChanged: _setSyncSlot,
       ),
-      _ => const SizedBox.shrink(),
     };
   }
 
@@ -883,7 +907,7 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
       visiblePage: UbaaShellNavigation._emptyVisiblePage,
       slots: shell._appBarSlot,
       goBack: _handleBack,
-      selectTerm: () {},
+      selectTerm: () => _selectTermAction?.call(),
       connectionStatus: shell._host.connectionStatus,
       onReconnect: shell._host.onReconnect,
       onCompleteLogin: shell._host.onCompleteLogin,

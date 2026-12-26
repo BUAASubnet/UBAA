@@ -29,6 +29,7 @@ class ExamPage extends StatefulWidget {
     required this.cacheEpoch,
     this.initialTerm,
     this.initialFilter = ExamFilter.all,
+    this.onFilterChanged,
     this.loadTerms,
     this.onRegisterRefresh,
     this.onSyncSlotChanged,
@@ -38,6 +39,7 @@ class ExamPage extends StatefulWidget {
   final int cacheEpoch;
   final String? initialTerm;
   final ExamFilter initialFilter;
+  final ValueChanged<ExamFilter>? onFilterChanged;
   final Future<ReadResult<List<Term>>> Function(bool forceRefresh)? loadTerms;
   final ValueChanged<Future<void> Function()?>? onRegisterRefresh;
   final ValueChanged<ResourceSlot<dynamic>?>? onSyncSlotChanged;
@@ -70,7 +72,7 @@ class _ExamPageState extends State<ExamPage> {
     _slot = _resolveSlot();
     widget.onRegisterRefresh?.call(refresh);
     widget.onSyncSlotChanged?.call(_slot);
-    unawaited(_ensureLoaded());
+    _scheduleLoad();
   }
 
   @override
@@ -79,9 +81,9 @@ class _ExamPageState extends State<ExamPage> {
     if (!identical(oldWidget.store, widget.store)) {
       _slot = _resolveSlot();
       widget.onSyncSlotChanged?.call(_slot);
-      unawaited(_ensureLoaded());
+      _scheduleLoad();
     } else if (oldWidget.cacheEpoch != widget.cacheEpoch) {
-      unawaited(_ensureLoaded());
+      _scheduleLoad();
     }
     if (oldWidget.onRegisterRefresh != widget.onRegisterRefresh) {
       widget.onRegisterRefresh?.call(refresh);
@@ -93,6 +95,12 @@ class _ExamPageState extends State<ExamPage> {
     widget.onRegisterRefresh?.call(null);
     widget.onSyncSlotChanged?.call(null);
     super.dispose();
+  }
+
+  void _scheduleLoad() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_ensureLoaded());
+    });
   }
 
   void _selectTerm(String? term) {
@@ -173,6 +181,7 @@ class _ExamPageState extends State<ExamPage> {
         final hasActive = _filter != ExamFilter.all || _selectedTerm != null;
         return UiSheetBody(
           title: '筛选',
+          closeTooltip: '关闭筛选',
           children: [
             UiFilterSection(
               title: '状态',
@@ -188,6 +197,7 @@ class _ExamPageState extends State<ExamPage> {
                     onSelected: (_) {
                       if (_filter == value) return;
                       setState(() => _filter = value);
+                      widget.onFilterChanged?.call(value);
                       setSheetState(() {});
                     },
                   ),
@@ -217,6 +227,7 @@ class _ExamPageState extends State<ExamPage> {
                   ? null
                   : () {
                       setState(() => _filter = ExamFilter.all);
+                      widget.onFilterChanged?.call(_filter);
                       _selectTerm(null);
                       setSheetState(() {});
                     },
@@ -234,7 +245,8 @@ class _ExamPageState extends State<ExamPage> {
 
   @override
   Widget build(BuildContext context) {
-    final hasActiveFilter = _filter != ExamFilter.all || _selectedTerm != null;
+    final filterCount =
+        (_filter == ExamFilter.all ? 0 : 1) + (_selectedTerm == null ? 0 : 1);
     return SlotVisibilityScope(
       slots: [_slot],
       child: ValueListenableBuilder<SlotState<ReadResult<ExamArrangement>>>(
@@ -246,7 +258,8 @@ class _ExamPageState extends State<ExamPage> {
           emptyIcon: Icons.event_note_outlined,
           searchHint: '搜索考试',
           searchMemoryKey: 'exam',
-          hasActiveFilter: hasActiveFilter,
+          hasActiveFilter: filterCount > 0,
+          activeFilterCount: filterCount,
           onSearchChanged: (value) {
             if (_searchText != value) {
               setState(() => _searchText = value);

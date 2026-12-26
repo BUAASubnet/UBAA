@@ -66,7 +66,10 @@ void main() {
       complete: true,
       savedForOffline: true,
     );
-    final cached = FeatureResult.empty(evidence: cachedEvidence);
+    final cached = ReadResult<List<Week>>(
+      data: const <Week>[],
+      evidence: cachedEvidence,
+    );
     final client = FakeBridgeSessionClient()
       ..onProjectHomeTodos = (_) async => const [];
     final store = ResourceStore(client: client, now: () => now);
@@ -312,9 +315,11 @@ void main() {
     final clock = DateTime.utc(2026, 9, 21, 8, 0);
     final client = FakeBridgeSessionClient();
     client.remoteCoreData[CoreSlotId.scheduleToday] =
-        const FeatureResult.success(
-          summary: '1门课程',
-          details: <FeatureDetail>[FeatureDetail(title: '编译原理')],
+        const ReadResult<BridgeTodaySchedule>(
+          data: BridgeTodaySchedule(
+            date: '2026-09-21',
+            classes: <TodayClass>[TodayClass(bizName: '编译原理')],
+          ),
         );
     client.remoteCoreData[CoreSlotId.exams] = const ReadResult<ExamArrangement>(
       data: ExamArrangement(
@@ -344,7 +349,7 @@ void main() {
       CoreSlotId.scheduleToday,
       CoreSlotId.exams,
     ]);
-    expect(store.scheduleToday.value.data?.details.single.title, '编译原理');
+    expect(store.scheduleToday.value.data?.data.classes.single.bizName, '编译原理');
     expect(store.scheduleToday.value.showsSpinner, isFalse);
 
     client.fetchedCoreSlots.clear();
@@ -559,12 +564,12 @@ void main() {
       const cgyyKey = CgyyOrdersKey(page: 1, size: 20);
       const weeksKey = ScheduleWeeksKey('2025-2026-2');
       final cgyySlot = store.dynamicSlot<ReadResult<CgyyOrdersPage>>(cgyyKey);
-      final weeksSlot = store.dynamicSlot<FeatureResult>(weeksKey);
+      final weeksSlot = store.dynamicSlot<ReadResult<List<Week>>>(weeksKey);
       cgyySlot.setPinnedVisible(true);
       weeksSlot.setPinnedVisible(true);
 
       await store.refreshDynamicSlot<ReadResult<CgyyOrdersPage>>(cgyyKey);
-      await store.refreshDynamicSlot<FeatureResult>(weeksKey);
+      await store.refreshDynamicSlot<ReadResult<List<Week>>>(weeksKey);
       expect(client.fetchedDynamicSlots, containsAll([cgyyKey, weeksKey]));
       expect(cgyySlot.value.hasData, isTrue);
       expect(weeksSlot.value.hasData, isTrue);
@@ -654,11 +659,22 @@ void main() {
       await store.refreshCoreSlot(CoreSlotId.homeTodos, forceRefresh: true);
       expect(store.homeTodos.value.data?.single.id, 'spoc:recomputed');
 
-      store.importedSchedule.seed(const <CourseHubWeek>[
-        CourseHubWeek(
-          startDate: '2026-09-01',
-          endDate: '2026-09-07',
-          slots: [],
+      store.importedSchedule.seed(const <BridgeCourseHubWeek>[
+        BridgeCourseHubWeek(
+          week: Week(
+            startDate: '2026-09-01',
+            endDate: '2026-09-07',
+            term: '2026-2027-1',
+            curWeek: true,
+            serialNumber: 1,
+            name: '第1周',
+          ),
+          schedule: WeeklySchedule(
+            arrangedList: <CourseClass>[],
+            code: '2026-2027-1',
+            name: '',
+            sectionTimes: <SectionTime>[],
+          ),
         ),
       ], updatedAt: clock);
       store.clearBusinessSlots();
@@ -865,17 +881,21 @@ void main() {
       final store = ResourceStore(client: client, now: () => now);
       addTearDown(store.dispose);
 
-      FeatureResult datedSchedule(String title) => FeatureResult.success(
-        details: [FeatureDetail(title: title)],
-        evidence: DataEvidence(
-          accountId: 'fixture',
-          origin: DataOrigin.online,
-          fetchedAt: now,
-          complete: true,
-          savedForOffline: true,
-          scopeDate: '2026-12-07',
-        ),
-      );
+      ReadResult<BridgeTodaySchedule> datedSchedule(String title) =>
+          ReadResult<BridgeTodaySchedule>(
+            data: BridgeTodaySchedule(
+              date: '2026-12-07',
+              classes: <TodayClass>[TodayClass(bizName: title)],
+            ),
+            evidence: DataEvidence(
+              accountId: 'fixture',
+              origin: DataOrigin.online,
+              fetchedAt: now,
+              complete: true,
+              savedForOffline: true,
+              scopeDate: '2026-12-07',
+            ),
+          );
       final signinItems = <SigninClass>[
         const SigninClass(
           courseId: 'c-101',

@@ -3,7 +3,6 @@ import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';
 import 'bridge_exceptions.dart';
-import 'features/academic/projection.dart';
 import 'support/mapping.dart';
 
 Future<Object?> fetchLiveDynamicSlot(
@@ -44,22 +43,32 @@ Future<Object?> fetchLiveDynamicSlot(
           mode: BridgeReadMode.auto,
         ),
       );
-      return bridgeWeekResult(
-        data,
-        DataEvidence(
+      return ReadResult<WeeklySchedule>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: DataEvidence(
           origin: DataOrigin.online,
           fetchedAt: DateTime.now(),
           complete: meta.complete,
           savedForOffline: true,
           accountId: accountId,
         ),
-        route: meta.route,
       );
     case ScheduleWeeksKey():
       final (data, meta) = bridgeRequireOnlineRead(
         await client.scheduleWeeks(term: key.term, mode: BridgeReadMode.auto),
       );
-      return bridgeWeeksResult(data, route: meta.route);
+      return ReadResult<List<Week>>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: DataEvidence(
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: meta.complete,
+          savedForOffline: true,
+          accountId: accountId,
+        ),
+      );
     case ExamArrangementKey():
       final (data, meta) = bridgeRequireOnlineRead(
         await client.examArrangement(term: key.term, mode: BridgeReadMode.auto),

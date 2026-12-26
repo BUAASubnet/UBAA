@@ -145,19 +145,19 @@ void main() {
             schedule: HomeScheduleState(
               date: '2026-10-20',
               tomorrow: false,
-              snapshot: FeatureSnapshot(
-                feature: FeatureId.schedule,
-                status: FeatureLoadStatus.success,
-                summary: '课表 $tick',
+              slot: SlotState<ReadResult<BridgeTodaySchedule>>(
+                data: ReadResult<BridgeTodaySchedule>(
+                  data: BridgeTodaySchedule(
+                    classes: [TodayClass(bizName: '课表 $tick')],
+                    date: '2026-10-20',
+                  ),
+                ),
               ),
             ),
-            sources: resolvedHomeSnapshots({
-              FeatureId.bykc: FeatureSnapshot(
-                feature: FeatureId.bykc,
-                status: FeatureLoadStatus.success,
-                summary: '源 $tick',
-              ),
-            }),
+            bykcChosen: SlotState<ReadResult<List<BykcChosenCourse>>>(
+              data: const ReadResult<List<BykcChosenCourse>>(data: []),
+              updatedAt: DateTime(2026, 10, 20, 0, tick),
+            ),
             todos: const [],
           ),
         ).build(),

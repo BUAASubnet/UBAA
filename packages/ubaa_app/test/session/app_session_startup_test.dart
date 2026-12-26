@@ -47,9 +47,11 @@ void main() {
       client.corePauseFor = (id) =>
           id == CoreSlotId.scheduleToday ? pause : null;
       client.remoteCoreData[CoreSlotId.scheduleToday] =
-          const FeatureResult.success(
-            summary: '今日 2 门课',
-            details: <FeatureDetail>[FeatureDetail(title: '数字逻辑')],
+          const ReadResult<BridgeTodaySchedule>(
+            data: BridgeTodaySchedule(
+              date: '2026-09-21',
+              classes: <TodayClass>[TodayClass(bizName: '数字逻辑')],
+            ),
           );
 
       final adapter = FakeBridgeAdapter(
@@ -57,7 +59,7 @@ void main() {
         bootstrapByAccount: <String, BootstrapData>{
           '2020001': sampleBootstrapData(
             accountId: '2020001',
-            todayDetails: const <FeatureDetail>[FeatureDetail(title: '缓存高数')],
+            todayClasses: const <TodayClass>[TodayClass(bizName: '缓存高数')],
             homeTodos: <HomeTodo>[
               HomeTodo(
                 id: 'todo-1',
@@ -108,7 +110,7 @@ void main() {
         (hasSchedule: true, hasTodos: true, showsSpinner: false),
       ]);
       expect(
-        session.store.scheduleToday.value.data?.details.single.title,
+        session.store.scheduleToday.value.data?.data.classes.single.bizName,
         '缓存高数',
       );
       expect(session.user.value?.username, '2020001');
@@ -130,7 +132,7 @@ void main() {
         1,
       );
       expect(
-        session.store.scheduleToday.value.data?.details.single.title,
+        session.store.scheduleToday.value.data?.data.classes.single.bizName,
         '数字逻辑',
       );
     },

@@ -593,10 +593,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
             valueListenable: _host.homeStateListenable!,
             builder: (_, state, _) => buildHome(state),
           )
-        : buildHome(
-            _host.homeState ??
-                uiDefaultHomeState(_host.homeClock, _host.snapshots),
-          );
+        : buildHome(_host.homeState ?? uiDefaultHomeState(_host.homeClock));
   }
 
   Widget _buildCampusTab(BuildContext context) {

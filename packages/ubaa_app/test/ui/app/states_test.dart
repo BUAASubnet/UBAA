@@ -14,6 +14,7 @@ import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/common/feature_detail.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../support/write_harness.dart';
+import '../support/typed_resources.dart';
 import 'package:ubaa_test_support/navigation.dart';
 
 ResourceStore _bykcStore(List<BykcCourseCatalogItem> items) {
@@ -593,38 +594,42 @@ void _registerCgyyStateTest() {
 void _registerSharedStateTests() {
   testWidgets('已有摘要但详情为空的 stale 状态保留摘要并提供重试', (tester) async {
     var retryCalls = 0;
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: feature == FeatureId.schedule
-              ? FeatureLoadStatus.stale
-              : FeatureLoadStatus.idle,
-          summary: feature == FeatureId.schedule ? '旧摘要仍可查看' : null,
-          error: feature == FeatureId.schedule
-              ? const UiError(
-                  code: UbaaErrorCode.networkError,
-                  title: '网络暂时不可用',
-                  message: '刷新失败，请重试。',
-                  retryable: true,
-                )
-              : null,
-          resolvedRoute: feature == FeatureId.schedule
-              ? ConnectionMode.direct
-              : null,
-          details: const <FeatureDetail>[],
+    final client = FakeBridgeSessionClient()
+      ..onFetchCoreSlot = (id, force, _) async {
+        expect(id, CoreSlotId.scheduleWeek);
+        if (!force) {
+          throw const UiError(
+            code: UbaaErrorCode.networkError,
+            title: '网络暂时不可用',
+            message: '刷新失败，请重试。',
+            retryable: true,
+          );
+        }
+        retryCalls++;
+        return fixtureWeek('新课程');
+      };
+    final store = fixtureStore(client);
+    seedSchedule(
+      store,
+      const ReadResult(
+        data: WeeklySchedule(
+          arrangedList: [],
+          code: '20261',
+          name: '旧摘要仍可查看',
+          sectionTimes: [],
         ),
-    };
+      ),
+      stale: true,
+    );
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          snapshots: const {},
+          store: store,
           onRefresh: () async {},
-          onRetryFeature: (_) async {
-            retryCalls++;
-          },
+          onRetryFeature: (_) async => fail('重试应读取当前周课表'),
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
         ),
@@ -635,10 +640,12 @@ void _registerSharedStateTests() {
 
     expect(find.text('刷新失败，请重试。'), findsOneWidget);
     expect(find.text('旧摘要仍可查看'), findsOneWidget);
+    expect(find.text('本周暂无课程'), findsOneWidget);
     expect(find.text('重试'), findsWidgets);
     await tester.tap(find.text('重试').last);
     await tester.pumpAndSettle();
     expect(retryCalls, 1);
+    expect(find.text('新课程'), findsOneWidget);
   });
 
   testWidgets('详情共享加载与空态，十二个领域保留错误、上次详情及重试', (tester) async {

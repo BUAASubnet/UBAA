@@ -112,8 +112,8 @@ final class BootstrapData {
     this.fetchedAt,
   });
 
-  final FeatureResult? todaySchedule;
-  final FeatureResult? weekSchedule;
+  final ReadResult<BridgeTodaySchedule>? todaySchedule;
+  final ReadResult<WeeklySchedule>? weekSchedule;
   final List<HomeTodo> homeTodos;
   final AgendaFailure? homeOverlayFailure;
   final List<AgendaSource> homeSources;

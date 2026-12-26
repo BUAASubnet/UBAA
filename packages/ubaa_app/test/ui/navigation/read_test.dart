@@ -1,223 +1,169 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/ui.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+
 import '../support/home_shell_harness.dart';
+import '../support/typed_resources.dart';
 
 void main() {
-  testWidgets('清理业务缓存保留当前查询，返回不复活已清内容', (tester) async {
-    final harness = await _show(tester);
-    await tester.tap(find.text('查看周次'));
+  testWidgets('清理业务缓存关闭旧周次面板，返回不复活已清内容', (tester) async {
+    final state = await _show(tester);
+    await state.openWeeks(tester);
+    expect(find.text('第 8 周'), findsOneWidget);
+    state.store.clearBusinessSlots();
+    state.businessEpoch.value++;
     await tester.pumpAndSettle();
-    harness.clearBusiness();
-    await tester.pump();
-    expect(find.text('第 7 周'), findsNothing);
-    expect(harness.queries, hasLength(1));
-    await tester.tap(find.byTooltip('返回'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('第 8 周'), findsNothing);
     expect(find.text('秋季学期'), findsNothing);
-    expect(harness.queries, hasLength(1));
+    expect(find.text('原课表'), findsNothing);
+    expect(state.weeks, ['20261']);
+    expect(state.client.fetchedDynamicSlots, isEmpty);
+    expect(find.text('课表缓存已清空'), findsOneWidget);
     await tester.tap(find.byTooltip('刷新当前查询'));
     await tester.pumpAndSettle();
-    expect(harness.queries.last.view, FeatureQueryView.scheduleTerms);
-    expect(harness.queries.last.term, isNull);
-  });
-  testWidgets('父页返回后无关epoch通知不会复活已退出子页', (tester) async {
-    final harness = await _show(tester);
-    await tester.tap(find.text('查看周次'));
-    await tester.pumpAndSettle();
+    expect(
+      state.client.fetchedDynamicSlots.last,
+      const ScheduleWeekKey(term: '20261', week: 7),
+    );
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
-    harness.invalidate();
-    await tester.pumpAndSettle();
-    expect(find.text('秋季学期'), findsOneWidget);
-    expect(find.text('第 7 周'), findsNothing);
+    expect(find.text('原课表'), findsNothing);
   });
 
-  testWidgets('epoch先通知旧快照，随后不同query权威结果仍更新页面', (tester) async {
-    final harness = await _show(tester);
-    await tester.tap(find.text('查看周次'));
+  testWidgets('关闭周次面板后无关缓存通知不会复活已退出的面板', (tester) async {
+    final state = await _show(tester);
+    await state.openWeeks(tester);
+    await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
-    harness.invalidate();
+    state.readEpoch.value++;
     await tester.pumpAndSettle();
-    harness.externalResult();
+    expect(find.text('秋季学期'), findsOneWidget);
+    expect(find.text('第 8 周'), findsNothing);
+    expect(state.weeks, ['20261']);
+  });
+
+  testWidgets('缓存通知后权威周课表更新，旧查询不覆盖新结果', (tester) async {
+    final state = await _show(tester);
+    await state.openWeeks(tester);
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    state.readEpoch.value++;
+    await tester.pumpAndSettle();
+    state.store.scheduleWeek.seed(
+      fixtureWeek('权威更新后的结果'),
+      updatedAt: DateTime.now(),
+    );
     await tester.pumpAndSettle();
     expect(find.text('权威更新后的结果'), findsOneWidget);
-    expect(find.text('第 7 周'), findsNothing);
-    expect(find.text('返回上一层'), findsNothing);
-  });
-  testWidgets('学期点选仅查一次，子页返回恢复父结果', (tester) async {
-    final harness = await _show(tester);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('查看周次'));
-    await tester.pumpAndSettle();
-    expect(harness.queries, hasLength(1));
-    expect(harness.queries.single.term, 'term-real');
-    expect(find.text('第 7 周'), findsOneWidget);
-    await tester.tap(find.byTooltip('返回'));
-    await tester.pumpAndSettle();
-    expect(harness.queries, hasLength(1));
-    expect(find.text('秋季学期'), findsOneWidget);
+    expect(find.text('原课表'), findsNothing);
+    expect(find.text('第 8 周'), findsNothing);
+    expect(find.byTooltip('关闭'), findsNothing);
   });
 
-  testWidgets('子查询未完成就返回，迟到结果不覆盖父列表', (tester) async {
-    final harness = await _show(tester);
-    harness.pending = Completer<void>();
-    await tester.tap(find.text('查看周次'));
+  testWidgets('点选周次入口仅按真实学期编码查一次，返回恢复原课表', (tester) async {
+    final state = await _show(tester);
+    await state.openWeeks(tester);
+    expect(state.weeks, ['20261']);
+    expect(find.text('第 8 周'), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    expect(state.weeks, ['20261']);
+    expect(state.client.fetchedDynamicSlots, isEmpty);
+    expect(find.text('秋季学期'), findsOneWidget);
+    expect(find.text('原课表'), findsOneWidget);
+  });
+
+  testWidgets('周次查询未完成就返回，迟到结果不覆盖原课表', (tester) async {
+    final state = await _show(tester);
+    state.pending = Completer<void>();
+    await tester.tap(find.text('第 7 周'));
     await tester.pump();
     await tester.binding.handlePopRoute();
     await tester.pump();
-    harness.pending!.complete();
+    state.pending!.complete();
     await tester.pumpAndSettle();
     expect(find.text('秋季学期'), findsOneWidget);
-    expect(find.text('第 7 周'), findsNothing);
-    expect(harness.queries, hasLength(1));
+    expect(find.text('原课表'), findsOneWidget);
+    expect(find.text('第 8 周'), findsNothing);
+    expect(state.weeks, ['20261']);
   });
 
-  testWidgets('同账号恢复保留返回路径，返回时重新核对父查询', (tester) async {
-    final harness = await _show(tester);
-    await tester.tap(find.text('查看周次'));
+  testWidgets('同账号恢复保留周次面板返回路径，仅重新核对已过期的父查询', (tester) async {
+    final state = await _show(tester);
+    await state.openWeeks(tester);
+    state.readEpoch.value++;
+    state.store.scheduleWeek.markStale();
     await tester.pumpAndSettle();
-    harness.invalidate();
+    await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('返回'));
+    await state.store.revalidateStaleVisible();
     await tester.pumpAndSettle();
-    expect(harness.queries, hasLength(2));
-    expect(harness.queries.last.view, FeatureQueryView.scheduleTerms);
+    expect(state.weeks, ['20261']);
+    expect(state.client.fetchedCoreSlots, [CoreSlotId.scheduleWeek]);
+    expect(find.text('恢复后的课程'), findsOneWidget);
+    expect(find.text('第 8 周'), findsNothing);
   });
 }
 
-Future<_HarnessState> _show(WidgetTester tester) async {
+Future<_ScheduleFixture> _show(WidgetTester tester) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(800, 1000);
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+  final state = _ScheduleFixture();
+  addTearDown(state.businessEpoch.dispose);
+  addTearDown(state.readEpoch.dispose);
+  seedSchedule(state.store, fixtureWeek('原课表'));
+  state.client.remoteCoreData[CoreSlotId.scheduleWeek] = fixtureWeek('恢复后的课程');
   await tester.pumpWidget(
     MaterialApp(
       theme: ThemeData(platform: TargetPlatform.macOS),
-      home: _Harness(),
+      home: ListenableBuilder(
+        listenable: Listenable.merge([state.businessEpoch, state.readEpoch]),
+        builder: (_, _) => ShellFixture(
+          store: state.store,
+          initialDestination: UiDestination.study,
+          readCacheEpoch: state.readEpoch.value,
+          businessCacheEpoch: state.businessEpoch.value,
+          onLoadScheduleWeeks: (term, _) async {
+            state.weeks.add(term);
+            await state.pending?.future;
+            return ReadResult(
+              data: [
+                for (final i in [7, 8])
+                  Week(
+                    term: term,
+                    serialNumber: i,
+                    curWeek: i == 7,
+                    startDate: '',
+                    endDate: '',
+                    name: '第 $i 周',
+                  ),
+              ],
+            );
+          },
+        ).build(),
+      ),
     ),
   );
   await tester.pumpAndSettle();
-  final card = find.descendant(
-    of: find.byType(CustomScrollView),
-    matching: find.widgetWithText(Card, FeatureId.schedule.title),
-  );
-  await tester.tap(card);
-  await tester.pumpAndSettle();
-  return tester.state<_HarnessState>(find.byType(_Harness));
+  await openFeature(tester, FeatureId.schedule);
+  expect(find.text('原课表'), findsOneWidget);
+  return state;
 }
 
-class _Harness extends StatefulWidget {
-  const _Harness();
-  @override
-  State<_Harness> createState() => _HarnessState();
-}
-
-class _HarnessState extends State<_Harness> {
-  final queries = <FeatureQuery>[];
+class _ScheduleFixture {
+  final client = FakeBridgeSessionClient();
+  late final store = fixtureStore(client);
+  final weeks = <String>[];
+  final businessEpoch = ValueNotifier(0), readEpoch = ValueNotifier(0);
   Completer<void>? pending;
-  int epoch = 0, businessEpoch = 0;
-  void clearBusiness() => setState(() {
-    businessEpoch++;
-    snapshot = FeatureSnapshot(
-      feature: snapshot.feature,
-      readContext: snapshot.readContext,
-    );
-  });
-  FeatureSnapshot snapshot = FeatureSnapshot(
-    feature: FeatureId.schedule,
-    resolvedRoute: ConnectionMode.direct,
-    status: FeatureLoadStatus.success,
-    readContext: FeatureReadContext(
-      query: const FeatureQuery(view: FeatureQueryView.scheduleTerms),
-      requestRevision: 1,
-    ),
-    details: const [
-      FeatureDetail(
-        title: '秋季学期',
-        presentation: TermPresentation(
-          code: 'term-real',
-          selected: true,
-          index: 1,
-        ),
-        fields: [FeatureField(label: '学期编码', value: '不可信展示编码')],
-        readNavigation: FeatureReadNavigation(
-          feature: FeatureId.schedule,
-          query: FeatureQuery(
-            view: FeatureQueryView.scheduleWeeks,
-            term: 'term-real',
-          ),
-        ),
-      ),
-    ],
-  );
-  void invalidate() => setState(() => epoch++);
-  void externalResult() => setState(
-    () => snapshot = FeatureSnapshot(
-      feature: FeatureId.schedule,
-      status: FeatureLoadStatus.success,
-      readContext: FeatureReadContext(
-        query: const FeatureQuery(),
-        requestRevision: 99,
-      ),
-      details: const [FeatureDetail(title: '权威更新后的结果')],
-    ),
-  );
-  Future<void> query(FeatureId feature, FeatureQuery value) async {
-    queries.add(value);
-    setState(
-      () => snapshot = FeatureSnapshot(
-        feature: feature,
-        status: FeatureLoadStatus.loading,
-        readContext: FeatureReadContext(
-          query: value,
-          requestRevision: queries.length + 1,
-        ),
-      ),
-    );
-    await pending?.future;
-    if (!mounted) return;
-    setState(
-      () => snapshot = FeatureSnapshot(
-        feature: feature,
-        status: FeatureLoadStatus.success,
-        resolvedRoute: ConnectionMode.webVpn,
-        readContext: FeatureReadContext(
-          query: value,
-          requestRevision: queries.length + 1,
-        ),
-        details: const [
-          FeatureDetail(
-            title: '第 7 周',
-            presentation: WeekPresentation(
-              requestTerm: 'term-real',
-              responseTerm: 'term-real',
-              number: 7,
-              current: false,
-              startDate: '2026-09-07',
-              endDate: '2026-09-13',
-            ),
-          ),
-        ],
-      ),
-    );
+  Future<void> openWeeks(WidgetTester tester) async {
+    await tester.tap(find.text('第 7 周'));
+    await tester.pumpAndSettle();
   }
-
-  @override
-  Widget build(BuildContext context) => ShellFixture(
-    user: const UserSummary(username: 'fixture-student'),
-    initialDestination: UiDestination.study,
-    snapshots: {
-      for (final feature in FeatureId.values)
-        feature: feature == FeatureId.schedule
-            ? snapshot
-            : FeatureSnapshot(feature: feature),
-    },
-    readCacheEpoch: epoch,
-    businessCacheEpoch: businessEpoch,
-    onFeatureQuery: query,
-  ).build();
 }

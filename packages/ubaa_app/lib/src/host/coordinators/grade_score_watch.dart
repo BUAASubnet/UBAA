@@ -226,21 +226,16 @@ final class HostGradeScoreWatch {
     if (!isCurrent()) return const [];
     final termsResult = _auth.store.scheduleTerms.value.data;
     final selected =
-        (termsResult?.error == null
-                ? termsResult?.details ?? const <FeatureDetail>[]
-                : const <FeatureDetail>[])
-            .where((detail) {
-              final term = detail.presentation;
-              return term is TermPresentation &&
-                  term.selected &&
-                  term.code.trim().isNotEmpty;
-            })
+        (termsResult?.partialError == null
+                ? termsResult?.data ?? const <Term>[]
+                : const <Term>[])
+            .where((term) => term.selected && term.itemCode.trim().isNotEmpty)
             .toList(growable: false);
     if (selected.length != 1) {
       return const [];
     }
-    final detail = selected.single;
-    final code = (detail.presentation! as TermPresentation).code;
+    final term = selected.single;
+    final code = term.itemCode.trim();
     final result = await _readGrades<GradeData>(
       GradesTermKey(code),
       forceRefresh,
@@ -248,7 +243,7 @@ final class HostGradeScoreWatch {
     );
     return [
       if (result != null)
-        GradeTermRead(code: code, name: detail.title, result: result),
+        GradeTermRead(code: code, name: term.itemName, result: result),
     ];
   }
 

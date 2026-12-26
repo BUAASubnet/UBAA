@@ -104,14 +104,17 @@ void main() {
     final clientA = FakeBridgeSessionClient(accountId: 'user-a')
       ..corePauseFor = ((id) =>
           id == CoreSlotId.scheduleToday ? lateReadPause : null)
-      ..remoteCoreData[CoreSlotId.scheduleToday] = const FeatureResult.success(
-        summary: 'A 的课表',
-        details: <FeatureDetail>[FeatureDetail(title: '账号A私密课程')],
-      );
+      ..remoteCoreData[CoreSlotId.scheduleToday] =
+          const ReadResult<BridgeTodaySchedule>(
+            data: BridgeTodaySchedule(
+              date: '2026-09-21',
+              classes: <TodayClass>[TodayClass(bizName: '账号A私密课程')],
+            ),
+          );
     final clientB = FakeBridgeSessionClient(accountId: 'user-b')
       ..activateSnapshot = sampleBootstrapData(
         accountId: 'user-b',
-        todayDetails: const <FeatureDetail>[FeatureDetail(title: 'B 初始课表')],
+        todayClasses: const <TodayClass>[TodayClass(bizName: 'B 初始课表')],
       );
     final adapter = FakeBridgeAdapter(
       openClientFactory: () => clientB,
@@ -120,11 +123,11 @@ void main() {
       bootstrapByAccount: <String, BootstrapData>{
         'user-a': sampleBootstrapData(
           accountId: 'user-a',
-          todayDetails: const <FeatureDetail>[FeatureDetail(title: 'A 初始课表')],
+          todayClasses: const <TodayClass>[TodayClass(bizName: 'A 初始课表')],
         ),
         'user-b': sampleBootstrapData(
           accountId: 'user-b',
-          todayDetails: const <FeatureDetail>[FeatureDetail(title: 'B 初始课表')],
+          todayClasses: const <TodayClass>[TodayClass(bizName: 'B 初始课表')],
         ),
       },
     );
@@ -177,7 +180,7 @@ void main() {
     expect(session.current.sessionId, greaterThan(previous.sessionId));
     expect(session.user.value?.username, 'user-b');
     expect(
-      session.store.scheduleToday.value.data?.details.single.title,
+      session.store.scheduleToday.value.data?.data.classes.single.bizName,
       'B 初始课表',
     );
 
@@ -190,7 +193,7 @@ void main() {
     expect(session.user.value?.username, 'user-b');
     expect(session.needsInteraction.value, isNull);
     expect(
-      session.store.scheduleToday.value.data?.details.single.title,
+      session.store.scheduleToday.value.data?.data.classes.single.bizName,
       'B 初始课表',
     );
   });

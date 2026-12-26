@@ -141,8 +141,7 @@ Future<HomeTodoProjection> homeTodoFixture(
     if (request.exams case final examsSlot?) {
       final result = examsSlot.data;
       if (result != null) {
-        final term =
-            result.evidence?.scopeTerm ?? request.currentWeek?.responseTerm;
+        final term = result.evidence?.scopeTerm ?? request.currentWeek?.term;
         for (final exam in result.data.arranged) {
           todos.add(
             HomeTodo(

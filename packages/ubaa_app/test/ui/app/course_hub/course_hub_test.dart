@@ -56,10 +56,7 @@ void main() {
                 builder: (context) => TextButton(
                   onPressed: () => uiShowScheduleDetails(
                     context,
-                    const FeatureDetail(
-                      title: '合成排课',
-                      presentation: ScheduleCoursePresentation(courseCode: 'A'),
-                    ),
+                    const CourseClass(courseCode: 'A', courseName: '合成排课'),
                   ),
                   child: const Text('排课详情'),
                 ),

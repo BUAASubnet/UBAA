@@ -1,75 +1,103 @@
-import '../../shared/feedback.dart';
-import 'package:ubaa_app/src/ui/theme.dart';
 import 'dart:async';
-import '../../shared/loading.dart' show LoadingPlaceholder;
-import '../../shared/refresh.dart' show RefreshViewport;
-import '../../common/error_card.dart' show FriendlyErrorCard;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import 'import.dart' show ScheduleRefreshError;
-import 'colors.dart' show ScheduleCourseColors;
-import 'week_picker.dart' show AcademicWeekDialog;
-import '../../shared/dialogs/sheet.dart' show showUiSheet;
-import '../academic/terms.dart' show AcademicTermDialog;
+
+import '../../common/error_card.dart' show FriendlyErrorCard;
 import '../../shared/app_bar_slot.dart' show UiAppBarSlot;
-import '../../shared/schedule_values.dart' show uiIsWeeklyScheduleQuery;
+import '../../shared/dialogs/scope_boundary.dart';
+import '../../shared/dialogs/sheet.dart' show showUiSheet;
+import '../../shared/feedback.dart';
 import '../../shared/layout/page_transition.dart' show UiPageTransition;
 import '../../shared/layout/period_switcher.dart' show UiPeriodSwitcher;
+import '../../shared/loading.dart' show LoadingPlaceholder;
+import '../../shared/refresh.dart' show RefreshViewport;
+import '../../theme.dart';
+import '../academic/terms.dart' show AcademicTermDialog;
+import 'colors.dart' show ScheduleCourseColors;
+import 'import.dart' show ScheduleRefreshError;
+import 'week_picker.dart' show AcademicWeekDialog;
 
-enum _ScheduleAutoStage { terms, weeks, week }
-
-/// 使用现有可见查询状态推进旧版选择顺序；每一步实际路线仍由该快照提供。
+/// 课表周次切换、学期选择、整学期导入与表头日期协调容器。
 class ScheduleFlow extends StatefulWidget {
   const ScheduleFlow({
     super.key,
-    required this.snapshot,
-    required this.query,
     required this.visible,
     required this.epoch,
+    required this.term,
+    required this.week,
     required this.loadWeeks,
     required this.child,
-    this.onQuery,
-    this.onTitle,
+    this.terms = const <Term>[],
+    this.weeks,
+    this.settled = true,
+    this.loading = false,
+    this.resolving = false,
+    this.selectionNeeded = false,
+    this.error,
     this.loadTerms,
-    this.imports = const {},
+    this.onSelectTerm,
+    this.onSelectWeek,
+    this.onRetry,
+    this.imports = const <String, ScheduleImportState>{},
     this.onSave,
     this.onCancelImport,
+    this.onTitle,
   });
-  final FeatureSnapshot snapshot;
-  final FeatureQuery? query;
+
   final bool visible;
   final int epoch;
-  final Future<FeatureResult> Function(String, bool) loadWeeks;
-  final Future<void> Function(FeatureQuery)? onQuery;
-  final ValueChanged<String?>? onTitle;
-  final Future<FeatureResult> Function(bool)? loadTerms;
+  final String? term;
+  final int? week;
+  final List<Term> terms;
+  final List<Week>? weeks;
+  final bool settled;
+  final bool loading;
+  final bool resolving;
+  final bool selectionNeeded;
+  final UiError? error;
+  final Future<ReadResult<List<Week>>> Function(String term, bool forceRefresh)
+  loadWeeks;
+  final Future<ReadResult<List<Term>>> Function(bool forceRefresh)? loadTerms;
+  final Future<void> Function(String term)? onSelectTerm;
+  final Future<void> Function(String term, int week)? onSelectWeek;
+  final VoidCallback? onRetry;
   final Widget child;
   final Map<String, ScheduleImportState> imports;
-  final Future<void> Function(String)? onSave;
+  final Future<void> Function(String term)? onSave;
   final ValueChanged<String>? onCancelImport;
+  final ValueChanged<String?>? onTitle;
+
   @override
   State<ScheduleFlow> createState() => ScheduleFlowState();
 }
 
 class ScheduleFlowState extends State<ScheduleFlow> {
-  _ScheduleAutoStage? _automatic;
-  FeatureQuery? _expected;
-  bool _started = false, _selectionNeeded = false, _selectingTerm = false;
-  int _generation = 0;
+  final _pickerEpoch = ValueNotifier(0);
 
-  /// 按缓存学期先行展示时的在线核对代次；用户自行选择或缓存范围变化后失效。
-  int _termCheck = 0;
-  String? _weeksTerm, _metadataAttempt, _reportedTitle, _publishedTermLabel;
-  FeatureResult? _weeks;
+  @override
+  void dispose() {
+    _pickerEpoch.dispose();
+    super.dispose();
+  }
+
+  bool _selectingTerm = false;
+  int _generation = 0;
+  String? _weeksTerm;
+  String? _metadataAttempt;
+  String? _reportedTitle;
+  String? _publishedTermLabel;
+  List<Week>? _loadedWeeks;
   final _termTitles = <String, String>{};
   final _downloadAttempts = <String>{};
   final _courseColors = <String, ScheduleCourseColors>{};
 
   /// 正文当前画出的周；目标周的数据到达后才更新，过渡与内容一起出现。
   (String?, int?) _shownWeek = (null, null);
+
   @override
   void initState() {
     super.initState();
+    _recordTermTitles(widget.terms);
     _scheduleSync();
   }
 
@@ -77,66 +105,29 @@ class ScheduleFlowState extends State<ScheduleFlow> {
   void didUpdateWidget(covariant ScheduleFlow old) {
     super.didUpdateWidget(old);
     if (old.epoch != widget.epoch) {
+      _pickerEpoch.value++;
       _generation++;
-      _termCheck++;
       _termTitles.clear();
       _downloadAttempts.clear();
       _courseColors.clear();
-      _weeks = null;
+      _loadedWeeks = null;
       _weeksTerm = null;
       _metadataAttempt = null;
-      _automatic = null;
-      _expected = null;
-      _started = false;
-      _selectionNeeded = false;
     }
     if (!widget.visible && old.visible) {
       _generation++;
       _metadataAttempt = null;
     }
-    if (old.snapshot.readContext?.requestRevision !=
-        widget.snapshot.readContext?.requestRevision)
-      _metadataAttempt = null;
-    if (!_sameQuery(old.query, widget.query)) {
+    if (old.term != widget.term || old.week != widget.week) {
       _generation++;
-      if (!_sameQuery(_expected, widget.query)) stopAutomatic(notify: false);
     }
+    _recordTermTitles(widget.terms);
     _scheduleSync();
-  }
-
-  bool _sameQuery(FeatureQuery? a, FeatureQuery? b) =>
-      a == null ? b == null : b != null && a.hasSameParameters(b);
-
-  void stopAutomatic({bool notify = true, bool clearPrompt = true}) {
-    _generation++;
-    _termCheck++;
-    _automatic = null;
-    _expected = null;
-    _started = true;
-    if (clearPrompt) _selectionNeeded = false;
-    if (mounted) _syncTermSlot();
-    if (notify && mounted) setState(() {});
   }
 
   void _scheduleSync() => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (mounted) _sync();
   });
-
-  bool get _hasSavedRead =>
-      widget.snapshot.evidence?.origin == DataOrigin.persisted &&
-      widget.snapshot.evidence?.complete == true;
-
-  bool get _settled =>
-      ({
-            FeatureLoadStatus.success,
-            FeatureLoadStatus.empty,
-          }.contains(widget.snapshot.status) ||
-          (_hasSavedRead &&
-              {
-                FeatureLoadStatus.loading,
-                FeatureLoadStatus.stale,
-              }.contains(widget.snapshot.status))) &&
-      _sameQuery(widget.snapshot.readContext?.query, widget.query);
 
   @override
   void deactivate() {
@@ -147,25 +138,22 @@ class ScheduleFlowState extends State<ScheduleFlow> {
     super.deactivate();
   }
 
-  void _recordTermTitles(List<FeatureDetail> details) {
-    for (final d in details) {
-      if (d.presentation case TermPresentation(
-        :final code,
-      ) when code.trim().isNotEmpty && d.title.trim().isNotEmpty) {
-        _termTitles[code] = d.title.trim();
+  void _recordTermTitles(Iterable<Term> terms) {
+    for (final term in terms) {
+      final code = term.itemCode.trim();
+      final name = term.itemName.trim();
+      if (code.isNotEmpty && name.isNotEmpty) {
+        _termTitles[code] = name;
       }
     }
   }
 
   void _syncTermSlot() {
-    final term =
-        widget.query?.term ??
-        _weeksTerm ??
-        _currentTerm(widget.snapshot.details);
+    final term = widget.term ?? _weeksTerm;
     final label =
         widget.visible &&
             widget.loadTerms != null &&
-            _automatic == null &&
+            !widget.resolving &&
             term != null
         ? _termTitles[term]
         : null;
@@ -195,178 +183,63 @@ class ScheduleFlowState extends State<ScheduleFlow> {
     );
   }
 
+  List<Week> _weekCandidates(String term) {
+    final source = widget.weeks != null && widget.term == term
+        ? widget.weeks!
+        : (_weeksTerm == term
+              ? _loadedWeeks ?? const <Week>[]
+              : const <Week>[]);
+    return source
+        .where((w) => w.term == term && w.serialNumber > 0)
+        .toList(growable: false);
+  }
+
+  Week? get _headerWeek {
+    final term = widget.term;
+    final week = widget.week;
+    if (term == null || week == null) return null;
+    final matching = _weekCandidates(
+      term,
+    ).where((w) => w.serialNumber == week).toList(growable: false);
+    return matching.length == 1 ? matching.single : null;
+  }
+
   void _sync() {
     if (!widget.visible) {
       _syncTermSlot();
       return;
     }
-    if (_settled) _recordTermTitles(widget.snapshot.details);
+    _recordTermTitles(widget.terms);
     _syncTermSlot();
-    if (widget.onQuery == null || _selectingTerm) return;
-    if (!_started && widget.query == null) {
-      _started = true;
-      _automatic = _ScheduleAutoStage.terms;
-      _request(const FeatureQuery(view: FeatureQueryView.scheduleTerms));
-      return;
-    }
-    if (_settled && widget.query?.view == FeatureQueryView.scheduleWeeks) {
-      _weeksTerm = widget.query!.term;
-      _weeks = FeatureResult.success(
-        details: widget.snapshot.details,
-        resolvedRoute: widget.snapshot.resolvedRoute,
-        evidence: widget.snapshot.evidence,
-      );
-    }
     _downloadSemester();
-    if (!_started &&
-        _settled &&
-        widget.query?.view == FeatureQueryView.scheduleWeeks &&
-        widget.query?.term != null &&
-        _weekCandidates(widget.query!.term!).isNotEmpty) {
-      _started = true;
-      _automatic = _ScheduleAutoStage.weeks;
-      _expected = widget.query;
-      _advanceAutomatic();
-      return;
-    }
-    if ((_automatic == _ScheduleAutoStage.terms ||
-            _automatic == _ScheduleAutoStage.weeks) &&
-        _sameQuery(_expected, widget.query) &&
-        widget.snapshot.status == FeatureLoadStatus.stale &&
-        !_hasSavedRead &&
-        widget.snapshot.error == null) {
-      _needSelection(widget.query?.term);
-      return;
-    }
-    if (_automatic == _ScheduleAutoStage.week &&
-        _sameQuery(_expected, widget.query) &&
-        (_settled ||
-            (widget.snapshot.status == FeatureLoadStatus.stale &&
-                _sameQuery(
-                  widget.snapshot.readContext?.query,
-                  widget.query,
-                )))) {
-      setState(() => _automatic = null);
-      _syncTermSlot();
-    }
-    if (_automatic != null && _sameQuery(_expected, widget.query) && _settled) {
-      _advanceAutomatic();
-      return;
-    }
-    final query = widget.query;
-    if (_settled &&
-        uiIsWeeklyScheduleQuery(query) &&
-        query?.term != null &&
-        _weeksTerm != query!.term &&
-        _metadataAttempt != query.term) {
-      _metadataAttempt = query.term;
+    final term = widget.term;
+    if (widget.settled &&
+        term != null &&
+        term.isNotEmpty &&
+        widget.weeks == null &&
+        _weeksTerm != term &&
+        _metadataAttempt != term) {
+      _metadataAttempt = term;
       final generation = _generation;
-      final term = query.term!;
       unawaited(_loadMetadata(term, generation));
     }
-    final title = _visibleWeek?.title;
+    final title = _headerWeek?.name;
     if (_reportedTitle != title) {
       _reportedTitle = title;
       widget.onTitle?.call(title);
     }
   }
 
-  void _advanceAutomatic() {
-    if (_automatic == _ScheduleAutoStage.terms) {
-      final term = _currentTerm(widget.snapshot.details);
-      if (widget.snapshot.status == FeatureLoadStatus.loading) {
-        // 在线核对未完成：完整缓存能确定唯一当前学期时先展示该学期，
-        // 另行核对学校当前学期，不一致再改选；否则等待核对，避免旧默认值抢先。
-        final loader = widget.loadTerms;
-        if (term == null || !_hasSavedRead || loader == null) return;
-        unawaited(_verifyTerm(loader, term, ++_termCheck));
-      } else if (term == null) {
-        _needSelection(null);
-        return;
-      }
-      _automatic = _ScheduleAutoStage.weeks;
-      _request(FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term));
-      return;
-    }
-    final term = widget.query!.term!;
-    final current = _weekCandidates(
-      term,
-    ).where((d) => (d.presentation! as WeekPresentation).current).toList();
-    final choice = current.length == 1 ? current.single : null;
-    final number = choice == null
-        ? null
-        : (choice.presentation! as WeekPresentation).number;
-    if (number == null ||
-        _weekCandidates(term)
-                .where(
-                  (d) => (d.presentation! as WeekPresentation).number == number,
-                )
-                .length !=
-            1) {
-      _needSelection(term);
-      return;
-    }
-    _automatic = _ScheduleAutoStage.week;
-    _request(
-      FeatureQuery(
-        view: FeatureQueryView.scheduleWeek,
-        term: term,
-        week: number,
-      ),
-    );
-  }
-
-  /// 唯一且可查询的学校当前学期；缺失或歧义时为 null。
-  String? _currentTerm(List<FeatureDetail> details) {
-    final terms = details
-        .map((d) => d.presentation)
-        .whereType<TermPresentation>()
-        .toList();
-    final selected = terms
-        .where((t) => t.selected && t.code.trim().isNotEmpty)
-        .toList();
-    if (selected.length != 1) return null;
-    final code = selected.single.code;
-    return terms.where((t) => t.code == code).length == 1 ? code : null;
-  }
-
-  Future<void> _verifyTerm(
-    Future<FeatureResult> Function(bool) loader,
-    String cached,
-    int check,
-  ) async {
-    final FeatureResult result;
-    try {
-      result = await loader(false);
-    } on Object {
-      return; // 核对失败保留缓存课表，学期面板仍可手动重试。
-    }
-    if (!mounted || check != _termCheck || result.error != null) return;
-    _recordTermTitles(result.details);
-    _syncTermSlot();
-    final online = _currentTerm(result.details);
-    if (online == null ||
-        online == cached ||
-        !widget.visible ||
-        widget.onQuery == null ||
-        widget.query?.term != cached)
-      return;
-    stopAutomatic(notify: false);
-    _automatic = _ScheduleAutoStage.weeks;
-    _request(FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: online));
-  }
-
   void _downloadSemester() {
-    final term = widget.query?.term;
-    if (!_settled ||
+    final term = widget.term;
+    if (!widget.settled ||
         term == null ||
         term.trim().isEmpty ||
         widget.onSave == null ||
-        !(widget.query?.view == FeatureQueryView.scheduleWeeks ||
-            uiIsWeeklyScheduleQuery(widget.query)) ||
         widget.imports.containsKey(term) ||
-        !_downloadAttempts.add(term))
+        !_downloadAttempts.add(term)) {
       return;
+    }
     unawaited(_startDownload(term, widget.epoch));
   }
 
@@ -377,59 +250,10 @@ class ScheduleFlowState extends State<ScheduleFlow> {
       if (mounted &&
           widget.visible &&
           widget.epoch == epoch &&
-          widget.query?.term == term) {
+          widget.term == term) {
         UbaaFeedback.show(context, '刷新失败，请稍后重试', kind: UbaaFeedbackKind.error);
       }
     }
-  }
-
-  List<FeatureDetail> _weekCandidates(String term) => _weeksTerm != term
-      ? const []
-      : _weeks!.details
-            .where(
-              (d) =>
-                  d.presentation is WeekPresentation &&
-                  (d.presentation! as WeekPresentation).requestTerm == term &&
-                  (d.presentation! as WeekPresentation).number > 0,
-            )
-            .toList();
-
-  FeatureDetail? get _visibleWeek {
-    final q = widget.query;
-    if (!uiIsWeeklyScheduleQuery(q) ||
-        q?.term == null ||
-        !{
-          FeatureLoadStatus.success,
-          FeatureLoadStatus.empty,
-          FeatureLoadStatus.stale,
-          if (_hasSavedRead) FeatureLoadStatus.loading,
-        }.contains(widget.snapshot.status) ||
-        !_sameQuery(widget.snapshot.readContext?.query, q) ||
-        _weeks == null) {
-      return null;
-    }
-    final matching = _weekCandidates(q!.term!)
-        .where((d) => (d.presentation! as WeekPresentation).number == q.week)
-        .toList();
-    return matching.length == 1 ? matching.single : null;
-  }
-
-  /// 表头使用的周：已加载的周优先；切换周次后数据到达前，直接用周次元数据中的
-  /// 目标周显示标题和日期，避免表头先变空再出现。课程内容仍以 [_visibleWeek] 为准。
-  FeatureDetail? get _headerWeek {
-    final visible = _visibleWeek;
-    if (visible != null) return visible;
-    final q = widget.query;
-    if (!uiIsWeeklyScheduleQuery(q) ||
-        q?.term == null ||
-        q?.week == null ||
-        _weeks == null) {
-      return null;
-    }
-    final matching = _weekCandidates(q!.term!)
-        .where((d) => (d.presentation! as WeekPresentation).number == q.week)
-        .toList();
-    return matching.length == 1 ? matching.single : null;
   }
 
   Future<void> _loadMetadata(String term, int generation) async {
@@ -438,12 +262,13 @@ class ScheduleFlowState extends State<ScheduleFlow> {
       if (!mounted ||
           !widget.visible ||
           generation != _generation ||
-          widget.query?.term != term)
+          widget.term != term) {
         return;
-      if (result.error == null) {
+      }
+      if (result.partialError == null) {
         setState(() {
           _weeksTerm = term;
-          _weeks = result;
+          _loadedWeeks = result.data;
         });
         _scheduleSync();
       }
@@ -452,141 +277,98 @@ class ScheduleFlowState extends State<ScheduleFlow> {
     }
   }
 
-  void _request(FeatureQuery query) {
-    if (!mounted || !widget.visible) return;
-    _expected = query;
-    setState(() => _selectionNeeded = false);
-    unawaited(widget.onQuery!(query));
-  }
-
-  /// 用户主动切换后，先行展示的缓存学期不再被在线核对改选。
-  void _requestByUser(FeatureQuery query) {
-    _termCheck++;
-    _request(query);
-  }
-
-  void _needSelection(String? term) {
-    _automatic = null;
-    _expected = null;
-    setState(() => _selectionNeeded = true);
-  }
-
   Future<void> selectTerm() async {
     final loader = widget.loadTerms;
     if (!widget.visible ||
         loader == null ||
-        widget.onQuery == null ||
-        _selectingTerm)
+        widget.onSelectTerm == null ||
+        _selectingTerm) {
       return;
+    }
     setState(() => _selectingTerm = true);
     final generation = _generation;
+    final epoch = widget.epoch;
     final selected = await showUiSheet<String>(
       context,
       builder: (_) => AcademicTermDialog(
-        loader: loader,
-        selected: widget.query?.term ?? '',
+        loader: (force) async {
+          final result = await loader(force);
+          if (mounted && widget.epoch == epoch) _recordTermTitles(result.data);
+          return result;
+        },
+        selected: widget.term ?? '',
       ),
     );
     if (!mounted) return;
     setState(() => _selectingTerm = false);
-    if (!widget.visible || generation != _generation) {
+    if (!widget.visible || generation != _generation || epoch != widget.epoch) {
       _scheduleSync();
       return;
     }
-    if (selected == null || selected == widget.query?.term) {
+    if (selected == null || selected == widget.term) {
       _scheduleSync();
       return;
     }
-    stopAutomatic(notify: false);
-    _automatic = _ScheduleAutoStage.weeks;
-    _request(
-      FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: selected),
-    );
+    await widget.onSelectTerm!(selected);
   }
 
   Future<void> _openWeekDialog(BuildContext context, String term) async {
+    final generation = _generation;
+    final epoch = widget.epoch;
     final selected = await showUiSheet<int>(
       context,
-      builder: (_) => AcademicWeekDialog(
-        term: term,
-        selected: widget.query?.week,
-        loader: (force) => widget.loadWeeks(term, force),
+      builder: (_) => UiScopeBoundary(
+        generation: _pickerEpoch,
+        child: AcademicWeekDialog(
+          term: term,
+          selected: widget.week,
+          loader: (force) => widget.loadWeeks(term, force),
+        ),
       ),
     );
-    if (!mounted || selected == null) return;
-    _requestByUser(
-      FeatureQuery(
-        view: FeatureQueryView.scheduleWeek,
-        term: term,
-        week: selected,
-      ),
-    );
+    if (!mounted ||
+        selected == null ||
+        !widget.visible ||
+        generation != _generation ||
+        epoch != widget.epoch) {
+      return;
+    }
+    await widget.onSelectWeek?.call(term, selected);
   }
 
   @override
   Widget build(BuildContext context) {
-    // 自动定位索引只参与选择，不作为正文交付到屏幕。
-    final firstFrame =
-        !_started && widget.query == null && widget.onQuery != null;
-    final failed =
-        _sameQuery(widget.snapshot.readContext?.query, widget.query) &&
-        (widget.snapshot.status == FeatureLoadStatus.failure ||
-            (widget.snapshot.status == FeatureLoadStatus.stale &&
-                widget.snapshot.error != null &&
-                !_hasSavedRead));
-    final autoWeekReady =
-        _automatic == _ScheduleAutoStage.week &&
-        _sameQuery(_expected, widget.query) &&
-        (_settled ||
-            (widget.snapshot.status == FeatureLoadStatus.stale &&
-                _sameQuery(widget.snapshot.readContext?.query, widget.query)));
-    if (firstFrame || (_automatic != null && !failed && !autoWeekReady)) {
+    if (widget.resolving) {
       return const RefreshViewport(child: LoadingPlaceholder());
     }
-    final indexQuery = {
-      FeatureQueryView.scheduleTerms,
-      FeatureQueryView.scheduleWeeks,
-    }.contains(widget.query?.view);
-    if (indexQuery && failed && widget.snapshot.error != null) {
+    if (widget.error != null && widget.week == null) {
       return RefreshViewport(
         child: Center(
           child: FriendlyErrorCard(
-            error: widget.snapshot.error!,
-            onRetry: widget.onQuery == null
-                ? null
-                : () => _request(widget.query!),
+            error: widget.error!,
+            onRetry: widget.onRetry,
           ),
         ),
       );
     }
-    if (_automatic != null && failed) return widget.child;
-    final term = widget.query?.term ?? _weeksTerm;
-    final candidates = term != null
-        ? _weekCandidates(term)
-        : const <FeatureDetail>[];
-    final currentWeekNum =
-        widget.query?.week ??
-        (_visibleWeek?.presentation as WeekPresentation?)?.number;
+    final term = widget.term ?? _weeksTerm;
+    final candidates = term != null ? _weekCandidates(term) : const <Week>[];
+    final currentWeekNum = widget.week ?? _headerWeek?.serialNumber;
     final currentIndex = candidates.indexWhere(
-      (d) => (d.presentation as WeekPresentation).number == currentWeekNum,
+      (w) => w.serialNumber == currentWeekNum,
     );
     final prevWeek = currentIndex > 0
-        ? (candidates[currentIndex - 1].presentation as WeekPresentation).number
+        ? candidates[currentIndex - 1].serialNumber
         : (currentWeekNum != null && currentWeekNum > 1
               ? currentWeekNum - 1
               : null);
     final nextWeek = currentIndex >= 0 && currentIndex < candidates.length - 1
-        ? (candidates[currentIndex + 1].presentation as WeekPresentation).number
+        ? candidates[currentIndex + 1].serialNumber
         : (currentWeekNum != null ? currentWeekNum + 1 : null);
-    VoidCallback? goWeek(int? week) => week == null || widget.onQuery == null
+    VoidCallback? goWeek(int? week) =>
+        term == null || week == null || widget.onSelectWeek == null
         ? null
-        : () => _requestByUser(
-            FeatureQuery(
-              view: FeatureQueryView.scheduleWeek,
-              term: term,
-              week: week,
-            ),
-          );
+        : () => unawaited(widget.onSelectWeek!(term, week));
     final goPrev = goWeek(prevWeek), goNext = goWeek(nextWeek);
 
     final weekHeader = Padding(
@@ -607,7 +389,7 @@ class ScheduleFlowState extends State<ScheduleFlow> {
               children: [
                 Flexible(
                   child: Text(
-                    _headerWeek?.title ??
+                    _headerWeek?.name ??
                         (currentWeekNum != null ? '第$currentWeekNum周' : '选择周次'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -626,7 +408,7 @@ class ScheduleFlowState extends State<ScheduleFlow> {
     );
 
     Widget content;
-    if (_selectionNeeded || indexQuery) {
+    if (widget.selectionNeeded || term == null || widget.week == null) {
       content = RefreshViewport(
         child: Center(
           child: Column(
@@ -646,11 +428,8 @@ class ScheduleFlowState extends State<ScheduleFlow> {
         ),
       );
     } else {
-      final shown = widget.snapshot.readContext?.query;
-      if (uiIsWeeklyScheduleQuery(shown) &&
-          (widget.snapshot.status != FeatureLoadStatus.loading ||
-              widget.snapshot.details.isNotEmpty)) {
-        _shownWeek = (shown!.term, shown.week);
+      if (!widget.loading || _shownWeek == (null, null)) {
+        _shownWeek = (widget.term, widget.week);
       }
       content = UiPageTransition(
         pageKey: _shownWeek,
@@ -662,7 +441,7 @@ class ScheduleFlowState extends State<ScheduleFlow> {
 
     return ScheduleWeekScope(
       colors: _courseColors.putIfAbsent(term ?? '', ScheduleCourseColors.new),
-      week: _headerWeek?.presentation as WeekPresentation?,
+      week: _headerWeek,
       child: Column(
         children: [
           if (term != null) weekHeader,
@@ -693,16 +472,21 @@ class ScheduleFlowState extends State<ScheduleFlow> {
 
 class ScheduleWeekScope extends InheritedWidget {
   const ScheduleWeekScope({
+    super.key,
     required this.week,
     required super.child,
     this.colors,
   });
+
   final ScheduleCourseColors? colors;
+  final Week? week;
+
   static ScheduleCourseColors? colorsOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ScheduleWeekScope>()?.colors;
-  final WeekPresentation? week;
-  static WeekPresentation? of(BuildContext context) =>
+
+  static Week? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ScheduleWeekScope>()?.week;
+
   @override
   bool updateShouldNotify(ScheduleWeekScope old) =>
       !identical(old.colors, colors) || !identical(old.week, week);

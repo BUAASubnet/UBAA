@@ -41,14 +41,14 @@ void main() {
           body: HomeView(
             state: HomeState(
               now: now,
-              sources: const {},
               todos: tasks,
               projected: true,
-              schedule: HomeScheduleState(
+              schedule: const HomeScheduleState(
                 date: '2026-11-11',
-                snapshot: FeatureSnapshot(
-                  feature: FeatureId.schedule,
-                  status: FeatureLoadStatus.empty,
+                slot: SlotState<ReadResult<BridgeTodaySchedule>>(
+                  data: ReadResult<BridgeTodaySchedule>(
+                    data: BridgeTodaySchedule(classes: [], date: '2026-11-11'),
+                  ),
                 ),
               ),
             ),

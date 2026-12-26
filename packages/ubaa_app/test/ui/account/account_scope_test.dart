@@ -126,40 +126,35 @@ void main() {
     final homeState = HomeState(
       now: now,
       projected: true,
-      schedule: HomeScheduleState(
+      schedule: const HomeScheduleState(
         date: '2026-11-05',
-        snapshot: FeatureSnapshot(
-          feature: FeatureId.schedule,
-          status: FeatureLoadStatus.empty,
+        slot: SlotState<ReadResult<BridgeTodaySchedule>>(
+          data: ReadResult<BridgeTodaySchedule>(
+            data: BridgeTodaySchedule(classes: [], date: '2026-11-05'),
+          ),
         ),
       ),
-      week: FeatureResult.failure(
-        const UiError(
+      scheduleWeeks: const SlotState<ReadResult<List<Week>>>(
+        issue: UiError(
           code: UbaaErrorCode.networkError,
           title: '网络异常',
           message: '合成周次失败',
         ),
       ),
-      sources: resolvedHomeSnapshots({
-        FeatureId.bykc: const FeatureSnapshot(
-          feature: FeatureId.bykc,
-          status: FeatureLoadStatus.failure,
-          error: UiError(
-            code: UbaaErrorCode.networkError,
-            title: '网络异常',
-            message: '博雅失败',
-          ),
+      bykcChosen: const SlotState<ReadResult<List<BykcChosenCourse>>>(
+        issue: UiError(
+          code: UbaaErrorCode.networkError,
+          title: '网络异常',
+          message: '博雅失败',
         ),
-        FeatureId.ygdk: const FeatureSnapshot(
-          feature: FeatureId.ygdk,
-          status: FeatureLoadStatus.failure,
-          error: UiError(
-            code: UbaaErrorCode.networkError,
-            title: '网络异常',
-            message: '打卡失败',
-          ),
+      ),
+      ygdk: const SlotState<ReadResult<YgdkOverview>>(
+        issue: UiError(
+          code: UbaaErrorCode.networkError,
+          title: '网络异常',
+          message: '打卡失败',
         ),
-      }),
+      ),
       todos: [
         HomeTodo(
           id: 'bykc:1',
@@ -182,7 +177,7 @@ void main() {
       ],
     );
     final fixture = ShellFixture(
-      snapshots: resolvedHomeSnapshots(homeState.sources),
+      snapshots: resolvedHomeSnapshots(),
       homeState: homeState,
       onLoadRecentFeatures: () async => [FeatureId.bykc, FeatureId.ygdk],
       healthCloudRead: (_) async => const HealthCloudPage(

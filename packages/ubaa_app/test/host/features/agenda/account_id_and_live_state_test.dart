@@ -60,36 +60,31 @@ void main() {
     client = FakeBridgeSessionClient(accountId: _localAccountHexId)
       ..savedSession = true
       ..fakeAgendaBackend = agendaBackend
-      ..localCoreData[CoreSlotId.scheduleTerms] = const FeatureResult.empty()
-      ..remoteCoreData[CoreSlotId.scheduleTerms] = const FeatureResult.success(
-        summary: '1个学期',
-        details: [
-          FeatureDetail(
-            title: '2026年秋季',
-            presentation: TermPresentation(
-              code: '2026-2027-1',
-              selected: true,
-              index: 0,
-            ),
+      ..localCoreData[CoreSlotId.scheduleTerms] = const ReadResult<List<Term>>(
+        data: <Term>[],
+      )
+      ..remoteCoreData[CoreSlotId.scheduleTerms] = const ReadResult<List<Term>>(
+        data: <Term>[
+          Term(
+            itemCode: '2026-2027-1',
+            itemName: '2026年秋季',
+            selected: true,
+            itemIndex: 0,
           ),
         ],
       )
       ..onFetchCoreSlot = (id, _, _) async {
         if (id == CoreSlotId.scheduleWeeks) {
           await weeksGate.future;
-          return const FeatureResult.success(
-            summary: '1个教学周',
-            details: [
-              FeatureDetail(
-                title: '第1周',
-                presentation: WeekPresentation(
-                  requestTerm: '2026-2027-1',
-                  responseTerm: '2026-2027-1',
-                  number: 1,
-                  current: true,
-                  startDate: '2026-09-21',
-                  endDate: '2026-09-27',
-                ),
+          return const ReadResult<List<Week>>(
+            data: <Week>[
+              Week(
+                name: '第1周',
+                term: '2026-2027-1',
+                serialNumber: 1,
+                curWeek: true,
+                startDate: '2026-09-21',
+                endDate: '2026-09-27',
               ),
             ],
           );

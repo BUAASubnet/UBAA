@@ -60,7 +60,7 @@ CourseHubCourse course(
   courseCode: null,
   credit: null,
   teachers: const [],
-  slots: [if (scheduled) const FeatureDetail(title: '排课')],
+  slots: [if (scheduled) const CourseClass(courseCode: '', courseName: '排课')],
   nextClass: upcoming
       ? (
           start: DateTime.utc(2099),
@@ -282,7 +282,7 @@ void main() {
       courseCode: 'A',
       credit: null,
       teachers: [],
-      slots: [FeatureDetail(title: '排课')],
+      slots: [CourseClass(courseCode: 'A', courseName: '排课')],
       nextClass: null,
       spocCourses: [],
       judgeLinks: [],
@@ -592,7 +592,7 @@ void main() {
       courseCode: null,
       credit: null,
       teachers: const [],
-      slots: const [FeatureDetail(title: '排课')],
+      slots: const [CourseClass(courseCode: '', courseName: '排课')],
       nextClass: null,
       spocCourses: const [SpocCourse(courseId: 'spoc', name: '来源课程')],
       judgeLinks: const [],

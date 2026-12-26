@@ -445,7 +445,7 @@ class _BykcCatalogViewState extends State<BykcCatalogView> {
       child: ResourcePageScaffold<BykcCourseCatalogPage>(
         state: scaffoldState,
         isEmpty: (_) => false,
-        emptyTitle: '暂无课程',
+        emptyTitle: '暂无博雅课程数据',
         emptyIcon: Icons.school_outlined,
         writeBusy: widget.writeBusy,
         searchHint: '搜索博雅课程',
@@ -515,7 +515,7 @@ class _BykcCatalogViewState extends State<BykcCatalogView> {
                                   !endReached
                                       ? '已加载内容中没有匹配项'
                                       : loaded.isEmpty
-                                      ? '暂无课程'
+                                      ? '暂无博雅课程数据'
                                       : '没有匹配的课程',
                                 ),
                                 if (endReached) const _BykcListEnd(),

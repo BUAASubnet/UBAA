@@ -500,7 +500,7 @@ void main() {
       week: 1,
     );
     for (final (index, observations, missing) in [
-      (<WeekPresentation>[], [observed(scope)], <AgendaCacheScope>[]),
+      (<Week>[], [observed(scope)], <AgendaCacheScope>[]),
       ([...weeks(), ...weeks()], [observed(scope)], <AgendaCacheScope>[]),
       (weeks(), [observed(scope, success: false)], <AgendaCacheScope>[]),
       (weeks(), [observed(scope)], [scope]),

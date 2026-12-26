@@ -6,26 +6,23 @@ import '../store/resource_keys.dart';
 import '../store/resource_store.dart';
 
 /// 只用学校学期索引里的代码取成绩，保留索引顺序。
-List<(String, String)> gradeTermChoices(FeatureResult index) => [
-  for (final detail in index.details)
-    if (detail.presentation case TermPresentation(
-      :final code,
-    ) when code.trim().isNotEmpty)
-      (code.trim(), detail.title),
+List<(String, String)> gradeTermChoices(ReadResult<List<Term>> index) => [
+  for (final term in index.data)
+    if (term.itemCode.trim().isNotEmpty) (term.itemCode.trim(), term.itemName),
 ];
 
 /// 成绩页和本机查询共用同一组学期槽位。缺少索引时，不能认定当前学期就是全部学期。
 Future<GradesAggregate?> loadUndergraduateGradeTerms(
   ResourceStore store,
-  FeatureResult? index, {
+  ReadResult<List<Term>>? index, {
   required bool forceRefresh,
   void Function(GradesAggregate)? onProgress,
   Future<void> Function()? checkAccess,
 }) async {
-  if (index == null || index.error != null) return null;
+  if (index == null || index.partialError != null) return null;
   final entries = gradeTermChoices(index);
   if (entries.isEmpty) return null;
-  final current = gradeCurrentTermCode(index.details);
+  final current = gradeCurrentTermCode(index.data);
   final reads = List<GradeTermRead?>.filled(entries.length, null);
   UiError? firstError;
   GradesAggregate aggregate() {

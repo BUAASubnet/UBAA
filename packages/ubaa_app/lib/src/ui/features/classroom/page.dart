@@ -165,7 +165,7 @@ class _ClassroomPageState extends State<ClassroomPage> {
                 state: state,
                 isEmpty: (data) =>
                     data.floors.every((floor) => floor.rooms.isEmpty),
-                emptyTitle: '暂无空教室',
+                emptyTitle: '暂无空教室查询数据',
                 emptyIcon: Icons.meeting_room_outlined,
                 searchHint: '搜索教室或楼栋',
                 searchMemoryKey: 'classroom',

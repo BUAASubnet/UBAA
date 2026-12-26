@@ -1,15 +1,15 @@
 import 'package:test/test.dart';
 import 'package:ubaa_app/domain.dart';
 
-WeekPresentation week(String start, String end) => WeekPresentation(
-  requestTerm: 'term',
-  responseTerm: 'term',
-  number: 4,
-  current: false,
+Week week(String start, String end) => Week(
+  term: 'term',
+  serialNumber: 4,
+  curWeek: false,
   startDate: start,
   endDate: end,
+  name: '第4周',
 );
-List<String?> dates(WeekPresentation week) => week.headerDateLabels;
+List<String?> dates(Week week) => week.headerDateLabels;
 void main() {
   test('周日期沿旧版从真实开始日逐日显示而不依赖current标记', () {
     expect(dates(week('2026-04-13', '2026-04-19')), [

@@ -14,36 +14,28 @@ BootstrapData sampleBootstrapData({
   int mutationSeq = 1,
   int accountEpoch = 1,
   DateTime? fetchedAt,
-  List<FeatureDetail> todayDetails = const <FeatureDetail>[
-    FeatureDetail(title: '高等数学', subtitle: '08:00 沙河 J3-201'),
+  List<TodayClass> todayClasses = const <TodayClass>[
+    TodayClass(bizName: '高等数学', time: '08:00-09:35', place: '沙河 J3-201'),
   ],
   List<HomeTodo> homeTodos = const <HomeTodo>[],
-  FeatureResult? weekSchedule,
+  ReadResult<WeeklySchedule>? weekSchedule,
 }) {
   final ts = fetchedAt ?? DateTime.now();
+  final scopeDate = homeDateKey(homeCampusTime(ts));
   final evidence = DataEvidence(
     origin: DataOrigin.persisted,
     fetchedAt: ts,
     complete: true,
     savedForOffline: true,
     accountId: accountId,
-    scopeDate: homeDateKey(homeCampusTime(ts)),
+    scopeDate: scopeDate,
   );
   return BootstrapData(
-    todaySchedule: todayDetails.isEmpty
-        ? FeatureResult.empty(evidence: evidence)
-        : FeatureResult.success(
-            summary: '${todayDetails.length}门今日课程',
-            details: todayDetails,
-            evidence: evidence,
-          ),
-    weekSchedule:
-        weekSchedule ??
-        FeatureResult.success(
-          summary: '${todayDetails.length}门课程',
-          details: todayDetails,
-          evidence: evidence,
-        ),
+    todaySchedule: ReadResult<BridgeTodaySchedule>(
+      data: BridgeTodaySchedule(classes: todayClasses, date: scopeDate),
+      evidence: evidence,
+    ),
+    weekSchedule: weekSchedule,
     homeTodos: homeTodos,
     maskedProfile: UserSummary(username: accountId, displayName: displayName),
     displayProfile: UserSummary(username: accountId, displayName: displayName),
@@ -243,8 +235,8 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
 
   bool savedSession = false;
   int mutationSeq = 1;
-  final localImportedSchedules = <String, List<CourseHubWeek>>{};
-  final remoteImportedSchedules = <String, List<CourseHubWeek>>{};
+  final localImportedSchedules = <String, List<BridgeCourseHubWeek>>{};
+  final remoteImportedSchedules = <String, List<BridgeCourseHubWeek>>{};
   final importedScheduleRequests = <String>[];
   int disposeCalls = 0;
   int logoutCalls = 0;
@@ -761,7 +753,19 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
         ),
         resolvedRoute: ConnectionMode.direct,
       ),
-    _ => const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
+    ScheduleWeekKey() => const ReadResult<WeeklySchedule>(
+      data: WeeklySchedule(
+        arrangedList: <CourseClass>[],
+        code: '',
+        name: '',
+        sectionTimes: <SectionTime>[],
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    ScheduleWeeksKey() => const ReadResult<List<Week>>(
+      data: <Week>[],
+      resolvedRoute: ConnectionMode.direct,
+    ),
   };
 
   List<SpocCourse>? remoteSpocCourses;
@@ -861,7 +865,11 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       data: <JudgeAssignmentSummary>[],
       resolvedRoute: ConnectionMode.direct,
     ),
-    CoreSlotId.scheduleToday => FeatureResult.empty(
+    CoreSlotId.scheduleToday => ReadResult<BridgeTodaySchedule>(
+      data: BridgeTodaySchedule(
+        classes: const <TodayClass>[],
+        date: homeDateKey(homeCampusTime(DateTime.now())),
+      ),
       resolvedRoute: ConnectionMode.direct,
       evidence: DataEvidence(
         accountId: accountId,
@@ -872,10 +880,27 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
         scopeDate: homeDateKey(homeCampusTime(DateTime.now())),
       ),
     ),
+    CoreSlotId.scheduleWeek => const ReadResult<WeeklySchedule>(
+      data: WeeklySchedule(
+        arrangedList: <CourseClass>[],
+        code: '',
+        name: '',
+        sectionTimes: <SectionTime>[],
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    CoreSlotId.scheduleWeeks => const ReadResult<List<Week>>(
+      data: <Week>[],
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    CoreSlotId.scheduleTerms => const ReadResult<List<Term>>(
+      data: <Term>[],
+      resolvedRoute: ConnectionMode.direct,
+    ),
     CoreSlotId.spocCourses => remoteSpocCourses ?? const <SpocCourse>[],
-    CoreSlotId.importedSchedule => const <CourseHubWeek>[],
+    CoreSlotId.importedSchedule => const <BridgeCourseHubWeek>[],
     CoreSlotId.homeTodos => _bootstrapHomeTodos ?? const <HomeTodo>[],
-    _ => const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
+    CoreSlotId.courseHub => const CourseHubSnapshot(sources: {}),
   };
 
   Future<ActionResult> _runWrite(

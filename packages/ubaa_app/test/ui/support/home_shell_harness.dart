@@ -190,8 +190,9 @@ class ShellFixture {
   final Future<BridgeCacheUsage> Function(String)? onReadCacheUsage;
   final Future<CacheClearOutcome> Function(String)? onClearBusinessCache;
   final Future<ReadResult<List<Term>>> Function(bool)? onLoadExamTerms;
-  final Future<FeatureResult> Function(bool)? onLoadScheduleTerms;
-  final Future<FeatureResult> Function(String, bool)? onLoadScheduleWeeks;
+  final Future<ReadResult<List<Term>>> Function(bool)? onLoadScheduleTerms;
+  final Future<ReadResult<List<Week>>> Function(String, bool)?
+  onLoadScheduleWeeks;
   final Map<String, ScheduleImportState> scheduleImports;
   final Future<void> Function(String)? onSaveScheduleImport;
   final ValueChanged<String>? onCancelScheduleImport;
@@ -439,11 +440,11 @@ final class _FixtureShellHost implements UbaaShellHost {
   Future<ReadResult<List<Term>>> Function(bool)? get loadExamTerms =>
       _f.onLoadExamTerms;
   @override
-  Future<FeatureResult> Function(bool)? get loadScheduleTerms =>
+  Future<ReadResult<List<Term>>> Function(bool)? get loadScheduleTerms =>
       _f.onLoadScheduleTerms;
   @override
-  Future<FeatureResult> Function(String, bool)? get loadScheduleWeeks =>
-      _f.onLoadScheduleWeeks;
+  Future<ReadResult<List<Week>>> Function(String, bool)?
+  get loadScheduleWeeks => _f.onLoadScheduleWeeks;
   @override
   Map<String, ScheduleImportState> get scheduleImports => _f.scheduleImports;
   @override
@@ -533,7 +534,8 @@ class HomeProjectionController {
   final Map<FeatureId, FeatureSnapshot> Function() snapshots;
   final String? Function() accountId;
   final HomeTodoReader? Function() reader;
-  final Future<FeatureResult> Function(HomeSupplement, bool)? Function()
+  final Future<ReadResult<List<Week>>> Function(HomeSupplement, bool)?
+  Function()
   loadSupplement;
   final YgdkReminderSettings Function() reminder;
   final bool Function() isActive;
@@ -568,52 +570,147 @@ class HomeProjectionController {
         '${c.day.toString().padLeft(2, '0')}';
   }
 
-  DateTime? _latestUpdatedAt(Iterable<FeatureSnapshot> items) {
+  DateTime? _latestUpdatedAt(
+    Iterable<FeatureSnapshot> items,
+    ResourceStore? currentStore,
+  ) {
     DateTime? latest;
-    for (final s in items) {
-      final t = s.updatedAt;
-      if (t != null && (latest == null || t.isAfter(latest))) {
+    void consider(DateTime? t) {
+      if (t != null && (latest == null || t.isAfter(latest!))) {
         latest = t;
+      }
+    }
+
+    for (final s in items) {
+      consider(s.updatedAt);
+    }
+    if (currentStore != null) {
+      for (final slot in <SlotState<dynamic>>[
+        currentStore.scheduleToday.value,
+        currentStore.scheduleWeeks.value,
+        currentStore.spocAssignments.value,
+        currentStore.judgeSummaries.value,
+        currentStore.ygdk.value,
+        currentStore.bykcChosen.value,
+        currentStore.cgyyOrders.value,
+        currentStore.signinToday.value,
+        currentStore.exams.value,
+      ]) {
+        consider(slot.updatedAt);
       }
     }
     return latest;
   }
 
+  SlotState<ReadResult<BridgeTodaySchedule>> _resolveScheduleSlot(
+    Map<FeatureId, FeatureSnapshot> currentSnapshots,
+    ResourceStore? currentStore,
+    String date,
+  ) {
+    final storeSlot = currentStore?.scheduleToday.value;
+    final SlotState<ReadResult<BridgeTodaySchedule>> raw;
+    if (storeSlot != null &&
+        (storeSlot.hasData || storeSlot.isBusy || storeSlot.issue != null)) {
+      raw = storeSlot;
+    } else {
+      final snap = currentSnapshots[FeatureId.schedule];
+      if (snap == null || snap.status == FeatureLoadStatus.loading) {
+        raw = const SlotState<ReadResult<BridgeTodaySchedule>>(
+          activity: SyncActivity.initialLoading,
+        );
+      } else if (snap.status == FeatureLoadStatus.idle) {
+        raw = const SlotState<ReadResult<BridgeTodaySchedule>>();
+      } else if (snap.status == FeatureLoadStatus.failure) {
+        raw = SlotState<ReadResult<BridgeTodaySchedule>>(
+          issue: snap.error,
+          updatedAt: snap.updatedAt,
+        );
+      } else {
+        raw = SlotState<ReadResult<BridgeTodaySchedule>>(
+          data: ReadResult<BridgeTodaySchedule>(
+            data: BridgeTodaySchedule(classes: const [], date: date),
+            evidence: snap.evidence,
+            resolvedRoute: snap.resolvedRoute,
+          ),
+          updatedAt: snap.updatedAt,
+          stale: snap.status == FeatureLoadStatus.stale,
+          issue: snap.error,
+        );
+      }
+    }
+    final scopeDate = raw.data?.evidence?.scopeDate;
+    if (checkScheduleScopeDate && scopeDate != null && scopeDate != date) {
+      return const SlotState<ReadResult<BridgeTodaySchedule>>(stale: true);
+    }
+    return raw;
+  }
+
+  HomeState _buildHomeState({
+    required DateTime now,
+    required String date,
+    required Map<FeatureId, FeatureSnapshot> currentSnapshots,
+    required SlotState<ReadResult<BridgeTodaySchedule>> scheduleSlot,
+    required SlotState<ReadResult<List<Week>>>? scheduleWeeksSlot,
+    required ResourceStore? currentStore,
+    required List<HomeTodo> todos,
+    required bool projected,
+    required bool busy,
+    Object? projectionFailure,
+  }) {
+    final weeks = scheduleWeeksSlot ?? currentStore?.scheduleWeeks.value;
+    final currentWeek = weeks?.data?.data.where((w) => w.curWeek).firstOrNull;
+    return HomeState(
+      now: now,
+      schedule: HomeScheduleState(
+        date: date,
+        slot: scheduleSlot,
+        week: currentWeek,
+      ),
+      scheduleWeeks: weeks,
+      spocAssignments: currentStore?.spocAssignments.value,
+      judgeSummaries: currentStore?.judgeSummaries.value,
+      ygdk: currentStore?.ygdk.value,
+      bykcChosen: currentStore?.bykcChosen.value,
+      cgyyOrders: currentStore?.cgyyOrders.value,
+      signinToday: currentStore?.signinToday.value,
+      exams: currentStore?.exams.value,
+      todos: todos,
+      projected: projected,
+      projectionFailure: projectionFailure,
+      busy: busy,
+      updatedAt: _latestUpdatedAt(currentSnapshots.values, currentStore),
+    );
+  }
+
   void recompute() {
     if (shouldSkip?.call() ?? false) return;
     final currentSnapshots = snapshots();
+    final currentStore = store?.call();
     final now = (homeClock() ?? clock).now();
     final date = _formatDate(now);
-    final rawSchedule =
-        currentSnapshots[FeatureId.schedule] ??
-        const FeatureSnapshot(
-          feature: FeatureId.schedule,
-          status: FeatureLoadStatus.loading,
-        );
-    final scopeDate = rawSchedule.evidence?.scopeDate;
-    final scheduleSnapshot =
-        checkScheduleScopeDate && scopeDate != null && scopeDate != date
-        ? const FeatureSnapshot(
-            feature: FeatureId.schedule,
-            status: FeatureLoadStatus.idle,
-          )
-        : rawSchedule;
-    final busy = currentSnapshots.values.any(
-      (s) => s.status == FeatureLoadStatus.loading,
+    final scheduleSlot = _resolveScheduleSlot(
+      currentSnapshots,
+      currentStore,
+      date,
     );
+    final busy =
+        currentSnapshots.values.any(
+          (s) => s.status == FeatureLoadStatus.loading,
+        ) ||
+        scheduleSlot.isBusy;
     final activeReader = reader();
     final activeSupplement = deferSupplements ? null : loadSupplement();
     final previousProjected = _generation > 0 && (state?.projected ?? false);
-    final next = HomeState(
+    final next = _buildHomeState(
       now: now,
-      sources: currentSnapshots,
-      schedule: HomeScheduleState(date: date, snapshot: scheduleSnapshot),
-      week: _generation > 0 ? state?.week : null,
-      ygdk: store?.call()?.ygdk.value,
+      date: date,
+      currentSnapshots: currentSnapshots,
+      scheduleSlot: scheduleSlot,
+      scheduleWeeksSlot: _generation > 0 ? state?.scheduleWeeks : null,
+      currentStore: currentStore,
       todos: _generation > 0 ? (state?.todos ?? const []) : const [],
       projected: previousProjected || activeReader == null,
       busy: busy,
-      updatedAt: _latestUpdatedAt(currentSnapshots.values),
     );
     state = next;
     onSyncStatus?.call(next.busy, next.updatedAt);
@@ -625,7 +722,7 @@ class HomeProjectionController {
           now,
           date,
           currentSnapshots,
-          scheduleSnapshot,
+          scheduleSlot,
           busy,
           activeReader,
           activeSupplement,
@@ -639,26 +736,39 @@ class HomeProjectionController {
     DateTime now,
     String date,
     Map<FeatureId, FeatureSnapshot> currentSnapshots,
-    FeatureSnapshot scheduleSnapshot,
+    SlotState<ReadResult<BridgeTodaySchedule>> scheduleSlot,
     bool busy,
     HomeTodoReader? activeReader,
-    Future<FeatureResult> Function(HomeSupplement, bool)? activeSupplement,
+    Future<ReadResult<List<Week>>> Function(HomeSupplement, bool)?
+    activeSupplement,
   ) async {
-    FeatureResult? week = state?.week;
+    SlotState<ReadResult<List<Week>>>? weeksSlot = state?.scheduleWeeks;
     if (activeSupplement != null) {
       try {
-        week = await activeSupplement(HomeSupplement.currentWeek, false);
-      } catch (_) {}
+        final result = await activeSupplement(
+          HomeSupplement.currentWeek,
+          false,
+        );
+        weeksSlot = SlotState<ReadResult<List<Week>>>(
+          data: result,
+          updatedAt: now,
+          issue: result.partialError,
+        );
+      } catch (e) {
+        if (e is UiError) {
+          weeksSlot = SlotState<ReadResult<List<Week>>>(issue: e);
+        }
+      }
     }
     HomeTodoProjection? projection;
     Object? failure;
     var superseded = false;
+    final currentStore = store?.call();
     if (activeReader != null) {
       try {
-        final currentStore = store?.call();
+        final resolvedWeeks = weeksSlot ?? currentStore?.scheduleWeeks.value;
         projection = await activeReader(
           HomeTodoRequest(
-            snapshots: currentSnapshots,
             spocAssignments: currentStore?.spocAssignments.value,
             judgeSummaries: currentStore?.judgeSummaries.value,
             ygdk: currentStore?.ygdk.value,
@@ -668,9 +778,8 @@ class HomeProjectionController {
             exams: currentStore?.exams.value,
             now: now,
             accountId: accountId(),
-            currentWeek: week?.details
-                .map((d) => d.presentation)
-                .whereType<WeekPresentation>()
+            currentWeek: resolvedWeeks?.data?.data
+                .where((w) => w.curWeek)
                 .firstOrNull,
             reminder: reminder(),
           ),
@@ -695,7 +804,7 @@ class HomeProjectionController {
             now,
             date,
             currentSnapshots,
-            scheduleSnapshot,
+            scheduleSlot,
             busy,
             activeReader,
             activeSupplement,
@@ -705,18 +814,17 @@ class HomeProjectionController {
       return;
     }
     applyState(() {
-      final next = HomeState(
+      final next = _buildHomeState(
         now: now,
-        sources: currentSnapshots,
-        schedule: HomeScheduleState(date: date, snapshot: scheduleSnapshot),
-        week: week,
-        spocAssignments: store?.call()?.spocAssignments.value,
-        ygdk: store?.call()?.ygdk.value,
+        date: date,
+        currentSnapshots: currentSnapshots,
+        scheduleSlot: scheduleSlot,
+        scheduleWeeksSlot: weeksSlot,
+        currentStore: currentStore,
         todos: projection?.todos ?? state?.todos ?? const [],
         projected: activeReader == null || projection != null,
         projectionFailure: failure,
         busy: busy,
-        updatedAt: _latestUpdatedAt(currentSnapshots.values),
       );
       state = next;
       onSyncStatus?.call(next.busy, next.updatedAt);
@@ -735,7 +843,8 @@ class HomeShellHarness extends StatefulWidget {
 
   final ShellFixture fixture;
   final HomeTodoReader? project;
-  final Future<FeatureResult> Function(HomeSupplement, bool)? loadSupplement;
+  final Future<ReadResult<List<Week>>> Function(HomeSupplement, bool)?
+  loadSupplement;
 
   @override
   State<HomeShellHarness> createState() => _HomeShellHarnessState();

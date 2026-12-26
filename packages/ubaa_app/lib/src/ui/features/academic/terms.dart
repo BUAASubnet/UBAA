@@ -2,29 +2,36 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../common/error_card.dart' show FriendlyErrorCard;
+import '../../common/state_panel.dart';
+import '../../common/tag.dart';
 import '../../shared/dialogs/sheet.dart';
 import '../../shared/loading.dart';
-import '../../common/tag.dart';
-import '../../common/state_panel.dart';
 
 class AcademicTermDialog extends StatefulWidget {
-  const AcademicTermDialog({required this.loader, required this.selected});
-  final Future<FeatureResult> Function(bool forceRefresh) loader;
+  const AcademicTermDialog({
+    super.key,
+    required this.loader,
+    required this.selected,
+  });
+
+  final Future<ReadResult<List<Term>>> Function(bool forceRefresh) loader;
   final String selected;
+
   @override
   State<AcademicTermDialog> createState() => _AcademicTermDialogState();
 }
 
 class _AcademicTermDialogState extends State<AcademicTermDialog> {
-  late Future<FeatureResult> _result;
+  late Future<ReadResult<List<Term>>> _result;
+
   @override
   void initState() {
     super.initState();
-    _result = widget.loader(false);
+    _result = Future.sync(() => widget.loader(false));
   }
 
   void _reload() {
-    final next = widget.loader(true);
+    final next = Future<ReadResult<List<Term>>>.sync(() => widget.loader(true));
     setState(() {
       _result = next;
     });
@@ -43,7 +50,7 @@ class _AcademicTermDialogState extends State<AcademicTermDialog> {
       ),
     ],
     children: [
-      FutureBuilder<FeatureResult>(
+      FutureBuilder<ReadResult<List<Term>>>(
         future: _result,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
@@ -52,8 +59,11 @@ class _AcademicTermDialogState extends State<AcademicTermDialog> {
               child: Center(child: LoadingGlyph(dimension: 32)),
             );
           }
+          if (snapshot.error case final UiError error) {
+            return FriendlyErrorCard(error: error, onRetry: _reload);
+          }
           final result = snapshot.data;
-          if (result?.error case final error?) {
+          if (result?.partialError case final error?) {
             return FriendlyErrorCard(error: error, onRetry: _reload);
           }
           if (snapshot.hasError || result == null) {
@@ -66,20 +76,21 @@ class _AcademicTermDialogState extends State<AcademicTermDialog> {
               onAction: _reload,
             );
           }
-          final terms = <String, FeatureDetail>{};
-          for (final detail in result.details) {
-            if (detail.presentation case final TermPresentation term
-                when term.code.trim().isNotEmpty) {
-              terms.putIfAbsent(term.code, () => detail);
+          final terms = <String, Term>{};
+          for (final term in result.data) {
+            final code = term.itemCode.trim();
+            if (code.isNotEmpty) {
+              terms.putIfAbsent(code, () => term);
             }
           }
-          if (terms.isEmpty)
+          if (terms.isEmpty) {
             return const UiStatePanel(
               compact: true,
               icon: Icons.event_busy_outlined,
               title: '暂无可选学期',
               detail: '可关闭后手动填写学期编码',
             );
+          }
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -92,10 +103,9 @@ class _AcademicTermDialogState extends State<AcademicTermDialog> {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(entry.value.title),
+                      Text(entry.value.itemName),
                       // 与选周面板的“本周”同一标签样式。
-                      if ((entry.value.presentation! as TermPresentation)
-                          .selected)
+                      if (entry.value.selected)
                         const UiTag('当前学期', tone: UiTagTone.primary),
                     ],
                   ),

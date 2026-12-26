@@ -2,19 +2,19 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/store/resource_keys.dart';
+import 'package:ubaa_app/src/store/resource_store.dart';
 import 'package:ubaa_app/src/ui/features/schedule/content.dart';
-import 'package:ubaa_app/src/ui/features/schedule/detail_view.dart';
 import 'package:ubaa_app/src/ui/features/schedule/flow.dart';
-import 'package:ubaa_app/src/ui/common/feature_feed_controller.dart';
+import 'package:ubaa_app/src/ui/features/schedule/page.dart';
 import 'package:ubaa_app/src/ui/shared/app_bar_slot.dart';
 
 void main() {
   testWidgets('同账号缓存课表与教学周的来源路线不同仍显示日期', (tester) async {
     final harness = _Harness()
-      ..evidence = _saved('account')
       ..pending = Future.value(
-        FeatureResult.success(
-          details: [_week(1), _week(2)],
+        ReadResult<List<Week>>(
+          data: [_week(1), _week(2)],
           resolvedRoute: ConnectionMode.webVpn,
           evidence: _saved('account'),
         ),
@@ -22,7 +22,7 @@ void main() {
     await tester.pumpWidget(harness.build());
     await tester.pumpAndSettle();
     expect(harness.header?.headerDateLabels.first, '9-7');
-    harness.query = harness.query.copyWith(week: 2);
+    harness.week = 2;
     await tester.pumpWidget(harness.build());
     await tester.pumpAndSettle();
     expect(harness.header?.headerDateLabels.first, '9-14');
@@ -33,26 +33,21 @@ void main() {
     final harness = _Harness();
     await tester.pumpWidget(harness.build());
     await tester.pumpAndSettle();
-    expect(harness.header?.number, 1);
-    harness.query = const FeatureQuery(
-      view: FeatureQueryView.scheduleWeek,
-      term: 'term',
-      week: 2,
-    );
-    harness.status = FeatureLoadStatus.loading;
+    expect(harness.header?.serialNumber, 1);
+    harness.week = 2;
+    harness.loading = true;
+    harness.settled = false;
     await tester.pumpWidget(harness.build());
     await tester.pump();
-    expect(harness.header?.number, 2);
+    expect(harness.header?.serialNumber, 2);
     expect(harness.header?.headerDateLabels.first, '9-14');
     expect(find.text('第2周'), findsOneWidget);
     expect(find.text('原有正文'), findsOneWidget);
 
-    harness.query = const FeatureQuery(
-      view: FeatureQueryView.scheduleWeek,
-      term: 'other',
-      week: 2,
-    );
-    harness.status = FeatureLoadStatus.loading;
+    harness.term = 'other';
+    harness.week = 2;
+    harness.loading = true;
+    harness.settled = false;
     await tester.pumpWidget(harness.build());
     expect(harness.header, isNull);
     expect(find.text('第2周'), findsOneWidget);
@@ -71,9 +66,10 @@ void main() {
     final key = UniqueKey();
     await tester.pumpWidget(harness.build(key: key));
     await tester.pumpAndSettle();
-    expect(harness.header?.number, 1);
+    expect(harness.header?.serialNumber, 1);
     harness.epoch++;
-    harness.status = FeatureLoadStatus.loading;
+    harness.loading = true;
+    harness.settled = false;
     await tester.pumpWidget(harness.build(key: key));
     expect(harness.header, isNull);
   });
@@ -84,34 +80,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.fling(find.text('原有正文'), const Offset(-200, 0), 900);
     await tester.pumpAndSettle();
-    expect(harness.queries.map((q) => q.week), [2]);
+    expect(harness.selectedWeeks, [2]);
     await tester.fling(find.text('原有正文'), const Offset(200, 0), 900);
     await tester.pumpAndSettle();
-    expect(harness.queries.map((q) => q.week), [2], reason: '第1周没有上一周');
+    expect(harness.selectedWeeks, [2], reason: '第1周没有上一周');
   });
 
   testWidgets('学期列表返回后顶栏选择学期按钮展示当前学期名称', (tester) async {
     final slots = ValueNotifier<Map<FeatureId, Widget>>({});
-    var query = const FeatureQuery(view: FeatureQueryView.scheduleTerms);
-    var snapshot = FeatureSnapshot(
-      feature: FeatureId.schedule,
-      status: FeatureLoadStatus.success,
-      readContext: FeatureReadContext(
-        query: const FeatureQuery(view: FeatureQueryView.scheduleTerms),
-        requestRevision: 1,
-      ),
-      details: const [
-        FeatureDetail(
-          title: '2026-2027-1',
-          presentation: TermPresentation(
-            code: 'term',
-            selected: true,
-            index: 0,
-          ),
-        ),
-      ],
-    );
-    late StateSetter update;
+    addTearDown(slots.dispose);
     await tester.pumpWidget(
       MaterialApp(
         home: UiAppBarSlot(
@@ -126,33 +103,23 @@ void main() {
                 ),
               ],
             ),
-            body: StatefulBuilder(
-              builder: (_, setState) {
-                update = setState;
-                return ScheduleFlow(
-                  query: query,
-                  visible: true,
-                  epoch: 0,
-                  snapshot: snapshot,
-                  loadTerms: (_) async => const FeatureResult.empty(),
-                  loadWeeks: (_, _) async =>
-                      FeatureResult.success(details: [_week(1)]),
-                  onQuery: (next) async {
-                    update(() {
-                      query = next;
-                      snapshot = FeatureSnapshot(
-                        feature: FeatureId.schedule,
-                        status: FeatureLoadStatus.success,
-                        readContext: FeatureReadContext(
-                          query: next,
-                          requestRevision: 2,
-                        ),
-                      );
-                    });
-                  },
-                  child: const Text('课表正文'),
-                );
-              },
+            body: ScheduleFlow(
+              term: 'term',
+              week: 1,
+              terms: const [
+                Term(
+                  itemCode: 'term',
+                  itemName: '2026-2027-1',
+                  selected: true,
+                  itemIndex: 0,
+                ),
+              ],
+              visible: true,
+              epoch: 0,
+              loadTerms: (_) async => const ReadResult<List<Term>>(data: []),
+              loadWeeks: (_, _) async =>
+                  ReadResult<List<Week>>(data: [_week(1)]),
+              child: const Text('课表正文'),
             ),
           ),
         ),
@@ -175,61 +142,51 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    FeatureSnapshot weekSnapshot(int week, int revision) => FeatureSnapshot(
-      feature: FeatureId.schedule,
-      status: FeatureLoadStatus.success,
-      resolvedRoute: ConnectionMode.direct,
-      readContext: FeatureReadContext(
-        query: FeatureQuery(
-          view: FeatureQueryView.scheduleWeek,
-          term: 'term',
-          week: week,
-        ),
-        requestRevision: revision,
-      ),
-      details: [
-        FeatureDetail(
-          title: '第$week周课程',
-          presentation: const ScheduleCoursePresentation(
-            courseCode: 'CODE-1',
-            dayOfWeek: 1,
-            beginSection: 1,
-            endSection: 2,
+    final store = ResourceStore();
+    addTearDown(store.dispose);
+    ReadResult<WeeklySchedule> weekSchedule(int week) =>
+        ReadResult<WeeklySchedule>(
+          resolvedRoute: ConnectionMode.direct,
+          data: WeeklySchedule(
+            code: '$week',
+            name: '第$week周',
+            sectionTimes: const [],
+            arrangedList: [
+              CourseClass(
+                courseCode: 'CODE-1',
+                courseName: '第$week周课程',
+                dayOfWeek: 1,
+                beginSection: 1,
+                endSection: 2,
+              ),
+            ],
           ),
-        ),
-      ],
-    );
+        );
+    final now = DateTime.now();
+    store
+        .dynamicSlot<ReadResult<WeeklySchedule>>(
+          const ScheduleWeekKey(term: 'term', week: 1),
+        )
+        .seed(weekSchedule(1), updatedAt: now);
+    store
+        .dynamicSlot<ReadResult<WeeklySchedule>>(
+          const ScheduleWeekKey(term: 'term', week: 2),
+        )
+        .seed(weekSchedule(2), updatedAt: now);
 
-    var revision = 1;
-    var snapshot = weekSnapshot(1, revision);
-    late StateSetter update;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: StatefulBuilder(
-            builder: (context, setState) {
-              update = setState;
-              return FeatureFeedView(
-                snapshot: snapshot,
-                cacheEpoch: 0,
-                onBack: () {},
-                onRetry: () async {},
-                onQuery: (query) async {
-                  update(() {
-                    snapshot = weekSnapshot(query.week ?? 1, ++revision);
-                  });
-                },
-                pageBuilder: (page) => ScheduleDetailView.forPage(
-                  page,
-                  loadWeeks: (_, _) async => FeatureResult.success(
-                    details: [_week(1), _week(2)],
-                    resolvedRoute: ConnectionMode.direct,
-                  ),
-                  visible: true,
-                  readCacheEpoch: 0,
-                ),
-              );
-            },
+          body: SchedulePage(
+            store: store,
+            cacheEpoch: 0,
+            initialTerm: 'term',
+            initialWeek: 1,
+            loadTerms: (_) async => const ReadResult<List<Term>>(data: []),
+            loadWeeks: (_, _) async => ReadResult<List<Week>>(
+              data: [_week(1), _week(2)],
+              resolvedRoute: ConnectionMode.direct,
+            ),
           ),
         ),
       ),
@@ -258,56 +215,46 @@ void main() {
   });
 }
 
-FeatureDetail _week(int n, {bool vpn = false}) => FeatureDetail(
-  title: '第$n周',
-  presentation: WeekPresentation(
-    requestTerm: 'term',
-    responseTerm: 'term',
-    number: n,
-    current: n == 1,
-    startDate: vpn
-        ? '2026-10-05'
-        : n == 1
-        ? '2026-09-07'
-        : '2026-09-14',
-    endDate: '',
-  ),
+Week _week(int n, {bool vpn = false}) => Week(
+  term: 'term',
+  serialNumber: n,
+  name: '第$n周',
+  curWeek: n == 1,
+  startDate: vpn
+      ? '2026-10-05'
+      : n == 1
+      ? '2026-09-07'
+      : '2026-09-14',
+  endDate: '',
 );
 
 class _Harness {
-  FeatureQuery query = const FeatureQuery(
-    view: FeatureQueryView.scheduleWeek,
-    term: 'term',
-    week: 1,
-  );
-  FeatureLoadStatus status = FeatureLoadStatus.success;
+  String term = 'term';
+  int week = 1;
+  bool loading = false;
+  bool settled = true;
   ConnectionMode? route = ConnectionMode.direct;
-  DataEvidence? evidence;
   int epoch = 0, loads = 0;
-  List<FeatureDetail>? metadata;
-  Future<FeatureResult>? pending;
-  WeekPresentation? header;
-  final queries = <FeatureQuery>[];
+  List<Week>? metadata;
+  Future<ReadResult<List<Week>>>? pending;
+  Week? header;
+  final selectedWeeks = <int>[];
   Widget build({Key? key}) => MaterialApp(
     home: Scaffold(
       body: ScheduleFlow(
         key: key,
-        query: query,
+        term: term,
+        week: week,
         visible: true,
         epoch: epoch,
-        onQuery: (q) async => queries.add(q),
-        snapshot: FeatureSnapshot(
-          feature: FeatureId.schedule,
-          status: status,
-          resolvedRoute: route,
-          evidence: evidence,
-          readContext: FeatureReadContext(query: query, requestRevision: 1),
-        ),
+        loading: loading,
+        settled: settled,
+        onSelectWeek: (_, w) async => selectedWeeks.add(w),
         loadWeeks: (_, _) async {
           loads++;
           return pending ??
-              FeatureResult.success(
-                details:
+              ReadResult<List<Week>>(
+                data:
                     metadata ??
                     [
                       _week(1, vpn: route == ConnectionMode.webVpn),

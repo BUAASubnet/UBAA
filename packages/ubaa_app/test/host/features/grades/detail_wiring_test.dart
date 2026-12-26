@@ -13,24 +13,20 @@ void main() {
     const term1 = '2025-2026-2';
     const term2 = '2026-2027-1';
     final client = FakeBridgeSessionClient(accountId: 'fixture')
-      ..remoteCoreData[CoreSlotId.scheduleTerms] = const FeatureResult.success(
+      ..remoteCoreData[CoreSlotId.scheduleTerms] = const ReadResult<List<Term>>(
         resolvedRoute: ConnectionMode.direct,
-        details: [
-          FeatureDetail(
-            title: '2025-2026 春季',
-            presentation: TermPresentation(
-              code: term1,
-              selected: false,
-              index: 0,
-            ),
+        data: <Term>[
+          Term(
+            itemCode: term1,
+            itemName: '2025-2026 春季',
+            selected: false,
+            itemIndex: 0,
           ),
-          FeatureDetail(
-            title: '2026-2027 秋季',
-            presentation: TermPresentation(
-              code: term2,
-              selected: true,
-              index: 1,
-            ),
+          Term(
+            itemCode: term2,
+            itemName: '2026-2027 秋季',
+            selected: true,
+            itemIndex: 1,
           ),
         ],
       )

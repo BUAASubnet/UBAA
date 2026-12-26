@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:ubaa_app/domain.dart' show FeatureResult, ReadMetadata;
+import 'package:ubaa_app/domain.dart' show ReadMetadata;
 
 import '../bridge/bridge_adapter.dart';
 import 'dynamic_slot_registry.dart';
@@ -208,20 +208,7 @@ final class LocalSlotHydrator {
           shouldRetainCompleteSpoc(slot.value.data, data)) {
         return;
       }
-      final effectiveData =
-          allowDuringInFlight &&
-              data is FeatureResult &&
-              data.error != null &&
-              data.evidence?.complete == false
-          ? FeatureResult.success(
-              summary: data.summary,
-              overview: data.overview,
-              details: data.details,
-              resolvedRoute: data.resolvedRoute,
-              pagination: data.pagination,
-              evidence: data.evidence,
-            )
-          : _batchData(data, allowDuringInFlight);
+      final effectiveData = _batchData(data, allowDuringInFlight);
       final at =
           cachedCoreSlotTimestamp(effectiveData) ??
           slot.value.updatedAt ??

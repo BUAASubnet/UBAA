@@ -90,15 +90,15 @@ AgendaEntry event(
   );
 }
 
-List<WeekPresentation> weeks([int first = 0, int count = 4]) => [
+List<Week> weeks([int first = 0, int count = 4]) => [
   for (var index = 0; index < count; index++)
-    WeekPresentation(
-      requestTerm: term,
-      responseTerm: term,
-      number: index + 1,
-      current: index == 0,
+    Week(
+      term: term,
+      serialNumber: index + 1,
+      curWeek: index == 0,
       startDate: homeDateKey(wall(first + 7 * index)),
       endDate: homeDateKey(wall(first + 7 * index + 6)),
+      name: '第${index + 1}周',
     ),
 ];
 AgendaObservation observed(
@@ -181,7 +181,7 @@ List<AgendaEntry> example() => [
 Map<String, dynamic> snapshot(
   List<AgendaEntry> entries, {
   DateTime? build,
-  List<WeekPresentation>? index,
+  List<Week>? index,
   List<AgendaSource>? sources,
   List<Map<String, Object?>> semesters = const [],
   CacheMaintenanceFailure? failure,

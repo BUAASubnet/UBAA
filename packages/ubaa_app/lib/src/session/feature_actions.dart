@@ -128,7 +128,10 @@ extension FeatureActions on AuthenticatedSession {
     return slot.data ?? const ReadResult<List<Term>>(data: <Term>[]);
   }
 
-  Future<FeatureResult> loadTerms(CoreSlotId id, bool forceRefresh) async {
+  Future<ReadResult<List<Term>>> loadTerms(
+    CoreSlotId id,
+    bool forceRefresh,
+  ) async {
     await store.refreshCoreSlot(
       id,
       userInitiated: forceRefresh,
@@ -136,24 +139,25 @@ extension FeatureActions on AuthenticatedSession {
     );
     final slot = store.coreSlot(id).value;
     if (slot.issue != null) throw slot.issue!;
-    return slot.data as FeatureResult? ?? const FeatureResult.empty();
+    return slot.data as ReadResult<List<Term>>? ??
+        const ReadResult<List<Term>>(data: <Term>[]);
   }
 
-  Future<FeatureResult> loadScheduleWeeks(
+  Future<ReadResult<List<Week>>> loadScheduleWeeks(
     String termCode,
     bool forceRefresh,
   ) async {
     final trimmed = termCode.trim();
     if (trimmed.isNotEmpty) {
       final key = ScheduleWeeksKey(trimmed);
-      await store.refreshDynamicSlot<FeatureResult>(
+      await store.refreshDynamicSlot<ReadResult<List<Week>>>(
         key,
         userInitiated: forceRefresh,
         forceRefresh: forceRefresh,
       );
-      final slot = store.dynamicSlot<FeatureResult>(key).value;
+      final slot = store.dynamicSlot<ReadResult<List<Week>>>(key).value;
       if (slot.issue != null) throw slot.issue!;
-      return slot.data ?? const FeatureResult.empty();
+      return slot.data ?? const ReadResult<List<Week>>(data: <Week>[]);
     }
     await store.refreshCoreSlot(
       CoreSlotId.scheduleWeeks,
@@ -162,7 +166,7 @@ extension FeatureActions on AuthenticatedSession {
     );
     final slot = store.scheduleWeeks.value;
     if (slot.issue != null) throw slot.issue!;
-    return slot.data ?? const FeatureResult.empty();
+    return slot.data ?? const ReadResult<List<Week>>(data: <Week>[]);
   }
 
   Future<ActionResult> changeBykcCourse(

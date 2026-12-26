@@ -114,19 +114,10 @@ final class ScheduleWidgetCoordinator {
     );
   }
 
-  Future<WeekPresentation?> _resolveWeek(
-    DateTime day,
-    bool Function() current,
-  ) async {
+  Future<Week?> _resolveWeek(DateTime day, bool Function() current) async {
     final store = _auth.store;
     final slot = store.scheduleWeeks;
-    WeekPresentation? matchingWeek() => homeWeekOn(
-      slot.value.data?.details
-              .map((detail) => detail.presentation)
-              .whereType<WeekPresentation>() ??
-          const [],
-      day,
-    );
+    Week? matchingWeek() => homeWeekOn(slot.value.data?.data ?? const [], day);
 
     final existing = matchingWeek();
     if (existing != null) return existing;
@@ -222,7 +213,7 @@ final class ScheduleWidgetCoordinator {
                       (progress?.weekCount ?? 0) >= 4 ||
                       (week != null &&
                           settings.weekDoneKey ==
-                              '${week.responseTerm}:${week.number}'),
+                              '${week.term}:${week.serialNumber}'),
                   ygdkTermDone:
                       (progress?.observedTermCount ?? 0) >= 16 ||
                       (agendaTerm.isNotEmpty &&
@@ -233,43 +224,52 @@ final class ScheduleWidgetCoordinator {
                 return null;
               }
             },
-      readCache: (query) async {
-        final store = _auth.store;
-        FeatureResult? res;
-        if (query.view == FeatureQueryView.scheduleTerms) {
-          res = store.scheduleTerms.value.data;
-        } else if (query.view == FeatureQueryView.scheduleWeeks) {
-          res = query.term != null && query.term != agendaTerm
-              ? await client.readLocalDynamicSlot(ScheduleWeeksKey(query.term!))
-                    as FeatureResult?
-              : store.scheduleWeeks.value.data;
-        } else if (query.view == FeatureQueryView.scheduleWeek) {
-          res = query.term != null && query.week != null
-              ? await client.readLocalDynamicSlot(
-                      ScheduleWeekKey(term: query.term!, week: query.week!),
-                    )
-                    as FeatureResult?
-              : store.scheduleWeek.value.data;
-        } else {
-          res = store.scheduleToday.value.data;
-        }
-        if (res == null) return null;
-        return CachedFeatureProjection(
-          accountId: owner,
-          feature: FeatureId.schedule,
-          route: res.resolvedRoute ?? ConnectionMode.direct,
-          query: query,
-          complete: res.evidence?.complete ?? true,
-          details: res.details,
-          overview: res.overview,
-          fetchedAt: res.evidence?.fetchedAt ?? DateTime.now(),
-        );
-      },
+      cache: (
+        readTerms: () async =>
+            _withOwner(_auth.store.scheduleTerms.value.data, owner),
+        readWeeks: (term) async {
+          final res = term != agendaTerm
+              ? await client.readLocalDynamicSlot(ScheduleWeeksKey(term))
+                    as ReadResult<List<Week>>?
+              : _auth.store.scheduleWeeks.value.data;
+          return _withOwner(res, owner);
+        },
+        readWeek: (term, week) async {
+          final res =
+              await client.readLocalDynamicSlot(
+                    ScheduleWeekKey(term: term, week: week),
+                  )
+                  as ReadResult<WeeklySchedule>?;
+          return _withOwner(res, owner);
+        },
+      ),
       owner: owner,
       isCurrent: current,
     );
     if (!current()) return;
     await gateway.publish(scope, snapshot);
+  }
+
+  ReadResult<T>? _withOwner<T>(ReadResult<T>? res, String owner) {
+    if (res == null) return null;
+    final ev = res.evidence;
+    if (ev != null && ev.accountId.isNotEmpty) return res;
+    return ReadResult<T>(
+      data: res.data,
+      resolvedRoute: res.resolvedRoute ?? ConnectionMode.direct,
+      evidence: DataEvidence(
+        accountId: owner,
+        origin: ev?.origin ?? DataOrigin.persisted,
+        fetchedAt: ev?.fetchedAt ?? DateTime.now(),
+        complete: ev?.complete ?? true,
+        savedForOffline: ev?.savedForOffline ?? true,
+        scopeDate: ev?.scopeDate,
+        scopeTerm: ev?.scopeTerm,
+        cacheFailure: ev?.cacheFailure,
+      ),
+      pagination: res.pagination,
+      partialError: res.partialError,
+    );
   }
 
   void dispose() {

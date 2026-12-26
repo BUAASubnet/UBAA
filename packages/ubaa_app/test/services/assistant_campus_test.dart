@@ -8,29 +8,23 @@ void main() {
   late FakeBridgeSessionClient client;
   late ResourceStore store;
   const term = 'fixture';
-  const weeks = FeatureResult.success(
-    details: [
-      FeatureDetail(
-        title: '第一周',
-        presentation: WeekPresentation(
-          requestTerm: term,
-          responseTerm: term,
-          number: 1,
-          current: true,
-          startDate: '2026-12-07',
-          endDate: '2026-12-13',
-        ),
+  const weeks = ReadResult<List<Week>>(
+    data: <Week>[
+      Week(
+        name: '第一周',
+        term: term,
+        serialNumber: 1,
+        curWeek: true,
+        startDate: '2026-12-07',
+        endDate: '2026-12-13',
       ),
-      FeatureDetail(
-        title: '第二周',
-        presentation: WeekPresentation(
-          requestTerm: term,
-          responseTerm: term,
-          number: 2,
-          current: false,
-          startDate: '2026-12-14',
-          endDate: '2026-12-20',
-        ),
+      Week(
+        name: '第二周',
+        term: term,
+        serialNumber: 2,
+        curWeek: false,
+        startDate: '2026-12-14',
+        endDate: '2026-12-20',
       ),
     ],
   );

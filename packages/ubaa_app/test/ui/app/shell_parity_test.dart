@@ -70,8 +70,8 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('查看原页面'));
       }
-      await tester.pump();
-      expect(queries.first.view, FeatureQueryView.summary);
+      await tester.pumpAndSettle();
+      expect(queries.single.view, FeatureQueryView.scheduleWeek);
       expect(queries.first.term, navigation.term);
       expect(queries.first.week, navigation.week);
     });
@@ -92,8 +92,7 @@ void main() {
             (_) async => fail('精确周链接不应重新选择日期对应的学期'),
             () => true,
           );
-      // 查询替身只记录目标，不会更新课表加载状态。
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(queries.last.term, term);
       expect(queries.last.week, week);
       expect(find.widgetWithText(AppBar, '课表'), findsOneWidget);
@@ -130,7 +129,7 @@ void main() {
     final shell = tester.state<WidgetNavigationState>(
       find.byType(UbaaMainShell),
     );
-    final week = Completer<WeekPresentation?>();
+    final week = Completer<Week?>();
     final pending = shell.openWidget(
       WidgetLaunch('schedule', date: DateTime.utc(2026, 11, 16)),
       (_) => week.future,
@@ -141,11 +140,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     week.complete(
-      const WeekPresentation(
-        requestTerm: '合成学期',
-        responseTerm: '合成学期',
-        number: 3,
-        current: false,
+      const Week(
+        term: '合成学期',
+        serialNumber: 3,
+        name: '第3周',
+        curWeek: false,
         startDate: '2026-11-16',
         endDate: '2026-11-22',
       ),
@@ -332,23 +331,13 @@ void main() {
       tester,
       tab: UiDestination.study,
       onBykcCourseAction: (_, __) => writeGate.future,
-      bykcDetails: const [
-        FeatureDetail(
-          title: '合成博雅',
-          actions: [
-            BykcSelectAction(
-              courseId: 42,
-              eligibility: ActionEligibility.allowed,
-            ),
-          ],
-        ),
-      ],
+      bykcCourse: '合成博雅',
     );
     tester.view.physicalSize = const Size(900, 874);
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(Card, FeatureId.bykc.title));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(OutlinedButton, '选课'));
+    await tester.tap(find.widgetWithText(FilledButton, '选课'));
     await tester.pump();
     final popScope = tester.widget<PopScope<void>>(
       find.byType(PopScope<void>).first,

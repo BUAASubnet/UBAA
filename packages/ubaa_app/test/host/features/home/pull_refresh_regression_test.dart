@@ -9,26 +9,24 @@ import '../../support/host_harness.dart';
 
 const _account = 'b1b2c3d4e5f678901234567890abcdef';
 
-FeatureResult _course(String title) => FeatureResult.success(
-  summary: '1 门课程',
-  evidence: DataEvidence(
-    accountId: _account,
-    origin: DataOrigin.online,
-    fetchedAt: DateTime.now(),
-    complete: true,
-    savedForOffline: true,
-    scopeDate: homeDateKey(homeCampusTime(DateTime.now())),
-  ),
-  details: [
-    FeatureDetail(
-      title: title,
-      presentation: const TodayCoursePresentation(
-        time: '10:00-11:35',
-        place: '合成教室',
-      ),
+ReadResult<BridgeTodaySchedule> _course(String title) {
+  final now = DateTime.now();
+  final date = homeDateKey(homeCampusTime(now));
+  return ReadResult<BridgeTodaySchedule>(
+    evidence: DataEvidence(
+      accountId: _account,
+      origin: DataOrigin.online,
+      fetchedAt: now,
+      complete: true,
+      savedForOffline: true,
+      scopeDate: date,
     ),
-  ],
-);
+    data: BridgeTodaySchedule(
+      date: date,
+      classes: [TodayClass(bizName: title, time: '10:00-11:35', place: '合成教室')],
+    ),
+  );
+}
 
 void main() {
   testWidgets('首页下拉期间保留原课程，强制重读今日课表和待办来源后更新课程', (tester) async {

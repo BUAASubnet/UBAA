@@ -188,14 +188,38 @@ Future<void> mount(
     updatedAt: DateTime.utc(2026, 9, 20, 15),
     stale: !cacheFailure,
   );
+  store.scheduleToday.seed(
+    ReadResult<BridgeTodaySchedule>(
+      resolvedRoute: ConnectionMode.direct,
+      evidence: DataEvidence(
+        accountId: 'synthetic',
+        origin: DataOrigin.persisted,
+        fetchedAt: DateTime.utc(2026, 9, 20, 15),
+        complete: true,
+        savedForOffline: true,
+        scopeDate: date,
+      ),
+      data: BridgeTodaySchedule(
+        date: date,
+        classes: empty
+            ? const []
+            : const [
+                TodayClass(bizName: '昨日合成课程', time: '08:00', place: '合成教室'),
+              ],
+      ),
+    ),
+    updatedAt: DateTime.utc(2026, 9, 20, 15),
+    stale: true,
+  );
   await withClock(Clock.fixed(DateTime.utc(2026, 9, 20, 16, 5)), () async {
     await tester.pumpWidget(
       MaterialApp(
         home: HomeShellHarness(
           project: homeTodoFixture,
           loadSupplement: failSupplement
-              ? (_, __) async => FeatureResult.failure(
-                  const UiError(
+              ? (_, _) async => const ReadResult<List<Week>>(
+                  data: <Week>[],
+                  partialError: UiError(
                     code: UbaaErrorCode.networkError,
                     title: '网络不可用',
                     message: '合成失败',
@@ -205,51 +229,7 @@ Future<void> mount(
           fixture: ShellFixture(
             homeClock: clock,
             store: store,
-            snapshots: {
-              for (final id in FeatureId.values)
-                id: FeatureSnapshot(feature: id),
-              FeatureId.judge: partial || cacheFailure
-                  ? FeatureSnapshot(
-                      feature: FeatureId.judge,
-                      status: cacheFailure
-                          ? FeatureLoadStatus.success
-                          : FeatureLoadStatus.stale,
-                      evidence: DataEvidence(
-                        accountId: 'synthetic',
-                        origin: DataOrigin.online,
-                        fetchedAt: DateTime.utc(2026, 9, 20, 15),
-                        complete: cacheFailure,
-                        savedForOffline: !cacheFailure,
-                        cacheFailure: cacheFailureKind,
-                      ),
-                    )
-                  : CachedFeatureProjection(
-                      feature: FeatureId.judge,
-                      accountId: 'synthetic',
-                      route: ConnectionMode.direct,
-                      fetchedAt: DateTime.utc(2026, 9, 20, 15),
-                      complete: true,
-                    ).toSnapshot(),
-              FeatureId.schedule: CachedFeatureProjection(
-                feature: FeatureId.schedule,
-                accountId: 'synthetic',
-                route: ConnectionMode.direct,
-                fetchedAt: DateTime.utc(2026, 9, 20, 15),
-                complete: true,
-                scopeDate: date,
-                details: empty
-                    ? []
-                    : const [
-                        FeatureDetail(
-                          title: '昨日合成课程',
-                          presentation: TodayCoursePresentation(
-                            time: '08:00',
-                            place: '合成教室',
-                          ),
-                        ),
-                      ],
-              ).toSnapshot(),
-            },
+            snapshots: resolvedHomeSnapshots(),
           ),
         ),
       ),

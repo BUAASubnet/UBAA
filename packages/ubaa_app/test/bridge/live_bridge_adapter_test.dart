@@ -118,8 +118,9 @@ void main() {
         accountEpoch: 1,
       );
       final schedule = mapBootstrapSnapshot(snapshot).todaySchedule!;
-      expect(schedule.isEmpty, complete);
-      expect(schedule.error == null, complete);
+      expect(schedule.data.classes, isEmpty);
+      expect(schedule.partialError == null, complete);
+      expect(schedule.evidence!.complete, complete);
       expect(schedule.evidence!.scopeDate, '2026-09-21');
       expect(
         schedule.evidence!.fetchedAt.millisecondsSinceEpoch,
@@ -131,7 +132,6 @@ void main() {
   test('日程库尚未打开时不发布未核对的在线待办', () async {
     final view = await projectLiveHomeTodos(
       HomeTodoRequest(
-        snapshots: const {},
         now: DateTime.utc(2026, 12, 8),
         accountId: 'fixture-user',
       ),

@@ -2,26 +2,44 @@ import 'dart:math' as math;
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import 'detail.dart' show uiShowScheduleDetails, uiShowScheduleGroup;
-import 'flow.dart' show ScheduleWeekScope;
-import 'colors.dart' show ScheduleCourseColors;
+
+import '../../shared/layout/seven_day_grid.dart';
 import '../../shared/schedule_values.dart' show uiScheduled, uiWeekdays;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../theme.dart' show UbaaTheme;
-import '../../shared/layout/seven_day_grid.dart';
+import 'colors.dart' show ScheduleCourseColors;
+import 'detail.dart' show uiShowScheduleDetails, uiShowScheduleGroup;
+import 'flow.dart' show ScheduleWeekScope;
 
 /// 冻结旧版的七日节次网格；时间缺失或冲突不造成课程丢失。
 class ScheduleContent extends StatefulWidget {
   const ScheduleContent({
-    required this.details,
-    this.timeline,
+    super.key,
+    required this.courses,
+    this.sectionTimes,
+    this.scheduleCode,
     this.timeSource,
     this.emptyMessage = '本周暂无课程',
   });
-  final ScheduleWeekOverview? timeline;
-  final List<FeatureDetail> details;
-  final List<FeatureDetail>? timeSource;
+
+  factory ScheduleContent.fromSchedule(
+    WeeklySchedule schedule, {
+    Key? key,
+    String emptyMessage = '本周暂无课程',
+  }) => ScheduleContent(
+    key: key,
+    courses: schedule.arrangedList,
+    sectionTimes: schedule.sectionTimes,
+    scheduleCode: schedule.code,
+    emptyMessage: emptyMessage,
+  );
+
+  final List<CourseClass> courses;
+  final List<SectionTime>? sectionTimes;
+  final String? scheduleCode;
+  final List<CourseClass>? timeSource;
   final String emptyMessage;
+
   @override
   State<ScheduleContent> createState() => _ScheduleContentState();
 }
@@ -35,57 +53,48 @@ class _ScheduleContentState extends State<ScheduleContent> {
       final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
       final dates = ScheduleWeekScope.of(context)?.headerDateLabels;
       final colors = ScheduleWeekScope.colorsOf(context) ?? _colors;
-      colors.register(widget.timeSource ?? widget.details);
+      colors.register(widget.timeSource ?? widget.courses);
       final gutter = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
       // 七列始终占满屏宽：左右滑动留给切换周次，不做横向滚动。
       final width = constraints.maxWidth - gutter * 2;
       final periodHeight = 64 * scale;
-      final times =
-          widget.timeline?.sectionTimes ??
-          scheduleSectionTimes(
-            courses: (widget.timeSource ?? widget.details)
-                .map((d) => d.presentation)
-                .whereType<ScheduleCoursePresentation>(),
-          );
+      final times = scheduleSectionTimes(
+        explicit: widget.sectionTimes ?? const [],
+        courses: widget.timeSource ?? widget.courses,
+        code: widget.scheduleCode,
+      );
       // 给五字符时间留足宽度，避免两行时间再次自动折行。
       final axisWidth = 52 * scale;
       final groups = <_ScheduleBlock>[];
       (int, int)? overlap;
-      final unknown = <FeatureDetail>[];
+      final unknown = <CourseClass>[];
       var periods = math.max(14, times.length);
-      for (final detail in widget.details) {
-        final p = detail.presentation! as ScheduleCoursePresentation;
-        if (!uiScheduled(p)) {
-          unknown.add(detail);
+      for (final course in widget.courses) {
+        if (!uiScheduled(course)) {
+          unknown.add(course);
           continue;
         }
-        periods = math.max(periods, p.endSection!);
+        periods = math.max(periods, course.endSection!);
       }
       // 同一天相交的时间段合并为可打开的课程组，避免后画课程遮掉前者。
       for (var day = 1; day <= 7; day++) {
-        final courses =
-            widget.details.where((d) {
-              final p = d.presentation! as ScheduleCoursePresentation;
-              return uiScheduled(p) && p.dayOfWeek == day;
-            }).toList()..sort(
-              (a, b) => (a.presentation! as ScheduleCoursePresentation)
-                  .beginSection!
-                  .compareTo(
-                    (b.presentation! as ScheduleCoursePresentation)
-                        .beginSection!,
-                  ),
-            );
-        for (final detail in courses) {
-          final p = detail.presentation! as ScheduleCoursePresentation;
+        final dayCourses =
+            widget.courses
+                .where((c) => uiScheduled(c) && c.dayOfWeek == day)
+                .toList()
+              ..sort((a, b) => a.beginSection!.compareTo(b.beginSection!));
+        for (final course in dayCourses) {
           if (groups.isNotEmpty &&
               groups.last.day == day &&
-              p.beginSection! <= groups.last.end) {
-            overlap ??= (day, p.beginSection!);
-            groups.last.end = math.max(groups.last.end, p.endSection!);
-            groups.last.details.add(detail);
+              course.beginSection! <= groups.last.end) {
+            overlap ??= (day, course.beginSection!);
+            groups.last.end = math.max(groups.last.end, course.endSection!);
+            groups.last.courses.add(course);
           } else {
             groups.add(
-              _ScheduleBlock(day, p.beginSection!, p.endSection!, [detail]),
+              _ScheduleBlock(day, course.beginSection!, course.endSection!, [
+                course,
+              ]),
             );
           }
         }
@@ -185,7 +194,7 @@ class _ScheduleContentState extends State<ScheduleContent> {
                   key: const ValueKey('schedule-grid-scroll'),
                   padding: const EdgeInsets.only(bottom: 16),
                   children: [
-                    if (widget.details.isEmpty)
+                    if (widget.courses.isEmpty)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         child: Center(child: Text(widget.emptyMessage)),
@@ -213,7 +222,7 @@ class _ScheduleContentState extends State<ScheduleContent> {
                             child: _ScheduleCell(
                               group: group,
                               background: colors.background(
-                                group.details.first,
+                                group.courses.first,
                                 Theme.of(context).brightness,
                               ),
                             ),
@@ -264,21 +273,16 @@ class _ScheduleContentState extends State<ScheduleContent> {
                                 padding: EdgeInsets.symmetric(vertical: 12),
                                 child: Text('时间待定'),
                               ),
-                              for (final detail in unknown)
+                              for (final course in unknown)
                                 Card(
                                   child: ListTile(
-                                    title: Text(detail.title),
+                                    title: Text(course.courseName),
                                     subtitle: Text(
-                                      uiNonBlank(
-                                            (detail.presentation!
-                                                    as ScheduleCoursePresentation)
-                                                .place,
-                                          ) ??
-                                          '地点待公布',
+                                      uiNonBlank(course.placeName) ?? '地点待公布',
                                     ),
                                     trailing: const Icon(Icons.chevron_right),
                                     onTap: () =>
-                                        uiShowScheduleDetails(context, detail),
+                                        uiShowScheduleDetails(context, course),
                                   ),
                                 ),
                             ],
@@ -303,7 +307,7 @@ class _ScheduleAxis extends StatelessWidget {
     required this.periods,
     required this.times,
   });
-  final List<ScheduleSectionTime> times;
+  final List<SectionTime> times;
   final double width, rowHeight;
   final int periods;
   @override
@@ -355,10 +359,10 @@ class _ScheduleAxis extends StatelessWidget {
 String _weekday(int day) => uiWeekdays[day - 1].replaceFirst('星期', '周');
 
 class _ScheduleBlock {
-  _ScheduleBlock(this.day, this.begin, this.end, this.details);
+  _ScheduleBlock(this.day, this.begin, this.end, this.courses);
   final int day, begin;
   int end;
-  final List<FeatureDetail> details;
+  final List<CourseClass> courses;
 }
 
 class _ScheduleCell extends StatelessWidget {
@@ -367,10 +371,9 @@ class _ScheduleCell extends StatelessWidget {
   final _ScheduleBlock group;
   @override
   Widget build(BuildContext context) {
-    final detail = group.details.first;
-    final p = detail.presentation! as ScheduleCoursePresentation;
+    final course = group.courses.first;
     final foreground = ScheduleCourseColors.foreground(background);
-    final multiple = group.details.length > 1;
+    final multiple = group.courses.length > 1;
     final short = group.end == group.begin;
     return Padding(
       padding: const EdgeInsets.all(1),
@@ -380,8 +383,8 @@ class _ScheduleCell extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(6),
           onTap: () => multiple
-              ? uiShowScheduleGroup(context, group.details)
-              : uiShowScheduleDetails(context, detail),
+              ? uiShowScheduleGroup(context, group.courses)
+              : uiShowScheduleDetails(context, course),
           child: Padding(
             padding: const EdgeInsets.all(4),
             child: Column(
@@ -389,7 +392,7 @@ class _ScheduleCell extends StatelessWidget {
               children: [
                 Flexible(
                   child: Text(
-                    multiple ? '${group.details.length}门课程' : detail.title,
+                    multiple ? '${group.courses.length}门课程' : course.courseName,
                     textAlign: TextAlign.center,
                     maxLines: short ? 2 : 4,
                     overflow: TextOverflow.ellipsis,
@@ -409,10 +412,10 @@ class _ScheduleCell extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 11, color: foreground),
                   ),
-                if (!multiple && uiNonBlank(p.place) != null)
+                if (!multiple && uiNonBlank(course.placeName) != null)
                   Flexible(
                     child: Text(
-                      p.place!,
+                      course.placeName!,
                       textAlign: TextAlign.center,
                       maxLines: short ? 1 : 2,
                       overflow: TextOverflow.ellipsis,
@@ -436,11 +439,7 @@ final _scheduleHmPattern = RegExp(r'^(\d{1,2}):(\d{2})');
 final _scheduleMonthDayPattern = RegExp(r'^(\d{1,2})-(\d{1,2})$');
 
 /// 当前时刻在节次网格中的纵向位置；不在任何节次或课间范围内时不画。
-double? _nowOffset(
-  DateTime now,
-  List<ScheduleSectionTime> times,
-  double rowHeight,
-) {
+double? _nowOffset(DateTime now, List<SectionTime> times, double rowHeight) {
   int? minutes(String? value) {
     final match = _scheduleHmPattern.firstMatch(value ?? '');
     if (match == null) return null;

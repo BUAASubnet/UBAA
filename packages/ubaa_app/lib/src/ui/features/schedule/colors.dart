@@ -31,13 +31,13 @@ class ScheduleCourseColors {
     195,
   ];
 
-  String _key(FeatureDetail detail) => detail.title.trim();
+  String _key(CourseClass course) => course.courseName.trim();
 
   /// 账号切换时由页面清理自己的实例；共享的课程色保留，不影响显示。
   void clear() {}
 
-  void register(Iterable<FeatureDetail> details) {
-    for (final key in details.map(_key).toSet().toList()..sort()) {
+  void register(Iterable<CourseClass> courses) {
+    for (final key in courses.map(_key).toSet().toList()..sort()) {
       _index(key);
     }
   }
@@ -77,8 +77,8 @@ class ScheduleCourseColors {
 
   /// 课程块底色：中等饱和度，浅色与深色主题下都能互相区分。
   /// 深色下各色相调到同一相对亮度，避免蓝紫色的课程块陷进背景。
-  Color background(FeatureDetail detail, Brightness brightness) {
-    final hue = _hue(_key(detail));
+  Color background(CourseClass course, Brightness brightness) {
+    final hue = _hue(_key(course));
     return brightness == Brightness.dark
         ? UbaaTheme.atLuminance(
             HSLColor.fromAHSL(1, hue, .30, .5).toColor(),

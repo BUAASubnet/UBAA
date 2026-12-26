@@ -1,4 +1,5 @@
-import '../feature/presentation.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart' show Week;
+
 import '../feature/schedule/widget_snapshot.dart';
 import 'presentation.dart';
 import 'school.dart';
@@ -73,7 +74,7 @@ bool _sameMap(Map<String, Object?> a, Map<String, Object?> b) {
 }
 
 class _Coverage {
-  _Coverage(String term, List<WeekPresentation> weeks, AgendaQueryResult data) {
+  _Coverage(String term, List<Week> weeks, AgendaQueryResult data) {
     if (term.isEmpty) return;
     final verified = <int>{}, missing = <int>{};
     indexMissing = data.schoolCacheFailure != null;
@@ -100,14 +101,14 @@ class _Coverage {
     for (final week in weeks) {
       final start = widgetWeekDate(week.startDate),
           end = widgetWeekDate(week.endDate);
-      if (week.responseTerm != term ||
-          week.requestTerm != term ||
-          week.number < 1 ||
+      if (week.term != term ||
+          week.serialNumber < 1 ||
           start == null ||
           end == null ||
           end.isBefore(start) ||
-          end.difference(start).inDays > 6)
+          end.difference(start).inDays > 6) {
         continue;
+      }
       final from = _stamp(start), to = _stamp(end);
       if (first == null || from < first!) first = from;
       if (last == null || to > last!) last = to;
@@ -115,8 +116,8 @@ class _Coverage {
         days[date] =
             !days.containsKey(date) &&
             !indexMissing &&
-            verified.contains(week.number) &&
-            !missing.contains(week.number);
+            verified.contains(week.serialNumber) &&
+            !missing.contains(week.serialNumber);
       }
     }
   }
@@ -148,7 +149,7 @@ ScheduleWidgetSnapshot buildWidgetSnapshot({
   required List<Map<String, Object?>> semesters,
   required DateTime now,
   required String term,
-  required List<WeekPresentation> weeks,
+  required List<Week> weeks,
   required AgendaQueryResult? agenda,
 }) {
   final start = widgetDayStart(now), end = start + 14 * _day;

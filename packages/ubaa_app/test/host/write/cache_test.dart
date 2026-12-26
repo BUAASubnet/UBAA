@@ -19,9 +19,13 @@ void main() {
     client
       ..onFetchCoreSlot = (id, _, _) async {
         if (id == CoreSlotId.spocCourses) return const <SpocCourse>[];
-        if (id == CoreSlotId.importedSchedule) return const <CourseHubWeek>[];
-        if (id == CoreSlotId.scheduleTerms) return const FeatureResult.empty();
-        if (id == CoreSlotId.ygdk ||
+        if (id == CoreSlotId.importedSchedule) {
+          return const <BridgeCourseHubWeek>[];
+        }
+        if (id == CoreSlotId.scheduleTerms ||
+            id == CoreSlotId.scheduleToday ||
+            id == CoreSlotId.scheduleWeeks ||
+            id == CoreSlotId.ygdk ||
             id == CoreSlotId.signinToday ||
             id == CoreSlotId.cgyyOrders ||
             id == CoreSlotId.exams ||
@@ -29,14 +33,7 @@ void main() {
             id == CoreSlotId.judgeSummaries) {
           return client.defaultCoreValue(id);
         }
-        if (id != CoreSlotId.bykcChosen) {
-          return const {
-                CoreSlotId.scheduleToday,
-                CoreSlotId.scheduleWeeks,
-              }.contains(id)
-              ? const FeatureResult.empty()
-              : null;
-        }
+        if (id != CoreSlotId.bykcChosen) return null;
         if (!writeGate.isCompleted) {
           return const ReadResult<List<BykcChosenCourse>>(
             resolvedRoute: ConnectionMode.direct,

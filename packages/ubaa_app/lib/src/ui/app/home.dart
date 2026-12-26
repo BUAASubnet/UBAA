@@ -53,7 +53,7 @@ class HomeView extends StatefulWidget {
   final bool visible;
   final ValueChanged<HomeTodo> onTodoTap;
   final SigninCallbacks signin;
-  final void Function(WeekPresentation, YgdkOverview)? onObserveProgress;
+  final void Function(Week, YgdkOverview)? onObserveProgress;
   final GradeScoreNotice? gradeScoreNotice;
   final VoidCallback? onOpenGradeNotice, onDismissGradeNotice, onViewAllTodos;
 
@@ -106,7 +106,7 @@ class HomeViewState extends State<HomeView> {
   DateTime get _now => widget.state.now;
   bool _signinQrOpen = false;
   String? _refreshingSignin;
-  (WeekPresentation, YgdkOverview)? _lastObservedProgress;
+  (Week, YgdkOverview)? _lastObservedProgress;
   bool _todosExpanded = false;
 
   Future<void> _openSigninQr(HomeTodo item) async {
@@ -167,12 +167,12 @@ class HomeViewState extends State<HomeView> {
   @override
   Widget build(BuildContext context) {
     final campusNow = homeCampusTime(_now);
-    final sources = widget.state.sources;
+    final sources = widget.state.sourceSlots;
 
     final scope = AccountScopeScope.effectiveScopeOf(context);
     final courseSection = HomeScheduleSection(
       state: widget.state.schedule,
-      weekResult: widget.state.week,
+      weeks: widget.state.scheduleWeeks?.data?.data ?? const <Week>[],
       now: campusNow,
       onRetry: () => widget.onRetryFeature(FeatureId.schedule),
       onOpenSchedule: () => widget.onFeatureTap(FeatureId.schedule),
@@ -299,10 +299,8 @@ class HomeViewState extends State<HomeView> {
       ),
       const SizedBox(height: 12),
     ],
-    if (widget.state.sources.values.any(
-      (s) =>
-          s.status != FeatureLoadStatus.loading &&
-          s.evidence?.cacheFailure == CacheError.capacity,
+    if (widget.state.sourceSlots.values.any(
+      (s) => !s.isBusy && s.data?.evidence?.cacheFailure == CacheError.capacity,
     ))
       const Padding(
         padding: EdgeInsets.only(bottom: 12),
@@ -314,11 +312,10 @@ class HomeViewState extends State<HomeView> {
     final scope = AccountScopeScope.effectiveScopeOf(context);
     if (!featureAudience(FeatureId.ygdk).matches(scope)) return;
     final weeks =
-        widget.state.week?.details
-            .map((d) => d.presentation)
-            .whereType<WeekPresentation>()
-            .toList() ??
-        [];
+        widget.state.scheduleWeeks?.data?.data
+            .where((w) => w.curWeek)
+            .toList(growable: false) ??
+        const <Week>[];
     final week = weeks.length == 1 ? weeks.single : null;
     final ygdk = widget.state.ygdk;
     final ygdkResult = ygdk?.data;
@@ -372,7 +369,7 @@ class HomeViewState extends State<HomeView> {
   Widget _buildTodos(
     BuildContext context,
     DateTime campusNow,
-    Map<FeatureId, FeatureSnapshot> sources,
+    Map<FeatureId, SlotState<ReadResult<dynamic>>> sources,
     List<HomeTodo> tasks,
     List<(HomeTodo, int)> preview,
     int limit,
@@ -389,22 +386,26 @@ class HomeViewState extends State<HomeView> {
     ].where((f) => featureAudience(f).matches(scope)).toList(growable: false);
     final hasFailed =
         widget.state.projectionFailure != null ||
-        features.any(
-          (feature) =>
-              sources[feature]?.error != null ||
-              sources[feature]?.status == FeatureLoadStatus.failure,
-        );
+        features.any((feature) {
+          final s = sources[feature];
+          return s != null &&
+              (s.issue != null || (!s.isBusy && s.data?.partialError != null));
+        });
     final loading =
         !widget.state.hasCachedTodos &&
-        features.any(
-          (feature) => sources[feature]?.status == FeatureLoadStatus.loading,
-        );
+        features.any((feature) => sources[feature]?.isBusy ?? false);
     final showingTodoSkeleton =
         tasks.isEmpty && (!widget.state.projected || loading);
+    final judgeSlot = sources[FeatureId.judge];
     final judgeRefining =
-        !widget.state.offline && (sources[FeatureId.judge]?.refining ?? false);
+        !widget.state.offline &&
+        judgeSlot != null &&
+        judgeSlot.activity == SyncActivity.silentRevalidating &&
+        judgeSlot.hasData;
     final showJudgeRefiningBar =
-        judgeRefining && !showingTodoSkeleton && !_showsScheduleSkeleton();
+        judgeRefining &&
+        !showingTodoSkeleton &&
+        !widget.state.schedule.needsPlaceholder;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -462,25 +463,6 @@ class HomeViewState extends State<HomeView> {
           ),
       ],
     );
-  }
-
-  bool _showsScheduleSkeleton() {
-    final schedule = widget.state.schedule;
-    final snapshot = schedule.snapshot;
-    if (snapshot.details.any(
-      (d) => d.presentation is TodayCoursePresentation,
-    )) {
-      return false;
-    }
-    final loading =
-        snapshot.status == FeatureLoadStatus.loading &&
-        snapshot.evidence == null &&
-        snapshot.updatedAt == null;
-    return loading ||
-        (!schedule.remote &&
-            snapshot.evidence == null &&
-            snapshot.updatedAt == null &&
-            snapshot.status == FeatureLoadStatus.idle);
   }
 
   bool get _hasConfirmedEmptyCache =>
@@ -669,9 +651,7 @@ class FeatureGridView extends StatelessWidget {
     if (state == null) return null;
     if (feature == FeatureId.schedule) {
       final schedule = state.schedule;
-      final count = schedule.snapshot.details
-          .where((d) => d.presentation is TodayCoursePresentation)
-          .length;
+      final count = schedule.slot.data?.data.classes.length ?? 0;
       if (count == 0) return null;
       return '${schedule.tomorrow ? '明天' : '今天'} $count 节课';
     }

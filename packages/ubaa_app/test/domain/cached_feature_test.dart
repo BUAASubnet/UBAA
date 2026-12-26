@@ -20,10 +20,6 @@ void main() {
               eligibility: ActionEligibility.allowed,
             ),
           ],
-          presentation: TodayCoursePresentation(
-            time: '08:00-09:35',
-            place: '合成教室',
-          ),
         ),
       ],
     );

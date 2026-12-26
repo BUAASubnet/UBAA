@@ -140,6 +140,7 @@ class _GradesPageState extends State<GradesPage> {
     builder: (context) => StatefulBuilder(
       builder: (context, setSheetState) => UiSheetBody(
         title: '筛选',
+        closeTooltip: '关闭筛选',
         children: [
           UiFilterSection(
             title: '状态',
@@ -184,7 +185,7 @@ class _GradesPageState extends State<GradesPage> {
         builder: (context, state, _) => ResourcePageScaffold<GradeData>(
           state: state,
           isEmpty: (_) => false,
-          emptyTitle: '暂无成绩',
+          emptyTitle: '暂无成绩查询数据',
           emptyIcon: Icons.grade_outlined,
           searchHint: '搜索成绩',
           searchMemoryKey: 'grades',

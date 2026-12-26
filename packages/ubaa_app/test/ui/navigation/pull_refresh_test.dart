@@ -1,15 +1,19 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/ui/app/home.dart';
 import 'package:ubaa_app/src/ui/shared/layout/refresh_shortcuts.dart';
-import 'package:ubaa_app/src/ui/shared/sync_status.dart';
-import 'dart:async';
-import 'package:flutter/services.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/ui.dart';
-import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_app/src/ui/shared/refresh.dart';
+import 'package:ubaa_app/src/ui/shared/sync_status.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart'
+    show FakeBridgeSessionClient;
+
 import '../support/home_shell_harness.dart';
+import '../support/typed_resources.dart';
 
 void main() {
   testWidgets('缓存功能页的 Cmd+R 在请求期间显示顶栏刷新', (tester) async {
@@ -297,6 +301,27 @@ Future<void> mount(
   tester.view.physicalSize = const Size(390, 844);
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+  final client = FakeBridgeSessionClient();
+  final store = fixtureStore(client);
+  final target = switch (feature) {
+    FeatureId.schedule => CoreSlotId.scheduleWeek,
+    FeatureId.ygdk => CoreSlotId.ygdk,
+    _ => CoreSlotId.exams,
+  };
+  client.onFetchCoreSlot = (id, force, _) async {
+    if (force) {
+      expect(id, target);
+      await refresh();
+    }
+    if (id == CoreSlotId.exams && status == FeatureLoadStatus.failure) {
+      throw const BackendException(UbaaErrorCode.networkError);
+    }
+    if (id == CoreSlotId.exams && status == FeatureLoadStatus.success) {
+      return fixtureExams;
+    }
+    return client.defaultCoreValue(id);
+  };
+  if (feature == FeatureId.schedule) seedSchedule(store, fixtureWeek('合成短列表'));
   await tester.pumpWidget(
     MaterialApp(
       theme: ThemeData(platform: platform),
@@ -309,28 +334,7 @@ Future<void> mount(
         child: ShellFixture(
           initialDestination: UiDestination.forFeature(feature),
           user: const UserSummary(username: 'synthetic-refresh'),
-          snapshots: {
-            for (final id in FeatureId.values)
-              id: FeatureSnapshot(
-                feature: id,
-                status: id == feature ? status : FeatureLoadStatus.empty,
-                details: id == feature && status == FeatureLoadStatus.success
-                    ? const [FeatureDetail(title: '合成短列表')]
-                    : const [],
-                error: id == feature && status == FeatureLoadStatus.failure
-                    ? const UiError(
-                        code: UbaaErrorCode.networkError,
-                        title: '读取失败',
-                        message: '合成失败',
-                        retryable: true,
-                      )
-                    : null,
-              ),
-          },
-          onRetryFeature: (id) {
-            expect(id, feature);
-            return refresh();
-          },
+          store: store,
         ).build(),
       ),
     ),

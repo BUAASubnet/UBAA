@@ -58,8 +58,8 @@ void main() {
 
     final today = agendaDay(campusDate(DateTime.now()));
     final monday = today.subtract(Duration(days: today.weekday - 1));
-    FeatureResult weeks(String term, {bool complete = true}) =>
-        FeatureResult.success(
+    ReadResult<List<Week>> weeks(String term, {bool complete = true}) =>
+        ReadResult<List<Week>>(
           evidence: DataEvidence(
             origin: DataOrigin.persisted,
             fetchedAt: today,
@@ -67,48 +67,39 @@ void main() {
             savedForOffline: true,
             accountId: 'owner',
           ),
-          details: [
-            FeatureDetail(
-              title: '第一周',
-              presentation: WeekPresentation(
-                number: 1,
-                current: true,
-                requestTerm: term,
-                responseTerm: term,
-                startDate: agendaDate(monday),
-                endDate: agendaDate(monday.add(const Duration(days: 6))),
-              ),
+          data: [
+            Week(
+              serialNumber: 1,
+              name: '第一周',
+              curWeek: true,
+              term: term,
+              startDate: agendaDate(monday),
+              endDate: agendaDate(monday.add(const Duration(days: 6))),
             ),
           ],
         );
     final store = session.store;
     store.scheduleWeeks.seed(weeks('current'), updatedAt: today);
     store.scheduleTerms.seed(
-      const FeatureResult.success(
-        details: [
-          FeatureDetail(
-            title: '本学期',
-            presentation: TermPresentation(
-              code: 'current',
-              selected: true,
-              index: 0,
-            ),
+      const ReadResult<List<Term>>(
+        data: [
+          Term(
+            itemCode: 'current',
+            itemName: '本学期',
+            selected: true,
+            itemIndex: 0,
           ),
-          FeatureDetail(
-            title: '跨学期',
-            presentation: TermPresentation(
-              code: 'other',
-              selected: false,
-              index: 1,
-            ),
+          Term(
+            itemCode: 'other',
+            itemName: '跨学期',
+            selected: false,
+            itemIndex: 1,
           ),
-          FeatureDetail(
-            title: '不完整',
-            presentation: TermPresentation(
-              code: 'partial',
-              selected: false,
-              index: 2,
-            ),
+          Term(
+            itemCode: 'partial',
+            itemName: '不完整',
+            selected: false,
+            itemIndex: 2,
           ),
         ],
       ),
@@ -118,7 +109,14 @@ void main() {
       const ScheduleWeeksKey('other'): weeks('other'),
       const ScheduleWeeksKey('partial'): weeks('partial', complete: false),
       for (final term in ['current', 'other', 'partial'])
-        ScheduleWeekKey(term: term, week: 1): const FeatureResult.empty(),
+        ScheduleWeekKey(term: term, week: 1): const ReadResult<WeeklySchedule>(
+          data: WeeklySchedule(
+            arrangedList: [],
+            code: '1',
+            name: '第一周',
+            sectionTimes: [],
+          ),
+        ),
     });
     store.ygdk.seed(
       const ReadResult<YgdkOverview>(
@@ -255,18 +253,15 @@ void main() {
         ..onFetchCoreSlot = (id, _, _) async {
           if (id != CoreSlotId.scheduleWeeks) return null;
           await weekLoading.future;
-          return const FeatureResult.success(
-            details: [
-              FeatureDetail(
-                title: '目标周',
-                presentation: WeekPresentation(
-                  number: 4,
-                  current: false,
-                  requestTerm: '2050-1',
-                  responseTerm: '2050-1',
-                  startDate: '2050-02-14',
-                  endDate: '2050-02-20',
-                ),
+          return const ReadResult<List<Week>>(
+            data: [
+              Week(
+                serialNumber: 4,
+                name: '目标周',
+                curWeek: false,
+                term: '2050-1',
+                startDate: '2050-02-14',
+                endDate: '2050-02-20',
               ),
             ],
           );
@@ -300,18 +295,15 @@ void main() {
       accountClient: (id) => client = FakeBridgeSessionClient(accountId: id)
         ..savedSession = true
         ..remoteCoreData[CoreSlotId.scheduleWeeks] =
-            const FeatureResult.success(
-              details: [
-                FeatureDetail(
-                  title: '第 1 周',
-                  presentation: WeekPresentation(
-                    number: 1,
-                    current: true,
-                    requestTerm: '2050-1',
-                    responseTerm: '2050-1',
-                    startDate: '2050-02-01',
-                    endDate: '2050-02-07',
-                  ),
+            const ReadResult<List<Week>>(
+              data: [
+                Week(
+                  serialNumber: 1,
+                  name: '第 1 周',
+                  curWeek: true,
+                  term: '2050-1',
+                  startDate: '2050-02-01',
+                  endDate: '2050-02-07',
                 ),
               ],
             ),
@@ -320,29 +312,23 @@ void main() {
     client.fetchedCoreSlots.clear();
     client.fetchedDynamicSlots.clear();
     client.localCoreData[CoreSlotId.scheduleWeeks] =
-        const FeatureResult.success(
-          details: [
-            FeatureDetail(
-              title: '第 1 周',
-              presentation: WeekPresentation(
-                number: 1,
-                current: true,
-                requestTerm: '2050-1',
-                responseTerm: '2050-1',
-                startDate: '2050-02-01',
-                endDate: '2050-02-07',
-              ),
+        const ReadResult<List<Week>>(
+          data: [
+            Week(
+              serialNumber: 1,
+              name: '第 1 周',
+              curWeek: true,
+              term: '2050-1',
+              startDate: '2050-02-01',
+              endDate: '2050-02-07',
             ),
-            FeatureDetail(
-              title: '第 4 周',
-              presentation: WeekPresentation(
-                number: 4,
-                current: false,
-                requestTerm: '2050-1',
-                responseTerm: '2050-1',
-                startDate: '2050-02-14',
-                endDate: '2050-02-20',
-              ),
+            Week(
+              serialNumber: 4,
+              name: '第 4 周',
+              curWeek: false,
+              term: '2050-1',
+              startDate: '2050-02-14',
+              endDate: '2050-02-20',
             ),
           ],
         );

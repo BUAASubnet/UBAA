@@ -26,7 +26,7 @@ void main() {
     );
     addTearDown(watch.dispose);
     client.remoteCoreData[CoreSlotId.scheduleTerms] =
-        const FeatureResult.empty();
+        const ReadResult<List<Term>>(data: <Term>[]);
     const stats = GradeStatistics(gpaCredits: 1, averageCredits: 1);
     ReadResult<GradeOverview> scores(
       String score, {
@@ -155,12 +155,15 @@ void main() {
     HomeState buildHome({required bool busy, required bool projected}) =>
         HomeState(
           now: now,
-          sources: const {},
           schedule: const HomeScheduleState(
             date: '2026-12-08',
-            snapshot: FeatureSnapshot(
-              feature: FeatureId.schedule,
-              status: FeatureLoadStatus.empty,
+            slot: SlotState<ReadResult<BridgeTodaySchedule>>(
+              data: ReadResult<BridgeTodaySchedule>(
+                data: BridgeTodaySchedule(
+                  classes: <TodayClass>[],
+                  date: '2026-12-08',
+                ),
+              ),
             ),
           ),
           todos: const [],

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/store/resource_keys.dart';
+import 'package:ubaa_app/src/store/resource_store.dart';
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import '../../support/home_shell_harness.dart';
@@ -11,9 +13,59 @@ void main() {
     tester.view.physicalSize = const Size(390, 1000);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    final store = ResourceStore();
+    addTearDown(store.dispose);
+    final now = DateTime.now();
+    store.scheduleTerms.seed(
+      const ReadResult<List<Term>>(
+        resolvedRoute: ConnectionMode.direct,
+        data: [
+          Term(
+            itemCode: 'selected',
+            itemName: '本学期',
+            selected: true,
+            itemIndex: 0,
+          ),
+        ],
+      ),
+      updatedAt: now,
+    );
+    const weeks = ReadResult<List<Week>>(
+      resolvedRoute: ConnectionMode.direct,
+      data: [
+        Week(
+          term: 'selected',
+          serialNumber: 3,
+          name: '第3周',
+          curWeek: true,
+          startDate: '2026-09-21',
+          endDate: '2026-09-27',
+        ),
+      ],
+    );
+    store.scheduleWeeks.seed(weeks, updatedAt: now);
+    store
+        .dynamicSlot<ReadResult<List<Week>>>(const ScheduleWeeksKey('selected'))
+        .seed(weeks, updatedAt: now);
+    store
+        .dynamicSlot<ReadResult<WeeklySchedule>>(
+          const ScheduleWeekKey(term: 'selected', week: 3),
+        )
+        .seed(
+          const ReadResult<WeeklySchedule>(
+            resolvedRoute: ConnectionMode.direct,
+            data: WeeklySchedule(
+              arrangedList: [],
+              code: '3',
+              name: '第3周',
+              sectionTimes: [],
+            ),
+          ),
+          updatedAt: now,
+        );
     ScheduleImportState? state;
     late StateSetter update;
-    final starts = <String>[], queries = <FeatureQuery>[];
+    final starts = <String>[];
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData(platform: TargetPlatform.macOS),
@@ -26,30 +78,9 @@ void main() {
               ).copyWith(textScaler: const TextScaler.linear(1.3)),
               child: ShellFixture(
                 user: const UserSummary(username: 'fixture'),
+                store: store,
                 initialDestination: UiDestination.study,
-                snapshots: {
-                  for (final feature in FeatureId.values)
-                    feature: FeatureSnapshot(
-                      feature: feature,
-                      status: FeatureLoadStatus.empty,
-                      resolvedRoute: ConnectionMode.direct,
-                      readContext: feature == FeatureId.schedule
-                          ? FeatureReadContext(
-                              query: FeatureQuery(
-                                view: FeatureQueryView.scheduleWeek,
-                                term: 'selected',
-                                week: 3,
-                              ),
-                              requestRevision: 1,
-                            )
-                          : null,
-                    ),
-                },
-                onFeatureQuery: (feature, query) async {
-                  queries.add(query);
-                },
-                onLoadScheduleWeeks: (_, _) async =>
-                    const FeatureResult.empty(),
+                onLoadScheduleWeeks: (_, _) async => weeks,
                 scheduleImports: {if (state != null) 'selected': state!},
                 onSaveScheduleImport: (term) async {
                   starts.add(term);
@@ -111,7 +142,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(starts, ['selected', 'selected', 'selected']);
     expect(find.text('第3周'), findsOneWidget);
-    expect(queries, isEmpty);
     expect(tester.takeException(), isNull);
   });
 }

@@ -4,7 +4,12 @@ import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 FakeBridgeAdapter featureAdapter({
-  required FutureOr<FeatureResult> Function(FeatureId, FeatureQuery) read,
+  FutureOr<FeatureResult> Function(FeatureId, FeatureQuery)? read,
+  FutureOr<ReadResult<BridgeTodaySchedule>> Function()? readScheduleToday,
+  FutureOr<ReadResult<List<Term>>> Function()? readScheduleTerms,
+  FutureOr<ReadResult<List<Week>>> Function(String term)? readScheduleWeeks,
+  FutureOr<ReadResult<WeeklySchedule>> Function(String term, int week)?
+  readScheduleWeek,
   Future<Object> Function(LibbookKey)? readLibrary,
   Future<ReadResult<EvaluationCoursesResponse>> Function()? readEvaluation,
   Future<ReadResult<BridgeClassroomQuery>> Function(ClassroomsKey)?
@@ -38,40 +43,63 @@ FakeBridgeAdapter featureAdapter({
 }) {
   BootstrapData bootstrap(String identity) => sampleBootstrapData(
     accountId: identity,
-    todayDetails: const [],
-    weekSchedule: const FeatureResult.empty(),
+    todayClasses: const <TodayClass>[],
     mutationSeq: mutationSeq,
   );
-  Future<FeatureResult> schedule(bool courses) async {
-    final terms = await read(
-      FeatureId.schedule,
-      const FeatureQuery(view: FeatureQueryView.scheduleTerms),
-    );
-    final term = terms.details
-        .map((item) => item.presentation)
-        .whereType<TermPresentation>()
-        .where((term) => term.selected)
-        .singleOrNull;
-    if (term == null) return const FeatureResult.empty();
-    final weeks = await read(
-      FeatureId.schedule,
-      FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term.code),
-    );
-    if (!courses) return weeks;
-    final week = weeks.details
-        .map((item) => item.presentation)
-        .whereType<WeekPresentation>()
-        .where((week) => week.current)
-        .singleOrNull;
-    if (week == null) return const FeatureResult.empty();
-    return read(
-      FeatureId.schedule,
-      FeatureQuery(
-        view: FeatureQueryView.scheduleWeek,
-        term: term.code,
-        week: week.number,
-      ),
-    );
+  Future<ReadResult<List<Week>>> scheduleWeeks(
+    FakeBridgeSessionClient client,
+  ) async {
+    if (readScheduleTerms == null || readScheduleWeeks == null) {
+      return client.defaultCoreValue(CoreSlotId.scheduleWeeks)!
+          as ReadResult<List<Week>>;
+    }
+    final terms = await readScheduleTerms();
+    final term = terms.data.where((t) => t.selected).singleOrNull;
+    if (term == null) {
+      return const ReadResult<List<Week>>(
+        data: <Week>[],
+        resolvedRoute: ConnectionMode.direct,
+      );
+    }
+    return readScheduleWeeks(term.itemCode);
+  }
+
+  Future<ReadResult<WeeklySchedule>> scheduleWeek(
+    FakeBridgeSessionClient client,
+  ) async {
+    if (readScheduleTerms == null ||
+        readScheduleWeeks == null ||
+        readScheduleWeek == null) {
+      return client.defaultCoreValue(CoreSlotId.scheduleWeek)!
+          as ReadResult<WeeklySchedule>;
+    }
+    final terms = await readScheduleTerms();
+    final term = terms.data.where((t) => t.selected).singleOrNull;
+    if (term == null) {
+      return const ReadResult<WeeklySchedule>(
+        data: WeeklySchedule(
+          arrangedList: <CourseClass>[],
+          code: '',
+          name: '',
+          sectionTimes: <SectionTime>[],
+        ),
+        resolvedRoute: ConnectionMode.direct,
+      );
+    }
+    final weeks = await readScheduleWeeks(term.itemCode);
+    final week = weeks.data.where((w) => w.curWeek).singleOrNull;
+    if (week == null) {
+      return const ReadResult<WeeklySchedule>(
+        data: WeeklySchedule(
+          arrangedList: <CourseClass>[],
+          code: '',
+          name: '',
+          sectionTimes: <SectionTime>[],
+        ),
+        resolvedRoute: ConnectionMode.direct,
+      );
+    }
+    return readScheduleWeek(term.itemCode, week.serialNumber);
   }
 
   FakeBridgeSessionClient build(String identity) {
@@ -80,16 +108,12 @@ FakeBridgeAdapter featureAdapter({
     client.onProjectHomeTodos = (_) async =>
         homeTodos?.call() ?? const <HomeTodo>[];
     client.onFetchCoreSlot = (id, _, _) async => switch (id) {
-      CoreSlotId.scheduleToday => read(
-        FeatureId.schedule,
-        const FeatureQuery(),
-      ),
-      CoreSlotId.scheduleTerms => read(
-        FeatureId.schedule,
-        const FeatureQuery(view: FeatureQueryView.scheduleTerms),
-      ),
-      CoreSlotId.scheduleWeeks => schedule(false),
-      CoreSlotId.scheduleWeek => schedule(true),
+      CoreSlotId.scheduleToday =>
+        readScheduleToday?.call() ?? client.defaultCoreValue(id),
+      CoreSlotId.scheduleTerms =>
+        readScheduleTerms?.call() ?? client.defaultCoreValue(id),
+      CoreSlotId.scheduleWeeks => await scheduleWeeks(client),
+      CoreSlotId.scheduleWeek => await scheduleWeek(client),
       CoreSlotId.exams => readExams?.call(null) ?? client.defaultCoreValue(id),
       CoreSlotId.examTerms =>
         readExamTerms?.call() ?? client.defaultCoreValue(id),
@@ -114,18 +138,10 @@ FakeBridgeAdapter featureAdapter({
       _ => client.defaultCoreValue(id),
     };
     client.onFetchDynamicSlot = (key, _, _) async => switch (key) {
-      ScheduleWeeksKey(:final term) => read(
-        FeatureId.schedule,
-        FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term),
-      ),
-      ScheduleWeekKey(:final term, :final week) => read(
-        FeatureId.schedule,
-        FeatureQuery(
-          view: FeatureQueryView.scheduleWeek,
-          term: term,
-          week: week,
-        ),
-      ),
+      ScheduleWeeksKey(:final term) =>
+        readScheduleWeeks?.call(term) ?? client.defaultDynamicValue(key),
+      ScheduleWeekKey(:final term, :final week) =>
+        readScheduleWeek?.call(term, week) ?? client.defaultDynamicValue(key),
       ExamArrangementKey(:final term) =>
         readExams?.call(term) ?? client.defaultDynamicValue(key),
       GradesTermKey(:final term) =>

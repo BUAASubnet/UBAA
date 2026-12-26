@@ -8,18 +8,14 @@ import '../../shared/feature_catalog.dart' show uiFeatureIcon;
 import '../health_cloud/view.dart' show healthCloudTitle;
 
 /// 未传入注入态时构建默认的首页快照载体。
-HomeState uiDefaultHomeState(
-  Clock? homeClock,
-  Map<FeatureId, FeatureSnapshot> snapshots,
-) {
+HomeState uiDefaultHomeState(Clock? homeClock) {
   final now = (homeClock ?? clock).now();
   return HomeState(
     now: now,
-    sources: snapshots,
     projected: true,
     schedule: HomeScheduleState(
       date: homeDateKey(homeCampusTime(now)),
-      snapshot: snapshots[FeatureId.schedule]!,
+      slot: const SlotState<ReadResult<BridgeTodaySchedule>>(),
     ),
   );
 }

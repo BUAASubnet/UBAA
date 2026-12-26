@@ -1,8 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import '../../features/academic/content.dart'
-    show AcademicResultContent, uiSupportsAcademicContent;
-import '../../features/exam/timeline.dart' show uiAcademicSearchValues;
 import '../../shared/infinite_scroll.dart';
 import '../../shared/refresh.dart' show RefreshViewport;
 import '../../theme.dart' show UbaaTheme;
@@ -60,7 +57,6 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
               .where((detail) {
                 final values = <String>[
                   detail.title,
-                  ...uiAcademicSearchValues(detail.presentation),
                   if (detail.subtitle case final subtitle?) subtitle,
                   for (final field in detail.fields) ...[
                     field.label,
@@ -86,14 +82,6 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
         key: ValueKey((widget.paginationGeneration, _filterGeneration)),
         child: details.isEmpty
             ? const RefreshViewport(child: Center(child: Text('没有匹配的详情')))
-            : uiSupportsAcademicContent(widget.feature, details)
-            ? AcademicResultContent(
-                feature: widget.feature,
-                details: details,
-                query: widget.query,
-                onQuery: widget.onQuery,
-                onNavigate: widget.onNavigate,
-              )
             : ListView.separated(
                 padding: UbaaTheme.pageInsets(context, top: 8),
                 itemCount: details.length,

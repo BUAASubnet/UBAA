@@ -17,15 +17,14 @@ import '../support/host_harness.dart';
 
 void main() {
   testWidgets('宿主用同一白名单出口记录功能打开和净化后的崩溃', (tester) async {
-    final client = FakeBridgeSessionClient()
-      ..savedSession = true
-      ..onFetchCoreSlot = (id, _, _) async => switch (id) {
-        CoreSlotId.campusProfile ||
-        CoreSlotId.portalIdentity ||
-        CoreSlotId.campusMetrics ||
-        CoreSlotId.networkUsage => null,
-        _ => const FeatureResult.empty(),
-      };
+    final client = FakeBridgeSessionClient()..savedSession = true;
+    client.onFetchCoreSlot = (id, _, _) async => switch (id) {
+      CoreSlotId.campusProfile ||
+      CoreSlotId.portalIdentity ||
+      CoreSlotId.campusMetrics ||
+      CoreSlotId.networkUsage => null,
+      _ => client.defaultCoreValue(id),
+    };
     final log = LocalDiagnostics();
     final telemetry = InMemoryTelemetryClient(enabled: true);
     final dispatcher = PlatformDispatcher.instance;
@@ -101,17 +100,17 @@ void main() {
   testWidgets('后台刷新与主题切换时，宿主保留已挂载的主壳', (tester) async {
     final accounts = await widgetAccounts(tester);
     Completer<void>? gate;
-    final client = FakeBridgeSessionClient()
-      ..savedSession = true
-      ..onFetchCoreSlot = (id, _, _) async {
-        await gate?.future;
-        if (id == CoreSlotId.campusProfile ||
-            id == CoreSlotId.portalIdentity ||
-            id == CoreSlotId.campusMetrics ||
-            id == CoreSlotId.networkUsage)
-          return null;
-        return const FeatureResult.empty();
-      };
+    final client = FakeBridgeSessionClient()..savedSession = true;
+    client.onFetchCoreSlot = (id, _, _) async {
+      await gate?.future;
+      if (id == CoreSlotId.campusProfile ||
+          id == CoreSlotId.portalIdentity ||
+          id == CoreSlotId.campusMetrics ||
+          id == CoreSlotId.networkUsage) {
+        return null;
+      }
+      return client.defaultCoreValue(id);
+    };
     final backend = FakeBridgeAdapter(
       openClientFactory: () => client,
       accountClientFactory: (_, _) => client,
@@ -212,11 +211,15 @@ void main() {
             phaseBuilds++;
             return Column(
               children: [
-                ValueListenableBuilder<SlotState<FeatureResult>>(
+                ValueListenableBuilder<
+                  SlotState<ReadResult<BridgeTodaySchedule>>
+                >(
                   valueListenable: session.store.scheduleToday,
                   builder: (_, slot, _) {
                     scheduleBuilds++;
-                    return Text(slot.data?.summary ?? 'empty');
+                    return Text(
+                      slot.data?.data.classes.firstOrNull?.bizName ?? 'empty',
+                    );
                   },
                 ),
                 ValueListenableBuilder<SlotState<List<HomeTodo>>>(
@@ -237,7 +240,12 @@ void main() {
     final initialTodoBuilds = todoBuilds;
 
     session.store.scheduleToday.seed(
-      const FeatureResult.success(summary: '更新后课表'),
+      const ReadResult<BridgeTodaySchedule>(
+        data: BridgeTodaySchedule(
+          classes: [TodayClass(bizName: '更新后课表')],
+          date: '2026-09-21',
+        ),
+      ),
       updatedAt: DateTime.utc(2026, 9, 21, 9),
     );
     await tester.pump();

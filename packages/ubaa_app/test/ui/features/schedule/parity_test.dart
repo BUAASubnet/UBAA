@@ -3,24 +3,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/features/schedule/content.dart';
-import 'package:ubaa_app/src/ui/features/schedule/detail_view.dart';
 import 'package:ubaa_app/src/ui/features/schedule/flow.dart';
 
-FeatureDetail course(String title, int day, int begin, int end) =>
-    FeatureDetail(
-      title: title,
-      presentation: ScheduleCoursePresentation(
-        courseCode: 'CODE-$title',
-        dayOfWeek: day,
-        beginSection: begin,
-        endSection: end,
-        place: '合成A203',
-        beginTime: '08:00',
-        endTime: '09:40',
-        weeksAndTeachers: '合成教师与第1–16周',
-        teachingTarget: '合成教学对象',
-      ),
-    );
+CourseClass course(String title, int day, int begin, int end) => CourseClass(
+  courseCode: 'CODE-$title',
+  courseName: title,
+  dayOfWeek: day,
+  beginSection: begin,
+  endSection: end,
+  placeName: '合成A203',
+  beginTime: '08:00',
+  endTime: '09:40',
+  weeksAndTeachers: '合成教师与第1–16周',
+  teachingTarget: '合成教学对象',
+);
+
 void main() {
   testWidgets('周末有无课程都保持七列宽度且当天表头和时间线对应周三', (tester) async {
     await withClock(Clock.fixed(DateTime.utc(2026, 9, 9, 0, 20)), () async {
@@ -30,16 +27,16 @@ void main() {
           MaterialApp(
             home: Scaffold(
               body: ScheduleWeekScope(
-                week: const WeekPresentation(
-                  requestTerm: 'term',
-                  responseTerm: 'term',
-                  number: 1,
-                  current: true,
+                week: const Week(
+                  term: 'term',
+                  serialNumber: 1,
+                  name: '第1周',
+                  curWeek: true,
                   startDate: '2026-09-07',
                   endDate: '2026-09-13',
                 ),
                 child: ScheduleContent(
-                  details: [
+                  courses: [
                     course('当天课程', 3, 1, 2),
                     if (weekend) course('周末课程', 7, 1, 2),
                   ],
@@ -89,7 +86,6 @@ void main() {
     await _showSchedule(
       tester,
       [course(name, 7, 1, 1), course('未知时间课程', 9, 4, 2)],
-      [],
       size: const Size(390, 844),
       textScale: 1.3,
     );
@@ -127,17 +123,11 @@ void main() {
   });
   for (final width in [390.0, 1280.0]) {
     testWidgets('$width宽度沿旧七日节次网格定位，低频字段只在本地详情', (tester) async {
-      final reads = <FeatureQuery>[];
-      await _showSchedule(
-        tester,
-        [
-          course('周一早课', 1, 1, 2),
-          course('周二下午课', 2, 5, 6),
-          course('周日晚课', 7, 11, 12),
-        ],
-        reads,
-        size: Size(width, 1000),
-      );
+      await _showSchedule(tester, [
+        course('周一早课', 1, 1, 2),
+        course('周二下午课', 2, 5, 6),
+        course('周日晚课', 7, 11, 12),
+      ], size: Size(width, 1000));
       expect(find.text('周一'), findsOneWidget);
       expect(find.text('周日'), findsOneWidget);
       final first = tester.getRect(find.text('周一早课'));
@@ -158,20 +148,14 @@ void main() {
       expect(find.text('星期一 · 第1–2节 · 08:00–09:40'), findsOneWidget);
       expect(find.text('合成教师与第1–16周'), findsOneWidget);
       expect(find.text('合成教学对象'), findsOneWidget);
-      expect(reads, isEmpty);
       expect(tester.takeException(), isNull);
     });
   }
   testWidgets('整周不被本地20条截断，重叠与未知节次课程仍可独立查看', (tester) async {
-    await _showSchedule(
-      tester,
-      [
-        for (var i = 0; i < 22; i++) course('合成重叠课程$i', 1, 1, 2),
-        course('时间待定课程', 9, 4, 2),
-      ],
-      [],
-      size: const Size(390, 844),
-    );
+    await _showSchedule(tester, [
+      for (var i = 0; i < 22; i++) course('合成重叠课程$i', 1, 1, 2),
+      course('时间待定课程', 9, 4, 2),
+    ], size: const Size(390, 844));
     expect(find.byTooltip('下一页'), findsNothing);
     expect(find.text('22门课程'), findsOneWidget);
     await tester.tap(find.text('22门课程'));
@@ -196,8 +180,7 @@ void main() {
 
 Future<void> _showSchedule(
   WidgetTester tester,
-  List<FeatureDetail> details,
-  List<FeatureQuery> queries, {
+  List<CourseClass> courses, {
   Size size = const Size(800, 1200),
   double textScale = 1,
 }) async {
@@ -205,7 +188,6 @@ Future<void> _showSchedule(
   tester.view.physicalSize = size;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  const query = FeatureQuery();
   await tester.pumpWidget(
     MaterialApp(
       builder: (context, child) => MediaQuery(
@@ -214,22 +196,7 @@ Future<void> _showSchedule(
         ).copyWith(textScaler: TextScaler.linear(textScale)),
         child: child!,
       ),
-      home: Scaffold(
-        body: ScheduleDetailView(
-          query: query,
-          snapshot: FeatureSnapshot(
-            feature: FeatureId.schedule,
-            status: details.isEmpty
-                ? FeatureLoadStatus.empty
-                : FeatureLoadStatus.success,
-            details: details,
-            readContext: FeatureReadContext(query: query, requestRevision: 1),
-          ),
-          onBack: () {},
-          onRetry: () async {},
-          onQuery: (next) async => queries.add(next),
-        ),
-      ),
+      home: Scaffold(body: ScheduleContent(courses: courses)),
     ),
   );
   await tester.pumpAndSettle();

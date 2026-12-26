@@ -120,8 +120,20 @@ class CgyyOrdersViewState extends State<CgyyOrdersView> {
     setState(() {});
   }
 
-  void _consumeCurrentSlot() {
+  // 失效后的首屏重读不能让旧订单重新进入已经清空的分页列表。
+  SlotState<ReadResult<CgyyOrdersPage>> get _pageState {
     final state = _slot.value;
+    if (_requestedPage == 0 &&
+        _paged.items.isEmpty &&
+        state.stale &&
+        (state.isBusy || state.issue != null)) {
+      return SlotState(activity: state.activity, issue: state.issue);
+    }
+    return state;
+  }
+
+  void _consumeCurrentSlot() {
+    final state = _pageState;
     final result = state.data;
     if (result == null) {
       if (!state.isBusy && state.issue != null && _paged.isLoading) {
@@ -219,7 +231,7 @@ class CgyyOrdersViewState extends State<CgyyOrdersView> {
 
   @override
   Widget build(BuildContext context) {
-    final state = _slot.value;
+    final state = _pageState;
     final items = _paged.items;
     final scaffoldState = _requestedPage > 0 && items.isNotEmpty
         ? SlotState<ReadResult<CgyyOrdersPage>>(

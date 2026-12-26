@@ -47,7 +47,7 @@ import '../features/home/shell_helpers.dart';
 import '../features/home/shortcuts.dart';
 import '../features/home/ygdk_schedule.dart';
 import '../features/libbook/page.dart' show LibbookPage, LibbookTab;
-import '../features/schedule/detail_view.dart' show ScheduleDetailView;
+import '../features/schedule/page.dart' show SchedulePage;
 import '../features/signin/page.dart' show SigninFilter, SigninPage;
 import '../features/ygdk/page.dart' show YgdkPage;
 import '../shared/app_bar_slot.dart' show UiAppBarSlot;
@@ -181,8 +181,8 @@ abstract interface class UbaaShellHost {
 
   AgendaAccess get agenda;
   Future<ReadResult<List<Term>>> Function(bool)? get loadExamTerms;
-  Future<FeatureResult> Function(bool)? get loadScheduleTerms;
-  Future<FeatureResult> Function(String, bool)? get loadScheduleWeeks;
+  Future<ReadResult<List<Term>>> Function(bool)? get loadScheduleTerms;
+  Future<ReadResult<List<Week>>> Function(String, bool)? get loadScheduleWeeks;
   Map<String, ScheduleImportState> get scheduleImports;
   Future<void> Function(String)? get saveScheduleImport;
   ValueChanged<String>? get cancelScheduleImport;
@@ -233,7 +233,7 @@ abstract class WidgetNavigationState extends State<UbaaMainShell> {
 
   Future<void> openWidget(
     WidgetLaunch target,
-    Future<WeekPresentation?> Function(DateTime) weekOn,
+    Future<Week?> Function(DateTime) weekOn,
     bool Function() isCurrent,
   );
 }
@@ -323,7 +323,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
   @override
   Future<void> openWidget(
     WidgetLaunch target,
-    Future<WeekPresentation?> Function(DateTime) weekOn,
+    Future<Week?> Function(DateTime) weekOn,
     bool Function() isCurrent,
   ) async {
     final scope = _contentEpoch;
@@ -611,7 +611,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
     if (_isTypedFeature(feature) && _host.store != null) {
       _pushFeatureRoute(
         feature,
-        initialQuery: null,
+        initialQuery: _featureMemory.of(feature).activeQuery,
         forceInitialQuery: false,
         restoreDetailAsList: false,
         isRootRoute: true,

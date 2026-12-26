@@ -2,24 +2,20 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../common/error_card.dart' show FriendlyErrorCard;
+import '../../common/tag.dart';
 import '../../shared/dialogs/sheet.dart';
 import '../../shared/loading.dart';
-import '../../common/tag.dart';
 
 /// 保留原教学周顺序，重复编号全部待确认，不静默挑一个当权威值。
-List<FeatureDetail> uiUniqueWeekOptions(FeatureResult result, String term) {
-  final candidates = result.details.where((detail) {
-    final p = detail.presentation;
-    return p is WeekPresentation && p.requestTerm == term && p.number > 0;
-  }).toList();
-  final counts = <int, int>{};
-  for (final detail in candidates) {
-    final n = (detail.presentation! as WeekPresentation).number;
-    counts[n] = (counts[n] ?? 0) + 1;
-  }
-  return candidates
-      .where((d) => counts[(d.presentation! as WeekPresentation).number] == 1)
+List<Week> uiUniqueWeekOptions(ReadResult<List<Week>> result, String term) {
+  final candidates = result.data
+      .where((w) => w.term == term && w.serialNumber > 0)
       .toList();
+  final counts = <int, int>{};
+  for (final week in candidates) {
+    counts[week.serialNumber] = (counts[week.serialNumber] ?? 0) + 1;
+  }
+  return candidates.where((w) => counts[w.serialNumber] == 1).toList();
 }
 
 final _weekDatePattern = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})');
@@ -33,21 +29,23 @@ String uiWeekDate(String raw) {
 
 class AcademicWeekDialog extends StatefulWidget {
   const AcademicWeekDialog({
+    super.key,
     required this.term,
     required this.selected,
     required this.loader,
   });
   final String term;
   final int? selected;
-  final Future<FeatureResult> Function(bool) loader;
+  final Future<ReadResult<List<Week>>> Function(bool) loader;
   @override
   State<AcademicWeekDialog> createState() => _AcademicWeekDialogState();
 }
 
 class _AcademicWeekDialogState extends State<AcademicWeekDialog> {
-  late Future<FeatureResult> _future;
+  late Future<ReadResult<List<Week>>> _future;
   final _targetKey = GlobalKey();
   bool _scrolled = false;
+
   @override
   void initState() {
     super.initState();
@@ -55,7 +53,7 @@ class _AcademicWeekDialogState extends State<AcademicWeekDialog> {
   }
 
   void _reload() {
-    final next = Future<FeatureResult>.sync(() => widget.loader(true));
+    final next = Future<ReadResult<List<Week>>>.sync(() => widget.loader(true));
     setState(() {
       _future = next;
     });
@@ -74,17 +72,22 @@ class _AcademicWeekDialogState extends State<AcademicWeekDialog> {
       ),
     ],
     children: [
-      FutureBuilder<FeatureResult>(
+      FutureBuilder<ReadResult<List<Week>>>(
         future: _future,
         builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done)
+          if (snapshot.connectionState != ConnectionState.done) {
             return const SizedBox(
               height: 64,
               child: Center(child: LoadingGlyph(dimension: 32)),
             );
-          if (snapshot.data?.error case final error?)
+          }
+          if (snapshot.error case final UiError error) {
             return FriendlyErrorCard(error: error, onRetry: _reload);
-          if (snapshot.hasError || snapshot.data == null)
+          }
+          if (snapshot.data?.partialError case final error?) {
+            return FriendlyErrorCard(error: error, onRetry: _reload);
+          }
+          if (snapshot.hasError || snapshot.data == null) {
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -92,21 +95,13 @@ class _AcademicWeekDialogState extends State<AcademicWeekDialog> {
                 TextButton(onPressed: _reload, child: const Text('重试')),
               ],
             );
+          }
           final options = uiUniqueWeekOptions(snapshot.data!, widget.term);
           if (options.isEmpty) return const Text('暂无可确定的教学周，可关闭后手动填写。');
           // 打开时滚到已选周（没有则本周），不用从第 1 周往下找。
-          final target =
-              options
-                  .map((d) => d.presentation)
-                  .whereType<WeekPresentation>()
-                  .any((w) => w.number == widget.selected)
+          final target = options.any((w) => w.serialNumber == widget.selected)
               ? widget.selected
-              : options
-                    .map((d) => d.presentation)
-                    .whereType<WeekPresentation>()
-                    .where((w) => w.current)
-                    .firstOrNull
-                    ?.number;
+              : options.where((w) => w.curWeek).firstOrNull?.serialNumber;
           if (!_scrolled) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               final context = _targetKey.currentContext;
@@ -119,35 +114,34 @@ class _AcademicWeekDialogState extends State<AcademicWeekDialog> {
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final detail in options)
-                if (detail.presentation case final WeekPresentation week)
-                  ListTile(
-                    key: week.number == target ? _targetKey : null,
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    // 大字或长周名时标签换到下一行，不挤压周名。
-                    title: Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          detail.title,
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        if (week.current)
-                          const UiTag('本周', tone: UiTagTone.primary),
-                      ],
-                    ),
-                    subtitle: Text(
-                      '${uiWeekDate(week.startDate)} – ${uiWeekDate(week.endDate)}',
-                    ),
-                    selected: week.number == widget.selected,
-                    trailing: week.number == widget.selected
-                        ? const Icon(Icons.check)
-                        : null,
-                    onTap: () => Navigator.of(context).pop(week.number),
+              for (final week in options)
+                ListTile(
+                  key: week.serialNumber == target ? _targetKey : null,
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  // 大字或长周名时标签换到下一行，不挤压周名。
+                  title: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        week.name,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      if (week.curWeek)
+                        const UiTag('本周', tone: UiTagTone.primary),
+                    ],
                   ),
+                  subtitle: Text(
+                    '${uiWeekDate(week.startDate)} – ${uiWeekDate(week.endDate)}',
+                  ),
+                  selected: week.serialNumber == widget.selected,
+                  trailing: week.serialNumber == widget.selected
+                      ? const Icon(Icons.check)
+                      : null,
+                  onTap: () => Navigator.of(context).pop(week.serialNumber),
+                ),
             ],
           );
         },

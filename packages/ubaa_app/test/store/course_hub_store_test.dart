@@ -6,52 +6,57 @@ void main() {
   test('本科生 CourseHub 解析学期与学段并构建课程、6 源状态及希冀关联切换', () async {
     final clock = DateTime.utc(2026, 9, 21, 9, 0);
     final client = FakeBridgeSessionClient(accountId: 'undergrad-1');
-    client.localCoreData[CoreSlotId.scheduleTerms] = FeatureResult.success(
-      summary: '1个学期',
-      details: const [
-        FeatureDetail(
-          title: '2026年秋季',
-          presentation: TermPresentation(
-            code: '2026-2027-1',
-            selected: true,
-            index: 0,
-          ),
-        ),
-      ],
-    );
-    client.remoteCoreData[CoreSlotId.scheduleWeeks] = FeatureResult.success(
-      summary: '1个教学周',
-      details: const [
-        FeatureDetail(
-          title: '第1周',
-          presentation: WeekPresentation(
-            requestTerm: '2026-2027-1',
-            responseTerm: '2026-2027-1',
-            number: 1,
-            current: true,
-            startDate: '2026-09-21',
-            endDate: '2026-09-27',
-          ),
-        ),
-      ],
-    );
-    client.remoteCoreData[CoreSlotId.importedSchedule] = <CourseHubWeek>[
-      CourseHubWeek(
-        startDate: '2026-09-21',
-        endDate: '2026-09-27',
-        slots: const [
-          FeatureDetail(
-            title: '编译原理',
-            presentation: ScheduleCoursePresentation(
-              courseCode: 'B3I001',
-              dayOfWeek: 1,
-              beginTime: '08:00',
-              endTime: '09:35',
+    client.localCoreData[CoreSlotId.scheduleTerms] =
+        const ReadResult<List<Term>>(
+          data: <Term>[
+            Term(
+              itemCode: '2026-2027-1',
+              itemName: '2026年秋季',
+              selected: true,
+              itemIndex: 0,
+            ),
+          ],
+        );
+    client.remoteCoreData[CoreSlotId.scheduleWeeks] =
+        const ReadResult<List<Week>>(
+          data: <Week>[
+            Week(
+              name: '第1周',
+              term: '2026-2027-1',
+              serialNumber: 1,
+              curWeek: true,
+              startDate: '2026-09-21',
+              endDate: '2026-09-27',
+            ),
+          ],
+        );
+    client.remoteCoreData[CoreSlotId.importedSchedule] =
+        const <BridgeCourseHubWeek>[
+          BridgeCourseHubWeek(
+            week: Week(
+              startDate: '2026-09-21',
+              endDate: '2026-09-27',
+              term: '2026-2027-1',
+              curWeek: true,
+              serialNumber: 1,
+              name: '第1周',
+            ),
+            schedule: WeeklySchedule(
+              code: '2026-2027-1',
+              name: '',
+              sectionTimes: <SectionTime>[],
+              arrangedList: <CourseClass>[
+                CourseClass(
+                  courseName: '编译原理',
+                  courseCode: 'B3I001',
+                  dayOfWeek: 1,
+                  beginTime: '08:00',
+                  endTime: '09:35',
+                ),
+              ],
             ),
           ),
-        ],
-      ),
-    ];
+        ];
     client.remoteCoreData[CoreSlotId.spocCourses] = const <SpocCourse>[
       SpocCourse(
         courseId: 'spoc-c1',

@@ -82,7 +82,8 @@ void main() {
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     final home = shell.host.homeStateListenable!.value;
     expect(client.networkChangedCalls, contains(true));
-    expect(home.sources[FeatureId.exam]?.status, FeatureLoadStatus.idle);
+    expect(home.exams?.hasData ?? false, isFalse);
+    expect(home.exams?.isBusy ?? false, isFalse);
     expect(home.projected, isFalse);
     expect(empty, findsNothing);
     observed = true;
@@ -122,17 +123,15 @@ void main() {
     for (var pass = 0; pass < 2; pass++) {
       await session.store.recomputeHomeTodosLocal();
       expect(bindings.homeState.value.projected, isFalse);
-      expect(
-        bindings.homeState.value.sources[FeatureId.exam]?.status,
-        FeatureLoadStatus.idle,
-      );
+      expect(bindings.homeState.value.exams?.hasData ?? false, isFalse);
+      expect(bindings.homeState.value.exams?.isBusy ?? false, isFalse);
       await bindings.refreshHome();
       expect(bindings.homeState.value.projected, isTrue);
       if (pass == 0) await session.current.clearBusinessCache();
     }
   });
 
-  test('离开动态页后清缓存保持查询，主动重试重新监听原动态槽', () async {
+  test('离开动态页后清缓存保持不可见，重新进入并刷新时重拉原动态槽', () async {
     final client = FakeBridgeSessionClient();
     final session = AppSession(
       configDir: '/tmp/ubaa-feature-exit',
@@ -143,25 +142,32 @@ void main() {
     );
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
-    final bindings = HostSessionBindings(session: session);
-    addTearDown(bindings.dispose);
     const key = ScheduleWeeksKey('合成学期');
-    const query = FeatureQuery(
-      view: FeatureQueryView.scheduleWeeks,
-      term: '合成学期',
+    final slot = session.store.dynamicSlot<ReadResult<List<Week>>>(key);
+    final releaseFirst = slot.retainVisibility();
+    await session.store.refreshDynamicSlot<ReadResult<List<Week>>>(
+      key,
+      userInitiated: true,
+      forceRefresh: true,
     );
-    await bindings.onFeatureQuery(FeatureId.schedule, query);
-    final snapshots = bindings.snapshotListenables[FeatureId.schedule]!;
-    bindings.onExitFeature(FeatureId.schedule);
+    expect(client.fetchedDynamicSlots.last, key);
+
+    releaseFirst();
     await session.current.clearBusinessCache();
-    final cleared = session.store.dynamicSlot<FeatureResult>(key);
+    final cleared = session.store.dynamicSlot<ReadResult<List<Week>>>(key);
     expect(cleared.isVisible, isFalse);
-    expect(snapshots.value.readContext?.hasSameQuery(query), isTrue);
-    bindings.onEnterFeature(FeatureId.schedule);
-    await bindings.onRetryFeature(FeatureId.schedule);
+    expect(cleared.value.hasData, isFalse);
+
+    final releaseSecond = cleared.retainVisibility();
+    addTearDown(releaseSecond);
+    await session.store.refreshDynamicSlot<ReadResult<List<Week>>>(
+      key,
+      userInitiated: true,
+      forceRefresh: true,
+    );
     expect(cleared.isVisible, isTrue);
     expect(client.fetchedDynamicSlots.last, key);
-    expect(snapshots.value.status, isNot(FeatureLoadStatus.idle));
+    expect(cleared.value.hasData, isTrue);
   });
 
   testWidgets('启动快照没有待办记录时等待考试结果，完整核对后才显示空态', (tester) async {

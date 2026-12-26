@@ -333,24 +333,6 @@ Future<void> uiShowExamDetails(
   },
 );
 
-/// 低频公开投影移入详情后仍可检索，不读取上游原始响应。
-Iterable<String> uiAcademicSearchValues(Object? p) => switch (p) {
-  ScheduleCoursePresentation p => [
-    p.courseCode,
-    p.courseSerialNo,
-    p.credit,
-    p.beginTime,
-    p.endTime,
-    p.beginSection?.toString(),
-    p.endSection?.toString(),
-    p.dayOfWeek?.toString(),
-    p.place,
-    p.weeksAndTeachers,
-    p.teachingTarget,
-  ].whereType<String>(),
-  _ => const [],
-};
-
 /// 日期下的星期与倒计时，分两行显示，例如“周五/明天”。
 String _examDayHint(DateTime date, bool finished) {
   const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];

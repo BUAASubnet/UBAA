@@ -76,11 +76,9 @@ GradesAggregate projectGraduateAggregate(
   ],
 );
 
-String? gradeCurrentTermCode(Iterable<FeatureDetail> details) {
-  final selected = details
-      .map((detail) => detail.presentation)
-      .whereType<TermPresentation>()
-      .where((term) => term.selected && term.code.trim().isNotEmpty)
+String? gradeCurrentTermCode(Iterable<Term> terms) {
+  final selected = terms
+      .where((term) => term.selected && term.itemCode.trim().isNotEmpty)
       .toList(growable: false);
-  return selected.length == 1 ? selected.single.code : null;
+  return selected.length == 1 ? selected.single.itemCode.trim() : null;
 }

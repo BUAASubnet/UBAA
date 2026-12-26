@@ -42,16 +42,18 @@ SyncActivity _snapshotActivity(FeatureSnapshot? snapshot, bool pulling) {
 bool _homeShowsBodyLoader(HomeState? home) {
   if (home == null) return false;
   if (home.todos.isEmpty && !home.projected) return true;
-  if (!home.offline && (home.sources[FeatureId.judge]?.refining ?? false)) {
+  final judge = home.judgeSummaries;
+  if (!home.offline &&
+      judge != null &&
+      judge.activity == SyncActivity.silentRevalidating &&
+      judge.hasData) {
     return true;
   }
-  final snap = home.schedule.snapshot;
-  return snap.details.every(
-        (d) => d.presentation is! TodayCoursePresentation,
-      ) &&
-      snap.status == FeatureLoadStatus.loading &&
-      snap.evidence == null &&
-      snap.updatedAt == null;
+  final slot = home.schedule.slot;
+  return (slot.data?.data.classes.isEmpty ?? true) &&
+      slot.isBusy &&
+      slot.data?.evidence == null &&
+      slot.updatedAt == null;
 }
 
 SyncActivity _homeEffectiveActivity(

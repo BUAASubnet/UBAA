@@ -91,7 +91,8 @@ void main() {
                   onFeatureTap: (_) {},
                   onRetryFeature: (_) async {},
                   onRefresh: () async {},
-                  onLoadSupplement: (_, _) async => const FeatureResult.empty(),
+                  onLoadSupplement: (_, _) async =>
+                      const ReadResult<List<Week>>(data: <Week>[]),
                   onTodoTap: (_) {},
                 ),
               ),
@@ -183,7 +184,8 @@ void main() {
                 onFeatureTap: (_) {},
                 onRetryFeature: (_) async {},
                 onRefresh: () async {},
-                onLoadSupplement: (_, _) async => const FeatureResult.empty(),
+                onLoadSupplement: (_, _) async =>
+                    const ReadResult<List<Week>>(data: <Week>[]),
                 onTodoTap: (_) {},
               ),
             ),

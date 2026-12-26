@@ -72,6 +72,7 @@ class ResourcePageScaffold<T> extends StatefulWidget {
     this.onSearchChanged,
     this.onOpenFilter,
     this.hasActiveFilter = false,
+    this.activeFilterCount,
     this.overviewBuilder,
     this.allowManualRetry = false,
   });
@@ -94,6 +95,7 @@ class ResourcePageScaffold<T> extends StatefulWidget {
   final ValueChanged<String>? onSearchChanged;
   final VoidCallback? onOpenFilter;
   final bool hasActiveFilter;
+  final int? activeFilterCount;
   final Widget Function(BuildContext context, T data)? overviewBuilder;
   final bool allowManualRetry;
 
@@ -309,6 +311,9 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
           Badge(
             key: const ValueKey<String>('resource-filter-button'),
             isLabelVisible: widget.hasActiveFilter,
+            label: widget.activeFilterCount == null
+                ? null
+                : Text('${widget.activeFilterCount}'),
             backgroundColor: Theme.of(context).colorScheme.primary,
             child: widget.hasActiveFilter
                 ? IconButton.filledTonal(

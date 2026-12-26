@@ -94,24 +94,18 @@ extension CourseHubResourceStore on ResourceStore {
         state.issue == null &&
         !slot.isStale(currentTimestamp()) &&
         !(data is ReadMetadata &&
-            (data.partialError != null || data.evidence?.complete == false)) &&
-        !(data is FeatureResult &&
-            (data.error != null || data.evidence?.complete == false));
+            (data.partialError != null || data.evidence?.complete == false));
   }
 
-  String? get _selectedTerm => scheduleTerms.value.data?.details
-      .map((d) => d.presentation)
-      .whereType<TermPresentation>()
+  String? get _selectedTerm => scheduleTerms.value.data?.data
       .where((t) => t.selected)
       .singleOrNull
-      ?.code
+      ?.itemCode
       .trim();
 
   // 课表导入会分批更新资源槽。只有覆盖当前学期全部教学周，才能据此判断课程是否重名。
   bool _coversTerm(String term) {
-    final weeks = scheduleWeeks.value.data?.details
-        .map((d) => d.presentation)
-        .whereType<WeekPresentation>();
+    final weeks = scheduleWeeks.value.data?.data;
     final loaded = importedSchedule.value.data;
     if (weeks == null ||
         weeks.isEmpty ||
@@ -119,12 +113,9 @@ extension CourseHubResourceStore on ResourceStore {
         weeks.length != loaded.length) {
       return false;
     }
-    final ranges = {for (final w in loaded) (w.startDate, w.endDate)};
+    final ranges = {for (final w in loaded) (w.week.startDate, w.week.endDate)};
     return weeks.every(
-      (w) =>
-          (w.responseTerm.isEmpty ? w.requestTerm : w.responseTerm).trim() ==
-              term &&
-          ranges.remove((w.startDate, w.endDate)),
+      (w) => w.term.trim() == term && ranges.remove((w.startDate, w.endDate)),
     );
   }
 
@@ -239,9 +230,7 @@ extension CourseHubResourceStore on ResourceStore {
           forceRefresh: forceRefresh,
         );
         if (isDisposed || epoch != sessionGeneration) return;
-        final selectedTerms = scheduleTerms.value.data?.details
-            .map((d) => d.presentation)
-            .whereType<TermPresentation>()
+        final selectedTerms = scheduleTerms.value.data?.data
             .where((t) => t.selected)
             .toList(growable: false);
         final hasUniqueTerm =

@@ -41,23 +41,9 @@ class AssistantCampus {
     };
   }
 
-  static List<Week> _weeks(String term, FeatureResult? data) => [
-    for (final detail in data?.details ?? const <FeatureDetail>[])
-      if (detail.presentation case final WeekPresentation week)
-        if (term.isNotEmpty &&
-            (week.responseTerm.trim().isEmpty
-                        ? week.requestTerm
-                        : week.responseTerm)
-                    .trim() ==
-                term)
-          Week(
-            startDate: week.startDate,
-            endDate: week.endDate,
-            term: term,
-            serialNumber: week.number,
-            curWeek: week.current,
-            name: detail.title,
-          ),
+  static List<Week> _weeks(String term, ReadResult<List<Week>>? data) => [
+    for (final week in data?.data ?? const <Week>[])
+      if (term.isNotEmpty && week.term.trim() == term) week,
   ];
 
   static Future<List<Week>> refresh(
@@ -106,14 +92,14 @@ class AssistantCampus {
           if (term.isEmpty) break;
           if (weeks.isEmpty || store.scheduleWeeks.isStale(clock.now())) {
             final key = ScheduleWeeksKey(term);
-            await store.refreshDynamicSlot<FeatureResult>(
+            await store.refreshDynamicSlot<ReadResult<List<Week>>>(
               key,
               forceRefresh: true,
             );
             if (!current()) return [];
             final updated = _weeks(
               term,
-              store.dynamicSlot<FeatureResult>(key).value.data,
+              store.dynamicSlot<ReadResult<List<Week>>>(key).value.data,
             );
             if (updated.isNotEmpty) weeks = updated;
           }
@@ -121,7 +107,7 @@ class AssistantCampus {
             if (!current()) return [];
             if (week.startDate.compareTo(request.to) < 0 &&
                 week.endDate.compareTo(request.from) >= 0) {
-              await store.refreshDynamicSlot<FeatureResult>(
+              await store.refreshDynamicSlot<ReadResult<WeeklySchedule>>(
                 ScheduleWeekKey(term: term, week: week.serialNumber),
                 forceRefresh: true,
               );

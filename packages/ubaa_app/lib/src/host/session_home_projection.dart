@@ -4,8 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/domain.dart';
 
-import 'session_bindings_campus.dart';
-
 /// 组合首页来源与本地待办，保留上游来源各自的加载结果。
 final class SessionHomeProjection {
   SessionHomeProjection(
@@ -81,52 +79,11 @@ final class SessionHomeProjection {
     final campusNow = homeCampusTime(rawNow);
     final today = homeDateKey(campusNow);
     final scheduleState = _resolveScheduleState(campusNow, today);
-    final scheduleSnap = scheduleState.snapshot;
+    final scheduleSlot = scheduleState.slot;
     final scope = _session.accountScope.value;
     final allowYgdk = featureAudience(FeatureId.ygdk).matches(scope);
     final allowBykc = featureAudience(FeatureId.bykc).matches(scope);
     final allowCgyy = featureAudience(FeatureId.cgyy).matches(scope);
-    final rawSources = <FeatureId, FeatureSnapshot>{
-      FeatureId.spoc: readResultSlotToStatusSnapshot<SpocAssignments>(
-        FeatureId.spoc,
-        _store.spocAssignments.value,
-        isEmpty: (data) => data.assignments.isEmpty,
-      ),
-      FeatureId.judge:
-          readResultSlotToStatusSnapshot<List<JudgeAssignmentSummary>>(
-            FeatureId.judge,
-            _store.judgeSummaries.value,
-            isEmpty: (items) => items.isEmpty,
-          ),
-      if (allowYgdk)
-        FeatureId.ygdk: readResultSlotToStatusSnapshot<YgdkOverview>(
-          FeatureId.ygdk,
-          _store.ygdk.value,
-          isEmpty: (_) => false,
-        ),
-      if (allowBykc)
-        FeatureId.bykc: readResultSlotToStatusSnapshot<List<BykcChosenCourse>>(
-          FeatureId.bykc,
-          _store.bykcChosen.value,
-          isEmpty: (courses) => courses.isEmpty,
-        ),
-      if (allowCgyy)
-        FeatureId.cgyy: readResultSlotToStatusSnapshot<CgyyOrdersPage>(
-          FeatureId.cgyy,
-          _store.cgyyOrders.value,
-          isEmpty: (page) => page.content.isEmpty,
-        ),
-      FeatureId.signin: readResultSlotToStatusSnapshot<List<SigninClass>>(
-        FeatureId.signin,
-        _store.signinToday.value,
-        isEmpty: (courses) => courses.isEmpty,
-      ),
-      FeatureId.exam: readResultSlotToStatusSnapshot<ExamArrangement>(
-        FeatureId.exam,
-        _store.exams.value,
-        isEmpty: (arrangement) => arrangement.isEmpty,
-      ),
-    };
     final todosSlot = _store.homeTodos.value;
     final todoSources = <SlotState<dynamic>>[
       _store.spocAssignments.value,
@@ -142,7 +99,7 @@ final class SessionHomeProjection {
     final busy = slots.any((slot) => slot.isBusy);
     final weeks = _store.scheduleWeeks.value;
     final projectionFailure =
-        todosSlot.issue ?? weeks.issue ?? weeks.data?.error;
+        todosSlot.issue ?? weeks.issue ?? weeks.data?.partialError;
     final readiness = _store.homeTodosReadiness.value;
     final projected = switch (readiness) {
       HomeTodosReadiness.cached => true,
@@ -151,11 +108,15 @@ final class SessionHomeProjection {
     };
     return HomeState(
       now: now,
-      sources: rawSources,
       schedule: scheduleState,
-      week: _store.scheduleWeeks.value.data,
+      scheduleWeeks: _store.scheduleWeeks.value,
       spocAssignments: _store.spocAssignments.value,
+      judgeSummaries: _store.judgeSummaries.value,
       ygdk: allowYgdk ? _store.ygdk.value : null,
+      bykcChosen: allowBykc ? _store.bykcChosen.value : null,
+      cgyyOrders: allowCgyy ? _store.cgyyOrders.value : null,
+      signinToday: _store.signinToday.value,
+      exams: _store.exams.value,
       todos: todosSlot.data ?? const <HomeTodo>[],
       projected: projected,
       hasCachedTodos: readiness == HomeTodosReadiness.cached,
@@ -165,36 +126,35 @@ final class SessionHomeProjection {
       refining: slots.any(
         (s) => s.activity == SyncActivity.silentRevalidating && s.hasData,
       ),
-      updatedAt: todosSlot.updatedAt ?? scheduleSnap.updatedAt,
+      updatedAt:
+          todosSlot.updatedAt ??
+          scheduleSlot.updatedAt ??
+          scheduleSlot.data?.evidence?.fetchedAt,
     );
   }
 
-  List<WeekPresentation> _scheduleWeeks() =>
-      _store.scheduleWeeks.value.data?.details
-          .map((d) => d.presentation)
-          .whereType<WeekPresentation>()
-          .toList(growable: false) ??
-      const <WeekPresentation>[];
+  List<Week> _scheduleWeeks() =>
+      _store.scheduleWeeks.value.data?.data ?? const <Week>[];
 
   HomeScheduleState _resolveScheduleState(DateTime campusNow, String today) {
     final weeks = _scheduleWeeks();
-    final todaySnap = _todaySnapshot(today, campusNow, weeks);
-    final todayCourses = todaySnap.details
-        .where((d) => d.presentation is TodayCoursePresentation)
-        .toList(growable: false);
+    final (:slot, :week) = _todaySlot(today, campusNow, weeks);
+    final todayRes = slot.data;
+    final todayCourses = todayRes?.data.classes ?? const <TodayClass>[];
+    final todayUpdatedAt = slot.updatedAt ?? todayRes?.evidence?.fetchedAt;
     final todayResolved =
-        todaySnap.error == null &&
-        todaySnap.evidence?.complete != false &&
-        (todaySnap.status == FeatureLoadStatus.success ||
-            todaySnap.status == FeatureLoadStatus.empty ||
-            (todaySnap.status == FeatureLoadStatus.stale &&
-                todaySnap.updatedAt != null));
+        todayRes != null &&
+        slot.issue == null &&
+        todayRes.partialError == null &&
+        todayRes.evidence?.complete != false &&
+        !slot.isBusy &&
+        (!slot.stale || todayUpdatedAt != null);
     final shouldRollover =
         todayResolved &&
         (todayCourses.isEmpty ||
             homeCoursesFinished(todayCourses, campusNow, campusNow));
     if (!shouldRollover) {
-      return HomeScheduleState(date: today, snapshot: todaySnap);
+      return HomeScheduleState(date: today, slot: slot, week: week);
     }
     final tomorrowDate = DateTime(
       campusNow.year,
@@ -209,55 +169,44 @@ final class SessionHomeProjection {
       weeks: weeks,
       targetWeek: tomorrowWeek,
     );
-    if (projected == null || projected.error != null) {
-      return HomeScheduleState(date: today, snapshot: todaySnap);
+    if (projected == null || projected.result.partialError != null) {
+      return HomeScheduleState(date: today, slot: slot, week: week);
     }
     final todaySlot = _store.scheduleToday.value;
-    final tomorrowSnap = slotToFeatureSnapshot(
-      FeatureId.schedule,
-      SlotState<FeatureResult>(
-        data: projected,
-        activity: todaySlot.activity,
-        updatedAt: projected.evidence?.fetchedAt ?? todaySnap.updatedAt,
-        stale: todaySlot.stale,
-      ),
+    final tomorrowSlot = SlotState<ReadResult<BridgeTodaySchedule>>(
+      data: projected.result,
+      activity: todaySlot.activity,
+      updatedAt: projected.result.evidence?.fetchedAt ?? todayUpdatedAt,
+      stale: todaySlot.stale,
     );
     return HomeScheduleState(
       date: tomorrowKey,
+      slot: tomorrowSlot,
+      week: projected.week,
       tomorrow: true,
       remote: true,
-      snapshot: tomorrowSnap,
     );
   }
 
-  FeatureResult? _projectDaySchedule({
+  ({ReadResult<BridgeTodaySchedule> result, Week week})? _projectDaySchedule({
     required DateTime campusNow,
     required DateTime targetDate,
-    required List<WeekPresentation> weeks,
-    required WeekPresentation? targetWeek,
+    required List<Week> weeks,
+    required Week? targetWeek,
   }) {
     final imported = _store.importedSchedule.value;
     if (imported.data case final hubWeeks? when hubWeeks.isNotEmpty) {
       final day = DateTime(targetDate.year, targetDate.month, targetDate.day);
-      for (final (index, week) in hubWeeks.indexed) {
-        final start = homeParseDate(week.startDate);
-        final end = homeParseDate(week.endDate);
+      for (final hubWeek in hubWeeks) {
+        final start = homeParseDate(hubWeek.week.startDate);
+        final end = homeParseDate(hubWeek.week.endDate);
         if (start != null &&
             end != null &&
             !day.isBefore(start) &&
             !day.isAfter(end)) {
-          final weekMeta =
-              targetWeek ??
-              WeekPresentation(
-                number: index + 1,
-                startDate: week.startDate,
-                endDate: week.endDate,
-                current: false,
-                requestTerm: '',
-                responseTerm: '',
-              );
-          final weekly = FeatureResult.success(
-            details: week.slots,
+          final weekMeta = targetWeek ?? hubWeek.week;
+          final weekly = ReadResult<WeeklySchedule>(
+            data: hubWeek.schedule,
             evidence: DataEvidence(
               accountId: _session.localAccountId ?? '',
               origin: DataOrigin.persisted,
@@ -266,30 +215,37 @@ final class SessionHomeProjection {
               savedForOffline: true,
             ),
           );
-          return homeProjectScheduleDay(weekly, weekMeta, targetDate);
+          return (
+            result: homeProjectScheduleDay(weekly, weekMeta, targetDate),
+            week: weekMeta,
+          );
         }
       }
     }
     final weeklySlot = _store.scheduleWeek.value;
+    final weeklyData = weeklySlot.data;
     final weeklyFetchedAt =
-        weeklySlot.data?.evidence?.fetchedAt ?? weeklySlot.updatedAt;
+        weeklyData?.evidence?.fetchedAt ?? weeklySlot.updatedAt;
     final cachedWeek = homeWeekOn(
       weeks,
       weeklyFetchedAt != null ? homeCampusTime(weeklyFetchedAt) : campusNow,
     );
     if (targetWeek != null &&
         cachedWeek != null &&
-        cachedWeek.number == targetWeek.number &&
-        weeklySlot.data != null) {
-      return homeProjectScheduleDay(weeklySlot.data!, targetWeek, targetDate);
+        cachedWeek.serialNumber == targetWeek.serialNumber &&
+        weeklyData != null) {
+      return (
+        result: homeProjectScheduleDay(weeklyData, targetWeek, targetDate),
+        week: targetWeek,
+      );
     }
     return null;
   }
 
-  FeatureSnapshot _todaySnapshot(
+  ({SlotState<ReadResult<BridgeTodaySchedule>> slot, Week? week}) _todaySlot(
     String today,
     DateTime campusNow,
-    List<WeekPresentation> weeks,
+    List<Week> weeks,
   ) {
     final slot = _store.scheduleToday.value;
     final scopeDate = slot.data?.evidence?.scopeDate;
@@ -306,29 +262,33 @@ final class SessionHomeProjection {
         weeks: weeks,
         targetWeek: homeWeekOn(weeks, todayDate),
       );
-      if (projected != null && projected.error == null) {
-        return slotToFeatureSnapshot(
-          FeatureId.schedule,
-          SlotState<FeatureResult>(
-            data: projected,
+      if (projected != null && projected.result.partialError == null) {
+        return (
+          slot: SlotState<ReadResult<BridgeTodaySchedule>>(
+            data: projected.result,
             activity: slot.activity,
             updatedAt:
-                projected.evidence?.fetchedAt ??
+                projected.result.evidence?.fetchedAt ??
                 _store.importedSchedule.value.updatedAt ??
                 _store.scheduleWeek.value.updatedAt,
             stale: true,
             issue: slot.issue,
           ),
+          week: projected.week,
         );
       }
       if (isCrossDay) {
-        return slotToFeatureSnapshot(
-          FeatureId.schedule,
-          SlotState<FeatureResult>(activity: slot.activity, issue: slot.issue),
+        return (
+          slot: SlotState<ReadResult<BridgeTodaySchedule>>(
+            activity: slot.activity,
+            stale: !_session.offline.value,
+            issue: slot.issue,
+          ),
+          week: null,
         );
       }
     }
-    return slotToFeatureSnapshot(FeatureId.schedule, slot);
+    return (slot: slot, week: null);
   }
 
   UiError? _sourceFailure(List<SlotState<dynamic>> sources) {
@@ -336,7 +296,6 @@ final class SessionHomeProjection {
       final data = source.data;
       final dataError = switch (data) {
         ReadMetadata(:final partialError) => partialError,
-        FeatureResult(:final error) => error,
         _ => null,
       };
       final issue = source.issue ?? (source.isBusy ? null : dataError);
@@ -476,7 +435,7 @@ final class SessionHomeProjection {
     if (!_visible || _backgrounded) return;
     final campusNow = homeCampusTime(_now());
     final today = homeDateKey(campusNow);
-    final todaySnap = _todaySnapshot(today, campusNow, _scheduleWeeks());
+    final (:slot, week: _) = _todaySlot(today, campusNow, _scheduleWeeks());
     DateTime asFixedWallUtc(DateTime wall) => DateTime.utc(
       wall.year,
       wall.month,
@@ -501,14 +460,11 @@ final class SessionHomeProjection {
       }
     }
 
-    for (final detail in todaySnap.details) {
-      final p = detail.presentation;
-      if (p is TodayCoursePresentation) {
-        final period = homeCoursePeriod(p.time, campusNow);
-        if (period != null) {
-          consider(period.start);
-          consider(period.end);
-        }
+    for (final course in slot.data?.data.classes ?? const <TodayClass>[]) {
+      final period = homeCoursePeriod(course.time, campusNow);
+      if (period != null) {
+        consider(period.start);
+        consider(period.end);
       }
     }
     for (final course

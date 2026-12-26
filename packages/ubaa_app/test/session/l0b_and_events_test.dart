@@ -57,7 +57,7 @@ void main() {
       bootstrapByAccount: <String, BootstrapData>{
         'l0b-user': sampleBootstrapData(
           accountId: 'l0b-user',
-          todayDetails: const <FeatureDetail>[FeatureDetail(title: '缓存课表依然可读')],
+          todayClasses: const <TodayClass>[TodayClass(bizName: '缓存课表依然可读')],
         ),
       },
     );
@@ -84,7 +84,7 @@ void main() {
     expect(session.phase.value, AppPhase.home);
     expect(session.needsInteraction.value, '需要手工输入验证码');
     expect(
-      session.store.scheduleToday.value.data?.details.single.title,
+      session.store.scheduleToday.value.data?.data.classes.single.bizName,
       '缓存课表依然可读',
     );
 

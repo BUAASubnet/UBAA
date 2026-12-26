@@ -388,9 +388,9 @@ final class HostFeatureAccess {
 
   Future<ReadResult<List<Term>>> loadExamTerms(bool force) =>
       _auth.loadExamTerms(force);
-  Future<FeatureResult> loadScheduleTerms(bool force) =>
+  Future<ReadResult<List<Term>>> loadScheduleTerms(bool force) =>
       _auth.loadTerms(CoreSlotId.scheduleTerms, force);
-  Future<FeatureResult> loadScheduleWeeks(String term, bool force) =>
+  Future<ReadResult<List<Week>>> loadScheduleWeeks(String term, bool force) =>
       _auth.loadScheduleWeeks(term, force);
 
   late final CloudPrintAccess? cloudPrint = _buildCloudPrint();

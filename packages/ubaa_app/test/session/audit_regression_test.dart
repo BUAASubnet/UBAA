@@ -83,7 +83,12 @@ void main() {
     );
     expect(session.phase.value, AppPhase.home);
     session.store.scheduleToday.seed(
-      const FeatureResult.success(summary: '已缓存今日课表'),
+      const ReadResult<BridgeTodaySchedule>(
+        data: BridgeTodaySchedule(
+          date: '2026-09-21',
+          classes: <TodayClass>[TodayClass(bizName: '已缓存今日课表')],
+        ),
+      ),
       updatedAt: DateTime.utc(2026, 9, 21, 9),
     );
     client.emitEvent(const AuthNeedsInteractionEvent(reason: '会话已过期'));
@@ -98,7 +103,10 @@ void main() {
       throwsA(isA<BackendException>()),
     );
     expect(session.phase.value, AppPhase.home);
-    expect(session.store.scheduleToday.value.data?.summary, '已缓存今日课表');
+    expect(
+      session.store.scheduleToday.value.data?.data.classes.single.bizName,
+      '已缓存今日课表',
+    );
 
     // 2. 密码错误/认证失败必须停留在主页并保留缓存
     client.failComplete = true;
@@ -109,7 +117,10 @@ void main() {
       throwsA(isA<BackendException>()),
     );
     expect(session.phase.value, AppPhase.home);
-    expect(session.store.scheduleToday.value.data?.summary, '已缓存今日课表');
+    expect(
+      session.store.scheduleToday.value.data?.data.classes.single.bizName,
+      '已缓存今日课表',
+    );
 
     // 3. 正确凭证原地重认证成功，清除横幅且不丢缓存
     client.failComplete = false;
@@ -123,7 +134,10 @@ void main() {
     );
     expect(session.phase.value, AppPhase.home);
     expect(session.needsInteraction.value, isNull);
-    expect(session.store.scheduleToday.value.data?.summary, '已缓存今日课表');
+    expect(
+      session.store.scheduleToday.value.data?.data.classes.single.bizName,
+      '已缓存今日课表',
+    );
     expect(client.ticketBindings.single.$1, '20200002');
     expect(
       client.ticketBindings.single.$2,

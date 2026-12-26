@@ -40,6 +40,14 @@ class GradesFlow extends StatefulWidget {
 }
 
 class GradesFlowState extends State<GradesFlow> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
   GradesAggregate? _aggregate;
   bool _loading = false, _refreshAfterRead = false, _scheduled = false;
   int _serial = 0;
@@ -55,6 +63,13 @@ class GradesFlowState extends State<GradesFlow> {
   @override
   void didUpdateWidget(covariant GradesFlow oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_scroll.hasClients &&
+        (oldWidget.filter != widget.filter ||
+            oldWidget.scoreFilter != widget.scoreFilter)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+      });
+    }
     if (oldWidget.cacheEpoch != widget.cacheEpoch) {
       _serial++;
       _aggregate = null;
@@ -138,7 +153,7 @@ class GradesFlowState extends State<GradesFlow> {
                 widget.currentData!.statistics != null ||
                 widget.currentData!.undergraduateStatistics != null)
         ? widget.currentData
-        : savedCurrent?.validData;
+        : savedCurrent?.validData ?? widget.currentData;
 
     if (current == null) {
       if (aggregate == null || aggregate.error != null) {
@@ -286,17 +301,14 @@ class GradesFlowState extends State<GradesFlow> {
       if (grades.isEmpty)
         UiStatePanel(
           compact: true,
-          icon: filter.isNotEmpty || widget.scoreFilter != GradeScoreFilter.all
-              ? Icons.search_off
-              : Icons.inbox_outlined,
-          title: filter.isNotEmpty || widget.scoreFilter != GradeScoreFilter.all
-              ? '没有匹配的成绩'
-              : '暂无成绩',
+          icon: rawGrades.isEmpty ? Icons.inbox_outlined : Icons.search_off,
+          title: rawGrades.isEmpty ? '暂无成绩查询数据' : '没有匹配的成绩',
         ),
     ];
 
     return ListView.builder(
       key: const PageStorageKey('grades-list'),
+      controller: _scroll,
       padding: UbaaTheme.pageInsets(context, top: 8),
       itemCount: header.length + grades.length,
       itemBuilder: (context, index) => index < header.length

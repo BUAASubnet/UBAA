@@ -544,11 +544,11 @@ final class _HostShellAdapter implements UbaaShellHost {
   Future<ReadResult<List<Term>>> Function(bool)? get loadExamTerms =>
       _features.loadExamTerms;
   @override
-  Future<FeatureResult> Function(bool)? get loadScheduleTerms =>
+  Future<ReadResult<List<Term>>> Function(bool)? get loadScheduleTerms =>
       _features.loadScheduleTerms;
   @override
-  Future<FeatureResult> Function(String, bool)? get loadScheduleWeeks =>
-      _features.loadScheduleWeeks;
+  Future<ReadResult<List<Week>>> Function(String, bool)?
+  get loadScheduleWeeks => _features.loadScheduleWeeks;
   @override
   Map<String, ScheduleImportState> get scheduleImports =>
       _features.scheduleImports.state.value;

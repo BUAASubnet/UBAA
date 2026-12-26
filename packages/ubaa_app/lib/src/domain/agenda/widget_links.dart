@@ -1,6 +1,7 @@
+import 'package:ubaa_bindings/ubaa_bindings.dart' show Week;
+
 import '../feature/catalog.dart';
 import '../feature/query.dart';
-import '../feature/presentation.dart';
 import '../feature/read_navigation.dart';
 import 'presentation.dart';
 import 'school.dart';
@@ -39,7 +40,7 @@ final class WidgetLaunch {
   final DateTime? date;
   final FeatureReadNavigation? navigation;
   Future<FeatureReadNavigation?> scheduleNavigation(
-    Future<WeekPresentation?> Function(DateTime) weekOn,
+    Future<Week?> Function(DateTime) weekOn,
   ) async {
     if (target != 'schedule' || date == null) return null;
     try {
@@ -50,8 +51,8 @@ final class WidgetLaunch {
               feature: FeatureId.schedule,
               query: FeatureQuery(
                 view: FeatureQueryView.scheduleWeek,
-                term: week.responseTerm,
-                week: week.number,
+                term: week.term,
+                week: week.serialNumber,
               ),
             );
     } on Object {

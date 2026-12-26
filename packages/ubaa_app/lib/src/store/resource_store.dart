@@ -678,24 +678,19 @@ extension ResourceStoreWrites on ResourceStore {
 /// 日程页与助手使用同一份当前学期判断。
 extension AgendaTerm on ResourceStore {
   String get currentAgendaTerm {
-    final weeks = scheduleWeeks.value.data?.details;
+    final weeks = scheduleWeeks.value.data?.data;
     if (weeks != null) {
-      for (final detail in weeks) {
-        final p = detail.presentation;
-        if (p is WeekPresentation && p.responseTerm.trim().isNotEmpty) {
-          return p.responseTerm.trim();
-        }
-        if (p is WeekPresentation && p.requestTerm.trim().isNotEmpty) {
-          return p.requestTerm.trim();
+      for (final week in weeks) {
+        if (week.term.trim().isNotEmpty) {
+          return week.term.trim();
         }
       }
     }
-    final terms = scheduleTerms.value.data?.details;
+    final terms = scheduleTerms.value.data?.data;
     if (terms != null) {
-      for (final detail in terms) {
-        final p = detail.presentation;
-        if (p is TermPresentation && p.selected && p.code.trim().isNotEmpty) {
-          return p.code.trim();
+      for (final term in terms) {
+        if (term.selected && term.itemCode.trim().isNotEmpty) {
+          return term.itemCode.trim();
         }
       }
     }

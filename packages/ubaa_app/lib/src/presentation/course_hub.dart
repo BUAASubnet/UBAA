@@ -31,7 +31,7 @@ final class _Course {
   final String? code;
   String? credit;
   final teachers = <String>{};
-  final slots = <_SlotKey, FeatureDetail>{};
+  final slots = <_SlotKey, CourseClass>{};
   final spoc = <SpocCourse>[];
   final links = <CourseHubJudgeLink>[];
   final assignments = <CourseHubAssignment>[];
@@ -63,7 +63,7 @@ final class CourseHubScheduleData {
     this.overrides = const {},
     this.judgeLinksAvailable = true,
   });
-  final List<CourseHubWeek> weeks;
+  final List<BridgeCourseHubWeek> weeks;
   final Set<String> overrides;
   final bool judgeLinksAvailable;
 }
@@ -290,7 +290,7 @@ List<AgendaEntry> _collectCourseHubLocalTodos(
 
 ({DateTime? start, DateTime? end, bool completeDates}) _collectScheduleCourses({
   required Map<String, _Course> courses,
-  required List<CourseHubWeek> weeks,
+  required List<BridgeCourseHubWeek> weeks,
   required bool? graduate,
   required String? termCode,
   required DateTime now,
@@ -301,36 +301,35 @@ List<AgendaEntry> _collectCourseHubLocalTodos(
     return (start: start, end: end, completeDates: completeDates);
   }
   for (final week in weeks) {
-    final begin = _instant(week.startDate),
-        finish = _instant(week.endDate)?.add(const Duration(days: 1));
+    final begin = _instant(week.week.startDate),
+        finish = _instant(week.week.endDate)?.add(const Duration(days: 1));
     if (begin == null || finish == null || !finish.isAfter(begin)) {
       completeDates = false;
       continue;
     }
     if (start == null || begin.isBefore(start)) start = begin;
     if (end == null || finish.isAfter(end)) end = finish;
-    for (final detail in week.slots) {
-      final slot = detail.presentation;
-      if (slot is! ScheduleCoursePresentation || slot.courseCode.isEmpty)
-        continue;
+    for (final slot in week.schedule.arrangedList) {
+      if (slot.courseCode.isEmpty) continue;
       final key = 'code:${slot.courseCode}';
       final course = courses.putIfAbsent(
         key,
-        () => _Course(key, detail.title, slot.courseCode),
+        () => _Course(key, slot.courseName, slot.courseCode),
       );
       course.credit ??= slot.credit;
       course.slots.putIfAbsent((
         slot.dayOfWeek,
         slot.beginSection,
         slot.endSection,
-        slot.place,
+        slot.placeName,
         slot.weeksAndTeachers?.trim() ?? '',
-      ), () => detail);
+      ), () => slot);
       final day = slot.dayOfWeek, section = slot.beginSection ?? 999;
       if (day == null || day < 1 || day > 7) continue;
       if (day < course.first.$1 ||
-          (day == course.first.$1 && section < course.first.$2))
+          (day == course.first.$1 && section < course.first.$2)) {
         course.first = (day, section);
+      }
       if (!finish.add(const Duration(days: 1)).isAfter(now)) continue;
       final occurrence = begin.add(
         Duration(days: (day - campusDate(begin).weekday) % 7),
@@ -349,7 +348,7 @@ List<AgendaEntry> _collectCourseHubLocalTodos(
         course.next = (
           start: opening,
           end: at(slot.endTime),
-          place: slot.place,
+          place: slot.placeName,
           beginSection: slot.beginSection,
           endSection: slot.endSection,
         );

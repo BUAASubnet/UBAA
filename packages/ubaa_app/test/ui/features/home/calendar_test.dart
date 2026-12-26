@@ -14,28 +14,27 @@ void main() {
               date: '2026-10-26',
               tomorrow: true,
               remote: true,
-              snapshot: FeatureSnapshot(
-                feature: FeatureId.schedule,
-                status: FeatureLoadStatus.stale,
-                evidence: DataEvidence(
-                  accountId: 'synthetic',
-                  origin: DataOrigin.persisted,
-                  fetchedAt: DateTime(2026, 10, 25),
-                  complete: true,
-                  savedForOffline: true,
-                  scopeDate: '2026-10-26',
+              slot: SlotState<ReadResult<BridgeTodaySchedule>>(
+                data: ReadResult<BridgeTodaySchedule>(
+                  evidence: DataEvidence(
+                    accountId: 'synthetic',
+                    origin: DataOrigin.persisted,
+                    fetchedAt: DateTime(2026, 10, 25),
+                    complete: true,
+                    savedForOffline: true,
+                    scopeDate: '2026-10-26',
+                  ),
+                  data: const BridgeTodaySchedule(
+                    date: '2026-10-26',
+                    classes: [TodayClass(bizName: '缓存课程', time: '08:00-09:35')],
+                  ),
                 ),
-                error: const UiError(
+                stale: true,
+                issue: const UiError(
                   code: UbaaErrorCode.networkError,
                   title: '失败',
                   message: '合成网络失败',
                 ),
-                details: const [
-                  FeatureDetail(
-                    title: '缓存课程',
-                    presentation: TodayCoursePresentation(time: '08:00-09:35'),
-                  ),
-                ],
               ),
             ),
             now: DateTime(2026, 10, 25, 20),

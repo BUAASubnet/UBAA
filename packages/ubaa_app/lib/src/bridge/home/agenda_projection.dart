@@ -171,7 +171,7 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
             examsSlot.updatedAt != null ||
             result.evidence != null)) {
       final term =
-          result.evidence?.scopeTerm ?? request.currentWeek?.responseTerm ?? '';
+          result.evidence?.scopeTerm ?? request.currentWeek?.term ?? '';
       for (final exam in result.data.arranged) {
         collector.exam.add(_homeExam(exam, term));
       }
@@ -270,20 +270,11 @@ BridgeHomeAgendaContext bridgeHomeAgendaContext(HomeTodoRequest r) {
       rfc3339: '${homeDateKey(campus)}T$hh:$mm:$ss+08:00',
       timezone: 'Asia/Shanghai',
     ),
-    currentWeek: w == null
-        ? null
-        : Week(
-            startDate: w.startDate,
-            endDate: w.endDate,
-            term: w.responseTerm,
-            curWeek: w.current,
-            serialNumber: w.number,
-            name: '',
-          ),
+    currentWeek: w,
     ygdkEnabled: r.reminder.enabled,
     ygdkWeekDone:
-        w != null && r.reminder.weekDoneKey == '${w.responseTerm}:${w.number}',
-    ygdkTermDone: w != null && r.reminder.termDoneKey == w.responseTerm,
+        w != null && r.reminder.weekDoneKey == '${w.term}:${w.serialNumber}',
+    ygdkTermDone: w != null && r.reminder.termDoneKey == w.term,
   );
 }
 

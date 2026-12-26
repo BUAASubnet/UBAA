@@ -5,7 +5,7 @@ import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/recovery.dart' as startup;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
-import 'package:ubaa_app/src/ui/features/schedule/detail_view.dart';
+import 'package:ubaa_app/src/ui/features/schedule/page.dart';
 import 'package:ubaa_app/ui.dart';
 
 import '../../support/host_harness.dart';
@@ -64,30 +64,25 @@ void main() {
     final accounts = await startup.widgetAccounts(tester);
     final client = FakeBridgeSessionClient()..savedSession = true;
     client.remoteCoreData[CoreSlotId.scheduleTerms] =
-        const FeatureResult.success(
-          details: [
-            FeatureDetail(
-              title: '合成学期',
-              presentation: TermPresentation(
-                code: 'selected',
-                selected: true,
-                index: 0,
-              ),
+        const ReadResult<List<Term>>(
+          data: [
+            Term(
+              itemCode: 'selected',
+              itemName: '合成学期',
+              selected: true,
+              itemIndex: 0,
             ),
           ],
         );
-    const weeksResult = FeatureResult.success(
-      details: [
-        FeatureDetail(
-          title: '合成第3周',
-          presentation: WeekPresentation(
-            requestTerm: 'selected',
-            responseTerm: 'selected',
-            number: 3,
-            current: true,
-            startDate: '2026-09-21',
-            endDate: '2026-09-27',
-          ),
+    const weeksResult = ReadResult<List<Week>>(
+      data: [
+        Week(
+          term: 'selected',
+          serialNumber: 3,
+          name: '合成第3周',
+          curWeek: true,
+          startDate: '2026-09-21',
+          endDate: '2026-09-27',
         ),
       ],
     );
@@ -108,14 +103,12 @@ void main() {
     await tester.pumpAndSettle();
     await openFeature(tester, FeatureId.schedule);
 
-    final page = tester.widget<ScheduleDetailView>(
-      find.byType(ScheduleDetailView),
-    );
+    final page = tester.widget<SchedulePage>(find.byType(SchedulePage));
 
     final terms = await page.loadTerms!(true);
-    expect(terms.details.single.title, '合成学期');
+    expect(terms.data.single.itemName, '合成学期');
     final weeks = await page.loadWeeks!('selected', true);
-    expect(weeks.details.single.title, '合成第3周');
+    expect(weeks.data.single.name, '合成第3周');
     client.onFetchCoreSlot = (id, _, _) async {
       if (id == CoreSlotId.importedSchedule) {
         throw const BackendException(UbaaErrorCode.internalError);
@@ -127,7 +120,22 @@ void main() {
     expect(find.text('课表刷新失败，请重试'), findsOneWidget);
     client.onFetchCoreSlot = null;
     client.remoteImportedSchedules['selected'] = const [
-      CourseHubWeek(startDate: '2026-09-21', endDate: '2026-09-27', slots: []),
+      BridgeCourseHubWeek(
+        week: Week(
+          term: 'selected',
+          serialNumber: 3,
+          name: '合成第3周',
+          curWeek: true,
+          startDate: '2026-09-21',
+          endDate: '2026-09-27',
+        ),
+        schedule: WeeklySchedule(
+          arrangedList: [],
+          code: '3',
+          name: '合成第3周',
+          sectionTimes: [],
+        ),
+      ),
     ];
     final failedShell = tester.widget<UbaaMainShell>(
       find.byType(UbaaMainShell),

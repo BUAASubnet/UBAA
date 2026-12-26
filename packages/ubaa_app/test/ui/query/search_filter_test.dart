@@ -1,16 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/shared/dialogs/sheet.dart' show UiSheetBody;
+import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart'
+    show FakeBridgeSessionClient;
+
 import '../support/home_shell_harness.dart';
+import '../support/typed_resources.dart';
 
-const _searchField = ValueKey<String>('feature-search-field');
-const _filterButton = ValueKey<String>('feature-filter-button');
+const _searchField = ValueKey<String>('resource-search-field');
+const _filterButton = ValueKey<String>('resource-filter-button');
 
-Future<List<FeatureQuery>> _pumpShell(WidgetTester tester) async {
-  final queries = <FeatureQuery>[];
+Future<FakeBridgeSessionClient> _pumpShell(WidgetTester tester) async {
+  final client = FakeBridgeSessionClient();
+  final store = fixtureStore(client);
+  store.grades.seed(fixtureGrades(['保留的课程结果']), updatedAt: DateTime.now());
+  store.exams.seed(fixtureExams, updatedAt: DateTime.now());
+  store
+      .dynamicSlot<ReadResult<BykcCourseCatalogPage>>(catalogKey)
+      .seed(fixtureCatalog('博雅课程示例'), updatedAt: DateTime.now());
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(390, 1000);
   addTearDown(tester.view.resetPhysicalSize);
@@ -20,20 +29,12 @@ Future<List<FeatureQuery>> _pumpShell(WidgetTester tester) async {
       theme: UbaaTheme.light(),
       home: ShellFixture(
         user: const UserSummary(username: 'fixture-student'),
-        snapshots: {
-          for (final id in FeatureId.values)
-            id: FeatureSnapshot(
-              feature: id,
-              status: FeatureLoadStatus.success,
-              details: const [FeatureDetail(title: '保留的课程结果')],
-            ),
-        },
-        onFeatureQuery: (_, query) async => queries.add(query),
+        store: store,
       ).build(),
     ),
   );
   await tester.pumpAndSettle();
-  return queries;
+  return client;
 }
 
 void main() {
@@ -69,7 +70,9 @@ void main() {
     }
     await tester.tap(find.widgetWithText(ChoiceChip, '已安排'));
     await tester.pumpAndSettle();
-    expect(queries.single.view, FeatureQueryView.examArranged);
+    expect(queries.fetchedCoreSlots, isEmpty);
+    expect(find.text('保留课程 1'), findsOneWidget);
+    expect(find.text('待安排课程'), findsNothing);
     expect(
       find.descendant(of: find.byKey(_filterButton), matching: find.text('1')),
       findsOneWidget,

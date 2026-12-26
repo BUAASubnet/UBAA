@@ -2,8 +2,6 @@ import 'package:ubaa_bindings/ubaa_bindings.dart' hide SpocSubmitAction;
 import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';
-import 'features/academic/projection.dart';
-import 'features/schedule/today_result.dart';
 import 'features/spoc/files.dart';
 import 'features/spoc/home_read.dart';
 import 'live_bridge_dynamic_local.dart';
@@ -29,9 +27,14 @@ Future<Object?> readLiveLocalCoreSlot(
       );
       if (r == null) return null;
       final (data, meta) = r;
-      return bridgeWithEvidence(
-        _termsResult(data, route: meta.route),
-        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
+      return ReadResult<List<Term>>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: bridgePersistedEvidence(
+          meta.fetchedAt ?? 0,
+          meta.complete,
+          accountId,
+        ),
       );
     case CoreSlotId.examTerms:
       final r = await client.academicTerms(
@@ -66,7 +69,7 @@ Future<Object?> readLiveLocalCoreSlot(
       if (term == null) return null;
       final weeks = await client.readCourseHubScheduleCached(term: term);
       if (weeks.isEmpty) return null;
-      return _mapCourseHubWeeks(weeks);
+      return weeks;
     case CoreSlotId.spocAssignments:
       final r = await client.spocAssignments(mode: BridgeReadMode.cached);
       if (r == null) return null;
@@ -226,7 +229,17 @@ Future<Object?> fetchLiveCoreSlot(
           mode: BridgeReadMode.auto,
         ),
       );
-      return _termsResult(data, route: meta.route);
+      return ReadResult<List<Term>>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: DataEvidence(
+          accountId: accountId,
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: meta.complete,
+          savedForOffline: true,
+        ),
+      );
     case CoreSlotId.examTerms:
       final (data, meta) = bridgeRequireOnlineRead(
         await client.academicTerms(
@@ -389,44 +402,58 @@ Future<Object?> fetchLiveCoreSlot(
   }
 }
 
-Future<FeatureResult?> _readLocalToday(
+Future<ReadResult<BridgeTodaySchedule>?> _readLocalToday(
   BridgeClient client,
   String accountId,
 ) async {
   final r = await client.scheduleToday(mode: BridgeReadMode.cached);
   if (r == null) return null;
   final (data, meta) = r;
-  return bridgeTodayResult(
-    data.classes,
-    evidence: bridgePersistedEvidence(
-      meta.fetchedAt ?? 0,
-      meta.complete,
-      accountId,
-      scopeDate: data.date,
-    ),
-    route: meta.route,
+  final evidence = bridgePersistedEvidence(
+    meta.fetchedAt ?? 0,
+    meta.complete,
+    accountId,
+    scopeDate: data.date,
+  );
+  return ReadResult<BridgeTodaySchedule>(
+    data: data,
+    resolvedRoute: meta.route,
+    evidence: evidence,
+    partialError: evidence.complete ? null : _incompleteTodayError,
   );
 }
 
-Future<FeatureResult> _fetchToday(BridgeClient client, String accountId) async {
+Future<ReadResult<BridgeTodaySchedule>> _fetchToday(
+  BridgeClient client,
+  String accountId,
+) async {
   final (data, meta) = bridgeRequireOnlineRead(
     await client.scheduleToday(mode: BridgeReadMode.auto),
   );
-  return bridgeTodayResult(
-    data.classes,
-    evidence: DataEvidence(
-      origin: DataOrigin.online,
-      fetchedAt: DateTime.now(),
-      complete: meta.complete,
-      savedForOffline: true,
-      accountId: accountId,
-      scopeDate: data.date,
-    ),
-    route: meta.route,
+  final evidence = DataEvidence(
+    origin: DataOrigin.online,
+    fetchedAt: DateTime.now(),
+    complete: meta.complete,
+    savedForOffline: true,
+    accountId: accountId,
+    scopeDate: data.date,
+  );
+  return ReadResult<BridgeTodaySchedule>(
+    data: data,
+    resolvedRoute: meta.route,
+    evidence: evidence,
+    partialError: evidence.complete ? null : _incompleteTodayError,
   );
 }
 
-Future<List<CourseHubWeek>> _fetchImportedSchedule(
+const _incompleteTodayError = UiError(
+  code: UbaaErrorCode.upstreamUnavailable,
+  title: '课表不完整',
+  message: '今日课表只读取到部分数据。',
+  retryable: true,
+);
+
+Future<List<BridgeCourseHubWeek>> _fetchImportedSchedule(
   BridgeClient client,
   String? scopeKey,
   bool forceRefresh,
@@ -434,13 +461,13 @@ Future<List<CourseHubWeek>> _fetchImportedSchedule(
   final term = (scopeKey != null && scopeKey.trim().isNotEmpty)
       ? scopeKey.trim()
       : await _resolveCurrentTerm(client);
-  if (term == null) return const <CourseHubWeek>[];
+  if (term == null) return const <BridgeCourseHubWeek>[];
   if (!forceRefresh) {
     final cached = await client.readCourseHubScheduleCached(term: term);
-    if (cached.isNotEmpty) return _mapCourseHubWeeks(cached);
+    if (cached.isNotEmpty) return cached;
   }
   final res = await client.scanScheduleImport(term: term);
-  return _mapCourseHubWeeks(res.weeks);
+  return res.weeks;
 }
 
 Future<Object?> _fetchCoreScheduleWeek(
@@ -465,18 +492,6 @@ Future<Object?> _fetchCoreScheduleWeek(
     accountId: accountId,
   );
 }
-
-List<CourseHubWeek> _mapCourseHubWeeks(List<BridgeCourseHubWeek> weeks) => [
-  for (final w in weeks)
-    CourseHubWeek(
-      startDate: w.week.startDate,
-      endDate: w.week.endDate,
-      slots: [
-        for (final s in w.schedule.arrangedList)
-          bridgeMapScheduleCourseDetail(s),
-      ],
-    ),
-];
 
 String? _selectedTerm(List<Term>? terms) =>
     terms?.where((term) => term.selected).firstOrNull?.itemCode ??
@@ -567,26 +582,6 @@ Future<Object?> _readLocalExams(
     client,
     ExamArrangementKey(term),
     accountId: accountId,
-  );
-}
-
-FeatureResult _termsResult(List<Term> items, {ConnectionMode? route}) {
-  final details = [
-    for (final item in items)
-      FeatureDetail(
-        title: item.itemName,
-        presentation: TermPresentation(
-          code: item.itemCode,
-          selected: item.selected,
-          index: item.itemIndex,
-        ),
-      ),
-  ];
-  return bridgeCountResult(
-    details.length,
-    '个学期',
-    details: details,
-    resolvedRoute: route,
   );
 }
 

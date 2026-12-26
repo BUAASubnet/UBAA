@@ -26,16 +26,6 @@ final class CourseHubSourceStatus {
   final UiError? error;
 }
 
-final class CourseHubWeek {
-  const CourseHubWeek({
-    required this.startDate,
-    required this.endDate,
-    required this.slots,
-  });
-  final String startDate, endDate;
-  final List<FeatureDetail> slots;
-}
-
 final class CourseHubSnapshot {
   const CourseHubSnapshot({
     this.termCode,
@@ -83,7 +73,7 @@ final class CourseHubCourse {
   final String? courseCode, credit;
   final List<String> teachers;
   bool get scheduleLinked => slots.isNotEmpty;
-  final List<FeatureDetail> slots;
+  final List<CourseClass> slots;
   final List<Exam> exams;
   final List<Grade> grades;
   final CourseHubNextClass? nextClass;

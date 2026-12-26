@@ -2,44 +2,44 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/features/classroom/content.dart';
+import 'package:ubaa_app/src/ui/features/schedule/content.dart';
 import 'package:ubaa_app/ui.dart';
-import '../../support/home_shell_harness.dart';
 
 void main() {
-  testWidgets('不同领域的展示模型仍可通过通用详情读取原字段', (tester) async {
-    await _show(tester, FeatureId.schedule, const [
-      FeatureDetail(
-        title: '保留的详情',
-        fields: [FeatureField(label: '原字段', value: '原值')],
-      ),
-    ]);
-    expect(find.text('原值'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
   testWidgets('周课表使用周几节次并保留时间待确认课程', (tester) async {
-    await _show(tester, FeatureId.schedule, const [
-      FeatureDetail(
-        title: '程序设计',
-        presentation: ScheduleCoursePresentation(
-          courseCode: 'CS-1',
-          dayOfWeek: 2,
-          beginSection: 3,
-          endSection: 4,
-          beginTime: '10:00',
-          endTime: '11:40',
-          place: '合成教学楼A203',
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 1000);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: const Scaffold(
+          body: ScheduleContent(
+            courses: [
+              CourseClass(
+                courseCode: 'CS-1',
+                courseName: '程序设计',
+                dayOfWeek: 2,
+                beginSection: 3,
+                endSection: 4,
+                beginTime: '10:00',
+                endTime: '11:40',
+                placeName: '合成教学楼A203',
+              ),
+              CourseClass(
+                courseCode: 'CS-2',
+                courseName: '时间字段异常的课程',
+                dayOfWeek: 9,
+                beginSection: 4,
+                endSection: 2,
+              ),
+            ],
+          ),
         ),
       ),
-      FeatureDetail(
-        title: '时间字段异常的课程',
-        presentation: ScheduleCoursePresentation(
-          courseCode: 'CS-2',
-          dayOfWeek: 9,
-          beginSection: 4,
-          endSection: 2,
-        ),
-      ),
-    ]);
+    );
+    await tester.pumpAndSettle();
     expect(find.text('周二'), findsOneWidget);
     await tester.tap(find.text('程序设计'));
     await tester.pumpAndSettle();
@@ -116,53 +116,4 @@ void main() {
       semantics.dispose();
     }
   });
-}
-
-Future<void> _show(
-  WidgetTester tester,
-  FeatureId feature,
-  List<FeatureDetail> details, {
-  double width = 390,
-  double textScale = 1,
-}) async {
-  tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = Size(width, 1000);
-  addTearDown(tester.view.resetPhysicalSize);
-  addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(
-    MaterialApp(
-      theme: UbaaTheme.light(),
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(
-          context,
-        ).copyWith(textScaler: TextScaler.linear(textScale)),
-        child: child!,
-      ),
-      home: ShellFixture(
-        initialDestination: UiDestination.forFeature(feature),
-        user: const UserSummary(username: 'fixture-student'),
-        snapshots: {
-          for (final id in FeatureId.values)
-            id: FeatureSnapshot(
-              feature: id,
-              status: FeatureLoadStatus.success,
-              details: id == feature ? details : const [],
-            ),
-        },
-      ).build(),
-    ),
-  );
-  await tester.pumpAndSettle();
-  final grid = find.byType(CustomScrollView);
-  final card = find.descendant(
-    of: grid,
-    matching: find.widgetWithText(Card, feature.title),
-  );
-  await tester.scrollUntilVisible(
-    card,
-    200,
-    scrollable: find.descendant(of: grid, matching: find.byType(Scrollable)),
-  );
-  await tester.tap(card);
-  await tester.pumpAndSettle();
 }

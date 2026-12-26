@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/app/profile.dart';
 import 'package:ubaa_app/src/ui/features/agenda/view.dart';
-import 'package:ubaa_app/ui.dart';
-import '../agenda/support.dart';
+import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart'
+    show FakeBridgeSessionClient;
+
+import '../agenda/support.dart';
+import '../support/typed_resources.dart';
 import '../support/write_harness.dart';
 
 void main() {
@@ -123,28 +126,13 @@ void main() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: {
-            for (final feature in FeatureId.values)
-              feature: FeatureSnapshot(
-                feature: feature,
-                status: FeatureLoadStatus.success,
-                details: feature == FeatureId.cgyy
-                    ? const [
-                        FeatureDetail(
-                          title: '研讨室订单',
-                          actions: [
-                            CgyyCancelAction(
-                              orderId: 11,
-                              state: CgyyOrderState.established,
-                              targetOrderId: 11,
-                              eligibility: ActionEligibility.allowed,
-                            ),
-                          ],
-                        ),
-                      ]
-                    : const [],
+          snapshots: const {},
+          store: fixtureStore(
+            FakeBridgeSessionClient()
+              ..remoteDynamicData[const CgyyOrdersKey()] = fixtureOrders(
+                '研讨室订单',
               ),
-          },
+          ),
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onCancelCgyy: (_) {
@@ -159,6 +147,8 @@ void main() {
     await tester.tap(find.byIcon(UiDestination.campus.icon));
     await tester.pumpAndSettle();
     await openFeature(tester, FeatureId.cgyy);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('我的预约'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('取消预约'));
     await tester.pumpAndSettle();

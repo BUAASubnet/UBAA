@@ -10,9 +10,6 @@ import '../controller/error_mapper.dart' show UbaaErrorMapper;
 import 'agenda/school.dart' show fromAgendaSource;
 import 'bridge_adapter.dart';
 import 'bridge_exceptions.dart' show BackendException;
-import 'features/academic/projection.dart';
-import 'features/schedule/projection.dart';
-import 'features/schedule/today_result.dart';
 import 'home/agenda_projection.dart';
 import 'support/mapping.dart';
 
@@ -64,29 +61,51 @@ BootstrapData mapBootstrapSnapshot(
       : DateTime.parse(snapshot.projectedAt!.rfc3339);
   final home = bridgeHomeTodoProjection(
     snapshot.homeTodos,
-    HomeTodoRequest(snapshots: const {}, now: now, accountId: accountId),
+    HomeTodoRequest(now: now, accountId: accountId),
     overlayFailure: snapshot.overlayFailure == null
         ? null
         : bridgeAgendaFailure(snapshot.overlayFailure!),
   );
   final persistedAt = fetchedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
   final today = snapshot.todaySchedule;
-  FeatureResult? todayResult;
-  if (today != null) {
-    final evidence = DataEvidence(
-      origin: DataOrigin.persisted,
-      fetchedAt: DateTime.fromMillisecondsSinceEpoch(today.fetchedAt * 1000),
-      complete: today.complete,
-      savedForOffline: true,
-      accountId: accountId,
-      scopeDate: today.date,
-    );
-    todayResult = bridgeTodayResult(today.classes, evidence: evidence);
-  }
+  final todayResult = today == null
+      ? null
+      : ReadResult<BridgeTodaySchedule>(
+          data: BridgeTodaySchedule(classes: today.classes, date: today.date),
+          evidence: DataEvidence(
+            origin: DataOrigin.persisted,
+            fetchedAt: DateTime.fromMillisecondsSinceEpoch(
+              today.fetchedAt * 1000,
+            ),
+            complete: today.complete,
+            savedForOffline: true,
+            accountId: accountId,
+            scopeDate: today.date,
+          ),
+          partialError: today.complete
+              ? null
+              : const UiError(
+                  code: UbaaErrorCode.upstreamUnavailable,
+                  title: '课表不完整',
+                  message: '今日课表只读取到部分数据。',
+                  retryable: true,
+                ),
+        );
   final week = snapshot.weekSchedule;
   final weekResult = week == null
       ? null
-      : _mapWeeklySchedule(week, accountId: accountId);
+      : ReadResult<WeeklySchedule>(
+          data: week.schedule,
+          evidence: DataEvidence(
+            origin: DataOrigin.persisted,
+            fetchedAt: DateTime.fromMillisecondsSinceEpoch(
+              week.fetchedAt * 1000,
+            ),
+            complete: week.complete,
+            savedForOffline: true,
+            accountId: accountId,
+          ),
+        );
   final masked = snapshot.maskedProfile == null
       ? null
       : bridgeProfileSummary(
@@ -113,35 +132,6 @@ BootstrapData mapBootstrapSnapshot(
     accountEpoch: snapshot.accountEpoch,
     fetchedAt: persistedAt,
   );
-}
-
-FeatureResult _mapWeeklySchedule(
-  CachedWeekSchedule observation, {
-  String accountId = '',
-}) {
-  final week = observation.schedule;
-  final details = <FeatureDetail>[
-    for (final course in week.arrangedList)
-      bridgeMapScheduleCourseDetail(course),
-  ];
-  final overview = bridgeScheduleOverview(week, details);
-  final evidence = DataEvidence(
-    origin: DataOrigin.persisted,
-    fetchedAt: DateTime.fromMillisecondsSinceEpoch(
-      observation.fetchedAt * 1000,
-    ),
-    complete: observation.complete,
-    savedForOffline: true,
-    accountId: accountId,
-  );
-  return details.isEmpty
-      ? FeatureResult.empty(overview: overview, evidence: evidence)
-      : FeatureResult.success(
-          summary: '${details.length}门课程',
-          overview: overview,
-          details: details,
-          evidence: evidence,
-        );
 }
 
 ActionResult mapBridgeActionResult(

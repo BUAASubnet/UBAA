@@ -25,21 +25,25 @@ void main() {
     await session.bootstrap(triggerStartupRevalidation: false);
     final bindings = HostSessionBindings(session: session, now: () => now);
     addTearDown(bindings.dispose);
-    FeatureResult schedule(String title) => FeatureResult.success(
-      details: [FeatureDetail(title: title)],
-      evidence: DataEvidence(
-        accountId: 'id',
-        origin: DataOrigin.online,
-        fetchedAt: now,
-        complete: true,
-        savedForOffline: true,
-        scopeDate: homeDateKey(homeCampusTime(now)),
-      ),
-    );
+    ReadResult<BridgeTodaySchedule> schedule(String title) =>
+        ReadResult<BridgeTodaySchedule>(
+          data: BridgeTodaySchedule(
+            classes: [TodayClass(bizName: title)],
+            date: homeDateKey(homeCampusTime(now)),
+          ),
+          evidence: DataEvidence(
+            accountId: 'id',
+            origin: DataOrigin.online,
+            fetchedAt: now,
+            complete: true,
+            savedForOffline: true,
+            scopeDate: homeDateKey(homeCampusTime(now)),
+          ),
+        );
     session.store.scheduleToday.seed(schedule('昨天的课程'), updatedAt: now);
     bindings.onHomeVisibilityChanged(true);
     expect(
-      bindings.homeState.value.schedule.snapshot.details.single.title,
+      bindings.homeState.value.schedule.slot.data?.data.classes.single.bizName,
       '昨天的课程',
     );
 
@@ -50,13 +54,16 @@ void main() {
 
     final resumeFuture = session.onForegroundResumed();
     bindings.onForegroundResumed();
-    expect(bindings.homeState.value.schedule.snapshot.details, isEmpty);
+    expect(
+      bindings.homeState.value.schedule.slot.data?.data.classes ?? const [],
+      isEmpty,
+    );
 
     await pause.reached;
     pause.release();
     await resumeFuture;
     expect(
-      bindings.homeState.value.schedule.snapshot.details.single.title,
+      bindings.homeState.value.schedule.slot.data?.data.classes.single.bizName,
       '今天的课程',
     );
     expect(
@@ -86,49 +93,41 @@ void main() {
       final bindings = HostSessionBindings(session: session, now: () => now);
       addTearDown(bindings.dispose);
 
-      FeatureResult yesterdaySchedule(DateTime at) => FeatureResult.success(
-        details: const [
-          FeatureDetail(
-            title: '昨天的课程',
-            presentation: TodayCoursePresentation(
-              time: '08:00-11:35',
-              place: '一教',
+      ReadResult<BridgeTodaySchedule> yesterdaySchedule(DateTime at) =>
+          ReadResult<BridgeTodaySchedule>(
+            data: BridgeTodaySchedule(
+              classes: const [
+                TodayClass(bizName: '昨天的课程', time: '08:00-11:35', place: '一教'),
+              ],
+              date: homeDateKey(homeCampusTime(at)),
             ),
-          ),
-        ],
-        evidence: DataEvidence(
-          accountId: 'id',
-          origin: DataOrigin.online,
-          fetchedAt: at,
-          complete: true,
-          savedForOffline: true,
-          scopeDate: homeDateKey(homeCampusTime(at)),
-        ),
-      );
+            evidence: DataEvidence(
+              accountId: 'id',
+              origin: DataOrigin.online,
+              fetchedAt: at,
+              complete: true,
+              savedForOffline: true,
+              scopeDate: homeDateKey(homeCampusTime(at)),
+            ),
+          );
 
-      const weeks = FeatureResult.success(
-        details: [
-          FeatureDetail(
-            title: '第14周',
-            presentation: WeekPresentation(
-              number: 14,
-              startDate: '2026-11-30',
-              endDate: '2026-12-06',
-              current: false,
-              requestTerm: '2026-2027-1',
-              responseTerm: '2026-2027-1',
-            ),
+      const weeks = ReadResult<List<Week>>(
+        data: [
+          Week(
+            serialNumber: 14,
+            name: '第14周',
+            startDate: '2026-11-30',
+            endDate: '2026-12-06',
+            curWeek: false,
+            term: '2026-2027-1',
           ),
-          FeatureDetail(
-            title: '第15周',
-            presentation: WeekPresentation(
-              number: 15,
-              startDate: '2026-12-07',
-              endDate: '2026-12-13',
-              current: true,
-              requestTerm: '2026-2027-1',
-              responseTerm: '2026-2027-1',
-            ),
+          Week(
+            serialNumber: 15,
+            name: '第15周',
+            startDate: '2026-12-07',
+            endDate: '2026-12-13',
+            curWeek: true,
+            term: '2026-2027-1',
           ),
         ],
       );
@@ -136,25 +135,34 @@ void main() {
       session.store.scheduleToday.seed(yesterdaySchedule(now), updatedAt: now);
       session.store.scheduleWeeks.seed(weeks, updatedAt: now);
       session.store.importedSchedule.seed(const [
-        CourseHubWeek(
-          startDate: '2026-12-07',
-          endDate: '2026-12-13',
-          slots: [
-            FeatureDetail(
-              title: '导入课表周二课程',
-              presentation: ScheduleCoursePresentation(
+        BridgeCourseHubWeek(
+          week: Week(
+            serialNumber: 15,
+            name: '第15周',
+            startDate: '2026-12-07',
+            endDate: '2026-12-13',
+            curWeek: true,
+            term: '2026-2027-1',
+          ),
+          schedule: WeeklySchedule(
+            code: '15',
+            name: '第15周',
+            sectionTimes: [],
+            arrangedList: [
+              CourseClass(
                 courseCode: 'CS101',
+                courseName: '导入课表周二课程',
                 dayOfWeek: 2,
                 beginTime: '10:00',
                 endTime: '11:35',
-                place: '沙河三教',
+                placeName: '沙河三教',
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ], updatedAt: now);
       session.store.scheduleWeek.seed(
-        FeatureResult.success(
+        ReadResult<WeeklySchedule>(
           evidence: DataEvidence(
             accountId: 'id',
             origin: DataOrigin.online,
@@ -162,25 +170,37 @@ void main() {
             complete: true,
             savedForOffline: true,
           ),
-          details: const [
-            FeatureDetail(
-              title: '周课表周二课程',
-              presentation: ScheduleCoursePresentation(
+          data: const WeeklySchedule(
+            code: '15',
+            name: '第15周',
+            sectionTimes: [],
+            arrangedList: [
+              CourseClass(
                 courseCode: 'CS202',
+                courseName: '周课表周二课程',
                 dayOfWeek: 2,
                 beginTime: '14:00',
                 endTime: '15:35',
-                place: '学院路新主楼',
+                placeName: '学院路新主楼',
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         updatedAt: now,
       );
 
       bindings.onHomeVisibilityChanged(true);
       expect(
-        bindings.homeState.value.schedule.snapshot.details.single.title,
+        bindings
+            .homeState
+            .value
+            .schedule
+            .slot
+            .data
+            ?.data
+            .classes
+            .single
+            .bizName,
         '昨天的课程',
       );
 
@@ -190,8 +210,8 @@ void main() {
       final fromImported = bindings.homeState.value.schedule;
       expect(fromImported.date, '2026-12-08');
       expect(fromImported.tomorrow, isFalse);
-      expect(fromImported.snapshot.status, FeatureLoadStatus.stale);
-      expect(fromImported.snapshot.details.single.title, '导入课表周二课程');
+      expect(fromImported.slot.stale, isTrue);
+      expect(fromImported.slot.data?.data.classes.single.bizName, '导入课表周二课程');
       expect(client.fetchedCoreSlots, isEmpty);
 
       // 2. 无 importedSchedule 时回退到同周 scheduleWeek 投影。
@@ -199,8 +219,8 @@ void main() {
       final fromWeek = bindings.homeState.value.schedule;
       expect(fromWeek.date, '2026-12-08');
       expect(fromWeek.tomorrow, isFalse);
-      expect(fromWeek.snapshot.status, FeatureLoadStatus.stale);
-      expect(fromWeek.snapshot.details.single.title, '周课表周二课程');
+      expect(fromWeek.slot.stale, isTrue);
+      expect(fromWeek.slot.data?.data.classes.single.bizName, '周课表周二课程');
 
       // 3. 跨周（周日 -> 下周一）时，旧周 scheduleWeek 不得误投到新周周一。
       final sunday = DateTime.utc(2026, 12, 6, 15, 59); // 2026-12-06 23:59 CST
@@ -209,7 +229,7 @@ void main() {
         updatedAt: sunday,
       );
       session.store.scheduleWeek.seed(
-        FeatureResult.success(
+        ReadResult<WeeklySchedule>(
           evidence: DataEvidence(
             accountId: 'id',
             origin: DataOrigin.online,
@@ -217,24 +237,30 @@ void main() {
             complete: true,
             savedForOffline: true,
           ),
-          details: const [
-            FeatureDetail(
-              title: '第14周周一课程',
-              presentation: ScheduleCoursePresentation(
+          data: const WeeklySchedule(
+            code: '14',
+            name: '第14周',
+            sectionTimes: [],
+            arrangedList: [
+              CourseClass(
                 courseCode: 'CS014',
+                courseName: '第14周周一课程',
                 dayOfWeek: 1,
                 beginTime: '08:00',
                 endTime: '09:35',
-                place: '旧教室',
+                placeName: '旧教室',
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         updatedAt: sunday,
       );
       now = DateTime.utc(2026, 12, 6, 16, 1); // 2026-12-07 00:01 CST (第15周周一)
       bindings.onForegroundResumed();
-      expect(bindings.homeState.value.schedule.snapshot.details, isEmpty);
+      expect(
+        bindings.homeState.value.schedule.slot.data?.data.classes ?? const [],
+        isEmpty,
+      );
     },
   );
 
@@ -259,9 +285,12 @@ void main() {
       time.flushMicrotasks();
       final bindings = HostSessionBindings(session: session, now: clock.now);
 
-      FeatureResult schedule(String title, DateTime at) =>
-          FeatureResult.success(
-            details: [FeatureDetail(title: title)],
+      ReadResult<BridgeTodaySchedule> schedule(String title, DateTime at) =>
+          ReadResult<BridgeTodaySchedule>(
+            data: BridgeTodaySchedule(
+              classes: [TodayClass(bizName: title)],
+              date: homeDateKey(homeCampusTime(at)),
+            ),
             evidence: DataEvidence(
               accountId: 'id',
               origin: DataOrigin.online,
@@ -291,7 +320,16 @@ void main() {
         hasLength(1),
       );
       expect(
-        bindings.homeState.value.schedule.snapshot.details.single.title,
+        bindings
+            .homeState
+            .value
+            .schedule
+            .slot
+            .data
+            ?.data
+            .classes
+            .single
+            .bizName,
         '今天的课程',
       );
 
@@ -325,8 +363,11 @@ void main() {
       // 使用 importedSchedule 投影课程（scheduleToday 为跨日旧数据），验证投影课程也能排程课程边界。
       final yesterday = DateTime.utc(2026, 12, 7, 1, 0);
       session.store.scheduleToday.seed(
-        FeatureResult.success(
-          details: const [FeatureDetail(title: '昨日旧课')],
+        ReadResult<BridgeTodaySchedule>(
+          data: const BridgeTodaySchedule(
+            classes: [TodayClass(bizName: '昨日旧课')],
+            date: '2026-12-07',
+          ),
           evidence: DataEvidence(
             accountId: 'id',
             origin: DataOrigin.online,
@@ -339,21 +380,30 @@ void main() {
         updatedAt: yesterday,
       );
       session.store.importedSchedule.seed(const [
-        CourseHubWeek(
-          startDate: '2026-12-07',
-          endDate: '2026-12-13',
-          slots: [
-            FeatureDetail(
-              title: '高等数学',
-              presentation: ScheduleCoursePresentation(
+        BridgeCourseHubWeek(
+          week: Week(
+            serialNumber: 15,
+            name: '第15周',
+            startDate: '2026-12-07',
+            endDate: '2026-12-13',
+            curWeek: true,
+            term: '2026-2027-1',
+          ),
+          schedule: WeeklySchedule(
+            code: '15',
+            name: '第15周',
+            sectionTimes: [],
+            arrangedList: [
+              CourseClass(
                 courseCode: 'MATH101',
+                courseName: '高等数学',
                 dayOfWeek: 2,
                 beginTime: '09:00',
                 endTime: '10:35',
-                place: '一教',
+                placeName: '一教',
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ], updatedAt: clock.now());
 
@@ -361,7 +411,16 @@ void main() {
       bindings.onHomeVisibilityChanged(true);
       time.flushMicrotasks();
       expect(
-        bindings.homeState.value.schedule.snapshot.details.single.title,
+        bindings
+            .homeState
+            .value
+            .schedule
+            .slot
+            .data
+            ?.data
+            .classes
+            .single
+            .bizName,
         '高等数学',
       );
       expect(bindings.homeState.value.now, DateTime(2026, 12, 8, 0, 59));
@@ -399,17 +458,21 @@ void main() {
     final bindings = HostSessionBindings(session: session, now: () => now);
     addTearDown(bindings.dispose);
 
-    FeatureResult schedule(String title, DateTime at) => FeatureResult.success(
-      details: [FeatureDetail(title: title)],
-      evidence: DataEvidence(
-        accountId: 'id',
-        origin: DataOrigin.online,
-        fetchedAt: at,
-        complete: true,
-        savedForOffline: true,
-        scopeDate: homeDateKey(homeCampusTime(at)),
-      ),
-    );
+    ReadResult<BridgeTodaySchedule> schedule(String title, DateTime at) =>
+        ReadResult<BridgeTodaySchedule>(
+          data: BridgeTodaySchedule(
+            classes: [TodayClass(bizName: title)],
+            date: homeDateKey(homeCampusTime(at)),
+          ),
+          evidence: DataEvidence(
+            accountId: 'id',
+            origin: DataOrigin.online,
+            fetchedAt: at,
+            complete: true,
+            savedForOffline: true,
+            scopeDate: homeDateKey(homeCampusTime(at)),
+          ),
+        );
 
     session.store.scheduleToday.seed(schedule('昨天的课程', now), updatedAt: now);
     bindings.onHomeVisibilityChanged(true);
@@ -431,7 +494,7 @@ void main() {
       hasLength(1),
     );
     expect(
-      bindings.homeState.value.schedule.snapshot.details.single.title,
+      bindings.homeState.value.schedule.slot.data?.data.classes.single.bizName,
       '今天的课程',
     );
   });

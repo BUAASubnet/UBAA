@@ -2,9 +2,8 @@ import 'package:ubaa_app/ubaa_app.dart' show LibbookBookingsKey, ResourceStore;
 import 'package:ubaa_app/src/ui/features/libbook/bookings_view.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart'
     show FakeBridgeSessionClient;
-import '../support/home_harness.dart';
+import 'package:ubaa_app/src/ui/app/home.dart' show HomeView;
 import 'dart:async';
-import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
@@ -12,41 +11,43 @@ import 'package:ubaa_app/src/ui/common/feature_detail.dart';
 import 'package:ubaa_app/src/ui/shared/loading.dart';
 
 void main() {
-  for (final (label, metadata) in [
-    (
-      '更新时间',
-      FeatureSnapshot(
-        feature: FeatureId.spoc,
-        status: FeatureLoadStatus.success,
-        updatedAt: DateTime(2026, 10, 20),
-      ),
-    ),
-    (
-      '证据',
-      FeatureSnapshot(
-        feature: FeatureId.spoc,
-        status: FeatureLoadStatus.success,
-        evidence: DataEvidence(
-          accountId: 'synthetic',
-          origin: DataOrigin.online,
-          fetchedAt: DateTime(2026, 10, 20),
-          complete: true,
-          savedForOffline: true,
-        ),
-      ),
-    ),
+  final now = DateTime(2026, 10, 20);
+  final evidence = DataEvidence(
+    accountId: 'synthetic',
+    origin: DataOrigin.online,
+    fetchedAt: now,
+    complete: true,
+    savedForOffline: true,
+  );
+  for (final (label, updatedAt, sourceEvidence) in [
+    ('更新时间', now, null),
+    ('证据', null, evidence),
   ]) {
     testWidgets('待办为空时带$label的来源刷新仍显示骨架', (tester) async {
-      Future<void> mount(FeatureSnapshot spoc) => tester.pumpWidget(
+      Future<void> mount(SyncActivity activity) => tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: HomeHarness(
-              onProjectTodos: (_) async => HomeTodoProjection(const []),
-              user: null,
+            body: HomeView(
+              state: HomeState(
+                now: now,
+                projected: true,
+                schedule: const HomeScheduleState(
+                  date: '2026-10-20',
+                  slot: SlotState(),
+                ),
+                spocAssignments: SlotState(
+                  data: ReadResult(
+                    data: const SpocAssignments(
+                      termCode: '20261',
+                      assignments: [],
+                    ),
+                    evidence: sourceEvidence,
+                  ),
+                  updatedAt: updatedAt,
+                  activity: activity,
+                ),
+              ),
               visible: true,
-              cacheEpoch: 0,
-              homeClock: Clock.fixed(DateTime(2026, 10, 20)),
-              snapshots: _emptyTodoSnapshots(spoc),
               onFeatureTap: (_) {},
               onRetryFeature: (_) async {},
               onRefresh: () async {},
@@ -56,12 +57,12 @@ void main() {
         ),
       );
 
-      await mount(metadata);
+      await mount(SyncActivity.idle);
       await tester.pumpAndSettle();
       expect(find.text('当前没有待办'), findsOneWidget);
       expect(find.byType(LoadingPlaceholder), findsNothing);
 
-      await mount(metadata.copyWith(status: FeatureLoadStatus.loading));
+      await mount(SyncActivity.userRefreshing);
       await tester.pump();
       expect(find.text('当前没有待办'), findsNothing);
       expect(find.byKey(const ValueKey('home-todos-skeleton')), findsOneWidget);
@@ -245,46 +246,4 @@ void main() {
     );
     expect(tester.getTopLeft(find.text('今天没有课程')), emptyPosition);
   });
-}
-
-Map<FeatureId, FeatureSnapshot> _emptyTodoSnapshots(FeatureSnapshot spoc) {
-  final evidence = DataEvidence(
-    accountId: 'synthetic',
-    origin: DataOrigin.online,
-    fetchedAt: DateTime(2026, 10, 20),
-    complete: true,
-    savedForOffline: true,
-  );
-  return {
-    for (final feature in FeatureId.values)
-      feature: FeatureSnapshot(
-        feature: feature,
-        status: FeatureLoadStatus.empty,
-      ),
-    FeatureId.schedule: const FeatureSnapshot(
-      feature: FeatureId.schedule,
-      status: FeatureLoadStatus.success,
-    ),
-    FeatureId.bykc: FeatureSnapshot(
-      feature: FeatureId.bykc,
-      status: FeatureLoadStatus.success,
-      updatedAt: DateTime(2026, 10, 20),
-      evidence: evidence,
-      readContext: FeatureReadContext(
-        requestRevision: 0,
-        query: const FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
-      ),
-    ),
-    FeatureId.cgyy: FeatureSnapshot(
-      feature: FeatureId.cgyy,
-      status: FeatureLoadStatus.success,
-      updatedAt: DateTime(2026, 10, 20),
-      evidence: evidence,
-      readContext: FeatureReadContext(
-        requestRevision: 0,
-        query: const FeatureQuery(view: FeatureQueryView.cgyyOrders),
-      ),
-    ),
-    FeatureId.spoc: spoc,
-  };
 }

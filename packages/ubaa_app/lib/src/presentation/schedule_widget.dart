@@ -2,18 +2,21 @@ import 'package:ubaa_app/domain.dart';
 
 import '../bridge/bridge_exceptions.dart';
 
-typedef ScheduleWidgetCacheReader =
-    Future<CachedFeatureProjection?> Function(FeatureQuery query);
+typedef ScheduleWidgetCache = ({
+  Future<ReadResult<List<Term>>?> Function() readTerms,
+  Future<ReadResult<List<Week>>?> Function(String term) readWeeks,
+  Future<ReadResult<WeeklySchedule>?> Function(String term, int week) readWeek,
+});
 
 /// 只读取当前账号已加密保存的完整课表，不触发在线恢复。
 Future<ScheduleWidgetSnapshot> readScheduleWidgetSnapshot({
-  required ScheduleWidgetCacheReader readCache,
+  required ScheduleWidgetCache cache,
   required String owner,
   required bool Function() isCurrent,
   String agendaTerm = '',
   DateTime? now,
   Future<AgendaQueryResult?> Function(
-    List<WeekPresentation>,
+    List<Week>,
     ConnectionMode?,
     DateTime day,
     DateTime at,
@@ -24,49 +27,45 @@ Future<ScheduleWidgetSnapshot> readScheduleWidgetSnapshot({
   final campusAt = campusDate(buildTime);
   final campusDay = agendaDay(campusAt);
   void check() {
-    if (!isCurrent())
+    if (!isCurrent()) {
       throw const BackendException(UbaaErrorCode.operationConflict);
+    }
   }
 
-  Future<CachedFeatureProjection?> read(FeatureQuery query) async {
+  Future<ReadResult<T>?> read<T>(Future<ReadResult<T>?> Function() load) async {
     check();
-    final value = await readCache(query);
+    final value = await load();
     check();
+    final ev = value?.evidence;
     if (value == null ||
-        !value.complete ||
-        value.accountId != owner ||
-        value.feature != FeatureId.schedule ||
-        !value.readContext.hasSameQuery(query))
+        value.partialError != null ||
+        ev == null ||
+        !ev.complete ||
+        ev.accountId != owner) {
       return null;
+    }
     return value;
   }
 
-  final terms = await read(
-    const FeatureQuery(view: FeatureQueryView.scheduleTerms),
-  );
+  final terms = await read(cache.readTerms);
   final semesters = <Map<String, Object?>>[];
-  List<WeekPresentation>? currentWeeks;
+  List<Week>? currentWeeks;
   ConnectionMode? weekRoute;
   final uniqueTerms = <(String code, String title, bool selected)>[];
   final seen = <String>{};
-  for (final item in terms?.details ?? <FeatureDetail>[]) {
-    if (item.presentation case final TermPresentation term) {
-      if (term.code.isEmpty || !seen.add(term.code)) continue;
-      uniqueTerms.add((term.code, item.title, term.selected));
-    }
+  for (final term in terms?.data ?? const <Term>[]) {
+    if (term.itemCode.isEmpty || !seen.add(term.itemCode)) continue;
+    uniqueTerms.add((term.itemCode, term.itemName, term.selected));
   }
   final termWeeksList = uniqueTerms.isEmpty
-      ? const <CachedFeatureProjection?>[]
+      ? const <ReadResult<List<Week>>?>[]
       : await Future.wait([
-          for (final term in uniqueTerms)
-            read(
-              FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term.$1),
-            ),
+          for (final term in uniqueTerms) read(() => cache.readWeeks(term.$1)),
         ]);
   for (var i = 0; i < uniqueTerms.length; i++) {
     if (uniqueTerms[i].$1 == agendaTerm) {
-      currentWeeks = _weekIndex(termWeeksList[i]);
-      weekRoute = termWeeksList[i]?.route;
+      currentWeeks = termWeeksList[i]?.data;
+      weekRoute = termWeeksList[i]?.resolvedRoute;
       break;
     }
   }
@@ -77,23 +76,22 @@ Future<ScheduleWidgetSnapshot> readScheduleWidgetSnapshot({
     agendaTerm: agendaTerm,
   );
   await _readWidgetWeekSchedules(
-    read: read,
+    readWeek: (term, week) => read(() => cache.readWeek(term, week)),
     selectedTerms: selectedTerms,
     semesters: semesters,
+    owner: owner,
   );
   check();
   if (queryAgenda != null && currentWeeks == null && agendaTerm.isNotEmpty) {
-    final value = await read(
-      FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: agendaTerm),
-    );
-    currentWeeks = _weekIndex(value);
-    weekRoute = value?.route;
+    final value = await read(() => cache.readWeeks(agendaTerm));
+    currentWeeks = value?.data;
+    weekRoute = value?.resolvedRoute;
   }
   AgendaQueryResult? agenda;
   try {
     check();
     agenda = await queryAgenda?.call(
-      currentWeeks ?? [],
+      currentWeeks ?? const <Week>[],
       weekRoute,
       campusDay,
       campusAt,
@@ -107,62 +105,45 @@ Future<ScheduleWidgetSnapshot> readScheduleWidgetSnapshot({
     semesters: semesters,
     now: buildTime,
     term: agendaTerm,
-    weeks: currentWeeks ?? [],
+    weeks: currentWeeks ?? const <Week>[],
     agenda: agenda,
   );
 }
 
 Future<void> _readWidgetWeekSchedules({
-  required Future<CachedFeatureProjection?> Function(FeatureQuery) read,
+  required Future<ReadResult<WeeklySchedule>?> Function(String term, int week)
+  readWeek,
   required List<
     ({_TermWidgetCandidate candidate, List<_ParsedWidgetWeek> weeks})
   >
   selectedTerms,
   required List<Map<String, Object?>> semesters,
+  required String owner,
 }) async {
-  final weekReads = <Future<CachedFeatureProjection?>>[];
+  final weekReads = <Future<ReadResult<WeeklySchedule>?>>[];
   final slices = <({int start, int length})>[];
   for (final item in selectedTerms) {
     final start = weekReads.length;
     for (final week in item.weeks) {
-      weekReads.add(
-        read(
-          FeatureQuery(
-            view: FeatureQueryView.scheduleWeek,
-            term: item.candidate.code,
-            week: week.week.number,
-          ),
-        ),
-      );
+      weekReads.add(readWeek(item.candidate.code, week.week.serialNumber));
     }
     slices.add((start: start, length: item.weeks.length));
   }
   final schedules = weekReads.isEmpty
-      ? const <CachedFeatureProjection?>[]
+      ? const <ReadResult<WeeklySchedule>?>[]
       : await Future.wait(weekReads);
   for (var t = 0; t < selectedTerms.length; t++) {
     final semester = _exportWidgetSemester(
       selectedTerms[t],
       schedules,
       slices[t],
+      owner: owner,
     );
     if (semester != null) semesters.add(semester);
   }
 }
 
-List<WeekPresentation> _weekIndex(CachedFeatureProjection? value) =>
-    value?.details
-        .map((detail) => detail.presentation)
-        .whereType<WeekPresentation>()
-        .toList() ??
-    [];
-
-typedef _ParsedWidgetWeek = ({
-  String title,
-  WeekPresentation week,
-  DateTime start,
-  DateTime end,
-});
+typedef _ParsedWidgetWeek = ({Week week, DateTime start, DateTime end});
 
 final class _TermWidgetCandidate {
   const _TermWidgetCandidate({
@@ -222,7 +203,7 @@ _TermWidgetCandidate _pickLatestOrSelectedTerm(
 List<({_TermWidgetCandidate candidate, List<_ParsedWidgetWeek> weeks})>
 _selectWidgetTerms({
   required List<(String code, String title, bool selected)> uniqueTerms,
-  required List<CachedFeatureProjection?> termWeeksList,
+  required List<ReadResult<List<Week>>?> termWeeksList,
   required DateTime campusDay,
   required String agendaTerm,
 }) {
@@ -232,10 +213,10 @@ _selectWidgetTerms({
   for (var i = 0; i < uniqueTerms.length; i++) {
     final (code, title, selected) = uniqueTerms[i];
     final weeks = termWeeksList[i];
-    if (weeks == null || weeks.details.isEmpty || weeks.details.length > 80) {
+    if (weeks == null || weeks.data.isEmpty || weeks.data.length > 80) {
       continue;
     }
-    final parsed = _parseWidgetWeeks(code, weeks.details);
+    final parsed = _parseWidgetWeeks(code, weeks.data);
     if (parsed == null || parsed.isEmpty) continue;
     final matched = [
       for (final item in parsed)
@@ -246,7 +227,7 @@ _selectWidgetTerms({
       code: code,
       title: title,
       selected: selected,
-      fetchedAt: weeks.fetchedAt,
+      fetchedAt: weeks.evidence!.fetchedAt,
       allWeeks: parsed,
       windowWeeks: matched,
     );
@@ -258,77 +239,74 @@ _selectWidgetTerms({
       : _fallbackWidgetTerm(candidates, agendaTerm);
 }
 
-List<_ParsedWidgetWeek>? _parseWidgetWeeks(
-  String code,
-  List<FeatureDetail> details,
-) {
+List<_ParsedWidgetWeek>? _parseWidgetWeeks(String code, List<Week> weeks) {
   final parsed = <_ParsedWidgetWeek>[];
   final numbers = <int>{};
-  for (final detail in details) {
-    if (detail.presentation is! WeekPresentation) return null;
-    final week = detail.presentation! as WeekPresentation;
+  for (final week in weeks) {
     final start = _date(week.startDate), end = _date(week.endDate);
-    if (week.number < 1 ||
-        !numbers.add(week.number) ||
-        week.requestTerm != code ||
-        week.responseTerm != code ||
+    if (week.serialNumber < 1 ||
+        !numbers.add(week.serialNumber) ||
+        week.term != code ||
         start == null ||
         end == null ||
         start.weekday != DateTime.monday ||
         end.difference(start).inDays != 6) {
       return null;
     }
-    parsed.add((title: detail.title, week: week, start: start, end: end));
+    parsed.add((week: week, start: start, end: end));
   }
   return parsed;
 }
 
 Map<String, Object?>? _exportWidgetSemester(
   ({_TermWidgetCandidate candidate, List<_ParsedWidgetWeek> weeks}) item,
-  List<CachedFeatureProjection?> schedules,
-  ({int start, int length}) slice,
-) {
+  List<ReadResult<WeeklySchedule>?> schedules,
+  ({int start, int length}) slice, {
+  required String owner,
+}) {
   final exported = <Map<String, Object?>>[];
   for (var w = 0; w < slice.length; w++) {
     final parsed = item.weeks[w];
     final schedule = schedules[slice.start + w];
     if (schedule == null) continue;
-    if (schedule.details.length > 512) return null;
+    final arranged = schedule.data.arrangedList;
+    if (arranged.length > 512) return null;
     final courses = <Map<String, Object?>>[];
-    final presentations = <ScheduleCoursePresentation>[];
-    for (final course in schedule.details) {
-      if (course.presentation case final ScheduleCoursePresentation data) {
-        if (data.dayOfWeek == null ||
-            data.dayOfWeek! < 1 ||
-            data.dayOfWeek! > 7)
-          continue;
-        presentations.add(data);
-        courses.add({
-          'name': course.title,
-          'day': data.dayOfWeek,
-          'begin': data.beginSection,
-          'end': data.endSection,
-          'startTime': data.beginTime,
-          'endTime': data.endTime,
-          'place': data.place,
-          'weeksAndTeachers': data.weeksAndTeachers,
-        });
+    final validCourses = <CourseClass>[];
+    for (final course in arranged) {
+      if (course.dayOfWeek == null ||
+          course.dayOfWeek! < 1 ||
+          course.dayOfWeek! > 7) {
+        continue;
       }
+      validCourses.add(course);
+      courses.add({
+        'name': course.courseName,
+        'day': course.dayOfWeek,
+        'begin': course.beginSection,
+        'end': course.endSection,
+        'startTime': course.beginTime,
+        'endTime': course.endTime,
+        'place': course.placeName,
+        'weeksAndTeachers': course.weeksAndTeachers,
+      });
     }
-    final overview = schedule.overview;
     final times = scheduleSectionTimes(
-      courses: presentations,
-      explicit: overview is ScheduleWeekOverview ? overview.sectionTimes : [],
-      code: overview is ScheduleWeekOverview ? overview.code : null,
+      courses: validCourses,
+      explicit: schedule.data.sectionTimes,
+      code: schedule.data.code,
     );
     exported.add({
-      'number': parsed.week.number,
+      'number': parsed.week.serialNumber,
       'link': widgetLink(
-        schedule.accountId,
+        schedule.evidence?.accountId ?? owner,
         'schedule',
-        scheduleWeek: (term: item.candidate.code, number: parsed.week.number),
+        scheduleWeek: (
+          term: item.candidate.code,
+          number: parsed.week.serialNumber,
+        ),
       ),
-      'name': parsed.title,
+      'name': parsed.week.name,
       'start': _day(parsed.start),
       'end': _day(parsed.end),
       'courses': courses,

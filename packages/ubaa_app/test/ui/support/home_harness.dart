@@ -63,10 +63,11 @@ class HomeHarness extends StatefulWidget {
   final int businessCacheEpoch;
   final ValueChanged<HomeTodo> onTodoTap;
   final SigninCourseQrFetcher? onFetchSigninQr;
-  final Future<FeatureResult> Function(HomeSupplement, bool)? onLoadSupplement;
+  final Future<ReadResult<List<Week>>> Function(HomeSupplement, bool)?
+  onLoadSupplement;
   final Future<FeatureResult> Function(String, bool)? onLoadDaySchedule;
   final YgdkReminderSettings? reminderSettings;
-  final void Function(WeekPresentation, YgdkOverview)? onObserveProgress;
+  final void Function(Week, YgdkOverview)? onObserveProgress;
 
   @override
   State<HomeHarness> createState() => _HomeHarnessState();

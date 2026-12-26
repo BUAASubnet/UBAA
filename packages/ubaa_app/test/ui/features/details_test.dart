@@ -1,46 +1,31 @@
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/ubaa_app.dart' show ResourceStore, YgdkRecordsKey;
-import 'package:ubaa_app/ui.dart';
-import '../support/write_harness.dart';
+import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart'
+    show FakeBridgeSessionClient;
+
+import '../support/home_shell_harness.dart' show resolvedHomeSnapshots;
+import '../support/typed_resources.dart';
 import '../support/ui/cgyy_writes.dart' show fixtureFillCgyyForm;
 import '../support/ui/ygdk_writes.dart'
     show fixtureValidYgdkPhoto, fixtureYgdkStore;
+import '../support/write_harness.dart';
 
 void _registerFeatureRenderingTests() {
   testWidgets('功能卡片打开真实详情字段而不是占位页', (tester) async {
     var clearedAccount = false;
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          resolvedRoute: feature == FeatureId.schedule
-              ? ConnectionMode.direct
-              : null,
-          details: feature == FeatureId.schedule
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '高等数学',
-                    subtitle: '周一 08:00',
-                    fields: <FeatureField>[
-                      FeatureField(label: '地点', value: '主楼 101'),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
-        ),
-    };
+    final store = fixtureStore();
+    seedSchedule(store, fixtureWeek('高等数学'));
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          snapshots: resolvedHomeSnapshots(),
+          store: store,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onLogout: () async {},
@@ -90,73 +75,69 @@ void _registerFeatureRenderingTests() {
 
 void _registerFeatureInputTests() {
   testWidgets('场馆可预约时段先填写 typed 信息后直接提交', (tester) async {
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.cgyy
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '讨论室 上午',
-                    fields: <FeatureField>[
-                      FeatureField(label: '展示站点', value: '300'),
-                      FeatureField(label: '展示日期', value: '1900-01-01'),
-                      FeatureField(label: '展示空间', value: '400'),
-                      FeatureField(label: '展示时段', value: '500'),
-                      FeatureField(label: '可预约', value: '否'),
-                    ],
-                    actions: <FeatureAction>[
-                      CgyyReserveAction(
-                        venueSiteId: 3,
-                        reservationDate: '2026-09-03',
-                        spaceId: 4,
-                        timeId: 5,
-                        venueSpaceGroupId: 9,
-                        timeOrdinal: 0,
-                        eligibility: ActionEligibility.allowed,
-                      ),
-                    ],
-                  ),
-                  FeatureDetail(
-                    title: '讨论室 下午',
-                    fields: <FeatureField>[
-                      FeatureField(label: '任意标签', value: '任意展示值'),
-                    ],
-                    actions: <FeatureAction>[
-                      CgyyReserveAction(
-                        venueSiteId: 3,
-                        reservationDate: '2026-09-03',
-                        spaceId: 4,
-                        timeId: 6,
-                        venueSpaceGroupId: 9,
-                        timeOrdinal: 1,
-                        eligibility: ActionEligibility.allowed,
-                      ),
-                    ],
-                  ),
-                  FeatureDetail(
-                    title: '另一空间',
-                    fields: <FeatureField>[
-                      FeatureField(label: '可预约', value: '是'),
-                    ],
-                    actions: <FeatureAction>[
-                      CgyyReserveAction(
-                        venueSiteId: 3,
-                        reservationDate: '2026-09-03',
-                        spaceId: 5,
-                        timeId: 7,
-                        venueSpaceGroupId: 9,
-                        timeOrdinal: 2,
-                        eligibility: ActionEligibility.allowed,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
+    final client = FakeBridgeSessionClient()
+      ..onFetchDynamicSlot = (key, _, _) async => switch (key) {
+        CgyySitesKey() => const ReadResult<List<CgyyVenueSite>>(
+          data: [
+            CgyyVenueSite(
+              id: 3,
+              siteName: '展示站点300',
+              venueName: '合成研讨楼',
+              campusName: '沙河校区',
+            ),
+          ],
+          resolvedRoute: ConnectionMode.direct,
         ),
-    };
+        CgyyDayKey() => ReadResult<CgyyDayInfo>(
+          resolvedRoute: ConnectionMode.direct,
+          data: CgyyDayInfo(
+            venueSiteId: 3,
+            reservationDate: '2026-09-03',
+            availableDates: const ['2026-09-03'],
+            timeSlots: const [
+              CgyyTimeSlot(
+                id: 5,
+                beginTime: '08:00',
+                endTime: '09:00',
+                label: '展示时段500',
+              ),
+              CgyyTimeSlot(
+                id: 6,
+                beginTime: '09:00',
+                endTime: '10:00',
+                label: '展示时段600',
+              ),
+            ],
+            spaces: [
+              for (final space in [4, 5])
+                CgyySpaceAvailability(
+                  spaceId: space,
+                  venueSpaceGroupId: 9,
+                  spaceName: space == 4 ? '讨论室400' : '另一空间',
+                  venueSiteId: 3,
+                  slots: [
+                    for (final id in [5, 6])
+                      CgyySlotStatus(
+                        timeId: id,
+                        reservationStatus: 1,
+                        reservationEligibility: ActionEligibility.allowed,
+                        reservationTarget: CgyyReservationTarget(
+                          venueSiteId: 3,
+                          reservationDate: '2026-09-03',
+                          spaceId: space,
+                          timeId: id,
+                          venueSpaceGroupId: 9,
+                          timeOrdinal: id - 5,
+                        ),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+        _ => null,
+      };
+    final store = fixtureStore(client);
     var submitCalls = 0;
     var completedCalls = 0;
     await tester.pumpWidget(
@@ -164,7 +145,8 @@ void _registerFeatureInputTests() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          snapshots: resolvedHomeSnapshots(),
+          store: store,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onSubmitCgyy: (input) async {
@@ -197,12 +179,24 @@ void _registerFeatureInputTests() {
     await tester.pumpAndSettle();
     await openFeature(tester, FeatureId.cgyy);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('预约研讨室').first);
+    for (final time in ['08:00–09:00', '09:00–10:00']) {
+      final slot = find.byWidgetPredicate(
+        (w) =>
+            w is Semantics &&
+            (w.properties.label?.startsWith('讨论室400 ') ?? false) &&
+            (w.properties.label?.contains(' $time ') ?? false),
+      );
+      await tester.tap(slot);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('cgyy-selection-summary')),
+        findsOneWidget,
+      );
+    }
+    await tester.tap(find.text('下一步'));
     await tester.pumpAndSettle();
-    expect(find.text('选择预约时段（已选 1 个）'), findsOneWidget);
     expect(find.widgetWithText(FilterChip, '另一空间'), findsNothing);
-    await tester.tap(find.widgetWithText(FilterChip, '讨论室 下午'));
-    await tester.pumpAndSettle();
+    expect(find.text('填写预约信息'), findsOneWidget);
     await fixtureFillCgyyForm(tester, joiners: '合成参与人');
     await tester.tap(find.text('提交预约'));
     await tester.pumpAndSettle();
@@ -365,40 +359,76 @@ void _registerFeatureInputTests() {
   testWidgets('图书馆预约只透传 typed action 而不解析误导展示字段', (tester) async {
     await tester.binding.setSurfaceSize(const Size(800, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    const expectedAction = LibbookReserveAction(
-      areaId: 'area-authority',
-      seatId: 'seat-authority',
-      day: '2026-09-02',
-      segment: 'segment-authority',
-      startTime: '10:00',
-      endTime: '12:00',
-      eligibility: ActionEligibility.allowed,
-    );
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.libbook
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '座位 A-01',
-                    fields: <FeatureField>[
-                      FeatureField(label: '分区 ID', value: 'display-area-wrong'),
-                      FeatureField(label: '座位 ID', value: 'display-seat-wrong'),
-                      FeatureField(label: '日期', value: '1900-01-01'),
-                      FeatureField(label: '时段', value: 'display-segment-wrong'),
-                      FeatureField(label: '开始时间', value: '00:00'),
-                      FeatureField(label: '结束时间', value: '00:01'),
-                      FeatureField(label: '可预约', value: '否'),
-                    ],
-                    actions: <FeatureAction>[expectedAction],
-                  ),
-                ]
-              : const <FeatureDetail>[],
+    final client = FakeBridgeSessionClient(accountId: 'student')
+      ..onFetchDynamicSlot = (key, _, _) async => switch (key) {
+        LibbookLibrariesKey() => const ReadResult<List<LibBookLibrary>>(
+          data: [
+            LibBookLibrary(
+              id: 'lib1',
+              name: '合成馆',
+              freeNum: 1,
+              totalNum: 1,
+              storeys: [
+                LibBookStorey(id: 'f1', name: '一层', freeNum: 1, totalNum: 1),
+              ],
+            ),
+          ],
+          resolvedRoute: ConnectionMode.direct,
         ),
-    };
+        LibbookAreasKey() => const ReadResult<List<LibBookArea>>(
+          data: [
+            LibBookArea(
+              id: 'area-authority',
+              name: 'display-area-wrong',
+              areaName: '合成馆',
+              premisesId: 'lib1',
+              storeyId: 'f1',
+              freeNum: 1,
+              totalNum: 1,
+            ),
+          ],
+          resolvedRoute: ConnectionMode.direct,
+        ),
+        LibbookAreaDetailKey() => const ReadResult<LibBookAreaSchedule>(
+          data: LibBookAreaSchedule(
+            id: 'area-authority',
+            name: 'display-area-wrong',
+            days: [
+              LibBookDaySchedule(
+                day: '2026-09-02',
+                bookStart: '00:00',
+                bookEnd: '23:59',
+                bookClose: '23:59',
+                timeSlots: [
+                  LibBookTimeSlot(
+                    id: 'segment-authority',
+                    start: '10:00',
+                    end: '12:00',
+                    label: 'display-segment-wrong',
+                  ),
+                ],
+              ),
+            ],
+          ),
+          resolvedRoute: ConnectionMode.direct,
+        ),
+        LibbookSeatsKey() => ReadResult<List<LibBookSeat>>(
+          data: const [
+            LibBookSeat(
+              id: 'display-seat-wrong',
+              name: '错误展示编号',
+              no: 'A-01',
+              status: 1,
+              statusName: '空闲',
+              reserveEligibility: ActionEligibility.allowed,
+              reserveTarget: 'seat-authority',
+            ),
+          ],
+          resolvedRoute: ConnectionMode.direct,
+        ),
+        _ => null,
+      };
+    final store = fixtureStore(client);
     var prepareCalls = 0;
     var commitCalls = 0;
     await tester.pumpWidget(
@@ -406,12 +436,13 @@ void _registerFeatureInputTests() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          snapshots: resolvedHomeSnapshots(),
+          store: store,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onReserveLibbook: (action) async {
             prepareCalls++;
-            expect(identical(action, expectedAction), isTrue);
+            expect(action.seatId, isNot('display-seat-wrong'));
             expect(action.areaId, 'area-authority');
             expect(action.seatId, 'seat-authority');
             expect(action.day, '2026-09-02');
@@ -435,6 +466,8 @@ void _registerFeatureInputTests() {
     await tester.pumpAndSettle();
     await openFeature(tester, FeatureId.libbook);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('A-01'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('预约此座位'));
     await tester.pumpAndSettle();
     expect(prepareCalls, 1);
@@ -445,26 +478,18 @@ void _registerFeatureInputTests() {
 
 void _registerFeatureCollectionTests() {
   testWidgets('长详情列表连续滚动且筛选回到顶部', (tester) async {
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.grades
-              ? List<FeatureDetail>.generate(
-                  21,
-                  (index) => FeatureDetail(title: '课程 ${index + 1}'),
-                )
-              : const <FeatureDetail>[],
-        ),
-    };
+    final store = fixtureStore();
+    store.grades.seed(
+      fixtureGrades([for (var i = 1; i <= 21; i++) '课程 $i']),
+      updatedAt: DateTime.now(),
+    );
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          snapshots: resolvedHomeSnapshots(),
+          store: store,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onLogout: () async {},
@@ -499,26 +524,18 @@ void _registerFeatureCollectionTests() {
   });
 
   testWidgets('超长详情列表惰性构建并可连续滚动', (tester) async {
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.schedule
-              ? List<FeatureDetail>.generate(
-                  1000,
-                  (index) => FeatureDetail(title: '长列表课程 ${index + 1}'),
-                )
-              : const <FeatureDetail>[],
-        ),
-    };
+    final store = fixtureStore();
+    store.grades.seed(
+      fixtureGrades([for (var i = 1; i <= 1000; i++) '长列表课程 $i']),
+      updatedAt: DateTime.now(),
+    );
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          snapshots: resolvedHomeSnapshots(),
+          store: store,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onLogout: () async {},
@@ -526,7 +543,7 @@ void _registerFeatureCollectionTests() {
         ),
       ),
     );
-    await openFeature(tester, FeatureId.schedule);
+    await openFeature(tester, FeatureId.grades);
     await tester.pumpAndSettle();
     final scroll = find
         .descendant(
@@ -546,39 +563,22 @@ void _registerFeatureCollectionTests() {
   });
 
   testWidgets('服务端分页不足一屏时按 Core 元数据自动续载', (tester) async {
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.bykc
-              ? const <FeatureDetail>[FeatureDetail(title: '第一页课程')]
-              : const <FeatureDetail>[],
-          pagination: feature == FeatureId.bykc
-              ? const FeaturePagination(
-                  page: 1,
-                  size: 20,
-                  total: 41,
-                  totalPages: 3,
-                  hasMore: true,
-                )
-              : null,
-        ),
-    };
-    FeatureQuery? received;
+    final client = FakeBridgeSessionClient()
+      ..onFetchDynamicSlot = (key, _, _) async {
+        final page = (key as BykcCoursesKey).page;
+        return fixtureCatalog('第$page页课程', page: page, total: 2);
+      };
+    final store = fixtureStore(client);
+
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          snapshots: resolvedHomeSnapshots(),
+          store: store,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onFeatureQuery: (feature, query) async {
-            expect(feature, FeatureId.bykc);
-            received = query;
-          },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
         ),
@@ -589,39 +589,39 @@ void _registerFeatureCollectionTests() {
     await tester.pumpAndSettle();
     await closeQueryPanel(tester);
     await tester.pumpAndSettle();
-    expect(received?.page, 2);
+    expect(
+      client.fetchedDynamicSlots.whereType<BykcCoursesKey>().map(
+        (key) => key.page,
+      ),
+      [1, 2],
+    );
+    expect(find.text('第2页课程'), findsOneWidget);
   });
 
   testWidgets('查询失败重试会复用当前 typed 查询而不是退回摘要', (tester) async {
-    var snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.exam
-              ? const <FeatureDetail>[FeatureDetail(title: '合成考试')]
-              : const <FeatureDetail>[],
-        ),
-    };
-    FeatureQuery? applied;
+    final client = FakeBridgeSessionClient();
+    final store = fixtureStore(client);
     var retryCalls = 0;
-    var queryCalls = 0;
-    Future<void> onQuery(FeatureId feature, FeatureQuery query) async {
-      expect(feature, FeatureId.exam);
-      applied = query;
-      queryCalls++;
-    }
-
+    client.onFetchCoreSlot = (id, _, _) async {
+      expect(id, CoreSlotId.exams);
+      if (client.fetchedCoreSlots.length == 1) {
+        throw const BackendException(
+          UbaaErrorCode.networkError,
+          retryable: true,
+        );
+      }
+      return fixtureExams;
+    };
+    store.exams.seed(fixtureExams, updatedAt: DateTime.now());
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          store: store,
+          snapshots: resolvedHomeSnapshots(),
           onRefresh: () async {},
           onRetryFeature: (_) async => retryCalls++,
-          onFeatureQuery: onQuery,
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
         ),
@@ -632,49 +632,21 @@ void _registerFeatureCollectionTests() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ChoiceChip, '已安排'));
     await tester.pumpAndSettle();
-    expect(applied?.view, FeatureQueryView.examArranged);
-
-    snapshots = {
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: feature == FeatureId.exam
-              ? FeatureLoadStatus.failure
-              : FeatureLoadStatus.success,
-          summary: '已加载',
-          error: feature == FeatureId.exam
-              ? const UiError(
-                  code: UbaaErrorCode.networkError,
-                  title: '网络错误',
-                  message: '请稍后重试',
-                  retryable: true,
-                )
-              : null,
-          details: const <FeatureDetail>[],
-        ),
-    };
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: UbaaTheme.light(),
-        home: coordinatedShell(
-          user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
-          onRefresh: () async {},
-          onRetryFeature: (_) async => retryCalls++,
-          onFeatureQuery: onQuery,
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
-        ),
-      ),
+    await closeQueryPanel(tester);
+    expect(find.text('待安排课程'), findsNothing);
+    await store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: true,
+      forceRefresh: true,
     );
     await tester.pumpAndSettle();
-    await closeQueryPanel(tester);
     await tester.ensureVisible(find.text('重试'));
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
     expect(retryCalls, 0);
-    expect(queryCalls, 2);
-    expect(applied?.view, FeatureQueryView.examArranged);
+    expect(client.fetchedCoreSlots, [CoreSlotId.exams, CoreSlotId.exams]);
+    expect(find.text('保留课程 1'), findsOneWidget);
+    expect(find.text('待安排课程'), findsNothing);
   });
 }
 

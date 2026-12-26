@@ -35,6 +35,10 @@ FakeBridgeAdapter createInspectionAdapter({
   return featureAdapter(
     mutationSeq: 0,
     read: data.read,
+    readScheduleToday: data.readScheduleToday,
+    readScheduleTerms: data.readScheduleTerms,
+    readScheduleWeeks: data.readScheduleWeeks,
+    readScheduleWeek: data.readScheduleWeek,
     readExams: data.readExams,
     readExamTerms: data.readExamTerms,
     readGrades: data.readGrades,
@@ -43,6 +47,37 @@ FakeBridgeAdapter createInspectionAdapter({
     readJudgeSummaries: data.readJudgeSummaries,
     readJudgeDetail: data.readJudgeDetail,
     configure: (client) {
+      final core = client.onFetchCoreSlot!;
+      client.onFetchCoreSlot = (id, force, cancel) async {
+        final feature = switch (id) {
+          CoreSlotId.scheduleWeek ||
+          CoreSlotId.scheduleWeeks ||
+          CoreSlotId.scheduleTerms => FeatureId.schedule,
+          CoreSlotId.grades => FeatureId.grades,
+          CoreSlotId.exams => FeatureId.exam,
+          _ => null,
+        };
+        if (feature != null) {
+          await data._guardTypedRead(feature, id.name);
+          if (state == 'empty') return client.defaultCoreValue(id);
+        }
+        return core(id, force, cancel);
+      };
+      final dynamicRead = client.onFetchDynamicSlot!;
+      client.onFetchDynamicSlot = (key, force, cancel) async {
+        final feature = switch (key) {
+          BykcKey() => FeatureId.bykc,
+          CgyyKey() => FeatureId.cgyy,
+          ClassroomsKey() => FeatureId.classroom,
+          ScheduleWeekKey() || ScheduleWeeksKey() => FeatureId.schedule,
+          GradesTermKey() => FeatureId.grades,
+          ExamArrangementKey() => FeatureId.exam,
+          _ => null,
+        };
+        if (feature != null)
+          await data._guardTypedRead(feature, key.runtimeType.toString());
+        return dynamicRead(key, force, cancel);
+      };
       client.onWrite = record;
       client.onPrepareSigninScan = () async => FakeSigninScanHandle(
         onCommit: (_) => record(WriteOperation.signinCommitScan),

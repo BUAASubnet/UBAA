@@ -94,28 +94,26 @@ final class FeatureTargets {
   bool _isSharedCurrentScheduleWeek(String term, int week) {
     final slot = _store.scheduleWeek.value;
     if (!slot.hasData && !slot.isBusy) return false;
-    final terms = _store.scheduleTerms.value.data;
-    final selectedTerms = terms?.details
-        .map((d) => d.presentation)
-        .whereType<TermPresentation>()
-        .where((t) => t.selected)
+    final terms = _store.scheduleTerms.value.data?.data;
+    final selectedTerms = terms
+        ?.where((t) => t.selected)
         .toList(growable: false);
     if (selectedTerms == null ||
         selectedTerms.length != 1 ||
-        selectedTerms.single.code != term) {
+        selectedTerms.single.itemCode != term) {
       return false;
     }
     final weeks =
-        _store.dynamicSlot<FeatureResult>(ScheduleWeeksKey(term)).value.data ??
-        _store.scheduleWeeks.value.data;
-    final currentWeeks = weeks?.details
-        .map((d) => d.presentation)
-        .whereType<WeekPresentation>()
-        .where((w) => w.current)
-        .toList(growable: false);
+        _store
+            .dynamicSlot<ReadResult<List<Week>>>(ScheduleWeeksKey(term))
+            .value
+            .data
+            ?.data ??
+        _store.scheduleWeeks.value.data?.data;
+    final currentWeeks = weeks?.where((w) => w.curWeek).toList(growable: false);
     return currentWeeks != null &&
         currentWeeks.length == 1 &&
-        currentWeeks.single.number == week;
+        currentWeeks.single.serialNumber == week;
   }
 
   FeatureTarget _resolveExamTarget(FeatureQuery query) {

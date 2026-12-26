@@ -144,11 +144,11 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
       staleTime: stale,
       backing: backing,
     ),
-    CoreSlotId.importedSchedule => ResourceSlot<List<CourseHubWeek>>(
+    CoreSlotId.importedSchedule => ResourceSlot<List<BridgeCourseHubWeek>>(
       staleTime: stale,
       backing: backing,
     ),
-    CoreSlotId.scheduleToday => ResourceSlot<FeatureResult>(
+    CoreSlotId.scheduleToday => ResourceSlot<ReadResult<BridgeTodaySchedule>>(
       staleTime: stale,
       backing: backing,
       isDataStale: isScopeDateStale,
@@ -196,9 +196,15 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
         staleTime: stale,
         backing: backing,
       ),
-    CoreSlotId.scheduleWeek ||
-    CoreSlotId.scheduleWeeks ||
-    CoreSlotId.scheduleTerms => ResourceSlot<FeatureResult>(
+    CoreSlotId.scheduleWeek => ResourceSlot<ReadResult<WeeklySchedule>>(
+      staleTime: stale,
+      backing: backing,
+    ),
+    CoreSlotId.scheduleWeeks => ResourceSlot<ReadResult<List<Week>>>(
+      staleTime: stale,
+      backing: backing,
+    ),
+    CoreSlotId.scheduleTerms => ResourceSlot<ReadResult<List<Term>>>(
       staleTime: stale,
       backing: backing,
     ),
@@ -261,8 +267,6 @@ HomeTodoRequest buildHomeTodoRequestFromSlots(
   required YgdkReminderSettings reminder,
   required AccountScope accountScope,
 }) {
-  SlotState<FeatureResult> stateOf(CoreSlotId id) =>
-      (slots[id]! as ResourceSlot<FeatureResult>).value;
   final applicable = filterSlotsForAccountScope(
     kHomeTodoSourceSlots,
     accountScope,
@@ -301,13 +305,15 @@ HomeTodoRequest buildHomeTodoRequestFromSlots(
             .value
       : null;
 
-  WeekPresentation? currentWeek;
-  final weeksRes = stateOf(CoreSlotId.scheduleWeeks).data;
+  Week? currentWeek;
+  final weeksRes =
+      (slots[CoreSlotId.scheduleWeeks]! as ResourceSlot<ReadResult<List<Week>>>)
+          .value
+          .data;
   if (weeksRes != null) {
-    for (final d in weeksRes.details) {
-      final p = d.presentation;
-      if (p is WeekPresentation && p.current) {
-        currentWeek = p;
+    for (final week in weeksRes.data) {
+      if (week.curWeek) {
+        currentWeek = week;
         break;
       }
     }
@@ -336,9 +342,13 @@ CourseHubSnapshot? buildCourseHubSnapshotFromSlots(
 }) {
   SlotState<T> stateOf<T>(CoreSlotId id) =>
       (slots[id]! as ResourceSlot<T>).value;
-  final scheduleWeeks = stateOf<FeatureResult>(CoreSlotId.scheduleWeeks);
-  final scheduleTerms = stateOf<FeatureResult>(CoreSlotId.scheduleTerms);
-  final importedSchedule = stateOf<List<CourseHubWeek>>(
+  final scheduleWeeks = stateOf<ReadResult<List<Week>>>(
+    CoreSlotId.scheduleWeeks,
+  );
+  final scheduleTerms = stateOf<ReadResult<List<Term>>>(
+    CoreSlotId.scheduleTerms,
+  );
+  final importedSchedule = stateOf<List<BridgeCourseHubWeek>>(
     CoreSlotId.importedSchedule,
   );
   final spocCourses = stateOf<List<SpocCourse>>(CoreSlotId.spocCourses);
@@ -351,7 +361,7 @@ CourseHubSnapshot? buildCourseHubSnapshotFromSlots(
   final exams = stateOf<ReadResult<ExamArrangement>>(CoreSlotId.exams);
   final examTerms = stateOf<ReadResult<List<Term>>>(CoreSlotId.examTerms);
   final grades = stateOf<ReadResult<GradeData>>(CoreSlotId.grades);
-  final weeks = importedSchedule.data ?? const <CourseHubWeek>[];
+  final weeks = importedSchedule.data ?? const <BridgeCourseHubWeek>[];
   if (!state.courseHubEntered &&
       !stateOf<CourseHubSnapshot>(CoreSlotId.courseHub).hasData &&
       weeks.isEmpty &&
@@ -442,34 +452,28 @@ String? _selectedExamTermCode(List<Term>? terms) {
 }
 
 String? resolveCourseHubActiveTermCode({
-  FeatureResult? weeksData,
-  FeatureResult? termsData,
+  ReadResult<List<Week>>? weeksData,
+  ReadResult<List<Term>>? termsData,
   ReadResult<SpocAssignments>? spocData,
   ReadResult<GradeData>? gradesData,
   ReadResult<ExamArrangement>? examsData,
 }) {
-  final weeks = weeksData?.details;
+  final weeks = weeksData?.data;
   if (weeks != null) {
-    for (final d in weeks) {
-      final p = d.presentation;
-      if (p is WeekPresentation) {
-        if (p.responseTerm.trim().isNotEmpty) return p.responseTerm.trim();
-        if (p.requestTerm.trim().isNotEmpty) return p.requestTerm.trim();
-      }
+    for (final w in weeks) {
+      if (w.term.trim().isNotEmpty) return w.term.trim();
     }
   }
-  final terms = termsData?.details;
+  final terms = termsData?.data;
   if (terms != null) {
-    for (final d in terms) {
-      final p = d.presentation;
-      if (p is TermPresentation && p.selected && p.code.trim().isNotEmpty) {
-        return p.code.trim();
+    for (final t in terms) {
+      if (t.selected && t.itemCode.trim().isNotEmpty) {
+        return t.itemCode.trim();
       }
     }
-    for (final d in terms) {
-      final p = d.presentation;
-      if (p is TermPresentation && p.code.trim().isNotEmpty) {
-        return p.code.trim();
+    for (final t in terms) {
+      if (t.itemCode.trim().isNotEmpty) {
+        return t.itemCode.trim();
       }
     }
   }
@@ -488,17 +492,15 @@ String? resolveCourseHubActiveTermCode({
 
 String? resolveCourseHubActiveTermName({
   required String? code,
-  FeatureResult? termsData,
+  ReadResult<List<Term>>? termsData,
   ReadResult<SpocAssignments>? spocData,
 }) {
-  final terms = termsData?.details;
+  final terms = termsData?.data;
   if (terms != null) {
-    for (final d in terms) {
-      final p = d.presentation;
-      if (p is TermPresentation &&
-          ((code != null && p.code.trim() == code) ||
-              (code == null && p.selected))) {
-        return d.title;
+    for (final t in terms) {
+      if ((code != null && t.itemCode.trim() == code) ||
+          (code == null && t.selected)) {
+        return t.itemName;
       }
     }
   }
@@ -541,15 +543,8 @@ CourseHubSourceStatus courseHubSlotStatus(
   if (forceLoading || (state.isBusy && !state.hasData)) {
     return const CourseHubSourceStatus(CourseHubSourceState.loading);
   }
-  final data = state.data;
   if (state.issue != null && !state.hasData) {
     return CourseHubSourceStatus(CourseHubSourceState.failed, state.issue);
-  }
-  if (data is FeatureResult &&
-      data.error != null &&
-      data.details.isEmpty &&
-      data.overview == null) {
-    return CourseHubSourceStatus(CourseHubSourceState.failed, data.error);
   }
   if (state.hasData) {
     return state.issue == null
@@ -591,7 +586,6 @@ bool homeAccountScopeResolved(AccountScope scope) =>
 
 UiError? _slotDataError(Object? data) => switch (data) {
   ReadMetadata(:final partialError) => partialError,
-  FeatureResult(:final error) => error,
   _ => null,
 };
 
@@ -745,7 +739,6 @@ UiError? updateRequiredIssue(ResourceSlot<dynamic> slot) {
       slot.value.issue ??
       switch (slot.value.data) {
         ReadMetadata(:final partialError) => partialError,
-        FeatureResult(:final error) => error,
         _ => null,
       };
   return issue?.code == UbaaErrorCode.updateRequired ? issue : null;

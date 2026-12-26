@@ -3,25 +3,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/features/schedule/content.dart';
 
-FeatureDetail course(int n) => FeatureDetail(
-  title: '合成课程$n',
-  presentation: ScheduleCoursePresentation(
-    courseCode: 'course-$n',
-    dayOfWeek: n % 7 + 1,
-    beginSection: n < 7 ? 1 : 4,
-    endSection: n < 7 ? 2 : 5,
-    color: '#FFCC99',
-  ),
+CourseClass course(int n) => CourseClass(
+  courseCode: 'course-$n',
+  courseName: '合成课程$n',
+  dayOfWeek: n % 7 + 1,
+  beginSection: n < 7 ? 1 : 4,
+  endSection: n < 7 ? 2 : 5,
+  color: '#FFCC99',
 );
 
 void main() {
   for (final brightness in Brightness.values) {
     testWidgets('$brightness同色源课程可区分，切周后颜色保持且文字清晰', (tester) async {
-      Future<void> show(List<FeatureDetail> details) async {
+      Future<void> show(List<CourseClass> courses) async {
         await tester.pumpWidget(
           MaterialApp(
             theme: ThemeData(brightness: brightness),
-            home: Scaffold(body: ScheduleContent(details: details)),
+            home: Scaffold(body: ScheduleContent(courses: courses)),
           ),
         );
         await tester.pumpAndSettle();

@@ -1,10 +1,14 @@
 import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/ui.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart'
+    show FakeBridgeSessionClient;
+
 import '../support/home_shell_harness.dart';
+import '../support/typed_resources.dart';
 
 final _featureGroups = {
   for (final destination in [UiDestination.study, UiDestination.campus])
@@ -103,11 +107,30 @@ Future<List<FeatureId>> _showGroup(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   final reads = <FeatureId>[];
+  final client = FakeBridgeSessionClient();
+  final store = fixtureStore(client);
+  seedSchedule(store, fixtureWeek('合成课表'));
+  final now = DateTime.now();
+  store
+      .dynamicSlot<ReadResult<BridgeClassroomQuery>>(
+        ClassroomsKey(campus: 1, date: homeDateKey(homeCampusTime(now))),
+      )
+      .seed(
+        const ReadResult(
+          data: BridgeClassroomQuery(code: 0, message: '', floors: []),
+        ),
+        updatedAt: now,
+      );
+  addTearDown(() {
+    expect(client.fetchedCoreSlots, isEmpty);
+    expect(client.fetchedDynamicSlots, isEmpty);
+  });
   await tester.pumpWidget(
     MaterialApp(
       theme: UbaaTheme.dark(),
       home: ShellFixture(
         initialDestination: tab,
+        store: store,
         snapshots: {
           for (final feature in FeatureId.values)
             feature: FeatureSnapshot(

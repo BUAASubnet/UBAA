@@ -21,6 +21,7 @@ class CgyyPage extends StatefulWidget {
     required this.cacheEpoch,
     this.hangzhou = false,
     this.initialTab = CgyyTab.reservation,
+    this.onTabChanged,
     this.initialSiteId,
     this.initialDate,
     this.onlyAvailable = true,
@@ -42,6 +43,7 @@ class CgyyPage extends StatefulWidget {
   final int cacheEpoch;
   final bool hangzhou;
   final CgyyTab initialTab;
+  final ValueChanged<CgyyTab>? onTabChanged;
   final int? initialSiteId;
   final DateTime? initialDate;
   final bool onlyAvailable;
@@ -120,7 +122,9 @@ class _CgyyPageState extends State<CgyyPage> {
       selected: {_tab},
       onSelectionChanged: (selection) {
         final next = selection.single;
-        if (next != _tab) setState(() => _tab = next);
+        if (next == _tab) return;
+        setState(() => _tab = next);
+        widget.onTabChanged?.call(next);
       },
     );
     return Column(

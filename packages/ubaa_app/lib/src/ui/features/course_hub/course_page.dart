@@ -513,16 +513,13 @@ class _InfoTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final slots =
-        [
-          for (final d in course.slots)
-            if (d.presentation case final ScheduleCoursePresentation p) p,
-        ]..sort((a, b) {
-          final day = (a.dayOfWeek ?? 9).compareTo(b.dayOfWeek ?? 9);
-          return day != 0
-              ? day
-              : (a.beginSection ?? 99).compareTo(b.beginSection ?? 99);
-        });
+    final slots = List<CourseClass>.of(course.slots)
+      ..sort((a, b) {
+        final day = (a.dayOfWeek ?? 9).compareTo(b.dayOfWeek ?? 9);
+        return day != 0
+            ? day
+            : (a.beginSection ?? 99).compareTo(b.beginSection ?? 99);
+      });
     final exams = course.exams;
     final grades = course.grades;
     return ListView(
@@ -543,7 +540,7 @@ class _InfoTab extends StatelessWidget {
                       icon: Icons.schedule_outlined,
                       text: courseHubSlotWhen(p) ?? '时间待公布',
                       detail: [
-                        uiNonBlank(p.place) ?? '地点待公布',
+                        uiNonBlank(p.placeName) ?? '地点待公布',
                         ?uiNonBlank(p.weeksAndTeachers),
                       ].join(' · '),
                     ),

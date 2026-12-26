@@ -81,27 +81,25 @@ void main() {
         CoreSlotId.homeTodos => todosPause,
         _ => null,
       };
-    client.remoteCoreData[CoreSlotId.scheduleToday] = FeatureResult.success(
-      evidence: DataEvidence(
-        accountId: 'fixture-user',
-        origin: DataOrigin.online,
-        fetchedAt: DateTime.now(),
-        complete: true,
-        savedForOffline: true,
-        scopeDate: homeDateKey(homeCampusTime(DateTime.now())),
-      ),
-      summary: '1门课程',
-      details: <FeatureDetail>[
-        FeatureDetail(
-          title: '更新后课程',
-          subtitle: '10:00 学院路',
-          presentation: TodayCoursePresentation(
-            time: '10:00-11:35',
-            place: '学院路',
+    final now = DateTime.now();
+    final date = homeDateKey(homeCampusTime(now));
+    client.remoteCoreData[CoreSlotId.scheduleToday] =
+        ReadResult<BridgeTodaySchedule>(
+          evidence: DataEvidence(
+            accountId: 'fixture-user',
+            origin: DataOrigin.online,
+            fetchedAt: now,
+            complete: true,
+            savedForOffline: true,
+            scopeDate: date,
           ),
-        ),
-      ],
-    );
+          data: BridgeTodaySchedule(
+            date: date,
+            classes: const [
+              TodayClass(bizName: '更新后课程', time: '10:00-11:35', place: '学院路'),
+            ],
+          ),
+        );
     var released = false;
     void releaseAll() {
       if (released) return;
@@ -116,15 +114,8 @@ void main() {
       accountClientFactory: (_, _) => client,
       bootstrapByAccount: {
         'fixture-user': sampleBootstrapData(
-          todayDetails: const <FeatureDetail>[
-            FeatureDetail(
-              title: '高等数学',
-              subtitle: '08:00 沙河',
-              presentation: TodayCoursePresentation(
-                time: '08:00-09:35',
-                place: '沙河',
-              ),
-            ),
+          todayClasses: const <TodayClass>[
+            TodayClass(bizName: '高等数学', time: '08:00-09:35', place: '沙河'),
           ],
           homeTodos: <HomeTodo>[
             HomeTodo(

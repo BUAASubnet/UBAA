@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import '../../common/section.dart' show UiSectionHeader;
+import '../../common/state_panel.dart';
+import '../../common/tag.dart';
 import '../../shared/loading.dart';
 import '../../shared/schedule_values.dart';
 import '../../shared/text.dart';
-import '../../common/state_panel.dart';
-import '../../common/tag.dart';
-import '../../common/section.dart' show UiSectionHeader;
 
 class HomeScheduleSection extends StatefulWidget {
   const HomeScheduleSection({
@@ -13,13 +13,14 @@ class HomeScheduleSection extends StatefulWidget {
     required this.state,
     required this.now,
     required this.onOpenSchedule,
-    this.weekResult,
+    this.weeks = const <Week>[],
     this.onRetry,
     this.trailing,
   });
+
   final HomeScheduleState state;
   final DateTime now;
-  final FeatureResult? weekResult;
+  final List<Week> weeks;
   final VoidCallback onOpenSchedule;
   final VoidCallback? onRetry;
   final Widget? trailing;
@@ -33,7 +34,7 @@ class _HomeScheduleSectionState extends State<HomeScheduleSection> {
   bool _wasSkeleton = false;
   bool _hadResolved = false;
   bool _fadedIn = false;
-  List<FeatureDetail> _lastCourses = const [];
+  List<TodayClass> _lastCourses = const <TodayClass>[];
 
   @override
   Widget build(BuildContext context) {
@@ -45,42 +46,28 @@ class _HomeScheduleSectionState extends State<HomeScheduleSection> {
       _wasSkeleton = false;
       _hadResolved = false;
       _fadedIn = false;
-      _lastCourses = const [];
+      _lastCourses = const <TodayClass>[];
     }
-    final snapshot = state.snapshot;
-    final courses =
-        snapshot.details
-            .where((d) => d.presentation is TodayCoursePresentation)
-            .toList()
-          ..sort((a, b) => uiCourseStart(a).compareTo(uiCourseStart(b)));
-    final overview = snapshot.overview;
-    final week = overview is HomeScheduleOverview
-        ? homeWeekOn([overview.week], day)
-        : homeWeekOn(
-            widget.weekResult?.details
-                    .map((d) => d.presentation)
-                    .whereType<WeekPresentation>() ??
-                [],
-            day,
-          );
-    final error = snapshot.error;
-    final loading =
-        snapshot.status == FeatureLoadStatus.loading &&
-        (snapshot.evidence == null && snapshot.updatedAt == null);
+    final slot = state.slot;
+    final result = slot.data;
+    final courses = List<TodayClass>.of(
+      result?.data.classes ?? const <TodayClass>[],
+    )..sort((a, b) => uiCourseStart(a).compareTo(uiCourseStart(b)));
+    final week = state.week != null
+        ? homeWeekOn([state.week!], day)
+        : homeWeekOn(widget.weeks, day);
+    final error = slot.issue ?? result?.partialError;
+    final loading = state.needsPlaceholder;
     if (courses.isNotEmpty) {
       _lastCourses = courses;
     }
     final effectiveCourses = courses.isNotEmpty
         ? courses
-        : (_hadResolved &&
-              snapshot.status == FeatureLoadStatus.loading &&
-              _lastCourses.isNotEmpty)
+        : (_hadResolved && slot.isBusy && _lastCourses.isNotEmpty)
         ? _lastCourses
         : courses;
-    if (effectiveCourses.isEmpty &&
-        !loading &&
-        snapshot.status != FeatureLoadStatus.loading) {
-      _lastCourses = const [];
+    if (effectiveCourses.isEmpty && !loading && !slot.isBusy) {
+      _lastCourses = const <TodayClass>[];
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -90,7 +77,7 @@ class _HomeScheduleSectionState extends State<HomeScheduleSection> {
           titleTooltip: '打开课表',
           onTitleTap: widget.onOpenSchedule,
           subtitle:
-              '${day.month}月${day.day}日 · ${uiWeekdays[day.weekday - 1]}${week == null ? '' : ' · 第${week.number}周'}',
+              '${day.month}月${day.day}日 · ${uiWeekdays[day.weekday - 1]}${week == null ? '' : ' · 第${week.serialNumber}周'}',
           trailing: widget.trailing,
         ),
         AnimatedSize(
@@ -120,10 +107,12 @@ class _HomeScheduleSectionState extends State<HomeScheduleSection> {
     );
   }
 
-  Widget _buildBody(bool loading, List<FeatureDetail> courses) {
+  Widget _buildBody(bool loading, List<TodayClass> courses) {
     final state = widget.state;
     final day = state.day, tomorrow = state.tomorrow, remote = state.remote;
-    final snapshot = state.snapshot;
+    final slot = state.slot;
+    final result = slot.data;
+    final evidence = result?.evidence;
     if (courses.isNotEmpty) {
       _hadResolved = true;
       return _fadeOnce(
@@ -131,11 +120,11 @@ class _HomeScheduleSectionState extends State<HomeScheduleSection> {
           key: const ValueKey('home-schedule-courses'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final detail in courses)
+            for (final course in courses)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: _CourseCard(
-                  detail: detail,
+                  course: course,
                   day: day,
                   now: widget.now,
                   onTap: widget.onOpenSchedule,
@@ -145,14 +134,12 @@ class _HomeScheduleSectionState extends State<HomeScheduleSection> {
         ),
       );
     }
-    final isInitialUnresolved =
-        !_hadResolved &&
-        (loading ||
-            (!remote &&
-                snapshot.evidence == null &&
-                snapshot.updatedAt == null &&
-                snapshot.status == FeatureLoadStatus.idle));
-    if (isInitialUnresolved) {
+    final isIdle =
+        !slot.hasData &&
+        !slot.isBusy &&
+        slot.issue == null &&
+        slot.updatedAt == null;
+    if (!_hadResolved && loading) {
       _wasSkeleton = true;
       return const LoadingPlaceholder(
         key: ValueKey('home-schedule-skeleton'),
@@ -160,7 +147,13 @@ class _HomeScheduleSectionState extends State<HomeScheduleSection> {
       );
     }
     _hadResolved = true;
-    final error = snapshot.error;
+    final error = slot.issue ?? result?.partialError;
+    final confirmedEmpty =
+        result != null &&
+        !slot.isBusy &&
+        !slot.stale &&
+        error == null &&
+        result.data.classes.isEmpty;
     return _fadeOnce(
       Card(
         key: const ValueKey('home-schedule-empty'),
@@ -169,16 +162,12 @@ class _HomeScheduleSectionState extends State<HomeScheduleSection> {
           title: Text(
             error != null
                 ? '课表读取失败，请重试'
-                : remote
-                ? snapshot.status == FeatureLoadStatus.idle
-                      ? '暂无今日课表'
-                      : tomorrow
-                      ? '明天没有课程安排'
-                      : '今天没有课程安排'
-                // 本地完整缓存与联网确认的空课表用同一文案，刷新后不跳变。
-                : (snapshot.evidence?.origin == DataOrigin.persisted &&
-                          snapshot.evidence!.complete) ||
-                      snapshot.status == FeatureLoadStatus.empty
+                : isIdle
+                ? '暂无今日课表'
+                : remote ||
+                      (evidence?.origin == DataOrigin.persisted &&
+                          evidence!.complete) ||
+                      confirmedEmpty
                 ? tomorrow
                       ? '明天没有课程安排'
                       : '今天没有课程安排'
@@ -194,18 +183,19 @@ class _HomeScheduleSectionState extends State<HomeScheduleSection> {
 
 class _CourseCard extends StatelessWidget {
   const _CourseCard({
-    required this.detail,
+    required this.course,
     required this.day,
     required this.now,
     required this.onTap,
   });
+
   static final _timeSplitPattern = RegExp(r'\s*[-—–~]\s*');
-  final FeatureDetail detail;
+  final TodayClass course;
   final DateTime day, now;
   final VoidCallback onTap;
+
   @override
   Widget build(BuildContext context) {
-    final course = detail.presentation! as TodayCoursePresentation;
     final status = homeCourseStatus(course, day, now);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -247,7 +237,7 @@ class _CourseCard extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
-                          detail.title,
+                          course.bizName,
                           style: theme.textTheme.titleMedium?.copyWith(
                             color: primaryText,
                             fontWeight: FontWeight.w500,

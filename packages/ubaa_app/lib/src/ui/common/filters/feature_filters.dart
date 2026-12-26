@@ -55,7 +55,8 @@ class FeatureFilterControls extends StatelessWidget {
   final FeatureQuery query;
   final List<FeatureDetail> details;
   final Future<void> Function(FeatureQuery query)? onQuery;
-  final Future<FeatureResult> Function(bool forceRefresh)? onLoadAcademicTerms;
+  final Future<ReadResult<List<Term>>> Function(bool forceRefresh)?
+  onLoadAcademicTerms;
 
   /// 返回当前读取代次；学期对话框打开期间连接变化时不能套用旧选项。
   final ValueGetter<int>? readCacheEpoch;

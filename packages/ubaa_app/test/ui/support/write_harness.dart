@@ -16,7 +16,8 @@ Widget coordinatedShell({
   required Future<void> Function() onLogoutAndClearAccount,
   UiDestination initialDestination = UiDestination.home,
   AgendaAccess agenda = const AgendaAccess(),
-  Future<FeatureResult> Function(HomeSupplement, bool)? onLoadHomeSupplement,
+  Future<ReadResult<List<Week>>> Function(HomeSupplement, bool)?
+  onLoadHomeSupplement,
   Future<void> Function(FeatureId, FeatureQuery)? onFeatureQuery,
   Future<ActionResult> Function(WriteOperation, int)? onBykcCourseAction,
   BykcSignExecutor? onBykcSign,

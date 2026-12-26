@@ -12,13 +12,9 @@ void main() {
         HomeState(
           offline: offline,
           now: DateTime(2026),
-          sources: {
-            FeatureId.judge: FeatureSnapshot(
-              feature: FeatureId.judge,
-              status: refining
-                  ? FeatureLoadStatus.loading
-                  : FeatureLoadStatus.success,
-              refining: refining,
+          judgeSummaries: SlotState<ReadResult<List<JudgeAssignmentSummary>>>(
+            data: ReadResult<List<JudgeAssignmentSummary>>(
+              data: const [],
               evidence: DataEvidence(
                 accountId: 'synthetic',
                 origin: DataOrigin.mixed,
@@ -27,10 +23,13 @@ void main() {
                 savedForOffline: true,
               ),
             ),
-          },
+            activity: refining
+                ? SyncActivity.silentRevalidating
+                : SyncActivity.idle,
+          ),
           schedule: const HomeScheduleState(
             date: '2026-01-01',
-            snapshot: FeatureSnapshot(feature: FeatureId.schedule),
+            slot: SlotState<ReadResult<BridgeTodaySchedule>>(),
           ),
         );
     expect(homeSyncNotice(home(false, true)), isNull);
@@ -47,21 +46,19 @@ void main() {
         busy: refining,
         refining: refining,
         projected: true,
-        sources: {
-          FeatureId.judge: FeatureSnapshot(
-            feature: FeatureId.judge,
-            status: refining
-                ? FeatureLoadStatus.loading
-                : FeatureLoadStatus.success,
-            refining: refining,
-          ),
-        },
+        judgeSummaries: SlotState<ReadResult<List<JudgeAssignmentSummary>>>(
+          data: const ReadResult<List<JudgeAssignmentSummary>>(data: []),
+          activity: refining
+              ? SyncActivity.silentRevalidating
+              : SyncActivity.idle,
+        ),
         schedule: const HomeScheduleState(
           date: '2026-11-14',
           remote: true,
-          snapshot: FeatureSnapshot(
-            feature: FeatureId.schedule,
-            status: FeatureLoadStatus.empty,
+          slot: SlotState<ReadResult<BridgeTodaySchedule>>(
+            data: ReadResult<BridgeTodaySchedule>(
+              data: BridgeTodaySchedule(classes: [], date: '2026-11-14'),
+            ),
           ),
         ),
         todos: [
@@ -78,11 +75,7 @@ void main() {
       );
       await tester.pumpWidget(
         MaterialApp(
-          home: ShellFixture(
-            user: null,
-            snapshots: homeState.sources,
-            homeState: homeState,
-          ).build(),
+          home: ShellFixture(user: null, homeState: homeState).build(),
         ),
       );
       await tester.pump(const Duration(milliseconds: 500));
@@ -136,61 +129,66 @@ void main() {
       bool abandoned = false,
     }) async {
       activity.value = busy ? SyncActivity.userRefreshing : SyncActivity.idle;
-      final sources = {
-        FeatureId.exam: FeatureSnapshot(
-          feature: FeatureId.exam,
-          status: failed
-              ? FeatureLoadStatus.failure
-              : abandoned
-              ? FeatureLoadStatus.stale
-              : FeatureLoadStatus.empty,
-          evidence: abandoned
-              ? DataEvidence(
-                  accountId: 'synthetic',
-                  origin: DataOrigin.online,
-                  fetchedAt: old,
-                  complete: true,
-                  savedForOffline: false,
-                )
-              : null,
-          error: failed
-              ? const UiError(
-                  code: UbaaErrorCode.networkError,
-                  title: '连接失败',
-                  message: '合成网络错误',
-                )
-              : null,
-          updatedAt: now,
-        ),
-      };
+      final examSlot = SlotState<ReadResult<ExamArrangement>>(
+        data: failed
+            ? null
+            : ReadResult<ExamArrangement>(
+                data: const ExamArrangement(arranged: [], notArranged: []),
+                evidence: abandoned
+                    ? DataEvidence(
+                        accountId: 'synthetic',
+                        origin: DataOrigin.online,
+                        fetchedAt: old,
+                        complete: true,
+                        savedForOffline: false,
+                      )
+                    : null,
+              ),
+        stale: abandoned,
+        issue: failed
+            ? const UiError(
+                code: UbaaErrorCode.networkError,
+                title: '连接失败',
+                message: '合成网络错误',
+              )
+            : null,
+        updatedAt: now,
+      );
       await tester.pumpWidget(
         MaterialApp(
           theme: ThemeData(platform: TargetPlatform.android),
           home: ShellFixture(
             user: null,
             onRetryHomeSource: (feature) async => retries.add(feature),
-            snapshots: sources,
             homeActivity: activity,
             homeState: HomeState(
               now: now,
-              sources: sources,
+              exams: examSlot,
               schedule: const HomeScheduleState(
                 date: '2026-11-14',
                 remote: true,
-                snapshot: FeatureSnapshot(feature: FeatureId.schedule),
+                slot: SlotState<ReadResult<BridgeTodaySchedule>>(),
               ),
-              week: incomplete
-                  ? FeatureResult.success(
-                      evidence: DataEvidence(
-                        accountId: 'synthetic',
-                        origin: DataOrigin.online,
-                        fetchedAt: now,
-                        complete: false,
-                        savedForOffline: false,
+              scheduleWeeks: incomplete
+                  ? SlotState<ReadResult<List<Week>>>(
+                      data: ReadResult<List<Week>>(
+                        data: const [],
+                        evidence: DataEvidence(
+                          accountId: 'synthetic',
+                          origin: DataOrigin.online,
+                          fetchedAt: now,
+                          complete: false,
+                          savedForOffline: false,
+                        ),
                       ),
                     )
                   : cache
-                  ? FeatureResult.success(evidence: cached)
+                  ? SlotState<ReadResult<List<Week>>>(
+                      data: ReadResult<List<Week>>(
+                        data: const [],
+                        evidence: cached,
+                      ),
+                    )
                   : null,
               updatedAt: now,
               busy: busy,
@@ -253,50 +251,60 @@ void main() {
 
   testWidgets('首页来源详情区分本次部分更新、过期数据和完整在线更新', (tester) async {
     final now = DateTime(2026, 11, 14, 9);
-    FeatureSnapshot online(
-      FeatureId feature,
-      FeatureLoadStatus status,
-      DateTime fetchedAt, {
-      bool complete = true,
-    }) => FeatureSnapshot(
-      feature: feature,
-      status: status,
-      evidence: DataEvidence(
-        accountId: 'synthetic',
-        origin: DataOrigin.online,
-        fetchedAt: fetchedAt,
-        complete: complete,
-        savedForOffline: false,
-      ),
-    );
-    final sources = {
-      FeatureId.ygdk: online(
-        FeatureId.ygdk,
-        FeatureLoadStatus.stale,
-        now,
-        complete: false,
-      ),
-      FeatureId.exam: online(
-        FeatureId.exam,
-        FeatureLoadStatus.stale,
-        now.subtract(const Duration(days: 1)),
-      ),
-    };
+    DataEvidence onlineEvidence(DateTime fetchedAt, {bool complete = true}) =>
+        DataEvidence(
+          accountId: 'synthetic',
+          origin: DataOrigin.online,
+          fetchedAt: fetchedAt,
+          complete: complete,
+          savedForOffline: false,
+        );
     await withClock(Clock.fixed(now), () async {
       await tester.pumpWidget(
         MaterialApp(
           home: ShellFixture(
             user: null,
-            snapshots: sources,
             homeState: HomeState(
               now: now,
-              sources: sources,
+              ygdk: SlotState<ReadResult<YgdkOverview>>(
+                data: ReadResult<YgdkOverview>(
+                  data: const YgdkOverview(
+                    complete: false,
+                    retainedCounts: false,
+                    summary: YgdkTermSummary(
+                      termCount: 0,
+                      termCountUnobserved: false,
+                      weekCount: 0,
+                    ),
+                    classifyId: 1,
+                    classifyName: '',
+                    defaultItemId: 1,
+                    defaultItemName: '',
+                    items: [],
+                  ),
+                  evidence: onlineEvidence(now, complete: false),
+                ),
+                stale: true,
+              ),
+              exams: SlotState<ReadResult<ExamArrangement>>(
+                data: ReadResult<ExamArrangement>(
+                  data: const ExamArrangement(arranged: [], notArranged: []),
+                  evidence: onlineEvidence(
+                    now.subtract(const Duration(days: 1)),
+                  ),
+                ),
+                stale: true,
+              ),
               schedule: HomeScheduleState(
                 date: '2026-11-14',
-                snapshot: online(
-                  FeatureId.schedule,
-                  FeatureLoadStatus.success,
-                  now,
+                slot: SlotState<ReadResult<BridgeTodaySchedule>>(
+                  data: ReadResult<BridgeTodaySchedule>(
+                    data: const BridgeTodaySchedule(
+                      classes: [],
+                      date: '2026-11-14',
+                    ),
+                    evidence: onlineEvidence(now),
+                  ),
                 ),
               ),
               updatedAt: now,

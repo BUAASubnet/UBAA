@@ -6,6 +6,7 @@ import 'package:ubaa_bindings/ubaa_bindings.dart'
         JudgeAssignmentSummary,
         SigninClass,
         SpocAssignments,
+        Week,
         YgdkOverview;
 
 import '../store/read_result.dart';
@@ -14,8 +15,6 @@ import '../write/actions.dart';
 import 'catalog.dart';
 import '../common/route.dart';
 
-import 'presentation.dart';
-import 'result.dart';
 import '../agenda/school.dart';
 import '../agenda/models.dart';
 import 'schedule/home.dart';
@@ -146,8 +145,7 @@ final class YgdkReminderSettings {
 
 /// 首页只提交已经取得的 typed 读结果；纯时间刷新不会请求学校。
 final class HomeTodoRequest {
-  HomeTodoRequest({
-    Map<FeatureId, FeatureSnapshot> snapshots = const {},
+  const HomeTodoRequest({
     this.spocAssignments,
     this.judgeSummaries,
     this.ygdk,
@@ -160,8 +158,7 @@ final class HomeTodoRequest {
     this.currentWeek,
     this.currentWeekRoute,
     this.reminder = const YgdkReminderSettings(),
-  }) : snapshots = Map.unmodifiable(snapshots);
-  final Map<FeatureId, FeatureSnapshot> snapshots;
+  });
   final SlotState<ReadResult<SpocAssignments>>? spocAssignments;
   final SlotState<ReadResult<List<JudgeAssignmentSummary>>>? judgeSummaries;
   final SlotState<ReadResult<YgdkOverview>>? ygdk;
@@ -171,7 +168,7 @@ final class HomeTodoRequest {
   final SlotState<ReadResult<ExamArrangement>>? exams;
   final DateTime now;
   final String? accountId;
-  final WeekPresentation? currentWeek;
+  final Week? currentWeek;
   final ConnectionMode? currentWeekRoute;
   final YgdkReminderSettings reminder;
 }

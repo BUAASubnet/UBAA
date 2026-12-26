@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/shared/feature_catalog.dart';
-import 'package:ubaa_app/ui.dart';
+import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart'
+    show FakeBridgeSessionClient;
+
 import '../support/home_shell_harness.dart';
+import '../support/typed_resources.dart';
 
 const _featureExpectations =
     <FeatureId, (IconData, UiDestination, String?, bool)>{
@@ -17,24 +20,24 @@ const _featureExpectations =
       FeatureId.exam: (
         Icons.assignment_outlined,
         UiDestination.study,
-        '搜索课程或考场',
+        '搜索考试',
         true,
       ),
-      FeatureId.grades: (Icons.grade, UiDestination.study, '搜索课程名称', true),
-      FeatureId.bykc: (Icons.school, UiDestination.study, '搜索课程、教师或地点', true),
+      FeatureId.grades: (Icons.grade, UiDestination.study, '搜索成绩', true),
+      FeatureId.bykc: (Icons.school, UiDestination.study, '搜索博雅课程', true),
       FeatureId.classroom: (
         Icons.meeting_room,
         UiDestination.campus,
-        '搜索教学楼或教室',
+        '搜索教室或楼栋',
         false,
       ),
       FeatureId.spoc: (
         Icons.assignment_turned_in,
         UiDestination.study,
-        '搜索课程名称或作业标题',
+        '搜索 SPOC 作业',
         true,
       ),
-      FeatureId.judge: (Icons.code, UiDestination.study, '搜索课程名称或作业标题', true),
+      FeatureId.judge: (Icons.code, UiDestination.study, '搜索希冀作业', true),
       FeatureId.libbook: (Icons.event_seat, UiDestination.campus, null, false),
       FeatureId.signin: (Icons.how_to_reg, UiDestination.study, '搜索课程', true),
       FeatureId.cgyy: (
@@ -49,7 +52,7 @@ const _featureExpectations =
         null,
         false,
       ),
-      FeatureId.ygdk: (Icons.wb_sunny, UiDestination.campus, null, false),
+      FeatureId.ygdk: (Icons.wb_sunny, UiDestination.campus, '搜索打卡记录', false),
       FeatureId.evaluation: (
         Icons.rate_review_outlined,
         UiDestination.study,
@@ -91,8 +94,22 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('合成详情-${feature.wireName}'), findsOneWidget);
+      final detail = switch (feature) {
+        FeatureId.exam => '保留课程 1',
+        FeatureId.ygdk => '本学期认定次数 0 次',
+        _ => '合成详情-${feature.wireName}',
+      };
+      expect(find.text(detail), findsOneWidget, reason: feature.name);
       _expectToolbar(feature, hint, filter);
+      if (feature == FeatureId.evaluation) {
+        await tester.enterText(searchField, '已评');
+        await tester.pumpAndSettle();
+        expect(find.text(detail), findsNothing);
+        await tester.enterText(searchField, '待评');
+        await tester.pumpAndSettle();
+        expect(find.text(detail), findsOneWidget);
+        FocusManager.instance.primaryFocus?.unfocus();
+      }
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(AppBar, group.label), findsOneWidget);
@@ -199,11 +216,19 @@ void _expectToolbar(FeatureId feature, String? hint, bool filter) {
   if (hint != null) {
     expect(find.text(hint), findsOneWidget, reason: feature.name);
   }
-  expect(
-    find.byKey(const ValueKey<String>('feature-filter-button')),
-    filter ? findsOneWidget : findsNothing,
-    reason: feature.name,
-  );
+  if (feature == FeatureId.signin) {
+    expect(find.text('未上课'), findsOneWidget);
+    expect(find.text('已上课'), findsOneWidget);
+  } else if (feature == FeatureId.evaluation) {
+    expect(find.textContaining('待评 1'), findsWidgets);
+    expect(find.textContaining('已评'), findsWidgets);
+  } else {
+    expect(
+      find.byKey(const ValueKey<String>('resource-filter-button')),
+      filter ? findsOneWidget : findsNothing,
+      reason: feature.name,
+    );
+  }
   expect(
     find.byTooltip('选择学期'),
     feature == FeatureId.schedule ? findsOneWidget : findsNothing,
@@ -219,6 +244,159 @@ Future<void> _mount(
   tester.view.physicalSize = const Size(599, 1000);
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+  final client = FakeBridgeSessionClient();
+  final store = fixtureStore(client);
+  final now = DateTime.now();
+  String label(FeatureId id) => '合成详情-${id.wireName}';
+  seedSchedule(store, fixtureWeek(label(FeatureId.schedule)));
+  store.exams.seed(fixtureExams, updatedAt: now);
+  store.grades.seed(fixtureGrades([label(FeatureId.grades)]), updatedAt: now);
+  store.spocAssignments.seed(
+    ReadResult(
+      data: SpocAssignments(
+        termCode: '20261',
+        assignments: [
+          SpocAssignmentSummary(
+            assignmentId: '1',
+            courseId: '1',
+            courseName: '课程',
+            title: label(FeatureId.spoc),
+            submissionStatus: SpocSubmissionStatus.unsubmitted,
+            submissionStatusText: '未提交',
+          ),
+        ],
+      ),
+    ),
+    updatedAt: now,
+  );
+  store.judgeSummaries.seed(
+    ReadResult(
+      data: [
+        JudgeAssignmentSummary(
+          courseId: '2',
+          courseName: '课程',
+          assignmentId: '2',
+          title: label(FeatureId.judge),
+          totalProblems: 2,
+          submittedCount: 0,
+          submissionStatus: JudgeSubmissionStatus.unsubmitted,
+          submissionStatusText: '未提交',
+        ),
+      ],
+    ),
+    updatedAt: now,
+  );
+  store.signinToday.seed(
+    ReadResult(
+      data: [
+        SigninClass(
+          courseId: '1',
+          courseName: label(FeatureId.signin),
+          classBeginTime: '08:00',
+          classEndTime: '09:00',
+          signinEligibility: ActionEligibility.denied,
+        ),
+      ],
+    ),
+    updatedAt: now,
+  );
+  store.evaluation.seed(
+    ReadResult(
+      data: EvaluationCoursesResponse(
+        failedScopes: [],
+        courses: [
+          EvaluationCourse(
+            id: '1',
+            kcmc: label(FeatureId.evaluation),
+            bpmc: '学院',
+            isEvaluated: false,
+            submitEligibility: ActionEligibility.denied,
+          ),
+        ],
+        progress: const EvaluationProgress(
+          totalCourses: 1,
+          evaluatedCourses: 0,
+          pendingCourses: 1,
+        ),
+      ),
+    ),
+    updatedAt: now,
+  );
+  store.ygdk.seed(
+    client.defaultCoreValue(CoreSlotId.ygdk)! as ReadResult<YgdkOverview>,
+    updatedAt: now,
+  );
+  void seed<T>(DynamicResourceKey key, ReadResult<T> result) =>
+      store.dynamicSlot<ReadResult<T>>(key).seed(result, updatedAt: now);
+  seed(catalogKey, fixtureCatalog(label(FeatureId.bykc)));
+  const records = YgdkRecordsKey();
+  seed(
+    records,
+    client.defaultDynamicValue(records)! as ReadResult<YgdkRecordsPage>,
+  );
+  final day = homeDateKey(homeCampusTime(now));
+  seed(
+    ClassroomsKey(campus: 1, date: day),
+    ReadResult(
+      data: BridgeClassroomQuery(
+        code: 0,
+        message: '',
+        floors: [
+          BridgeClassroomFloor(
+            name: '教学楼',
+            rooms: [
+              ClassroomInfo(
+                id: '1',
+                floorId: '1',
+                name: label(FeatureId.classroom),
+                availableSections: '1,2,3',
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+  seed(
+    LibbookAreasKey(premisesId: '1', day: day),
+    const ReadResult<List<LibBookArea>>(data: []),
+  );
+  seed(
+    LibbookLibrariesKey(day),
+    ReadResult(
+      data: [
+        LibBookLibrary(
+          id: '1',
+          name: label(FeatureId.libbook),
+          freeNum: 0,
+          totalNum: 0,
+          storeys: [],
+        ),
+      ],
+    ),
+  );
+  for (final hz in [false, true]) {
+    final name = label(hz ? FeatureId.hangzhouCgyy : FeatureId.cgyy);
+    seed(
+      CgyySitesKey(hangzhou: hz),
+      ReadResult(
+        data: [
+          CgyyVenueSite(
+            id: 1,
+            siteName: name,
+            venueName: name,
+            campusName: '沙河校区',
+          ),
+        ],
+      ),
+    );
+    final key = CgyyDayKey(siteId: 1, date: day, hangzhou: hz);
+    seed(key, client.defaultDynamicValue(key)! as ReadResult<CgyyDayInfo>);
+  }
+  addTearDown(() {
+    expect(client.fetchedCoreSlots, isEmpty);
+    expect(client.fetchedDynamicSlots, isEmpty);
+  });
   await tester.pumpWidget(
     MaterialApp(
       theme: UbaaTheme.light(),
@@ -226,17 +404,7 @@ Future<void> _mount(
         controls: AccountScopeControls(scope: accountScope),
         child: ShellFixture(
           user: const UserSummary(username: 'fixture-student'),
-          snapshots: <FeatureId, FeatureSnapshot>{
-            for (final feature in FeatureId.values)
-              feature: FeatureSnapshot(
-                feature: feature,
-                status: FeatureLoadStatus.success,
-                summary: '合成结果',
-                details: <FeatureDetail>[
-                  FeatureDetail(title: '合成详情-${feature.wireName}'),
-                ],
-              ),
-          },
+          store: store,
           onRefresh: () async => fail('导航不能新增刷新'),
           onRetryFeature: (_) async => fail('导航不能新增重试'),
           onFeatureQuery: (_, _) async => fail('导航不能新增业务查询'),

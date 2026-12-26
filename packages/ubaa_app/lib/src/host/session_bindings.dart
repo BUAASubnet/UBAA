@@ -100,6 +100,7 @@ final class HostSessionBindings {
   }
 
   static const Set<FeatureId> _typedFeatures = <FeatureId>{
+    FeatureId.schedule,
     FeatureId.classroom,
     FeatureId.evaluation,
     FeatureId.libbook,
@@ -287,6 +288,7 @@ final class HostSessionBindings {
   Future<void> onRetryFeature(FeatureId feature) async {
     if (_disposed) return;
     final typedCore = switch (feature) {
+      FeatureId.schedule => CoreSlotId.scheduleToday,
       FeatureId.evaluation => CoreSlotId.evaluation,
       FeatureId.ygdk => CoreSlotId.ygdk,
       FeatureId.signin => CoreSlotId.signinToday,

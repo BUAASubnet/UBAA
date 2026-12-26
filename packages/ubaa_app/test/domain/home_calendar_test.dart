@@ -4,18 +4,18 @@ import 'package:ubaa_app/domain.dart';
 void main() {
   test('排课缺少星期不能当作目标日期无课', () {
     final result = homeProjectScheduleDay(
-      const FeatureResult.success(
-        details: [
-          FeatureDetail(
-            title: '日期未明课程',
-            presentation: ScheduleCoursePresentation(courseCode: 'a'),
-          ),
-        ],
+      const ReadResult<WeeklySchedule>(
+        data: WeeklySchedule(
+          arrangedList: [CourseClass(courseCode: 'a', courseName: '日期未明课程')],
+          code: 'term',
+          name: '',
+          sectionTimes: <SectionTime>[],
+        ),
       ),
       calendarWeek(8, '2026-10-26', '2026-11-01'),
       DateTime(2026, 10, 26),
     );
-    expect(result.error, isNotNull);
+    expect(result.partialError, isNotNull);
   });
 
   test('教学周按日期匹配跨周与年界，冲突和越界日期拒绝', () {
@@ -23,19 +23,19 @@ void main() {
       calendarWeek(7, '2026-10-19', '2026-10-25'),
       calendarWeek(8, '2026-10-26', '2026-11-01'),
     ];
-    expect(homeWeekOn(weeks, DateTime(2026, 10, 26))?.number, 8);
+    expect(homeWeekOn(weeks, DateTime(2026, 10, 26))?.serialNumber, 8);
     expect(homeWeekOn([...weeks, weeks.last], DateTime(2026, 10, 26)), isNull);
     expect(homeWeekOn(weeks, DateTime(2026, 11, 2)), isNull);
     expect(homeParseDate('2026-02-30'), isNull);
     expect(
       homeWeekOn([
         calendarWeek(18, '2026-12-28', '2027-01-03'),
-      ], DateTime(2027, 1, 1))?.number,
+      ], DateTime(2027, 1, 1))?.serialNumber,
       18,
     );
   });
   test('时间边界与缺失时间不把课程误判为全部结束', () {
-    const course = TodayCoursePresentation(time: '09:50-12:15');
+    const course = TodayClass(bizName: '课程', time: '09:50-12:15');
     final date = DateTime(2026, 10, 25);
     expect(
       homeCourseStatus(course, date, DateTime(2026, 10, 25, 9, 49)),
@@ -52,12 +52,7 @@ void main() {
     expect(homeCoursesFinished([], date, DateTime(2026, 10, 25, 20)), isFalse);
     expect(
       homeCoursesFinished(
-        const [
-          FeatureDetail(
-            title: '未定',
-            presentation: TodayCoursePresentation(time: '09:50-待定'),
-          ),
-        ],
+        const [TodayClass(bizName: '未定', time: '09:50-待定')],
         date,
         DateTime(2026, 10, 25, 20),
       ),
@@ -69,31 +64,28 @@ void main() {
   });
   test('周课表只投影目标星期，不把周二课程显示到周一', () {
     final result = homeProjectScheduleDay(
-      const FeatureResult.success(
-        details: [
-          FeatureDetail(
-            title: '周一课',
-            presentation: ScheduleCoursePresentation(
+      const ReadResult<WeeklySchedule>(
+        data: WeeklySchedule(
+          arrangedList: [
+            CourseClass(
               courseCode: 'a',
+              courseName: '周一课',
               dayOfWeek: 1,
               beginTime: '08:00',
               endTime: '09:35',
             ),
-          ),
-          FeatureDetail(
-            title: '周二课',
-            presentation: ScheduleCoursePresentation(
-              courseCode: 'b',
-              dayOfWeek: 2,
-            ),
-          ),
-        ],
+            CourseClass(courseCode: 'b', courseName: '周二课', dayOfWeek: 2),
+          ],
+          code: 'term',
+          name: '',
+          sectionTimes: <SectionTime>[],
+        ),
       ),
       calendarWeek(8, '2026-10-26', '2026-11-01'),
       DateTime(2026, 10, 26),
     );
-    expect(result.details.single.title, '周一课');
-    expect((result.overview! as HomeScheduleOverview).date, '2026-10-26');
+    expect(result.data.classes.single.bizName, '周一课');
+    expect(result.data.date, '2026-10-26');
   });
   test('formatHomeTodo 副标题拼接课程名与地点并回退默认文案', () {
     final due = AgendaTime(
@@ -217,12 +209,11 @@ void main() {
   });
 }
 
-WeekPresentation calendarWeek(int number, String start, String end) =>
-    WeekPresentation(
-      requestTerm: 'term',
-      responseTerm: 'term',
-      number: number,
-      current: number == 7,
-      startDate: start,
-      endDate: end,
-    );
+Week calendarWeek(int number, String start, String end) => Week(
+  term: 'term',
+  serialNumber: number,
+  curWeek: number == 7,
+  startDate: start,
+  endDate: end,
+  name: '第$number周',
+);

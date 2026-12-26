@@ -31,11 +31,10 @@ extension UbaaShellReminders on _UbaaMainShellState {
     if (value?.enabled == true) {
       final home = _effectiveHomeState;
       final weeks =
-          home?.week?.details
-              .map((d) => d.presentation)
-              .whereType<WeekPresentation>()
-              .toList() ??
-          const [];
+          home?.scheduleWeeks?.data?.data
+              .where((w) => w.curWeek)
+              .toList(growable: false) ??
+          const <Week>[];
       final ygdk = home?.ygdk;
       final ygdkResult = ygdk?.data;
       if (weeks.length == 1 &&
@@ -105,7 +104,7 @@ extension UbaaShellReminders on _UbaaMainShellState {
     }
   }
 
-  void _observeHomeProgress(WeekPresentation week, YgdkOverview overview) {
+  void _observeHomeProgress(Week week, YgdkOverview overview) {
     if (_effectiveReminder?.enabled != true) return;
     final next = observedReminderProgress(_reminderSettings, week, overview);
     if (next != null) unawaited(_saveReminderSettings(next));

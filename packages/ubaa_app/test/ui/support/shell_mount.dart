@@ -1,11 +1,13 @@
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/ui.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_test_support/home_todos.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart'
+    show FakeBridgeSessionClient;
 
 import 'home_shell_harness.dart';
-import 'package:ubaa_test_support/home_todos.dart';
+import 'typed_resources.dart';
 
 Future<void> openGrade(WidgetTester tester) async {
   final card = find.widgetWithText(Card, FeatureId.grades.title);
@@ -24,12 +26,29 @@ Future<void> mount(
   HomeTodoReader? project,
   Future<ActionResult> Function(WriteOperation, int)? onBykcCourseAction,
   Future<void> Function()? onResetNetworkRouting,
-  List<FeatureDetail>? bykcDetails,
+  String? bykcCourse,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(402, 874);
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+  final client = FakeBridgeSessionClient();
+  final store = fixtureStore(client);
+  if (bykcCourse != null) {
+    client.remoteDynamicData[catalogKey] = fixtureCatalog(bykcCourse);
+  }
+  client.onFetchDynamicSlot = (key, _, _) async {
+    if (key case ScheduleWeekKey(:final term, :final week)) {
+      queries?.add(
+        FeatureQuery(
+          view: FeatureQueryView.scheduleWeek,
+          term: term,
+          week: week,
+        ),
+      );
+    }
+    return client.remoteDynamicData[key] ?? client.defaultDynamicValue(key);
+  };
   await tester.pumpWidget(
     MaterialApp(
       theme: UbaaTheme.light(),
@@ -42,19 +61,8 @@ Future<void> mount(
           homeClock: homeClock,
           onBykcCourseAction: onBykcCourseAction,
           onResetNetworkRouting: onResetNetworkRouting,
-          snapshots: {
-            for (final id in FeatureId.values)
-              id: FeatureSnapshot(
-                feature: id,
-                status: FeatureLoadStatus.success,
-                details: id == FeatureId.bykc && bykcDetails != null
-                    ? bykcDetails
-                    : [FeatureDetail(title: '合成${id.title}')],
-              ),
-          },
-          onFeatureQuery: (_, query) async {
-            queries?.add(query);
-          },
+          store: store,
+          snapshots: resolvedHomeSnapshots(),
         ),
       ),
     ),

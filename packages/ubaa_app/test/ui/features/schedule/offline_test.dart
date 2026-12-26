@@ -2,71 +2,55 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/store/resource_keys.dart';
+import 'package:ubaa_app/src/store/resource_store.dart';
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import '../../support/home_shell_harness.dart';
 
 void main() {
-  for (final status in [FeatureLoadStatus.loading, FeatureLoadStatus.stale]) {
-    testWidgets('$status离线学期已确定时直接进入已保存周课表', (tester) async {
-      final queries = <FeatureQuery>[];
-      await _mountSchedule(tester, queries, status: status);
-      await openFeature(
-        tester,
-        FeatureId.schedule,
-        settle: status != FeatureLoadStatus.loading,
-      );
-      expect(queries.map((q) => q.view), [
-        FeatureQueryView.scheduleTerms,
-        FeatureQueryView.scheduleWeeks,
-        FeatureQueryView.scheduleWeek,
-      ]);
-      expect(queries.last.term, 'term');
-      expect(queries.last.week, 4);
+  for (final stale in [false, true]) {
+    testWidgets('stale=$stale离线学期已确定时直接进入已保存周课表', (tester) async {
+      final mounted = await _mountSchedule(tester, stale: stale);
+      await openFeature(tester, FeatureId.schedule);
       expect(find.text('合成已保存课程'), findsOneWidget);
       expect(find.text('第 4 周'), findsOneWidget);
+      expect(mounted.weekLoads, isEmpty);
       expect(tester.takeException(), isNull);
     });
   }
 
   testWidgets('部分离线学期索引不能自动选为当前学期', (tester) async {
-    final queries = <FeatureQuery>[];
-    await _mountSchedule(
+    final mounted = await _mountSchedule(
       tester,
-      queries,
-      status: FeatureLoadStatus.stale,
+      stale: true,
       complete: false,
+      loadTerms: (_) async => _terms({'term': true}, complete: false),
     );
     await openFeature(tester, FeatureId.schedule);
-    expect(queries.map((q) => q.view), [FeatureQueryView.scheduleTerms]);
+    expect(find.text('合成已保存课程'), findsNothing);
+    expect(mounted.weekLoads, isEmpty);
   });
 
   for (final mode in ['same', 'changed', 'failure']) {
     testWidgets('在线学期核对未返回先展示缓存周课表，返回结果=$mode', (tester) async {
-      final queries = <FeatureQuery>[];
-      final online = Completer<FeatureResult>();
-      await _mountSchedule(
+      final online = Completer<ReadResult<List<Term>>>();
+      final mounted = await _mountSchedule(
         tester,
-        queries,
-        status: FeatureLoadStatus.loading,
-        termsStatus: FeatureLoadStatus.loading,
+        stale: true,
         loadTerms: (_) => online.future,
       );
       await openFeature(tester, FeatureId.schedule, settle: false);
       for (var i = 0; i < 6; i++) {
         await tester.pump();
       }
-      expect(queries.map((q) => q.view), [
-        FeatureQueryView.scheduleTerms,
-        FeatureQueryView.scheduleWeeks,
-        FeatureQueryView.scheduleWeek,
-      ]);
       expect(find.text('合成已保存课程'), findsOneWidget);
       online.complete(switch (mode) {
         'same' => _terms({'term': true}),
         'changed' => _terms({'term': false, '20261': true}),
-        _ => const FeatureResult.failure(
-          UiError(
+        _ => const ReadResult<List<Term>>(
+          data: [],
+          partialError: UiError(
             code: UbaaErrorCode.networkError,
             title: '网络不可用',
             message: '合成网络失败',
@@ -77,15 +61,9 @@ void main() {
         await tester.pump();
       }
       if (mode == 'changed') {
-        expect(
-          queries.any(
-            (q) =>
-                q.view == FeatureQueryView.scheduleWeeks && q.term == '20261',
-          ),
-          isTrue,
-        );
+        expect(mounted.weekLoads, contains('20261'));
       } else {
-        expect(queries, hasLength(3));
+        expect(mounted.weekLoads, isEmpty);
         expect(find.text('合成已保存课程'), findsOneWidget);
       }
       expect(tester.takeException(), isNull);
@@ -93,132 +71,151 @@ void main() {
   }
 
   testWidgets('首页刷新推进 readCacheEpoch 后重入已缓存周课表不触发重新加载', (tester) async {
-    final queries = <FeatureQuery>[];
-    final bumpEpoch = await _mountSchedule(
-      tester,
-      queries,
-      status: FeatureLoadStatus.success,
-      termsStatus: FeatureLoadStatus.success,
-    );
+    final mounted = await _mountSchedule(tester, stale: false);
     await openFeature(tester, FeatureId.schedule);
-    expect(queries, hasLength(3));
     expect(find.text('合成已保存课程'), findsOneWidget);
+    final loadsBefore = mounted.termLoads + mounted.weekLoads.length;
 
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
-    bumpEpoch();
+    mounted.bumpEpoch();
     await tester.pumpAndSettle();
 
     await openFeature(tester, FeatureId.schedule);
-    expect(queries, hasLength(3));
+    expect(mounted.termLoads + mounted.weekLoads.length, loadsBefore);
     expect(find.text('合成已保存课程'), findsOneWidget);
   });
 }
 
-FeatureResult _terms(Map<String, bool> selected) => FeatureResult.success(
-  details: [
+ReadResult<List<Term>> _terms(
+  Map<String, bool> selected, {
+  bool complete = true,
+}) => ReadResult<List<Term>>(
+  data: [
     for (final (index, MapEntry(:key, :value)) in selected.entries.indexed)
-      FeatureDetail(
-        title: key,
-        presentation: TermPresentation(
-          code: key,
-          selected: value,
-          index: index,
-        ),
-      ),
+      Term(itemCode: key, itemName: key, selected: value, itemIndex: index),
   ],
   resolvedRoute: ConnectionMode.direct,
-);
-
-List<FeatureDetail> _scheduleDetails(FeatureQuery q) => switch (q.view) {
-  FeatureQueryView.scheduleTerms => const [
-    FeatureDetail(
-      title: '合成学期',
-      presentation: TermPresentation(code: 'term', selected: true, index: 1),
-    ),
-  ],
-  FeatureQueryView.scheduleWeeks => const [
-    FeatureDetail(
-      title: '第 4 周',
-      presentation: WeekPresentation(
-        requestTerm: 'term',
-        responseTerm: 'term',
-        number: 4,
-        current: true,
-        startDate: '2026-09-07',
-        endDate: '2026-09-13',
-      ),
-    ),
-  ],
-  _ => const [
-    FeatureDetail(
-      title: '合成已保存课程',
-      presentation: ScheduleCoursePresentation(
-        courseCode: 'c',
-        dayOfWeek: 1,
-        beginSection: 1,
-        endSection: 2,
-      ),
-    ),
-  ],
-};
-
-Future<VoidCallback> _mountSchedule(
-  WidgetTester tester,
-  List<FeatureQuery> queries, {
-  required FeatureLoadStatus status,
-  bool complete = true,
-  FeatureLoadStatus termsStatus = FeatureLoadStatus.stale,
-  Future<FeatureResult> Function(bool)? loadTerms,
-}) async {
-  var epoch = 0;
-  FeatureSnapshot snapshot = const FeatureSnapshot(feature: FeatureId.schedule);
-  final evidence = DataEvidence(
+  evidence: DataEvidence(
     accountId: 'synthetic',
     origin: DataOrigin.persisted,
     fetchedAt: DateTime.utc(2026, 9, 7),
     complete: complete,
     savedForOffline: true,
+  ),
+);
+
+class _MountedSchedule {
+  _MountedSchedule(this.bumpEpoch);
+  final VoidCallback bumpEpoch;
+  int termLoads = 0;
+  final weekLoads = <String>[];
+}
+
+Future<_MountedSchedule> _mountSchedule(
+  WidgetTester tester, {
+  required bool stale,
+  bool complete = true,
+  Future<ReadResult<List<Term>>> Function(bool)? loadTerms,
+}) async {
+  var epoch = 0;
+  final store = ResourceStore();
+  addTearDown(store.dispose);
+  final now = DateTime.now();
+  final evidence = DataEvidence(
+    accountId: 'synthetic',
+    origin: DataOrigin.persisted,
+    fetchedAt: now,
+    complete: complete,
+    savedForOffline: true,
   );
+  store.scheduleTerms.seed(
+    ReadResult<List<Term>>(
+      data: const [
+        Term(itemCode: 'term', itemName: '合成学期', selected: true, itemIndex: 1),
+      ],
+      resolvedRoute: ConnectionMode.direct,
+      evidence: evidence,
+    ),
+    updatedAt: now,
+    stale: stale,
+  );
+  final weeks = ReadResult<List<Week>>(
+    data: const [
+      Week(
+        term: 'term',
+        serialNumber: 4,
+        name: '第 4 周',
+        curWeek: true,
+        startDate: '2026-09-07',
+        endDate: '2026-09-13',
+      ),
+    ],
+    resolvedRoute: ConnectionMode.direct,
+    evidence: evidence,
+  );
+  store.scheduleWeeks.seed(weeks, updatedAt: now, stale: stale);
+  store
+      .dynamicSlot<ReadResult<List<Week>>>(const ScheduleWeeksKey('term'))
+      .seed(weeks, updatedAt: now, stale: stale);
+  store
+      .dynamicSlot<ReadResult<WeeklySchedule>>(
+        const ScheduleWeekKey(term: 'term', week: 4),
+      )
+      .seed(
+        ReadResult<WeeklySchedule>(
+          data: const WeeklySchedule(
+            code: '4',
+            name: '第 4 周',
+            sectionTimes: [],
+            arrangedList: [
+              CourseClass(
+                courseCode: 'c',
+                courseName: '合成已保存课程',
+                dayOfWeek: 1,
+                beginSection: 1,
+                endSection: 2,
+              ),
+            ],
+          ),
+          resolvedRoute: ConnectionMode.direct,
+          evidence: evidence,
+        ),
+        updatedAt: now,
+        stale: stale,
+      );
   late StateSetter update;
+  late _MountedSchedule mounted;
+  mounted = _MountedSchedule(() => update(() => epoch++));
   await tester.pumpWidget(
     MaterialApp(
       home: StatefulBuilder(
         builder: (context, setState) {
           update = setState;
           return ShellFixture(
+            store: store,
             initialDestination: UiDestination.study,
             readCacheEpoch: epoch,
-            snapshots: {
-              for (final feature in FeatureId.values)
-                feature: feature == FeatureId.schedule
-                    ? snapshot
-                    : FeatureSnapshot(feature: feature),
+            onLoadScheduleTerms: (force) async {
+              mounted.termLoads++;
+              if (loadTerms != null) return loadTerms(force);
+              return _terms({'term': true}, complete: complete);
             },
-            onLoadScheduleTerms: loadTerms,
-            onLoadScheduleWeeks: (term, _) async => FeatureResult.success(
-              details: _scheduleDetails(
-                FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term),
-              ),
-              resolvedRoute: ConnectionMode.direct,
-              evidence: evidence,
-            ),
-            onFeatureQuery: (_, query) async {
-              queries.add(query);
-              update(
-                () => snapshot = FeatureSnapshot(
-                  feature: FeatureId.schedule,
-                  status: query.view == FeatureQueryView.scheduleTerms
-                      ? termsStatus
-                      : status,
-                  details: _scheduleDetails(query),
-                  readContext: FeatureReadContext(
-                    query: query,
-                    requestRevision: queries.length,
+            onLoadScheduleWeeks: (term, _) async {
+              mounted.weekLoads.add(term);
+              return ReadResult<List<Week>>(
+                data: [
+                  Week(
+                    term: term,
+                    serialNumber: 4,
+                    name: '第 4 周',
+                    curWeek: true,
+                    startDate: '2026-09-07',
+                    endDate: '2026-09-13',
                   ),
-                  resolvedRoute: ConnectionMode.direct,
-                  evidence: evidence,
-                ),
+                ],
+                resolvedRoute: ConnectionMode.direct,
+                evidence: evidence,
               );
             },
           ).build();
@@ -227,5 +224,5 @@ Future<VoidCallback> _mountSchedule(
     ),
   );
   await tester.pumpAndSettle();
-  return () => update(() => epoch++);
+  return mounted;
 }

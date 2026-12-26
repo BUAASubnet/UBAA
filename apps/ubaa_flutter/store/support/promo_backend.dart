@@ -10,8 +10,9 @@ FakeBridgeAdapter createPromoAdapter() {
     final client = FakeBridgeSessionClient(accountId: storeUsername);
     client.localCoreData.addAll({
       CoreSlotId.scheduleToday: _scheduleDay(storeTerm, storeNow),
-      CoreSlotId.scheduleWeeks: _result(_weeks),
-      CoreSlotId.scheduleTerms: _result(_terms),
+      CoreSlotId.scheduleWeek: _scheduleWeek(storeTerm, storeWeek),
+      CoreSlotId.scheduleWeeks: _weeksResult(storeTerm),
+      CoreSlotId.scheduleTerms: _termsResult(),
       CoreSlotId.spocAssignments: _spocAssignments(),
       CoreSlotId.grades: _grades(storeTerm),
       CoreSlotId.exams: _exams(storeTerm),
@@ -21,17 +22,15 @@ FakeBridgeAdapter createPromoAdapter() {
     client.remoteCoreData.addAll(client.localCoreData);
     client.onFetchDynamicSlot = (key, forceRefresh, cancellation) async =>
         switch (key) {
-          ScheduleWeekKey(:final term, :final week) => _schedule(
-            FeatureQuery(
-              view: FeatureQueryView.scheduleWeek,
-              term: term,
-              week: week,
-            ),
+          ScheduleWeeksKey(:final term) => _weeksResult(term),
+          ScheduleWeekKey(:final term, :final week) => _scheduleWeek(
+            term,
+            week,
           ),
           GradesTermKey(:final term) => _grades(term),
           ExamArrangementKey(:final term) => _exams(term),
           SpocDetailKey(:final assignmentId) => _spocDetail(assignmentId),
-          _ => _result([]),
+          _ => client.defaultDynamicValue(key),
         };
     return client;
   }
@@ -41,7 +40,7 @@ FakeBridgeAdapter createPromoAdapter() {
     accountClientFactory: (_, _) => buildClient(),
     bootstrapFactory: (_, _) => BootstrapData(
       todaySchedule: _scheduleDay(storeTerm, storeNow),
-      weekSchedule: _result(_weeks),
+      weekSchedule: _scheduleWeek(storeTerm, storeWeek),
       homeTodos: _homeTodos(),
       maskedProfile: const UserSummary(
         username: storeUsername,
@@ -79,139 +78,109 @@ List<HomeTodo> _homeTodos() {
   return todos;
 }
 
-FeatureResult _schedule(FeatureQuery query) {
-  final term = query.term ?? storeTerm;
-  final week = query.week ?? storeWeek;
-  return switch (query.view) {
-    FeatureQueryView.scheduleTerms => _result(_terms),
-    FeatureQueryView.scheduleWeeks => _result(term == storeTerm ? _weeks : []),
-    FeatureQueryView.scheduleWeek => _result([
+ReadResult<T> _online<T>(T data, {String? scopeDate, String? scopeTerm}) =>
+    ReadResult<T>(
+      data: data,
+      resolvedRoute: ConnectionMode.direct,
+      evidence: DataEvidence(
+        accountId: storeUsername,
+        origin: DataOrigin.online,
+        fetchedAt: storeNow,
+        complete: true,
+        savedForOffline: false,
+        scopeDate: scopeDate,
+        scopeTerm: scopeTerm,
+      ),
+    );
+
+ReadResult<WeeklySchedule> _scheduleWeek(String term, int week) => _online(
+  WeeklySchedule(
+    code: term,
+    name: '',
+    sectionTimes: storeSections,
+    arrangedList: <CourseClass>[
       if (term == storeTerm)
         for (final course in storeCourses)
           if (course.occursIn(week))
-            FeatureDetail(
-              title: course.name,
-              presentation: ScheduleCoursePresentation(
-                courseCode: course.code,
-                credit: course.credit,
-                dayOfWeek: course.day,
-                beginSection: course.begin,
-                endSection: course.end,
-                beginTime: course.beginTime,
-                endTime: course.endTime,
-                place: course.place,
-                weeksAndTeachers: course.weeksAndTeachers,
-                color: course.color,
-              ),
+            CourseClass(
+              courseCode: course.code,
+              courseName: course.name,
+              credit: course.credit,
+              dayOfWeek: course.day,
+              beginSection: course.begin,
+              endSection: course.end,
+              beginTime: course.beginTime,
+              endTime: course.endTime,
+              placeName: course.place,
+              weeksAndTeachers: course.weeksAndTeachers,
+              color: course.color,
             ),
-    ], overview: ScheduleWeekOverview(code: term, sectionTimes: storeSections)),
-    FeatureQueryView.summary || FeatureQueryView.scheduleToday => _scheduleDay(
-      term,
-      query.date ?? storeNow,
-    ),
-    _ => _result([]),
-  };
-}
+    ],
+  ),
+);
 
-FeatureResult _scheduleDay(String term, DateTime instant) {
+ReadResult<BridgeTodaySchedule> _scheduleDay(String term, DateTime instant) {
   final day = homeCampusTime(instant);
-  final week = homeWeekOn(
-    _weeks.map((d) => d.presentation).whereType<WeekPresentation>(),
-    day,
-    term: term,
+  final week = homeWeekOn(_weeks, day, term: term);
+  final dateKey = storeDateKey(day);
+  return _online(
+    BridgeTodaySchedule(
+      date: dateKey,
+      classes: <TodayClass>[
+        if (week != null)
+          for (final course in storeCourses)
+            if (course.day == day.weekday && course.occursIn(week.serialNumber))
+              TodayClass(
+                bizName: course.name,
+                time: course.time,
+                place: course.place,
+              ),
+      ],
+    ),
+    scopeDate: dateKey,
   );
-  return _result([
-    if (week != null)
-      for (final course in storeCourses)
-        if (course.day == day.weekday && course.occursIn(week.number))
-          FeatureDetail(
-            title: course.name,
-            presentation: TodayCoursePresentation(
-              time: course.time,
-              place: course.place,
-            ),
-          ),
-  ], scopeDate: storeDateKey(day));
 }
 
-final _weeks = <FeatureDetail>[
+final _weeks = <Week>[
   for (var week = 1; week <= storeWeekCount; week++)
-    FeatureDetail(
-      title: '第 $week 周',
-      presentation: WeekPresentation(
-        requestTerm: storeTerm,
-        responseTerm: storeTerm,
-        number: week,
-        current: week == storeWeek,
-        startDate: storeDateKey(storeDate(week, 1)),
-        endDate: storeDateKey(storeDate(week, 7)),
-      ),
+    Week(
+      term: storeTerm,
+      serialNumber: week,
+      curWeek: week == storeWeek,
+      name: '第 $week 周',
+      startDate: storeDateKey(storeDate(week, 1)),
+      endDate: storeDateKey(storeDate(week, 7)),
     ),
 ];
 
-final _terms = [
+ReadResult<List<Week>> _weeksResult(String term) =>
+    _online(term == storeTerm ? _weeks : const <Week>[]);
+
+final _terms = <Term>[
   _term(storeTerm, 1),
   _term(storePreviousTerm, 2),
   _term(storeEarlierTerm, 3),
 ];
 
-FeatureDetail _term(String code, int index) {
+ReadResult<List<Term>> _termsResult() => _online(_terms);
+
+Term _term(String code, int index) {
   final [first, second, part] = code.split('-');
-  return FeatureDetail(
-    title: '$first–$second 学年${part == '1' ? '秋季' : '春季'}学期',
-    presentation: TermPresentation(
-      code: code,
-      selected: index == 1,
-      index: index,
-    ),
+  return Term(
+    itemCode: code,
+    itemName: '$first–$second 学年${part == '1' ? '秋季' : '春季'}学期',
+    selected: index == 1,
+    itemIndex: index,
   );
 }
 
-ReadResult<GradeData> _grades(String term) => ReadResult<GradeData>(
-  resolvedRoute: ConnectionMode.direct,
-  evidence: DataEvidence(
-    accountId: storeUsername,
-    origin: DataOrigin.online,
-    fetchedAt: storeNow,
-    complete: true,
-    savedForOffline: false,
-  ),
-  data: GradeData(termCode: term, grades: storeGrades(term)),
-);
+ReadResult<GradeData> _grades(String term) =>
+    _online(GradeData(termCode: term, grades: storeGrades(term)));
 
-ReadResult<List<Term>> _examTerms() {
-  final [first, second, part] = storeTerm.split('-');
-  return ReadResult<List<Term>>(
-    resolvedRoute: ConnectionMode.direct,
-    evidence: DataEvidence(
-      accountId: storeUsername,
-      origin: DataOrigin.online,
-      fetchedAt: storeNow,
-      complete: true,
-      savedForOffline: false,
-    ),
-    data: <Term>[
-      Term(
-        itemCode: storeTerm,
-        itemName: '$first–$second 学年${part == '1' ? '秋季' : '春季'}学期',
-        selected: true,
-        itemIndex: 1,
-      ),
-    ],
-  );
-}
+ReadResult<List<Term>> _examTerms() => _online(<Term>[_term(storeTerm, 1)]);
 
-ReadResult<ExamArrangement> _exams(String term) => ReadResult<ExamArrangement>(
-  resolvedRoute: ConnectionMode.direct,
-  evidence: DataEvidence(
-    accountId: storeUsername,
-    origin: DataOrigin.online,
-    fetchedAt: storeNow,
-    complete: true,
-    savedForOffline: false,
-    scopeTerm: term,
-  ),
-  data: term != storeTerm
+ReadResult<ExamArrangement> _exams(String term) => _online(
+  term != storeTerm
       ? const ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[])
       : ExamArrangement(
           arranged: [for (final exam in storeExams) exam.exam],
@@ -220,18 +189,11 @@ ReadResult<ExamArrangement> _exams(String term) => ReadResult<ExamArrangement>(
               Exam(courseName: storeCourse(code).name, courseNo: code),
           ],
         ),
+  scopeTerm: term,
 );
 
-ReadResult<SpocAssignments> _spocAssignments() => ReadResult<SpocAssignments>(
-  resolvedRoute: ConnectionMode.direct,
-  evidence: DataEvidence(
-    accountId: storeUsername,
-    origin: DataOrigin.online,
-    fetchedAt: storeNow,
-    complete: true,
-    savedForOffline: false,
-  ),
-  data: SpocAssignments(
+ReadResult<SpocAssignments> _spocAssignments() => _online(
+  SpocAssignments(
     termCode: storeTerm,
     termName: '秋季学期',
     assignments: [
@@ -245,42 +207,5 @@ ReadResult<SpocAssignmentDetail> _spocDetail(String assignmentId) {
     (item) => item.id == assignmentId,
     orElse: () => storeAssignments.first,
   );
-  return ReadResult<SpocAssignmentDetail>(
-    resolvedRoute: ConnectionMode.direct,
-    evidence: DataEvidence(
-      accountId: storeUsername,
-      origin: DataOrigin.online,
-      fetchedAt: storeNow,
-      complete: true,
-      savedForOffline: false,
-    ),
-    data: assignment.detail,
-  );
-}
-
-FeatureResult _result(
-  List<FeatureDetail> details, {
-  FeatureOverview? overview,
-  String? scopeDate,
-}) {
-  final evidence = DataEvidence(
-    accountId: storeUsername,
-    origin: DataOrigin.online,
-    fetchedAt: storeNow,
-    complete: true,
-    savedForOffline: false,
-    scopeDate: scopeDate,
-  );
-  return details.isEmpty
-      ? FeatureResult.empty(
-          overview: overview,
-          evidence: evidence,
-          resolvedRoute: ConnectionMode.direct,
-        )
-      : FeatureResult.success(
-          details: details,
-          overview: overview,
-          evidence: evidence,
-          resolvedRoute: ConnectionMode.direct,
-        );
+  return _online(assignment.detail);
 }

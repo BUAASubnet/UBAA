@@ -1,7 +1,8 @@
-import '../presentation.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show BridgeTodaySchedule, TodayClass, Week, WeeklySchedule;
+
 import '../../common/error.dart';
-import '../result.dart';
-import '../overview.dart';
+import '../../store/read_result.dart';
 
 /// 将绝对时刻转换为校园墙上时间，所有日历比较使用相同分量。
 DateTime homeCampusTime(DateTime instant) {
@@ -31,19 +32,14 @@ DateTime? homeParseDate(String raw) {
   return date.year == y && date.month == m && date.day == d ? date : null;
 }
 
-WeekPresentation? homeWeekOn(
-  Iterable<WeekPresentation> weeks,
-  DateTime day, {
-  String? term,
-}) {
+Week? homeWeekOn(Iterable<Week> weeks, DateTime day, {String? term}) {
   final date = DateTime(day.year, day.month, day.day);
   final matches = weeks.where((week) {
     final start = homeParseDate(week.startDate),
         end = homeParseDate(week.endDate);
-    return week.number > 0 &&
-        week.requestTerm.isNotEmpty &&
-        week.requestTerm == week.responseTerm &&
-        (term == null || week.requestTerm == term) &&
+    return week.serialNumber > 0 &&
+        week.term.isNotEmpty &&
+        (term == null || week.term == term) &&
         start != null &&
         end != null &&
         !end.isBefore(start) &&
@@ -64,8 +60,9 @@ WeekPresentation? homeWeekOn(
       values[1] > 59 ||
       values[2] > 59 ||
       values[4] > 59 ||
-      values[5] > 59)
+      values[5] > 59) {
     return null;
+  }
   final start = DateTime(
     day.year,
     day.month,
@@ -85,11 +82,7 @@ WeekPresentation? homeWeekOn(
   return end.isAfter(start) ? (start: start, end: end) : null;
 }
 
-String homeCourseStatus(
-  TodayCoursePresentation course,
-  DateTime day,
-  DateTime now,
-) {
+String homeCourseStatus(TodayClass course, DateTime day, DateTime now) {
   final period = homeCoursePeriod(course.time, day);
   if (period == null) return '时间待定';
   if (now.isBefore(period.start)) return '未开始';
@@ -97,32 +90,33 @@ String homeCourseStatus(
 }
 
 bool homeCoursesFinished(
-  List<FeatureDetail> courses,
+  List<TodayClass> courses,
   DateTime day,
   DateTime now,
 ) =>
     courses.isNotEmpty &&
-    courses.every((detail) {
-      final p = detail.presentation;
-      if (p is! TodayCoursePresentation) return false;
-      final period = homeCoursePeriod(p.time, day);
+    courses.every((course) {
+      final period = homeCoursePeriod(course.time, day);
       return period != null && !now.isBefore(period.end);
     });
 
-FeatureResult homeProjectScheduleDay(
-  FeatureResult weekly,
-  WeekPresentation week,
+ReadResult<BridgeTodaySchedule> homeProjectScheduleDay(
+  ReadResult<WeeklySchedule> weekly,
+  Week week,
   DateTime date,
 ) {
-  if (weekly.details.any((detail) {
-    final p = detail.presentation;
-    return p is! ScheduleCoursePresentation ||
-        p.dayOfWeek == null ||
-        p.dayOfWeek! < 1 ||
-        p.dayOfWeek! > 7;
-  })) {
-    return const FeatureResult.failure(
-      UiError(
+  final dateKey = homeDateKey(date);
+  if (weekly.data.arrangedList.any(
+    (course) =>
+        course.dayOfWeek == null ||
+        course.dayOfWeek! < 1 ||
+        course.dayOfWeek! > 7,
+  )) {
+    return ReadResult<BridgeTodaySchedule>(
+      data: BridgeTodaySchedule(classes: const <TodayClass>[], date: dateKey),
+      evidence: weekly.evidence,
+      resolvedRoute: weekly.resolvedRoute,
+      partialError: const UiError(
         code: UbaaErrorCode.invalidInput,
         title: '课表暂不可用',
         message: '课程日期信息不完整',
@@ -130,31 +124,20 @@ FeatureResult homeProjectScheduleDay(
       ),
     );
   }
-  final details = <FeatureDetail>[
-    for (final detail in weekly.details)
-      if (detail.presentation case ScheduleCoursePresentation p
-          when p.dayOfWeek == date.weekday)
-        FeatureDetail(
-          title: detail.title,
-          presentation: TodayCoursePresentation(
-            place: p.place,
-            time: p.beginTime == null && p.endTime == null
-                ? null
-                : '${p.beginTime ?? '待定'}–${p.endTime ?? '待定'}',
-          ),
+  final classes = <TodayClass>[
+    for (final course in weekly.data.arrangedList)
+      if (course.dayOfWeek == date.weekday)
+        TodayClass(
+          bizName: course.courseName,
+          place: course.placeName,
+          time: course.beginTime == null && course.endTime == null
+              ? null
+              : '${course.beginTime ?? '待定'}–${course.endTime ?? '待定'}',
         ),
   ];
-  final overview = HomeScheduleOverview(date: homeDateKey(date), week: week);
-  return details.isEmpty
-      ? FeatureResult.empty(
-          overview: overview,
-          evidence: weekly.evidence,
-          resolvedRoute: weekly.resolvedRoute,
-        )
-      : FeatureResult.success(
-          details: details,
-          overview: overview,
-          evidence: weekly.evidence,
-          resolvedRoute: weekly.resolvedRoute,
-        );
+  return ReadResult<BridgeTodaySchedule>(
+    data: BridgeTodaySchedule(classes: classes, date: dateKey),
+    evidence: weekly.evidence,
+    resolvedRoute: weekly.resolvedRoute,
+  );
 }

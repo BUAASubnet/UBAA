@@ -14,12 +14,34 @@ FakeBridgeAdapter createHomeAdapter({
 }) {
   final log = trace ?? HomeTrace();
   return featureAdapter(
-    read: (feature, query) {
-      log.homeQueries.add((feature, query));
-      if (state == 'partial-error' && feature == FeatureId.cgyy) {
-        throw const BackendException(UbaaErrorCode.networkError);
-      }
-      return _homeData(state, feature, query);
+    readScheduleToday: () {
+      log.homeQueries.add((FeatureId.schedule, const FeatureQuery()));
+      return _homeScheduleToday(state);
+    },
+    readScheduleTerms: () {
+      log.homeQueries.add((
+        FeatureId.schedule,
+        const FeatureQuery(view: FeatureQueryView.scheduleTerms),
+      ));
+      return _homeScheduleTerms();
+    },
+    readScheduleWeeks: (term) {
+      log.homeQueries.add((
+        FeatureId.schedule,
+        FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term),
+      ));
+      return _homeScheduleWeeks();
+    },
+    readScheduleWeek: (term, week) {
+      log.homeQueries.add((
+        FeatureId.schedule,
+        FeatureQuery(
+          view: FeatureQueryView.scheduleWeek,
+          term: term,
+          week: week,
+        ),
+      ));
+      return _homeScheduleWeek(state);
     },
     readYgdkOverview: () {
       log.homeQueries.add((FeatureId.ygdk, const FeatureQuery()));
@@ -129,13 +151,13 @@ FakeBridgeAdapter createHomeAdapter({
         ),
         exams: SlotState<ReadResult<ExamArrangement>>(data: _homeExams(state)),
         now: DateTime.now(),
-        currentWeek: const WeekPresentation(
-          requestTerm: 'synthetic-term',
-          responseTerm: 'synthetic-term',
-          number: 12,
-          current: true,
+        currentWeek: const Week(
+          term: 'synthetic-term',
+          serialNumber: 12,
+          curWeek: true,
           startDate: '2026-03-23',
           endDate: '2026-03-29',
+          name: '第 12 周',
         ),
         reminder: const YgdkReminderSettings(enabled: true),
       );
@@ -179,92 +201,106 @@ FakeBridgeAdapter createHomeAdapter({
   );
 }
 
-FeatureResult _homeData(String state, FeatureId feature, FeatureQuery query) {
-  if (state == 'empty' &&
-      query.view != FeatureQueryView.scheduleTerms &&
-      query.view != FeatureQueryView.scheduleWeeks) {
-    return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
+ReadResult<BridgeTodaySchedule> _homeScheduleToday(String state) {
+  final today = homeDateKey(homeCampusTime(DateTime.now()));
+  if (state == 'empty') {
+    return ReadResult<BridgeTodaySchedule>(
+      resolvedRoute: ConnectionMode.direct,
+      data: BridgeTodaySchedule(classes: const <TodayClass>[], date: today),
+    );
   }
-  final details = <FeatureDetail>[];
-  if (feature == FeatureId.schedule) {
-    if (query.view == FeatureQueryView.scheduleTerms) {
-      details.add(
-        const FeatureDetail(
-          title: '合成当前学期',
-          presentation: TermPresentation(
-            code: 'synthetic-term',
-            selected: true,
-            index: 1,
-          ),
-        ),
-      );
-    } else if (query.view == FeatureQueryView.scheduleWeeks) {
-      final now = homeCampusTime(DateTime.now());
-      final monday = DateTime(now.year, now.month, now.day - now.weekday + 1);
-      for (final offset in [0, 7]) {
-        details.add(
-          FeatureDetail(
-            title: '合成教学周',
-            presentation: WeekPresentation(
-              requestTerm: 'synthetic-term',
-              responseTerm: 'synthetic-term',
-              number: offset == 0 ? 12 : 13,
-              current: offset == 0,
-              startDate: homeDateKey(monday.add(Duration(days: offset))),
-              endDate: homeDateKey(monday.add(Duration(days: offset + 6))),
-            ),
-          ),
-        );
-      }
-    } else if (query.view == FeatureQueryView.scheduleWeek) {
-      for (final day in [1, 2, 3, 4, 5, 6, 7]) {
-        details.addAll([
-          FeatureDetail(
-            title: '合成上午课程',
-            presentation: ScheduleCoursePresentation(
-              courseCode: 'morning-$day',
-              dayOfWeek: day,
-              beginTime: '08:00',
-              endTime: '09:30',
-              place: '合成教室A',
-            ),
-          ),
-          FeatureDetail(
-            title: '合成下午课程',
-            presentation: ScheduleCoursePresentation(
-              courseCode: 'afternoon-$day',
-              dayOfWeek: day,
-              beginTime: '14:00',
-              endTime: '15:30',
-              place: '合成教室B',
-            ),
-          ),
-        ]);
-      }
-    } else {
-      details.addAll(const [
-        FeatureDetail(
-          title: '合成下午课程',
-          subtitle: '合成课',
-          presentation: TodayCoursePresentation(
-            time: '14:00-15:30',
-            place: '合成教室B',
-          ),
-        ),
-        FeatureDetail(
-          title: '合成上午课程',
-          subtitle: '合成课',
-          presentation: TodayCoursePresentation(
-            time: '08:00-09:30',
-            place: '合成教室A',
-          ),
-        ),
-      ]);
-    }
-  }
-  return FeatureResult.success(
-    details: details,
+  return ReadResult<BridgeTodaySchedule>(
     resolvedRoute: ConnectionMode.direct,
+    data: BridgeTodaySchedule(
+      date: today,
+      classes: const <TodayClass>[
+        TodayClass(
+          bizName: '合成下午课程',
+          shortName: '合成课',
+          time: '14:00-15:30',
+          place: '合成教室B',
+        ),
+        TodayClass(
+          bizName: '合成上午课程',
+          shortName: '合成课',
+          time: '08:00-09:30',
+          place: '合成教室A',
+        ),
+      ],
+    ),
+  );
+}
+
+ReadResult<List<Term>> _homeScheduleTerms() => const ReadResult<List<Term>>(
+  resolvedRoute: ConnectionMode.direct,
+  data: <Term>[
+    Term(
+      itemCode: 'synthetic-term',
+      itemName: '合成当前学期',
+      selected: true,
+      itemIndex: 1,
+    ),
+  ],
+);
+
+ReadResult<List<Week>> _homeScheduleWeeks() {
+  final now = homeCampusTime(DateTime.now());
+  final monday = DateTime(now.year, now.month, now.day - now.weekday + 1);
+  return ReadResult<List<Week>>(
+    resolvedRoute: ConnectionMode.direct,
+    data: <Week>[
+      for (final offset in [0, 7])
+        Week(
+          term: 'synthetic-term',
+          serialNumber: offset == 0 ? 12 : 13,
+          curWeek: offset == 0,
+          startDate: homeDateKey(monday.add(Duration(days: offset))),
+          endDate: homeDateKey(monday.add(Duration(days: offset + 6))),
+          name: '合成教学周',
+        ),
+    ],
+  );
+}
+
+ReadResult<WeeklySchedule> _homeScheduleWeek(String state) {
+  if (state == 'empty') {
+    return const ReadResult<WeeklySchedule>(
+      resolvedRoute: ConnectionMode.direct,
+      data: WeeklySchedule(
+        arrangedList: <CourseClass>[],
+        code: '',
+        name: '',
+        sectionTimes: <SectionTime>[],
+      ),
+    );
+  }
+  return ReadResult<WeeklySchedule>(
+    resolvedRoute: ConnectionMode.direct,
+    data: WeeklySchedule(
+      code: 'synthetic-term',
+      name: '',
+      sectionTimes: const <SectionTime>[],
+      arrangedList: <CourseClass>[
+        for (final day in [1, 2, 3, 4, 5, 6, 7]) ...[
+          CourseClass(
+            courseCode: 'morning-$day',
+            courseName: '合成上午课程',
+            dayOfWeek: day,
+            beginTime: '08:00',
+            endTime: '09:30',
+            placeName: '合成教室A',
+          ),
+          CourseClass(
+            courseCode: 'afternoon-$day',
+            courseName: '合成下午课程',
+            dayOfWeek: day,
+            beginTime: '14:00',
+            endTime: '15:30',
+            placeName: '合成教室B',
+          ),
+        ],
+      ],
+    ),
   );
 }
 

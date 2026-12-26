@@ -70,7 +70,9 @@ final class _ParityBridgeAdapter implements BridgeAdapter {
   }) => (
     client: _client,
     snapshot: const BootstrapData(
-      todaySchedule: FeatureResult.empty(),
+      todaySchedule: ReadResult<BridgeTodaySchedule>(
+        data: BridgeTodaySchedule(classes: <TodayClass>[], date: '2026-09-21'),
+      ),
       homeTodos: [],
       mutationSeq: 0,
       accountEpoch: 1,
