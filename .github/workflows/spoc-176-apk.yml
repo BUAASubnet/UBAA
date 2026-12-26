@@ -1,0 +1,64 @@
+name: SPOC 课件测试 APK
+
+on:
+  push:
+    branches: [codex/spoc-176-apk]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/rust_cache
+      - uses: ./.github/actions/flutter
+        with:
+          precache: android
+      - uses: ./.github/actions/android_setup
+      - name: 构建独立包名的 ARM64 测试版
+        shell: bash
+        env:
+          CARGO_PROFILE_RELEASE_LTO: thin
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+          ANDROID_ABI: arm64-v8a
+          ANDROID_TARGET: android-arm64
+        run: |
+          set -euo pipefail
+          umask 077
+          store="$RUNNER_TEMP/spoc176.p12"
+          trap 'rm -f "$store"' EXIT
+          password=$(openssl rand -hex 24)
+          printf '::add-mask::%s\n' "$password"
+          ANDROID_STORE_PASSWORD="$password" keytool -genkeypair -storetype PKCS12 \
+            -keystore "$store" -storepass:env ANDROID_STORE_PASSWORD -alias spoc176 \
+            -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=UBAA SPOC Test'
+          ANDROID_STORE_FILE="$store" ANDROID_STORE_PASSWORD="$password" \
+            ANDROID_KEY_ALIAS=spoc176 ANDROID_KEY_PASSWORD="$password" \
+            just flutter-build android-apk release
+      - name: 核验包名、签名、架构及应用名称
+        shell: bash
+        run: |
+          set -euo pipefail
+          source scripts/tools/versions.env
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          apk=UBAA-SPOC-176-arm64-v8a.apk
+          cp apps/ubaa_flutter/build/app/outputs/flutter-apk/app-release.apk "$apk"
+          bash scripts/release/verify-flutter-artifact.sh android-apk "$apk" arm64-v8a
+          "$tools/apksigner" verify "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='cn.edu.ubaa.spoc176'" "$RUNNER_TEMP/badging.txt"
+          grep -F "application-label:'UBAA 课件测试'" "$RUNNER_TEMP/badging.txt"
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: UBAA-SPOC-176-arm64-v8a.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
