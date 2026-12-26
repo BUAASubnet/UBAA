@@ -159,7 +159,8 @@ pub(crate) fn is_direct_only_target(target: RouteTarget) -> bool {
             | ReadonlyFeature::Spoc
             | ReadonlyFeature::SpocClassroom
             | ReadonlyFeature::Judge
-            | ReadonlyFeature::Evaluation,
+            | ReadonlyFeature::Evaluation
+            | ReadonlyFeature::Repair,
         ) => false,
     }
 }
@@ -202,6 +203,7 @@ pub(crate) fn is_allowed_domain(domain: &str) -> bool {
             | "gy.buaa.edu.cn"
             | "shsd.buaa.edu.cn"
             | "xylktsd.buaa.edu.cn"
+            | "repair.buaa.edu.cn"
     )
 }
 
@@ -250,6 +252,7 @@ pub(crate) fn domains_for(target: RouteTarget) -> &'static [&'static str] {
                 "shsd.buaa.edu.cn",
                 "xylktsd.buaa.edu.cn",
             ],
+            ReadonlyFeature::Repair => &["repair.buaa.edu.cn"],
         },
     }
 }

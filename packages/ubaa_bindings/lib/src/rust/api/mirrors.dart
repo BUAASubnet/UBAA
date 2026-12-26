@@ -4049,6 +4049,498 @@ enum ProviderIssue {
   cancelled,
 }
 
+class RepairAppointmentForm {
+  final String minDate;
+  final String maxDate;
+
+  const RepairAppointmentForm({required this.minDate, required this.maxDate});
+
+  @override
+  int get hashCode => minDate.hashCode ^ maxDate.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairAppointmentForm &&
+          runtimeType == other.runtimeType &&
+          minDate == other.minDate &&
+          maxDate == other.maxDate;
+}
+
+class RepairChoice {
+  final String value;
+  final String label;
+
+  const RepairChoice({required this.value, required this.label});
+
+  @override
+  int get hashCode => value.hashCode ^ label.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairChoice &&
+          runtimeType == other.runtimeType &&
+          value == other.value &&
+          label == other.label;
+}
+
+class RepairCreateInput {
+  final RepairKind kind;
+  final String campusId;
+  final String communityId;
+  final String buildingId;
+  final String room;
+  final String? requestType;
+  final int? optionValue;
+  final String? appointmentDate;
+  final String? appointmentTime;
+  final String phone;
+  final String? unit;
+  final String content;
+  final List<RepairPhotoUpload> photos;
+
+  const RepairCreateInput({
+    required this.kind,
+    required this.campusId,
+    required this.communityId,
+    required this.buildingId,
+    required this.room,
+    this.requestType,
+    this.optionValue,
+    this.appointmentDate,
+    this.appointmentTime,
+    required this.phone,
+    this.unit,
+    required this.content,
+    required this.photos,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      campusId.hashCode ^
+      communityId.hashCode ^
+      buildingId.hashCode ^
+      room.hashCode ^
+      requestType.hashCode ^
+      optionValue.hashCode ^
+      appointmentDate.hashCode ^
+      appointmentTime.hashCode ^
+      phone.hashCode ^
+      unit.hashCode ^
+      content.hashCode ^
+      photos.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairCreateInput &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          campusId == other.campusId &&
+          communityId == other.communityId &&
+          buildingId == other.buildingId &&
+          room == other.room &&
+          requestType == other.requestType &&
+          optionValue == other.optionValue &&
+          appointmentDate == other.appointmentDate &&
+          appointmentTime == other.appointmentTime &&
+          phone == other.phone &&
+          unit == other.unit &&
+          content == other.content &&
+          photos == other.photos;
+}
+
+class RepairCreated {
+  final RepairKind kind;
+  final RepairRecord record;
+
+  const RepairCreated({required this.kind, required this.record});
+
+  @override
+  int get hashCode => kind.hashCode ^ record.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairCreated &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          record == other.record;
+}
+
+class RepairDetail {
+  final RepairKind kind;
+  final String billId;
+  final String billNo;
+  final List<RepairField> fields;
+  final List<RepairProgress> progress;
+  final List<RepairPhoto> photos;
+
+  const RepairDetail({
+    required this.kind,
+    required this.billId,
+    required this.billNo,
+    required this.fields,
+    required this.progress,
+    required this.photos,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      billId.hashCode ^
+      billNo.hashCode ^
+      fields.hashCode ^
+      progress.hashCode ^
+      photos.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairDetail &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          billId == other.billId &&
+          billNo == other.billNo &&
+          fields == other.fields &&
+          progress == other.progress &&
+          photos == other.photos;
+}
+
+class RepairField {
+  final String label;
+  final String value;
+
+  const RepairField({required this.label, required this.value});
+
+  @override
+  int get hashCode => label.hashCode ^ value.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairField &&
+          runtimeType == other.runtimeType &&
+          label == other.label &&
+          value == other.value;
+}
+
+class RepairImage {
+  final Uint8List bytes;
+  final String? contentType;
+
+  const RepairImage({required this.bytes, this.contentType});
+
+  @override
+  int get hashCode => bytes.hashCode ^ contentType.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairImage &&
+          runtimeType == other.runtimeType &&
+          bytes == other.bytes &&
+          contentType == other.contentType;
+}
+
+enum RepairKind { repair, request }
+
+class RepairListQuery {
+  final RepairKind kind;
+  final String start;
+  final String end;
+
+  const RepairListQuery({
+    required this.kind,
+    required this.start,
+    required this.end,
+  });
+
+  @override
+  int get hashCode => kind.hashCode ^ start.hashCode ^ end.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairListQuery &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          start == other.start &&
+          end == other.end;
+}
+
+class RepairOption {
+  final String id;
+  final String name;
+
+  const RepairOption({required this.id, required this.name});
+
+  @override
+  int get hashCode => id.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairOption &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name;
+}
+
+class RepairPage {
+  final RepairKind kind;
+  final List<RepairRecord> items;
+
+  const RepairPage({required this.kind, required this.items});
+
+  @override
+  int get hashCode => kind.hashCode ^ items.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairPage &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          items == other.items;
+}
+
+class RepairPhoto {
+  final String fileId;
+  final String fileName;
+
+  const RepairPhoto({required this.fileId, required this.fileName});
+
+  @override
+  int get hashCode => fileId.hashCode ^ fileName.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairPhoto &&
+          runtimeType == other.runtimeType &&
+          fileId == other.fileId &&
+          fileName == other.fileName;
+}
+
+class RepairPhotoUpload {
+  final Uint8List bytes;
+  final String fileName;
+  final String mimeType;
+
+  const RepairPhotoUpload({
+    required this.bytes,
+    required this.fileName,
+    required this.mimeType,
+  });
+
+  @override
+  int get hashCode => bytes.hashCode ^ fileName.hashCode ^ mimeType.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairPhotoUpload &&
+          runtimeType == other.runtimeType &&
+          bytes == other.bytes &&
+          fileName == other.fileName &&
+          mimeType == other.mimeType;
+}
+
+class RepairProgress {
+  final String stage;
+  final String time;
+  final String handler;
+
+  const RepairProgress({
+    required this.stage,
+    required this.time,
+    required this.handler,
+  });
+
+  @override
+  int get hashCode => stage.hashCode ^ time.hashCode ^ handler.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairProgress &&
+          runtimeType == other.runtimeType &&
+          stage == other.stage &&
+          time == other.time &&
+          handler == other.handler;
+}
+
+class RepairRecord {
+  final RepairKind kind;
+  final String billId;
+  final String billNo;
+  final String status;
+  final List<RepairField> fields;
+  final List<RepairPhoto> photos;
+  final RepairReviewTarget? reviewTarget;
+  final String? reviewLabel;
+
+  const RepairRecord({
+    required this.kind,
+    required this.billId,
+    required this.billNo,
+    required this.status,
+    required this.fields,
+    required this.photos,
+    this.reviewTarget,
+    this.reviewLabel,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      billId.hashCode ^
+      billNo.hashCode ^
+      status.hashCode ^
+      fields.hashCode ^
+      photos.hashCode ^
+      reviewTarget.hashCode ^
+      reviewLabel.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairRecord &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          billId == other.billId &&
+          billNo == other.billNo &&
+          status == other.status &&
+          fields == other.fields &&
+          photos == other.photos &&
+          reviewTarget == other.reviewTarget &&
+          reviewLabel == other.reviewLabel;
+}
+
+class RepairRequestForm {
+  final List<RepairOption> requestTypes;
+  final List<RepairChoice> choices;
+
+  const RepairRequestForm({required this.requestTypes, required this.choices});
+
+  @override
+  int get hashCode => requestTypes.hashCode ^ choices.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairRequestForm &&
+          runtimeType == other.runtimeType &&
+          requestTypes == other.requestTypes &&
+          choices == other.choices;
+}
+
+class RepairReviewInput {
+  final RepairReviewTarget target;
+  final RepairScores scores;
+  final String content;
+
+  const RepairReviewInput({
+    required this.target,
+    required this.scores,
+    required this.content,
+  });
+
+  @override
+  int get hashCode => target.hashCode ^ scores.hashCode ^ content.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairReviewInput &&
+          runtimeType == other.runtimeType &&
+          target == other.target &&
+          scores == other.scores &&
+          content == other.content;
+}
+
+enum RepairReviewState { editable, readOnly }
+
+class RepairReviewTarget {
+  final RepairKind kind;
+  final String billNo;
+  final String clientCode;
+
+  const RepairReviewTarget({
+    required this.kind,
+    required this.billNo,
+    required this.clientCode,
+  });
+
+  @override
+  int get hashCode => kind.hashCode ^ billNo.hashCode ^ clientCode.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairReviewTarget &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          billNo == other.billNo &&
+          clientCode == other.clientCode;
+}
+
+class RepairReviewView {
+  final RepairReviewTarget target;
+  final RepairReviewState state;
+  final RepairScores? scores;
+  final String content;
+
+  const RepairReviewView({
+    required this.target,
+    required this.state,
+    this.scores,
+    required this.content,
+  });
+
+  @override
+  int get hashCode =>
+      target.hashCode ^ state.hashCode ^ scores.hashCode ^ content.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairReviewView &&
+          runtimeType == other.runtimeType &&
+          target == other.target &&
+          state == other.state &&
+          scores == other.scores &&
+          content == other.content;
+}
+
+class RepairScores {
+  final int attitude;
+  final int efficiency;
+  final int quality;
+
+  const RepairScores({
+    required this.attitude,
+    required this.efficiency,
+    required this.quality,
+  });
+
+  @override
+  int get hashCode =>
+      attitude.hashCode ^ efficiency.hashCode ^ quality.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepairScores &&
+          runtimeType == other.runtimeType &&
+          attitude == other.attitude &&
+          efficiency == other.efficiency &&
+          quality == other.quality;
+}
+
 enum Route { direct, webvpn, none }
 
 enum RouteLoginState { ready, failed }

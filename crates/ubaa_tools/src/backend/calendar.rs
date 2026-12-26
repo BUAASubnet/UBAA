@@ -271,7 +271,8 @@ impl CampusClient {
             | Feature::Spoc
             | Feature::SpocClassroom
             | Feature::Judge
-            | Feature::Evaluation => Err(ReadError::Unavailable),
+            | Feature::Evaluation
+            | Feature::Repair => Err(ReadError::Unavailable),
         }
     }
     pub(super) async fn timeline(&self, input: TimelineQuery) -> ReadResult<Timeline> {

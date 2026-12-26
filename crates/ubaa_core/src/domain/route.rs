@@ -71,6 +71,8 @@ pub enum ReadonlyFeature {
     Judge,
     /// 教学评教查询。
     Evaluation,
+    /// 随手拍报修、咨询诉求与评价。
+    Repair,
 }
 
 impl ReadonlyFeature {
@@ -98,6 +100,7 @@ impl ReadonlyFeature {
             Self::SpocClassroom => "spoc_classroom",
             Self::Judge => "judge",
             Self::Evaluation => "evaluation",
+            Self::Repair => "repair",
         }
     }
 }

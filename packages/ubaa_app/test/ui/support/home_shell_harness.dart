@@ -63,6 +63,7 @@ class ShellFixture {
     this.campusAccountService,
     this.campusOverview,
     this.ihomeService,
+    this.repairAccess,
     this.bhpanService,
     this.onPickBhpanFile,
     this.onPickBhpanDownload,
@@ -164,6 +165,7 @@ class ShellFixture {
   final CampusAccountService? campusAccountService;
   final ValueListenable<CampusAccountOverview>? campusOverview;
   final IhomeService? ihomeService;
+  final RepairAccess? repairAccess;
   final BhpanService? bhpanService;
   final Future<BhpanLocalFile?> Function()? onPickBhpanFile;
   final Future<BhpanDownloadDestination?> Function(String, bool Function())?
@@ -385,6 +387,8 @@ final class _FixtureShellHost implements UbaaShellHost {
   ValueChanged<bool>? get onCampusVisibilityChanged => null;
   @override
   IhomeService? get ihomeService => _f.ihomeService;
+  @override
+  RepairAccess? get repairAccess => _f.repairAccess;
   @override
   ReadHealthCloud? get healthCloudRead => _f.healthCloudRead;
   @override

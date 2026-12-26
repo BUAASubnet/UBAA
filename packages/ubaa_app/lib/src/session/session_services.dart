@@ -26,6 +26,10 @@ final class SessionServices {
     final service? => _Ihome(this, service),
     null => null,
   };
+  late final repair = switch (client.repair) {
+    final service? => _Repair(this, service),
+    null => null,
+  };
   late final cloudPrint = switch (client.cloudPrint) {
     final service? => _Print(this, service),
     null => null,
@@ -326,5 +330,81 @@ final class _Classroom implements ClassroomService {
   ) => scope.run(
     DiagnosticOperation.classroomSlides,
     () => service.slides(courseId, subId, resourceGuid),
+  );
+}
+
+final class _Repair implements RepairService {
+  _Repair(this.scope, this.service);
+  final SessionServices scope;
+  final RepairService service;
+  @override
+  Future<RepairResult<RepairPage>> list(RepairListQuery query) =>
+      scope.run(DiagnosticOperation.repairList, () => service.list(query));
+  @override
+  Future<RepairResult<RepairDetail>> detail(
+    RepairListQuery query, {
+    required String billId,
+    required String billNo,
+  }) => scope.run(
+    DiagnosticOperation.repairDetail,
+    () => service.detail(query, billId: billId, billNo: billNo),
+  );
+  @override
+  Future<RepairResult<RepairImage>> photo(
+    RepairListQuery query, {
+    required String billId,
+    required String billNo,
+    required String fileId,
+  }) => scope.run(
+    DiagnosticOperation.repairPhoto,
+    () => service.photo(query, billId: billId, billNo: billNo, fileId: fileId),
+  );
+  @override
+  Future<RepairResult<List<RepairOption>>> campuses() =>
+      scope.run(DiagnosticOperation.repairCampuses, service.campuses);
+  @override
+  Future<RepairResult<List<RepairOption>>> communities(String orgId) =>
+      scope.run(
+        DiagnosticOperation.repairCommunities,
+        () => service.communities(orgId),
+      );
+  @override
+  Future<RepairResult<List<RepairOption>>> buildings(
+    String orgId,
+    String communityId,
+  ) => scope.run(
+    DiagnosticOperation.repairBuildings,
+    () => service.buildings(orgId, communityId),
+  );
+  @override
+  Future<RepairResult<RepairRequestForm>> requestForm() =>
+      scope.run(DiagnosticOperation.repairRequestForm, service.requestForm);
+  @override
+  Future<RepairResult<RepairAppointmentForm>> appointmentForm() =>
+      scope.run(DiagnosticOperation.repairRepairForm, service.appointmentForm);
+  @override
+  Future<RepairResult<RepairReviewView>> review(
+    RepairListQuery query,
+    RepairReviewTarget target,
+  ) => scope.run(
+    DiagnosticOperation.repairReview,
+    () => service.review(query, target),
+  );
+  @override
+  Future<RepairResult<RepairCreated>> create(
+    RepairCreateInput input,
+    ConnectionMode expectedRoute,
+  ) => scope.write(
+    DiagnosticOperation.repairCreate,
+    () => service.create(input, expectedRoute),
+  );
+  @override
+  Future<RepairResult<RepairReviewView>> reviewSubmit(
+    RepairListQuery query,
+    RepairReviewInput input,
+    ConnectionMode expectedRoute,
+  ) => scope.write(
+    DiagnosticOperation.repairReviewSubmit,
+    () => service.reviewSubmit(query, input, expectedRoute),
   );
 }

@@ -128,6 +128,17 @@ String _operation(DiagnosticOperation op) => switch (op) {
   DiagnosticOperation.ihomeNotice ||
   DiagnosticOperation.ihomeNotices ||
   DiagnosticOperation.ihomeReaction => 'iHome',
+  DiagnosticOperation.repairBuildings ||
+  DiagnosticOperation.repairCampuses ||
+  DiagnosticOperation.repairCommunities ||
+  DiagnosticOperation.repairCreate ||
+  DiagnosticOperation.repairDetail ||
+  DiagnosticOperation.repairList ||
+  DiagnosticOperation.repairPhoto ||
+  DiagnosticOperation.repairRepairForm ||
+  DiagnosticOperation.repairRequestForm ||
+  DiagnosticOperation.repairReview ||
+  DiagnosticOperation.repairReviewSubmit => '随手拍',
   DiagnosticOperation.cloudPrintDocuments ||
   DiagnosticOperation.cloudPrintDelete ||
   DiagnosticOperation.cloudPrintPreview ||

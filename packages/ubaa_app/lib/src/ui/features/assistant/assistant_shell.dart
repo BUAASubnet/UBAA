@@ -51,6 +51,7 @@ final class AssistantShell {
     this.onClearBusinessCache,
     this.hasBhpan = false,
     this.hasCloudPrint = false,
+    this.hasRepair = false,
     this.hasFinance = false,
     this.hasDormitory = false,
     this.hasHealthCloud = false,
@@ -76,6 +77,7 @@ final class AssistantShell {
   final Future<CacheClearOutcome> Function(String)? onClearBusinessCache;
   final bool hasBhpan;
   final bool hasCloudPrint;
+  final bool hasRepair;
   final bool hasFinance;
   final bool hasDormitory;
   final bool hasHealthCloud;
@@ -151,6 +153,7 @@ final class AssistantShell {
         'about': ShellUtility.about,
         if (hasBhpan) 'drive': ShellUtility.bhpan,
         if (hasCloudPrint) 'printing': ShellUtility.cloudPrint,
+        if (hasRepair) 'repair': ShellUtility.repair,
         if (hasFinance) 'finance': ShellUtility.finance,
         if (hasDormitory) 'dormitory': ShellUtility.dormitory,
         if (hasHealthCloud) 'health': ShellUtility.healthCloud,

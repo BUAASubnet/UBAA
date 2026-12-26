@@ -42,10 +42,11 @@ pub(crate) enum SubsystemKind {
     Evaluation = 14,
     Dormitory = 15,
     FinancePrivateReimbursements = 16,
+    Repair = 17,
 }
 
 impl SubsystemKind {
-    pub(crate) const COUNT: usize = 17;
+    pub(crate) const COUNT: usize = 18;
 }
 
 /// 单个有状态业务子系统的 L2 独立单飞锁与版本号。

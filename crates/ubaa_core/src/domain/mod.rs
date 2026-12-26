@@ -44,6 +44,8 @@ mod spoc;
 pub use spoc::*;
 mod judge;
 pub use judge::*;
+mod repair;
+pub use repair::*;
 
 pub mod agenda;
 pub mod bhpan;

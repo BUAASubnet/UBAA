@@ -424,6 +424,8 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           ),
           cloudPrintAccess: _host.cloudPrintService,
           ihomeService: _host.ihomeService,
+          repairAccess: _host.repairAccess,
+          writesEnabled: _host.writesEnabled,
           healthCloudRead: _host.healthCloudRead,
           dormitoryRead: _host.dormitoryRead,
           financeService: _host.financeService,
@@ -589,6 +591,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           hasDormitory: _host.dormitoryRead != null,
           hasFinance: _host.financeService != null,
           hasHealthCloud: _host.healthCloudRead != null,
+          hasRepair: _host.repairAccess != null,
         ),
         onSaveRaw: _saveHomeShortcuts,
       ),
@@ -622,6 +625,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         dormitory: _host.dormitoryRead != null,
         finance: _host.financeService != null,
         healthCloud: _host.healthCloudRead != null,
+        repair: _host.repairAccess != null,
       ),
     );
     if (_host.homeStateListenable != null) {

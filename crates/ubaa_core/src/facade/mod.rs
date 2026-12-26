@@ -52,9 +52,16 @@ pub use crate::domain::{HealthCloudEvent, HealthCloudPage, HealthCloudReport, He
 pub use dormitory::DormitorySnapshotRead;
 mod interactive_auth;
 mod read;
+mod repair;
 pub use crate::domain::{
     IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry, IhomeEvaluation, IhomeFilter,
     IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction, IhomeReply, IhomeScope,
+};
+pub use crate::domain::{
+    RepairAppointmentForm, RepairChoice, RepairCreateInput, RepairCreated, RepairDetail,
+    RepairField, RepairImage, RepairKind, RepairListQuery, RepairOption, RepairPage, RepairPhoto,
+    RepairPhotoUpload, RepairProgress, RepairRecord, RepairRequestForm, RepairReviewInput,
+    RepairReviewState, RepairReviewTarget, RepairReviewView, RepairScores,
 };
 mod routing;
 #[cfg(any(test, feature = "test-support"))]
