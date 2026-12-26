@@ -102,8 +102,8 @@ final class CourseHubState {
   };
 }
 
-bool _isScopeDateStale(FeatureResult data, DateTime now) {
-  final evidence = data.evidence;
+bool isScopeDateStale(Object data, DateTime now) {
+  final evidence = slotReadEvidence(data);
   final scopeDate =
       evidence?.scopeDate ??
       (evidence == null
@@ -152,7 +152,7 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
     CoreSlotId.signinToday => ResourceSlot<FeatureResult>(
       staleTime: stale,
       backing: backing,
-      isDataStale: _isScopeDateStale,
+      isDataStale: isScopeDateStale,
     ),
     CoreSlotId.scheduleWeek ||
     CoreSlotId.scheduleWeeks ||
@@ -170,138 +170,6 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
       backing: backing,
     ),
   };
-}
-
-void applyTypedDynamicSlotData(
-  ResourceSlot<dynamic> slot,
-  Object data,
-  DateTime at, {
-  bool stale = true,
-  bool allowDuringInFlight = false,
-}) {
-  if (slot is ResourceSlot<FeatureResult> && data is FeatureResult) {
-    slot.seed(
-      data,
-      updatedAt: data.evidence?.fetchedAt ?? at,
-      stale: stale,
-      preserveNewer: true,
-      allowDuringInFlight: allowDuringInFlight,
-    );
-  } else if (slot is ResourceSlot<BhpanPage> && data is BhpanPage) {
-    slot.seed(
-      data,
-      updatedAt: at,
-      stale: stale,
-      preserveNewer: true,
-      allowDuringInFlight: allowDuringInFlight,
-    );
-  } else if (slot is ResourceSlot<List<LibraryLoan>> &&
-      data is List<LibraryLoan>) {
-    slot.seed(
-      data,
-      updatedAt: at,
-      stale: stale,
-      preserveNewer: true,
-      allowDuringInFlight: allowDuringInFlight,
-    );
-  }
-}
-
-void applyTypedCoreSlotData(
-  CoreSlotId id,
-  ResourceSlot<dynamic> slot,
-  Object data,
-  DateTime at, {
-  required bool stale,
-  bool allowDuringInFlight = false,
-}) {
-  switch (id) {
-    case CoreSlotId.homeTodos:
-      (slot as ResourceSlot<List<HomeTodo>>).seed(
-        data as List<HomeTodo>,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-    case CoreSlotId.courseHub:
-      (slot as ResourceSlot<CourseHubSnapshot>).seed(
-        data as CourseHubSnapshot,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-    case CoreSlotId.campusProfile:
-      (slot as ResourceSlot<UserSummary>).seed(
-        data as UserSummary,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-    case CoreSlotId.portalIdentity:
-      (slot as ResourceSlot<PortalIdentity>).seed(
-        data as PortalIdentity,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-    case CoreSlotId.campusMetrics:
-      (slot as ResourceSlot<CampusMetrics>).seed(
-        data as CampusMetrics,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-    case CoreSlotId.networkUsage:
-      (slot as ResourceSlot<NetworkUsage>).seed(
-        data as NetworkUsage,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-    case CoreSlotId.spocCourses:
-      (slot as ResourceSlot<List<SpocCourse>>).seed(
-        data as List<SpocCourse>,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-    case CoreSlotId.importedSchedule:
-      (slot as ResourceSlot<List<CourseHubWeek>>).seed(
-        data as List<CourseHubWeek>,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-    case CoreSlotId.scheduleToday:
-    case CoreSlotId.scheduleWeek:
-    case CoreSlotId.scheduleWeeks:
-    case CoreSlotId.scheduleTerms:
-    case CoreSlotId.examTerms:
-    case CoreSlotId.spocAssignments:
-    case CoreSlotId.judgeSummaries:
-    case CoreSlotId.evaluation:
-    case CoreSlotId.ygdk:
-    case CoreSlotId.bykcChosen:
-    case CoreSlotId.cgyyOrders:
-    case CoreSlotId.signinToday:
-    case CoreSlotId.exams:
-    case CoreSlotId.grades:
-      (slot as ResourceSlot<FeatureResult>).seed(
-        data as FeatureResult,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-  }
 }
 
 List<CoreSlotId> coreSlotsForResource(String resource) => switch (resource) {
@@ -636,12 +504,11 @@ CourseHubSourceStatus courseHubSlotStatus(
 }
 
 DateTime? cachedCoreSlotTimestamp(Object data) => switch (data) {
-  FeatureResult(:final evidence) => evidence?.fetchedAt,
   UserSummary(:final profileEvidence) => profileEvidence?.fetchedAt,
   PortalIdentity(:final fetchedAt) ||
   NetworkUsage(:final fetchedAt) => fetchedAt,
   CampusMetrics() => latestCampusMetricsReading(data),
-  _ => null,
+  _ => slotReadEvidence(data)?.fetchedAt,
 };
 
 DateTime? latestCampusMetricsReading(CampusMetrics metrics) {
@@ -808,7 +675,12 @@ void keepCompleteOnUnobservedRead(Object? previous, Object? read) {
 }
 
 UiError? updateRequiredIssue(ResourceSlot<dynamic> slot) {
-  final data = slot.value.data;
-  final issue = slot.value.issue ?? (data is FeatureResult ? data.error : null);
+  final issue =
+      slot.value.issue ??
+      switch (slot.value.data) {
+        ReadMetadata(:final partialError) => partialError,
+        FeatureResult(:final error) => error,
+        _ => null,
+      };
   return issue?.code == UbaaErrorCode.updateRequired ? issue : null;
 }

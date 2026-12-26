@@ -54,28 +54,3 @@ mixin CoreResourceSlots {
 
   ResourceSlot<T> _core<T>(CoreSlotId id) => coreSlot(id) as ResourceSlot<T>;
 }
-
-Future<void> loadTypedResource(
-  ResourceSlot<dynamic> slot,
-  Future<void> Function<T>() load,
-) async {
-  if (slot is ResourceSlot<FeatureResult>) {
-    await load<FeatureResult>();
-  } else if (slot is ResourceSlot<UserSummary>) {
-    await load<UserSummary>();
-  } else if (slot is ResourceSlot<PortalIdentity>) {
-    await load<PortalIdentity>();
-  } else if (slot is ResourceSlot<CampusMetrics>) {
-    await load<CampusMetrics>();
-  } else if (slot is ResourceSlot<NetworkUsage>) {
-    await load<NetworkUsage>();
-  } else if (slot is ResourceSlot<List<SpocCourse>>) {
-    await load<List<SpocCourse>>();
-  } else if (slot is ResourceSlot<List<CourseHubWeek>>) {
-    await load<List<CourseHubWeek>>();
-  } else if (slot is ResourceSlot<BhpanPage>) {
-    await load<BhpanPage>();
-  } else if (slot is ResourceSlot<List<LibraryLoan>>) {
-    await load<List<LibraryLoan>>();
-  }
-}

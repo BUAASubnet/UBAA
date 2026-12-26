@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:ubaa_app/domain.dart' show FeatureResult;
+import 'package:ubaa_app/domain.dart' show FeatureResult, ReadMetadata;
 
 import '../bridge/bridge_adapter.dart';
 import 'dynamic_slot_registry.dart';
@@ -8,6 +8,15 @@ import 'home_todo_coordinator.dart';
 import 'resource_keys.dart';
 import 'resource_slot.dart';
 import 'resource_store_helpers.dart';
+
+// 渐进批次尚未覆盖全部数据，等终态批次再展示部分失败。
+Object _batchData(Object data, bool allowDuringInFlight) =>
+    allowDuringInFlight &&
+        data is ReadMetadata &&
+        data.partialError != null &&
+        data.evidence?.complete == false
+    ? data.withPartialError(null)
+    : data;
 
 /// 将本机 SQLite 缓存记录回填到当前会话槽位，并协调写后核对。
 final class LocalSlotHydrator {
@@ -212,16 +221,14 @@ final class LocalSlotHydrator {
               pagination: data.pagination,
               evidence: data.evidence,
             )
-          : data;
+          : _batchData(data, allowDuringInFlight);
       final at =
           cachedCoreSlotTimestamp(effectiveData) ??
           slot.value.updatedAt ??
           _now();
-      applyTypedCoreSlotData(
-        id,
-        slot,
+      slot.seedUntyped(
         effectiveData,
-        at,
+        fallbackUpdatedAt: at,
         stale: markStale,
         allowDuringInFlight: allowDuringInFlight,
       );
@@ -256,10 +263,10 @@ final class LocalSlotHydrator {
         }
         return false;
       }
-      applyTypedDynamicSlotData(
-        slot,
-        local,
-        _now(),
+      slot.seedUntyped(
+        _batchData(local, allowDuringInFlight),
+        fallbackUpdatedAt: _now(),
+        useEvidenceTimestamp: true,
         stale: markStale,
         allowDuringInFlight: allowDuringInFlight,
       );
@@ -355,8 +362,11 @@ final class LocalSlotHydrator {
       final local = await client.readLocalDynamicSlot(key);
       if (!_isCurrent(epoch) || slot.isDisposed) return;
       if (local != null && !slot.value.hasData) {
-        final at = cachedCoreSlotTimestamp(local) ?? _now();
-        applyTypedDynamicSlotData(slot, local, at, stale: false);
+        slot.seedUntyped(
+          local,
+          fallbackUpdatedAt: cachedCoreSlotTimestamp(local) ?? _now(),
+          stale: false,
+        );
       }
     } on Object {
       // 本地回填失败时继续在线拉取。

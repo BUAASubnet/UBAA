@@ -8,6 +8,11 @@ import '../controller/error_mapper.dart';
 import 'resource_keys.dart';
 import 'resource_diagnostics.dart';
 
+DataEvidence? slotReadEvidence(Object? data) => switch (data) {
+  ReadMetadata(:final evidence) || FeatureResult(:final evidence) => evidence,
+  _ => null,
+};
+
 /// 单个资源槽位：持有正交 [SlotState<T>]、引用计数与单飞/取消栅栏。
 final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
   ResourceSlot({
@@ -74,6 +79,26 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     }
   }
 
+  void seedUntyped(
+    Object data, {
+    required DateTime fallbackUpdatedAt,
+    bool useEvidenceTimestamp = false,
+    required bool stale,
+    bool preserveNewer = true,
+    bool allowDuringInFlight = false,
+  }) {
+    final typed = data as T;
+    seed(
+      typed,
+      updatedAt: useEvidenceTimestamp
+          ? slotReadEvidence(typed)?.fetchedAt ?? fallbackUpdatedAt
+          : fallbackUpdatedAt,
+      stale: stale,
+      preserveNewer: preserveNewer,
+      allowDuringInFlight: allowDuringInFlight,
+    );
+  }
+
   void seed(
     T data, {
     required DateTime updatedAt,
@@ -116,6 +141,23 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
       issue: inFlight && allowDuringInFlight ? value.issue : null,
     );
   }
+
+  Future<void> loadUntyped({
+    required Future<Object?> Function(RequestCancellation? cancellation)
+    fetcher,
+    required bool userInitiated,
+    required DateTime Function() now,
+    bool forceRefresh = false,
+    bool supersedeInFlight = false,
+    bool preferSilentWhenEmpty = false,
+  }) => load(
+    fetcher: (cancellation) async => (await fetcher(cancellation)) as T?,
+    userInitiated: userInitiated,
+    now: now,
+    forceRefresh: forceRefresh,
+    supersedeInFlight: supersedeInFlight,
+    preferSilentWhenEmpty: preferSilentWhenEmpty,
+  );
 
   Future<void> load({
     required Future<T?> Function(RequestCancellation? cancellation) fetcher,
@@ -190,9 +232,7 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
             background,
           ),
           activity: SyncActivity.idle,
-          updatedAt: result is FeatureResult
-              ? result.evidence?.fetchedAt ?? now()
-              : now(),
+          updatedAt: slotReadEvidence(result)?.fetchedAt ?? now(),
           stale: false,
         );
       } else {

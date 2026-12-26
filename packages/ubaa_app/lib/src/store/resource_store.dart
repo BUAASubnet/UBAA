@@ -458,7 +458,7 @@ final class ResourceStore with CoreResourceSlots {
     String? scopeKey,
   }) async {
     final slot = _coreSlots[id]!;
-    Future<void> loadTyped<T>() => (slot as ResourceSlot<T>).load(
+    await slot.loadUntyped(
       fetcher: (cancel) async {
         final read = await client.fetchCoreSlot(
           id,
@@ -473,7 +473,7 @@ final class ResourceStore with CoreResourceSlots {
         if (kHomeTodoSourceSlots.contains(id)) {
           keepCompleteOnUnobservedRead(slot.value.data, read);
         }
-        return read as T?;
+        return read;
       },
       userInitiated: userInitiated,
       now: _now,
@@ -482,7 +482,6 @@ final class ResourceStore with CoreResourceSlots {
       preferSilentWhenEmpty: preferSilentWhenEmpty,
     );
 
-    await loadTypedResource(slot, loadTyped);
     if (_disposed) return;
     _reportSlotError(slot);
     final state = slot.value;
@@ -507,7 +506,7 @@ final class ResourceStore with CoreResourceSlots {
       await _slotHydrator.hydrateDynamicIfEmpty(client, key, slot, epoch);
     }
     if (_disposed || epoch != _sessionGeneration || slot.isDisposed) return;
-    Future<void> loadTyped<T>() => (slot as ResourceSlot<T>).load(
+    await slot.loadUntyped(
       fetcher: (cancel) async {
         final read = await client.fetchDynamicSlot(
           key,
@@ -517,7 +516,7 @@ final class ResourceStore with CoreResourceSlots {
         if (key is CgyyOrdersKey && !key.hangzhou) {
           keepCompleteOnUnobservedRead(slot.value.data, read);
         }
-        return read as T?;
+        return read;
       },
       userInitiated: userInitiated,
       now: _now,
@@ -525,7 +524,6 @@ final class ResourceStore with CoreResourceSlots {
       supersedeInFlight: supersedeInFlight,
     );
 
-    await loadTypedResource(slot, loadTyped);
     if (!_disposed && epoch == _sessionGeneration) _reportSlotError(slot);
   }
 

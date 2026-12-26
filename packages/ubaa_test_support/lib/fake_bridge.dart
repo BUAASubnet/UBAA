@@ -544,6 +544,7 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       return onFetchDynamicSlot!(key, forceRefresh, cancellation);
     }
     if (remoteDynamicData.containsKey(key)) return remoteDynamicData[key];
+    if (key is LibraryLoansKey) return const <LibraryLoan>[];
     return FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
   }
 

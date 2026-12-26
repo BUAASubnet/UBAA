@@ -95,6 +95,10 @@ T diagnosePartial<T>(
     );
   }
 
+  if (value is ReadMetadata) {
+    final error = value.partialError;
+    return error == null ? value : value.withPartialError(attach(error)) as T;
+  }
   if (value is CampusMetrics) {
     return CampusMetrics(
           networkBalance: metric(value.networkBalance),
