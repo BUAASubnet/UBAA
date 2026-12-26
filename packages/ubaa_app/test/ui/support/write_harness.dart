@@ -53,17 +53,11 @@ Widget coordinatedShell({
     writeEnabled: writeEnabled,
     onBhpanWrite: onBhpanWrite,
     onWriteCompleted: onWriteCompleted,
-    onCgyyLoadPurposes: (_) async => const FeatureResult.success(
-      details: [
-        FeatureDetail(
-          title: '合成用途',
-          presentation: CgyyPurposePresentation(
-            key: 2,
-            name: '合成用途',
-            isStaticFallback: false,
-          ),
-        ),
-      ],
+    onCgyyLoadPurposes: (_) async => const ReadResult<CgyyPurposeTypes>(
+      data: CgyyPurposeTypes(
+        items: <CgyyPurposeType>[CgyyPurposeType(key: 2, name: '合成用途')],
+        source: CgyyPurposeSource.upstream,
+      ),
     ),
     onCgyyCancel: onCancelCgyy,
     onCgyySubmit: onSubmitCgyy,

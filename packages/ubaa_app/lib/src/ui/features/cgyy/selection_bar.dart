@@ -84,7 +84,7 @@ extension CgyyReservationSelection on CgyyReservationFlowState {
     BuildContext context,
     List<CgyyReserveAction> selected,
   ) async {
-    final original = widget.snapshot;
+    final original = _daySlot?.value.data;
     if (widget.hangzhou case final hangzhou?) {
       final draft = widget.formContext.draft;
       final generation = draft.generation;
@@ -96,7 +96,8 @@ extension CgyyReservationSelection on CgyyReservationFlowState {
         loadCaptcha: hangzhou.loadCaptcha,
         onSubmit: (input) async {
           if (mounted &&
-              identical(original, widget.snapshot) &&
+              identical(original, _daySlot?.value.data) &&
+              (_daySlot?.value.canExecuteWrites ?? false) &&
               identical(widget.hangzhou, hangzhou) &&
               identical(draft, widget.formContext.draft) &&
               generation == draft.generation) {
@@ -108,19 +109,28 @@ extension CgyyReservationSelection on CgyyReservationFlowState {
       return;
     }
     final submit = widget.onSubmit;
+    final contextWithRoute = CgyyFormContext(
+      draft: widget.formContext.draft,
+      generationSignal: widget.formContext.generationSignal,
+      loadPurposes: widget.formContext.loadPurposes,
+      loadDefaults: widget.formContext.loadDefaults,
+      saveDefaults: widget.formContext.saveDefaults,
+      route: original?.resolvedRoute ?? widget.formContext.route,
+      submit: submit == null
+          ? null
+          : (input) async {
+              if (mounted &&
+                  identical(original, _daySlot?.value.data) &&
+                  (_daySlot?.value.canExecuteWrites ?? false)) {
+                await submit(input);
+              }
+            },
+    );
     await uiCollectCgyyReservation(
       context,
       selected.first,
       selected,
-      formContext: widget.formContext.withSubmit(
-        submit == null
-            ? null
-            : (input) async {
-                if (mounted && identical(original, widget.snapshot)) {
-                  await submit(input);
-                }
-              },
-      ),
+      formContext: contextWithRoute,
       initialSelection: selected,
       selectionLabel: _selectionLabel(selected),
     );

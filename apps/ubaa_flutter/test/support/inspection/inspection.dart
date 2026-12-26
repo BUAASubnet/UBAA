@@ -38,7 +38,6 @@ final class _InspectionData {
               subtitle: item.subtitle,
               fields: item.fields,
               presentation: item.presentation,
-              space: item.space,
               readNavigation: item.readNavigation,
             );
           })
@@ -102,7 +101,6 @@ final class _InspectionData {
     Map<String, String> fields, {
     String? subtitle,
     FeaturePresentation? presentation,
-    SpaceRecord? space,
     FeatureReadNavigation? readNavigation,
     List<FeatureAction> actions = const <FeatureAction>[],
   }) => FeatureDetail(
@@ -113,7 +111,6 @@ final class _InspectionData {
         .toList(growable: false),
     actions: actions,
     presentation: presentation,
-    space: space,
     readNavigation: readNavigation,
   );
 

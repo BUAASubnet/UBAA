@@ -723,10 +723,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       await typedRefresh();
       return;
     }
-    if (feature == FeatureId.cgyy &&
-        controller?.query?.view == FeatureQueryView.cgyyLockCode) {
-      _refreshLockDisplay();
-    } else if (feature == FeatureId.schedule &&
+    if (feature == FeatureId.schedule &&
         !currentQueryOnly &&
         _host.saveScheduleImport != null &&
         (controller?.query?.term?.trim().isNotEmpty ?? false) &&

@@ -107,9 +107,10 @@ final class SessionHomeProjection {
           _store.bykcChosen.value,
         ),
       if (allowCgyy)
-        FeatureId.cgyy: slotToFeatureSnapshot(
+        FeatureId.cgyy: readResultSlotToStatusSnapshot<CgyyOrdersPage>(
           FeatureId.cgyy,
           _store.cgyyOrders.value,
+          isEmpty: (page) => page.content.isEmpty,
         ),
       FeatureId.signin: readResultSlotToStatusSnapshot<List<SigninClass>>(
         FeatureId.signin,

@@ -167,6 +167,10 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
       staleTime: stale,
       backing: backing,
     ),
+    CoreSlotId.cgyyOrders => ResourceSlot<ReadResult<CgyyOrdersPage>>(
+      staleTime: stale,
+      backing: backing,
+    ),
     CoreSlotId.scheduleWeek ||
     CoreSlotId.scheduleWeeks ||
     CoreSlotId.scheduleTerms ||
@@ -174,7 +178,6 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
     CoreSlotId.spocAssignments ||
     CoreSlotId.judgeSummaries ||
     CoreSlotId.bykcChosen ||
-    CoreSlotId.cgyyOrders ||
     CoreSlotId.exams ||
     CoreSlotId.grades => ResourceSlot<FeatureResult>(
       staleTime: stale,
@@ -269,7 +272,6 @@ HomeTodoRequest buildHomeTodoRequestFromSlots(
   put(FeatureId.spoc, CoreSlotId.spocAssignments);
   put(FeatureId.judge, CoreSlotId.judgeSummaries);
   put(FeatureId.bykc, CoreSlotId.bykcChosen);
-  put(FeatureId.cgyy, CoreSlotId.cgyyOrders);
   put(FeatureId.exam, CoreSlotId.exams);
 
   final ygdkState = applicable.contains(CoreSlotId.ygdk)
@@ -279,6 +281,11 @@ HomeTodoRequest buildHomeTodoRequestFromSlots(
   final signinState = applicable.contains(CoreSlotId.signinToday)
       ? (slots[CoreSlotId.signinToday]!
                 as ResourceSlot<ReadResult<List<SigninClass>>>)
+            .value
+      : null;
+  final cgyyOrdersState = applicable.contains(CoreSlotId.cgyyOrders)
+      ? (slots[CoreSlotId.cgyyOrders]!
+                as ResourceSlot<ReadResult<CgyyOrdersPage>>)
             .value
       : null;
 
@@ -297,6 +304,7 @@ HomeTodoRequest buildHomeTodoRequestFromSlots(
     snapshots: snapshots,
     ygdk: ygdkState,
     signinToday: signinState,
+    cgyyOrders: cgyyOrdersState,
     now: now,
     accountId: accountId,
     currentWeek: currentWeek,

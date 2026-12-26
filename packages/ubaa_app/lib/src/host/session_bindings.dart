@@ -112,6 +112,8 @@ final class HostSessionBindings {
     FeatureId.libbook,
     FeatureId.ygdk,
     FeatureId.signin,
+    FeatureId.cgyy,
+    FeatureId.hangzhouCgyy,
   };
 
   void _initFeatures() {
@@ -303,6 +305,7 @@ final class HostSessionBindings {
       FeatureId.evaluation => CoreSlotId.evaluation,
       FeatureId.ygdk => CoreSlotId.ygdk,
       FeatureId.signin => CoreSlotId.signinToday,
+      FeatureId.cgyy => CoreSlotId.cgyyOrders,
       _ => null,
     };
     if (typedCore != null) {
@@ -422,14 +425,6 @@ final class HostSessionBindings {
       if (binding.activeTarget case final DynamicResourceKey key) {
         if (!identical(binding.activeSlot, binding.landingSlot)) {
           _refreshReboundSlot(binding, key);
-        } else if (key is CgyyDayKey) {
-          binding.activeTarget = binding.landingCoreId;
-          binding.activeQuery = null;
-          binding.requestRevision++;
-          binding.notifier.value = _projectBindingSnapshot(
-            binding.feature,
-            binding,
-          );
         }
       }
     }

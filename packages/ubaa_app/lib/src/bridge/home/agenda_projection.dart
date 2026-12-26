@@ -107,6 +107,17 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
       }
     }
   }
+  if (request.cgyyOrders case final cgyySlot?) {
+    final result = cgyySlot.data;
+    if (result != null &&
+        (!cgyySlot.isBusy ||
+            cgyySlot.updatedAt != null ||
+            result.evidence != null)) {
+      for (final order in result.data.content) {
+        collector.cgyy.add(_homeCgyy(order));
+      }
+    }
+  }
   return collector.build();
 }
 
@@ -137,7 +148,7 @@ final class _AgendaCollector {
     FeatureDetail detail,
     FeatureQuery? query,
   ) {
-    final p = detail.space ?? detail.presentation;
+    final p = detail.presentation;
     switch ((snapshot.feature, p)) {
       case (FeatureId.bykc, BykcChosenPresentation p):
         bykc.add(_homeBykc(p));
@@ -165,8 +176,6 @@ final class _AgendaCollector {
             statusText: p.statusText,
           ),
         );
-      case (FeatureId.cgyy, CgyyOrderRecord p):
-        cgyy.add(_homeCgyy(p));
       case (FeatureId.exam, ExamPresentation p) when p.arranged:
         exam.add(_homeExam(p, query, detail.title));
       case (
@@ -201,13 +210,13 @@ BridgeHomeBykc _homeBykc(BykcChosenPresentation p) => BridgeHomeBykc(
   pass: p.pass,
 );
 
-BridgeHomeCgyy _homeCgyy(CgyyOrderRecord p) => BridgeHomeCgyy(
+BridgeHomeCgyy _homeCgyy(CgyyOrder p) => BridgeHomeCgyy(
   orderId: p.id,
   venue: p.venueName,
   space: p.venueSpaceName,
   site: p.siteName,
-  theme: p.activity?.theme,
-  purpose: p.activity?.purposeTypeName,
+  theme: p.theme,
+  purpose: p.purposeTypeName,
   start: p.reservationStartDate,
   end: p.reservationEndDate,
   orderStatus: p.orderStatus,
@@ -247,8 +256,6 @@ bool homeAgendaSource(FeatureSnapshot snapshot) {
           query.view == FeatureQueryView.examArranged,
     FeatureId.bykc =>
       query == null || query.view == FeatureQueryView.bykcChosenCourses,
-    FeatureId.cgyy =>
-      query == null || query.view == FeatureQueryView.cgyyOrders,
     FeatureId.spoc ||
     FeatureId.judge => query == null || query.view == FeatureQueryView.summary,
     FeatureId.schedule ||
@@ -257,6 +264,7 @@ bool homeAgendaSource(FeatureSnapshot snapshot) {
     FeatureId.libbook ||
     FeatureId.signin ||
     FeatureId.ygdk ||
+    FeatureId.cgyy ||
     FeatureId.hangzhouCgyy ||
     FeatureId.evaluation => false,
   };

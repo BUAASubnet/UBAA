@@ -471,8 +471,9 @@ final class _PausedLocalClient implements BridgeSessionClient {
   Future<String> signinQr(String courseId, {int offsetMs = 0}) =>
       inner.signinQr(courseId, offsetMs: offsetMs);
   @override
-  Future<FeatureResult> cgyyPurposeTypes({bool forceRefresh = false}) =>
-      inner.cgyyPurposeTypes(forceRefresh: forceRefresh);
+  Future<ReadResult<CgyyPurposeTypes>> cgyyPurposeTypes({
+    bool forceRefresh = false,
+  }) => inner.cgyyPurposeTypes(forceRefresh: forceRefresh);
   @override
   Future<CgyyLockDisplaySession> openCgyyLockDisplay() =>
       inner.openCgyyLockDisplay();

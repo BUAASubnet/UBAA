@@ -21,7 +21,9 @@ void main() {
         if (id == CoreSlotId.spocCourses) return const <SpocCourse>[];
         if (id == CoreSlotId.importedSchedule) return const <CourseHubWeek>[];
         if (id == CoreSlotId.scheduleTerms) return const FeatureResult.empty();
-        if (id == CoreSlotId.ygdk || id == CoreSlotId.signinToday) {
+        if (id == CoreSlotId.ygdk ||
+            id == CoreSlotId.signinToday ||
+            id == CoreSlotId.cgyyOrders) {
           return client.defaultCoreValue(id);
         }
         if (id != CoreSlotId.bykcChosen) {
@@ -30,7 +32,6 @@ void main() {
                 CoreSlotId.scheduleWeeks,
                 CoreSlotId.spocAssignments,
                 CoreSlotId.judgeSummaries,
-                CoreSlotId.cgyyOrders,
                 CoreSlotId.exams,
               }.contains(id)
               ? const FeatureResult.empty()

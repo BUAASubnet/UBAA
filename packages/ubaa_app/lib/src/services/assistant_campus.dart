@@ -146,14 +146,17 @@ class AssistantCampus {
     for (var page = 0; page < pages; page++) {
       if (!await current() || !includesCgyy(store)) return false;
       final key = CgyyOrdersKey(page: page);
-      await store.refreshDynamicSlot<FeatureResult>(key, forceRefresh: true);
+      await store.refreshDynamicSlot<ReadResult<CgyyOrdersPage>>(
+        key,
+        forceRefresh: true,
+      );
       if (!await current()) return false;
-      final value = store.dynamicSlot<FeatureResult>(key).value;
+      final value = store.dynamicSlot<ReadResult<CgyyOrdersPage>>(key).value;
       final data = value.data;
       final paging = data?.pagination;
       if (value.issue != null ||
           data == null ||
-          data.error != null ||
+          data.partialError != null ||
           data.evidence?.complete == false ||
           data.resolvedRoute == null ||
           route != null && data.resolvedRoute != route ||

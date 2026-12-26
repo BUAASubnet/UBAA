@@ -1,32 +1,33 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show CgyyOrdersKey, ResourceStore;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../../support/write_harness.dart';
 
 void _registerCgyyCancellationWriteTest() {
   testWidgets('场馆取消确认后只消费 typed Allowed action 并直接提交', (tester) async {
-    const action = CgyyCancelAction(
-      orderId: 17,
-      state: CgyyOrderState.pending,
-      targetOrderId: 17,
-      eligibility: ActionEligibility.allowed,
-    );
     var cancelCalls = 0;
     var writeCompletedCalls = 0;
     await _pumpCgyyCancellationShell(
       tester,
-      action: action,
-      fields: const <FeatureField>[
-        FeatureField(label: '订单编号', value: '999'),
-        FeatureField(label: '订单状态', value: '2'),
-        FeatureField(label: '审核状态', value: '-2'),
-        FeatureField(label: '开始', value: '2000-01-01 00:00:00'),
-      ],
+      order: const CgyyOrder(
+        id: 17,
+        venueName: '羽毛球馆订单',
+        reservationDateDetail: '2026-10-27 08:00–09:00',
+        reservationStartDate: '2000-01-01 00:00:00',
+        orderStatus: 2,
+        checkStatus: -2,
+        cancelEligibility: ActionEligibility.allowed,
+        cancelTarget: CgyyCancelOrderTarget(orderId: 17),
+      ),
       onCancel: (received) async {
         cancelCalls++;
-        expect(received, same(action));
+        expect(received.orderId, 17);
+        expect(received.targetOrderId, 17);
+        expect(received.hasCanonicalTarget, isTrue);
         return const ActionResult(
           operation: WriteOperation.cgyyCancelOrder,
           success: true,
@@ -65,7 +66,7 @@ void _registerCgyyCancellationWriteTest() {
     var cancels = 0;
     await _pumpCgyyCancellationShell(
       tester,
-      action: _allowedCancel,
+      order: _allowedOrder,
       onCancel: (_) async {
         cancels++;
         throw StateError('不应提交');
@@ -86,17 +87,11 @@ void _registerCgyyCancellationWriteTest() {
   });
 
   testWidgets('场馆取消结果未知不自动重试且不触发完成刷新', (tester) async {
-    const action = CgyyCancelAction(
-      orderId: 17,
-      state: CgyyOrderState.pending,
-      targetOrderId: 17,
-      eligibility: ActionEligibility.allowed,
-    );
     var cancelCalls = 0;
     var writeCompletedCalls = 0;
     await _pumpCgyyCancellationShell(
       tester,
-      action: action,
+      order: _allowedOrder,
       onCancel: (_) async {
         cancelCalls++;
         return const ActionResult(
@@ -120,27 +115,29 @@ void _registerCgyyCancellationWriteTest() {
   });
 
   testWidgets('场馆取消 denied unknown 或目标不一致时不显示取消入口', (tester) async {
-    for (final action in const <CgyyCancelAction>[
-      CgyyCancelAction(
-        orderId: 17,
-        state: CgyyOrderState.cancelled,
-        targetOrderId: null,
-        eligibility: ActionEligibility.denied,
+    for (final order in const <CgyyOrder>[
+      CgyyOrder(
+        id: 17,
+        venueName: '羽毛球馆订单',
+        orderStatus: 2,
+        cancelEligibility: ActionEligibility.denied,
+        cancelledTarget: CgyyCancelOrderTarget(orderId: 17),
       ),
-      CgyyCancelAction(
-        orderId: 17,
-        state: CgyyOrderState.unknown,
-        targetOrderId: null,
-        eligibility: ActionEligibility.unknown,
+      CgyyOrder(
+        id: 17,
+        venueName: '羽毛球馆订单',
+        cancelEligibility: ActionEligibility.unknown,
       ),
-      CgyyCancelAction(
-        orderId: 17,
-        state: CgyyOrderState.pending,
-        targetOrderId: 18,
-        eligibility: ActionEligibility.allowed,
+      CgyyOrder(
+        id: 17,
+        venueName: '羽毛球馆订单',
+        orderStatus: 1,
+        checkStatus: 2,
+        cancelEligibility: ActionEligibility.allowed,
+        cancelTarget: CgyyCancelOrderTarget(orderId: 18),
       ),
     ]) {
-      await _pumpCgyyCancellationShell(tester, action: action);
+      await _pumpCgyyCancellationShell(tester, order: order);
       await _openCgyyCancellation(tester);
       expect(find.text('取消预约'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -150,52 +147,60 @@ void _registerCgyyCancellationWriteTest() {
 
 Future<void> _pumpCgyyCancellationShell(
   WidgetTester tester, {
-  required CgyyCancelAction action,
-  List<FeatureField> fields = const <FeatureField>[],
+  required CgyyOrder order,
   CgyyCancelExecutor? onCancel,
   Future<void> Function(WriteOperation)? onWriteCompleted,
-}) => tester.pumpWidget(
-  MaterialApp(
-    theme: UbaaTheme.light(),
-    home: coordinatedShell(
-      user: const UserSummary(username: 'student'),
-      snapshots: <FeatureId, FeatureSnapshot>{
-        for (final feature in FeatureId.values)
-          feature: FeatureSnapshot(
-            feature: feature,
-            status: FeatureLoadStatus.success,
-            summary: '已加载',
-            details: feature == FeatureId.cgyy
-                ? <FeatureDetail>[
-                    FeatureDetail(
-                      title: '羽毛球馆订单',
-                      space: const CgyyOrderRecord(
-                        id: 17,
-                        venueName: '羽毛球馆订单',
-                        statusText: '已预约',
-                        reservationDateDetail: '2026-10-27 08:00–09:00',
-                      ),
-                      fields: fields,
-                      actions: <FeatureAction>[action],
-                    ),
-                  ]
-                : const <FeatureDetail>[],
-          ),
-      },
-      onRefresh: () async {},
-      onRetryFeature: (_) async {},
-      onCancelCgyy: onCancel,
-      onWriteCompleted: onWriteCompleted,
-      onLogout: () async {},
-      onLogoutAndClearAccount: () async {},
+}) async {
+  final client = FakeBridgeSessionClient();
+  final store = ResourceStore(client: client);
+  addTearDown(store.dispose);
+  final page = ReadResult<CgyyOrdersPage>(
+    resolvedRoute: ConnectionMode.direct,
+    pagination: const PageInfo(page: 1, size: 20, total: 1, totalPages: 1),
+    data: CgyyOrdersPage(
+      complete: true,
+      content: <CgyyOrder>[order],
+      totalElements: 1,
+      totalPages: 1,
+      size: 20,
+      number: 0,
     ),
-  ),
-);
+  );
+  client.remoteDynamicData[const CgyyOrdersKey()] = page;
+  store
+      .dynamicSlot<ReadResult<CgyyOrdersPage>>(const CgyyOrdersKey())
+      .seed(page, updatedAt: DateTime.now());
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: UbaaTheme.light(),
+      home: coordinatedShell(
+        user: const UserSummary(username: 'student'),
+        store: store,
+        snapshots: <FeatureId, FeatureSnapshot>{
+          for (final feature in FeatureId.values)
+            feature: FeatureSnapshot(
+              feature: feature,
+              status: FeatureLoadStatus.success,
+              summary: '已加载',
+            ),
+        },
+        onRefresh: () async {},
+        onRetryFeature: (_) async {},
+        onCancelCgyy: onCancel,
+        onWriteCompleted: onWriteCompleted,
+        onLogout: () async {},
+        onLogoutAndClearAccount: () async {},
+      ),
+    ),
+  );
+}
 
 Future<void> _openCgyyCancellation(WidgetTester tester) async {
   await tester.tap(find.byIcon(UiDestination.campus.icon));
   await tester.pumpAndSettle();
   await openFeature(tester, FeatureId.cgyy);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('我的预约'));
   await tester.pumpAndSettle();
 }
 
@@ -203,9 +208,12 @@ void main() {
   _registerCgyyCancellationWriteTest();
 }
 
-const _allowedCancel = CgyyCancelAction(
-  orderId: 17,
-  state: CgyyOrderState.pending,
-  targetOrderId: 17,
-  eligibility: ActionEligibility.allowed,
+const _allowedOrder = CgyyOrder(
+  id: 17,
+  venueName: '羽毛球馆订单',
+  reservationDateDetail: '2026-10-27 08:00–09:00',
+  orderStatus: 1,
+  checkStatus: 2,
+  cancelEligibility: ActionEligibility.allowed,
+  cancelTarget: CgyyCancelOrderTarget(orderId: 17),
 );

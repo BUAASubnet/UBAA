@@ -16,7 +16,7 @@ class AcademicCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final presentation = detail.space ?? detail.presentation;
+    final presentation = detail.presentation;
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(

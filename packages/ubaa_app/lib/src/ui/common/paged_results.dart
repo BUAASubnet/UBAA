@@ -240,10 +240,8 @@ class PagedResults {
     return incoming;
   }
 
-  Object? _key(FeatureDetail detail) =>
-      switch (detail.space ?? detail.presentation) {
-        BykcCoursePresentation value => ('bykc', value.id),
-        CgyyOrderRecord value => ('cgyy', value.id),
-        _ => null,
-      };
+  Object? _key(FeatureDetail detail) => switch (detail.presentation) {
+    BykcCoursePresentation value => ('bykc', value.id),
+    _ => null,
+  };
 }

@@ -1,12 +1,20 @@
-import 'package:ubaa_app/src/ui/theme.dart';
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/src/ui/write_callbacks.dart';
-import '../../shared/loading.dart' show LoadingPlaceholder;
+
+import '../../../store/resource_keys.dart';
+import '../../../store/resource_slot.dart';
+import '../../../store/resource_store.dart';
+import '../../common/chip_strip.dart';
 import '../../common/error_card.dart' show FriendlyErrorCard;
+import '../../common/slot_visibility_scope.dart';
+import '../../common/state_panel.dart';
+import '../../shared/layout/page_transition.dart' show uiIsRouteEnteringOf;
+import '../../shared/loading.dart' show LoadingPlaceholder;
+import '../../theme.dart';
 import '../../write/cgyy/draft.dart' show CgyyFormContext;
 import '../../write/cgyy/form.dart'
     show
@@ -16,30 +24,34 @@ import '../../write/cgyy/form.dart'
         uiSelectHangzhouCgyyAction;
 import '../../write/cgyy/hangzhou_form.dart'
     show uiCollectHangzhouCgyyReservation;
-import '../../common/state_panel.dart';
-import '../../common/chip_strip.dart';
-import '../../shared/layout/page_transition.dart' show uiIsRouteEnteringOf;
+import '../../write_callbacks.dart';
+
 part 'table.dart';
 part 'choices.dart';
 part 'selection_bar.dart';
 
 class CgyyReservationFlow extends StatefulWidget {
   const CgyyReservationFlow({
-    required this.snapshot,
-    required this.query,
-    required this.cacheEpoch,
-    required this.fallback,
-    required this.onQuery,
-    this.onSubmit,
-    required this.formContext,
     super.key,
-    required this.onRetry,
+    required this.store,
+    required this.cacheEpoch,
+    required this.formContext,
+    this.initialSiteId,
+    this.initialDate,
+    this.onSubmit,
     this.onlyAvailable = true,
     this.onShowAll,
     this.hangzhou,
     this.hangzhouVenue = false,
     this.writeBusy = false,
+    this.onRegisterRefresh,
+    this.onSyncSlotChanged,
   });
+
+  final ResourceStore store;
+  final int cacheEpoch;
+  final int? initialSiteId;
+  final DateTime? initialDate;
 
   /// 写入进行中时禁用预约流程的提交与清空入口。
   final bool writeBusy;
@@ -54,14 +66,11 @@ class CgyyReservationFlow extends StatefulWidget {
   /// 初始值；页面内的“只看可预约”开关在切换日期或楼层时保持。
   final bool onlyAvailable;
   final VoidCallback? onShowAll;
-  final FeatureSnapshot snapshot;
-  final FeatureQuery query;
-  final int cacheEpoch;
-  final Widget fallback;
-  final Future<void> Function(FeatureQuery)? onQuery;
   final CgyyReservationStarter? onSubmit;
   final CgyyFormContext formContext;
-  final Future<void> Function() onRetry;
+  final ValueChanged<Future<void> Function()?>? onRegisterRefresh;
+  final ValueChanged<ResourceSlot<dynamic>?>? onSyncSlotChanged;
+
   @override
   State<CgyyReservationFlow> createState() => CgyyReservationFlowState();
 }
@@ -69,16 +78,20 @@ class CgyyReservationFlow extends StatefulWidget {
 class CgyyReservationFlowState extends State<CgyyReservationFlow> {
   static const _storageKey = 'cgyy_reservation_flow';
 
-  List<CgyySiteRecord> _sites = [];
+  late ResourceSlot<ReadResult<List<CgyyVenueSite>>> _sitesSlot;
+  ResourceSlot<ReadResult<CgyyDayInfo>>? _daySlot;
+  CgyyDayKey? _dayKey;
+
+  List<CgyyVenueSite> _sites = [];
   String _campus = '全部';
   int? _site;
+  String? _date;
   final _selected = <String>{};
+
   // 切换日期或楼层时保留上一张表，避免整页闪成加载圈。
-  FeatureSnapshot? _lastDaySnapshot;
-  FeatureSnapshot? _consumed;
+  SlotState<ReadResult<CgyyDayInfo>>? _lastDayState;
   _CgyyDayIndex? _dayIndex;
   int _generation = 0;
-  int? _afterRevision;
   bool _pending = false;
   final _headerTimes = ScrollController();
   final _bodyTimes = ScrollController();
@@ -86,16 +99,29 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
   late bool _onlyAvailable = widget.onlyAvailable;
   bool _readyAfterTransition = false;
 
+  CgyySitesKey get _sitesKey => CgyySitesKey(hangzhou: widget.hangzhouVenue);
+
+  String _todayString() => homeDateKey(homeCampusTime(clock.now()));
+
+  static String? _formatExplicitDate(DateTime? date) => date == null
+      ? null
+      : '${date.year.toString().padLeft(4, '0')}-'
+            '${date.month.toString().padLeft(2, '0')}-'
+            '${date.day.toString().padLeft(2, '0')}';
+
   void _restoreFromStorage() {
     final saved = PageStorage.maybeOf(
       context,
     )?.readState(context, identifier: _storageKey);
-    if (saved is! _CgyyFlowMemory || saved.cacheEpoch != widget.cacheEpoch) {
+    if (saved is! _CgyyFlowMemory ||
+        saved.cacheEpoch != widget.cacheEpoch ||
+        saved.hangzhou != widget.hangzhouVenue) {
       return;
     }
-    _sites = List<CgyySiteRecord>.of(saved.sites);
+    _sites = List<CgyyVenueSite>.of(saved.sites);
     _campus = saved.campus;
     _site = saved.site;
+    _date = saved.date;
   }
 
   void _saveToStorage() {
@@ -105,9 +131,11 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
       context,
       _CgyyFlowMemory(
         cacheEpoch: widget.cacheEpoch,
-        sites: List<CgyySiteRecord>.unmodifiable(_sites),
+        hangzhou: widget.hangzhouVenue,
+        sites: List<CgyyVenueSite>.unmodifiable(_sites),
         campus: _campus,
         site: _site,
+        date: _date,
       ),
       identifier: _storageKey,
     );
@@ -133,25 +161,74 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
   void _change(VoidCallback update) => setState(update);
 
   @override
-  void dispose() {
-    _headerTimes.dispose();
-    _bodyTimes.dispose();
-    super.dispose();
-  }
-
-  @override
   void initState() {
     super.initState();
     _headerTimes.addListener(() => _syncTimes(_headerTimes, _bodyTimes));
     _bodyTimes.addListener(() => _syncTimes(_bodyTimes, _headerTimes));
+    _sitesSlot = widget.store.dynamicSlot<ReadResult<List<CgyyVenueSite>>>(
+      _sitesKey,
+    );
+    _sitesSlot.addListener(_onSitesChanged);
+    widget.onRegisterRefresh?.call(refresh);
     _restoreFromStorage();
-    _consume();
+    _initData();
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (TickerMode.valuesOf(context).enabled) _consume();
+  void _initData() {
+    final initialDate = _formatExplicitDate(widget.initialDate);
+    if (initialDate != null) _date = initialDate;
+    if (_sitesSlot.value.hasData) {
+      _absorbSites(_sitesSlot.value.data!.data);
+    }
+    if (widget.initialSiteId case final siteId? when siteId > 0) {
+      _site = siteId;
+      _date ??= _todayString();
+      _bindDaySlot(
+        CgyyDayKey(
+          siteId: siteId,
+          date: _date!,
+          hangzhou: widget.hangzhouVenue,
+        ),
+      );
+      widget.onSyncSlotChanged?.call(_daySlot ?? _sitesSlot);
+      if (!_daySlot!.value.hasData || _daySlot!.isStale(clock.now())) {
+        unawaited(
+          _refreshDaySlot(_dayKey!, userInitiated: false, forceRefresh: false),
+        );
+      }
+      if (_sites.isEmpty && !_sitesSlot.value.hasData) {
+        unawaited(_refreshSites(userInitiated: false, forceRefresh: false));
+      }
+      return;
+    }
+    if (_visibleSites.isNotEmpty) {
+      final choices = _visibleSites;
+      final previous = choices.where((s) => s.id == _site);
+      final chosen = previous.isEmpty ? choices.first : previous.single;
+      _site = chosen.id;
+      _date ??= _todayString();
+      _bindDaySlot(
+        CgyyDayKey(
+          siteId: chosen.id,
+          date: _date!,
+          hangzhou: widget.hangzhouVenue,
+        ),
+      );
+      widget.onSyncSlotChanged?.call(_daySlot ?? _sitesSlot);
+      if (!_daySlot!.value.hasData || _daySlot!.isStale(clock.now())) {
+        unawaited(
+          _refreshDaySlot(_dayKey!, userInitiated: false, forceRefresh: false),
+        );
+      }
+      if (!_sitesSlot.value.hasData || _sitesSlot.isStale(clock.now())) {
+        unawaited(_refreshSites(userInitiated: false, forceRefresh: false));
+      }
+      return;
+    }
+    widget.onSyncSlotChanged?.call(_sitesSlot);
+    if (!_sitesSlot.value.hasData || _sitesSlot.isStale(clock.now())) {
+      unawaited(_refreshSites(userInitiated: false, forceRefresh: false));
+    }
   }
 
   @override
@@ -160,103 +237,182 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
     if (oldWidget.onlyAvailable != widget.onlyAvailable) {
       _onlyAvailable = widget.onlyAvailable;
     }
-    if (oldWidget.cacheEpoch != widget.cacheEpoch) {
+    if (!identical(oldWidget.store, widget.store) ||
+        oldWidget.cacheEpoch != widget.cacheEpoch ||
+        oldWidget.hangzhouVenue != widget.hangzhouVenue) {
+      _generation++;
+      _sitesSlot.removeListener(_onSitesChanged);
+      _daySlot?.removeListener(_onDayChanged);
+      _daySlot = null;
+      _dayKey = null;
       _sites = [];
       _site = null;
+      _date = _formatExplicitDate(widget.initialDate);
       _selected.clear();
-      _lastDaySnapshot = null;
-      _consumed = null;
-      _generation++;
+      _lastDayState = null;
+      _dayIndex = null;
       _pending = false;
-      _afterRevision = oldWidget.snapshot.readContext?.requestRevision ?? -1;
+      _sitesSlot = widget.store.dynamicSlot<ReadResult<List<CgyyVenueSite>>>(
+        _sitesKey,
+      );
+      _sitesSlot.addListener(_onSitesChanged);
       _saveToStorage();
+      _initData();
     }
-    if (!oldWidget.query.hasSameParameters(widget.query)) _selected.clear();
-    _consume();
-  }
-
-  /// 当前表格依据：加载中且新快照尚无日表时沿用上一张。
-  FeatureSnapshot get _view {
-    final last = _lastDaySnapshot;
-    return _busy && _dayOf(widget.snapshot) == null && last != null
-        ? last
-        : widget.snapshot;
-  }
-
-  CgyyDayRecord? get _day => _dayOf(_view);
-
-  static CgyyDayRecord? _dayOf(FeatureSnapshot snapshot) {
-    CgyyDayRecord? found;
-    for (final detail in snapshot.details) {
-      final p = detail.space;
-      if (p is CgyyDayRecord) {
-        if (found != null) return null;
-        found = p;
-      }
+    if (oldWidget.onRegisterRefresh != widget.onRegisterRefresh) {
+      widget.onRegisterRefresh?.call(refresh);
     }
-    return found;
   }
 
-  _CgyyDayIndex _indexFor(FeatureSnapshot view, CgyyDayRecord day) {
-    final cached = _dayIndex;
-    if (cached != null &&
-        identical(cached.view, view) &&
-        identical(cached.day, day)) {
-      return cached;
+  @override
+  void dispose() {
+    _sitesSlot.removeListener(_onSitesChanged);
+    _daySlot?.removeListener(_onDayChanged);
+    widget.onRegisterRefresh?.call(null);
+    widget.onSyncSlotChanged?.call(null);
+    _headerTimes.dispose();
+    _bodyTimes.dispose();
+    super.dispose();
+  }
+
+  void _bindDaySlot(CgyyDayKey key) {
+    final next = widget.store.dynamicSlot<ReadResult<CgyyDayInfo>>(key);
+    if (!identical(_daySlot, next)) {
+      _daySlot?.removeListener(_onDayChanged);
+      _daySlot = next;
+      _dayKey = key;
+      _daySlot!.addListener(_onDayChanged);
+      widget.onSyncSlotChanged?.call(_daySlot);
+    } else {
+      _dayKey = key;
     }
-    return _dayIndex = _CgyyDayIndex(view, day);
   }
 
-  bool get _busy =>
-      _pending || widget.snapshot.status == FeatureLoadStatus.loading;
+  void _absorbSites(List<CgyyVenueSite> sites) {
+    _sites = List<CgyyVenueSite>.of(sites);
+    if (_campus != '全部' && !_sites.any((s) => s.campusName == _campus)) {
+      _campus = '全部';
+    }
+    _saveToStorage();
+  }
 
-  void _consume() {
-    final snapshot = widget.snapshot;
-    if (identical(snapshot, _consumed) ||
-        (!const {
-              FeatureLoadStatus.success,
-              FeatureLoadStatus.stale,
-              FeatureLoadStatus.empty,
-            }.contains(snapshot.status) &&
-            !(snapshot.status == FeatureLoadStatus.loading &&
-                snapshot.evidence?.origin == DataOrigin.persisted)))
-      return;
-    if (_afterRevision != null &&
-        (snapshot.readContext?.requestRevision ?? -1) <= _afterRevision!)
-      return;
-    _afterRevision = null;
-    _consumed = snapshot;
-    final details = snapshot.details;
-    if (details.isNotEmpty && details.every((d) => d.space is CgyySiteRecord)) {
-      _sites = details.map((d) => d.space! as CgyySiteRecord).toList();
-      if (_campus != '全部' && !_sites.any((s) => s.campusName == _campus))
-        _campus = '全部';
+  void _onSitesChanged() {
+    if (!mounted) return;
+    final state = _sitesSlot.value;
+    final result = state.data;
+    if (result != null) {
+      _absorbSites(result.data);
       final choices = _visibleSites;
-      if (choices.isNotEmpty && snapshot.status == FeatureLoadStatus.success) {
+      if (_daySlot == null && choices.isNotEmpty) {
         final previous = choices.where((s) => s.id == _site);
         final next = previous.isEmpty ? choices.first : previous.single;
         final generation = _generation;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted ||
-              generation != _generation ||
-              !identical(snapshot, widget.snapshot))
-            return;
-          if (!TickerMode.valuesOf(context).enabled) {
-            _consumed = null;
-            return;
-          }
-          _selectSite(next.id, widget.query.date ?? _parseDay(next.queryDate));
+          if (!mounted || generation != _generation || _daySlot != null) return;
+          if (!TickerMode.valuesOf(context).enabled) return;
+          unawaited(
+            _selectSite(next.id, _parseDay(_date) ?? widget.initialDate),
+          );
         });
       }
-    } else if (_day case final day?) {
-      _site = day.venueSiteId;
     }
-    _saveToStorage();
-    final valid = _actions.keys.toSet();
-    _selected.removeWhere((key) => !valid.contains(key));
+    setState(() {});
   }
 
-  List<CgyySiteRecord> get _visibleSites {
+  void _onDayChanged() {
+    if (!mounted) return;
+    final dayState = _daySlot?.value;
+    final day = dayState?.data?.data;
+    if (day != null) {
+      _lastDayState = dayState;
+      _site = day.venueSiteId;
+      _date = day.reservationDate;
+      _saveToStorage();
+    }
+    final valid = _actions.keys.toSet();
+    _selected.removeWhere((key) => !valid.contains(key));
+    setState(() {});
+  }
+
+  Future<void> _refreshSites({
+    required bool userInitiated,
+    required bool forceRefresh,
+  }) => widget.store.refreshDynamicSlot<ReadResult<List<CgyyVenueSite>>>(
+    _sitesKey,
+    userInitiated: userInitiated,
+    forceRefresh: forceRefresh,
+  );
+
+  Future<void> _refreshDaySlot(
+    CgyyDayKey key, {
+    required bool userInitiated,
+    required bool forceRefresh,
+  }) async {
+    final generation = ++_generation;
+    if (mounted) setState(() => _pending = true);
+    try {
+      await widget.store.refreshDynamicSlot<ReadResult<CgyyDayInfo>>(
+        key,
+        userInitiated: userInitiated,
+        forceRefresh: forceRefresh,
+      );
+    } finally {
+      if (mounted && generation == _generation) {
+        setState(() => _pending = false);
+      }
+    }
+  }
+
+  Future<void> refresh() async {
+    _selected.clear();
+    _lastDayState = null;
+    if (mounted) setState(() {});
+    final key = _dayKey;
+    if (key != null) {
+      await _refreshDaySlot(key, userInitiated: true, forceRefresh: true);
+    } else {
+      await _refreshSites(userInitiated: true, forceRefresh: true);
+    }
+  }
+
+  SlotState<ReadResult<CgyyDayInfo>>? get _viewState {
+    final current = _daySlot?.value;
+    if (current?.data != null) return current;
+    if (_busy && _lastDayState != null) return _lastDayState;
+    return current;
+  }
+
+  CgyyDayInfo? get _day => _viewState?.data?.data;
+
+  bool _canWriteState(SlotState<ReadResult<CgyyDayInfo>>? state) {
+    final res = state?.data;
+    if (state == null ||
+        res == null ||
+        state.stale ||
+        state.issue != null ||
+        res.partialError != null) {
+      return false;
+    }
+    final ev = res.evidence;
+    return ev == null || (ev.origin != DataOrigin.persisted && ev.complete);
+  }
+
+  _CgyyDayIndex _indexFor(CgyyDayInfo day, {required bool writesEnabled}) {
+    final cached = _dayIndex;
+    if (cached != null &&
+        identical(cached.day, day) &&
+        cached.writesEnabled == writesEnabled) {
+      return cached;
+    }
+    return _dayIndex = _CgyyDayIndex(day, writesEnabled: writesEnabled);
+  }
+
+  bool get _busy =>
+      _pending ||
+      (_daySlot?.value.isBusy ?? false) ||
+      (_daySlot == null && _sitesSlot.value.isBusy);
+
+  List<CgyyVenueSite> get _visibleSites {
     final counts = <int, int>{};
     for (final site in _sites) {
       counts[site.id] = (counts[site.id] ?? 0) + 1;
@@ -271,58 +427,97 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
   }
 
   Future<void> _selectSite(int id, DateTime? date) async {
-    if (widget.onQuery == null) return;
-    final generation = ++_generation;
+    final dateStr = _formatExplicitDate(date) ?? _date ?? _todayString();
+    final key = CgyyDayKey(
+      siteId: id,
+      date: dateStr,
+      hangzhou: widget.hangzhouVenue,
+    );
     _change(() {
       _site = id;
+      _date = dateStr;
       _selected.clear();
-      _pending = true;
     });
     _saveToStorage();
-    try {
-      await widget.onQuery!(
-        FeatureQuery(
-          view: FeatureQueryView.cgyyDayInfo,
-          siteId: id,
-          date: date,
-        ),
-      );
-    } finally {
-      if (mounted && generation == _generation) _change(() => _pending = false);
-    }
+    _bindDaySlot(key);
+    await _refreshDaySlot(key, userInitiated: false, forceRefresh: false);
   }
 
   DateTime? _parseDay(String? value) {
     if (value == null) return null;
     final date = DateTime.tryParse(value);
-    if (date == null || date.toIso8601String().split('T').first != value)
+    if (date == null || date.toIso8601String().split('T').first != value) {
       return null;
+    }
     return date;
   }
 
   @override
   Widget build(BuildContext context) {
-    final snapshot = widget.snapshot;
-    if (_dayOf(snapshot) != null) _lastDaySnapshot = snapshot;
-    final view = _view;
-    final day = _dayOf(view);
-    if ((_sites.isEmpty || snapshot.evidence?.origin == DataOrigin.persisted) &&
-        day == null)
-      // 缓存楼层先于网络到达；加载期间显示加载而不是通用列表，离线时才保留只读列表。
-      return _busy || snapshot.status == FeatureLoadStatus.loading
-          ? const LoadingPlaceholder()
-          : widget.fallback;
-    if (snapshot.details.any(
-      (d) =>
-          d.space is! CgyySiteRecord &&
-          d.space is! CgyyDayRecord &&
-          d.space is! CgyySlotRecord,
-    ))
-      return widget.fallback;
-    final dayIndex = day == null ? null : _indexFor(view, day);
+    final sitesState = _sitesSlot.value;
+    final currentDayState = _daySlot?.value;
+    if (currentDayState?.data != null) {
+      _lastDayState = currentDayState;
+    }
+    final viewState = _viewState;
+    final day = viewState?.data?.data;
+    final canWriteDay = _canWriteState(viewState);
+    final dayIndex = day == null
+        ? null
+        : _indexFor(day, writesEnabled: canWriteDay);
     final actions = _busy || dayIndex == null
         ? const <String, CgyyReserveAction>{}
         : dayIndex.eligibleActions;
+
+    return SlotVisibilityScope(
+      slots: [_sitesSlot, ?_daySlot],
+      child: _buildBody(
+        context,
+        sitesState: sitesState,
+        dayState: currentDayState,
+        viewState: viewState,
+        day: day,
+        dayIndex: dayIndex,
+        actions: actions,
+      ),
+    );
+  }
+
+  Widget _buildBody(
+    BuildContext context, {
+    required SlotState<ReadResult<List<CgyyVenueSite>>> sitesState,
+    required SlotState<ReadResult<CgyyDayInfo>>? dayState,
+    required SlotState<ReadResult<CgyyDayInfo>>? viewState,
+    required CgyyDayInfo? day,
+    required _CgyyDayIndex? dayIndex,
+    required Map<String, CgyyReserveAction> actions,
+  }) {
+    if (_sites.isEmpty && day == null) {
+      if (_busy || sitesState.isBusy) {
+        return const LoadingPlaceholder();
+      }
+      if (sitesState.issue case final issue?) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: FriendlyErrorCard(
+                error: issue,
+                onRetry: () => unawaited(refresh()),
+              ),
+            ),
+          ),
+        );
+      }
+      return UiStatePanel(
+        icon: Icons.meeting_room_outlined,
+        title: widget.hangzhouVenue ? '暂无杭州空间场馆' : '暂无研讨室预约站点',
+      );
+    }
+
+    final dayIssue = dayState?.issue ?? dayState?.data?.partialError;
+
     return Column(
       children: [
         buildInlineChips(context),
@@ -332,12 +527,19 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
               day == null &&
                   (_busy || (_site == null && _visibleSites.isNotEmpty))
               ? const LoadingPlaceholder()
-              : snapshot.status == FeatureLoadStatus.failure ||
-                    (day == null && snapshot.error != null)
-              ? widget.fallback
-              // 没有可读日表的有效场地时退回通用列表，不显示空白页。
-              : day == null && _site == null
-              ? widget.fallback
+              : day == null && dayIssue != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: FriendlyErrorCard(
+                        error: dayIssue,
+                        onRetry: () => unawaited(refresh()),
+                      ),
+                    ),
+                  ),
+                )
               : day == null
               ? UiStatePanel(
                   icon: Icons.meeting_room_outlined,
@@ -351,7 +553,13 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
                     builder: (context) {
                       _readyAfterTransition = true;
                       return RepaintBoundary(
-                        child: _table(context, view, day, dayIndex!, actions),
+                        child: _table(
+                          context,
+                          viewState!,
+                          day,
+                          dayIndex!,
+                          actions,
+                        ),
                       );
                     },
                   ),
@@ -365,22 +573,24 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
   String _selectionLabel(List<CgyyReserveAction> selected) {
     final first = selected.first;
     final sites = _sites.where((s) => s.id == first.venueSiteId);
-    final slots = widget.snapshot.details
-        .map((d) => d.space)
-        .whereType<CgyySlotRecord>()
+    final day = _day;
+    final space = day?.spaces
         .where(
-          (p) =>
-              p.spaceId == first.spaceId && p.venueSiteId == first.venueSiteId,
+          (s) =>
+              s.spaceId == first.spaceId &&
+              s.venueSiteId == first.venueSiteId &&
+              s.venueSpaceGroupId == first.venueSpaceGroupId,
         )
-        .toList();
-    final ranges = [
+        .firstOrNull;
+    final ranges = <String>[
       for (final action in selected)
-        for (final p in slots.where((p) => p.timeId == action.timeId))
-          '${p.beginTime ?? ''}–${p.endTime ?? ''}',
+        if (day != null)
+          for (final time in day.timeSlots.where((t) => t.id == action.timeId))
+            '${time.beginTime}–${time.endTime}',
     ];
     return [
       if (sites.length == 1) _siteLabel(sites.single),
-      if (slots.isNotEmpty) slots.first.spaceName,
+      if (space != null) space.spaceName,
       first.reservationDate,
       ranges.join('、'),
     ].join('\n');
@@ -401,7 +611,7 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
 
   static final _venueSuffixPattern = RegExp(r'研讨室$');
 
-  String _siteLabel(CgyySiteRecord site) {
+  String _siteLabel(CgyyVenueSite site) {
     final venue = site.venueName.trim();
     final floor = site.siteName.trim();
     final short = venue.replaceFirst(_venueSuffixPattern, '');
@@ -475,13 +685,17 @@ class CgyySlotLegend extends StatelessWidget {
 final class _CgyyFlowMemory {
   const _CgyyFlowMemory({
     required this.cacheEpoch,
+    required this.hangzhou,
     required this.sites,
     required this.campus,
     required this.site,
+    required this.date,
   });
 
   final int cacheEpoch;
-  final List<CgyySiteRecord> sites;
+  final bool hangzhou;
+  final List<CgyyVenueSite> sites;
   final String campus;
   final int? site;
+  final String? date;
 }

@@ -5,6 +5,7 @@ extension CgyyReservationChoices on CgyyReservationFlowState {
     final campuses = _sites.map((s) => s.campusName).toSet().toList()
       ..sort((a, b) => _campusRank(a).compareTo(_campusRank(b)));
     final day = _day;
+    final dayFailed = _daySlot?.value.issue != null && day == null;
     final dates = [
       for (final date in day?.availableDates.toSet() ?? const <String>{})
         if (_parseDay(date) != null) date,
@@ -21,11 +22,7 @@ extension CgyyReservationChoices on CgyyReservationFlowState {
                   FilterChip(
                     key: const ValueKey('cgyy-date-placeholder'),
                     label: Text(
-                      day == null &&
-                              widget.snapshot.status !=
-                                  FeatureLoadStatus.failure
-                          ? '正在读取日期'
-                          : '暂无可选日期',
+                      day == null && !dayFailed ? '正在读取日期' : '暂无可选日期',
                     ),
                     onSelected: null,
                   ),
@@ -37,7 +34,7 @@ extension CgyyReservationChoices on CgyyReservationFlowState {
                       tooltip: date,
                       label: Text(_dateLabel(date)),
                       selected: day!.reservationDate == date,
-                      onSelected: _busy || widget.onQuery == null
+                      onSelected: _busy
                           ? null
                           : (_) => unawaited(
                               _selectSite(day.venueSiteId, _parseDay(date)),
@@ -57,8 +54,7 @@ extension CgyyReservationChoices on CgyyReservationFlowState {
                       key: ValueKey('cgyy-campus-${_campusLabel(campus)}'),
                       label: Text(_campusLabel(campus)),
                       selected: _campus == campus,
-                      onSelected:
-                          _busy || widget.onQuery == null || _sites.isEmpty
+                      onSelected: _busy || _sites.isEmpty
                           ? null
                           : (_) => _selectCampus(campus, day),
                     ),
@@ -98,13 +94,14 @@ extension CgyyReservationChoices on CgyyReservationFlowState {
                   key: ValueKey('cgyy-site-${site.id}'),
                   label: Text(_siteLabel(site)),
                   selected: _site == site.id,
-                  onSelected: _busy || widget.onQuery == null
+                  onSelected: _busy
                       ? null
                       : (_) => unawaited(
                           _selectSite(
                             site.id,
                             _parseDay(day?.reservationDate) ??
-                                widget.query.date,
+                                _parseDay(_date) ??
+                                widget.initialDate,
                           ),
                         ),
                 ),
@@ -114,7 +111,7 @@ extension CgyyReservationChoices on CgyyReservationFlowState {
     );
   }
 
-  void _selectCampus(String campus, CgyyDayRecord? day) {
+  void _selectCampus(String campus, CgyyDayInfo? day) {
     _change(() {
       _campus = campus;
       _selected.clear();
@@ -126,7 +123,9 @@ extension CgyyReservationChoices on CgyyReservationFlowState {
     unawaited(
       _selectSite(
         (previous.isEmpty ? sites.first : previous.single).id,
-        _parseDay(day?.reservationDate) ?? widget.query.date,
+        _parseDay(day?.reservationDate) ??
+            _parseDay(_date) ??
+            widget.initialDate,
       ),
     );
   }

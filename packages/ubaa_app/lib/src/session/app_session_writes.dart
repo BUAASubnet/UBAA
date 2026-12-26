@@ -206,8 +206,9 @@ mixin AppSessionWrites {
     return false;
   }
 
-  Future<FeatureResult> fetchCgyyPurposes({bool forceRefresh = false}) =>
-      requireActiveWriteClient().cgyyPurposeTypes(forceRefresh: forceRefresh);
+  Future<ReadResult<CgyyPurposeTypes>> fetchCgyyPurposes({
+    bool forceRefresh = false,
+  }) => requireActiveWriteClient().cgyyPurposeTypes(forceRefresh: forceRefresh);
 
   Future<CgyyLockDisplaySession> openCgyyLockDisplay() =>
       requireActiveWriteClient().openCgyyLockDisplay();

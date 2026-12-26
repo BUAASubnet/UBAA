@@ -25,17 +25,11 @@ const defaults = CgyyReservationDefaults(
   activityContent: '讨论',
   joiners: '合成人员',
 );
-const purposes = FeatureResult.success(
-  details: [
-    FeatureDetail(
-      title: '合成用途',
-      presentation: CgyyPurposePresentation(
-        key: 37,
-        name: '合成用途',
-        isStaticFallback: false,
-      ),
-    ),
-  ],
+const purposes = ReadResult<CgyyPurposeTypes>(
+  data: CgyyPurposeTypes(
+    items: <CgyyPurposeType>[CgyyPurposeType(key: 37, name: '合成用途')],
+    source: CgyyPurposeSource.upstream,
+  ),
 );
 
 void main() {
@@ -215,7 +209,12 @@ Future<void> open(
                   saveDefaults: (v) async => saved.add(v),
                   loadPurposes: (_) async => purposesAvailable
                       ? purposes
-                      : const FeatureResult.empty(),
+                      : const ReadResult<CgyyPurposeTypes>(
+                          data: CgyyPurposeTypes(
+                            items: <CgyyPurposeType>[],
+                            source: CgyyPurposeSource.upstream,
+                          ),
+                        ),
                 ),
               ),
             ),

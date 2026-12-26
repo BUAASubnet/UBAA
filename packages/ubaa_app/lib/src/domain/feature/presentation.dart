@@ -6,13 +6,11 @@ import 'presentation/bykc_models.dart';
 import 'spoc_files.dart';
 
 export 'presentation/bykc_models.dart';
-export 'presentation/cgyy_models.dart';
 
 part 'presentation/schedule.dart';
 part 'presentation/exam.dart';
 part 'presentation/grade.dart';
 part 'presentation/assignment.dart';
-part 'presentation/cgyy.dart';
 part 'presentation/bykc.dart';
 
 sealed class FeaturePresentation {

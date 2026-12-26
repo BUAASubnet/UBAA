@@ -13,6 +13,7 @@ FakeBridgeAdapter featureAdapter({
   FutureOr<ReadResult<YgdkRecordsPage>> Function(YgdkRecordsKey)?
   readYgdkRecords,
   FutureOr<ReadResult<List<SigninClass>>> Function()? readSigninToday,
+  FutureOr<Object> Function(CgyyKey)? readCgyy,
   Future<List<HomeTodo>> Function()? homeTodos,
   void Function(FakeBridgeSessionClient)? configure,
   int mutationSeq = 1,
@@ -81,10 +82,8 @@ FakeBridgeAdapter featureAdapter({
         FeatureId.bykc,
         const FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
       ),
-      CoreSlotId.cgyyOrders => read(
-        FeatureId.cgyy,
-        const FeatureQuery(view: FeatureQueryView.cgyyOrders),
-      ),
+      CoreSlotId.cgyyOrders =>
+        readCgyy?.call(const CgyyOrdersKey()) ?? client.defaultCoreValue(id),
       CoreSlotId.spocAssignments => read(FeatureId.spoc, const FeatureQuery()),
       CoreSlotId.judgeSummaries => read(FeatureId.judge, const FeatureQuery()),
       CoreSlotId.ygdk =>
@@ -150,30 +149,9 @@ FakeBridgeAdapter featureAdapter({
       ),
       YgdkRecordsKey() =>
         readYgdkRecords?.call(key) ?? client.defaultDynamicValue(key),
-      CgyyDayKey(:final siteId, :final date, :final hangzhou) => read(
-        hangzhou ? FeatureId.hangzhouCgyy : FeatureId.cgyy,
-        FeatureQuery(
-          view: siteId == 0
-              ? FeatureQueryView.summary
-              : FeatureQueryView.cgyyDayInfo,
-          siteId: siteId == 0 ? null : siteId,
-          date: DateTime.tryParse(date),
-        ),
-      ),
-      CgyyOrderDetailKey(:final orderId) => read(
-        FeatureId.cgyy,
-        FeatureQuery(view: FeatureQueryView.cgyyOrderDetail, orderId: orderId),
-      ),
-      CgyyOrdersKey(:final page, :final size, :final hangzhou) => read(
-        hangzhou ? FeatureId.hangzhouCgyy : FeatureId.cgyy,
-        FeatureQuery(view: FeatureQueryView.cgyyOrders, page: page, size: size),
-      ),
+      CgyyKey() => readCgyy?.call(key) ?? client.defaultDynamicValue(key),
       LibbookKey() => readLibrary?.call(key) ?? client.defaultDynamicValue(key),
       LibraryLoansKey() => client.defaultDynamicValue(key),
-      CgyySitesKey(:final hangzhou) => read(
-        hangzhou ? FeatureId.hangzhouCgyy : FeatureId.cgyy,
-        const FeatureQuery(view: FeatureQueryView.summary),
-      ),
       BykcStatisticsKey() => read(
         FeatureId.bykc,
         const FeatureQuery(view: FeatureQueryView.bykcStatistics),

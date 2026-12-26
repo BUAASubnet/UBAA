@@ -7,95 +7,41 @@ typedef _CgyySlotCoord = ({
   int timeId,
 });
 
-typedef _CgyySlotLookup = ({FeatureDetail? detail, int count});
+typedef _CgyySlotLookup = ({CgyySlotStatus? slot, int count});
 
-/// 预先把单日快照索引化，避免表格构建和过滤反复全表扫描。
+/// 预先把单日 [CgyyDayInfo] 索引化，避免表格构建和过滤反复全表扫描。
 final class _CgyyDayIndex {
-  _CgyyDayIndex(this.view, this.day) {
-    final timeSlotCounts = <int, int>{};
-    for (final time in day.timeSlots) {
-      timeSlotCounts[time.id] = (timeSlotCounts[time.id] ?? 0) + 1;
-    }
-
-    final spaceCounts = <({int spaceId, int venueSiteId, int? groupId}), int>{};
-    for (final space in day.spaces) {
-      final key = (
-        spaceId: space.spaceId,
-        venueSiteId: space.venueSiteId,
-        groupId: space.venueSpaceGroupId,
-      );
-      spaceCounts[key] = (spaceCounts[key] ?? 0) + 1;
-    }
-
-    final pairCounts = <({int spaceId, int timeId}), int>{};
-    final slotDetails = <(FeatureDetail, CgyySlotRecord)>[];
+  _CgyyDayIndex(this.day, {required this.writesEnabled}) {
+    final knownTimeIds = <int>{for (final time in day.timeSlots) time.id};
     final extraIds = <int>{};
-    for (final detail in view.details) {
-      final p = detail.space;
-      if (p is! CgyySlotRecord) continue;
-      slotDetails.add((detail, p));
-      if (!timeSlotCounts.containsKey(p.timeId)) {
-        extraIds.add(p.timeId);
+    for (final space in day.spaces) {
+      for (final slot in space.slots) {
+        if (!knownTimeIds.contains(slot.timeId)) {
+          extraIds.add(slot.timeId);
+        }
+        final coord = (
+          spaceId: space.spaceId,
+          venueSiteId: space.venueSiteId,
+          venueSpaceGroupId: space.venueSpaceGroupId,
+          timeId: slot.timeId,
+        );
+        final existing = _slots[coord];
+        _slots[coord] = existing == null
+            ? (slot: slot, count: 1)
+            : (slot: null, count: existing.count + 1);
       }
-      final pair = (spaceId: p.spaceId, timeId: p.timeId);
-      pairCounts[pair] = (pairCounts[pair] ?? 0) + 1;
-      final coord = (
-        spaceId: p.spaceId,
-        venueSiteId: p.venueSiteId,
-        venueSpaceGroupId: p.venueSpaceGroupId,
-        timeId: p.timeId,
-      );
-      final existing = _slots[coord];
-      _slots[coord] = existing == null
-          ? (detail: detail, count: 1)
-          : (detail: null, count: existing.count + 1);
     }
-
     extraTimeIds = extraIds;
-
-    final eligible = <String, CgyyReserveAction>{};
-    for (final (detail, p) in slotDetails) {
-      final action = detail.action<CgyyReserveAction>();
-      if (action == null ||
-          action.eligibility != ActionEligibility.allowed ||
-          action.venueSiteId <= 0 ||
-          action.spaceId <= 0 ||
-          action.timeId <= 0 ||
-          action.timeOrdinal < 0 ||
-          (action.venueSpaceGroupId != null &&
-              action.venueSpaceGroupId! <= 0) ||
-          action.venueSiteId != day.venueSiteId ||
-          action.venueSiteId != p.venueSiteId ||
-          action.reservationDate.trim() != day.reservationDate ||
-          p.reservationDate != day.reservationDate ||
-          action.spaceId != p.spaceId ||
-          action.timeId != p.timeId ||
-          action.venueSpaceGroupId != p.venueSpaceGroupId ||
-          timeSlotCounts[p.timeId] != 1 ||
-          spaceCounts[(
-                spaceId: p.spaceId,
-                venueSiteId: p.venueSiteId,
-                groupId: p.venueSpaceGroupId,
-              )] !=
-              1 ||
-          pairCounts[(spaceId: p.spaceId, timeId: p.timeId)] != 1) {
-        continue;
-      }
-      eligible[uiCgyyActionKey(action)] = action;
-    }
-    eligibleActions = eligible;
+    eligibleActions = day.eligibleActions(writesEnabled: writesEnabled);
   }
 
-  final FeatureSnapshot view;
-  final CgyyDayRecord day;
+  final CgyyDayInfo day;
+  final bool writesEnabled;
   final Map<_CgyySlotCoord, _CgyySlotLookup> _slots = {};
   late final Set<int> extraTimeIds;
   late final Map<String, CgyyReserveAction> eligibleActions;
 
-  _CgyySlotLookup? slotFor(
-    CgyySpacePresentation space,
-    CgyyTimePresentation time,
-  ) =>
+  _CgyySlotLookup? slotFor(CgyySpaceAvailability space, CgyyTimeSlot time) =>
       _slots[(
         spaceId: space.spaceId,
         venueSiteId: space.venueSiteId,
@@ -103,10 +49,10 @@ final class _CgyyDayIndex {
         timeId: time.id,
       )];
 
-  String? slotKey(CgyySpacePresentation space, CgyyTimePresentation time) {
+  String? slotKey(CgyySpaceAvailability space, CgyyTimeSlot time) {
     final lookup = slotFor(space, time);
     if (lookup == null || lookup.count != 1) return null;
-    final action = lookup.detail?.action<CgyyReserveAction>();
+    final action = lookup.slot?.reserveAction(writesEnabled: writesEnabled);
     return action == null ? null : uiCgyyActionKey(action);
   }
 }
@@ -130,10 +76,10 @@ typedef _CgyyTableLayout = ({
 });
 
 typedef _CgyyTableData = ({
-  CgyyDayRecord day,
+  CgyyDayInfo day,
   _CgyyDayIndex dayIndex,
-  List<CgyySpacePresentation> spaces,
-  List<CgyyTimePresentation> times,
+  List<CgyySpaceAvailability> spaces,
+  List<CgyyTimeSlot> times,
   Map<String, CgyyReserveAction> actions,
 });
 
@@ -143,9 +89,13 @@ extension CgyyReservationTable on CgyyReservationFlowState {
 
   /// 不看加载状态的可预约集合，供“只看可预约”在切换期间保持表格稳定。
   Map<String, CgyyReserveAction> get _eligibleActions {
-    final day = _day;
+    final viewState = _viewState;
+    final day = viewState?.data?.data;
     if (day == null) return const {};
-    return _indexFor(_view, day).eligibleActions;
+    return _indexFor(
+      day,
+      writesEnabled: _canWriteState(viewState),
+    ).eligibleActions;
   }
 
   _CgyyCellStyles _cellStyles(BuildContext context) {
@@ -219,8 +169,8 @@ extension CgyyReservationTable on CgyyReservationFlowState {
 
   Widget _table(
     BuildContext context,
-    FeatureSnapshot view,
-    CgyyDayRecord day,
+    SlotState<ReadResult<CgyyDayInfo>> viewState,
+    CgyyDayInfo day,
     _CgyyDayIndex dayIndex,
     Map<String, CgyyReserveAction> actions,
   ) {
@@ -234,18 +184,13 @@ extension CgyyReservationTable on CgyyReservationFlowState {
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final rowHeight = 56 * scale;
     final headerHeight = 62 * scale;
-    final allTimes = <CgyyTimePresentation>[
+    final allTimes = <CgyyTimeSlot>[
       ...day.timeSlots,
       for (final id in dayIndex.extraTimeIds)
-        CgyyTimePresentation(
-          id: id,
-          beginTime: '',
-          endTime: '',
-          label: '时段 $id',
-        ),
+        CgyyTimeSlot(id: id, beginTime: '', endTime: '', label: '时段 $id'),
     ];
     final eligible = dayIndex.eligibleActions;
-    bool open(CgyySpacePresentation space, CgyyTimePresentation time) {
+    bool open(CgyySpaceAvailability space, CgyyTimeSlot time) {
       final key = dayIndex.slotKey(space, time);
       return key != null && eligible.containsKey(key);
     }
@@ -263,6 +208,8 @@ extension CgyyReservationTable on CgyyReservationFlowState {
           ]
         : allTimes;
 
+    final staleError = viewState.issue ?? viewState.data?.partialError;
+
     if (spaces.isEmpty && _busy) {
       return const Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -274,8 +221,11 @@ extension CgyyReservationTable on CgyyReservationFlowState {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (view.status == FeatureLoadStatus.stale && view.error != null)
-            FriendlyErrorCard(error: view.error!, onRetry: widget.onRetry),
+          if (staleError != null)
+            FriendlyErrorCard(
+              error: staleError,
+              onRetry: () => unawaited(refresh()),
+            ),
           Expanded(
             child: UiStatePanel(
               icon: Icons.event_busy_outlined,
@@ -305,8 +255,11 @@ extension CgyyReservationTable on CgyyReservationFlowState {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (view.status == FeatureLoadStatus.stale && view.error != null)
-          FriendlyErrorCard(error: view.error!, onRetry: widget.onRetry),
+        if (staleError != null)
+          FriendlyErrorCard(
+            error: staleError,
+            onRetry: () => unawaited(refresh()),
+          ),
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) =>
@@ -393,7 +346,7 @@ extension CgyyReservationTable on CgyyReservationFlowState {
     double roomWidth,
     double timeWidth,
     double headerHeight,
-    List<CgyyTimePresentation> times,
+    List<CgyyTimeSlot> times,
     _CgyyCellStyles styles,
   ) => Material(
     color: styles.surfaceColor,
@@ -432,7 +385,7 @@ extension CgyyReservationTable on CgyyReservationFlowState {
   );
 
   Widget _roomRow(
-    CgyySpacePresentation space,
+    CgyySpaceAvailability space,
     _CgyyTableData data,
     _CgyyTableLayout layout,
     double timeWidth,
@@ -486,28 +439,29 @@ extension CgyyReservationTable on CgyyReservationFlowState {
       value.startsWith('0') && value.length > 4 ? value.substring(1) : value;
 
   Widget _slotCell(
-    CgyyDayRecord day,
+    CgyyDayInfo day,
     _CgyyDayIndex dayIndex,
-    CgyySpacePresentation space,
-    CgyyTimePresentation time,
+    CgyySpaceAvailability space,
+    CgyyTimeSlot time,
     Map<String, CgyyReserveAction> actions,
     _CgyyCellStyles styles,
   ) {
     final lookup = dayIndex.slotFor(space, time);
-    final detail = lookup?.count == 1 ? lookup!.detail : null;
-    final candidate = detail?.action<CgyyReserveAction>();
+    final slot = lookup?.count == 1 ? lookup!.slot : null;
+    final candidate = slot?.reserveAction(
+      writesEnabled: dayIndex.writesEnabled,
+    );
     final key = candidate == null ? null : uiCgyyActionKey(candidate);
     final allowed = key != null && actions.containsKey(key);
     final selected = allowed && _selected.contains(key);
     final colors = Theme.of(context).colorScheme;
     // 杭州场馆按官网 `getReservationSpaceText`：管理员占用说明（如“教学使用”）优先；
     // 按人数预约（`reservationTotalNum > 1`）的场地显示“已约/总数”；其余已约满显示“已售”。
-    final slot = detail?.space;
-    final total = _day?.reservationTotalNum ?? 0;
-    final capacity = widget.hangzhouVenue && total > 1 && slot is CgyySlotRecord
+    final total = day.reservationTotalNum ?? 0;
+    final capacity = widget.hangzhouVenue && total > 1 && slot != null
         ? '${slot.alreadyNum ?? 0}/$total'
         : null;
-    final note = !widget.hangzhouVenue || allowed || slot is! CgyySlotRecord
+    final note = !widget.hangzhouVenue || allowed || slot == null
         ? null
         : slot.adminRemark ??
               capacity ??

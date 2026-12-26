@@ -37,6 +37,7 @@ class UiShellHeaderSpec {
     required String rootTitle,
     required Future<void> Function()? refreshAction,
     Widget? trailingAction,
+    String? titleOverride,
     bool backTooltip = true,
   }) => uiShellHeader(
     context,
@@ -47,6 +48,7 @@ class UiShellHeaderSpec {
     rootTitle: rootTitle,
     syncStatus: syncStatusBuilder(feature, touchRefresh ? null : refreshAction),
     trailingAction: trailingAction,
+    titleOverride: titleOverride,
     backTooltip: backTooltip,
   );
 }
@@ -60,6 +62,7 @@ AppBar uiShellHeader(
   required String rootTitle,
   required Widget syncStatus,
   Widget? trailingAction,
+  String? titleOverride,
   bool backTooltip = true,
 }) {
   final visiblePage = spec.visiblePage;
@@ -79,11 +82,12 @@ AppBar uiShellHeader(
     title: ValueListenableBuilder<(FeatureSnapshot, String)?>(
       valueListenable: visiblePage,
       builder: (context, page, _) => Text(
-        feature == FeatureId.schedule
-            ? '课表'
-            : feature != null
-            ? (page?.$1.feature == feature ? page!.$2 : feature.title)
-            : rootTitle,
+        titleOverride ??
+            (feature == FeatureId.schedule
+                ? '课表'
+                : feature != null
+                ? (page?.$1.feature == feature ? page!.$2 : feature.title)
+                : rootTitle),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),

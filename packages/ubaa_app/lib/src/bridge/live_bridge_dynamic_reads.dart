@@ -6,7 +6,6 @@ import 'assignments/projection.dart';
 import 'features/academic/graduate_projection.dart';
 import 'features/academic/projection.dart';
 import 'features/bykc/projection.dart';
-import 'features/cgyy/projection.dart';
 import 'features/spoc/judge_scan_projection.dart';
 import 'features/spoc/projection.dart';
 import 'support/mapping.dart';
@@ -223,7 +222,7 @@ Future<Object> _fetchLibbook(
   }
 }
 
-Future<FeatureResult> _fetchCgyy(
+Future<Object> _fetchCgyy(
   BridgeClient client,
   CgyyKey key,
   String accountId,
@@ -231,23 +230,39 @@ Future<FeatureResult> _fetchCgyy(
   final campus = key.hangzhou ? CampusArea.hangzhou : CampusArea.beijing;
   switch (key) {
     case CgyySitesKey():
-      final today = homeDateKey(homeCampusTime(DateTime.now()));
       final (data, meta) = await client.cgyySites(campus: campus);
-      final sites = bridgeProjectCgyySites(data, meta.route, today, key);
-      return key.hangzhou
-          ? sites
-          : bridgeOnlineRead(
-              sites,
-              complete: meta.complete,
-              accountId: accountId,
-            );
+      if (key.hangzhou) {
+        return ReadResult<List<CgyyVenueSite>>(
+          data: data,
+          resolvedRoute: meta.route,
+        );
+      }
+      return ReadResult<List<CgyyVenueSite>>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: DataEvidence(
+          accountId: accountId,
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: meta.complete,
+          savedForOffline: false,
+        ),
+        partialError: meta.complete
+            ? null
+            : const UiError(
+                code: UbaaErrorCode.upstreamUnavailable,
+                title: '读取不完整',
+                message: '学校只返回了部分数据。',
+                retryable: true,
+              ),
+      );
     case CgyyDayKey():
       final (data, meta) = await client.cgyyDayInfo(
         campus: campus,
         siteId: key.siteId,
         date: key.date,
       );
-      return bridgeMapCgyyDayInfo(data, meta.route);
+      return ReadResult<CgyyDayInfo>(data: data, resolvedRoute: meta.route);
     case CgyyOrderDetailKey():
       final (data, meta) = bridgeRequireOnlineRead(
         await client.cgyyOrderDetail(
@@ -255,7 +270,7 @@ Future<FeatureResult> _fetchCgyy(
           mode: BridgeReadMode.auto,
         ),
       );
-      return bridgeMapCgyyOrderDetailResult(data, meta.route);
+      return ReadResult<CgyyOrder>(data: data, resolvedRoute: meta.route);
     case CgyyOrdersKey():
       final (data, meta) = bridgeRequireOnlineRead(
         await client.cgyyOrders(
@@ -265,13 +280,38 @@ Future<FeatureResult> _fetchCgyy(
           mode: BridgeReadMode.auto,
         ),
       );
+      final pageInfo = PageInfo(
+        page: data.number + 1,
+        size: data.size <= 0 ? 1 : data.size,
+        total: data.totalElements < 0 ? 0 : data.totalElements,
+        totalPages: data.totalPages > 0 ? data.totalPages : null,
+      );
       if (key.hangzhou) {
-        return bridgeMapHangzhouCgyyOrdersResult(data, meta.route);
+        return ReadResult<CgyyOrdersPage>(
+          data: data,
+          resolvedRoute: meta.route,
+          pagination: pageInfo,
+        );
       }
-      return bridgeOnlineRead(
-        bridgeMapCgyyOrdersResult(data, meta.route),
-        complete: meta.complete,
-        accountId: accountId,
+      return ReadResult<CgyyOrdersPage>(
+        data: data,
+        resolvedRoute: meta.route,
+        pagination: pageInfo,
+        evidence: DataEvidence(
+          accountId: accountId,
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: meta.complete,
+          savedForOffline: false,
+        ),
+        partialError: meta.complete
+            ? null
+            : const UiError(
+                code: UbaaErrorCode.upstreamUnavailable,
+                title: '读取不完整',
+                message: '学校只返回了部分数据。',
+                retryable: true,
+              ),
       );
   }
 }

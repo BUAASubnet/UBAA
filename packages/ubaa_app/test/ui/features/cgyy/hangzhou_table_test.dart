@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/store/resource_keys.dart';
+import 'package:ubaa_app/src/store/resource_store.dart';
 import 'package:ubaa_app/src/ui/features/cgyy/reservation_flow.dart';
 import 'package:ubaa_app/src/ui/write/cgyy/draft.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
   testWidgets('杭州同一房间可选三个以上且不要求相邻的时段', (tester) async {
@@ -35,30 +38,19 @@ void main() {
   });
 }
 
-FeatureDetail _free(int timeId, int ordinal, {int? already}) => FeatureDetail(
-  title: '$timeId',
-  space: CgyySlotRecord(
+CgyySlotStatus _free(int timeId, int ordinal, {int? already}) => CgyySlotStatus(
+  timeId: timeId,
+  reservationStatus: 1,
+  reservationEligibility: ActionEligibility.allowed,
+  alreadyNum: already,
+  reservationTarget: CgyyReservationTarget(
     venueSiteId: 701,
     reservationDate: '2026-11-27',
     spaceId: 1,
-    spaceName: '2006 合成室',
     timeId: timeId,
-    beginTime: '$timeId:00',
-    endTime: '${timeId + 1}:00',
-    reservationStatus: 1,
-    alreadyNum: already,
+    venueSpaceGroupId: null,
+    timeOrdinal: ordinal,
   ),
-  actions: [
-    CgyyReserveAction(
-      venueSiteId: 701,
-      reservationDate: '2026-11-27',
-      spaceId: 1,
-      timeId: timeId,
-      venueSpaceGroupId: null,
-      timeOrdinal: ordinal,
-      eligibility: ActionEligibility.allowed,
-    ),
-  ],
 );
 
 Future<void> _pumpFree(
@@ -72,71 +64,50 @@ Future<void> _pumpFree(
   addTearDown(tester.view.resetPhysicalSize);
   final draft = CgyyFormDraft();
   addTearDown(draft.dispose);
+  final client = FakeBridgeSessionClient();
+  final store = ResourceStore(client: client);
+  addTearDown(store.dispose);
+  final key = CgyyDayKey(siteId: 701, date: '2026-11-27', hangzhou: hangzhou);
+  final day = ReadResult<CgyyDayInfo>(
+    resolvedRoute: ConnectionMode.direct,
+    data: CgyyDayInfo(
+      reservationTotalNum: total,
+      venueSiteId: 701,
+      reservationDate: '2026-11-27',
+      availableDates: const ['2026-11-27'],
+      timeSlots: const [
+        CgyyTimeSlot(id: 10, beginTime: '10:00', endTime: '11:00', label: '上午'),
+        CgyyTimeSlot(id: 11, beginTime: '11:00', endTime: '12:00', label: '上午'),
+        CgyyTimeSlot(id: 12, beginTime: '12:00', endTime: '13:00', label: '下午'),
+        CgyyTimeSlot(id: 13, beginTime: '13:00', endTime: '14:00', label: '下午'),
+      ],
+      spaces: [
+        CgyySpaceAvailability(
+          spaceId: 1,
+          spaceName: '2006 合成室',
+          venueSiteId: 701,
+          slots: [
+            _free(10, 0, already: total == null ? null : 75),
+            _free(11, 1, already: total == null ? null : 2),
+            _free(12, 2),
+            _free(13, 3),
+          ],
+        ),
+      ],
+    ),
+  );
+  client.remoteDynamicData[key] = day;
+  store
+      .dynamicSlot<ReadResult<CgyyDayInfo>>(key)
+      .seed(day, updatedAt: DateTime.now());
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
         body: CgyyReservationFlow(
-          snapshot: FeatureSnapshot(
-            feature: hangzhou ? FeatureId.hangzhouCgyy : FeatureId.cgyy,
-            status: FeatureLoadStatus.success,
-            details: [
-              FeatureDetail(
-                title: '预约时间',
-                space: CgyyDayRecord(
-                  reservationTotalNum: total,
-                  venueSiteId: 701,
-                  reservationDate: '2026-11-27',
-                  availableDates: ['2026-11-27'],
-                  timeSlots: [
-                    CgyyTimePresentation(
-                      id: 10,
-                      beginTime: '10:00',
-                      endTime: '11:00',
-                      label: '上午',
-                    ),
-                    CgyyTimePresentation(
-                      id: 11,
-                      beginTime: '11:00',
-                      endTime: '12:00',
-                      label: '上午',
-                    ),
-                    CgyyTimePresentation(
-                      id: 12,
-                      beginTime: '12:00',
-                      endTime: '13:00',
-                      label: '下午',
-                    ),
-                    CgyyTimePresentation(
-                      id: 13,
-                      beginTime: '13:00',
-                      endTime: '14:00',
-                      label: '下午',
-                    ),
-                  ],
-                  spaces: [
-                    CgyySpacePresentation(
-                      spaceId: 1,
-                      spaceName: '2006 合成室',
-                      venueSiteId: 701,
-                    ),
-                  ],
-                ),
-              ),
-              _free(10, 0, already: total == null ? null : 75),
-              _free(11, 1, already: total == null ? null : 2),
-              _free(12, 2),
-              _free(13, 3),
-            ],
-          ),
-          query: FeatureQuery(
-            view: FeatureQueryView.cgyyDayInfo,
-            siteId: 701,
-            date: DateTime(2026, 11, 27),
-          ),
+          store: store,
           cacheEpoch: 0,
-          fallback: const Text('通用列表'),
-          onQuery: (_) async {},
-          onRetry: () async {},
+          initialSiteId: 701,
+          initialDate: DateTime(2026, 11, 27),
           onlyAvailable: false,
           hangzhouVenue: hangzhou,
           formContext: CgyyFormContext(draft: draft),

@@ -10,7 +10,7 @@ Future<HomeTodoProjection> homeTodoFixture(
   if (visible) {
     for (final source in request.snapshots.values) {
       for (final detail in source.details) {
-        if (_navigation(source.feature, detail.space ?? detail.presentation)
+        if (_navigation(source.feature, detail.presentation)
             case final navigation?) {
           todos.add(
             HomeTodo(
@@ -69,6 +69,30 @@ Future<HomeTodoProjection> homeTodoFixture(
         }
       }
     }
+    if (request.cgyyOrders case final cgyySlot?) {
+      final result = cgyySlot.data;
+      if (result != null) {
+        for (final order in result.data.content) {
+          final title =
+              order.venueName ?? order.theme ?? order.siteName ?? '研讨室预约';
+          todos.add(
+            HomeTodo(
+              id: 'cgyy:$title',
+              feature: FeatureId.cgyy,
+              title: title,
+              subtitle: order.venueSpaceName ?? '合成来源',
+              statusLabel: statuses[title] ?? '',
+              timeLabel: '明天 12:00 截止',
+              sortTime: request.now,
+              navigation: const FeatureReadNavigation(
+                feature: FeatureId.cgyy,
+                query: FeatureQuery(view: FeatureQueryView.cgyyOrders),
+              ),
+            ),
+          );
+        }
+      }
+    }
   }
   return HomeTodoProjection(todos);
 }
@@ -88,7 +112,6 @@ FeatureReadNavigation? _navigation(FeatureId feature, Object? p) {
       courseId: p.courseId,
       assignmentId: p.assignmentId,
     ),
-    CgyyOrderRecord() => const FeatureQuery(view: FeatureQueryView.cgyyOrders),
     ExamPresentation() => const FeatureQuery(
       view: FeatureQueryView.examArranged,
     ),

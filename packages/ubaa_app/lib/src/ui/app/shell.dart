@@ -20,7 +20,8 @@ import '../features/bhpan/write_flow.dart';
 import '../features/bykc/agenda_conflicts.dart';
 import '../features/bykc/detail_view.dart';
 import '../features/bykc/write_coordinator.dart';
-import '../features/cgyy/detail_view.dart' show CgyyDetailView;
+import '../features/cgyy/lock_display.dart' show UbaaCgyyLockDisplayView;
+import '../features/cgyy/page.dart' show CgyyOrderDetailPage, CgyyPage, CgyyTab;
 import '../features/classroom/page.dart' show ClassroomPage;
 import '../features/cloud_print/access.dart' show CloudPrintAccess;
 import '../features/course_hub/entries.dart';
@@ -188,7 +189,7 @@ abstract interface class UbaaShellHost {
   YgdkPhotoPicker? get ygdkCapturePhoto;
   CgyyLockDisplayOpen? get cgyyOpenLockDisplay;
   CgyyLockDisplayRead? get cgyyReadLockDisplay;
-  Future<FeatureResult> Function(bool)? get cgyyLoadPurposes;
+  Future<ReadResult<CgyyPurposeTypes>> Function(bool)? get cgyyLoadPurposes;
   Future<CgyyReservationDefaults?> Function()? get cgyyLoadDefaults;
   Future<void> Function(CgyyReservationDefaults)? get cgyySaveDefaults;
   HangzhouCgyyShellCallbacks? get cgyyHangzhou;

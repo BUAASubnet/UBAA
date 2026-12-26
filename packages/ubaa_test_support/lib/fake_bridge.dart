@@ -610,6 +610,43 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       resolvedRoute: ConnectionMode.direct,
       pagination: PageInfo(page: page, size: size, total: 0, hasMore: false),
     ),
+    CgyySitesKey() => const ReadResult<List<CgyyVenueSite>>(
+      data: <CgyyVenueSite>[],
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    CgyyDayKey(:final siteId, :final date) => ReadResult<CgyyDayInfo>(
+      data: CgyyDayInfo(
+        venueSiteId: siteId,
+        reservationDate: date,
+        availableDates: const <String>[],
+        timeSlots: const <CgyyTimeSlot>[],
+        spaces: const <CgyySpaceAvailability>[],
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    CgyyOrderDetailKey(:final orderId) => ReadResult<CgyyOrder>(
+      data: CgyyOrder(
+        id: orderId,
+        cancelEligibility: ActionEligibility.unknown,
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    CgyyOrdersKey(:final page, :final size) => ReadResult<CgyyOrdersPage>(
+      data: CgyyOrdersPage(
+        complete: true,
+        content: const <CgyyOrder>[],
+        totalElements: 0,
+        totalPages: 0,
+        size: size,
+        number: page,
+      ),
+      resolvedRoute: ConnectionMode.direct,
+      pagination: PageInfo(
+        page: page + 1,
+        size: size <= 0 ? 1 : size,
+        total: 0,
+      ),
+    ),
     _ => const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
   };
 
@@ -670,6 +707,18 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     CoreSlotId.signinToday => const ReadResult<List<SigninClass>>(
       data: <SigninClass>[],
       resolvedRoute: ConnectionMode.direct,
+    ),
+    CoreSlotId.cgyyOrders => const ReadResult<CgyyOrdersPage>(
+      data: CgyyOrdersPage(
+        complete: true,
+        content: <CgyyOrder>[],
+        totalElements: 0,
+        totalPages: 0,
+        size: 20,
+        number: 0,
+      ),
+      resolvedRoute: ConnectionMode.direct,
+      pagination: PageInfo(page: 1, size: 20, total: 0),
     ),
     CoreSlotId.scheduleToday => FeatureResult.empty(
       resolvedRoute: ConnectionMode.direct,
@@ -980,21 +1029,15 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       'signin:$courseId:$offsetMs';
 
   @override
-  Future<FeatureResult> cgyyPurposeTypes({bool forceRefresh = false}) async =>
-      const FeatureResult.success(
-        summary: '用途类型',
-        details: <FeatureDetail>[
-          FeatureDetail(
-            title: '学术研讨',
-            presentation: CgyyPurposePresentation(
-              key: 1,
-              name: '学术研讨',
-              isStaticFallback: false,
-            ),
-          ),
-        ],
-        resolvedRoute: ConnectionMode.direct,
-      );
+  Future<ReadResult<CgyyPurposeTypes>> cgyyPurposeTypes({
+    bool forceRefresh = false,
+  }) async => const ReadResult<CgyyPurposeTypes>(
+    data: CgyyPurposeTypes(
+      items: <CgyyPurposeType>[CgyyPurposeType(key: 1, name: '学术研讨')],
+      source: CgyyPurposeSource.upstream,
+    ),
+    resolvedRoute: ConnectionMode.direct,
+  );
 
   @override
   Future<CgyyLockDisplaySession> openCgyyLockDisplay() async =>

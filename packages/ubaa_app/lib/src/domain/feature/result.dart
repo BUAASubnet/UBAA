@@ -9,7 +9,6 @@ import 'presentation.dart';
 import 'overview.dart';
 import 'read_navigation.dart';
 import 'read_context.dart';
-import 'space_record.dart';
 
 enum FeatureLoadStatus { idle, loading, success, empty, stale, failure }
 
@@ -176,7 +175,6 @@ class FeatureDetail {
     this.fields = const <FeatureField>[],
     this.actions = const <FeatureAction>[],
     this.presentation,
-    this.space,
     this.readNavigation,
   });
 
@@ -185,7 +183,6 @@ class FeatureDetail {
   final List<FeatureField> fields;
   final List<FeatureAction> actions;
   final FeaturePresentation? presentation;
-  final SpaceRecord? space;
   final FeatureReadNavigation? readNavigation;
 
   /// 返回该详情中首个与 [T] 匹配的 typed action。

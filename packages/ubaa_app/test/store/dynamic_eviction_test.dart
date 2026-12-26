@@ -18,11 +18,11 @@ void main() {
       );
       const key = CgyyDayKey(siteId: 1, date: '2026-09-21');
       client.remoteDynamicData[key] = null;
-      final slot = store.dynamicSlot<FeatureResult>(key);
+      final slot = store.dynamicSlot<ReadResult<CgyyDayInfo>>(key);
       void listener() {}
 
       slot.addListener(listener);
-      unawaited(store.refreshDynamicSlot<FeatureResult>(key));
+      unawaited(store.refreshDynamicSlot<ReadResult<CgyyDayInfo>>(key));
       async.flushMicrotasks();
       expect(store.hasDynamicSlot(key), isTrue);
 
@@ -32,7 +32,7 @@ void main() {
       expect(store.hasDynamicSlot(key), isTrue);
       expect(evicted, isEmpty);
 
-      final reattached = store.dynamicSlot<FeatureResult>(key);
+      final reattached = store.dynamicSlot<ReadResult<CgyyDayInfo>>(key);
       reattached.addListener(listener);
       async.elapse(const Duration(seconds: 40));
       expect(store.hasDynamicSlot(key), isTrue);
@@ -41,7 +41,7 @@ void main() {
       // 再次离开页面并挂起一个在途请求，满 60 秒后应触发取消与驱逐
       final pause = AsyncPause();
       client.dynamicPauseFor = (k) => k == key ? pause : null;
-      final inFlight = store.refreshDynamicSlot<FeatureResult>(
+      final inFlight = store.refreshDynamicSlot<ReadResult<CgyyDayInfo>>(
         key,
         forceRefresh: true,
       );

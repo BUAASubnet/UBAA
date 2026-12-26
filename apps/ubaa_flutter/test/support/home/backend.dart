@@ -29,6 +29,16 @@ FakeBridgeAdapter createHomeAdapter({
       log.homeQueries.add((FeatureId.signin, const FeatureQuery()));
       return _homeSignin(state);
     },
+    readCgyy: (key) {
+      log.homeQueries.add((
+        FeatureId.cgyy,
+        const FeatureQuery(view: FeatureQueryView.cgyyOrders),
+      ));
+      if (state == 'partial-error') {
+        throw const BackendException(UbaaErrorCode.networkError);
+      }
+      return _homeCgyy(state);
+    },
     homeTodos: () async {
       FeatureSnapshot snap(
         FeatureId feature, [
@@ -56,15 +66,14 @@ FakeBridgeAdapter createHomeAdapter({
             FeatureId.bykc,
             const FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
           ),
-          FeatureId.cgyy: snap(
-            FeatureId.cgyy,
-            const FeatureQuery(view: FeatureQueryView.cgyyOrders),
-          ),
           FeatureId.exam: snap(FeatureId.exam),
         },
         ygdk: SlotState<ReadResult<YgdkOverview>>(data: _homeYgdk(state)),
         signinToday: SlotState<ReadResult<List<SigninClass>>>(
           data: _homeSignin(state),
+        ),
+        cgyyOrders: SlotState<ReadResult<CgyyOrdersPage>>(
+          data: _homeCgyy(state),
         ),
         now: DateTime.now(),
         currentWeek: const WeekPresentation(
@@ -291,22 +300,6 @@ FeatureResult _homeData(String state, FeatureId feature, FeatureQuery query) {
         ),
       ),
     );
-  } else if (feature == FeatureId.cgyy &&
-      query.view == FeatureQueryView.cgyyOrders) {
-    details.add(
-      FeatureDetail(
-        title: '合成研讨室待办',
-        space: CgyyOrderRecord(
-          id: 30,
-          venueName: title('合成研讨室待办'),
-          reservationStartDate: time(240),
-          reservationEndDate: time(300),
-          statusText: '合成已确认',
-          orderStatus: 1,
-          checkStatus: 2,
-        ),
-      ),
-    );
   }
   if (state == 'many' &&
       feature == FeatureId.spoc &&
@@ -380,3 +373,48 @@ ReadResult<YgdkOverview> _homeYgdk(String state) =>
         items: <YgdkItem>[],
       ),
     );
+
+ReadResult<CgyyOrdersPage> _homeCgyy(String state) {
+  if (state == 'empty') {
+    return const ReadResult<CgyyOrdersPage>(
+      resolvedRoute: ConnectionMode.direct,
+      data: CgyyOrdersPage(
+        complete: true,
+        content: <CgyyOrder>[],
+        totalElements: 0,
+        totalPages: 0,
+        size: 20,
+        number: 0,
+      ),
+      pagination: PageInfo(page: 1, size: 20, total: 0),
+    );
+  }
+  final suffix = state == 'long' ? '——跨学科探索与实践课程长名称测试显示效果' : '';
+  String time(int minutes) =>
+      homeCampusTime(DateTime.now())
+          .add(Duration(minutes: minutes))
+          .toIso8601String()
+          .substring(0, 19);
+  return ReadResult<CgyyOrdersPage>(
+    resolvedRoute: ConnectionMode.direct,
+    data: CgyyOrdersPage(
+      complete: true,
+      content: [
+        CgyyOrder(
+          id: 30,
+          venueName: '合成研讨室待办$suffix',
+          reservationStartDate: time(240),
+          reservationEndDate: time(300),
+          orderStatus: 1,
+          checkStatus: 2,
+          cancelEligibility: ActionEligibility.unknown,
+        ),
+      ],
+      totalElements: 1,
+      totalPages: 1,
+      size: 20,
+      number: 0,
+    ),
+    pagination: const PageInfo(page: 1, size: 20, total: 1, totalPages: 1),
+  );
+}

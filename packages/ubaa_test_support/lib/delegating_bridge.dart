@@ -328,8 +328,9 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
       inner.signinQr(courseId, offsetMs: offsetMs);
 
   @override
-  Future<FeatureResult> cgyyPurposeTypes({bool forceRefresh = false}) =>
-      inner.cgyyPurposeTypes(forceRefresh: forceRefresh);
+  Future<ReadResult<CgyyPurposeTypes>> cgyyPurposeTypes({
+    bool forceRefresh = false,
+  }) => inner.cgyyPurposeTypes(forceRefresh: forceRefresh);
 
   @override
   Future<CgyyLockDisplaySession> openCgyyLockDisplay() =>

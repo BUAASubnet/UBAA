@@ -396,7 +396,9 @@ abstract interface class BridgeSessionClient {
 
   Future<String> signinQr(String courseId, {int offsetMs = 0});
 
-  Future<FeatureResult> cgyyPurposeTypes({bool forceRefresh = false});
+  Future<ReadResult<CgyyPurposeTypes>> cgyyPurposeTypes({
+    bool forceRefresh = false,
+  });
 
   Future<CgyyLockDisplaySession> openCgyyLockDisplay();
 }

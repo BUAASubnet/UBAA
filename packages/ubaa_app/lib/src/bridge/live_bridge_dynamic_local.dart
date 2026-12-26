@@ -5,7 +5,6 @@ import '../store/resource_keys.dart';
 import 'assignments/projection.dart';
 import 'features/academic/graduate_projection.dart';
 import 'features/academic/projection.dart';
-import 'features/cgyy/projection.dart';
 import 'features/spoc/judge_scan_projection.dart';
 import 'features/spoc/projection.dart';
 import 'support/mapping.dart';
@@ -121,7 +120,7 @@ Future<Object?> readLiveLocalDynamicSlot(
   }
 }
 
-Future<FeatureResult?> _readCachedCgyy(
+Future<Object?> _readCachedCgyy(
   BridgeClient client,
   CgyyKey key,
   String accountId,
@@ -137,9 +136,20 @@ Future<FeatureResult?> _readCachedCgyy(
       );
       if (r == null) return null;
       final (data, meta) = r;
-      return bridgeWithEvidence(
-        bridgeMapCachedCgyyOrders(data, meta.route),
-        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
+      return ReadResult<CgyyOrdersPage>(
+        data: data,
+        resolvedRoute: meta.route,
+        pagination: PageInfo(
+          page: data.number + 1,
+          size: data.size <= 0 ? 1 : data.size,
+          total: data.totalElements < 0 ? 0 : data.totalElements,
+          totalPages: data.totalPages > 0 ? data.totalPages : null,
+        ),
+        evidence: bridgePersistedEvidence(
+          meta.fetchedAt ?? 0,
+          meta.complete,
+          accountId,
+        ),
       );
     case CgyyOrderDetailKey():
       final r = await client.cgyyOrderDetail(
@@ -148,9 +158,14 @@ Future<FeatureResult?> _readCachedCgyy(
       );
       if (r == null) return null;
       final (data, meta) = r;
-      return bridgeWithEvidence(
-        bridgeMapCachedCgyyDetail(data, meta.route),
-        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
+      return ReadResult<CgyyOrder>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: bridgePersistedEvidence(
+          meta.fetchedAt ?? 0,
+          meta.complete,
+          accountId,
+        ),
       );
     case CgyySitesKey():
     case CgyyDayKey():

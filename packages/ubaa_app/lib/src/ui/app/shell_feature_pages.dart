@@ -6,7 +6,9 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
       feature == FeatureId.evaluation ||
       feature == FeatureId.libbook ||
       feature == FeatureId.ygdk ||
-      feature == FeatureId.signin;
+      feature == FeatureId.signin ||
+      feature == FeatureId.cgyy ||
+      feature == FeatureId.hangzhouCgyy;
 
   FeatureFeedController? _currentFeatureController(FeatureId feature) {
     for (var i = _featureControllers.length - 1; i >= 0; i--) {
@@ -114,7 +116,6 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
           onSave: _host.saveScheduleImport,
           onCancelImport: _host.cancelScheduleImport,
         ),
-        FeatureId.cgyy || FeatureId.hangzhouCgyy => _buildCgyyDetail(page),
         FeatureId.exam => ExamDetailView.forPage(
           page,
           visible: page.isCurrent,
@@ -131,35 +132,10 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
         FeatureId.evaluation ||
         FeatureId.libbook ||
         FeatureId.ygdk ||
-        FeatureId.signin => const SizedBox.shrink(),
+        FeatureId.signin ||
+        FeatureId.cgyy ||
+        FeatureId.hangzhouCgyy => const SizedBox.shrink(),
       };
-
-  CgyyDetailView _buildCgyyDetail(FeatureReadPage page) =>
-      CgyyDetailView.forPage(
-        page,
-        visible: page.isCurrent,
-        hangzhou: page.snapshot.feature == FeatureId.hangzhouCgyy
-            ? _hangzhouCgyyWrite
-            : null,
-        openLockDisplay: _host.cgyyOpenLockDisplay,
-        readLockDisplay: _host.cgyyReadLockDisplay,
-        loadPurposes: _host.cgyyLoadPurposes,
-        loadDefaults: _host.cgyyLoadDefaults,
-        saveDefaults: _host.cgyySaveDefaults,
-        presentation: (
-          lockRefreshRevision: _lockRefreshRevision,
-          onlyAvailable: _cgyyOnlyAvailable,
-          onShowAll: () => _updateShell(() => _cgyyOnlyAvailable = false),
-        ),
-        writeBusy: _directWriteActive != null || _bykcWriteActive != null,
-        readCacheEpoch: _contentEpoch,
-        onCancel: _hasWriteCommands && _host.cgyyCancel != null
-            ? _startCgyyCancelWrite
-            : null,
-        onSubmit: _hasWriteCommands && _host.cgyySubmit != null
-            ? _startCgyySubmitWrite
-            : null,
-      );
 
   AssignmentDetailView _buildAssignmentDetail(FeatureReadPage page) {
     final spoc = page.snapshot.feature == FeatureId.spoc;
@@ -303,11 +279,7 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
           ), () => host.retryFeature(feature)),
           onQuery: host.queryFeature == null
               ? null
-              : (query) =>
-                    feature == FeatureId.cgyy &&
-                        query.view == FeatureQueryView.cgyyLockCode
-                    ? Future<void>.value()
-                    : host.queryFeature!(feature, query),
+              : (query) => host.queryFeature!(feature, query),
           onNavigate: host.queryFeature == null
               ? null
               : (target) async {
@@ -360,11 +332,7 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
                 currentQueryOnly: true,
               ),
             ),
-            enabled:
-                page.isCurrent &&
-                !shell._writeBusy &&
-                !(feature == FeatureId.cgyy &&
-                    page.query?.view == FeatureQueryView.cgyyLockCode),
+            enabled: page.isCurrent && !shell._writeBusy,
             child: shell._courseEntries(
               page.query?.term,
               shell._buildFeaturePageBody(feature, page),
@@ -425,7 +393,7 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
   }
 }
 
-/// 面向已迁移类型化功能页（`classroom`、`evaluation`、`libbook`、`ygdk`、`signin`）的轻量路由宿主。
+/// 面向已迁移类型化功能页（`classroom`、`evaluation`、`libbook`、`ygdk`、`signin`、`cgyy`、`hangzhouCgyy`）的轻量路由宿主。
 class _TypedFeatureRouteHost extends StatefulWidget {
   const _TypedFeatureRouteHost({
     required this.shell,
@@ -493,7 +461,26 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
     }
   }
 
+  bool get _isCgyyLockCode =>
+      widget.feature == FeatureId.cgyy &&
+      widget.initialQuery?.view == FeatureQueryView.cgyyLockCode;
+
+  bool get _isCgyyOrderDetail =>
+      widget.feature == FeatureId.cgyy &&
+      widget.initialQuery?.view == FeatureQueryView.cgyyOrderDetail &&
+      widget.initialQuery?.orderId != null;
+
+  String? get _titleOverride {
+    if (_isCgyyLockCode) return '查看密码';
+    if (_isCgyyOrderDetail) return '预约详情';
+    return null;
+  }
+
   Future<void> _triggerRefresh() {
+    if (_isCgyyLockCode) {
+      widget.shell._refreshLockDisplay();
+      return Future<void>.value();
+    }
     final action = _refreshAction;
     if (action != null) {
       return widget.shell._joinRefresh(widget.feature, action);
@@ -563,10 +550,31 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
     },
   );
 
-  Widget _buildPageBody() {
+  Widget _buildPageBody({required bool isCurrentRoute}) {
     final shell = widget.shell;
     final host = shell._host;
     final store = _store;
+    if (_isCgyyLockCode) {
+      return UbaaCgyyLockDisplayView(
+        open: host.cgyyOpenLockDisplay,
+        read: host.cgyyReadLockDisplay,
+        visible: isCurrentRoute,
+        refreshRevision: shell._lockRefreshRevision,
+      );
+    }
+    if (_isCgyyOrderDetail) {
+      return CgyyOrderDetailPage(
+        store: store,
+        cacheEpoch: shell._contentEpoch,
+        orderId: widget.initialQuery!.orderId!,
+        onCancel: shell._hasWriteCommands && host.cgyyCancel != null
+            ? shell._startCgyyCancelWrite
+            : null,
+        writeBusy: shell._writeBusy,
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      );
+    }
     return switch (widget.feature) {
       FeatureId.classroom => ClassroomPage(
         store: store,
@@ -651,6 +659,67 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
         onRegisterRefresh: _registerRefresh,
         onSyncSlotChanged: _setSyncSlot,
       ),
+      FeatureId.cgyy || FeatureId.hangzhouCgyy => CgyyPage(
+        store: store,
+        cacheEpoch: shell._contentEpoch,
+        hangzhou: widget.feature == FeatureId.hangzhouCgyy,
+        initialTab: widget.initialQuery?.view == FeatureQueryView.cgyyOrders
+            ? CgyyTab.orders
+            : CgyyTab.reservation,
+        initialSiteId: widget.initialQuery?.siteId,
+        initialDate: widget.initialQuery?.date,
+        onlyAvailable: shell._cgyyOnlyAvailable,
+        onShowAll: () =>
+            shell._updateShell(() => shell._cgyyOnlyAvailable = false),
+        loadPurposes: host.cgyyLoadPurposes,
+        loadDefaults: host.cgyyLoadDefaults,
+        saveDefaults: host.cgyySaveDefaults,
+        onSubmit:
+            widget.feature == FeatureId.cgyy &&
+                shell._hasWriteCommands &&
+                host.cgyySubmit != null
+            ? shell._startCgyySubmitWrite
+            : null,
+        onCancel:
+            widget.feature == FeatureId.cgyy &&
+                shell._hasWriteCommands &&
+                host.cgyyCancel != null
+            ? shell._startCgyyCancelWrite
+            : null,
+        hangzhouCallbacks: widget.feature == FeatureId.hangzhouCgyy
+            ? shell._hangzhouCgyyWrite
+            : null,
+        onOpenLockCode: widget.feature == FeatureId.cgyy
+            ? () => shell._pushFeatureRoute(
+                FeatureId.cgyy,
+                initialQuery: const FeatureQuery(
+                  view: FeatureQueryView.cgyyLockCode,
+                ),
+                forceInitialQuery: true,
+                restoreDetailAsList: false,
+                isRootRoute: false,
+                fromHome: false,
+                recordVisit: false,
+              )
+            : null,
+        onOpenOrderDetail: widget.feature == FeatureId.cgyy
+            ? (orderId) => shell._pushFeatureRoute(
+                FeatureId.cgyy,
+                initialQuery: FeatureQuery(
+                  view: FeatureQueryView.cgyyOrderDetail,
+                  orderId: orderId,
+                ),
+                forceInitialQuery: true,
+                restoreDetailAsList: false,
+                isRootRoute: false,
+                fromHome: false,
+                recordVisit: false,
+              )
+            : null,
+        writeBusy: shell._writeBusy,
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      ),
       _ => const SizedBox.shrink(),
     };
   }
@@ -675,11 +744,11 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
           _buildTypedSyncStatus(context, refresh),
       touchRefresh: touchRefresh,
     );
-    final body = _buildPageBody();
     return ValueListenableBuilder<Route<dynamic>?>(
       valueListenable: widget.observer.topRoute,
       builder: (context, topRoute, _) {
         final isCurrentRoute = identical(topRoute, widget.route);
+        final body = _buildPageBody(isCurrentRoute: isCurrentRoute);
         return PopScope<void>(
           canPop: !shell._writeBusy,
           child: Material(
@@ -693,6 +762,7 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
                 atRoot: false,
                 feature: feature,
                 rootTitle: '',
+                titleOverride: _titleOverride,
                 refreshAction: _triggerRefresh,
                 backTooltip: isCurrentRoute,
               ),

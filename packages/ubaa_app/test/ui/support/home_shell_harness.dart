@@ -137,7 +137,7 @@ class ShellFixture {
   final YgdkPhotoPicker? onYgdkCapturePhoto;
   final CgyyLockDisplayOpen? onCgyyOpenLockDisplay;
   final CgyyLockDisplayRead? onCgyyReadLockDisplay;
-  final Future<FeatureResult> Function(bool)? onCgyyLoadPurposes;
+  final Future<ReadResult<CgyyPurposeTypes>> Function(bool)? onCgyyLoadPurposes;
   final Future<CgyyReservationDefaults?> Function()? onCgyyLoadDefaults;
   final Future<void> Function(CgyyReservationDefaults)? onCgyySaveDefaults;
   final HangzhouCgyyShellCallbacks? cgyyHangzhou;
@@ -476,7 +476,7 @@ final class _FixtureShellHost implements UbaaShellHost {
   @override
   CgyyLockDisplayRead? get cgyyReadLockDisplay => _f.onCgyyReadLockDisplay;
   @override
-  Future<FeatureResult> Function(bool)? get cgyyLoadPurposes =>
+  Future<ReadResult<CgyyPurposeTypes>> Function(bool)? get cgyyLoadPurposes =>
       _f.onCgyyLoadPurposes;
   @override
   Future<CgyyReservationDefaults?> Function()? get cgyyLoadDefaults =>
@@ -660,6 +660,7 @@ class HomeProjectionController {
             snapshots: currentSnapshots,
             ygdk: currentStore?.ygdk.value,
             signinToday: currentStore?.signinToday.value,
+            cgyyOrders: currentStore?.cgyyOrders.value,
             now: now,
             accountId: accountId(),
             currentWeek: week?.details

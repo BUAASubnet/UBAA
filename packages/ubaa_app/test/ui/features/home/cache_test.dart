@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show ResourceStore;
 import 'package:ubaa_test_support/navigation.dart';
 
 void main() {
@@ -86,6 +87,40 @@ Future<void> mount(
   CacheMaintenanceFailure? cacheFailureKind,
 }) async {
   final cacheFailure = cacheFailureKind != null;
+  final store = ResourceStore();
+  addTearDown(store.dispose);
+  store.cgyyOrders.seed(
+    ReadResult<CgyyOrdersPage>(
+      resolvedRoute: ConnectionMode.direct,
+      evidence: DataEvidence(
+        accountId: 'synthetic',
+        origin: DataOrigin.persisted,
+        fetchedAt: DateTime.utc(2026, 9, 20, 15),
+        complete: true,
+        savedForOffline: true,
+      ),
+      data: const CgyyOrdersPage(
+        complete: true,
+        content: <CgyyOrder>[
+          CgyyOrder(
+            id: 9,
+            venueName: '缓存研讨室待办',
+            reservationStartDate: '2026-09-21 09:00:00',
+            reservationEndDate: '2026-09-21 10:00:00',
+            orderStatus: 1,
+            checkStatus: 1,
+            cancelEligibility: ActionEligibility.unknown,
+          ),
+        ],
+        totalElements: 1,
+        totalPages: 1,
+        size: 20,
+        number: 0,
+      ),
+    ),
+    updatedAt: DateTime.utc(2026, 9, 20, 15),
+    stale: true,
+  );
   await withClock(Clock.fixed(DateTime.utc(2026, 9, 20, 16, 5)), () async {
     await tester.pumpWidget(
       MaterialApp(
@@ -102,31 +137,10 @@ Future<void> mount(
               : null,
           fixture: ShellFixture(
             homeClock: clock,
+            store: store,
             snapshots: {
               for (final id in FeatureId.values)
                 id: FeatureSnapshot(feature: id),
-              FeatureId.cgyy: CachedFeatureProjection(
-                feature: FeatureId.cgyy,
-                query: const FeatureQuery(view: FeatureQueryView.cgyyOrders),
-                accountId: 'synthetic',
-                route: ConnectionMode.direct,
-                fetchedAt: DateTime.utc(2026, 9, 20, 15),
-                complete: true,
-                details: const [
-                  FeatureDetail(
-                    title: '缓存研讨室待办',
-                    space: CgyyOrderRecord(
-                      id: 9,
-                      statusText: '审批通过',
-                      venueName: '缓存研讨室待办',
-                      reservationStartDate: '2026-09-21 09:00:00',
-                      reservationEndDate: '2026-09-21 10:00:00',
-                      orderStatus: 1,
-                      checkStatus: 1,
-                    ),
-                  ),
-                ],
-              ).toSnapshot(),
               FeatureId.bykc: CachedFeatureProjection(
                 feature: FeatureId.bykc,
                 query: const FeatureQuery(

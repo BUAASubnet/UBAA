@@ -70,10 +70,23 @@ void main() {
     );
     expect(client.fetchedDynamicSlots, [const ExamArrangementKey(term)]);
   });
-  const first = FeatureResult.success(
+  const first = ReadResult<CgyyOrdersPage>(
     resolvedRoute: ConnectionMode.webVpn,
-    pagination: FeaturePagination(page: 1, size: 20, total: 21, totalPages: 2),
-    details: [FeatureDetail(title: '本机预约')],
+    pagination: PageInfo(page: 1, size: 20, total: 21, totalPages: 2),
+    data: CgyyOrdersPage(
+      complete: true,
+      content: <CgyyOrder>[
+        CgyyOrder(
+          id: 1,
+          venueName: '本机预约',
+          cancelEligibility: ActionEligibility.unknown,
+        ),
+      ],
+      totalElements: 21,
+      totalPages: 2,
+      size: 20,
+      number: 0,
+    ),
   );
   test('研讨室按订单分页补读一次，不读取详情或改动首页', () async {
     client.remoteDynamicData[const CgyyOrdersKey()] = first;

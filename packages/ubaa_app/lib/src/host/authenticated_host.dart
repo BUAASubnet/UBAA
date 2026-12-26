@@ -584,7 +584,7 @@ final class _HostShellAdapter implements UbaaShellHost {
   @override
   CgyyLockDisplayRead? get cgyyReadLockDisplay => _features.cgyyReadLockDisplay;
   @override
-  Future<FeatureResult> Function(bool)? get cgyyLoadPurposes =>
+  Future<ReadResult<CgyyPurposeTypes>> Function(bool)? get cgyyLoadPurposes =>
       _features.cgyyLoadPurposes;
   @override
   Future<CgyyReservationDefaults?> Function()? get cgyyLoadDefaults =>

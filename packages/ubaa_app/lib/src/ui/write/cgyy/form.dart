@@ -76,7 +76,7 @@ class _CgyyReservationFormState extends State<_CgyyReservationForm> {
     for (final a in widget.initialSelection ?? [widget.target])
       uiCgyyActionKey(a),
   };
-  List<CgyyPurposePresentation> options = [];
+  List<CgyyPurposeType> options = [];
   bool loading = false;
   UiError? loadError;
   ConnectionMode? purposeRoute;
@@ -151,37 +151,34 @@ class _CgyyReservationFormState extends State<_CgyyReservationForm> {
       loading = true;
       loadError = null;
     });
-    FeatureResult result;
+    ReadResult<CgyyPurposeTypes>? result;
+    UiError? failure;
     try {
       result = await load(force);
+      failure = result.partialError;
+    } on UiError catch (err) {
+      failure = err;
     } on Object {
-      result = const FeatureResult.failure(
-        UiError(
-          code: UbaaErrorCode.networkError,
-          title: '活动类型读取失败',
-          message: '请稍后重试',
-        ),
+      failure = const UiError(
+        code: UbaaErrorCode.networkError,
+        title: '活动类型读取失败',
+        message: '请稍后重试',
       );
     }
     if (!mounted || generation != draft.generation) return;
     setState(() {
       loading = false;
-      loadError = result.error;
-      if (result.error != null &&
-          result.details.isEmpty &&
-          options.isNotEmpty) {
+      loadError = failure;
+      final items = result?.data.items ?? const <CgyyPurposeType>[];
+      if (failure != null && items.isEmpty && options.isNotEmpty) {
         return;
       }
-      purposeRoute = result.resolvedRoute;
-      final candidates = result.details
-          .map((d) => d.presentation)
-          .whereType<CgyyPurposePresentation>()
-          .toList();
-      options = candidates
+      purposeRoute = result?.resolvedRoute;
+      options = items
           .where(
             (p) =>
                 p.key > 0 &&
-                candidates.where((other) => other.key == p.key).length == 1,
+                items.where((other) => other.key == p.key).length == 1,
           )
           .toList();
       if (!options.any((p) => p.key == draft.purpose)) {
@@ -407,5 +404,4 @@ void uiSelectHangzhouCgyyAction(
 }
 
 String uiCgyyActionKey(CgyyReserveAction action) =>
-    '${action.venueSiteId}:${action.reservationDate.trim()}:${action.spaceId}:'
-    '${action.venueSpaceGroupId ?? ''}:${action.timeId}:${action.timeOrdinal}';
+    cgyyReserveActionKey(action);

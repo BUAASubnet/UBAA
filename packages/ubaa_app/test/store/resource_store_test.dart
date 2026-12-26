@@ -74,13 +74,26 @@ void main() {
     for (final id in [
       CoreSlotId.spocAssignments,
       CoreSlotId.judgeSummaries,
-      CoreSlotId.cgyyOrders,
       CoreSlotId.bykcChosen,
       CoreSlotId.exams,
       CoreSlotId.scheduleWeeks,
     ]) {
       store.coreSlot(id).seed(cached, updatedAt: at);
     }
+    store.cgyyOrders.seed(
+      ReadResult<CgyyOrdersPage>(
+        data: const CgyyOrdersPage(
+          complete: true,
+          content: <CgyyOrder>[],
+          totalElements: 0,
+          totalPages: 0,
+          size: 20,
+          number: 0,
+        ),
+        evidence: cachedEvidence,
+      ),
+      updatedAt: at,
+    );
     store.ygdk.seed(
       ReadResult<YgdkOverview>(
         data: const YgdkOverview(
@@ -319,12 +332,33 @@ void main() {
     final client = FakeBridgeSessionClient();
     final store = ResourceStore(client: client, now: () => now);
     addTearDown(store.dispose);
-    const old = FeatureResult.success(
-      details: [FeatureDetail(title: '沙河研讨室 201')],
+    const old = ReadResult<CgyyOrdersPage>(
+      data: CgyyOrdersPage(
+        complete: true,
+        content: [
+          CgyyOrder(
+            id: 1,
+            venueName: '沙河研讨室 201',
+            cancelEligibility: ActionEligibility.unknown,
+          ),
+        ],
+        totalElements: 1,
+        totalPages: 1,
+        size: 20,
+        number: 0,
+      ),
     );
     store.cgyyOrders.seed(old, updatedAt: now);
-    client.remoteCoreData[CoreSlotId.cgyyOrders] = FeatureResult.partial(
-      error: const UiError(
+    client.remoteCoreData[CoreSlotId.cgyyOrders] = ReadResult<CgyyOrdersPage>(
+      data: const CgyyOrdersPage(
+        complete: false,
+        content: <CgyyOrder>[],
+        totalElements: 0,
+        totalPages: 0,
+        size: 20,
+        number: 0,
+      ),
+      partialError: const UiError(
         code: UbaaErrorCode.upstreamUnavailable,
         title: '读取不完整',
         message: '订单范围未观测。',
@@ -345,18 +379,41 @@ void main() {
       UbaaErrorCode.upstreamUnavailable,
     );
 
-    client.remoteCoreData[CoreSlotId.cgyyOrders] = const FeatureResult.empty();
+    client.remoteCoreData[CoreSlotId.cgyyOrders] =
+        const ReadResult<CgyyOrdersPage>(
+          data: CgyyOrdersPage(
+            complete: true,
+            content: <CgyyOrder>[],
+            totalElements: 0,
+            totalPages: 0,
+            size: 20,
+            number: 0,
+          ),
+        );
     await store.refreshCoreSlot(CoreSlotId.cgyyOrders, forceRefresh: true);
-    expect(store.cgyyOrders.value.data?.isEmpty, isTrue);
+    expect(store.cgyyOrders.value.data?.data.content, isEmpty);
   });
 
   test('reloadAllLocalAndMarkDynamicStale 立即重读受影响的 SqliteBacked 槽位', () async {
     final clock = DateTime.utc(2026, 9, 21, 9, 0);
     final client = FakeBridgeSessionClient();
-    client.localCoreData[CoreSlotId.cgyyOrders] = const FeatureResult.success(
-      summary: '1条预约',
-      details: <FeatureDetail>[FeatureDetail(title: '沙河研讨室 201')],
-    );
+    client.localCoreData[CoreSlotId.cgyyOrders] =
+        const ReadResult<CgyyOrdersPage>(
+          data: CgyyOrdersPage(
+            complete: true,
+            content: <CgyyOrder>[
+              CgyyOrder(
+                id: 1,
+                venueName: '沙河研讨室 201',
+                cancelEligibility: ActionEligibility.unknown,
+              ),
+            ],
+            totalElements: 1,
+            totalPages: 1,
+            size: 20,
+            number: 0,
+          ),
+        );
 
     final store = ResourceStore(client: client, now: () => clock);
     addTearDown(store.dispose);
@@ -364,7 +421,10 @@ void main() {
 
     await store.reloadAllLocalAndMarkDynamicStale();
     expect(client.localReadCoreSlots, contains(CoreSlotId.cgyyOrders));
-    expect(store.cgyyOrders.value.data?.details.single.title, '沙河研讨室 201');
+    expect(
+      store.cgyyOrders.value.data?.data.content.single.venueName,
+      '沙河研讨室 201',
+    );
   });
 
   test('ResourceUpdated 事件精准重读对应 SqliteBacked 槽位并派生更新 courseHub', () async {
@@ -442,12 +502,12 @@ void main() {
 
       const cgyyKey = CgyyOrdersKey(page: 1, size: 20);
       const weeksKey = ScheduleWeeksKey('2025-2026-2');
-      final cgyySlot = store.dynamicSlot<FeatureResult>(cgyyKey);
+      final cgyySlot = store.dynamicSlot<ReadResult<CgyyOrdersPage>>(cgyyKey);
       final weeksSlot = store.dynamicSlot<FeatureResult>(weeksKey);
       cgyySlot.setPinnedVisible(true);
       weeksSlot.setPinnedVisible(true);
 
-      await store.refreshDynamicSlot<FeatureResult>(cgyyKey);
+      await store.refreshDynamicSlot<ReadResult<CgyyOrdersPage>>(cgyyKey);
       await store.refreshDynamicSlot<FeatureResult>(weeksKey);
       expect(client.fetchedDynamicSlots, containsAll([cgyyKey, weeksKey]));
       expect(cgyySlot.value.hasData, isTrue);
@@ -627,24 +687,26 @@ void main() {
     final store = ResourceStore(client: client, now: () => clock);
     addTearDown(store.dispose);
 
-    store.cgyyOrders.seed(
-      const FeatureResult.success(
-        summary: '1条预约',
-        details: <FeatureDetail>[FeatureDetail(title: '旧预约')],
+    const oldOrders = ReadResult<CgyyOrdersPage>(
+      data: CgyyOrdersPage(
+        complete: true,
+        content: <CgyyOrder>[
+          CgyyOrder(
+            id: 1,
+            venueName: '旧预约',
+            cancelEligibility: ActionEligibility.unknown,
+          ),
+        ],
+        totalElements: 1,
+        totalPages: 1,
+        size: 20,
+        number: 0,
       ),
-      updatedAt: clock,
-      stale: false,
     );
+    store.cgyyOrders.seed(oldOrders, updatedAt: clock, stale: false);
     const dynKey = CgyyOrdersKey(hangzhou: false, page: 1, size: 10);
-    final dynSlot = store.dynamicSlot<FeatureResult>(dynKey);
-    dynSlot.seed(
-      const FeatureResult.success(
-        summary: '1条预约',
-        details: <FeatureDetail>[FeatureDetail(title: '旧预约')],
-      ),
-      updatedAt: clock,
-      stale: false,
-    );
+    final dynSlot = store.dynamicSlot<ReadResult<CgyyOrdersPage>>(dynKey);
+    dynSlot.seed(oldOrders, updatedAt: clock, stale: false);
 
     // 本地缓存为空时，readLocalCoreSlot / readLocalDynamicSlot 均返回 null 并标脏槽位。
     await store.reloadAllLocalAndMarkDynamicStale();

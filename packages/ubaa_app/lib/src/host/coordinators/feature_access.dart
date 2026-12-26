@@ -246,10 +246,11 @@ final class HostFeatureAccess {
     operation: DiagnosticOperation.cgyyLock,
     background: !userInitiated,
   );
-  Future<FeatureResult> cgyyLoadPurposes(bool forceRefresh) => _auth.guard(
-    () => _auth.fetchCgyyPurposes(forceRefresh: forceRefresh),
-    operation: DiagnosticOperation.cgyyPurposes,
-  );
+  Future<ReadResult<CgyyPurposeTypes>> cgyyLoadPurposes(bool forceRefresh) =>
+      _auth.guard(
+        () => _auth.fetchCgyyPurposes(forceRefresh: forceRefresh),
+        operation: DiagnosticOperation.cgyyPurposes,
+      );
   late final HangzhouCgyyShellCallbacks cgyyHangzhou =
       HangzhouCgyyShellCallbacks(
         loadCaptcha: () => _auth.guard(

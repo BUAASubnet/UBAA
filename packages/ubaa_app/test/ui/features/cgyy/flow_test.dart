@@ -1,22 +1,28 @@
 import 'dart:async';
+
+import 'package:clock/clock.dart' show clock;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart'
+    show CgyyDayKey, CgyyKey, CgyySitesKey, ResourceStore;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('整页无可用时段提示并允许恢复全部表格', (tester) async {
-    await _open(tester, [_dayDetails.first, _dayDetails.last], []);
+    await _open(tester, day: _unavailableDay, queries: []);
     expect(find.text('这一天该楼层没有可预约时段'), findsOneWidget);
     await tester.tap(find.text('显示全部时段'));
     await tester.pumpAndSettle();
     expect(_slot('合成研讨室', '09:00–10:00'), findsOneWidget);
     expect(_slot('无时段房间', '09:00–10:00'), findsOneWidget);
   });
+
   testWidgets('宽屏时段铺满内容宽度，选中汇总随取消更新', (tester) async {
-    await _open(tester, _dayDetails, [], width: 1400);
+    await _open(tester, day: _dayInfo, queries: [], width: 1400);
     await tester.tap(find.text('只看可预约'));
     await tester.pumpAndSettle();
     await tester.tap(_slot('合成研讨室', '08:00–09:00'));
@@ -43,7 +49,7 @@ void main() {
   });
 
   testWidgets('窄屏大字时段表头同步滚动且汇总不遮挡下一步', (tester) async {
-    await _open(tester, _dayDetails, [], scale: 2);
+    await _open(tester, day: _dayInfo, queries: [], scale: 2);
     await tester.tap(find.text('只看可预约'));
     await tester.pumpAndSettle();
     final head = find.byKey(const ValueKey('cgyy-time-header-scroll'));
@@ -70,18 +76,19 @@ void main() {
     var calls = 0;
     await _open(
       tester,
-      _dayDetails,
-      [],
-      loadPurposes: (_) async => ++calls == 1
-          ? const FeatureResult.failure(
-              UiError(
-                code: UbaaErrorCode.networkError,
-                title: '活动类型读取失败',
-                message: '合成错误',
-                retryable: true,
-              ),
-            )
-          : _purposes,
+      day: _dayInfo,
+      queries: [],
+      loadPurposes: (_) async {
+        if (++calls == 1) {
+          throw const UiError(
+            code: UbaaErrorCode.networkError,
+            title: '活动类型读取失败',
+            message: '合成错误',
+            retryable: true,
+          );
+        }
+        return _purposes;
+      },
     );
     await _form(tester);
     final phone = find.widgetWithText(TextField, '联系电话');
@@ -93,8 +100,9 @@ void main() {
     expect(tester.widget<TextField>(phone).controller!.text, 'synthetic-phone');
     expect(calls, 2);
   });
+
   testWidgets('已保存研讨室时段无错误码也可阅读且没有预约下一步', (tester) async {
-    await _open(tester, _dayDetails, [], cached: true);
+    await _open(tester, day: _dayInfo, queries: [], cached: true);
     await tester.tap(find.text('显示全部时段'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -107,8 +115,8 @@ void main() {
     CgyySubmitInput? input;
     await _open(
       tester,
-      _dayDetails,
-      [],
+      day: _dayInfo,
+      queries: [],
       loadPurposes: (_) async {
         calls++;
         return _purposes;
@@ -152,15 +160,16 @@ void main() {
     expect(input?.phone, 'synthetic-phone');
     expect(calls, 2);
   });
+
   for (final clearContent in [false, true]) {
     testWidgets('研讨室刷新保留草稿，清理内容关闭表单：清理=$clearContent', (tester) async {
       final epoch = ValueNotifier(0);
       addTearDown(epoch.dispose);
-      final gate = Completer<FeatureResult>();
+      final gate = Completer<ReadResult<CgyyPurposeTypes>>();
       await _open(
         tester,
-        _dayDetails,
-        [],
+        day: _dayInfo,
+        queries: [],
         epoch: epoch,
         clearContent: clearContent,
         loadPurposes: (_) => gate.future,
@@ -188,30 +197,31 @@ void main() {
   }
 
   testWidgets('研讨室移动端直接显示原始站点选择，默认读取不采用展示编号', (tester) async {
-    final queries = <FeatureQuery>[];
-    await _open(tester, const [
-      FeatureDetail(
-        title: '假标题',
-        fields: [FeatureField(label: '站点 ID', value: '999')],
-        space: CgyySiteRecord(
+    final queries = <CgyyKey>[];
+    await _open(
+      tester,
+      sites: const [
+        CgyyVenueSite(
           id: 7,
           siteName: '一层',
           venueName: '合成研讨楼',
           campusName: '沙河校区',
         ),
-      ),
-    ], queries);
+      ],
+      queries: queries,
+    );
     final site = find.byKey(const ValueKey('cgyy-site-7'));
     await tester.ensureVisible(site);
     expect(tester.widget<FilterChip>(site).selected, isTrue);
-    expect(queries, hasLength(1));
-    expect(queries.single.siteId, 7);
-    expect(queries.single.view, FeatureQueryView.cgyyDayInfo);
+    final dayQueries = queries.whereType<CgyyDayKey>().toList();
+    expect(dayQueries, hasLength(1));
+    expect(dayQueries.single.siteId, 7);
     expect(find.byType(TextField), findsNothing);
   });
+
   testWidgets('研讨室房间时段表保留未知状态并在选中后才有下一步', (tester) async {
-    final queries = <FeatureQuery>[];
-    await _open(tester, _dayDetails, queries);
+    final queries = <CgyyKey>[];
+    await _open(tester, day: _dayInfo, queries: queries);
     expect(find.text('合成研讨室'), findsOneWidget);
     expect(_slot('无时段房间', '09:00–10:00'), findsNothing);
     expect(_slot('合成研讨室', '09:00–10:00'), findsNothing);
@@ -228,7 +238,7 @@ void main() {
     await tester.tap(find.text('下一步'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, '填写预约信息'), findsOneWidget);
-    expect(queries, isEmpty);
+    expect(queries.whereType<CgyyDayKey>(), isEmpty);
   });
 
   testWidgets('研讨室时段表提交期间按钮展示加载动画且禁用返回，完成后立即关闭表单', (tester) async {
@@ -237,8 +247,8 @@ void main() {
     var submitCalls = 0;
     await _open(
       tester,
-      _dayDetails,
-      [],
+      day: _dayInfo,
+      queries: [],
       loadPurposes: (_) async => _purposes,
       submit: (_) {
         submitCalls++;
@@ -296,91 +306,64 @@ void main() {
   });
 
   testWidgets('空间预约退出再进后仍可选择校区与楼层', (tester) async {
-    final notifier = ValueNotifier<FeatureSnapshot>(
-      const FeatureSnapshot(feature: FeatureId.cgyy),
-    );
-    addTearDown(notifier.dispose);
-    var revision = 0;
-    final queries = <FeatureQuery>[];
-
-    void respond(FeatureQuery query, {bool recordQuery = true}) {
-      queries.add(query);
-      revision++;
-      final details = switch (query.view) {
-        FeatureQueryView.summary => const [
-          FeatureDetail(
-            title: '新主楼A座',
-            space: CgyySiteRecord(
+    final queries = <CgyyKey>[];
+    final client = FakeBridgeSessionClient();
+    client.onFetchDynamicSlot = (key, _, _) async {
+      if (key is CgyyKey) queries.add(key);
+      return switch (key) {
+        CgyySitesKey() => const ReadResult<List<CgyyVenueSite>>(
+          resolvedRoute: ConnectionMode.direct,
+          data: [
+            CgyyVenueSite(
               id: 7,
               siteName: '新主楼A座',
               venueName: '研讨室',
               campusName: '学院路校区',
-              queryDate: '2026-09-04',
             ),
-          ),
-          FeatureDetail(
-            title: '实验楼B座',
-            space: CgyySiteRecord(
+            CgyyVenueSite(
               id: 8,
               siteName: '实验楼B座',
               venueName: '研讨室',
               campusName: '沙河校区',
-              queryDate: '2026-09-04',
             ),
-          ),
-        ],
-        FeatureQueryView.cgyyDayInfo => [
-          FeatureDetail(
-            title: '预约时间',
-            space: CgyyDayRecord(
-              venueSiteId: query.siteId ?? 7,
-              reservationDate: '2026-09-04',
-              availableDates: const ['2026-09-04'],
-              timeSlots: const [
-                CgyyTimePresentation(
-                  id: 9,
-                  beginTime: '08:00',
-                  endTime: '09:00',
-                  label: '上午',
-                ),
-              ],
-              spaces: [
-                CgyySpacePresentation(
-                  spaceId: 4,
-                  spaceName: '研讨室-${query.siteId ?? 7}',
-                  venueSiteId: query.siteId ?? 7,
-                ),
-              ],
-            ),
-          ),
-        ],
-        _ => const <FeatureDetail>[],
-      };
-      notifier.value = FeatureSnapshot(
-        feature: FeatureId.cgyy,
-        status: FeatureLoadStatus.success,
-        readContext: FeatureReadContext(
-          requestRevision: revision,
-          query: recordQuery ? query : null,
+          ],
         ),
-        details: details,
-      );
-    }
+        CgyyDayKey(:final siteId, :final date) => ReadResult<CgyyDayInfo>(
+          resolvedRoute: ConnectionMode.direct,
+          data: CgyyDayInfo(
+            venueSiteId: siteId,
+            reservationDate: date,
+            availableDates: [date],
+            timeSlots: const [
+              CgyyTimeSlot(
+                id: 9,
+                beginTime: '08:00',
+                endTime: '09:00',
+                label: '上午',
+              ),
+            ],
+            spaces: [
+              CgyySpaceAvailability(
+                spaceId: 4,
+                spaceName: '研讨室-$siteId',
+                venueSiteId: siteId,
+                slots: const [],
+              ),
+            ],
+          ),
+        ),
+        _ => client.defaultDynamicValue(key),
+      };
+    };
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
 
     await tester.pumpWidget(
       MaterialApp(
         home: ShellFixture(
           initialDestination: UiDestination.campus,
-          snapshots: resolvedHomeSnapshots({FeatureId.cgyy: notifier.value}),
-          snapshotListenables: {FeatureId.cgyy: notifier},
-          onRetryFeature: (feature) async {
-            if (feature == FeatureId.cgyy) {
-              respond(const FeatureQuery(), recordQuery: false);
-            }
-          },
-          onFeatureQuery: (feature, query) async {
-            if (feature == FeatureId.cgyy) respond(query);
-          },
+          store: store,
+          snapshots: resolvedHomeSnapshots(),
         ).build(),
       ),
     );
@@ -402,85 +385,91 @@ void main() {
     queries.clear();
     await tester.tap(find.byKey(const ValueKey('cgyy-site-8')));
     await tester.pumpAndSettle();
-    expect(
-      queries.any(
-        (q) => q.view == FeatureQueryView.cgyyDayInfo && q.siteId == 8,
-      ),
-      isTrue,
-    );
+    expect(queries.whereType<CgyyDayKey>().any((k) => k.siteId == 8), isTrue);
   });
 }
 
-const _dayDetails = [
-  FeatureDetail(
-    title: '预约时间',
-    space: CgyyDayRecord(
-      venueSiteId: 7,
-      reservationDate: '2026-09-04',
-      availableDates: ['2026-09-04'],
-      timeSlots: [
-        CgyyTimePresentation(
-          id: 9,
-          beginTime: '08:00',
-          endTime: '09:00',
-          label: '上午',
-        ),
-        CgyyTimePresentation(
-          id: 3,
-          beginTime: '09:00',
-          endTime: '10:00',
-          label: '上午',
-        ),
-      ],
-      spaces: [
-        CgyySpacePresentation(spaceId: 4, spaceName: '合成研讨室', venueSiteId: 7),
-        CgyySpacePresentation(spaceId: 5, spaceName: '无时段房间', venueSiteId: 7),
-      ],
-    ),
-  ),
-  FeatureDetail(
-    title: '合成研讨室 上午',
-    space: CgyySlotRecord(
-      venueSiteId: 7,
-      reservationDate: '2026-09-04',
-      spaceId: 4,
-      spaceName: '合成研讨室',
-      timeId: 9,
-      beginTime: '08:00',
-      endTime: '09:00',
-      reservationStatus: 1,
-    ),
-    actions: [
-      CgyyReserveAction(
-        venueSiteId: 7,
-        reservationDate: '2026-09-04',
-        spaceId: 4,
-        timeId: 9,
-        timeOrdinal: 0,
-        venueSpaceGroupId: null,
-        eligibility: ActionEligibility.allowed,
-      ),
-    ],
-  ),
-  FeatureDetail(
-    title: '合成研讨室 上午',
-    space: CgyySlotRecord(
-      venueSiteId: 7,
-      reservationDate: '2026-09-04',
-      spaceId: 4,
-      spaceName: '合成研讨室',
-      timeId: 3,
-      beginTime: '09:00',
-      endTime: '10:00',
-    ),
-  ),
+const _defaultSites = <CgyyVenueSite>[
+  CgyyVenueSite(id: 7, siteName: '一层', venueName: '合成研讨楼', campusName: '沙河校区'),
 ];
 
+const _dayInfo = CgyyDayInfo(
+  venueSiteId: 7,
+  reservationDate: '2026-09-04',
+  availableDates: ['2026-09-04'],
+  timeSlots: [
+    CgyyTimeSlot(id: 9, beginTime: '08:00', endTime: '09:00', label: '上午'),
+    CgyyTimeSlot(id: 3, beginTime: '09:00', endTime: '10:00', label: '上午'),
+  ],
+  spaces: [
+    CgyySpaceAvailability(
+      spaceId: 4,
+      spaceName: '合成研讨室',
+      venueSiteId: 7,
+      slots: [
+        CgyySlotStatus(
+          timeId: 9,
+          reservationStatus: 1,
+          reservationEligibility: ActionEligibility.allowed,
+          reservationTarget: CgyyReservationTarget(
+            venueSiteId: 7,
+            reservationDate: '2026-09-04',
+            spaceId: 4,
+            timeId: 9,
+            venueSpaceGroupId: null,
+            timeOrdinal: 0,
+          ),
+        ),
+        CgyySlotStatus(
+          timeId: 3,
+          reservationEligibility: ActionEligibility.unknown,
+        ),
+      ],
+    ),
+    CgyySpaceAvailability(
+      spaceId: 5,
+      spaceName: '无时段房间',
+      venueSiteId: 7,
+      slots: [],
+    ),
+  ],
+);
+
+const _unavailableDay = CgyyDayInfo(
+  venueSiteId: 7,
+  reservationDate: '2026-09-04',
+  availableDates: ['2026-09-04'],
+  timeSlots: [
+    CgyyTimeSlot(id: 9, beginTime: '08:00', endTime: '09:00', label: '上午'),
+    CgyyTimeSlot(id: 3, beginTime: '09:00', endTime: '10:00', label: '上午'),
+  ],
+  spaces: [
+    CgyySpaceAvailability(
+      spaceId: 4,
+      spaceName: '合成研讨室',
+      venueSiteId: 7,
+      slots: [
+        CgyySlotStatus(
+          timeId: 3,
+          reservationEligibility: ActionEligibility.unknown,
+        ),
+      ],
+    ),
+    CgyySpaceAvailability(
+      spaceId: 5,
+      spaceName: '无时段房间',
+      venueSiteId: 7,
+      slots: [],
+    ),
+  ],
+);
+
 Future<void> _open(
-  WidgetTester tester,
-  List<FeatureDetail> details,
-  List<FeatureQuery> queries, {
-  Future<FeatureResult> Function(bool)? loadPurposes,
+  WidgetTester tester, {
+  List<CgyyVenueSite>? sites,
+  CgyyDayInfo? day,
+  required List<CgyyKey> queries,
+  Future<ReadResult<CgyyPurposeTypes>> Function(bool)? loadPurposes,
   bool cached = false,
   double width = 402,
   double scale = 1,
@@ -495,6 +484,64 @@ Future<void> _open(
   addTearDown(tester.view.resetPhysicalSize);
   final revision = epoch ?? ValueNotifier(0);
   if (epoch == null) addTearDown(revision.dispose);
+
+  final effectiveSites = sites ?? _defaultSites;
+  final today = homeDateKey(homeCampusTime(clock.now()));
+  final client = FakeBridgeSessionClient();
+  client.onFetchDynamicSlot = (key, _, _) async {
+    if (key is CgyyKey) queries.add(key);
+    return switch (key) {
+      CgyySitesKey() => ReadResult<List<CgyyVenueSite>>(
+        resolvedRoute: ConnectionMode.direct,
+        data: effectiveSites,
+      ),
+      CgyyDayKey() when day != null => ReadResult<CgyyDayInfo>(
+        resolvedRoute: ConnectionMode.direct,
+        evidence: cached
+            ? DataEvidence(
+                accountId: 'synthetic',
+                origin: DataOrigin.persisted,
+                fetchedAt: DateTime(2026, 9, 22),
+                complete: true,
+                savedForOffline: true,
+              )
+            : null,
+        data: day,
+      ),
+      _ => client.defaultDynamicValue(key),
+    };
+  };
+  final store = ResourceStore(client: client);
+  addTearDown(store.dispose);
+
+  final sitesResult = ReadResult<List<CgyyVenueSite>>(
+    resolvedRoute: ConnectionMode.direct,
+    data: effectiveSites,
+  );
+  store
+      .dynamicSlot<ReadResult<List<CgyyVenueSite>>>(const CgyySitesKey())
+      .seed(sitesResult, updatedAt: DateTime.now());
+  if (day != null) {
+    final dayResult = ReadResult<CgyyDayInfo>(
+      resolvedRoute: ConnectionMode.direct,
+      evidence: cached
+          ? DataEvidence(
+              accountId: 'synthetic',
+              origin: DataOrigin.persisted,
+              fetchedAt: DateTime(2026, 9, 22),
+              complete: true,
+              savedForOffline: true,
+            )
+          : null,
+      data: day,
+    );
+    store
+        .dynamicSlot<ReadResult<CgyyDayInfo>>(
+          CgyyDayKey(siteId: day.venueSiteId, date: today),
+        )
+        .seed(dayResult, updatedAt: DateTime.now());
+  }
+
   await tester.pumpWidget(
     MaterialApp(
       builder: (context, child) => MediaQuery(
@@ -506,30 +553,11 @@ Future<void> _open(
       home: ValueListenableBuilder<int>(
         valueListenable: revision,
         builder: (context, value, _) => ShellFixture(
+          store: store,
           readCacheEpoch: value,
           businessCacheEpoch: clearContent ? value : 0,
           initialDestination: UiDestination.campus,
-          snapshots: {
-            for (final id in FeatureId.values)
-              id: cached && id == FeatureId.cgyy
-                  ? CachedFeatureProjection(
-                      feature: id,
-                      accountId: 'synthetic',
-                      route: ConnectionMode.direct,
-                      fetchedAt: DateTime(2026, 9, 22),
-                      complete: true,
-                      details: details,
-                    ).toSnapshot()
-                  : FeatureSnapshot(
-                      feature: id,
-                      status: FeatureLoadStatus.success,
-                      resolvedRoute: ConnectionMode.direct,
-                      details: id == FeatureId.cgyy ? details : const [],
-                    ),
-          },
-          onFeatureQuery: (_, query) async {
-            queries.add(query);
-          },
+          snapshots: resolvedHomeSnapshots(),
           onCgyyLoadPurposes: loadPurposes,
           onCgyySubmit: submit ?? (_) async => throw StateError('本用例禁止直接提交'),
           onWriteCompleted: onWriteCompleted,
@@ -548,26 +576,15 @@ Future<void> _form(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-const _purposes = FeatureResult.success(
+const _purposes = ReadResult<CgyyPurposeTypes>(
   resolvedRoute: ConnectionMode.webVpn,
-  details: [
-    FeatureDetail(
-      title: '假编号999',
-      presentation: CgyyPurposePresentation(
-        key: 9,
-        name: '合成研讨甲',
-        isStaticFallback: true,
-      ),
-    ),
-    FeatureDetail(
-      title: '假编号888',
-      presentation: CgyyPurposePresentation(
-        key: 37,
-        name: '合成研讨乙',
-        isStaticFallback: true,
-      ),
-    ),
-  ],
+  data: CgyyPurposeTypes(
+    items: <CgyyPurposeType>[
+      CgyyPurposeType(key: 9, name: '合成研讨甲'),
+      CgyyPurposeType(key: 37, name: '合成研讨乙'),
+    ],
+    source: CgyyPurposeSource.staticFallback,
+  ),
 );
 
 Finder _slot(String room, String time) => find.byWidgetPredicate(

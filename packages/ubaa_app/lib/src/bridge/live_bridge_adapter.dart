@@ -10,7 +10,6 @@ import 'bridge_adapter.dart';
 import 'features/bhpan_cloud_print.dart';
 import 'features/campus_ihome_finance.dart';
 import 'features/cgyy/lock_display.dart';
-import 'features/cgyy/projection.dart';
 import 'features/spoc/classroom.dart';
 import 'features/spoc/files.dart';
 import 'home/agenda_projection.dart';
@@ -537,10 +536,15 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   }
 
   @override
-  Future<FeatureResult> cgyyPurposeTypes({bool forceRefresh = false}) async {
+  Future<ReadResult<CgyyPurposeTypes>> cgyyPurposeTypes({
+    bool forceRefresh = false,
+  }) async {
     try {
       final (data, meta) = await _client.cgyyPurposeTypes();
-      return bridgeProjectCgyyPurposes(data, meta.route);
+      return ReadResult<CgyyPurposeTypes>(
+        data: data,
+        resolvedRoute: meta.route,
+      );
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }

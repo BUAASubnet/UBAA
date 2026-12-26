@@ -1,7 +1,8 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart' show YgdkItem;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show CgyyPurposeTypes, YgdkItem;
 
 import 'common/route.dart';
-import 'feature/result.dart';
+import 'store/read_result.dart';
 import 'write/actions.dart';
 import 'write/inputs.dart';
 
@@ -12,7 +13,7 @@ typedef AiVenueForm = ({
   List<CgyyReserveAction> actions,
   String label,
   ConnectionMode route,
-  Future<FeatureResult> Function(bool) purposes,
+  Future<ReadResult<CgyyPurposeTypes>> Function(bool) purposes,
 });
 typedef AiHangzhouForm = ({
   List<CgyyReserveAction> actions,

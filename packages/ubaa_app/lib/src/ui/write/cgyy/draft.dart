@@ -33,7 +33,8 @@ class CgyyFormContext {
   });
   final CgyyFormDraft draft;
   final ValueListenable<int>? generationSignal;
-  final Future<FeatureResult> Function(bool forceRefresh)? loadPurposes;
+  final Future<ReadResult<CgyyPurposeTypes>> Function(bool forceRefresh)?
+  loadPurposes;
 
   /// 只预填尚未编辑的字段，提交时使用输入框的当前内容。
   final Future<CgyyReservationDefaults?> Function()? loadDefaults;

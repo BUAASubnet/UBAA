@@ -62,7 +62,6 @@ List<FeatureDetail> readonlyFeatureDetails(Iterable<FeatureDetail> details) =>
           subtitle: detail.subtitle,
           fields: List.unmodifiable(detail.fields),
           presentation: detail.presentation,
-          space: detail.space,
           readNavigation: detail.readNavigation,
         ),
       ),
