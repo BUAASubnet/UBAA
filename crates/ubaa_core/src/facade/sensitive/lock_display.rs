@@ -83,8 +83,11 @@ impl UbaaClient {
         }
     }
     fn validate_lock_display(&self, lease: &CgyyLockDisplayLease) -> Result<()> {
-        self.guard_latest_session_ownership()?;
-        self.guard_caller_pinned_route(lease.route)?;
+        self.validate_lock_display_lease(lease)?;
+        self.guard_caller_pinned_route(lease.route)
+    }
+
+    fn validate_lock_display_lease(&self, lease: &CgyyLockDisplayLease) -> Result<()> {
         let owner = self.runtime_for(lease.route).feature_state();
         if !lease.is_active()
             || !Weak::ptr_eq(&lease.owner, &Arc::downgrade(&owner))
@@ -98,25 +101,29 @@ impl UbaaClient {
         }
         Ok(())
     }
-    /// 在页面已解析的路线fresh读取，取消后的迟到结果不返回宿主。
+    /// 在页面固定的路线上实时读取，取消后的迟到结果不返回宿主。
     /// # Errors
     /// 会话、页面失效或上游读取失败时返回安全错误。
     pub async fn read_cgyy_lock_display(
         &self,
         lease: &CgyyLockDisplayLease,
     ) -> Result<CgyyLockDisplay> {
-        if !self.state_for(lease.route).has_local_session()
-            && self.guard_latest_session_ownership().is_ok()
-        {
+        if !self.state_for(lease.route).has_local_session() {
+            self.validate_lock_display_lease(lease)?;
+            self.guard_latest_session_ownership()
+                .map_err(UbaaError::for_facade)?;
             let observed_gen = self.auth_tree.l1_gate(lease.route).current_gen();
-            let _ = tokio::select! {
+            tokio::select! {
                 biased;
                 error = lease.interrupted() => return Err(error),
-                ok = Box::pin(self.try_l1_reauth_for_read(lease.route, observed_gen)) => ok,
+                result = Box::pin(self.try_l1_reauth_for_read(lease.route, observed_gen)) => result.map_err(UbaaError::for_facade)?,
             };
         }
-        self.validate_lock_display(lease)?;
-        Box::pin(self.ensure_route_owner(lease.route)).await?;
+        self.validate_lock_display(lease)
+            .map_err(UbaaError::for_facade)?;
+        Box::pin(self.ensure_route_owner(lease.route))
+            .await
+            .map_err(UbaaError::for_facade)?;
         let observed_gen = self.auth_tree.l1_gate(lease.route).current_gen();
         let mut rt = self.runtime_for(lease.route);
         let first = tokio::select! {
@@ -125,31 +132,37 @@ impl UbaaClient {
             result = crate::features::cgyy::lock_display::read(&mut rt) => result,
         };
         let mut session = rt.session_stamp();
-        let mut result = if first.as_ref().is_err_and(|error| {
-            error.code == crate::error::ErrorCode::AuthenticationRequired
-                && !error.is_business_authentication()
-        }) && self.guard_latest_session_ownership().is_ok()
-            && tokio::select! {
-                biased;
-                error = lease.interrupted() => return Err(error),
-                ok = Box::pin(self.try_l1_reauth_for_read(lease.route, observed_gen)) => ok,
-            } {
-            self.validate_lock_display(lease)?;
-            Box::pin(self.ensure_route_owner(lease.route)).await?;
-            rt.sync_authentication_generation();
-            session = rt.session_stamp();
+        let mut result = if first.as_ref().is_err_and(UbaaError::permits_primary_reauth)
+            && self.guard_latest_session_ownership().is_ok()
+        {
             tokio::select! {
                 biased;
                 error = lease.interrupted() => return Err(error),
-                result = crate::features::cgyy::lock_display::read(&mut rt) => result,
+                result = async {
+                    match Box::pin(self.try_l1_reauth_for_read(lease.route, observed_gen)).await {
+                        Ok(_) => {
+                            self.validate_lock_display(lease)?;
+                            Box::pin(self.ensure_route_owner(lease.route)).await?;
+                            rt.sync_authentication_generation();
+                            session = rt.session_stamp();
+                            crate::features::cgyy::lock_display::read(&mut rt).await
+                        }
+                        Err(error) if error.permits_primary_reauth() => first.map_err(UbaaError::with_primary_reauth_exhausted),
+                        Err(error) => Err(error),
+                    }
+                } => result,
             }
         } else {
             first
         };
+        if !lease.is_active() {
+            return Err(inactive_lock_display());
+        }
         if let Err(error) = &mut result {
             error.record_invalid_session(session);
+        } else {
+            self.validate_lock_display(lease)?;
         }
-        self.validate_lock_display(lease)?;
         self.finish_caller_pinned(lease.route, result)
             .map(|r| r.data)
     }
@@ -252,7 +265,7 @@ mod tests {
         let lease = client.open_cgyy_lock_display().unwrap();
         let error = client.read_cgyy_lock_display(&lease).await.unwrap_err();
 
-        assert_eq!(error.code, ErrorCode::AuthenticationRequired);
+        assert!(error.is_identity_mismatch());
         assert_eq!(transport.lock_reads.load(Ordering::SeqCst), 1);
         assert_eq!(
             client.state_for(ConnectionMode::Direct).account_name(),
@@ -261,5 +274,55 @@ mod tests {
         let persisted = store.load_dual().unwrap().unwrap();
         assert!(persisted.direct().is_none());
         assert!(persisted.webvpn().is_some());
+    }
+
+    #[tokio::test]
+    async fn 门锁读取重认证耗尽时保留首个错误并标记失效会话() {
+        use crate::facade::testing::{FnTransport, PanicTransport};
+        let root = ubaa_test_support::test_temp_dir("lock_display_expired").unwrap();
+        let client = UbaaClient::with_routing(
+            FnTransport(|request: HttpRequest| {
+                if request.url.starts_with(LOCK_URL) {
+                    return Err(UbaaError::authentication_required("门锁会话失效")
+                        .with_main_session_invalidated());
+                }
+                Ok(HttpResponse::new(401, request.url, Vec::new()))
+            }),
+            PanicTransport,
+            FileSessionStore::new(&root).unwrap(),
+            Some(ConnectionMode::Direct),
+            TestProbe::Never,
+        )
+        .unwrap();
+        let mut runtime = client.runtime_for(ConnectionMode::Direct);
+        runtime.refresh_authentication(&mut || {}).unwrap();
+        runtime
+            .feature_state()
+            .cgyy
+            .set("synthetic-lock-token".into());
+        let session = runtime.session_stamp();
+        let lease = client.open_cgyy_lock_display().unwrap();
+        let error = client.read_cgyy_lock_display(&lease).await.unwrap_err();
+        assert!(error.is_primary_reauth_exhausted());
+        assert_eq!(error.invalid_session(), Some(session));
+        assert!(!client.direct_state.has_local_session());
+    }
+
+    #[tokio::test]
+    async fn 已失效的门锁页面在无会话时也先拒绝读取() {
+        use crate::facade::testing::PanicTransport;
+        let root = ubaa_test_support::test_temp_dir("lock_display_stale").unwrap();
+        let client = UbaaClient::with_routing(
+            PanicTransport,
+            PanicTransport,
+            FileSessionStore::new(&root).unwrap(),
+            Some(ConnectionMode::Direct),
+            TestProbe::Never,
+        )
+        .unwrap();
+        let lease = client.build_cgyy_lock_display(ConnectionMode::Direct);
+        client.direct_state.feature_state.clear();
+        let error = client.read_cgyy_lock_display(&lease).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidInput);
     }
 }

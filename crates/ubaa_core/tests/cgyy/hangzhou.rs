@@ -450,7 +450,10 @@ impl HttpTransport for HzTransport {
             ),
             "sso.buaa.edu.cn/login" => {
                 if self.cas_without_ticket {
-                    ok(url, "<form name=\"execution\">username_password</form>")
+                    ok(
+                        url,
+                        include_str!("../../../../fixtures/auth/login-page.html"),
+                    )
                 } else {
                     // 2026-11-25 真机诊断：CAS 先回到 hzsso receive_ticket，再 302 到 callback.html。
                     redirect(

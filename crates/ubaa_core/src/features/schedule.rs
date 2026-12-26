@@ -6,6 +6,7 @@
 )]
 
 use serde::Deserialize;
+use std::time::Duration;
 
 mod access;
 mod graduate;
@@ -16,6 +17,11 @@ pub(crate) use access::{
 
 use crate::domain::{Exam, ExamArrangement, Term, TodayClass, Week, WeeklySchedule};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::runtime::ClientRuntime;
+use crate::session::business_cache::BusinessScope;
+use crate::time::RealTimestamp;
+
+const BYXT_PORTAL_LEASE: Duration = Duration::from_mins(5);
 
 /// 冻结本地实现中观察到的学期地址。
 pub const TERMS_URL: &str =
@@ -30,7 +36,7 @@ pub const TODAY_URL: &str =
     "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/api/home/teachingSchedule/detail.do";
 /// 考试地址。
 pub const EXAM_URL: &str = "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/api/home/student/exams.do";
-/// 冻结实现每次本科查询前使用的门户能力探测地址。
+/// 本科教务门户身份探测地址。
 pub const CURRENT_USER_URL: &str =
     "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/api/home/currentUser.do";
 /// 固定 `buaa-api` 参考中的 AAS 专用 CAS 激活地址。
@@ -98,8 +104,11 @@ pub fn parse_exam(body: &str) -> Result<ExamArrangement> {
 }
 
 /// 通过当前认证路线获取学期。
-async fn get_terms_undergraduate(runtime: &mut crate::runtime::ClientRuntime) -> Result<Vec<Term>> {
-    ensure_undergraduate_portal(runtime).await?;
+async fn get_terms_undergraduate(runtime: &mut ClientRuntime) -> Result<Vec<Term>> {
+    with_undergraduate_portal(runtime, false, get_terms_after_portal).await
+}
+
+async fn get_terms_after_portal(runtime: &mut ClientRuntime) -> Result<Vec<Term>> {
     let url = runtime.url(TERMS_URL)?;
     let referer = runtime.url(SCHEDULE_REFERER_URL)?;
     let response = super::get_with_redirects(
@@ -119,46 +128,31 @@ async fn get_terms_undergraduate(runtime: &mut crate::runtime::ClientRuntime) ->
 }
 
 /// 获取一个学期的教学周。
-async fn get_weeks_undergraduate(
-    runtime: &mut crate::runtime::ClientRuntime,
-    term: &str,
-) -> Result<Vec<Week>> {
-    parse_weeks(&weeks_body(runtime, term).await?)
+async fn get_weeks_undergraduate(runtime: &mut ClientRuntime, term: &str) -> Result<Vec<Week>> {
+    parse_weeks(&weeks_body_inner(runtime, term, false).await?)
 }
+
 async fn get_weeks_for_import_undergraduate(
-    runtime: &mut crate::runtime::ClientRuntime,
+    runtime: &mut ClientRuntime,
     term: &str,
-    portal_ready: bool,
 ) -> Result<Vec<Week>> {
-    let body = match weeks_body_inner(runtime, term, portal_ready).await {
-        Ok(body) => body,
-        Err(error) if portal_ready && error.code == ErrorCode::AuthenticationRequired => {
-            weeks_body_inner(runtime, term, false).await?
-        }
-        Err(error) => return Err(error),
-    };
+    let body = weeks_body_inner(runtime, term, true).await?;
     require_complete_import(&body)?;
     parse_weeks(&body)
 }
-async fn weeks_body(runtime: &mut crate::runtime::ClientRuntime, term: &str) -> Result<String> {
-    weeks_body_inner(runtime, term, false).await
-}
+
 async fn weeks_body_inner(
-    runtime: &mut crate::runtime::ClientRuntime,
+    runtime: &mut ClientRuntime,
     term: &str,
     portal_ready: bool,
 ) -> Result<String> {
-    if term.trim().is_empty() {
-        return Err(UbaaError::new(
-            ErrorCode::InvalidInput,
-            ErrorKind::Input,
-            false,
-            "学期不能为空",
-        ));
-    }
-    if !portal_ready {
-        ensure_undergraduate_portal(runtime).await?;
-    }
+    with_undergraduate_portal(runtime, portal_ready, async move |runtime| {
+        weeks_body(runtime, term).await
+    })
+    .await
+}
+
+async fn weeks_body(runtime: &mut ClientRuntime, term: &str) -> Result<String> {
     let mut url = url::Url::parse(&runtime.url(WEEKS_URL)?).map_err(|_| invalid_url())?;
     url.query_pairs_mut().append_pair("termCode", term);
     let referer = runtime.url(SCHEDULE_REFERER_URL)?;
@@ -180,44 +174,36 @@ async fn weeks_body_inner(
 
 /// 获取指定编号的教学周。
 async fn get_week_undergraduate(
-    runtime: &mut crate::runtime::ClientRuntime,
+    runtime: &mut ClientRuntime,
     term: &str,
     week: i32,
 ) -> Result<WeeklySchedule> {
-    parse_weekly_schedule(&week_body(runtime, term, week).await?)
+    parse_weekly_schedule(&week_body_inner(runtime, term, week, false).await?)
 }
+
 async fn get_week_for_import_undergraduate(
-    runtime: &mut crate::runtime::ClientRuntime,
+    runtime: &mut ClientRuntime,
     term: &str,
     week: i32,
-    portal_ready: bool,
 ) -> Result<WeeklySchedule> {
-    let body = match week_body_inner(runtime, term, week, portal_ready).await {
-        Ok(body) => body,
-        Err(error) if portal_ready && error.code == ErrorCode::AuthenticationRequired => {
-            week_body_inner(runtime, term, week, false).await?
-        }
-        Err(error) => return Err(error),
-    };
+    let body = week_body_inner(runtime, term, week, true).await?;
     require_complete_import(&body)?;
     parse_weekly_schedule(&body)
 }
-async fn week_body(
-    runtime: &mut crate::runtime::ClientRuntime,
-    term: &str,
-    week: i32,
-) -> Result<String> {
-    week_body_inner(runtime, term, week, false).await
-}
+
 async fn week_body_inner(
-    runtime: &mut crate::runtime::ClientRuntime,
+    runtime: &mut ClientRuntime,
     term: &str,
     week: i32,
     portal_ready: bool,
 ) -> Result<String> {
-    if !portal_ready {
-        ensure_undergraduate_portal(runtime).await?;
-    }
+    with_undergraduate_portal(runtime, portal_ready, async move |runtime| {
+        week_body(runtime, term, week).await
+    })
+    .await
+}
+
+async fn week_body(runtime: &mut ClientRuntime, term: &str, week: i32) -> Result<String> {
     let url = runtime.url(WEEK_URL)?;
     let referer = runtime.url(SCHEDULE_REFERER_URL)?;
     let response = super::post_form(
@@ -259,15 +245,17 @@ fn require_complete_import(body: &str) -> Result<()> {
 }
 
 async fn get_today_for_date_undergraduate(
-    runtime: &mut crate::runtime::ClientRuntime,
+    runtime: &mut ClientRuntime,
     date: &str,
 ) -> Result<Vec<TodayClass>> {
-    ensure_undergraduate_portal(runtime).await?;
-    get_today_after_portal(runtime, date).await
+    with_undergraduate_portal(runtime, false, async move |runtime| {
+        get_today_after_portal(runtime, date).await
+    })
+    .await
 }
 
 async fn get_today_after_portal(
-    runtime: &mut crate::runtime::ClientRuntime,
+    runtime: &mut ClientRuntime,
     date: &str,
 ) -> Result<Vec<TodayClass>> {
     let mut url = url::Url::parse(&runtime.url(TODAY_URL)?).map_err(|_| invalid_url())?;
@@ -292,16 +280,19 @@ async fn get_today_after_portal(
 }
 
 /// 获取一个学期的考试安排。
-pub(crate) async fn get_exam(
-    runtime: &mut crate::runtime::ClientRuntime,
-    term: &str,
-) -> Result<ExamArrangement> {
+pub(crate) async fn get_exam(runtime: &mut ClientRuntime, term: &str) -> Result<ExamArrangement> {
     if crate::features::academic::identity(runtime).await?
         == crate::features::academic::StudentKind::Graduate
     {
         return crate::features::academic::exams(runtime, term).await;
     }
-    ensure_undergraduate_portal(runtime).await?;
+    with_undergraduate_portal(runtime, false, async move |runtime| {
+        get_exam_after_portal(runtime, term).await
+    })
+    .await
+}
+
+async fn get_exam_after_portal(runtime: &mut ClientRuntime, term: &str) -> Result<ExamArrangement> {
     let mut url = url::Url::parse(&runtime.url(EXAM_URL)?).map_err(|_| invalid_url())?;
     url.query_pairs_mut().append_pair("termCode", term);
     let referer = runtime.url(EXAM_REFERER_URL)?;
@@ -320,11 +311,57 @@ pub(crate) async fn get_exam(
     parse_exam(&super::body(&response))
 }
 
-async fn ensure_undergraduate_portal(runtime: &mut crate::runtime::ClientRuntime) -> Result<()> {
-    use crate::session::business_cache::BusinessScope;
+async fn with_undergraduate_portal<T>(
+    runtime: &mut ClientRuntime,
+    portal_ready: bool,
+    read: impl AsyncFnOnce(&mut ClientRuntime) -> Result<T> + Copy,
+) -> Result<T> {
+    // 导入在同一次扫描中沿用学期查询确认的门户。
+    let used_lease = if portal_ready && let Some(token) = byxt_portal_token(runtime) {
+        Some(token)
+    } else {
+        ensure_undergraduate_portal(runtime).await?
+    };
+    match (used_lease, read(runtime).await) {
+        (Some(token), Err(error)) if error.code == ErrorCode::AuthenticationRequired => {
+            runtime
+                .feature_state()
+                .invalidate_byxt_portal_verified(token);
+            ensure_undergraduate_portal(runtime).await?;
+            read(runtime).await
+        }
+        (_, result) => result,
+    }
+}
 
+fn byxt_portal_token(runtime: &ClientRuntime) -> Option<u64> {
+    runtime.feature_state().verified_byxt_portal_token(
+        runtime.authentication_generation(),
+        RealTimestamp::now(),
+        BYXT_PORTAL_LEASE,
+    )
+}
+
+fn verified_byxt_portal_token(runtime: &ClientRuntime) -> Option<u64> {
+    byxt_portal_token(runtime).filter(|_| {
+        runtime.with_jar_read(|jar| {
+            jar.cookies()
+                .iter()
+                .any(|cookie| BusinessScope::Byxt.owns(runtime.mode(), cookie))
+        })
+    })
+}
+
+/// 仅在未等待门户锁就命中租约时返回编号。
+async fn ensure_undergraduate_portal(runtime: &mut ClientRuntime) -> Result<Option<u64>> {
+    if let Some(token) = verified_byxt_portal_token(runtime) {
+        return Ok(Some(token));
+    }
     let owner = runtime.feature_state();
     let _byxt_guard = owner.byxt_gate.lock().await;
+    if verified_byxt_portal_token(runtime).is_some() {
+        return Ok(None);
+    }
     let scope = BusinessScope::Byxt;
     let before = runtime.business_cookies_for_rejection(scope);
     let mut response = probe_undergraduate_portal(runtime).await?;
@@ -335,11 +372,13 @@ async fn ensure_undergraduate_portal(runtime: &mut crate::runtime::ClientRuntime
         activate_undergraduate_portal(runtime).await?;
         response = probe_undergraduate_portal(runtime).await?;
     }
-    classify_undergraduate_portal(&response)
+    classify_undergraduate_portal(&response)?;
+    owner.mark_byxt_portal_verified(runtime.authentication_generation(), RealTimestamp::now());
+    Ok(None)
 }
 
 async fn probe_undergraduate_portal(
-    runtime: &mut crate::runtime::ClientRuntime,
+    runtime: &mut ClientRuntime,
 ) -> Result<crate::ports::HttpResponse> {
     let referer = runtime.url(SCHEDULE_REFERER_URL)?;
     super::get_with_redirects(
@@ -355,7 +394,7 @@ async fn probe_undergraduate_portal(
     .await
 }
 
-async fn activate_undergraduate_portal(runtime: &mut crate::runtime::ClientRuntime) -> Result<()> {
+async fn activate_undergraduate_portal(runtime: &mut ClientRuntime) -> Result<()> {
     let response =
         super::get_with_redirects(runtime, runtime.url(AAS_LOGIN_URL)?, &[], "schedule").await?;
     super::check_response(&response, "schedule")
@@ -513,9 +552,7 @@ mod contract_tests;
 #[cfg(test)]
 mod portal_tests;
 
-pub(crate) async fn get_exam_terms(
-    runtime: &mut crate::runtime::ClientRuntime,
-) -> Result<Vec<Term>> {
+pub(crate) async fn get_exam_terms(runtime: &mut ClientRuntime) -> Result<Vec<Term>> {
     if crate::features::academic::identity(runtime).await?
         == crate::features::academic::StudentKind::Graduate
     {

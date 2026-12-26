@@ -4,7 +4,7 @@ pub(crate) mod domains;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use async_trait::async_trait;
 
@@ -13,6 +13,7 @@ use crate::connection::{
 };
 use crate::domain::{ConnectionMode, RoutePolicy};
 use crate::error::UbaaError;
+use crate::time::RealTimestamp;
 
 use self::domains::{DomainRoutes, RouteTarget, is_direct_only_target, off_campus_prefers_webvpn};
 
@@ -299,7 +300,7 @@ impl RoutingEngine {
         for_recovery: bool,
     ) -> RouteSelection {
         let direct_only = is_direct_only_target(target);
-        let now = Instant::now();
+        let now = RealTimestamp::now();
         let remembered = !direct_only
             && network != NetworkState::Campus
             && self.domain_routes.prefers_webvpn(target, now, for_recovery);
@@ -353,12 +354,14 @@ impl RoutingEngine {
 
     /// 缺失 `WebVPN` 会话时只为显式会话恢复保留目标。普通读写仍从原路线开始。
     pub(crate) fn record_webvpn_recovery_needed(&self, domain: &str) {
-        self.domain_routes.remember(domain, Instant::now(), false);
+        self.domain_routes
+            .remember(domain, RealTimestamp::now(), false);
     }
 
     pub(crate) fn record_webvpn_fallback(&self, domain: Option<&str>) {
         if let Some(domain) = domain {
-            self.domain_routes.remember(domain, Instant::now(), true);
+            self.domain_routes
+                .remember(domain, RealTimestamp::now(), true);
         }
     }
 }
@@ -420,11 +423,12 @@ impl RoutingEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     #[test]
     fn grades_remember_both_grade_hosts() {
         let routes = DomainRoutes::new();
-        let now = Instant::now();
+        let now = RealTimestamp::now();
         for host in ["app.buaa.edu.cn", "it.buaa.edu.cn"] {
             routes.clear();
             routes.remember(host, now, true);
@@ -442,16 +446,20 @@ mod tests {
     #[test]
     fn domain_routes_respect_900s_ttl_and_exclude_direct_only() {
         let routes = DomainRoutes::new();
-        let now = Instant::now();
+        let mono = Instant::now();
+        let wall = std::time::SystemTime::now();
+        let now = RealTimestamp::from_parts(mono, wall);
+        let after_sleep =
+            |elapsed| RealTimestamp::from_parts(mono + Duration::from_millis(100), wall + elapsed);
         routes.remember("spoc.buaa.edu.cn", now, true);
         assert!(routes.prefers_webvpn(
             RouteTarget::Feature(crate::domain::ReadonlyFeature::Spoc),
-            now + Duration::from_secs(899),
+            after_sleep(Duration::from_secs(899)),
             false
         ));
         assert!(!routes.prefers_webvpn(
             RouteTarget::Feature(crate::domain::ReadonlyFeature::Spoc),
-            now + Duration::from_mins(15),
+            after_sleep(Duration::from_mins(15)),
             false
         ));
         routes.remember("bhpan.buaa.edu.cn", now, true);

@@ -95,7 +95,7 @@ async fn scan_undergraduate_semester(
     let weeks_revision = observe_revision()?;
     let selected_weeks = CachedSemesterSchedule::normalized_weeks(
         term,
-        schedule::get_weeks_for_import(runtime, term, true).await?,
+        schedule::get_weeks_for_import(runtime, term).await?,
     )
     .map_err(|_| UbaaError::invalid_input("导入课表周次数据无效"))?;
     let weeks_observation = (chrono::Utc::now().timestamp(), weeks_revision);
@@ -108,7 +108,7 @@ async fn scan_undergraduate_semester(
     emit_import_progress(route_fence, repo, term, 0, total)?;
     for (index, week) in selected_weeks.iter().enumerate() {
         let revision = observe_revision()?;
-        let weekly = schedule::get_week_for_import(runtime, term, week.serial_number, true).await?;
+        let weekly = schedule::get_week_for_import(runtime, term, week.serial_number).await?;
         schedules.insert(week.serial_number, weekly);
         observations.insert(
             week.serial_number,

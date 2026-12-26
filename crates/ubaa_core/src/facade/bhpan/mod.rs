@@ -279,8 +279,10 @@ impl UbaaClient {
             .auth_tree
             .ensure_l1_reauth(&mut runtime, observed_gen)
             .await;
-        let Ok(outcome) = result else {
-            return Ok(false);
+        let outcome = match result {
+            Ok(outcome) => outcome,
+            Err(error) if error.permits_primary_reauth() => return Ok(false),
+            Err(error) => return Err(error),
         };
         self.guard_latest_session_ownership()?;
         let next = self.bhpan_binding();

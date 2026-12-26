@@ -541,7 +541,13 @@ async fn login_via_ibuaa(
         Err(error) => {
             drop(rollback);
             check_scope(runtime)?;
-            let error = error.into_error();
+            // 原生服务不可用仍可改用密码，桥接访问的 SSO 故障则会影响两种登录方式。
+            let error = match error {
+                NativeError::Bridge(error) if error.is_transient_transport_error() => {
+                    return Err(error);
+                }
+                error => error.into_error(),
+            };
             if is_terminal(&error) {
                 return Err(error);
             }

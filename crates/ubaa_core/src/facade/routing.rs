@@ -1,5 +1,6 @@
 //! 聚合客户端的唯一纯 `Auto` 软路由解析、L1 单飞重认证兜底与操作收尾（全部 `&self`）。
 
+use crate::auth::tree::ReauthOutcome;
 use crate::connection::{NetworkState, RouteResolution};
 use crate::domain::{ConnectionMode, ReadonlyFeature};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
@@ -53,35 +54,9 @@ macro_rules! read_with_fallback {
             && $resolution.diagnostic.network != crate::connection::NetworkState::Campus;
 
         let network = $client.network_control();
-        let observed_gen = $client.auth_tree.l1_gate($resolution.mode).current_gen();
-        let (first_result, mut obs) =
-            $crate::transport::context::with_task_observation(Box::pin(network.run_read(
-                $resolution.mode,
-                fast_connect,
-                Box::pin($client.read_on_verified_route($resolution.mode, async { $read })),
-            )))
-            .await;
-
-        let result = if first_result
-            .as_ref()
-            .is_err_and(|error| error.permits_primary_reauth())
-            && $client.guard_latest_session_ownership().is_ok()
-            && $client
-                .try_l1_reauth_for_read($resolution.mode, observed_gen)
-                .await
-        {
-            let (replayed, replay_obs) =
-                $crate::transport::context::with_task_observation(Box::pin(network.run_read(
-                    $resolution.mode,
-                    fast_connect,
-                    Box::pin($client.read_on_verified_route($resolution.mode, async { $read })),
-                )))
+        let (result, obs) =
+            Box::pin($client.read_with_reauth($resolution.mode, fast_connect, || async { $read }))
                 .await;
-            obs = replay_obs;
-            replayed
-        } else {
-            first_result
-        };
 
         if $resolution.mode == crate::domain::ConnectionMode::WebVpn {
             $client.observe_webvpn_read_obs(&result, confirms_success(&result), &obs);
@@ -111,45 +86,11 @@ macro_rules! read_with_fallback {
                     $resolution.mode = crate::domain::ConnectionMode::WebVpn;
                     $resolution.diagnostic.mode = $resolution.mode;
                     $resolution.diagnostic.used_fallback = true;
-                    let vpn_gen = $client.auth_tree.l1_gate($resolution.mode).current_gen();
-                    let (vpn_first, mut vpn_obs) =
-                        $crate::transport::context::with_task_observation(Box::pin(
-                            network.run_read(
-                                $resolution.mode,
-                                false,
-                                Box::pin(
-                                    $client
-                                        .read_on_verified_route($resolution.mode, async { $read }),
-                                ),
-                            ),
-                        ))
+                    let (fallback_result, vpn_obs) =
+                        Box::pin(
+                            $client.read_with_reauth($resolution.mode, false, || async { $read }),
+                        )
                         .await;
-                    let fallback_result = if vpn_first
-                        .as_ref()
-                        .is_err_and(|error| error.permits_primary_reauth())
-                        && $client.guard_latest_session_ownership().is_ok()
-                        && $client
-                            .try_l1_reauth_for_read($resolution.mode, vpn_gen)
-                            .await
-                    {
-                        let (replayed, replay_obs) =
-                            $crate::transport::context::with_task_observation(Box::pin(
-                                network.run_read(
-                                    $resolution.mode,
-                                    false,
-                                    Box::pin(
-                                        $client.read_on_verified_route($resolution.mode, async {
-                                            $read
-                                        }),
-                                    ),
-                                ),
-                            ))
-                            .await;
-                        vpn_obs = replay_obs;
-                        replayed
-                    } else {
-                        vpn_first
-                    };
                     $client.observe_webvpn_read_obs(
                         &fallback_result,
                         confirms_success(&fallback_result),
@@ -184,16 +125,47 @@ pub(super) use read_with_fallback;
 mod route_owner;
 
 impl UbaaClient {
+    /// 首选路线和回退路线各自最多重放一次，只记录实际业务读取的网络观察。
+    pub(super) async fn read_with_reauth<T, F: Future<Output = Result<T>>>(
+        &self,
+        mode: ConnectionMode,
+        fast_connect: bool,
+        read: impl Fn() -> F,
+    ) -> (Result<T>, crate::transport::context::TaskNetworkObservation) {
+        let network = self.network_control();
+        let attempt = || async {
+            crate::transport::context::with_task_observation(network.run_read(
+                mode,
+                fast_connect,
+                self.read_on_verified_route(mode, read()),
+            ))
+            .await
+        };
+        let observed_gen = self.auth_tree.l1_gate(mode).current_gen();
+        let (first, obs) = attempt().await;
+        let first_error = match first {
+            Err(error) if error.permits_primary_reauth() => error,
+            result => return (result, obs),
+        };
+        if let Err(error) = self.guard_latest_session_ownership() {
+            return (Err(error), obs);
+        }
+        match self.try_l1_reauth_for_read(mode, observed_gen).await {
+            Ok(_) => attempt().await,
+            Err(error) if error.permits_primary_reauth() => {
+                (Err(first_error.with_primary_reauth_exhausted()), obs)
+            }
+            Err(error) => (Err(error), obs),
+        }
+    }
+
     pub(super) async fn try_l1_reauth_for_read(
         &self,
         mode: ConnectionMode,
         observed_gen: u64,
-    ) -> bool {
+    ) -> Result<ReauthOutcome> {
         let mut rt = self.open_call(mode, false);
-        self.auth_tree
-            .ensure_l1_reauth(&mut rt, observed_gen)
-            .await
-            .is_ok()
+        self.auth_tree.ensure_l1_reauth(&mut rt, observed_gen).await
     }
 
     pub(super) fn observe_webvpn_read_obs<T>(
@@ -238,23 +210,39 @@ impl UbaaClient {
 
     pub(super) async fn prepare_webvpn_fallback(&self, domain: Option<&str>) -> Result<()> {
         self.guard_latest_session_ownership()?;
-        if !self.webvpn_state.has_local_session() {
-            let observed = self.auth_tree.l1_gate(ConnectionMode::WebVpn).current_gen();
-            let _ = self
-                .try_l1_reauth_for_read(ConnectionMode::WebVpn, observed)
-                .await;
-        }
-        self.guard_latest_session_ownership()?;
+        let mode = ConnectionMode::WebVpn;
+        let observed = self.auth_tree.l1_gate(mode).current_gen();
         if self.webvpn_state.has_local_session() {
-            Box::pin(self.ensure_route_owner(ConnectionMode::WebVpn)).await?;
-            self.routing.record_webvpn_fallback(domain);
-            Ok(())
+            match Box::pin(self.ensure_route_owner(mode)).await {
+                Ok(()) => {
+                    self.routing.record_webvpn_fallback(domain);
+                    return Ok(());
+                }
+                Err(error) if !error.permits_primary_reauth() => return Err(error),
+                Err(_) => {}
+            }
+        }
+        let recovery = self.try_l1_reauth_for_read(mode, observed).await;
+        self.guard_latest_session_ownership()?;
+        let verified = if self.webvpn_state.has_local_session() {
+            Box::pin(self.ensure_route_owner(mode)).await
         } else {
+            Err(match recovery {
+                Err(error) if error.permits_primary_reauth() => {
+                    error.with_primary_reauth_exhausted()
+                }
+                Err(error) => error,
+                Ok(_) => authentication_required(),
+            })
+        };
+        if let Err(error) = verified {
             if let Some(domain) = domain {
                 self.routing.record_webvpn_recovery_needed(domain);
             }
-            Err(authentication_required())
+            return Err(error);
         }
+        self.routing.record_webvpn_fallback(domain);
+        Ok(())
     }
 
     /// 供宿主仅用于展示目的（不作为写授权）提前解析指定功能的初始路线。

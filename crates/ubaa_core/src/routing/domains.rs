@@ -2,9 +2,10 @@
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::domain::ReadonlyFeature;
+use crate::time::RealTimestamp;
 
 /// 同一域名临时偏好 `WebVPN` 的纯内存 TTL（15 分钟）。
 pub(crate) const DOMAIN_ROUTE_TTL: Duration = Duration::from_mins(15);
@@ -49,7 +50,7 @@ pub(crate) struct DomainRoutes {
 }
 
 struct DomainRoute {
-    expires_at: Instant,
+    remembered_at: RealTimestamp,
     webvpn_ready: bool,
 }
 
@@ -62,7 +63,7 @@ impl DomainRoutes {
     pub(crate) fn prefers_webvpn(
         &self,
         target: RouteTarget,
-        now: Instant,
+        now: RealTimestamp,
         include_pending_recovery: bool,
     ) -> bool {
         let target_domains = domains_for(target);
@@ -77,7 +78,7 @@ impl DomainRoutes {
             .entries
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.retain(|_, entry| entry.expires_at > now);
+        guard.retain(|_, entry| !entry.remembered_at.is_expired_at(now, DOMAIN_ROUTE_TTL));
         target_domains.iter().any(|domain| {
             guard
                 .get(*domain)
@@ -85,7 +86,7 @@ impl DomainRoutes {
         })
     }
 
-    pub(crate) fn remember(&self, domain: &str, now: Instant, webvpn_ready: bool) {
+    pub(crate) fn remember(&self, domain: &str, now: RealTimestamp, webvpn_ready: bool) {
         if !is_allowed_domain(domain) || is_direct_only_domain(domain) {
             return;
         }
@@ -93,16 +94,14 @@ impl DomainRoutes {
             .entries
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.retain(|_, entry| entry.expires_at > now);
-        if let Some(expires_at) = now.checked_add(DOMAIN_ROUTE_TTL) {
-            guard.insert(
-                domain.to_ascii_lowercase(),
-                DomainRoute {
-                    expires_at,
-                    webvpn_ready,
-                },
-            );
-        }
+        guard.retain(|_, entry| !entry.remembered_at.is_expired_at(now, DOMAIN_ROUTE_TTL));
+        guard.insert(
+            domain.to_ascii_lowercase(),
+            DomainRoute {
+                remembered_at: now,
+                webvpn_ready,
+            },
+        );
     }
 
     pub(crate) fn clear(&self) {

@@ -92,19 +92,12 @@ pub(crate) fn detail_ttl_seconds(
     let status = detail
         .map(|d| d.submission_status)
         .or_else(|| summary.map(|s| s.submission_status));
-    let start_secs = detail
-        .and_then(|d| d.start_time.as_deref())
-        .or_else(|| summary.and_then(|s| s.start_time.as_deref()))
-        .and_then(parse_campus_timestamp);
     let due_secs = detail
         .and_then(|d| d.due_time.as_deref())
         .or_else(|| summary.and_then(|s| s.due_time.as_deref()))
         .and_then(parse_campus_timestamp);
 
-    let historical = status == Some(JudgeSubmissionStatus::Submitted)
-        && six_months_ago_campus(now_secs)
-            .is_some_and(|cutoff| start_secs.is_some_and(|start| start < cutoff))
-        && due_secs.is_some_and(|due| due < now_secs.saturating_sub(14 * 86400));
+    let historical = due_secs.is_some_and(|due| due < now_secs.saturating_sub(14 * 86400));
     let settled = status == Some(JudgeSubmissionStatus::Submitted)
         && due_secs.is_some_and(|due| due < now_secs.saturating_sub(86400));
 
@@ -115,13 +108,6 @@ pub(crate) fn detail_ttl_seconds(
     } else {
         TTL_ACTIVE_SETTLED_SECS
     }
-}
-
-fn six_months_ago_campus(now_secs: i64) -> Option<i64> {
-    use chrono::{DateTime, Months, Utc};
-    let now_date = DateTime::<Utc>::from_timestamp(now_secs.saturating_add(8 * 3600), 0)?;
-    let cutoff = now_date.naive_utc().checked_sub_months(Months::new(6))?;
-    cutoff.and_utc().timestamp().checked_sub(8 * 3600)
 }
 
 fn parse_campus_timestamp(raw: &str) -> Option<i64> {
@@ -525,7 +511,7 @@ mod tests {
             TTL_HISTORICAL_SECS
         );
 
-        // Past due >24h AND Unsubmitted -> NOT settled, >24h from now -> 6h
+        // 逾期超过一天但不超过两周的未交作业仍每六小时检查一次。
         let past_unsubmitted = make_detail(
             "2026-04-20 00:00:00",
             Some("2026-04-29 12:00:00"),
@@ -535,6 +521,18 @@ mod tests {
             detail_ttl_seconds(None, Some(&past_unsubmitted), now),
             TTL_ACTIVE_SETTLED_SECS
         );
+
+        for (due, expected) in [
+            ("2026-04-17 12:00:00", TTL_ACTIVE_SETTLED_SECS),
+            ("2026-04-17 11:59:59", TTL_HISTORICAL_SECS),
+        ] {
+            let overdue = make_detail(
+                "2026-04-01 00:00:00",
+                Some(due),
+                JudgeSubmissionStatus::Unsubmitted,
+            );
+            assert_eq!(detail_ttl_seconds(None, Some(&overdue), now), expected);
+        }
     }
 
     #[test]

@@ -3,6 +3,7 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant, SystemTime};
 
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
@@ -10,6 +11,7 @@ use tracing::{Event, Metadata, Subscriber};
 
 use super::{HttpRequest, HttpTransport, ReqwestTransport, append_bounded};
 use crate::error::{ErrorCode, ErrorKind};
+use crate::time::RealTimestamp;
 
 #[derive(Debug)]
 struct CapturedEvent {
@@ -448,6 +450,116 @@ fn receive_failure_emits_stage_without_raw_response() {
     assert!(event.fields.contains_key("elapsed_ms"));
     assert!(!format!("{events:?}").contains("secret"));
     server.join().unwrap();
+}
+
+#[tokio::test]
+async fn 休眠后按需换池且在途请求仍持有原客户端() {
+    let mut transport = ReqwestTransport::new();
+    let mono = Instant::now();
+    let wall = SystemTime::now();
+    transport.now = Some(RealTimestamp::from_parts(mono, wall));
+    let active = transport.current_clients();
+    let client = active.client().await.unwrap();
+
+    transport.now = Some(RealTimestamp::from_parts(
+        mono + Duration::from_millis(100),
+        wall + Duration::from_mins(1),
+    ));
+    let fresh = transport.current_clients();
+    assert!(!Arc::ptr_eq(&active, &fresh));
+    assert!(Arc::ptr_eq(&fresh, &transport.current_clients()));
+    assert_eq!(fresh.build_count(), 0);
+    assert!(std::ptr::eq(client, active.client().await.unwrap()));
+}
+
+#[test]
+fn 清醒空闲保留温客户端而短休眠跨过二十五秒边界触发换池() {
+    let mut transport = ReqwestTransport::new();
+    let mono = Instant::now();
+    let wall = SystemTime::now();
+    transport.now = Some(RealTimestamp::from_parts(mono, wall));
+    let initial = transport.current_clients();
+
+    // 清醒停顿 26s：hyper-util 自身的单调 pool_idle_timeout(25s) 已负责淘汰空闲连接，不重复销毁 TLS 校验器。
+    transport.now = Some(RealTimestamp::from_parts(
+        mono + Duration::from_secs(26),
+        wall + Duration::from_secs(26),
+    ));
+    let awake = transport.current_clients();
+    assert!(Arc::ptr_eq(&initial, &awake));
+
+    // 短休眠 4s（未达 5s 休眠阈值）但挂钟推进 26s 而单调时钟仅推进 22s（hyper 尚未淘汰）：必须换池。
+    transport.now = Some(RealTimestamp::from_parts(
+        mono + Duration::from_secs(48),
+        wall + Duration::from_secs(52),
+    ));
+    let rotated = transport.current_clients();
+    assert!(!Arc::ptr_eq(&awake, &rotated));
+}
+
+#[test]
+fn 短时间内休眠差超过五秒或系统时间大幅回拨都换池() {
+    let mut transport = ReqwestTransport::new();
+    let mono = Instant::now();
+    let wall = SystemTime::now();
+    let mut at = |seconds| {
+        transport.now = Some(RealTimestamp::from_parts(
+            mono,
+            wall + Duration::from_secs(seconds),
+        ));
+        transport.current_clients()
+    };
+    let initial = at(0);
+    assert!(Arc::ptr_eq(&initial, &at(5)));
+    let rotated = at(11);
+    assert!(!Arc::ptr_eq(&initial, &rotated));
+    assert!(!Arc::ptr_eq(&rotated, &at(5)));
+}
+
+#[tokio::test]
+async fn ibuaa换池前后按需构建短超时客户端() {
+    let transport = ReqwestTransport::for_ibuaa();
+    for _ in 0..2 {
+        let clients = transport.current_clients();
+        assert_eq!(clients.build_count(), 0);
+        assert_eq!(clients.profile, super::ClientProfile::IBUAA);
+        clients.signin_client().await.unwrap();
+        assert_eq!(clients.build_count(), 1);
+        transport.reset_connections();
+    }
+}
+
+#[test]
+fn 前台恢复仅在换网或后台满十秒时重置连接池() {
+    use crate::facade::{NetworkState, UbaaClient, testing::TestProbe};
+    use crate::session::FileSessionStore;
+
+    let directory = ubaa_test_support::test_temp_dir("foreground_resume").unwrap();
+    let direct = ReqwestTransport::new();
+    let vpn = ReqwestTransport::new();
+    let client = UbaaClient::with_routing(
+        direct.clone(),
+        vpn.clone(),
+        FileSessionStore::new(&directory).unwrap(),
+        None,
+        TestProbe::Fixed(NetworkState::Campus),
+    )
+    .unwrap();
+    for (duration, changed, reset) in [
+        (Duration::from_millis(9999), false, false),
+        (Duration::from_secs(10), false, true),
+        (Duration::from_secs(11), false, true),
+        (Duration::ZERO, true, true),
+    ] {
+        let before = [direct.current_clients(), vpn.current_clients()];
+        client.on_foreground_resumed(duration, changed);
+        for (old, new) in before
+            .iter()
+            .zip([direct.current_clients(), vpn.current_clients()])
+        {
+            assert_eq!(!Arc::ptr_eq(old, &new), reset);
+        }
+    }
 }
 
 #[test]

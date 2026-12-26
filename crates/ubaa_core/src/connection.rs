@@ -20,6 +20,7 @@ use url::Url;
 use crate::connection_codec::{decrypt_host, encrypt_host};
 use crate::domain::{ConnectionMode, RoutePolicy};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::time::RealTimestamp;
 
 pub(crate) const WEBVPN_HOST: &str = "d.buaa.edu.cn";
 const GATEWAY_HOST: &str = "gw.buaa.edu.cn";
@@ -190,7 +191,7 @@ struct InFlightProbe {
 }
 
 struct ProbeCacheState {
-    cached: Option<(Instant, NetworkState, u64)>,
+    cached: Option<(RealTimestamp, NetworkState, u64)>,
     in_flight: Option<Arc<InFlightProbe>>,
 }
 
@@ -249,13 +250,12 @@ impl<P> CachingGatewayProbe<P> {
         Self::new(inner, DEFAULT_GATEWAY_CACHE_TTL)
     }
 
-    fn begin_probe(&self) -> Option<ProbeStep> {
-        let now = Instant::now();
+    fn begin_probe(&self, now: RealTimestamp) -> Option<ProbeStep> {
         let mut guard = self.state.lock().ok()?;
         let revision = self.revision.load(Ordering::SeqCst);
-        if let Some((at, state, cached_revision)) = guard.cached
+        if let Some((cached_at, state, cached_revision)) = guard.cached
             && revision == cached_revision
-            && now.saturating_duration_since(at) < self.ttl
+            && !cached_at.is_expired_at(now, self.ttl)
         {
             return Some(ProbeStep::Hit(state));
         }
@@ -290,7 +290,7 @@ impl<P> CachingGatewayProbe<P> {
             }
             if slot.revision == self.revision.load(Ordering::SeqCst) {
                 if cache_result {
-                    guard.cached = Some((Instant::now(), raw_state, slot.revision));
+                    guard.cached = Some((RealTimestamp::now(), raw_state, slot.revision));
                 }
                 raw_state
             } else {
@@ -311,7 +311,7 @@ impl<P> CachingGatewayProbe<P> {
 impl<P: GatewayProbe + 'static> CachingGatewayProbe<P> {
     /// 在不阻塞 Tokio 工作线程的前提下执行缓存/合并网关探测。
     pub(crate) async fn probe_async(self: &Arc<Self>, budget: Duration) -> NetworkState {
-        match self.begin_probe() {
+        match self.begin_probe(RealTimestamp::now()) {
             None => NetworkState::Unknown,
             Some(ProbeStep::Hit(state)) => state,
             Some(ProbeStep::Join(_slot, mut rx)) => loop {
@@ -373,7 +373,7 @@ impl<P: GatewayProbe + 'static> CachingGatewayProbe<P> {
 
 impl<P: GatewayProbe> GatewayProbe for CachingGatewayProbe<P> {
     fn probe(&self, budget: Duration) -> NetworkState {
-        match self.begin_probe() {
+        match self.begin_probe(RealTimestamp::now()) {
             None => NetworkState::Unknown,
             Some(ProbeStep::Hit(state)) => state,
             Some(ProbeStep::Join(slot, _rx)) => {

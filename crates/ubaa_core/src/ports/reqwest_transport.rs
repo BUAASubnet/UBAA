@@ -2,14 +2,15 @@
 
 use std::collections::BTreeMap;
 use std::sync::{
-    Arc, RwLock,
+    Arc, Mutex,
     atomic::{AtomicU64, Ordering},
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::time::RealTimestamp;
 
 use super::{HttpMethod, HttpRequest, HttpResponse, HttpTransport, is_single_use_signin_request};
 
@@ -31,8 +32,39 @@ mod object_tests;
 const MAX_RESPONSE_BODY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_JUDGE_DETAIL_BODY_BYTES: usize = 16 * 1024 * 1024;
 
+const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(25);
+const SLEEP_GAP_THRESHOLD: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct ClientProfile {
+    connect_timeout: Duration,
+    read_timeout: Duration,
+    timeout: Duration,
+    #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+    tcp_user_timeout: Duration,
+}
+
+impl ClientProfile {
+    const ORDINARY: Self = Self {
+        connect_timeout: Duration::from_secs(8),
+        read_timeout: Duration::from_secs(12),
+        timeout: Duration::from_secs(30),
+        #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+        tcp_user_timeout: Duration::from_secs(12),
+    };
+
+    const IBUAA: Self = Self {
+        connect_timeout: Duration::from_secs(3),
+        read_timeout: Duration::from_secs(5),
+        timeout: Duration::from_secs(8),
+        #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+        tcp_user_timeout: Duration::from_secs(8),
+    };
+}
+
 #[derive(Debug)]
 pub(in crate::ports) struct TransportClients {
+    profile: ClientProfile,
     client: tokio::sync::OnceCell<reqwest::Client>,
     fast_connect_client: tokio::sync::OnceCell<reqwest::Client>,
     fast_single_attempt_client: tokio::sync::OnceCell<reqwest::Client>,
@@ -45,26 +77,39 @@ pub(in crate::ports) struct TransportClients {
 #[derive(Clone, Copy)]
 enum ClientKind {
     Ordinary {
-        connect_timeout: std::time::Duration,
+        fast_connect: bool,
         single_attempt: bool,
     },
     Object,
 }
 
 impl ClientKind {
-    fn build(self) -> Result<reqwest::Client> {
+    fn build(self, profile: ClientProfile) -> Result<reqwest::Client> {
         match self {
             Self::Ordinary {
-                connect_timeout,
+                fast_connect,
                 single_attempt,
             } => {
                 let mut builder = reqwest::Client::builder()
                     .redirect(reqwest::redirect::Policy::none())
                     // 只协商响应压缩；正文上限继续由流式解压后的累计字节数检查。
                     .gzip(true)
-                    .connect_timeout(connect_timeout)
-                    .timeout(std::time::Duration::from_secs(30))
+                    .pool_idle_timeout(Some(POOL_IDLE_TIMEOUT))
+                    .connect_timeout(if fast_connect {
+                        Duration::from_millis(1500)
+                    } else {
+                        profile.connect_timeout
+                    })
+                    .read_timeout(profile.read_timeout)
+                    .timeout(profile.timeout)
+                    .http2_keep_alive_interval(Some(Duration::from_secs(15)))
+                    .http2_keep_alive_timeout(Duration::from_secs(5))
+                    .http2_keep_alive_while_idle(true)
                     .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0");
+                #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+                {
+                    builder = builder.tcp_user_timeout(Some(profile.tcp_user_timeout));
+                }
                 if single_attempt {
                     builder = builder.retry(reqwest::retry::never());
                 }
@@ -81,6 +126,7 @@ impl ClientKind {
                 .redirect(reqwest::redirect::Policy::none())
                 .retry(reqwest::retry::never())
                 .gzip(false)
+                .pool_idle_timeout(Some(POOL_IDLE_TIMEOUT))
                 .connect_timeout(std::time::Duration::from_secs(10))
                 .timeout(std::time::Duration::from_mins(10))
                 .build()
@@ -97,8 +143,9 @@ impl ClientKind {
 }
 
 impl TransportClients {
-    fn empty() -> Self {
+    fn empty(profile: ClientProfile) -> Self {
         Self {
+            profile,
             client: tokio::sync::OnceCell::new(),
             fast_connect_client: tokio::sync::OnceCell::new(),
             fast_single_attempt_client: tokio::sync::OnceCell::new(),
@@ -118,7 +165,8 @@ impl TransportClients {
             #[cfg(test)]
             self.builds
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            tokio::task::spawn_blocking(move || kind.build())
+            let profile = self.profile;
+            tokio::task::spawn_blocking(move || kind.build(profile))
                 .await
                 .map_err(|_| {
                     UbaaError::new(
@@ -136,7 +184,7 @@ impl TransportClients {
         self.slot(
             &self.client,
             ClientKind::Ordinary {
-                connect_timeout: std::time::Duration::from_secs(10),
+                fast_connect: false,
                 single_attempt: false,
             },
         )
@@ -147,7 +195,7 @@ impl TransportClients {
         self.slot(
             &self.fast_connect_client,
             ClientKind::Ordinary {
-                connect_timeout: std::time::Duration::from_millis(1500),
+                fast_connect: true,
                 single_attempt: false,
             },
         )
@@ -159,7 +207,7 @@ impl TransportClients {
             self.slot(
                 &self.fast_single_attempt_client,
                 ClientKind::Ordinary {
-                    connect_timeout: std::time::Duration::from_millis(1500),
+                    fast_connect: true,
                     single_attempt: true,
                 },
             )
@@ -173,7 +221,7 @@ impl TransportClients {
         self.slot(
             &self.signin_client,
             ClientKind::Ordinary {
-                connect_timeout: std::time::Duration::from_secs(10),
+                fast_connect: false,
                 single_attempt: true,
             },
         )
@@ -192,6 +240,7 @@ impl TransportClients {
 
 #[derive(Debug)]
 struct VersionedClients {
+    last_activity: Option<RealTimestamp>,
     generation: u64,
     clients: Arc<TransportClients>,
 }
@@ -200,19 +249,34 @@ struct VersionedClients {
 #[derive(Clone, Debug)]
 pub struct ReqwestTransport {
     desired_generation: Arc<AtomicU64>,
-    state: Arc<RwLock<VersionedClients>>,
+    state: Arc<Mutex<VersionedClients>>,
+    #[cfg(test)]
+    now: Option<RealTimestamp>,
 }
 
 impl ReqwestTransport {
     /// 使用已验证的浏览器 User-Agent 构造生产客户端。
     #[must_use]
     pub fn new() -> Self {
+        Self::with_clients(TransportClients::empty(ClientProfile::ORDINARY))
+    }
+
+    /// 为 ibuaa 快速认证使用独立的短超时连接池。
+    #[must_use]
+    pub fn for_ibuaa() -> Self {
+        Self::with_clients(TransportClients::empty(ClientProfile::IBUAA))
+    }
+
+    fn with_clients(clients: TransportClients) -> Self {
         Self {
             desired_generation: Arc::new(AtomicU64::new(0)),
-            state: Arc::new(RwLock::new(VersionedClients {
+            state: Arc::new(Mutex::new(VersionedClients {
                 generation: 0,
-                clients: Arc::new(TransportClients::empty()),
+                last_activity: None,
+                clients: Arc::new(clients),
             })),
+            #[cfg(test)]
+            now: None,
         }
     }
 
@@ -223,41 +287,39 @@ impl ReqwestTransport {
         signin_client: reqwest::Client,
         object_client: reqwest::Client,
     ) -> Self {
-        Self {
-            desired_generation: Arc::new(AtomicU64::new(0)),
-            state: Arc::new(RwLock::new(VersionedClients {
-                generation: 0,
-                clients: Arc::new(TransportClients {
-                    client: tokio::sync::OnceCell::new_with(Some(client)),
-                    fast_connect_client: tokio::sync::OnceCell::new_with(Some(fast_connect_client)),
-                    fast_single_attempt_client: tokio::sync::OnceCell::new(),
-                    signin_client: tokio::sync::OnceCell::new_with(Some(signin_client)),
-                    object_client: tokio::sync::OnceCell::new_with(Some(object_client)),
-                    builds: std::sync::atomic::AtomicUsize::new(0),
-                }),
-            })),
-        }
+        Self::with_clients(TransportClients {
+            client: tokio::sync::OnceCell::new_with(Some(client)),
+            fast_connect_client: tokio::sync::OnceCell::new_with(Some(fast_connect_client)),
+            signin_client: tokio::sync::OnceCell::new_with(Some(signin_client)),
+            object_client: tokio::sync::OnceCell::new_with(Some(object_client)),
+            ..TransportClients::empty(ClientProfile::ORDINARY)
+        })
     }
 
     pub(in crate::ports) fn current_clients(&self) -> Arc<TransportClients> {
-        let target = self.desired_generation.load(Ordering::Acquire);
-        {
-            let guard = self
-                .state
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if guard.generation == target {
-                return Arc::clone(&guard.clients);
-            }
-        }
-        let fresh = Arc::new(TransportClients::empty());
         let mut guard = self
             .state
-            .write()
+            .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if guard.generation < target {
+        #[cfg(test)]
+        let now = self.now.unwrap_or_else(RealTimestamp::now);
+        #[cfg(not(test))]
+        let now = RealTimestamp::now();
+        // 清醒状态下由 hyper 连接池按单调时钟淘汰超过 25s 的空闲连接，保留温 TLS 客户端；
+        // 仅当系统休眠导致单调时钟滞后于挂钟（或挂钟大幅回拨）时才轮换整个客户端池。
+        if let Some(last) = guard.last_activity.replace(now)
+            && (now
+                .sleep_gap_since(last)
+                .is_none_or(|gap| gap > SLEEP_GAP_THRESHOLD)
+                || (last.is_expired_at(now, POOL_IDLE_TIMEOUT)
+                    && now.mono_elapsed_since(last) <= POOL_IDLE_TIMEOUT))
+        {
+            self.reset_connections();
+        }
+        let target = self.desired_generation.load(Ordering::Acquire);
+        if guard.generation != target {
             guard.generation = target;
-            guard.clients = fresh;
+            guard.clients = Arc::new(TransportClients::empty(guard.clients.profile));
         }
         Arc::clone(&guard.clients)
     }

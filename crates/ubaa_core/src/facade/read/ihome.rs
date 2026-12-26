@@ -13,9 +13,10 @@ use crate::features::ihome;
 use crate::repository::{MemoryReadGeneration, MemoryResourceKey, Repository, SingleflightKey};
 use crate::routing::domains::RouteTarget;
 use crate::runtime::ClientRuntime;
+use crate::time::RealTimestamp;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const DOMAIN: &str = "ihome";
 
@@ -77,7 +78,7 @@ impl UbaaClient {
         let auth = runtime.authentication_generation();
         let key =
             MemoryResourceKey::new(DOMAIN, format!("config:{route:?}:{auth}:{}", scope.routing));
-        if let Some(cached) = repo.get_memory_json(&key, scope.memory, Instant::now()) {
+        if let Some(cached) = repo.get_memory_json(&key, scope.memory, RealTimestamp::now()) {
             return Ok(cached);
         }
         let data = ihome::get_config(runtime).await?;
@@ -87,7 +88,7 @@ impl UbaaClient {
             scope.memory,
             &data,
             Duration::from_mins(1),
-            Instant::now(),
+            RealTimestamp::now(),
         );
         Ok(data)
     }

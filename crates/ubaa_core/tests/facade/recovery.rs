@@ -380,3 +380,61 @@ mod fast_connect {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+#[tokio::test]
+async fn 业务认证失效后验票超时在首选路线和网关回退都原样返回() {
+    use ubaa_core::facade::testing::{from_webvpn_url, zero_byte_connect_error};
+    use ubaa_core::facade::{ErrorKind, UbaaError};
+
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let root = ubaa_test_support::test_temp_dir("reauth_timeout").unwrap();
+        let store = FileSessionStore::new(&root).unwrap();
+        let slot = RouteSessionSnapshot {
+            cookies: vec![],
+            authenticated_at: 1000,
+            last_activity: 1000,
+        };
+        store
+            .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+            .unwrap();
+        let transport = FnTransport(|request: HttpRequest| {
+            let direct = from_webvpn_url(&request.url).unwrap();
+            if direct.contains("/personal/frontend/data/info") {
+                return Err(UbaaError::authentication_required("业务认证失效"));
+            }
+            assert!(direct.starts_with("https://sso.buaa.edu.cn/login?"));
+            Err(UbaaError::new(
+                ErrorCode::Timeout,
+                ErrorKind::Network,
+                true,
+                "合成验票超时",
+            ))
+        });
+        let client = match route {
+            ConnectionMode::Direct => UbaaClient::with_routing(
+                transport.clone(),
+                transport,
+                store,
+                Some(route),
+                TestProbe::Never,
+            ),
+            ConnectionMode::WebVpn => UbaaClient::with_routing(
+                FnTransport(|_| Err(zero_byte_connect_error("直连不可达"))),
+                transport,
+                store,
+                None,
+                TestProbe::Fixed(NetworkState::Unknown),
+            ),
+        }
+        .unwrap();
+        let failure = client.portal_profile().await.unwrap_err();
+        let resolution = failure.resolution.unwrap();
+        assert_eq!(resolution.mode, route);
+        assert_eq!(
+            resolution.diagnostic.used_fallback,
+            route == ConnectionMode::WebVpn
+        );
+        assert_eq!(failure.error.code, ErrorCode::Timeout);
+        assert_eq!(failure.error.message, "合成验票超时");
+    }
+}

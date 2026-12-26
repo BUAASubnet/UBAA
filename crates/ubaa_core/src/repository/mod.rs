@@ -9,7 +9,7 @@ pub(crate) mod singleflight;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use chrono::{DateTime, FixedOffset};
 
@@ -19,6 +19,7 @@ use crate::cache::{
 };
 use crate::events::CoreEventBus;
 use crate::facade::AccountFence;
+use crate::time::RealTimestamp;
 
 pub(crate) use backing::{MemoryOnlyStore, MemoryReadGeneration, MemoryResourceKey};
 pub use bootstrap::{BootstrapSnapshot, CachedTodaySchedule, CachedWeekSchedule};
@@ -137,7 +138,7 @@ impl Repository {
         &self,
         key: &MemoryResourceKey,
         generation: MemoryReadGeneration,
-        now: Instant,
+        now: RealTimestamp,
     ) -> Option<T> {
         self.memory.get_json(key, generation, now)
     }
@@ -148,7 +149,7 @@ impl Repository {
         generation: MemoryReadGeneration,
         value: &T,
         ttl: Duration,
-        now: Instant,
+        now: RealTimestamp,
     ) {
         self.memory.put_json(key, generation, value, ttl, now);
     }

@@ -1,8 +1,9 @@
 //! Judge 服务激活、请求构造与路线状态缓存。
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::domain::{Assignment, Course, JudgeAssignmentDetail};
+use crate::time::RealTimestamp;
 
 use super::AssignmentList;
 use super::parser::{parse_assignment_page, parse_courses, parse_detail};
@@ -36,7 +37,10 @@ pub(super) async fn get_courses_cached(
     activated: &mut bool,
     force_fresh: bool,
 ) -> crate::error::Result<Vec<Course>> {
-    if !force_fresh && let Some(courses) = state.judge.courses(generation, Instant::now(), LIST_TTL)
+    if !force_fresh
+        && let Some(courses) = state
+            .judge
+            .courses(generation, RealTimestamp::now(), LIST_TTL)
     {
         return Ok(courses);
     }
@@ -52,7 +56,7 @@ pub(super) async fn get_courses_cached(
         .map_err(|_| crate::error::UbaaError::upstream_changed("希冀课程解析任务未完成"))?;
     state
         .judge
-        .store_courses(generation, courses.clone(), Instant::now());
+        .store_courses(generation, courses.clone(), RealTimestamp::now());
     Ok(courses)
 }
 
@@ -85,10 +89,12 @@ pub(super) async fn get_assignment_page_cached(
     force_fresh: bool,
 ) -> crate::error::Result<AssignmentPage> {
     if !force_fresh
-        && let Some(assignments) =
-            state
-                .judge
-                .assignments(generation, &course.course_id, Instant::now(), LIST_TTL)
+        && let Some(assignments) = state.judge.assignments(
+            generation,
+            &course.course_id,
+            RealTimestamp::now(),
+            LIST_TTL,
+        )
     {
         return Ok(AssignmentPage {
             list: assignments,
@@ -108,7 +114,7 @@ pub(super) async fn get_assignment_page_cached(
         generation,
         &course.course_id,
         page.list.clone(),
-        Instant::now(),
+        RealTimestamp::now(),
     );
     if let Some(detail) = &page.detail {
         state.judge.store_detail(
@@ -116,7 +122,7 @@ pub(super) async fn get_assignment_page_cached(
             &detail.course_id,
             &detail.assignment_id,
             detail.clone(),
-            Instant::now(),
+            RealTimestamp::now(),
         );
     }
     Ok(page)
@@ -135,7 +141,7 @@ pub(super) async fn get_detail_cached(
             generation,
             &assignment.course_id,
             &assignment.assignment_id,
-            Instant::now(),
+            RealTimestamp::now(),
             DETAIL_TTL,
         )
         && detail.title == assignment.title
@@ -171,7 +177,7 @@ pub(super) async fn get_detail_cached(
         &assignment.course_id,
         &assignment.assignment_id,
         detail.clone(),
-        Instant::now(),
+        RealTimestamp::now(),
     );
     Ok(detail)
 }

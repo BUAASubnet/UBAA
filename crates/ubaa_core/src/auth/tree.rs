@@ -8,13 +8,14 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use tokio::sync::{Mutex as AsyncMutex, oneshot};
+use tokio::sync::{Mutex as AsyncMutex, oneshot, watch};
 use zeroize::Zeroizing;
 
 use crate::domain::{ConnectionMode, LoginInput, SecretValue};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::events::{CoreEvent, CoreEventBus};
 use crate::runtime::ClientRuntime;
+use crate::time::RealTimestamp;
 
 use super::AuthWorkflow;
 use super::ibuaa::IbuaaCoordinator;
@@ -65,21 +66,54 @@ impl SubsystemGate {
     }
 }
 
-/// 单个路线（Direct 或 WebVPN）的 L1 单飞认证栅栏。
+const TRANSIENT_FAILURE_TTL: Duration = Duration::from_millis(1500);
+type FlightSender = watch::Sender<Option<Result<ReauthOutcome>>>;
+
+#[derive(Default)]
+struct FlightState {
+    epoch: u64,
+    in_flight: Option<(u64, FlightSender)>,
+    recent_transient_failure: Option<(RealTimestamp, UbaaError)>,
+}
+
+struct FlightLeader<'a> {
+    gate: &'a SingleflightGate,
+    sender: FlightSender,
+    start_gen: u64,
+    start_epoch: u64,
+}
+
+impl FlightState {
+    fn clear_transient_failure(&mut self) {
+        self.epoch += 1;
+        self.recent_transient_failure = None;
+    }
+
+    fn remove_flight(&mut self, sender: &FlightSender) {
+        if self
+            .in_flight
+            .as_ref()
+            .is_some_and(|(_, active)| active.same_channel(sender))
+        {
+            self.in_flight = None;
+        }
+    }
+}
+
+impl Drop for FlightLeader<'_> {
+    fn drop(&mut self) {
+        // 取消时仅移除本轮发送端，唤醒等待者重新选举。
+        self.gate.flight_state().remove_flight(&self.sender);
+    }
+}
+
+/// 每条路线各自合并认证请求。异步锁还与登出和切换账号互斥。
+#[derive(Default)]
 pub(crate) struct SingleflightGate {
     lock: AsyncMutex<()>,
     auth_gen: AtomicU64,
     pub(crate) workflow: AsyncMutex<AuthWorkflow>,
-}
-
-impl Default for SingleflightGate {
-    fn default() -> Self {
-        Self {
-            lock: AsyncMutex::new(()),
-            auth_gen: AtomicU64::new(0),
-            workflow: AsyncMutex::new(AuthWorkflow::default()),
-        }
-    }
+    flight: Mutex<FlightState>,
 }
 
 /// L1 401 单飞刷新结果。
@@ -97,7 +131,16 @@ impl SingleflightGate {
         self.auth_gen.load(Ordering::Acquire)
     }
 
+    fn flight_state(&self) -> std::sync::MutexGuard<'_, FlightState> {
+        self.flight
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     pub(crate) fn bump_gen(&self) -> u64 {
+        let mut state = self.flight_state();
+        state.in_flight = None;
+        state.clear_transient_failure();
         self.auth_gen.fetch_add(1, Ordering::AcqRel) + 1
     }
 
@@ -105,7 +148,7 @@ impl SingleflightGate {
         self.lock.lock().await
     }
 
-    /// 8-way 并发 401 仅执行一次实际重建，后续调用方对比 `auth_gen > observed_gen` 后直接跳过。
+    /// 同一轮请求共享成功或失败。只有先行任务取消时，等待者才重新选举。
     pub(crate) async fn run_singleflight<F, Fut>(
         &self,
         observed_gen: u64,
@@ -115,14 +158,65 @@ impl SingleflightGate {
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = Result<()>>,
     {
-        let _guard = self.lock.lock().await;
-        let current = self.auth_gen.load(Ordering::Acquire);
-        if current > observed_gen {
-            return Ok(ReauthOutcome::Coalesced { auth_gen: current });
+        let leader = loop {
+            let mut follower = {
+                let mut state = self.flight_state();
+                let current = self.current_gen();
+                if current > observed_gen {
+                    return Ok(ReauthOutcome::Coalesced { auth_gen: current });
+                }
+                if let Some((flight_gen, sender)) = &state.in_flight
+                    && *flight_gen == current
+                {
+                    sender.subscribe()
+                } else {
+                    if let Some((at, error)) = &state.recent_transient_failure
+                        && !at.is_expired_at(RealTimestamp::now(), TRANSIENT_FAILURE_TTL)
+                    {
+                        return Err(error.clone());
+                    }
+                    state.recent_transient_failure = None;
+                    let (sender, _) = watch::channel(None);
+                    state.in_flight = Some((current, sender.clone()));
+                    break FlightLeader {
+                        gate: self,
+                        sender,
+                        start_gen: current,
+                        start_epoch: state.epoch,
+                    };
+                }
+            };
+            if follower.changed().await.is_ok()
+                && let Some(result) = follower.borrow().clone()
+            {
+                return result.map(|_| ReauthOutcome::Coalesced {
+                    auth_gen: self.current_gen(),
+                });
+            }
+        };
+
+        let _exclusive = self.lock().await;
+        let current = self.current_gen();
+        let result = if current > observed_gen {
+            Ok(ReauthOutcome::Coalesced { auth_gen: current })
+        } else {
+            refresh().await.map(|()| ReauthOutcome::Refreshed {
+                auth_gen: self.bump_gen(),
+            })
+        };
+        {
+            let mut state = self.flight_state();
+            if let Err(error) = &result
+                && error.is_transient_transport_error()
+                && state.epoch == leader.start_epoch
+                && self.current_gen() == leader.start_gen
+            {
+                state.recent_transient_failure = Some((RealTimestamp::now(), error.clone()));
+            }
+            state.remove_flight(&leader.sender);
         }
-        refresh().await?;
-        let next = self.bump_gen();
-        Ok(ReauthOutcome::Refreshed { auth_gen: next })
+        leader.sender.send_replace(Some(result.clone()));
+        result
     }
 }
 
@@ -223,7 +317,18 @@ impl AuthTree {
             .or_else(|| Some("needs_interaction".to_owned()))
     }
 
+    fn clear_transient_failures(&self) {
+        for gate in [&self.direct_gate, &self.webvpn_gate] {
+            gate.flight_state().clear_transient_failure();
+        }
+    }
+
     pub(crate) fn clear_l0_cooldown(&self) {
+        self.clear_transient_failures();
+        self.reset_l0_cooldown();
+    }
+
+    fn reset_l0_cooldown(&self) {
         self.l0_cooldown_until_manual
             .store(false, Ordering::Release);
         *self
@@ -234,6 +339,7 @@ impl AuthTree {
 
     /// 换网或重置路由后清除瞬时/超时/网络引发的 L0 冷却；明确密码错误等需人工介入的原因保持冷却。
     pub(crate) fn clear_transient_l0_cooldown(&self) {
+        self.clear_transient_failures();
         if !self.is_l0_cooled_down() {
             return;
         }
@@ -246,7 +352,7 @@ impl AuthTree {
             reason.as_deref(),
             Some("l0b_invalid_credentials" | "l0b_captcha_required" | "l0b_declined")
         ) {
-            self.clear_l0_cooldown();
+            self.reset_l0_cooldown();
         }
     }
 
@@ -312,12 +418,7 @@ impl AuthTree {
         for (_, tx) in std::mem::take(&mut *pending) {
             let _ = tx.send(None);
         }
-        self.l0_cooldown_until_manual
-            .store(false, Ordering::Release);
-        *self
-            .l0_cooldown_reason
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        self.reset_l0_cooldown();
         *self
             .known_username
             .write()
@@ -361,13 +462,12 @@ impl AuthTree {
             .await
             {
                 Ok(_) => return Ok(()),
-                Err(error) if error.is_identity_mismatch() => return Err(error),
-                Err(error)
-                    if error.is_main_session_invalidated() && !runtime.has_local_session() =>
-                {
-                    runtime.sync_authentication_generation();
+                Err(error) if error.permits_primary_reauth() => {
+                    if error.is_main_session_invalidated() && !runtime.has_local_session() {
+                        runtime.sync_authentication_generation();
+                    }
                 }
-                Err(_) => (),
+                Err(error) => return Err(error),
             }
         }
         if let Some(ref name) = preserved_username
@@ -379,10 +479,10 @@ impl AuthTree {
         let _l0_guard = self.l0_lock.lock().await;
 
         // L0a: iBUAA 原生静默票据（仅当未开启冷却时也先尝试绑定票据恢复）。
-        if let Ok(Some(status)) = self
+        if let Some(status) = self
             .ibuaa
             .recover_bound_ticket(runtime, &mut workflow)
-            .await
+            .await?
         {
             if preserved_username
                 .as_ref()
@@ -506,9 +606,7 @@ impl AuthTree {
                 Ok(())
             }
             Err(error) => {
-                if error.retryable
-                    || matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
-                {
+                if error.retryable || error.is_transient_transport_error() {
                     return Err(error);
                 }
                 let reason = if error.is_captcha_required() {
@@ -539,10 +637,158 @@ impl AuthTree {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures_util::FutureExt;
 
     use crate::session::FileSessionStore;
 
     use crate::facade::testing::PanicTransport;
+
+    #[tokio::test]
+    async fn 八路并发共享同一次认证失败且后续认证可以重新发起() {
+        let gate = SingleflightGate::default();
+        let exclusive = gate.lock().await;
+        let attempts = AtomicU64::new(0);
+        let mut group = Box::pin(futures_util::future::join_all((0..8).map(|_| {
+            gate.run_singleflight(0, || async {
+                attempts.fetch_add(1, Ordering::Relaxed);
+                Err(UbaaError::authentication_required("需要交互认证"))
+            })
+        })));
+        assert!(group.as_mut().now_or_never().is_none());
+        assert_eq!(attempts.load(Ordering::Relaxed), 0);
+        drop(exclusive);
+        for result in group.await {
+            assert_eq!(result.unwrap_err().code, ErrorCode::AuthenticationRequired);
+        }
+        assert_eq!(attempts.load(Ordering::Relaxed), 1);
+        assert_eq!(gate.current_gen(), 0);
+        assert_eq!(
+            gate.run_singleflight(0, || async { Ok(()) }).await.unwrap(),
+            ReauthOutcome::Refreshed { auth_gen: 1 }
+        );
+    }
+
+    #[tokio::test]
+    async fn 先行认证取消后等待者接手且仅刷新一次() {
+        let gate = SingleflightGate::default();
+        let mut leader = Box::pin(gate.run_singleflight(0, std::future::pending));
+        assert!(leader.as_mut().now_or_never().is_none());
+        let mut followers = Box::pin(futures_util::future::join_all(
+            (0..3).map(|_| gate.run_singleflight(0, || async { Ok(()) })),
+        ));
+        assert!(followers.as_mut().now_or_never().is_none());
+        drop(leader);
+        let results = tokio::time::timeout(Duration::from_secs(2), followers)
+            .await
+            .unwrap();
+        assert_eq!(
+            results
+                .iter()
+                .filter(|result| matches!(result, Ok(ReauthOutcome::Refreshed { auth_gen: 1 })))
+                .count(),
+            1
+        );
+        assert!(results.iter().all(Result::is_ok));
+        assert_eq!(gate.current_gen(), 1);
+    }
+
+    #[tokio::test]
+    async fn 错峰请求复用瞬时故障直到换网或认证代次变化() {
+        let tree = AuthTree::new(
+            Arc::new(CoreEventBus::new()),
+            Arc::new(IbuaaCoordinator::disabled()),
+        );
+        for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+            let gate = tree.l1_gate(mode);
+            for code in [
+                ErrorCode::Timeout,
+                ErrorCode::NetworkError,
+                ErrorCode::UpstreamUnavailable,
+            ] {
+                let error = UbaaError::new(code, ErrorKind::Network, true, "合成瞬时故障");
+                let observed = gate.current_gen();
+                let fail = || async { Err(error.clone()) };
+                assert_eq!(
+                    gate.run_singleflight(observed, fail).await.unwrap_err(),
+                    error
+                );
+                assert_eq!(
+                    gate.run_singleflight(observed, || async { Ok(()) })
+                        .await
+                        .unwrap_err(),
+                    error
+                );
+                tree.clear_transient_l0_cooldown();
+                let next = UbaaError::network_error("换网后再次失败");
+                assert_eq!(
+                    gate.run_singleflight(observed, || async { Err(next.clone()) })
+                        .await
+                        .unwrap_err(),
+                    next
+                );
+                let generation = gate.bump_gen();
+                assert!(
+                    gate.run_singleflight(generation, || async { Ok(()) })
+                        .await
+                        .is_ok()
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn 换网后才返回的旧连接错误不阻塞下一轮认证() {
+        let tree = AuthTree::new(
+            Arc::new(CoreEventBus::new()),
+            Arc::new(IbuaaCoordinator::disabled()),
+        );
+        let gate = tree.l1_gate(ConnectionMode::Direct);
+        let (release, wait) = oneshot::channel();
+        let mut old = Box::pin(gate.run_singleflight(0, || async {
+            wait.await.unwrap();
+            Err(UbaaError::network_error("旧连接已失效"))
+        }));
+        assert!(old.as_mut().now_or_never().is_none());
+        tree.clear_transient_failures();
+        release.send(()).unwrap();
+        assert_eq!(old.await.unwrap_err().code, ErrorCode::NetworkError);
+        assert!(gate.run_singleflight(0, || async { Ok(()) }).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn 本地资源忙不缓存为认证网络故障() {
+        for error in [UbaaError::resource_busy(), UbaaError::cache_busy()] {
+            let gate = SingleflightGate::default();
+            assert_eq!(
+                gate.run_singleflight(0, || async { Err(error.clone()) })
+                    .await
+                    .unwrap_err(),
+                error
+            );
+            assert!(gate.run_singleflight(0, || async { Ok(()) }).await.is_ok());
+        }
+    }
+
+    #[tokio::test]
+    async fn 等待独占锁期间登出推进代次后跳过旧认证并独立刷新新代次() {
+        let gate = SingleflightGate::default();
+        let exclusive = gate.lock().await;
+        let mut queued = Box::pin(gate.run_singleflight(0, || async {
+            panic!("登出后不得以旧代次重建会话")
+        }));
+        assert!(queued.as_mut().now_or_never().is_none());
+        let auth_gen = gate.bump_gen();
+        let mut fresh = Box::pin(gate.run_singleflight(auth_gen, || async { Ok(()) }));
+        assert!(fresh.as_mut().now_or_never().is_none());
+        drop(exclusive);
+        assert_eq!(queued.await.unwrap(), ReauthOutcome::Coalesced { auth_gen });
+        assert_eq!(
+            fresh.await.unwrap(),
+            ReauthOutcome::Refreshed {
+                auth_gen: auth_gen + 1
+            }
+        );
+    }
 
     #[tokio::test]
     async fn headless_l0b_does_not_wait_or_publish_a_request() {

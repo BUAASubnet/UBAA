@@ -1,7 +1,8 @@
 //! 独立于 SQLite 的短期只读缓冲。
+use crate::time::RealTimestamp;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// 纯内存有界缓存键（绝不写入 SQLite 业务库）。
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -24,7 +25,8 @@ const MAX_MEMORY_ENTRIES: usize = 256;
 
 struct MemoryEntry {
     bytes: Vec<u8>,
-    expires_at: Instant,
+    stored_at: RealTimestamp,
+    ttl: Duration,
 }
 
 /// 有界纯内存只读缓冲（`MemoryOnly`），用于云盘列表、云打印任务、iHome、杭州临时接口等。
@@ -66,7 +68,7 @@ impl MemoryOnlyStore {
         &self,
         key: &MemoryResourceKey,
         generation: MemoryReadGeneration,
-        now: Instant,
+        now: RealTimestamp,
     ) -> Option<T> {
         let mut guard = self
             .inner
@@ -75,7 +77,9 @@ impl MemoryOnlyStore {
         if guard.generation(key.domain) != generation {
             return None;
         }
-        guard.entries.retain(|_, entry| entry.expires_at > now);
+        guard
+            .entries
+            .retain(|_, entry| !entry.stored_at.is_expired_at(now, entry.ttl));
         let entry = guard.entries.get(key)?;
         serde_json::from_slice(&entry.bytes).ok()
     }
@@ -86,12 +90,9 @@ impl MemoryOnlyStore {
         generation: MemoryReadGeneration,
         value: &T,
         ttl: Duration,
-        now: Instant,
+        now: RealTimestamp,
     ) {
         let Ok(bytes) = serde_json::to_vec(value) else {
-            return;
-        };
-        let Some(expires_at) = now.checked_add(ttl) else {
             return;
         };
         let mut guard = self
@@ -101,7 +102,9 @@ impl MemoryOnlyStore {
         if guard.generation(key.domain) != generation {
             return;
         }
-        guard.entries.retain(|_, entry| entry.expires_at > now);
+        guard
+            .entries
+            .retain(|_, entry| !entry.stored_at.is_expired_at(now, entry.ttl));
         while guard.entries.len() >= MAX_MEMORY_ENTRIES {
             let Some(oldest) = guard.order.pop_front() else {
                 break;
@@ -110,7 +113,14 @@ impl MemoryOnlyStore {
         }
         guard.order.retain(|item| item != &key);
         guard.order.push_back(key.clone());
-        guard.entries.insert(key, MemoryEntry { bytes, expires_at });
+        guard.entries.insert(
+            key,
+            MemoryEntry {
+                bytes,
+                stored_at: now,
+                ttl,
+            },
+        );
     }
 
     pub(crate) fn generation(&self, domain: &str) -> MemoryReadGeneration {
@@ -148,13 +158,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn 休眠计入各条内存记录的有效期() {
+        let store = MemoryOnlyStore::new();
+        let key = MemoryResourceKey::new("ihome", "config");
+        let generation = store.generation("ihome");
+        let mono = std::time::Instant::now();
+        let wall = std::time::SystemTime::now();
+        let now = RealTimestamp::from_parts(mono, wall);
+        let ttl = Duration::from_secs(10);
+        store.put_json(key.clone(), generation, &1, ttl, now);
+        assert_eq!(store.get_json::<u32>(&key, generation, now), Some(1));
+        let resumed = RealTimestamp::from_parts(mono + Duration::from_millis(100), wall + ttl);
+        assert_eq!(store.get_json::<u32>(&key, generation, resumed), None);
+    }
+
+    #[test]
     fn 内存数据只接受当前账号与业务代次发布() {
         let store = MemoryOnlyStore::new();
         let key = MemoryResourceKey::new("ihome", "config");
         let other = MemoryResourceKey::new("other", "config");
         let initial = store.generation("ihome");
         let unrelated = store.generation("other");
-        let now = Instant::now();
+        let now = RealTimestamp::now();
         let ttl = Duration::from_secs(60);
         store.put_json(key.clone(), initial, &1, ttl, now);
         store.put_json(other.clone(), unrelated, &2, ttl, now);

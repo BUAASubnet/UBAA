@@ -41,7 +41,8 @@ impl ReadFailure {
     pub fn classify(error: &RoutedError) -> Option<Self> {
         if error.error.is_session_conflict() || error.error.is_shared_account_conflict() {
             Some(Self::SharedStateChanged)
-        } else if error.error.permits_primary_reauth() {
+        } else if !error.error.is_primary_reauth_exhausted() && error.error.permits_primary_reauth()
+        {
             error.resolution.map(|r| Self::AuthExpired(r.mode))
         } else {
             None

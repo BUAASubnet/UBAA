@@ -565,6 +565,7 @@ async fn unknown网络下直连回退缺失_webvpn后恢复解析到_webvpn() {
     .unwrap();
     let failed = client.portal_profile().await.unwrap_err();
     assert_eq!(failed.error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(ubaa_core::facade::ReadFailure::classify(&failed), None);
     assert_eq!(failed.resolution.unwrap().mode, ConnectionMode::WebVpn);
     assert_eq!(
         client

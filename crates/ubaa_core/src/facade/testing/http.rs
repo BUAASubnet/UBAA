@@ -3,7 +3,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 
 use super::{HttpMethod, HttpRequest, HttpResponse, HttpTransport};
-use crate::facade::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::facade::{ConnectionMode, ErrorCode, ErrorKind, Result, UbaaError};
 use async_trait::async_trait;
 
 #[derive(Clone, Copy)]
@@ -64,6 +64,21 @@ impl fmt::Debug for ExpectedRequest {
 }
 
 impl ExpectedRequest {
+    /// 业务返回认证错误后，主会话核验也明确要求重新登录。
+    #[must_use]
+    pub fn expired_sso(mode: ConnectionMode) -> Self {
+        let login = crate::features::schedule::AAS_LOGIN_URL;
+        let url = match mode {
+            ConnectionMode::Direct => login.to_owned(),
+            ConnectionMode::WebVpn => super::to_webvpn_url(login).expect("固定验票地址"),
+        };
+        Self::new(
+            HttpMethod::Get,
+            &url,
+            HttpResponse::new(401, &url, Vec::new()),
+        )
+    }
+
     /// 构造脚本化请求期望。
     pub fn new(method: HttpMethod, url: impl Into<String>, response: HttpResponse) -> Self {
         Self {

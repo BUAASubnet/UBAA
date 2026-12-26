@@ -815,3 +815,32 @@ fn 云盘旧响应不能发放新账号的目录句柄() {
     assert_eq!(error.code, ErrorCode::AuthenticationRequired);
     assert_eq!(client.lock_bhpan().items.len(), 0);
 }
+
+#[tokio::test]
+async fn 云盘重认证保留验票网络错误() {
+    use crate::facade::testing::{FnTransport, PanicTransport};
+    let root = ubaa_test_support::test_temp_dir("bhpan_sso_failure").unwrap();
+    let client = UbaaClient::with_routing(
+        FnTransport(|_| Err(UbaaError::network_error("合成验票失败"))),
+        PanicTransport,
+        FileSessionStore::new(&root).unwrap(),
+        Some(ConnectionMode::Direct),
+        TestProbe::Never,
+    )
+    .unwrap();
+    let mut runtime = client.runtime_for(ConnectionMode::Direct);
+    runtime.refresh_authentication(&mut || {}).unwrap();
+    runtime.remember_account_name(Some("synthetic-account"));
+    let mut binding = client.bhpan_binding();
+    let error = client
+        .reauth_bhpan(
+            &mut binding,
+            client
+                .auth_tree
+                .l1_gate(ConnectionMode::Direct)
+                .current_gen(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NetworkError);
+}

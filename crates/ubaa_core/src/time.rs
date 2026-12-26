@@ -1,7 +1,53 @@
-//! 校园业务统一使用的上海时区日期和时间辅助函数。
+//! 跨休眠计时与校园业务的上海时区日期和时间辅助函数。
 
 use chrono::{DateTime, FixedOffset, NaiveDateTime, TimeZone, Utc};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
+
+/// 单调时钟在部分平台休眠时暂停，外部状态的有效期还需计入系统时间的推进。
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RealTimestamp {
+    mono: Instant,
+    wall: SystemTime,
+}
+
+impl RealTimestamp {
+    pub(crate) fn now() -> Self {
+        Self::from_parts(Instant::now(), SystemTime::now())
+    }
+
+    pub(crate) const fn from_parts(mono: Instant, wall: SystemTime) -> Self {
+        Self { mono, wall }
+    }
+
+    fn elapsed_parts(self, earlier: Self) -> Option<(Duration, Duration)> {
+        let mono = self.mono.saturating_duration_since(earlier.mono);
+        let wall = match self.wall.duration_since(earlier.wall) {
+            Ok(elapsed) => elapsed,
+            Err(back) if back.duration() > Duration::from_secs(5) => return None,
+            Err(_) => Duration::ZERO,
+        };
+        Some((mono, wall))
+    }
+
+    pub(crate) fn mono_elapsed_since(self, earlier: Self) -> Duration {
+        self.mono.saturating_duration_since(earlier.mono)
+    }
+
+    pub(crate) fn real_elapsed_since(self, earlier: Self) -> Option<Duration> {
+        let (mono, wall) = self.elapsed_parts(earlier)?;
+        Some(mono.max(wall))
+    }
+
+    pub(crate) fn sleep_gap_since(self, earlier: Self) -> Option<Duration> {
+        let (mono, wall) = self.elapsed_parts(earlier)?;
+        Some(wall.saturating_sub(mono))
+    }
+
+    pub(crate) fn is_expired_at(self, now: Self, ttl: Duration) -> bool {
+        now.real_elapsed_since(self)
+            .is_none_or(|elapsed| elapsed >= ttl)
+    }
+}
 
 const SHANGHAI_OFFSET_SECONDS: i32 = 8 * 60 * 60;
 
@@ -55,4 +101,59 @@ fn civil_date(days_since_epoch: i64) -> (i64, i64, i64) {
     let month = mp + if mp < 10 { 3 } else { -9 };
     let year = year + i64::from(month <= 2);
     (year, month, day)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RealTimestamp;
+    use std::time::{Duration, Instant, SystemTime};
+
+    #[test]
+    fn 清醒时以较长的经过时间判断到期边界() {
+        let mono = Instant::now();
+        let wall = SystemTime::now();
+        let start = RealTimestamp::from_parts(mono, wall);
+        let ttl = Duration::from_secs(5);
+        let end = RealTimestamp::from_parts(mono + ttl, wall + Duration::from_secs(4));
+        assert_eq!(end.real_elapsed_since(start), Some(ttl));
+        assert_eq!(end.sleep_gap_since(start), Some(Duration::ZERO));
+        assert!(!start.is_expired_at(end, ttl + Duration::from_nanos(1)));
+        assert!(start.is_expired_at(end, ttl));
+        assert!(start.is_expired_at(start, Duration::ZERO));
+        assert_eq!(start.real_elapsed_since(end), Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn 休眠期间单调时钟暂停也计入经过时间() {
+        let mono = Instant::now();
+        let wall = SystemTime::now();
+        let start = RealTimestamp::from_parts(mono, wall);
+        let end =
+            RealTimestamp::from_parts(mono + Duration::from_secs(1), wall + Duration::from_mins(1));
+        assert_eq!(end.real_elapsed_since(start), Some(Duration::from_mins(1)));
+        assert_eq!(end.sleep_gap_since(start), Some(Duration::from_secs(59)));
+    }
+
+    #[test]
+    fn 系统时间回拨五秒以内沿用单调时钟() {
+        let mono = Instant::now();
+        let wall = SystemTime::now();
+        let start = RealTimestamp::from_parts(mono, wall);
+        let elapsed = Duration::from_secs(2);
+        let end = RealTimestamp::from_parts(mono + elapsed, wall - Duration::from_secs(5));
+        assert_eq!(end.real_elapsed_since(start), Some(elapsed));
+        assert_eq!(end.sleep_gap_since(start), Some(Duration::ZERO));
+        assert!(!start.is_expired_at(end, Duration::from_secs(3)));
+    }
+
+    #[test]
+    fn 系统时间回拨超过五秒立即过期() {
+        let mono = Instant::now();
+        let wall = SystemTime::now();
+        let start = RealTimestamp::from_parts(mono, wall);
+        let end = RealTimestamp::from_parts(mono, wall - Duration::from_millis(5001));
+        assert_eq!(end.real_elapsed_since(start), None);
+        assert_eq!(end.sleep_gap_since(start), None);
+        assert!(start.is_expired_at(end, Duration::from_mins(15)));
+    }
 }

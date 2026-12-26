@@ -36,13 +36,12 @@ pub(crate) async fn get_weeks(runtime: &mut ClientRuntime, term: &str) -> Result
 pub(crate) async fn get_weeks_for_import(
     runtime: &mut ClientRuntime,
     term: &str,
-    portal_ready: bool,
 ) -> Result<Vec<Week>> {
     check_term(term)?;
     if crate::features::academic::identity(runtime).await?
         == crate::features::academic::StudentKind::Undergraduate
     {
-        return super::get_weeks_for_import_undergraduate(runtime, term, portal_ready).await;
+        return super::get_weeks_for_import_undergraduate(runtime, term).await;
     }
     graduate::fetch(runtime, Some(term))
         .await?
@@ -65,13 +64,12 @@ pub(crate) async fn get_week_for_import(
     runtime: &mut ClientRuntime,
     term: &str,
     week: i32,
-    portal_ready: bool,
 ) -> Result<WeeklySchedule> {
     check_week(term, week)?;
     if crate::features::academic::identity(runtime).await?
         == crate::features::academic::StudentKind::Undergraduate
     {
-        return super::get_week_for_import_undergraduate(runtime, term, week, portal_ready).await;
+        return super::get_week_for_import_undergraduate(runtime, term, week).await;
     }
     graduate::fetch(runtime, Some(term)).await?.weekly(week)
 }

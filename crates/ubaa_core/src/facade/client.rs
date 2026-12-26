@@ -5,9 +5,7 @@ use std::sync::{
     Arc, RwLock,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
-#[cfg(feature = "test-support")]
-use std::time::Duration;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use zeroize::Zeroizing;
 
@@ -44,6 +42,8 @@ mod paging_tests;
 
 #[path = "client/spoc_classroom_export.rs"]
 mod spoc_classroom_export;
+
+const FOREGROUND_RESUME_RESET_THRESHOLD: Duration = Duration::from_secs(10);
 
 /// 聚合客户端，向宿主提供全部 `&self` 并发安全、纯 `Auto` 软路由的业务入口。
 pub struct UbaaClient {
@@ -125,6 +125,13 @@ impl UbaaClient {
         self.transport_hub.reset_connections();
         self.auth_tree.clear_transient_l0_cooldown();
         self.routing.probe_in_background();
+    }
+
+    /// 恢复前台时，换网或后台停留满十秒才重置连接并重新探测网关。
+    pub fn on_foreground_resumed(&self, background_duration: Duration, network_changed: bool) {
+        if network_changed || background_duration >= FOREGROUND_RESUME_RESET_THRESHOLD {
+            self.on_network_changed();
+        }
     }
 
     /// 撤销依赖原路由的准备结果，重置路由状态并立即重新探测校园网关。
@@ -407,7 +414,7 @@ impl UbaaClient {
         let transport_hub = Arc::new(TransportHub::from_transports(
             direct_http,
             webvpn_http,
-            Arc::new(ReqwestTransport::new()),
+            Arc::new(ReqwestTransport::for_ibuaa()),
         ));
         let ibuaa = Arc::new(match config_dir.as_deref() {
             Some(dir) => IbuaaCoordinator::new(Arc::clone(transport_hub.ibuaa_http()), dir),

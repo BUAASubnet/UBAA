@@ -102,6 +102,8 @@ pub struct UbaaError {
     #[serde(skip)]
     zero_byte_connect: bool,
     #[serde(skip)]
+    primary_reauth_exhausted: bool,
+    #[serde(skip)]
     invalid_session: Option<(u64, uuid::Uuid)>,
 }
 
@@ -320,6 +322,23 @@ impl UbaaError {
             && self.cause != Some(ErrorCause::SessionReplaced)
             && !self.is_business_authentication()
             && !self.is_ibuaa_native_session_unavailable()
+    }
+
+    pub(crate) fn with_primary_reauth_exhausted(mut self) -> Self {
+        self.primary_reauth_exhausted = true;
+        self
+    }
+
+    pub(crate) const fn is_primary_reauth_exhausted(&self) -> bool {
+        self.primary_reauth_exhausted
+    }
+
+    pub(crate) const fn is_transient_transport_error(&self) -> bool {
+        matches!(self.kind, ErrorKind::Network | ErrorKind::Upstream)
+            && matches!(
+                self.code,
+                ErrorCode::NetworkError | ErrorCode::Timeout | ErrorCode::UpstreamUnavailable
+            )
     }
 
     pub(crate) fn is_identity_mismatch(&self) -> bool {
@@ -596,6 +615,7 @@ impl UbaaError {
             cache_error: None,
             auth_diagnostic: None,
             zero_byte_connect: false,
+            primary_reauth_exhausted: false,
             invalid_session: None,
         }
     }
@@ -751,7 +771,7 @@ mod tests {
 
     #[test]
     fn 错误序列化保持四字段且外部数据不能伪造内部原因() {
-        let error = UbaaError::session_conflict();
+        let error = UbaaError::session_conflict().with_primary_reauth_exhausted();
         let value = serde_json::to_value(&error).unwrap();
         assert_eq!(
             value,
@@ -762,7 +782,9 @@ mod tests {
         );
         let mut forged = value;
         forged["cause"] = serde_json::json!("SessionConflict");
+        forged["primary_reauth_exhausted"] = serde_json::json!(true);
         let projected: UbaaError = serde_json::from_value(forged).unwrap();
+        assert!(!projected.is_primary_reauth_exhausted());
         assert!(!projected.is_session_conflict());
         assert_eq!(projected.code, error.code);
         assert_eq!(projected.kind, error.kind);

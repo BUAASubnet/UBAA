@@ -454,3 +454,129 @@ async fn 显式登录遵守操作控制与消费者关闭() {
         assert_eq!(fixture.sso.requests(), []);
     }
 }
+
+#[tokio::test]
+async fn 票据恢复遇到桥接超时直接返回且不进入密码登录() {
+    use ubaa_core::facade::testing::FnTransport;
+    let fixture = Fixture::new();
+    仅保留原生票据(&fixture).await;
+    let mut client = fixture.client_with_transport(
+        RoutePolicy::Direct,
+        FnTransport(|_| {
+            Err(UbaaError::new(
+                ErrorCode::Timeout,
+                ErrorKind::Network,
+                true,
+                "合成桥接超时",
+            ))
+        }),
+    );
+    client.bind_account_fence_with_diagnostics(Some(AccountFence::new(1)), Some(ACCOUNT.into()));
+    Fixture::bind(&mut client);
+    let failure = client
+        .recover_required_session(ReadonlyFeature::Schedule)
+        .await
+        .unwrap_err();
+    assert_eq!(failure.error.code, ErrorCode::Timeout);
+    assert_eq!(
+        &fixture.native.commands()[NATIVE_LOGIN.len()..],
+        [3004, 10, 2251]
+    );
+}
+
+#[tokio::test]
+async fn 只读恢复不会重复执行已失败的票据桥接() {
+    use std::sync::atomic::AtomicUsize;
+    use ubaa_core::facade::testing::{FnTransport, HttpRequest, HttpResponse};
+    use ubaa_core::facade::{RecoveryTarget, read_with_recovery};
+
+    let fixture = Fixture::new();
+    仅保留原生票据(&fixture).await;
+    let requests = Arc::new(AtomicUsize::new(0));
+    let count = requests.clone();
+    let mut client = fixture.client_with_transport(
+        RoutePolicy::Direct,
+        FnTransport(move |request: HttpRequest| {
+            count.fetch_add(1, Ordering::Relaxed);
+            Ok(HttpResponse::new(401, request.url, Vec::new()))
+        }),
+    );
+    client.bind_account_fence_with_diagnostics(Some(AccountFence::new(1)), Some(ACCOUNT.into()));
+    Fixture::bind(&mut client);
+    let failure = read_with_recovery(&client, Some(RecoveryTarget::User), || {
+        client.get_user_info()
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(failure.error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(requests.load(Ordering::Relaxed), 1);
+}
+
+#[tokio::test]
+async fn 校外直连未建连时一次恢复磁盘过期网关会话() {
+    use std::sync::Mutex;
+    use ubaa_core::facade::testing::{
+        HttpRequest, HttpResponse, HttpTransport, from_webvpn_url, zero_byte_connect_error,
+    };
+
+    #[derive(Clone)]
+    struct ExpiredGateway<T> {
+        sso: T,
+        expired: Arc<AtomicBool>,
+        visits: Arc<Mutex<Vec<ConnectionMode>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl<T: HttpTransport> HttpTransport for ExpiredGateway<T> {
+        async fn execute(&self, request: HttpRequest) -> ubaa_core::facade::Result<HttpResponse> {
+            let direct = from_webvpn_url(&request.url).unwrap();
+            let wrapped = direct != request.url;
+            if direct.contains("/personal/frontend/data/info") {
+                if !wrapped {
+                    self.visits.lock().unwrap().push(ConnectionMode::Direct);
+                    return Err(zero_byte_connect_error("合成直连未建连"));
+                }
+                self.visits.lock().unwrap().push(ConnectionMode::WebVpn);
+                return Ok(HttpResponse::new(
+                    200,
+                    request.url,
+                    include_bytes!("../../../../fixtures/readonly/campus/profile.json").to_vec(),
+                ));
+            }
+            if wrapped
+                && direct.contains("/login?service=")
+                && self.expired.swap(false, Ordering::SeqCst)
+            {
+                return Ok(HttpResponse::new(401, request.url, Vec::new()));
+            }
+            self.sso.execute(request).await
+        }
+    }
+
+    let fixture = Fixture::new();
+    let mut first = fixture.client_for(RoutePolicy::Auto);
+    Fixture::bind(&mut first);
+    first.login(Fixture::dual_input()).await.unwrap();
+    drop(first);
+
+    let before = fixture.native.commands().len();
+    let transport = ExpiredGateway {
+        sso: fixture.sso.clone(),
+        expired: Arc::new(AtomicBool::new(true)),
+        visits: Arc::default(),
+    };
+    let mut client = fixture.client_with_transport(RoutePolicy::Auto, transport.clone());
+    client.bind_account_fence_with_diagnostics(Some(AccountFence::new(1)), Some(ACCOUNT.into()));
+    Fixture::bind(&mut client);
+    assert!(client.active_routes().contains(&ConnectionMode::WebVpn));
+    let read = client.portal_profile().await.unwrap();
+    assert!(read.resolution.diagnostic.used_fallback);
+    assert_eq!(read.resolution.mode, ConnectionMode::WebVpn);
+    assert!(!transport.expired.load(Ordering::SeqCst));
+    assert_eq!(
+        *transport.visits.lock().unwrap(),
+        [ConnectionMode::Direct, ConnectionMode::WebVpn]
+    );
+    assert_eq!(&fixture.native.commands()[before..], [3004, 10, 2251, 131]);
+    assert_eq!(fixture.sso.password_posts(), 0);
+}

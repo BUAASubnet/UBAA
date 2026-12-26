@@ -256,6 +256,7 @@ async fn classroom_query_does_not_follow_sso_redirect_and_clears_the_route_sessi
                 "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fapp.buaa.edu.cn",
             ),
         ),
+        ExpectedRequest::expired_sso(ConnectionMode::Direct),
     ]);
     let observed = transport.clone();
     let session_dir6 = ubaa_test_support::test_temp_dir("sessions").unwrap();
@@ -304,6 +305,7 @@ async fn classroom_unauthorized_and_login_html_clear_the_route_session() {
         let transport = MockTransport::with_sso_checks([
             expected_get(sync_url, ""),
             ExpectedRequest::new(HttpMethod::Get, &query_url, query_response),
+            ExpectedRequest::expired_sso(ConnectionMode::Direct),
         ]);
         let session_dir7 = ubaa_test_support::test_temp_dir("sessions").unwrap();
         let store = session_store(&session_dir7);

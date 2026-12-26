@@ -133,6 +133,36 @@ fn redirects_reject_non_http_schemes_even_on_verified_hosts() {
 }
 
 #[test]
+fn 休眠十秒后默认三秒网关缓存需要重新探测() {
+    use crate::time::RealTimestamp;
+    use std::time::{Instant, SystemTime};
+
+    let probe = CachingGatewayProbe::with_default_ttl(());
+    let mono = Instant::now();
+    let wall = SystemTime::now();
+    probe.state.lock().unwrap().cached = Some((
+        RealTimestamp::from_parts(mono, wall),
+        NetworkState::Campus,
+        0,
+    ));
+    let awake = mono + Duration::from_millis(100);
+    assert!(matches!(
+        probe.begin_probe(RealTimestamp::from_parts(
+            awake,
+            wall + Duration::from_millis(100)
+        )),
+        Some(super::ProbeStep::Hit(NetworkState::Campus))
+    ));
+    assert!(matches!(
+        probe.begin_probe(RealTimestamp::from_parts(
+            awake,
+            wall + Duration::from_secs(10)
+        )),
+        Some(super::ProbeStep::Lead(_))
+    ));
+}
+
+#[test]
 fn gateway_probe_cache_expires_and_reprobes() {
     #[derive(Clone)]
     struct CountingProbe {

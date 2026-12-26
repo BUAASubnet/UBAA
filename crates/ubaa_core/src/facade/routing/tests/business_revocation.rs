@@ -131,7 +131,11 @@ fn dual_client(
 
 #[tokio::test]
 async fn 主会话失效撤销对应路线的主会话() {
-    let direct = MockTransport::new(classroom_requests(ConnectionMode::Direct, 401));
+    let direct = MockTransport::new(
+        classroom_requests(ConnectionMode::Direct, 401)
+            .into_iter()
+            .chain([ExpectedRequest::expired_sso(ConnectionMode::Direct)]),
+    );
     let webvpn = MockTransport::with_sso_checks(classroom_requests(ConnectionMode::WebVpn, 200));
     let (_root, store, parent) = dual_client(direct.clone(), webvpn.clone());
     let before = store.load_dual().unwrap().unwrap();
@@ -191,7 +195,12 @@ fn ihome_unauthorized_requests(mode: ConnectionMode) -> MockTransport {
             HttpResponse::new(401, &detail, Vec::new()),
         ),
     ];
-    MockTransport::new([steps.clone(), steps].into_iter().flatten())
+    MockTransport::new(
+        [steps.clone(), steps]
+            .into_iter()
+            .flatten()
+            .chain([ExpectedRequest::expired_sso(mode)]),
+    )
 }
 
 #[tokio::test]
@@ -259,7 +268,11 @@ async fn 借阅激活的sso拒绝清主会话而二次业务拒绝保留() {
         for sso_rejected in [false, true] {
             let mut steps = vec![get(LIST, 401)];
             if sso_rejected {
-                steps.extend([redirect_request(ENTRY, SSO), get(SSO, status)]);
+                steps.extend([
+                    redirect_request(ENTRY, SSO),
+                    get(SSO, status),
+                    ExpectedRequest::expired_sso(ConnectionMode::Direct),
+                ]);
             } else {
                 steps.extend([get(ENTRY, 200), get(LIST, status)]);
             }

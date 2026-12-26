@@ -8,6 +8,8 @@ use ubaa_core::facade::{ConnectionMode, ErrorCode, NetworkState, RoutePolicy, Ub
 use crate::common::{expected_get, redirect_from, response, session_store, session_store_for};
 
 const CURRENT_USER_URL: &str = "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/api/home/currentUser.do";
+const AAS_LOGIN: &str = "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fbyxt.buaa.edu.cn%2Fjwapp%2Fsys%2Fhomeapp%2Findex.do%3FcontextPath%3D%2Fjwapp";
+const AAS_VERIFY: &str = "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/index.do?contextPath=/jwapp";
 const TERMS_URL: &str =
     "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/api/home/student/schoolCalendars.do";
 const WEEKS_URL: &str = "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/api/home/getTermWeeks.do";
@@ -183,8 +185,6 @@ async fn schedule_and_exam_use_verified_requests_and_sanitized_fixtures() {
 async fn schedule_activates_aas_after_the_portal_probe_requires_sso() {
     let current_user = CURRENT_USER_URL;
     let terms = TERMS_URL;
-    let aas_login = "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fbyxt.buaa.edu.cn%2Fjwapp%2Fsys%2Fhomeapp%2Findex.do%3FcontextPath%3D%2Fjwapp";
-    let aas_verify = "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/index.do?contextPath=/jwapp";
     let transport = academic_transport(
         false,
         [
@@ -199,10 +199,10 @@ async fn schedule_activates_aas_after_the_portal_probe_requires_sso() {
             ),
             ExpectedRequest::new(
                 HttpMethod::Get,
-                aas_login,
-                redirect_from(aas_login, aas_verify),
+                AAS_LOGIN,
+                redirect_from(AAS_LOGIN, AAS_VERIFY),
             ),
-            expected_get(aas_verify, "AAS ready"),
+            expected_get(AAS_VERIFY, "AAS ready"),
             expected_get(current_user, PORTAL_READY),
             expected_get(terms, readonly_fixture!("schedule-terms.json")),
         ],
@@ -231,13 +231,10 @@ async fn schedule_activates_aas_after_the_portal_probe_requires_sso() {
 async fn schedule_aas_recovery_stays_on_the_webvpn_gateway() {
     let direct_current_user = CURRENT_USER_URL;
     let direct_terms = TERMS_URL;
-    let direct_aas_login = "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fbyxt.buaa.edu.cn%2Fjwapp%2Fsys%2Fhomeapp%2Findex.do%3FcontextPath%3D%2Fjwapp";
-    let direct_aas_verify =
-        "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/index.do?contextPath=/jwapp";
     let current_user = to_webvpn_url(direct_current_user).unwrap();
     let terms = to_webvpn_url(direct_terms).unwrap();
-    let aas_login = to_webvpn_url(direct_aas_login).unwrap();
-    let aas_verify = to_webvpn_url(direct_aas_verify).unwrap();
+    let aas_login = to_webvpn_url(AAS_LOGIN).unwrap();
+    let aas_verify = to_webvpn_url(AAS_VERIFY).unwrap();
     let transport = academic_transport(
         true,
         [
@@ -253,7 +250,7 @@ async fn schedule_aas_recovery_stays_on_the_webvpn_gateway() {
             ExpectedRequest::new(
                 HttpMethod::Get,
                 &aas_login,
-                redirect_from(&aas_login, direct_aas_verify),
+                redirect_from(&aas_login, AAS_VERIFY),
             ),
             expected_get(&aas_verify, "AAS ready"),
             expected_get(&current_user, PORTAL_READY),
@@ -371,6 +368,7 @@ async fn readonly_sso_final_url_is_classified_as_authentication_required() {
                 Vec::new(),
             ),
         ),
+        ExpectedRequest::expired_sso(ConnectionMode::Direct),
     ]);
     let session_dir5 = ubaa_test_support::test_temp_dir("sessions").unwrap();
     let client = {
@@ -521,4 +519,139 @@ fn business_requests(transport: &MockTransport) -> Vec<ubaa_core::facade::testin
         .into_iter()
         .filter(|r| !r.url.contains("/personal/frontend/data/info"))
         .collect()
+}
+
+fn verified_portal() -> ExpectedRequest {
+    let mut ready = response(200, CURRENT_USER_URL, PORTAL_READY);
+    ready.headers.insert(
+        "Set-Cookie".into(),
+        vec!["JSESSIONID=synthetic; Path=/jwapp; Secure".into()],
+    );
+    ExpectedRequest::new(HttpMethod::Get, CURRENT_USER_URL, ready)
+}
+
+#[tokio::test]
+async fn 四路并发课表只探测一次本科门户() {
+    use ubaa_core::facade::testing::HttpTransport;
+    #[derive(Clone)]
+    struct PortalTransport(MockTransport);
+    #[async_trait::async_trait]
+    impl HttpTransport for PortalTransport {
+        async fn execute(&self, request: HttpRequest) -> ubaa_core::facade::Result<HttpResponse> {
+            if request.url == CURRENT_USER_URL {
+                tokio::task::yield_now().await;
+            }
+            self.0.execute(request).await
+        }
+    }
+    let terms = expected_get(TERMS_URL, readonly_fixture!("schedule-terms.json"));
+    let mock = academic_transport(
+        false,
+        std::iter::once(verified_portal()).chain(std::iter::repeat_n(terms, 4)),
+    );
+    let root = ubaa_test_support::test_temp_dir("byxt_shared").unwrap();
+    let transport = PortalTransport(mock.clone());
+    let client =
+        UbaaClient::with_transports(transport.clone(), transport, session_store(&root)).unwrap();
+    ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+    let results = futures_util::future::join_all((0..4).map(|_| client.schedule_terms())).await;
+    assert_eq!(
+        business_requests(&mock)
+            .iter()
+            .filter(|request| request.url == CURRENT_USER_URL)
+            .count(),
+        1
+    );
+    for result in results {
+        assert_eq!(result.unwrap().data.len(), 1);
+    }
+    mock.assert_exhausted().unwrap();
+}
+
+#[tokio::test]
+async fn 门户租约内课表返回401时重新激活并重放一次() {
+    let transport = academic_transport(
+        false,
+        [
+            verified_portal(),
+            expected_get(TERMS_URL, readonly_fixture!("schedule-terms.json")),
+            ExpectedRequest::new(HttpMethod::Get, TERMS_URL, response(401, TERMS_URL, "")),
+            ExpectedRequest::new(
+                HttpMethod::Get,
+                CURRENT_USER_URL,
+                response(401, CURRENT_USER_URL, ""),
+            ),
+            ExpectedRequest::new(
+                HttpMethod::Get,
+                AAS_LOGIN,
+                redirect_from(AAS_LOGIN, AAS_VERIFY),
+            ),
+            expected_get(AAS_VERIFY, "AAS ready"),
+            verified_portal(),
+            expected_get(TERMS_URL, readonly_fixture!("schedule-terms.json")),
+        ],
+    );
+    let root = ubaa_test_support::test_temp_dir("byxt_expired").unwrap();
+    let client =
+        UbaaClient::with_transports(transport.clone(), transport.clone(), session_store(&root))
+            .unwrap();
+    ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+    for _ in 0..2 {
+        assert_eq!(client.schedule_terms().await.unwrap().data.len(), 1);
+    }
+    transport.assert_exhausted().unwrap();
+}
+
+#[tokio::test]
+async fn 四路并发课表同一租约返回401只重新探测一次门户() {
+    use std::sync::Arc;
+    use tokio::sync::Barrier;
+    use ubaa_core::facade::testing::HttpTransport;
+
+    #[derive(Clone)]
+    struct ExpiringPortal(MockTransport, Arc<Barrier>);
+    #[async_trait::async_trait]
+    impl HttpTransport for ExpiringPortal {
+        async fn execute(&self, request: HttpRequest) -> ubaa_core::facade::Result<HttpResponse> {
+            let response = self.0.execute(request).await?;
+            if response.status == 401 {
+                self.1.wait().await;
+            }
+            Ok(response)
+        }
+    }
+
+    let terms = expected_get(TERMS_URL, readonly_fixture!("schedule-terms.json"));
+    let expired = ExpectedRequest::new(HttpMethod::Get, TERMS_URL, response(401, TERMS_URL, ""));
+    let mock = academic_transport(
+        false,
+        [verified_portal(), terms.clone()]
+            .into_iter()
+            .chain(std::iter::repeat_n(expired, 4))
+            .chain([verified_portal()])
+            .chain(std::iter::repeat_n(terms, 4)),
+    );
+    let root = ubaa_test_support::test_temp_dir("byxt_concurrent_expiry").unwrap();
+    let transport = ExpiringPortal(mock.clone(), Arc::new(Barrier::new(4)));
+    let client =
+        UbaaClient::with_transports(transport.clone(), transport, session_store(&root)).unwrap();
+    ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+    client.schedule_terms().await.unwrap();
+    let results = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        futures_util::future::join_all((0..4).map(|_| client.schedule_terms())),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        business_requests(&mock)
+            .iter()
+            .filter(|r| r.url == CURRENT_USER_URL)
+            .count(),
+        2
+    );
+    for result in results {
+        assert_eq!(result.unwrap().data.len(), 1);
+    }
+    mock.assert_exhausted().unwrap();
 }
