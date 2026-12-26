@@ -373,6 +373,7 @@ class AgendaEntryTile extends StatelessWidget {
     final ended =
         now != null &&
         (entry.completed ||
+            entry.school?.statusLabel == '已结束' ||
             (end != null && end.isBefore(now!)) ||
             (end == null &&
                 due != null &&

@@ -134,23 +134,55 @@ fn bykc_room_boundaries_and_raw_cancellation_states_match_home() {
     let rows = home(&records, &ctx);
     assert!(rows.iter().any(|v| v.key.source == "bykc"));
     assert!(!rows.iter().any(|v| v.key.source == "cgyy"));
-    for (status, check) in [(Some(2), Some(2)), (Some(1), Some(-1))] {
+    let all = project_school_agenda(&records, &ctx).unwrap();
+    assert_eq!(
+        all.iter()
+            .find(|v| v.key.source == "bykc")
+            .unwrap()
+            .status_label,
+        "进行中"
+    );
+    assert_eq!(
+        all.iter()
+            .find(|v| v.key.source == "cgyy")
+            .unwrap()
+            .status_label,
+        "已结束"
+    );
+    let mut after_bykc = ctx.clone();
+    after_bykc.now = t("2026-03-24T12:00:01+08:00");
+    assert_eq!(
+        project_school_agenda(&records, &after_bykc)
+            .unwrap()
+            .iter()
+            .find(|v| v.key.source == "bykc")
+            .unwrap()
+            .status_label,
+        "已结束"
+    );
+    for (status, check, expected_label) in [
+        (Some(2), Some(2), "已取消"),
+        (Some(1), Some(-1), "审批驳回"),
+    ] {
         if let CachePayload::CgyyOrders(v) = &mut records[3].payload {
             v.content[0].reservation_end_date = Some("2026-03-24 15:00".into());
             v.content[0].order_status = status;
             v.content[0].check_status = check;
         }
         assert!(!home(&records, &ctx).iter().any(|v| v.key.source == "cgyy"));
-        assert!(
-            project_school_agenda(&records, &ctx)
-                .unwrap()
-                .iter()
-                .any(|v| v.upstream_status
-                    == SchoolAgendaStatus::Cgyy {
-                        order_status: status,
-                        check_status: check
-                    })
+        let cgyy = project_school_agenda(&records, &ctx)
+            .unwrap()
+            .into_iter()
+            .find(|v| v.key.source == "cgyy")
+            .unwrap();
+        assert_eq!(
+            cgyy.upstream_status,
+            SchoolAgendaStatus::Cgyy {
+                order_status: status,
+                check_status: check
+            }
         );
+        assert_eq!(cgyy.status_label, expected_label);
     }
 }
 #[test]
@@ -306,11 +338,54 @@ fn exam_arrangement_unknown_time_and_strict_end_boundary() {
         ["进行中", "明天考试", "时间待定"]
     );
     assert_eq!(rows[0].status_label, "考试中");
+    assert_eq!(rows[1].status_label, "待考试");
+    assert_eq!(rows[2].status_label, "待考试");
     assert!(matches!(rows[2].timing, AgendaTiming::AllDay { .. }));
+    let all_exams = project_school_agenda(&records, &ctx)
+        .unwrap()
+        .into_iter()
+        .filter(|v| v.key.source == "exam")
+        .collect::<Vec<_>>();
+    assert_eq!(
+        all_exams
+            .iter()
+            .find(|v| v.title == "已结束")
+            .unwrap()
+            .status_label,
+        "已结束"
+    );
     ctx.now = t("2026-03-24T13:00:00+08:00");
     assert!(home(&records, &ctx).iter().any(|v| v.title == "进行中"));
+    assert_eq!(
+        project_school_agenda(&records, &ctx)
+            .unwrap()
+            .iter()
+            .find(|v| v.title == "进行中")
+            .unwrap()
+            .status_label,
+        "考试中"
+    );
     ctx.now = t("2026-03-24T13:00:01+08:00");
     assert!(!home(&records, &ctx).iter().any(|v| v.title == "进行中"));
+    assert_eq!(
+        project_school_agenda(&records, &ctx)
+            .unwrap()
+            .iter()
+            .find(|v| v.title == "进行中")
+            .unwrap()
+            .status_label,
+        "已结束"
+    );
+    ctx.now = t("2026-03-26T23:59:01+08:00");
+    assert_eq!(
+        project_school_agenda(&records, &ctx)
+            .unwrap()
+            .iter()
+            .find(|v| v.title == "时间待定")
+            .unwrap()
+            .status_label,
+        "已结束"
+    );
 }
 #[test]
 fn ygdk_preferences_thresholds_and_partial_evidence_match_home() {

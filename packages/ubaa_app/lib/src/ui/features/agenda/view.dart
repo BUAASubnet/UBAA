@@ -94,7 +94,7 @@ class AgendaView extends StatefulWidget {
   State<AgendaView> createState() => AgendaViewState();
 }
 
-class AgendaViewState extends State<AgendaView> {
+class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
   AgendaQueryResult? result;
   String? error;
   bool loading = false,
@@ -126,6 +126,7 @@ class AgendaViewState extends State<AgendaView> {
   String? _contentAccount;
   bool _projectionDirty = false;
   bool _widgetDateActive = false;
+  DateTime? _loadedAt;
   Timer? _signinTick;
   bool _tickerEnabled = true;
   Object get _liveScope => (
@@ -153,6 +154,7 @@ class AgendaViewState extends State<AgendaView> {
     if (!sameContent) selectedKey = null;
     revision++;
     if (!sameContent) result = null;
+    if (!sameContent) _loadedAt = null;
     error = null;
     loading = false;
     busy = false;
@@ -227,6 +229,7 @@ class AgendaViewState extends State<AgendaView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     todos = widget.todoRequest > 0 && widget.initialDate == null;
     _widgetDateActive = widget.initialDate != null;
     focusDate = agendaDay(widget.initialDate ?? now);
@@ -266,8 +269,9 @@ class AgendaViewState extends State<AgendaView> {
     } else if (scopeChanged ||
         oldWidget.projectionKey != widget.projectionKey) {
       _invalidateProjection();
-    } else if (becameVisible && (_projectionDirty || result == null)) {
-      unawaited(load());
+    } else if (becameVisible &&
+        (_projectionDirty || result == null || _needsTimeRefresh(now))) {
+      unawaited(load(silent: result != null && !_projectionDirty));
     }
     _pullSync();
     if (becameVisible ||
@@ -325,7 +329,17 @@ class AgendaViewState extends State<AgendaView> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        widget.visible &&
+        _needsTimeRefresh(now)) {
+      unawaited(load(silent: true));
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _signinTick?.cancel();
     generation.value++;
     editorGeneration.value++;
@@ -350,18 +364,53 @@ class AgendaViewState extends State<AgendaView> {
     );
   }
 
-  AgendaQuery query({DateTime? start, DateTime? end, bool? hidden}) =>
-      AgendaQuery(
-        route: ConnectionMode.direct,
-        term: widget.term,
-        from: agendaDate(start ?? from),
-        to: agendaDate(end ?? to),
-        now: agendaTime(now),
-        includeHidden: hidden ?? includeHidden,
-        ygdkEnabled: widget.reminder?.enabled ?? true,
-        ygdkWeekDone: false,
-        ygdkTermDone: widget.reminder?.termDoneKey == widget.term,
-      );
+  AgendaQuery query({
+    DateTime? start,
+    DateTime? end,
+    bool? hidden,
+    DateTime? at,
+  }) => AgendaQuery(
+    route: ConnectionMode.direct,
+    term: widget.term,
+    from: agendaDate(start ?? from),
+    to: agendaDate(end ?? to),
+    now: agendaTime(at ?? now),
+    includeHidden: hidden ?? includeHidden,
+    ygdkEnabled: widget.reminder?.enabled ?? true,
+    ygdkWeekDone: false,
+    ygdkTermDone: widget.reminder?.termDoneKey == widget.term,
+  );
+
+  bool _needsTimeRefresh(DateTime current) {
+    final previous = _loadedAt;
+    final entries = result?.entries;
+    if (previous == null || entries == null) return false;
+    if (current.isBefore(previous) ||
+        agendaDay(current) != agendaDay(previous)) {
+      return true;
+    }
+    bool crossed(DateTime? target) =>
+        target != null &&
+        ((!previous.isAfter(target) && current.isAfter(target)) ||
+            (previous.isBefore(target) && !current.isBefore(target)));
+    for (final entry in entries) {
+      if (entry.school == null) continue;
+      final start = agendaCachedStart(entry);
+      final end = agendaCachedEnd(entry);
+      final due = agendaCachedValue(entry.timing.due);
+      if (crossed(start) || crossed(end) || crossed(due)) return true;
+      if (entry.school!.navigation.feature == AgendaFeature.exam &&
+          end == null) {
+        final day = agendaEntryDate(entry);
+        if (day != null &&
+            crossed(DateTime.utc(day.year, day.month, day.day, 23, 59))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   void update(VoidCallback action) {
     final wasTodos = todos;
     setState(action);
@@ -372,7 +421,7 @@ class AgendaViewState extends State<AgendaView> {
     }
   }
 
-  Future<void> load() async {
+  Future<void> load({bool silent = false}) async {
     final token = ++revision;
     final scopeToken = generation.value;
     bool queryCurrent() => current(scopeToken) && token == revision;
@@ -384,10 +433,13 @@ class AgendaViewState extends State<AgendaView> {
       });
       return;
     }
-    setState(() {
-      loading = true;
-      error = null;
-    });
+    final queryNow = now;
+    if (!silent) {
+      setState(() {
+        loading = true;
+        error = null;
+      });
+    }
     try {
       final month = agendaWeekStart(
         DateTime.utc(focusDate.year, focusDate.month),
@@ -395,21 +447,28 @@ class AgendaViewState extends State<AgendaView> {
       final monthEnd = month.add(const Duration(days: 42));
       final value = await service.query(
         customRange
-            ? query(hidden: true)
+            ? query(hidden: true, at: queryNow)
             : query(
                 start: from.isBefore(month) ? from : month,
                 end: to.isAfter(monthEnd) ? to : monthEnd,
                 hidden: true,
+                at: queryNow,
               ),
       );
-      if (queryCurrent()) setState(() => result = value);
+      if (queryCurrent()) {
+        setState(() {
+          result = value;
+          _loadedAt = queryNow;
+        });
+      }
     } on Object {
-      if (queryCurrent())
+      if (queryCurrent() && !silent) {
         setState(() {
           error = '日程读取失败，原数据已保留';
         });
+      }
     } finally {
-      if (queryCurrent()) setState(() => loading = false);
+      if (queryCurrent() && loading) setState(() => loading = false);
     }
   }
 

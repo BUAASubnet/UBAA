@@ -16,14 +16,12 @@ extension AgendaSignin on AgendaViewState {
   }
 
   void _updateSigninTick() {
-    if (widget.visible &&
-        _tickerEnabled &&
-        widget.now == null &&
-        (widget.signin.fetchQr != null || widget.signin.scan != null)) {
-      _signinTick ??= Timer.periodic(
-        const Duration(minutes: 1),
-        (_) => update(() {}),
-      );
+    if (widget.visible && _tickerEnabled && widget.now == null) {
+      _signinTick ??= Timer.periodic(const Duration(minutes: 1), (_) {
+        if (!mounted) return;
+        update(() {});
+        if (_needsTimeRefresh(now)) unawaited(load(silent: true));
+      });
     } else {
       _signinTick?.cancel();
       _signinTick = null;
