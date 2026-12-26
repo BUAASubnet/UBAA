@@ -30,7 +30,7 @@
 
 部署前再次核对 main 的最新提交。`app-service-production` 环境保存主部署密钥 `UBAA_DEPLOY_KEY` 与 `UBAA_DEPLOY_HOST_KEYS`。专用 `ubaa-deploy` 用户只能通过 sudo 运行 root 维护的固定部署入口 `/usr/local/lib/ubaa/deploy.py`，不能取得交互 Shell，应用部署过程也不从业务包内反向覆写该特权脚本。学校凭据不进入 GitHub Actions。
 
-服务器按顺序解包、安装生产依赖、以应用账号应用 PostgreSQL Schema、切换 `current`、重启应用并检查 `/healthz`。重启或健康检查失败时恢复原应用指针。数据库变更采用可被上一应用版本读取的方式；回退应用不会自动撤销数据库变更。应用部署不改写已发布的渠道和公告，只有服务器上还没有 `/var/lib/ubaa/content.json` 时才用包内内容初始化。
+服务器按顺序解包、安装生产依赖、以应用账号应用 PostgreSQL Schema、切换 `current`、重启应用并检查 `/healthz`。重启或健康检查失败时恢复原应用指针。数据库变更采用可被上一应用版本读取的方式；回退应用不会自动撤销数据库变更。`/etc/ubaa/service.env` 必须配置 `CONTENT_PATH=/var/lib/ubaa/content.json`，使服务始终读取线上持久化的渠道与公告文件而非应用包内默认文件；应用部署不改写已发布的 `/var/lib/ubaa/content.json`，只有服务器上尚未存在该文件时才用包内内容初始化。
 
 维护者运行 `just app-service-deploy` 校验本地内容并触发 main 的完整部署工作流。
 
@@ -44,7 +44,7 @@
 
 ## PostgreSQL 与定时汇总
 
-数据库为 `ubaa`。应用角色 `ubaa` 管理应用表，`ubaa_grafana` 只有读取权限。数据库连接信息不提交。初始化脚本位于 `services/app_service/migrations/`，执行记录保存在 `schema_versions`。
+数据库为 `ubaa`。应用角色 `ubaa` 管理应用表；Grafana 使用两个最小权限只读角色：`ubaa_grafana` 供使用情况看板查询聚合数据（禁止读取 `error_samples`），`ubaa_diagnostics` 仅供维护者错误诊断看板查询诊断相关明细表。数据库连接信息不提交。初始化脚本位于 `services/app_service/migrations/`，执行记录保存在 `schema_versions`。
 
 同一安装的上报与删除使用事务级 advisory lock 串行处理。批次去重、明细写入和拒收结果在同一事务中完成，失败时全部回滚。汇总保留期与客户端协议不变。
 
@@ -59,12 +59,35 @@ ssh ubaa 'journalctl -u ubaa-app -u ubaa-aggregate --since today'
 
 ## 使用情况看板
 
-Grafana 使用内置 PostgreSQL 数据源。匿名访问和自行注册关闭，管理员账号单独配置。
+Grafana 使用内置 PostgreSQL 数据源。匿名访问和自行注册关闭，管理员账号单独配置。数据源与看板配置模板位于 [scripts/server/grafana-datasources.yaml](../../scripts/server/grafana-datasources.yaml) 和 [scripts/server/grafana-dashboards.yaml](../../scripts/server/grafana-dashboards.yaml)。
 
-- `just app-service-dashboard` 生成使用情况看板，使用 `ubaa-postgres`。可公开分享此看板，其结果仅包含汇总，不返回安装 ID、用户标识或单个安装的明细。
-- `just app-service-diagnostics-dashboard` 生成维护者错误看板，按版本、功能、路线和错误码筛选。将看板放入单独的维护者文件夹，只向维护者授予查看权限，不开启外部分享。为数据源 `ubaa-diagnostics` 配置单独的只读 PostgreSQL 角色，仅授予查询 `counter_days`、`error_days` 和 `error_samples` 所需的权限。确保普通看板的数据源角色无法读取 `error_samples`，并且普通用户无法查询维护数据源。
+- `just app-service-dashboard`（或 `python3 scripts/release/app_service_dashboard.py --output /var/lib/grafana/dashboards/ubaa.json`）生成公开使用情况看板（UID `ubaa-telemetry`），使用 `ubaa-postgres`。其结果仅包含汇总，不查询 `error_samples`，也不返回安装 ID、用户标识或单个安装的明细。
+- `just app-service-diagnostics-dashboard`（或 `python3 scripts/release/app_service_dashboard.py --kind diagnostics --output /var/lib/grafana/dashboards/diagnostics/diagnostics.json`）生成维护者错误诊断看板（UID `ubaa-error-diagnostics`），使用 `ubaa-diagnostics`，按版本、平台、渠道、事件、功能、线路、错误类型和错误码排查崩溃、写入结果与 11 项安全诊断样本字段（跨设备聚合，不输出 `install_id`）。
+- 维护者看板部署至独立的 `UBAA 维护者` 文件夹（`folderUid: ubaa-maintainers`），只向维护者/管理员授予查看权限，严禁开启外部或公开分享，并在 Grafana 中限制普通用户无法查询 `ubaa-diagnostics` 数据源。
 
-普通数据源配置在 `/etc/grafana/provisioning/datasources/ubaa.yaml`，普通看板在 `/var/lib/grafana/dashboards/ubaa.json`。应用服务检查会在隔离的 PostgreSQL 上执行查询。
+PostgreSQL 只读角色权限按最小权限严格隔离（在 `ubaa` 数据库以 `ubaa` 或超级用户执行）：
+
+```sql
+-- 1. 公开使用情况看板角色（严禁授予 error_samples）
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ubaa_grafana;
+GRANT USAGE ON SCHEMA public TO ubaa_grafana;
+GRANT SELECT ON active_days, counter_days, timing_days, error_days,
+                minute_counts, batches, erased_installs, job_state
+  TO ubaa_grafana;
+
+-- 2. 维护者诊断看板角色（仅限 4 张明细/样本表，严禁授予 batches 与 erased_installs）
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ubaa_diagnostics;
+GRANT USAGE ON SCHEMA public TO ubaa_diagnostics;
+GRANT SELECT ON active_days, counter_days, error_days, error_samples
+  TO ubaa_diagnostics;
+```
+
+部署步骤：
+
+1. 将 `scripts/server/grafana-datasources.yaml` 复制到 `/etc/grafana/provisioning/datasources/ubaa.yaml`（`chown root:grafana && chmod 640`），填入服务器私有的 `ubaa_grafana` 与 `ubaa_diagnostics` 密码。
+2. 将 `scripts/server/grafana-dashboards.yaml` 复制到 `/etc/grafana/provisioning/dashboards/ubaa.yaml`（`chown root:grafana && chmod 644`）。
+3. 将生成的看板 JSON 分别写入 `/var/lib/grafana/dashboards/ubaa.json` 与 `/var/lib/grafana/dashboards/diagnostics/diagnostics.json`（`chown -R grafana:grafana /var/lib/grafana/dashboards`），然后重载或重启 `grafana-server`。
+4. 应用服务检查（`just app-service-check`）会在隔离的 PostgreSQL 上以两套真实权限边界执行两张看板的全部查询与变量展开。
 
 ## 云盘分发
 

@@ -1,0 +1,42 @@
+# Grafana PostgreSQL 数据源配置模板。
+# 部署到 /etc/grafana/provisioning/datasources/ubaa.yaml（chown root:grafana && chmod 640）。
+# 严禁在仓库中提交真实密码；部署时在服务器替换为真实密码或改用 $__file{/etc/ubaa/...}。
+#
+# 数据库角色权限隔离要求（见 docs/runbooks/app-service.md）：
+# - ubaa_grafana：只读聚合查询，禁止授予 error_samples 权限。
+# - ubaa_diagnostics：仅授予 active_days、counter_days、error_days、error_samples 的 SELECT 权限，
+#   严禁授予 batches 或 erased_installs 权限；在 Grafana 中限制仅维护者/管理员可查询此数据源。
+apiVersion: 1
+
+datasources:
+  - name: UBAA PostgreSQL
+    uid: ubaa-postgres
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: 127.0.0.1:5432
+    user: ubaa_grafana
+    isDefault: true
+    editable: false
+    jsonData:
+      database: ubaa
+      sslmode: disable
+      postgresVersion: 1700
+      timescaledb: false
+    secureJsonData:
+      password: CHANGE_ME_UBAA_GRAFANA_PASSWORD
+
+  - name: UBAA Diagnostics PostgreSQL
+    uid: ubaa-diagnostics
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: 127.0.0.1:5432
+    user: ubaa_diagnostics
+    isDefault: false
+    editable: false
+    jsonData:
+      database: ubaa
+      sslmode: disable
+      postgresVersion: 1700
+      timescaledb: false
+    secureJsonData:
+      password: CHANGE_ME_UBAA_DIAGNOSTICS_PASSWORD
