@@ -13,6 +13,7 @@ DormitorySnapshot _fixture({
   String room = '250Z',
   List<ElectricityMeter>? meters,
   String? meterNotice,
+  UiError? meterError,
 }) => DormitorySnapshot(
   dormitory: DormitoryInfo(
     campus: '测试校区',
@@ -48,6 +49,7 @@ DormitorySnapshot _fixture({
         ),
       ],
   meterNotice: meterNotice,
+  meterError: meterError,
 );
 
 void main() {
@@ -107,6 +109,37 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text(notice), findsOneWidget);
+    expect(find.text('错误详情'), findsNothing);
+  });
+
+  testWidgets('电表提示附带诊断编号时展示错误详情入口并可打开详情', (tester) async {
+    const notice = '空调电表不唯一，请人工核对；照明电表不唯一，请人工核对';
+    const meterError = UiError(
+      code: UbaaErrorCode.upstreamChanged,
+      title: '电表匹配不唯一',
+      message: '空调和照明电表均不唯一，请人工核对，可通过完整诊断反馈本次问题',
+      issueId: 'UBAA-test-dorm-1',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DormitoryView(
+            read: () async => _fixture(
+              meters: const [],
+              meterNotice: notice,
+              meterError: meterError,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(notice), findsOneWidget);
+    expect(find.text('错误详情'), findsOneWidget);
+    await tester.tap(find.text('错误详情'));
+    await tester.pumpAndSettle();
+    expect(find.text('错误编号：UBAA-test-dorm-1'), findsOneWidget);
   });
 
   testWidgets('连接中显示加载占位，连上后自动读取；同号重连保留上次读数', (tester) async {

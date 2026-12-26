@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/error_card.dart' show uiErrorDetailsAction;
 import '../../common/state_panel.dart';
 import '../../shared/loading.dart';
 import '../../shared/refresh.dart';
@@ -216,7 +217,7 @@ class _DormitoryViewState extends State<DormitoryView> {
             ],
             if (snapshot.meterNotice case final notice?) ...[
               const SizedBox(height: _cardGap),
-              _MeterNoticeCard(notice: notice),
+              _MeterNoticeCard(notice: notice, error: snapshot.meterError),
             ],
             const SizedBox(height: _cardGap),
             Padding(
@@ -527,13 +528,15 @@ class _MeterCard extends StatelessWidget {
 }
 
 class _MeterNoticeCard extends StatelessWidget {
-  const _MeterNoticeCard({required this.notice});
+  const _MeterNoticeCard({required this.notice, this.error});
   final String notice;
+  final UiError? error;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final details = uiErrorDetailsAction(context, error);
     return Card(
       color: colors.surfaceContainerHighest.withValues(alpha: 0.55),
       child: Padding(
@@ -560,6 +563,20 @@ class _MeterNoticeCard extends StatelessWidget {
                       color: colors.onSurfaceVariant,
                     ),
                   ),
+                  if (details != null) ...[
+                    const SizedBox(height: 6),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(0, 32),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: details,
+                      icon: const Icon(Icons.info_outline, size: 16),
+                      label: const Text('错误详情'),
+                    ),
+                  ],
                 ],
               ),
             ),

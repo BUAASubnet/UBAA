@@ -237,6 +237,18 @@ void main() {
       );
       expect(forbidden.message, '若仍无法访问，请通过错误详情反馈本次问题');
       expect(forbidden.message, isNot(contains('核对当前连接方式')));
+
+      final meterUnauthorized = const UiErrorMapper().fromCore(
+        CoreErrorPayload(
+          code: UbaaErrorCode.permissionDenied,
+          kind: UbaaErrorKind.upstream,
+          diagnostic: ErrorDiagnostic.parse(
+            '{"source":"crates/ubaa_core/src/features/dormitory.rs:233","stage":"meter","reason":"http_unauthorized","status":401}',
+          ),
+        ),
+      );
+      expect(meterUnauthorized.title, '学校服务拒绝访问');
+      expect(meterUnauthorized.message, '若仍无法访问，请通过错误详情反馈本次问题');
     });
   });
 }

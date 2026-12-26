@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    hide HealthCloudPage, SpocSubmitAction;
+    hide DormitorySnapshot, HealthCloudPage, SpocSubmitAction;
 
 class DelegatingBridgeSessionClient implements BridgeSessionClient {
   DelegatingBridgeSessionClient(this.inner);

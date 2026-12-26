@@ -24,6 +24,7 @@ import 'api/cache.dart';
 import 'api/campus.dart';
 import 'api/client.dart';
 import 'api/cloud_print.dart';
+import 'api/dormitory.dart';
 import 'api/finance.dart';
 import 'api/initialization.dart';
 import 'api/interactive_auth.dart';
@@ -849,7 +850,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiClientBridgeClientDispose({required BridgeClient that});
 
-  Future<(DormitorySnapshot, BridgeReadMeta)>
+  Future<(DormitorySnapshot, BridgeDormitoryMeta)>
   crateApiClientBridgeClientDormitorySnapshot({required BridgeClient that});
 
   Future<(EvaluationCoursesResponse, BridgeReadMeta)?>
@@ -6795,7 +6796,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<(DormitorySnapshot, BridgeReadMeta)>
+  Future<(DormitorySnapshot, BridgeDormitoryMeta)>
   crateApiClientBridgeClientDormitorySnapshot({required BridgeClient that}) {
     return handler.executeNormal(
       NormalTask(
@@ -6814,7 +6815,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData:
-              sse_decode_record_dormitory_snapshot_bridge_read_meta,
+              sse_decode_record_dormitory_snapshot_bridge_dormitory_meta,
           decodeErrorData: sse_decode_bridge_error,
         ),
         constMeta: kCrateApiClientBridgeClientDormitorySnapshotConstMeta,
@@ -14051,6 +14052,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeDormitoryMeta dco_decode_bridge_dormitory_meta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return BridgeDormitoryMeta(
+      read: dco_decode_bridge_read_meta(arr[0]),
+      meterError: dco_decode_opt_box_autoadd_bridge_error(arr[1]),
+    );
+  }
+
+  @protected
   BridgeError dco_decode_bridge_error(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -18695,8 +18708,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  (DormitorySnapshot, BridgeReadMeta)
-  dco_decode_record_dormitory_snapshot_bridge_read_meta(dynamic raw) {
+  (DormitorySnapshot, BridgeDormitoryMeta)
+  dco_decode_record_dormitory_snapshot_bridge_dormitory_meta(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
     if (arr.length != 2) {
@@ -18704,7 +18717,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     }
     return (
       dco_decode_dormitory_snapshot(arr[0]),
-      dco_decode_bridge_read_meta(arr[1]),
+      dco_decode_bridge_dormitory_meta(arr[1]),
     );
   }
 
@@ -23880,6 +23893,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return BridgeDataScope.values[inner];
+  }
+
+  @protected
+  BridgeDormitoryMeta sse_decode_bridge_dormitory_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_read = sse_decode_bridge_read_meta(deserializer);
+    var var_meterError = sse_decode_opt_box_autoadd_bridge_error(deserializer);
+    return BridgeDormitoryMeta(read: var_read, meterError: var_meterError);
   }
 
   @protected
@@ -30227,13 +30250,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  (DormitorySnapshot, BridgeReadMeta)
-  sse_decode_record_dormitory_snapshot_bridge_read_meta(
+  (DormitorySnapshot, BridgeDormitoryMeta)
+  sse_decode_record_dormitory_snapshot_bridge_dormitory_meta(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_field0 = sse_decode_dormitory_snapshot(deserializer);
-    var var_field1 = sse_decode_bridge_read_meta(deserializer);
+    var var_field1 = sse_decode_bridge_dormitory_meta(deserializer);
     return (var_field0, var_field1);
   }
 
@@ -35010,6 +35033,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_dormitory_meta(
+    BridgeDormitoryMeta self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_read_meta(self.read, serializer);
+    sse_encode_opt_box_autoadd_bridge_error(self.meterError, serializer);
   }
 
   @protected
@@ -40331,13 +40364,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_record_dormitory_snapshot_bridge_read_meta(
-    (DormitorySnapshot, BridgeReadMeta) self,
+  void sse_encode_record_dormitory_snapshot_bridge_dormitory_meta(
+    (DormitorySnapshot, BridgeDormitoryMeta) self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_dormitory_snapshot(self.$1, serializer);
-    sse_encode_bridge_read_meta(self.$2, serializer);
+    sse_encode_bridge_dormitory_meta(self.$2, serializer);
   }
 
   @protected
@@ -42628,10 +42661,10 @@ class BridgeClientImpl extends RustOpaque implements BridgeClient {
   ///
   /// # Errors
   /// 会话未就绪或学校读取失败。
-  Future<(DormitorySnapshot, BridgeReadMeta)> dormitorySnapshot() => RustLib
-      .instance
-      .api
-      .crateApiClientBridgeClientDormitorySnapshot(that: this);
+  Future<(DormitorySnapshot, BridgeDormitoryMeta)> dormitorySnapshot() =>
+      RustLib.instance.api.crateApiClientBridgeClientDormitorySnapshot(
+        that: this,
+      );
 
   Future<(EvaluationCoursesResponse, BridgeReadMeta)?> evaluationCourses({
     required BridgeReadMode mode,

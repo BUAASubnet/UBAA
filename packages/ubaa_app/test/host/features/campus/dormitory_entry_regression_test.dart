@@ -99,4 +99,83 @@ void main() {
     expect(find.text('宿舍查询'), findsOneWidget);
     expect(find.text('测试03公寓 250Z'), findsNothing);
   });
+
+  testWidgets('电表匹配不唯一时自动记入本地诊断并在提示卡提供错误详情', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(500, 1200);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final diagnostics = LocalDiagnostics();
+    final client = _DormitoryClient()..savedSession = true;
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: FakeBridgeAdapter(
+          openClientFactory: () => client,
+          accountClientFactory: (_, _) => client,
+        ),
+        startupDiagnostics: diagnostics,
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(id: _account, username: '合成账号'),
+        ),
+        initialDestination: UiDestination.campus,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('宿舍查询'));
+    await tester.tap(find.text('宿舍查询'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    final meterError = const UiErrorMapper().fromCore(
+      CoreErrorPayload(
+        code: UbaaErrorCode.upstreamChanged,
+        kind: UbaaErrorKind.upstream,
+        retryable: false,
+        resolvedRoute: ConnectionMode.direct,
+        diagnostic: ErrorDiagnostic.parse(
+          '{"source":"crates/ubaa_core/src/features/dormitory/parser.rs:300","stage":"meter_match","reason":"both_meters_ambiguous"}',
+        ),
+      ),
+    );
+    client.completer.complete(
+      DormitorySnapshot(
+        dormitory: const DormitoryInfo(
+          campus: '沙河校区',
+          area: '西区',
+          building: '测试03公寓',
+          floor: '2层',
+          room: '250Z',
+          bed: '3号床',
+          bedCode: 'fixture-bed-code',
+        ),
+        meters: const [],
+        meterNotice: '空调电表不唯一，请人工核对；照明电表不唯一，请人工核对',
+        meterError: meterError,
+        route: ConnectionMode.direct,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(diagnostics.records.length, 1);
+    final record = diagnostics.records.single;
+    expect(record.operation, DiagnosticOperation.dormitoryRead);
+    expect(record.code, UbaaErrorCode.upstreamChanged);
+    expect(record.route, ConnectionMode.direct);
+    expect(record.diagnostic?.stage, 'meter_match');
+    expect(record.diagnostic?.reason, 'both_meters_ambiguous');
+
+    expect(find.text('空调电表不唯一，请人工核对；照明电表不唯一，请人工核对'), findsOneWidget);
+    expect(find.text('错误详情'), findsOneWidget);
+    await tester.tap(find.text('错误详情'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('错误编号：${record.issueId}'), findsOneWidget);
+    expect(find.text('空调和照明电表均不唯一，请人工核对，可通过完整诊断反馈本次问题'), findsOneWidget);
+    await tester.tap(find.text('技术信息'));
+    await tester.pumpAndSettle();
+    expect(find.text('阶段：meter_match'), findsOneWidget);
+    expect(find.text('原因：both_meters_ambiguous'), findsOneWidget);
+  });
 }

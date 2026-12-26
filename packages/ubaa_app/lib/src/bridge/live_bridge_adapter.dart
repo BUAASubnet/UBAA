@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:ubaa_bindings/ubaa_bindings.dart' hide HealthCloudPage;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    hide DormitorySnapshot, HealthCloudPage;
 import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';

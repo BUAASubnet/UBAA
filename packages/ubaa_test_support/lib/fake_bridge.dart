@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    hide HealthCloudPage, NetworkUsage, SpocSubmitAction;
+    hide DormitorySnapshot, HealthCloudPage, NetworkUsage, SpocSubmitAction;
 
 import 'async_pause.dart';
 import 'demo_classroom.dart';

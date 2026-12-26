@@ -13,6 +13,7 @@ import 'bhpan/models.dart';
 import 'cache.dart';
 import 'campus.dart';
 import 'cloud_print.dart';
+import 'dormitory.dart';
 import 'finance.dart';
 import 'initialization.dart';
 import 'interactive_auth.dart';
@@ -297,7 +298,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   ///
   /// # Errors
   /// 会话未就绪或学校读取失败。
-  Future<(DormitorySnapshot, BridgeReadMeta)> dormitorySnapshot();
+  Future<(DormitorySnapshot, BridgeDormitoryMeta)> dormitorySnapshot();
 
   Future<(EvaluationCoursesResponse, BridgeReadMeta)?> evaluationCourses({
     required BridgeReadMode mode,
