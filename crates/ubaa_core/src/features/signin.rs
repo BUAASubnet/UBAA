@@ -155,7 +155,8 @@ async fn get_timestamp(runtime: &mut crate::runtime::ClientRuntime) -> Result<Ve
         "app/common/get_timestamp.action",
         "app/common/get_timestamp.action",
     )?;
-    let timestamp = runtime.request(HttpRequest::get(timestamp_url)).await?;
+    let timestamp = runtime.request(HttpRequest::get(&timestamp_url)).await?;
+    super::http::check_primary_auth(runtime, &timestamp, &timestamp_url)?;
     if timestamp.status != 200 {
         return Err(upstream_error("无法获取每日课程时间戳"));
     }
@@ -347,13 +348,15 @@ async fn get_today_once(
     super::require_session(runtime)?;
     let credential = current_credential(runtime).await?;
     let request_date = crate::time::shanghai_compact_date(std::time::SystemTime::now());
+    let expected = runtime.url(SIGNIN_TODAY_URL)?;
     let request = build_today_request(
-        &runtime.url(SIGNIN_TODAY_URL)?,
+        &expected,
         &credential.user_id,
         &credential.session_id,
         &request_date,
     )?;
     let response = runtime.request(request).await?;
+    super::http::check_primary_auth(runtime, &response, &expected)?;
     if response.status != 200 {
         return Err(upstream_error("每日课程查询服务暂时不可用"));
     }
@@ -405,7 +408,8 @@ async fn login(runtime: &mut crate::runtime::ClientRuntime) -> Result<SigninCred
         .append_pair("userLevel", "1")
         .append_pair("verificationType", "2")
         .append_pair("verificationUrl", "");
-    let response = runtime.request(HttpRequest::get(url.to_string())).await?;
+    let response = runtime.request(HttpRequest::get(url.as_str())).await?;
+    super::http::check_primary_auth(runtime, &response, url.as_str())?;
     if response.status != 200 {
         return Err(upstream_error("无法建立每日课程业务会话"));
     }
@@ -441,7 +445,8 @@ async fn resolve_login_name(runtime: &mut crate::runtime::ClientRuntime) -> Resu
             return Ok(login_name);
         }
         let request_url = runtime.url(&direct_url)?;
-        let response = runtime.request(HttpRequest::get(request_url)).await?;
+        let response = runtime.request(HttpRequest::get(&request_url)).await?;
+        super::http::check_primary_auth(runtime, &response, &request_url)?;
         let final_url = crate::connection::business_redirect_target(&response.final_url, "")?;
         ensure_login_host(&final_url)?;
         if let Some(login_name) = login_name_from_url(final_url.as_str()) {

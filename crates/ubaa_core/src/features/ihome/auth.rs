@@ -1,9 +1,8 @@
 //! 严格限制主机和路径的业务 CAS 认证。
 use super::parser::invalid;
 use crate::connection::from_webvpn_url;
-use crate::domain::ConnectionMode;
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
-use crate::ports::{HttpRequest, HttpResponse};
+use crate::ports::HttpRequest;
 use crate::runtime::ClientRuntime;
 
 pub(super) fn check_generation(runtime: &ClientRuntime, generation: u64) -> Result<()> {
@@ -21,30 +20,6 @@ fn auth_error() -> UbaaError {
         false,
         "无法复用 iHome 登录，请重新登录后重试",
     )
-}
-pub(super) fn check_gateway_session(
-    runtime: &ClientRuntime,
-    response: &HttpResponse,
-    expected: &str,
-) -> Result<()> {
-    if runtime.mode() == ConnectionMode::WebVpn
-        && response.final_url == expected
-        && response.status == 302
-        && response.header_first("location").is_some_and(|location| {
-            url::Url::parse(expected)
-                .and_then(|base| base.join(location))
-                .is_ok_and(|url| {
-                    crate::connection::is_valid_webvpn_gateway(&url)
-                        && url.path() == "/login"
-                        && url.query().is_none()
-                        && url.fragment().is_none()
-                })
-        })
-    {
-        return Err(UbaaError::authentication_required("WebVPN 会话需要恢复")
-            .with_main_session_invalidated());
-    }
-    Ok(())
 }
 pub(super) fn callback(raw: &str) -> Result<(url::Url, Option<String>)> {
     let mut url = url::Url::parse(&from_webvpn_url(raw)?).map_err(|_| invalid())?;
@@ -107,17 +82,7 @@ pub(super) async fn ensure_token(runtime: &mut ClientRuntime) -> Result<String> 
         if response.final_url != request_url {
             return Err(auth_error());
         }
-        check_gateway_session(runtime, &response, &request_url)?;
-        if url.host_str() == Some("sso.buaa.edu.cn")
-            && url.path() == "/login"
-            && (response.status == 401
-                || (response.status == 200
-                    && crate::upstream::extract_execution(&crate::features::body(&response))
-                        .is_some()))
-        {
-            return Err(UbaaError::authentication_required("SSO 会话需要恢复")
-                .with_main_session_invalidated());
-        }
+        crate::features::http::check_primary_auth(runtime, &response, &request_url)?;
         if !(300..400).contains(&response.status) {
             return Err(auth_error());
         }

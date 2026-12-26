@@ -88,6 +88,7 @@ pub(super) async fn upload_photo(
     request
         .headers
         .insert("X-Requested-With".into(), "XMLHttpRequest".into());
+    let stamp = runtime.business_rejection_stamp();
     let response = runtime
         .request_with_pre_send_check(request, |runtime| {
             ensure_active_credential(runtime, generation, credential)
@@ -99,7 +100,7 @@ pub(super) async fn upload_photo(
     }
     let value = parse_envelope(&super::super::body(&response)).map_err(|error| {
         if error.is_business_authentication() {
-            super::read::reject_credential(runtime, credential);
+            super::read::reject_credential(runtime, stamp, credential);
             error.with_diagnostic("ygdk_photo_upload", "ygdk_photo_upload_session_required")
         } else {
             upload_error()

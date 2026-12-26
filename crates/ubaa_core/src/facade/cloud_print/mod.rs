@@ -39,7 +39,7 @@ macro_rules! print_read {
                     if !retry
                         || !result
                             .as_ref()
-                            .is_err_and(|error| error.code == ErrorCode::AuthenticationRequired)
+                            .is_err_and(UbaaError::is_business_authentication)
                     {
                         break result.map(Ok);
                     }

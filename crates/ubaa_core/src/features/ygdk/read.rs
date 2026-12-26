@@ -34,10 +34,11 @@ pub(crate) async fn get_overview_context(
     runtime: &mut ClientRuntime,
 ) -> Result<YgdkOverviewContext> {
     match get_overview_context_once(runtime).await {
-        Err(error) if error.code == ErrorCode::AuthenticationRequired => {
-            if !error.is_business_authentication() {
-                runtime.feature_state().ygdk.clear();
-            }
+        Err(error)
+            if error.is_business_authentication()
+                || (error.code == ErrorCode::AuthenticationRequired
+                    && is_pre_send_credential_error(&error)) =>
+        {
             get_overview_context_once(runtime).await
         }
         result => result,
@@ -49,12 +50,13 @@ pub(crate) async fn get_overview_context_once(
 ) -> Result<YgdkOverviewContext> {
     let credential = ensure_login(runtime).await?;
     let generation = runtime.feature_state().ygdk.generation();
+    let stamp = runtime.business_rejection_stamp();
     let result = overview_with_credential(runtime, &credential, generation).await;
     if result
         .as_ref()
         .is_err_and(UbaaError::is_business_authentication)
     {
-        reject_credential(runtime, &credential);
+        reject_credential(runtime, stamp, &credential);
     }
     result
 }
@@ -213,6 +215,7 @@ pub(crate) async fn get_records_in_context(
         ("classify_id", context.overview.classify_id.to_string()),
         ("user_id", context.credential.uid.to_string()),
     ];
+    let stamp = runtime.business_rejection_stamp();
     let result = match post_with_query(
         runtime,
         "/api/Front/Clockin/Clockin/getList",
@@ -235,13 +238,18 @@ pub(crate) async fn get_records_in_context(
         .as_ref()
         .is_err_and(UbaaError::is_business_authentication)
     {
-        reject_credential(runtime, &context.credential);
+        reject_credential(runtime, stamp, &context.credential);
     }
     result
 }
 
-pub(super) fn reject_credential(runtime: &mut ClientRuntime, credential: &YgdkCredential) {
+pub(super) fn reject_credential(
+    runtime: &mut ClientRuntime,
+    stamp: Option<crate::session::business_cache::BusinessCacheStamp>,
+    credential: &YgdkCredential,
+) {
     runtime.reject_business_material(
+        stamp,
         BusinessScope::Ygdk,
         BusinessMaterial::Ygdk(credential.clone()),
     );

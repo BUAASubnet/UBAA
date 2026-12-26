@@ -5,6 +5,7 @@ use url::Url;
 
 use crate::domain::{AuthStatus, UserProfile};
 use crate::error::{AuthReason, ErrorCode, Result, UbaaError};
+use crate::features::http::{is_sso_login_response, is_webvpn_gateway_login_redirect};
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
 
@@ -153,16 +154,13 @@ pub(crate) async fn identity(runtime: &mut ClientRuntime) -> Result<UserProfile>
         return Err(super::upstream_changed("SSO 取票响应地址发生变化")
             .with_auth_reason(crate::error::AuthReason::RedirectInvalid));
     }
-    if response.status == 401
-        || (response.status == 200
-            && crate::upstream::extract_execution(&super::body_text(&response)).is_some())
-    {
+    if is_sso_login_response(&login, &response) {
         return Err(UbaaError::authentication_required("SSO 会话需要恢复"));
     }
     if response.status != 302 {
         return Err(super::status_error(response.status, "SSO 未返回有效票据"));
     }
-    if is_webvpn_login_redirect(runtime, &response, &login) {
+    if is_webvpn_gateway_login_redirect(runtime, &response, &login) {
         return Err(UbaaError::authentication_required(
             "WebVPN 网关会话需要恢复",
         ));
@@ -176,7 +174,8 @@ pub(crate) async fn identity(runtime: &mut ClientRuntime) -> Result<UserProfile>
         .append_pair("format", "JSON");
     let target = runtime.url(target.as_str())?;
     let response = runtime.request(HttpRequest::get(&target)).await?;
-    if response.final_url == target && is_webvpn_login_redirect(runtime, &response, &target) {
+    if response.final_url == target && is_webvpn_gateway_login_redirect(runtime, &response, &target)
+    {
         return Err(UbaaError::authentication_required(
             "WebVPN 网关会话需要恢复",
         ));
@@ -188,25 +187,6 @@ pub(crate) async fn identity(runtime: &mut ClientRuntime) -> Result<UserProfile>
         return Err(super::status_error(response.status, "SSO 验票未完成"));
     }
     parse_identity(&response.body)
-}
-
-fn is_webvpn_login_redirect(
-    runtime: &ClientRuntime,
-    response: &HttpResponse,
-    expected_url: &str,
-) -> bool {
-    runtime.mode() == crate::domain::ConnectionMode::WebVpn
-        && response.status == 302
-        && response.header_first("location").is_some_and(|location| {
-            Url::parse(expected_url)
-                .and_then(|base| base.join(location))
-                .is_ok_and(|target| {
-                    crate::connection::is_valid_webvpn_gateway(&target)
-                        && target.path() == "/login"
-                        && target.query().is_none()
-                        && target.fragment().is_none()
-                })
-        })
 }
 
 fn callback_ticket(response: &HttpResponse) -> Result<String> {

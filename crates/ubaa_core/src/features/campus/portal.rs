@@ -31,7 +31,7 @@ async fn authenticated_info(runtime: &mut ClientRuntime) -> Result<Value> {
     };
     let payload = if requires_login {
         if let Some(rejected) = before {
-            runtime.reject_business_session(scope, &rejected);
+            runtime.reject_business_session(scope, rejected);
         }
         activate(runtime, Service::Portal).await?;
         json(runtime, INFO).await?

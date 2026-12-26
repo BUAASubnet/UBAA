@@ -426,8 +426,13 @@ fn 上传回执文件名只接受实际非空_json_字符串() {
             FileSessionStore::new(&root).unwrap(),
         )
         .unwrap();
-        runtime.feature_state().ygdk.set(credential.clone());
         let generation = runtime.feature_state().ygdk.generation();
+        assert!(
+            runtime
+                .feature_state()
+                .ygdk
+                .store_credential(generation, credential.clone())
+        );
 
         let result = executor.block_on(upload_photo(&mut runtime, &credential, generation, &photo));
         if let Some(expected) = expected {
@@ -462,8 +467,13 @@ fn 最终发送后的传输失败归一为阳光打卡固定未知文案() {
         uid: 7,
         token: "tok".into(),
     };
-    runtime.feature_state().ygdk.set(credential.clone());
     let generation = runtime.feature_state().ygdk.generation();
+    assert!(
+        runtime
+            .feature_state()
+            .ygdk
+            .store_credential(generation, credential.clone())
+    );
 
     let error = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -516,8 +526,13 @@ fn 带业务凭据的每类请求在发送入口发现代次失效时零传输()
         ("term", "/api/Front/Clockin/Term/get", false),
         ("records", "/api/Front/Clockin/Clockin/getList", true),
     ] {
-        runtime.feature_state().ygdk.set(credential.clone());
         let generation = runtime.feature_state().ygdk.generation();
+        assert!(
+            runtime
+                .feature_state()
+                .ygdk
+                .store_credential(generation, credential.clone())
+        );
         runtime.feature_state().ygdk.clear();
         let result = if with_query {
             executor.block_on(post_with_query(
@@ -540,8 +555,13 @@ fn 带业务凭据的每类请求在发送入口发现代次失效时零传输()
         assert_eq!(calls.load(Ordering::SeqCst), 0, "{case}");
     }
 
-    runtime.feature_state().ygdk.set(credential.clone());
     let upload_generation = runtime.feature_state().ygdk.generation();
+    assert!(
+        runtime
+            .feature_state()
+            .ygdk
+            .store_credential(upload_generation, credential.clone())
+    );
     runtime.feature_state().ygdk.clear();
     let upload_error = executor
         .block_on(upload_photo(
@@ -557,8 +577,13 @@ fn 带业务凭据的每类请求在发送入口发现代次失效时零传输()
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 
-    runtime.feature_state().ygdk.set(credential.clone());
     let final_generation = runtime.feature_state().ygdk.generation();
+    assert!(
+        runtime
+            .feature_state()
+            .ygdk
+            .store_credential(final_generation, credential.clone())
+    );
     runtime.feature_state().ygdk.clear();
     runtime.begin_non_idempotent_operation();
     let final_error = executor

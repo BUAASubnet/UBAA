@@ -268,7 +268,9 @@ fn ihome_两路线认证搜索及401有界重试() {
                     ..Scenario::default()
                 },
             );
-            assert!(get_detail(&mut runtime, 42, false).await.is_err());
+            let error = get_detail(&mut runtime, 42, false).await.unwrap_err();
+            assert!(error.is_business_authentication());
+            assert!(!error.permits_primary_reauth());
             assert_eq!(state.lock().unwrap().requests.len(), 6);
         });
 }

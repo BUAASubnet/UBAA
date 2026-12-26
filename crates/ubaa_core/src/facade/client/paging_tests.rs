@@ -121,13 +121,27 @@ async fn 五项共享分页样本验证_core_校验与实际发送() {
         .clone();
     let token = || "synthetic".to_owned();
     state.ihome.store(state.ihome.snapshot().0, token());
-    state.bykc.set(BykcCredential { token: token() });
-    state.libbook.set(LibBookCredential { token: token() });
-    state.cgyy.set(token());
-    state.ygdk.set(YgdkCredential {
-        uid: 7,
-        token: token(),
-    });
+    assert!(
+        state
+            .bykc
+            .store_credential(state.bykc.generation(), BykcCredential { token: token() })
+    );
+    assert!(state.libbook.store_credential(
+        state.libbook.generation(),
+        LibBookCredential { token: token() }
+    ));
+    assert!(
+        state
+            .cgyy
+            .store_credential(state.cgyy.generation(), token())
+    );
+    assert!(state.ygdk.store_credential(
+        state.ygdk.generation(),
+        YgdkCredential {
+            uid: 7,
+            token: token(),
+        }
+    ));
 
     let fixture: Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),

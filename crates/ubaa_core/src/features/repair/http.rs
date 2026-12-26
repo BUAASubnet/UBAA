@@ -50,7 +50,7 @@ pub(super) fn authentication_required() -> UbaaError {
         "随手拍需要认证",
     )
     .with_diagnostic("response", "authentication_required")
-    .with_main_session_invalidated()
+    .with_business_authentication()
 }
 
 pub(super) fn invalid_target() -> UbaaError {
@@ -91,74 +91,51 @@ fn decoded_direct_url(raw: &str) -> Option<Url> {
     if host == HOST { Some(raw_url) } else { None }
 }
 
-fn host_is_gateway_login(raw: &str) -> bool {
-    let Ok(raw_url) = Url::parse(raw) else {
-        return false;
-    };
-    raw_url
-        .host_str()
-        .is_some_and(|host| host.eq_ignore_ascii_case("d.buaa.edu.cn"))
-        && !crate::connection::is_valid_webvpn_gateway(&raw_url)
-}
+pub(super) fn detect_auth(runtime: &ClientRuntime, response: &HttpResponse) -> Result<()> {
+    use crate::features::http::{check_primary_auth, is_webvpn_gateway_login};
 
-fn location_targets_login(response: &HttpResponse) -> bool {
-    let Some(location) = response.header_first("location") else {
-        return false;
-    };
-    let Ok(base) = Url::parse(&response.final_url) else {
-        return true;
-    };
-    let Ok(target) = base.join(location) else {
-        return true;
-    };
-    let target_raw = target.as_str().to_owned();
-    let target_direct = decoded_direct_url(&target_raw).unwrap_or_else(|| target.clone());
-    if target_direct
-        .host_str()
-        .is_some_and(|host| host.eq_ignore_ascii_case("sso.buaa.edu.cn"))
+    check_primary_auth(runtime, response, &response.final_url)?;
+    if runtime.mode() == ConnectionMode::WebVpn
+        && response.status == 200
+        && Url::parse(&response.final_url).is_ok_and(|url| is_webvpn_gateway_login(&url))
     {
-        return true;
+        return Err(UbaaError::authentication_required(
+            "WebVPN 网关会话需要恢复",
+        ));
     }
-    if host_is_gateway_login(&target_raw) {
-        return true;
+    if let Some(location) = response.header_first("location")
+        && let Ok(target) =
+            crate::connection::business_redirect_target(&response.final_url, location)
+    {
+        if target.path() == "/login" && crate::connection::is_sso_url(target.as_str()) {
+            return Err(UbaaError::authentication_required("SSO 会话需要恢复"));
+        }
+        if target.host_str() == Some(HOST) && target.path().eq_ignore_ascii_case(ENTRY_PATH) {
+            return Err(authentication_required());
+        }
     }
-    target_direct.path().eq_ignore_ascii_case(ENTRY_PATH)
-}
-
-pub(super) fn detect_auth(response: &HttpResponse) -> bool {
     if response.status == 401 {
-        return true;
-    }
-    if decoded_direct_url(&response.final_url).is_some_and(|url| {
-        url.host_str()
-            .is_some_and(|host| host.eq_ignore_ascii_case("sso.buaa.edu.cn"))
-    }) || Url::parse(&response.final_url).is_ok_and(|url| {
-        url.host_str()
-            .is_some_and(|host| host.eq_ignore_ascii_case("sso.buaa.edu.cn"))
-    }) {
-        return true;
-    }
-    if host_is_gateway_login(&response.final_url) || location_targets_login(response) {
-        return true;
-    }
-    let text = String::from_utf8_lossy(&response.body);
-    text.contains("input name=\"execution\"")
-        || text.contains("统一身份认证")
-        || text.contains("请先进行客户认证！")
-}
-
-pub(super) fn ensure_not_auth(response: &HttpResponse) -> Result<()> {
-    if detect_auth(response) {
         return Err(authentication_required());
+    }
+    if response.status == 200
+        && let Ok(text) = std::str::from_utf8(&response.body)
+    {
+        if (text.contains("统一身份认证") && text.contains("execution"))
+            || crate::features::http::has_cas_login_form(text)
+        {
+            return Err(UbaaError::authentication_required("SSO 会话需要恢复"));
+        }
+        if text.contains("请先进行客户认证！") {
+            return Err(authentication_required());
+        }
     }
     Ok(())
 }
 
-pub(super) fn check_read_status(response: &HttpResponse) -> Result<()> {
-    ensure_not_auth(response)?;
+pub(super) fn check_read_status(runtime: &ClientRuntime, response: &HttpResponse) -> Result<()> {
+    detect_auth(runtime, response)?;
     if response.status != 200 {
-        return Err(super::super::http::http_status_error(response, "随手拍")
-            .with_main_session_invalidated());
+        return Err(super::super::http::http_status_error(response, "随手拍"));
     }
     Ok(())
 }
@@ -237,11 +214,7 @@ pub(super) async fn fresh_entry(runtime: &mut ClientRuntime) -> Result<String> {
     let request_url = runtime.url(ENTRY_URL)?;
     let response =
         super::super::http::get_with_redirects(runtime, request_url, &[], "repair").await?;
-    ensure_not_auth(&response)?;
-    if response.status != 200 {
-        return Err(super::super::http::http_status_error(&response, "随手拍")
-            .with_main_session_invalidated());
-    }
+    check_read_status(runtime, &response)?;
     let direct = validate_entry_url(&response, runtime.mode())?;
     let mut pn = None;
     for (key, value) in direct.query_pairs() {
@@ -315,7 +288,7 @@ pub(super) async fn get_business(
 ) -> Result<HttpResponse> {
     let url = build_business_url(runtime, path, params, pn)?;
     let response = runtime.request(HttpRequest::get(url)).await?;
-    check_read_status(&response)?;
+    check_read_status(runtime, &response)?;
     validate_final_url(&response, runtime.mode(), path, true)?;
     Ok(response)
 }
@@ -328,7 +301,7 @@ pub(super) async fn post_form_business(
 ) -> Result<HttpResponse> {
     let url = build_business_url(runtime, path, &[], pn)?;
     let response = runtime.request(form_request(url, form)).await?;
-    check_read_status(&response)?;
+    check_read_status(runtime, &response)?;
     validate_final_url(&response, runtime.mode(), path, true)?;
     Ok(response)
 }
@@ -355,7 +328,7 @@ pub(super) async fn post_ajax(
         .headers
         .insert("X-Requested-With".into(), "XMLHttpRequest".into());
     let response = runtime.request(request).await?;
-    check_read_status(&response)?;
+    check_read_status(runtime, &response)?;
     validate_final_url(&response, runtime.mode(), AJAX_PATH, false)?;
     Ok(response)
 }

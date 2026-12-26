@@ -3,6 +3,77 @@
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
+use url::Url;
+
+pub(super) fn is_webvpn_gateway_login(target: &Url) -> bool {
+    crate::connection::is_valid_webvpn_gateway(target)
+        && target.path() == "/login"
+        && target.query().is_none()
+        && target.fragment().is_none()
+}
+
+pub(crate) fn is_webvpn_gateway_login_redirect(
+    runtime: &ClientRuntime,
+    response: &HttpResponse,
+    expected_url: &str,
+) -> bool {
+    runtime.mode() == crate::domain::ConnectionMode::WebVpn
+        && response.status == 302
+        && response.header_first("location").is_some_and(|location| {
+            Url::parse(expected_url)
+                .and_then(|base| base.join(location))
+                .is_ok_and(|target| is_webvpn_gateway_login(&target))
+        })
+}
+
+pub(super) fn has_cas_login_form(text: &str) -> bool {
+    if !text.contains("execution") {
+        return false;
+    }
+    if crate::upstream::extract_execution(text).is_some() {
+        return true;
+    }
+    // execution 控件没有值时，还需同一表单内的密码框。
+    let selector = scraper::Selector::parse("form:has(input[name=execution]) input[type=password]")
+        .expect("固定的 CAS 表单选择器");
+    scraper::Html::parse_document(text)
+        .select(&selector)
+        .next()
+        .is_some()
+}
+
+pub(crate) fn is_sso_login_response(target_url: &str, response: &HttpResponse) -> bool {
+    matches!(response.status, 200 | 401)
+        && crate::connection::from_webvpn_url(target_url)
+            .ok()
+            .and_then(|direct| Url::parse(&direct).ok())
+            .is_some_and(|target| {
+                target.path() == "/login"
+                    && crate::connection::is_valid_auth_target(
+                        &target,
+                        &["sso.buaa.edu.cn"],
+                        true,
+                        &[],
+                    )
+            })
+        && (response.status == 401 || has_cas_login_form(&String::from_utf8_lossy(&response.body)))
+}
+
+pub(crate) fn check_primary_auth(
+    runtime: &ClientRuntime,
+    response: &HttpResponse,
+    expected_url: &str,
+) -> Result<()> {
+    if is_webvpn_gateway_login_redirect(runtime, response, expected_url) {
+        return Err(UbaaError::authentication_required(
+            "WebVPN 网关会话需要恢复",
+        ));
+    }
+    if is_sso_login_response(&response.final_url, response) {
+        return Err(UbaaError::authentication_required("SSO 会话需要恢复"));
+    }
+    Ok(())
+}
 
 pub(crate) fn require_session(runtime: &ClientRuntime) -> Result<()> {
     if runtime.has_local_session() {
@@ -54,6 +125,11 @@ pub(crate) async fn get_with_redirects(
         } else {
             runtime.request(request).await?
         };
+        if is_webvpn_gateway_login_redirect(runtime, &response, &current) {
+            return Err(UbaaError::authentication_required(
+                "WebVPN 网关会话需要恢复",
+            ));
+        }
         if !(300..400).contains(&response.status) {
             if feature == "研讨室预约" {
                 tracing::debug!(

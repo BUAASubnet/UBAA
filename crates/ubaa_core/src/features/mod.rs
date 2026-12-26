@@ -6,7 +6,7 @@ pub(crate) mod campus;
 pub(crate) mod campus_scope;
 pub(crate) mod cloud_print;
 pub(crate) mod finance;
-mod http;
+pub(crate) mod http;
 pub(crate) mod pdf_image;
 pub(crate) mod repair;
 
@@ -33,6 +33,8 @@ pub(crate) use http::{
     require_session,
 };
 
+#[cfg(test)]
+mod auth_boundary_tests;
 #[cfg(test)]
 mod cloud_print_contract_tests;
 pub(crate) mod dormitory;

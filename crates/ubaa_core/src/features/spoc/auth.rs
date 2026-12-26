@@ -104,9 +104,11 @@ where
 {
     crate::features::require_session(runtime)?;
     let (credential, from_cache) = ensure_credential(runtime, false).await?;
+    let stamp = runtime.business_rejection_stamp();
     match operation(runtime, &credential).await {
         Err(error) if should_refresh_spoc_credential(&error, from_cache) => {
             runtime.reject_business_material(
+                stamp,
                 BusinessScope::Spoc,
                 BusinessMaterial::Spoc(credential.clone()),
             );
@@ -115,9 +117,11 @@ where
                 .spoc
                 .clear_credential_if_matches(&credential);
             let (credential, _) = ensure_credential(runtime, true).await?;
+            let stamp = runtime.business_rejection_stamp();
             let result = operation(runtime, &credential).await;
             if result.as_ref().is_err_and(is_authentication_error) {
                 runtime.reject_business_material(
+                    stamp,
                     BusinessScope::Spoc,
                     BusinessMaterial::Spoc(credential.clone()),
                 );

@@ -36,7 +36,7 @@ impl std::fmt::Debug for DormitoryCredential {
 }
 
 /// 博雅业务令牌，只在当前路线的内存状态中保存。
-#[derive(Clone)]
+#[derive(Clone, Eq, PartialEq)]
 pub(crate) struct BykcCredential {
     pub(crate) token: String,
 }
@@ -240,17 +240,6 @@ impl<T> CredentialState<T> {
         self.invalidations.load(Ordering::Acquire)
     }
 
-    fn replace_credential(&self, value: T) {
-        *self
-            .credential
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(StoredCredential {
-            value,
-            issued_at: None,
-            expires_at: None,
-        });
-    }
-
     fn store_entry(&self, generation: u64, entry: StoredCredential<T>) -> bool {
         #[cfg(test)]
         self.pause_store(true);
@@ -371,33 +360,13 @@ impl<T: Clone> CredentialState<T> {
 }
 
 impl CredentialState<String> {
-    pub(crate) fn set(&self, token: String) {
-        self.replace_credential(token);
-    }
-
     pub(crate) fn token(&self) -> Option<String> {
         self.credential()
     }
 }
 
-impl CredentialState<BykcCredential> {
-    pub(crate) fn set(&self, value: BykcCredential) {
-        self.replace_credential(value);
-    }
-}
-
-impl CredentialState<LibBookCredential> {
-    pub(crate) fn set(&self, value: LibBookCredential) {
-        self.replace_credential(value);
-    }
-}
-
 #[cfg(test)]
 impl CredentialState<YgdkCredential> {
-    pub(crate) fn set(&self, value: YgdkCredential) {
-        let _ = self.store_credential(self.generation(), value);
-    }
-
     pub(crate) fn set_store_hook(&self, hook: Arc<StoreCredentialHook>) {
         *self
             .store_hook

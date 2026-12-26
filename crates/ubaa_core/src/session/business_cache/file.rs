@@ -287,7 +287,7 @@ impl BusinessSessionFile {
         route: ConnectionMode,
         nonce: Option<ClearNonce>,
         scope: BusinessScope,
-        rejected: &BusinessMaterial,
+        (saved_at, rejected): (i64, &BusinessMaterial),
         current: impl Fn() -> bool,
     ) -> Result<()> {
         let _lock = self.lock()?;
@@ -298,10 +298,9 @@ impl BusinessSessionFile {
             document.account.as_deref() == Some(account) && document.nonce(route) == nonce
         }) {
             let entries = document.route(route);
-            if entries
-                .get(&scope)
-                .is_some_and(|entry| entry.material.matches(rejected))
-            {
+            if entries.get(&scope).is_some_and(|entry| {
+                entry.saved_at == saved_at && entry.material.rejected_by(rejected)
+            }) {
                 entries.remove(&scope);
                 if document.routes.is_empty() {
                     document.account = None;

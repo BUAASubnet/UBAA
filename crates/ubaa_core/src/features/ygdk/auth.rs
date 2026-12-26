@@ -41,6 +41,7 @@ pub(super) async fn ensure_login(runtime: &mut ClientRuntime) -> Result<YgdkCred
         })
         .await?;
     ensure_active_generation(runtime, generation)?;
+    crate::features::http::check_primary_auth(runtime, &response, &expected_final_url)?;
     if response.status != 200 || response.final_url != expected_final_url {
         return Err(error("阳光打卡登录失败"));
     }
@@ -84,12 +85,14 @@ async fn oauth_code(runtime: &mut ClientRuntime, generation: u64) -> Result<Stri
     let mode = runtime.mode();
     for _ in 0..REDIRECT_LIMIT {
         validate_oauth_target(&current, mode)?;
+        let expected = runtime.url(&current)?;
         let response = runtime
-            .request_with_pre_send_check(HttpRequest::get(runtime.url(&current)?), |runtime| {
+            .request_with_pre_send_check(HttpRequest::get(&expected), |runtime| {
                 ensure_active_generation(runtime, generation)
             })
             .await?;
         ensure_active_generation(runtime, generation)?;
+        crate::features::http::check_primary_auth(runtime, &response, &expected)?;
         validate_oauth_target(&response.final_url, mode)?;
         if let Some(code) = code_from_url(&response.final_url) {
             return Ok(code);

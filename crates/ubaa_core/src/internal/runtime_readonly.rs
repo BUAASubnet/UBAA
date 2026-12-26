@@ -1,7 +1,7 @@
 use super::ClientRuntime;
 use crate::internal::route_state::RouteFeatureState;
 use crate::session::business_cache::{
-    BusinessMaterial, BusinessScope, HzCgyyToken, SeedSource, same_material,
+    BusinessCacheStamp, BusinessMaterial, BusinessScope, HzCgyyToken, SeedSource, same_material,
 };
 use crate::session::{CookieJar, StoredCookie};
 use std::sync::Arc;
@@ -56,8 +56,10 @@ impl ClientRuntime {
                     if scope.is_expired(entry_saved_at, now) || material.is_expired_at(now) {
                         return None;
                     }
-                    (!same_material(Some(&material), existing[scope as usize].material.as_ref()))
-                        .then_some((scope, Some((material, entry_saved_at))))
+                    let previous = &existing[scope as usize];
+                    (!same_material(Some(&material), previous.material.as_ref())
+                        || issued_at.is_some_and(|issued| issued > previous.saved_at))
+                    .then_some((scope, Some((material, entry_saved_at))))
                 })
                 .collect()
         });
@@ -92,30 +94,51 @@ impl ClientRuntime {
         );
     }
 
+    pub(crate) fn business_rejection_stamp(&self) -> Option<BusinessCacheStamp> {
+        self.shared
+            .business_sessions
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()?
+            .rejection_stamp(self.mode())
+    }
+
     pub(crate) fn business_cookies_for_rejection(
         &self,
         scope: BusinessScope,
-    ) -> Option<Vec<StoredCookie>> {
+    ) -> Option<(Option<BusinessCacheStamp>, Vec<StoredCookie>)> {
         self.account_name()?;
-        Some(self.with_jar_read(|jar| scope_cookies(jar, self.mode(), scope)))
+        Some((
+            self.business_rejection_stamp(),
+            self.with_jar_read(|jar| scope_cookies(jar, self.mode(), scope)),
+        ))
     }
 
     pub(crate) fn reject_business_session(
         &mut self,
         scope: BusinessScope,
-        rejected: &[StoredCookie],
+        (stamp, rejected): (Option<BusinessCacheStamp>, Vec<StoredCookie>),
     ) {
-        self.reject_business_material(scope, BusinessMaterial::Cookies(rejected.to_vec()));
+        let mode = self.mode();
+        self.with_jar_write(|jar| {
+            jar.retain(|cookie| {
+                !scope.owns(mode, cookie)
+                    || !rejected.iter().any(|old| old.same_for_persistence(cookie))
+            });
+        });
+        if !rejected.is_empty() {
+            self.reject_business_material(stamp, scope, BusinessMaterial::Cookies(rejected));
+        }
     }
 
-    /// 从只读业务缓存删除仍匹配的材料；凭据槽位由原业务失效分支清理。
+    /// 只使发请求时的缓存版本失效。业务凭据槽位由调用方清理。
     pub(crate) fn reject_business_material(
-        &mut self,
+        &self,
+        stamp: Option<BusinessCacheStamp>,
         scope: BusinessScope,
         rejected: BusinessMaterial,
     ) {
-        let mode = self.mode();
-        let persist = self.retains_business_session();
+        let Some(stamp) = stamp else { return };
         let cache = self
             .shared
             .business_sessions
@@ -124,15 +147,15 @@ impl ClientRuntime {
             .clone();
         if let Some(cache) = cache
             && let Some(account) = self.account_name()
-            && let Ok(now) = super::now_seconds_at(self.now())
         {
-            let (stamp, _) = cache.seeds(&account, mode, now);
-            if !matches!(&rejected, BusinessMaterial::Cookies(cookies) if cookies.is_empty()) {
-                cache.reject(&account, stamp, mode, scope, rejected, persist);
-            }
-        }
-        if matches!(scope, BusinessScope::Byxt | BusinessScope::Portal) {
-            self.with_jar_write(|jar| jar.retain(|cookie| !scope.owns(mode, cookie)));
+            cache.reject(
+                &account,
+                stamp,
+                self.mode(),
+                scope,
+                rejected,
+                self.retains_business_session(),
+            );
         }
     }
 }

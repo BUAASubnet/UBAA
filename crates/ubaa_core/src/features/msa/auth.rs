@@ -104,6 +104,7 @@ async fn chain(
         if response.final_url != url {
             return Err(changed(STAGE, "auth_final_target"));
         }
+        crate::features::http::check_primary_auth(runtime, &response, &url)?;
         if response.status != 302 {
             return if matches!(response.status, 200 | 401) {
                 Err(missing())
@@ -134,6 +135,7 @@ async fn chain(
                 ("vpn_timestamp", stamp.as_str()),
             ]);
             let response = lane.request(HttpRequest::get(snap.as_str())).await?;
+            crate::features::http::check_primary_auth(lane, &response, snap.as_str())?;
             if response.status != 200 || response.final_url != snap.as_str() {
                 return Err(missing());
             }

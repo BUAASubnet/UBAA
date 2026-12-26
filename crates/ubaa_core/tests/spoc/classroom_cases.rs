@@ -219,7 +219,7 @@ async fn 自动路线重新认证且登出后不复用旧会话() {
         ConnectionMode::WebVpn
     );
     let old_group = &client;
-    client.logout().await.unwrap();
+    client.logout_and_wait().await.unwrap();
     assert_eq!(client.active_routes().len(), 0);
     assert!(
         old_group

@@ -26,16 +26,23 @@ pub(crate) async fn ensure_login(
     if let Some(value) = state.bykc.credential() {
         return Ok(value);
     }
+    let generation = state.bykc.generation();
+    let store = |token| {
+        let value = BykcCredential { token };
+        if !state.bykc.store_credential(generation, value.clone()) {
+            return Err(UbaaError::replaced_session());
+        }
+        Ok(value)
+    };
     let mut current = runtime.url(LOGIN_URL)?;
     let mode = runtime.mode();
     for _ in 0..8 {
         let response = runtime.request(HttpRequest::get(current.clone())).await?;
+        crate::features::http::check_primary_auth(runtime, &response, &current)?;
         let final_target = resolve_login_target(&response.final_url, "")?;
         validate_login_target(&final_target, mode)?;
         if let Some(token) = token_from_valid_target(&final_target, mode) {
-            let value = BykcCredential { token };
-            state.bykc.set(value.clone());
-            return Ok(value);
+            return store(token);
         }
         let location = response
             .header_first("location")
@@ -53,9 +60,7 @@ pub(crate) async fn ensure_login(
         let target = resolve_login_target(&response.final_url, location)?;
         validate_login_target(&target, mode)?;
         if let Some(token) = token_from_valid_target(&target, mode) {
-            let value = BykcCredential { token };
-            state.bykc.set(value.clone());
-            return Ok(value);
+            return store(token);
         }
         // 业务跳转必须继续沿用当前路线，WebVPN 模式不能回落到直连地址。
         current = runtime.url(&target)?;
@@ -148,17 +153,37 @@ async fn request_api_inner(
     payload: Value,
     kind: ApiRequestKind,
 ) -> Result<Value> {
-    let credential = ensure_login(runtime).await?;
+    for attempt in 0..2 {
+        let credential = ensure_login(runtime).await?;
+        let result = request_once(runtime, api_name, &payload, kind, &credential).await;
+        if kind != ApiRequestKind::Write
+            && attempt == 0
+            && result
+                .as_ref()
+                .is_err_and(UbaaError::is_business_authentication)
+        {
+            continue;
+        }
+        return result;
+    }
+    unreachable!("博雅业务登录只重试一次")
+}
+
+async fn request_once(
+    runtime: &mut crate::runtime::ClientRuntime,
+    api_name: &str,
+    payload: &Value,
+    kind: ApiRequestKind,
+    credential: &BykcCredential,
+) -> Result<Value> {
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|_| error("系统时间无效"))?
         .as_millis();
     let timestamp = i64::try_from(timestamp).map_err(|_| error("系统时间无效"))?;
     let encrypted = encrypt_request(&payload.to_string(), timestamp)?;
-    let mut request = HttpRequest::post(
-        runtime.url(&format!("{BASE_URL}/sscv/{api_name}"))?,
-        encrypted.encrypted_data.clone().into_bytes(),
-    );
+    let url = runtime.url(&format!("{BASE_URL}/sscv/{api_name}"))?;
+    let mut request = HttpRequest::post(&url, encrypted.encrypted_data.clone().into_bytes());
     request.headers.insert(
         "Content-Type".into(),
         "application/json; charset=UTF-8".into(),
@@ -176,7 +201,9 @@ async fn request_api_inner(
     request
         .headers
         .insert("auth_token".into(), credential.token.clone());
-    request.headers.insert("authtoken".into(), credential.token);
+    request
+        .headers
+        .insert("authtoken".into(), credential.token.clone());
     request.headers.insert("ak".into(), encrypted.ak);
     request.headers.insert("sk".into(), encrypted.sk);
     request.headers.insert("ts".into(), encrypted.ts);
@@ -185,11 +212,20 @@ async fn request_api_inner(
     } else {
         runtime.request(request).await?
     };
+    if kind != ApiRequestKind::Write {
+        crate::features::http::check_primary_auth(runtime, &response, &url)?;
+    }
+    if response.status == 401 {
+        runtime
+            .feature_state()
+            .bykc
+            .clear_credential_if_matches(credential);
+    }
     if response.status != 200 {
         return Err(if kind == ApiRequestKind::Write {
             write_outcome_unknown().with_response(&response.body, Some(response.status))
         } else {
-            super::super::http::http_status_error(&response, "博雅").with_main_session_invalidated()
+            super::super::http::http_status_error(&response, "博雅").with_business_authentication()
         });
     }
     let text = super::super::body(&response);

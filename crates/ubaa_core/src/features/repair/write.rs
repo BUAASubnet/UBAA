@@ -533,7 +533,7 @@ pub(crate) async fn create(
         ));
     }
     if response.status != 200
-        || detect_auth(&response)
+        || detect_auth(runtime, &response).is_err()
         || !same_direct_url(&response.final_url, &direct)
     {
         return Err(outcome_unknown(
@@ -613,7 +613,7 @@ pub(crate) async fn review_submit(
         (Ok(response), _) => response,
     };
     if response.status != 200
-        || detect_auth(&response)
+        || detect_auth(runtime, &response).is_err()
         || !same_direct_url(&response.final_url, &direct)
     {
         return Err(outcome_unknown(

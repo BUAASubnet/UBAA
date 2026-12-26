@@ -256,11 +256,15 @@ mod tests {
             .runtime_for(ConnectionMode::Direct)
             .remember_account_name(Some(EXPECTED_OWNER));
         client.auth_tree.remember_username(Some(EXPECTED_OWNER));
-        client
+        let state = client
             .state_for(ConnectionMode::Direct)
             .feature_state
-            .cgyy
-            .set("synthetic-lock-token".into());
+            .clone();
+        assert!(
+            state
+                .cgyy
+                .store_credential(state.cgyy.generation(), "synthetic-lock-token".into())
+        );
 
         let lease = client.open_cgyy_lock_display().unwrap();
         let error = client.read_cgyy_lock_display(&lease).await.unwrap_err();
@@ -296,10 +300,12 @@ mod tests {
         .unwrap();
         let mut runtime = client.runtime_for(ConnectionMode::Direct);
         runtime.refresh_authentication(&mut || {}).unwrap();
-        runtime
-            .feature_state()
-            .cgyy
-            .set("synthetic-lock-token".into());
+        let state = runtime.feature_state();
+        assert!(
+            state
+                .cgyy
+                .store_credential(state.cgyy.generation(), "synthetic-lock-token".into())
+        );
         let session = runtime.session_stamp();
         let lease = client.open_cgyy_lock_display().unwrap();
         let error = client.read_cgyy_lock_display(&lease).await.unwrap_err();

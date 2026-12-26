@@ -603,12 +603,13 @@ async fn request_json(
     let url = runtime.url(&format!("{BASE_URL}/v4/{path}"))?;
     let request_body = serde_json::to_vec(&body).map_err(|_| error("图书馆请求参数无效"))?;
     let authorization = format!("bearer{}", credential.token);
-    let mut request = HttpRequest::post(url, request_body);
+    let mut request = HttpRequest::post(&url, request_body);
     request
         .headers
         .insert("Content-Type".into(), "application/json".into());
     apply_headers(runtime, &mut request, Some(&authorization))?;
     let response = runtime.request(request).await?;
+    crate::features::http::check_primary_auth(runtime, &response, &url)?;
     let decoded = serde_json::from_slice::<Value>(&response.body).map_err(|cause| {
         UbaaError::json_error(&cause, "图书馆响应无法解析", &response.body)
             .with_http_status(response.status)
@@ -705,15 +706,17 @@ async fn current_credential(
     if let Some(value) = state.libbook.credential() {
         return Ok(value);
     }
+    let generation = state.libbook.generation();
     let cas = fetch_cas(runtime).await?;
     let body = serde_json::to_vec(&json!({"cas": cas})).map_err(|_| error("图书馆登录参数无效"))?;
     let url = runtime.url(&format!("{BASE_URL}/v4/login/user"))?;
-    let mut request = HttpRequest::post(url, body);
+    let mut request = HttpRequest::post(&url, body);
     request
         .headers
         .insert("Content-Type".into(), "application/json".into());
     apply_headers(runtime, &mut request, None)?;
     let response = runtime.request(request).await?;
+    crate::features::http::check_primary_auth(runtime, &response, &url)?;
     if response.status != 200 {
         return Err(UbaaError::new(
             ErrorCode::AuthenticationRequired,
@@ -740,16 +743,23 @@ async fn current_credential(
         })?
         .to_owned();
     let credential = LibBookCredential { token };
-    state.libbook.set(credential.clone());
+    if !state
+        .libbook
+        .store_credential(generation, credential.clone())
+    {
+        return Err(UbaaError::replaced_session());
+    }
     Ok(credential)
 }
 
 async fn fetch_cas(runtime: &mut crate::runtime::ClientRuntime) -> Result<String> {
     let mut current = CAS_URL.to_owned();
     for _ in 0..REDIRECT_LIMIT {
-        let mut request = HttpRequest::get(runtime.url(&current)?);
+        let expected = runtime.url(&current)?;
+        let mut request = HttpRequest::get(&expected);
         apply_headers(runtime, &mut request, None)?;
         let response = runtime.request(request).await?;
+        crate::features::http::check_primary_auth(runtime, &response, &expected)?;
         if let Some(value) = validated_cas_from_url(&response.final_url) {
             return Ok(value);
         }

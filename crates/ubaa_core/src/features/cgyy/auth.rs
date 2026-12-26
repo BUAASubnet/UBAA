@@ -70,26 +70,26 @@ pub(super) async fn ensure_login_at(runtime: &mut ClientRuntime, site: CgyySite)
     if let Some(token) = cached_token(runtime.now()) {
         return Ok(token);
     }
+    let generation = slot.generation();
     for attempt in 0..2 {
         match attempt_login_at(runtime, site).await {
             Ok(token) => {
-                if site == CgyySite::Hangzhou {
-                    match (
-                        crate::runtime::now_seconds_at(runtime.now()).ok(),
-                        BusinessScope::HzCgyy.ttl_seconds(),
-                    ) {
-                        (Some(issued_at), Some(ttl)) => {
-                            let _ = slot.store_credential_with_lease(
-                                slot.generation(),
-                                token.clone(),
-                                issued_at,
-                                issued_at.saturating_add(ttl),
-                            );
-                        }
-                        _ => slot.set(token.clone()),
-                    }
-                } else {
-                    slot.set(token.clone());
+                let stored = match (
+                    site,
+                    crate::runtime::now_seconds_at(runtime.now()).ok(),
+                    BusinessScope::HzCgyy.ttl_seconds(),
+                ) {
+                    (CgyySite::Hangzhou, Some(issued_at), Some(ttl)) => slot
+                        .store_credential_with_lease(
+                            generation,
+                            token.clone(),
+                            issued_at,
+                            issued_at.saturating_add(ttl),
+                        ),
+                    _ => slot.store_credential(generation, token.clone()),
+                };
+                if !stored {
+                    return Err(UbaaError::replaced_session());
                 }
                 info!(target: "ubaa::cgyy", operation = "business_login", ?site, access_token_len = token.len(), "Cgyy 业务会话建立完成");
                 return Ok(token);
@@ -139,9 +139,12 @@ async fn attempt_login_at(
         body_len = request.body.len(),
         "发送 Cgyy 业务登录请求"
     );
+    let expected = request.url.clone();
     let response = site
         .request(runtime, request)
         .await
+        .map_err(LoginAttemptError::fatal)?;
+    crate::features::http::check_primary_auth(runtime, &response, &expected)
         .map_err(LoginAttemptError::fatal)?;
     log_response(runtime, "business_login.api", &response);
     if let Err(error) = super::super::check_response(&response, site.feature_name()) {
@@ -265,8 +268,22 @@ async fn beijing_sso_token(runtime: &mut ClientRuntime) -> Result<String> {
         super::super::get_with_redirects(runtime, runtime.url(LOGIN_URL)?, &[], "研讨室预约")
             .await?;
     log_response(runtime, "business_login.sso", &response);
-    super::super::check_response(&response, "研讨室预约")
-        .map_err(UbaaError::with_business_authentication)?;
+    if crate::features::http::is_sso_login_response(&response.final_url, &response) {
+        return Err(UbaaError::authentication_required("SSO 会话需要恢复"));
+    }
+    if response.status == 401 {
+        return Err(
+            crate::features::http::http_status_error(&response, "研讨室预约")
+                .with_business_authentication(),
+        );
+    }
+    if crate::connection::is_sso_url(&response.final_url) {
+        return Err(crate::features::http::http_status_error(
+            &response,
+            "研讨室预约",
+        ));
+    }
+    super::super::check_response(&response, "研讨室预约")?;
     let Some(sso_token) = get_sso_token(runtime).await? else {
         warn!(target: "ubaa::cgyy", operation = "business_login.sso", route = ?runtime.mode(), sso_cookie_present = false, "Cgyy SSO 响应未写入令牌 Cookie");
         return Err(authentication_error("未获取到研讨室预约 SSO 令牌"));
@@ -353,7 +370,18 @@ pub(super) async fn business_request_at(
             body_len = request.body.len(),
             "发送 Cgyy HTTP 请求"
         );
+        let stamp = if site == CgyySite::Hangzhou {
+            runtime.business_rejection_stamp()
+        } else {
+            None
+        };
+        let expected = request.url.clone();
         let response = site.request(runtime, request).await?;
+        if crate::features::http::is_webvpn_gateway_login_redirect(runtime, &response, &expected) {
+            return Err(UbaaError::authentication_required(
+                "WebVPN 网关会话需要恢复",
+            ));
+        }
         log_response(runtime, operation, &response);
         match check_business_response(&response, site.feature_name()) {
             Ok(()) => {
@@ -366,6 +394,7 @@ pub(super) async fn business_request_at(
                 if site == CgyySite::Hangzhou {
                     // 共享缓存里的同一令牌也已失效，避免其他只读 worker 再次取用。
                     runtime.reject_business_material(
+                        stamp,
                         BusinessScope::HzCgyy,
                         BusinessMaterial::HzCgyy(HzCgyyToken(access_token.clone())),
                     );
@@ -442,6 +471,7 @@ async fn get_sso_token(runtime: &mut ClientRuntime) -> Result<Option<String>> {
         "读取 WebVPN Cgyy Cookie 快照"
     );
     let response = runtime.request(request).await?;
+    crate::features::http::check_primary_auth(runtime, &response, url.as_str())?;
     if response.status != 200 {
         return Err(authentication_error("WebVPN Cookie 同步失败"));
     }

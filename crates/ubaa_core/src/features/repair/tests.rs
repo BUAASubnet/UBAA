@@ -533,3 +533,43 @@ fn 上传照片输出jpeg_data_uri() {
     .unwrap();
     assert!(encoded.starts_with("data:image/jpeg;base64,"));
 }
+
+#[tokio::test]
+async fn 照片下载返回200登录表单时请求主会话恢复() {
+    let transport = crate::facade::testing::FnTransport(|request: HttpRequest| {
+        let url = url::Url::parse(&request.url).unwrap();
+        let body = match (url.path(), request.method) {
+            ("/Buaa/BuaaIndex.aspx", HttpMethod::Get) => {
+                return Ok(response(&request, url.path(), vec![]));
+            }
+            ("/Buaa/FwList.aspx", HttpMethod::Get) => html(REPAIR_QUERY),
+            ("/Buaa/FwList.aspx", HttpMethod::Post) => {
+                html(&format!("<div id='content_divList'>{WAITING}</div>"))
+            }
+            ("/Buaa/ImageDownload.aspx", HttpMethod::Get) => {
+                html("<img id='content_Image1' src='DownloadPhoto/fixture.jpg'>")
+            }
+            ("/Buaa/DownloadPhoto/fixture.jpg", HttpMethod::Get) => {
+                html("<form><input name='execution' value='fixture'></form>")
+            }
+            _ => panic!("意外请求"),
+        };
+        Ok(crate::ports::HttpResponse::new(200, request.url, body))
+    });
+    let (_dir, mut runtime) = client_runtime(transport);
+    let query = crate::domain::RepairListQuery {
+        kind: RepairKind::Repair,
+        start: "2026-01".into(),
+        end: "2026-12".into(),
+    };
+    let error = super::read::photo(
+        &mut runtime,
+        query,
+        "fixture-id".into(),
+        "fixture-bill".into(),
+        "fixture-photo".into(),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.permits_primary_reauth());
+}

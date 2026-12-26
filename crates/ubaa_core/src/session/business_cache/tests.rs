@@ -341,9 +341,12 @@ fn 签到与博雅凭据不进入旁车或主会话() {
         Some(Arc::new(BusinessSessionCache::new(&store)));
 
     let state = main.feature_state();
-    state.bykc.set(BykcCredential {
-        token: "fixture-by-kc".into(),
-    });
+    assert!(state.bykc.store_credential(
+        state.bykc.generation(),
+        BykcCredential {
+            token: "fixture-by-kc".into(),
+        }
+    ));
     assert!(state.signin.store_credential(
         state.signin.generation(),
         SigninCredential {
@@ -1009,4 +1012,70 @@ mod accounts {
         );
         std::fs::remove_dir_all(path).unwrap();
     }
+}
+
+#[test]
+fn 令牌续期写回后旧版本的拒绝不能清除新租期() {
+    let path = root("lease-renewal");
+    let store = FileSessionStore::new(&path).unwrap();
+    let route = ConnectionMode::Direct;
+    let scope = BusinessScope::Ygdk;
+    let cache_handle = Arc::new(BusinessSessionCache::new(&store));
+    let mut runtime =
+        ClientRuntime::new(route, crate::facade::testing::PanicTransport, store).unwrap();
+    runtime.refresh_authentication(&mut || {}).unwrap();
+    runtime.remember_account_name(Some(ACCOUNT));
+    *runtime.shared.business_sessions.write().unwrap() = Some(cache_handle.clone());
+    let now = crate::runtime::now_seconds_at(runtime.now()).unwrap();
+    let state = runtime.feature_state();
+    let credential = YgdkCredential {
+        uid: 42,
+        token: "fixture".into(),
+    };
+    let save = |runtime: &mut ClientRuntime, issued_at| {
+        assert!(state.ygdk.store_credential_with_lease(
+            state.ygdk.generation(),
+            credential.clone(),
+            issued_at,
+            issued_at + scope.ttl_seconds().unwrap()
+        ));
+        runtime.persist_business_session();
+        cache_handle.wait_for_pending_writes();
+    };
+    save(&mut runtime, now - 1);
+    let old = runtime.business_rejection_stamp().unwrap();
+    save(&mut runtime, now);
+    let rejected = BusinessMaterial::Ygdk(credential.clone());
+    runtime.reject_business_material(Some(old), scope, rejected.clone());
+    cache_handle.wait_for_pending_writes();
+    let (current, seeds) = cache_handle.seeds(ACCOUNT, route, now);
+    assert_eq!(seeds[scope as usize].saved_at, now);
+    assert!(
+        cache(&path).seeds(ACCOUNT, route, now).1[scope as usize]
+            .material
+            .is_some()
+    );
+    let peer = cache(&path);
+    let (peer_stamp, _) = peer.seeds(ACCOUNT, route, now);
+    peer.write(
+        ACCOUNT,
+        peer_stamp,
+        route,
+        vec![(
+            BusinessScope::Identity,
+            Some(BusinessMaterial::Identity(StudentKind::Undergraduate)),
+        )],
+        now,
+        || true,
+    )
+    .unwrap();
+    peer.wait_for_pending_writes();
+    let _ = cache_handle.seeds(ACCOUNT, route, now);
+    assert!(cache_handle.reject(ACCOUNT, current, route, scope, rejected, true));
+    cache_handle.wait_for_pending_writes();
+    assert!(
+        cache(&path).seeds(ACCOUNT, route, now).1[scope as usize]
+            .material
+            .is_none()
+    );
 }

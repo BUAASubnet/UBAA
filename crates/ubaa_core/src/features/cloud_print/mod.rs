@@ -33,8 +33,9 @@ pub(crate) fn authentication_required() -> UbaaError {
         ErrorCode::AuthenticationRequired,
         ErrorKind::Authentication,
         false,
-        "云打印需要有效的学校登录，请恢复登录后重试",
+        "云打印业务会话已失效，请重试",
     )
+    .with_business_authentication()
     .with_diagnostic("authentication", "business_session_required")
 }
 
@@ -81,21 +82,7 @@ pub(crate) async fn request(
     if !same_url(&expected, &response.final_url) {
         return Err(invalid());
     }
-    if runtime.mode() == ConnectionMode::WebVpn
-        && matches!(response.status, 301 | 302 | 303 | 307 | 308)
-        && response.header_first("location").is_some_and(|location| {
-            Url::parse(&expected)
-                .and_then(|base| base.join(location))
-                .is_ok_and(|url| {
-                    crate::connection::is_valid_webvpn_gateway(&url)
-                        && url.path() == "/login"
-                        && url.query().is_none()
-                        && url.fragment().is_none()
-                })
-        })
-    {
-        return Err(authentication_required());
-    }
+    super::http::check_primary_auth(runtime, &response, &expected)?;
     Ok(response)
 }
 

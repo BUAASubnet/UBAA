@@ -189,6 +189,7 @@ impl Api {
             if response.final_url != routed {
                 return Err(changed(stage, "api_final_target"));
             }
+            super::http::check_primary_auth(runtime, &response, &routed)?;
             if response.status != 401 {
                 if response.status != 200 {
                     let error = super::http::http_status_error(&response, "课堂直录播");

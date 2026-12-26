@@ -83,6 +83,7 @@ async fn post_request(
             .with_diagnostic("redirect", "response_target_mismatch")
             .with_http_status(response.status));
     }
+    crate::features::http::check_primary_auth(runtime, &response, &expected_final_url)?;
     if response.status != 200 {
         return Err(super::super::http::http_status_error(&response, "阳光打卡")
             .with_business_authentication());

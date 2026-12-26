@@ -169,7 +169,11 @@ async fn 业务鉴权失败收尾保留其他系统的学段和令牌() {
     let rt = client.runtime_for(route);
     let state = rt.feature_state();
     state.seed_academic_identity(Some(StudentKind::Graduate));
-    state.hz_cgyy.set("synthetic-token".to_owned());
+    assert!(
+        state
+            .hz_cgyy
+            .store_credential(state.hz_cgyy.generation(), "synthetic-token".to_owned())
+    );
     let err = UbaaError::authentication_required("模拟另一个子系统拒绝凭据")
         .with_business_authentication();
     assert!(client.finish_caller_pinned::<()>(route, Err(err)).is_err());

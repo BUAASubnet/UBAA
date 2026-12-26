@@ -116,7 +116,7 @@ pub(super) async fn fetch_detail_with_pn(
         pn,
     )?;
     let response = runtime.request(HttpRequest::get(url)).await?;
-    check_read_status(&response)?;
+    check_read_status(runtime, &response)?;
     let final_direct = validate_final_url(&response, runtime.mode(), AJAX_PATH, true)?;
     ensure_business_url_parts(
         &final_direct,
@@ -184,9 +184,7 @@ pub(crate) async fn photo(
     let target = parser::photo_url(&String::from_utf8_lossy(&page.body), &direct)?;
     let url = runtime.url(target.as_str())?;
     let response = runtime.request(HttpRequest::get(url)).await?;
-    if response.status != 200 {
-        check_read_status(&response)?;
-    }
+    check_read_status(runtime, &response)?;
     let actual = validate_final_url(&response, runtime.mode(), target.path(), false)?;
     if actual != target {
         return Err(invalid_response());

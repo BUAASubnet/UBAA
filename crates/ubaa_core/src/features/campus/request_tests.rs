@@ -394,23 +394,30 @@ fn 读取期间账号会话变化不会发布旧账号结果() {
 fn 外域跳转和统一认证登录页都停止业务引导() {
     block_on_test(async {
         let sso = "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fzfw.buaa.edu.cn%2Fsso%2Fcas%2Findex";
-        for tail in [
-            vec![Step::redirect(
-                super::super::NETWORK_LOGIN,
-                "https://example.invalid/steal",
-            )],
-            vec![
-                Step::redirect(super::super::NETWORK_LOGIN, sso),
-                Step::html(
-                    sso,
-                    "<form><input name='execution'><input type='password'></form>",
-                ),
-            ],
+        for (primary, tail) in [
+            (
+                false,
+                vec![Step::redirect(
+                    super::super::NETWORK_LOGIN,
+                    "https://example.invalid/steal",
+                )],
+            ),
+            (
+                true,
+                vec![
+                    Step::redirect(super::super::NETWORK_LOGIN, sso),
+                    Step::html(
+                        sso,
+                        "<form><input name='execution'><input type='password'></form>",
+                    ),
+                ],
+            ),
         ] {
             let mut steps = vec![Step::redirect(super::super::NETWORK_HOME, "/sso/cas/index")];
             steps.extend(tail);
             let (mut client, scenario, _) = runtime(ConnectionMode::Direct, steps);
-            assert!(super::super::get_usage(&mut client).await.is_err());
+            let error = super::super::get_usage(&mut client).await.unwrap_err();
+            assert_eq!(error.permits_primary_reauth(), primary);
             assert_eq!(scenario.lock().unwrap().steps.len(), 0);
             assert!(client.has_local_session());
         }

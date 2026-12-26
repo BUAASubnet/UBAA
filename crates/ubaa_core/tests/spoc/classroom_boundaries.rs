@@ -319,7 +319,7 @@ async fn 同一客户端重新登录与更换账号后使用新课堂令牌() {
                     &Value::Null,
                 ));
             }
-            client.logout().await.unwrap();
+            client.logout_and_wait().await.unwrap();
         }
         let url = "https://sso.buaa.edu.cn/login";
         let login = head(

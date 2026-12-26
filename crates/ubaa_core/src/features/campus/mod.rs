@@ -164,6 +164,7 @@ pub(super) async fn get(
     if response.final_url != expected || response.body.len() > 2 * 1024 * 1024 {
         return Err(parser::invalid());
     }
+    super::http::check_primary_auth(runtime, &response, &expected)?;
     Ok(response)
 }
 
@@ -232,9 +233,6 @@ pub(super) async fn activate(runtime: &mut ClientRuntime, service: Service) -> R
         };
         if target.as_str() == landing {
             return Ok(());
-        }
-        if target.host_str() == Some("sso.buaa.edu.cn") {
-            return Err(parser::business_login_required());
         }
         return Err(parser::invalid());
     }

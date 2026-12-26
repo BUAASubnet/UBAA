@@ -303,11 +303,18 @@ mod tests {
     #[test]
     fn 聚合路线状态调试输出不泄露业务令牌() {
         let state = RouteFeatureState::default();
-        state.cgyy.set("cgyy-state-secret-token".into());
-        state.ygdk.set(YgdkCredential {
-            uid: 42,
-            token: "ygdk-state-secret-token".into(),
-        });
+        assert!(
+            state
+                .cgyy
+                .store_credential(state.cgyy.generation(), "cgyy-state-secret-token".into())
+        );
+        assert!(state.ygdk.store_credential(
+            state.ygdk.generation(),
+            YgdkCredential {
+                uid: 42,
+                token: "ygdk-state-secret-token".into(),
+            }
+        ));
         assert!(state.dormitory.store_credential(
             state.dormitory.generation(),
             DormitoryCredential {
@@ -383,9 +390,12 @@ mod tests {
     #[test]
     fn 博雅凭据仅驻留路线状态且调试输出脱敏() {
         let state = BykcState::default();
-        state.set(BykcCredential {
-            token: "仅用于测试的令牌".to_owned(),
-        });
+        assert!(state.store_credential(
+            state.generation(),
+            BykcCredential {
+                token: "仅用于测试的令牌".to_owned(),
+            }
+        ));
         let credential = state.credential().unwrap();
         assert_eq!(credential.token, "仅用于测试的令牌");
         assert!(!format!("{credential:?}").contains("仅用于测试的令牌"));

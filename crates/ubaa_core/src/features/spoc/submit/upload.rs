@@ -74,6 +74,7 @@ pub(super) async fn upload(
         Box::pin(async move { Ok((send(runtime, request, false).await?, credential.clone())) })
     })
     .await?;
+    let stamp = runtime.business_rejection_stamp();
     match reply["mc"].as_bool() {
         Some(true) => return Ok((file_id(&reply["data"])?, credential)),
         Some(false) => {}
@@ -104,7 +105,7 @@ pub(super) async fn upload(
             .await
             .map_err(|error| upload_error(error, true))?;
         let response = response_json(&url, &response).inspect_err(|error| {
-            reject_credential(runtime, &credential, error);
+            reject_credential(runtime, stamp, &credential, error);
         })?;
         if response.get("mc").and_then(Value::as_bool) != Some(false)
             || response.get("data") != Some(&Value::Null)
@@ -127,15 +128,21 @@ pub(super) async fn upload(
         )
         .with_header("Token", credential.token_header());
     let reply = send(runtime, request, true).await.inspect_err(|error| {
-        reject_credential(runtime, &credential, error);
+        reject_credential(runtime, stamp, &credential, error);
     })?;
     Ok((file_id(&reply)?, credential))
 }
 
-fn reject_credential(runtime: &mut ClientRuntime, credential: &SpocCredential, error: &UbaaError) {
+fn reject_credential(
+    runtime: &mut ClientRuntime,
+    stamp: Option<crate::session::business_cache::BusinessCacheStamp>,
+    credential: &SpocCredential,
+    error: &UbaaError,
+) {
     use crate::session::business_cache::{BusinessMaterial, BusinessScope};
     if error.is_business_authentication() {
         runtime.reject_business_material(
+            stamp,
             BusinessScope::Spoc,
             BusinessMaterial::Spoc(credential.clone()),
         );

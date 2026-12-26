@@ -123,6 +123,19 @@ impl BusinessMaterial {
         }
     }
 
+    // 拒绝只针对请求实际携带的凭据。身份和校区是查询结果，不接受认证拒绝。
+    fn rejected_by(&self, rejected: &Self) -> bool {
+        match (self, rejected) {
+            (Self::Spoc(current), Self::Spoc(old)) => current.token == old.token,
+            (Self::Ygdk(current), Self::Ygdk(old)) => {
+                current.uid == old.uid && current.token == old.token
+            }
+            (Self::HzCgyy(current), Self::HzCgyy(old)) => current == old,
+            (Self::Cookies(_), Self::Cookies(_)) => self.matches(rejected),
+            _ => false,
+        }
+    }
+
     fn for_scope(mut self, route: ConnectionMode, scope: BusinessScope) -> Option<Self> {
         match (scope, &mut self) {
             (BusinessScope::Byxt | BusinessScope::Portal, Self::Cookies(cookies)) => {
@@ -219,6 +232,7 @@ enum RevocationRoutes {
 pub(crate) struct BusinessCacheStamp {
     generation: u64,
     nonce: Option<ClearNonce>,
+    versions: [u64; BusinessScope::ALL.len()],
 }
 
 #[derive(Default)]
@@ -306,6 +320,18 @@ impl BusinessSessionCache {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// 在发出业务请求前记录各范围的版本。这里只读内存，不触发文件加载。
+    pub(crate) fn rejection_stamp(&self, route: ConnectionMode) -> Option<BusinessCacheStamp> {
+        let mut state = self.lock();
+        let generation = state.generation.load(Ordering::Acquire);
+        let seeds = state.route(route);
+        Some(BusinessCacheStamp {
+            generation,
+            nonce: seeds.observed?.0,
+            versions: seeds.entries.each_ref().map(|entry| entry.version),
+        })
+    }
+
     pub(crate) fn seeds(
         &self,
         account: &str,
@@ -318,6 +344,7 @@ impl BusinessSessionCache {
                 BusinessCacheStamp {
                     generation: state.generation.load(Ordering::Acquire),
                     nonce: None,
+                    versions: [0; BusinessScope::ALL.len()],
                 },
                 state.route(route).entries.clone(),
             );
@@ -343,6 +370,7 @@ impl BusinessSessionCache {
                 BusinessCacheStamp {
                     generation,
                     nonce: None,
+                    versions: [0; BusinessScope::ALL.len()],
                 },
                 state.route(route).entries.clone(),
             );
@@ -370,8 +398,20 @@ impl BusinessSessionCache {
                 continue;
             }
             if content_changed || slot.pending.is_some() {
+                let entry = entries.as_ref().and_then(|entries| entries.get(&scope));
+                // 同一路线的其他业务写回不应让当前请求的拒绝失效。
+                if !revoked
+                    && entry.is_some_and(|entry| {
+                        slot.saved_at == entry.saved_at
+                            && same_material(slot.material.as_ref(), Some(&entry.material))
+                    })
+                {
+                    slot.pending = None;
+                    slot.source = None;
+                    continue;
+                }
                 slot.invalidate();
-                if let Some(entry) = entries.as_ref().and_then(|entries| entries.get(&scope)) {
+                if let Some(entry) = entry {
                     slot.saved_at = entry.saved_at;
                     slot.material = entry.material.clone().for_scope(route, scope);
                 }
@@ -394,6 +434,7 @@ impl BusinessSessionCache {
             BusinessCacheStamp {
                 generation,
                 nonce: observed.0,
+                versions: seeds.entries.each_ref().map(|entry| entry.version),
             },
             seeds.entries.clone(),
         )
@@ -507,9 +548,16 @@ impl BusinessSessionCache {
             return false;
         }
         let entry = &mut state.route(route).entries[scope as usize];
-        if same_material(entry.material.as_ref(), Some(&rejected)) {
-            entry.invalidate();
+        if entry.version != stamp.versions[scope as usize]
+            || !entry
+                .material
+                .as_ref()
+                .is_some_and(|current| current.rejected_by(&rejected))
+        {
+            return true;
         }
+        let saved_at = entry.saved_at;
+        entry.invalidate();
         if !persist {
             return true;
         }
@@ -523,9 +571,14 @@ impl BusinessSessionCache {
                 pause();
             }
             if file
-                .reject(&account, route, stamp.nonce, scope, &rejected, || {
-                    generation.load(Ordering::Acquire) == stamp.generation
-                })
+                .reject(
+                    &account,
+                    route,
+                    stamp.nonce,
+                    scope,
+                    (saved_at, &rejected),
+                    || generation.load(Ordering::Acquire) == stamp.generation,
+                )
                 .is_err()
             {
                 tracing::warn!("业务会话缓存失效写回失败");
