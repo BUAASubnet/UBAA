@@ -28,18 +28,14 @@ extension AgendaSignin on AgendaViewState {
     }
   }
 
-  SigninPresentation? _onlineSignin(
-    AgendaNavigation navigation,
-    DateTime current,
-  ) {
+  SigninClass? _onlineSignin(AgendaNavigation navigation, DateTime current) {
     final date = homeDateKey(current);
     if (navigation.date != date) return null;
-    return freshSigninDetail(
-          widget.signinSnapshot,
-          courseId: navigation.courseId,
-          date: date,
-        )?.presentation
-        as SigninPresentation?;
+    return freshSigninClass(
+      widget.signinState,
+      courseId: navigation.courseId,
+      date: date,
+    );
   }
 
   Widget? _signinAction(AgendaEntry entry) {
@@ -49,8 +45,9 @@ extension AgendaSignin on AgendaViewState {
     final current = now;
     final course =
         _onlineSignin(school.navigation, current) ??
-        SigninPresentation(
+        SigninClass(
           courseId: school.navigation.courseId ?? '',
+          courseName: school.title,
           classBeginTime:
               agendaCachedStart(
                 entry,
@@ -60,6 +57,7 @@ extension AgendaSignin on AgendaViewState {
               agendaCachedEnd(entry)?.toIso8601String().replaceFirst('Z', '') ??
               '',
           signStatus: school.upstreamStatus.signStatus,
+          signinEligibility: ActionEligibility.unknown,
         );
     return switch (signinPhase(course, current)) {
       SigninPhase.ended => const UiTag('未签到'),
@@ -89,7 +87,7 @@ extension AgendaSignin on AgendaViewState {
         signinPhase(course, current) != SigninPhase.open) {
       return null;
     }
-    return scan(course.actionTarget!.trim(), confirmMismatch);
+    return scan(course.normalizedSigninTarget!, confirmMismatch);
   }
 
   Future<void> _openSigninQr(SchoolAgendaItem school) async {
@@ -99,7 +97,7 @@ extension AgendaSignin on AgendaViewState {
     if (!widget.visible || course == null || fetch == null) return;
     final phase = signinPhase(course, current);
     if (!phase.canOpenQr) return;
-    final target = course.actionTarget!.trim();
+    final target = course.normalizedSigninTarget!;
     final check = phase.isCompleted ? null : widget.signin.checkStatus;
     await showSigninQrSheet(
       context,

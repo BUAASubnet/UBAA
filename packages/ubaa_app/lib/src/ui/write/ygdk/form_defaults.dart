@@ -1,15 +1,13 @@
 part of 'form.dart';
 
 extension YgdkFormDefaults on _YgdkFormPageState {
-  FeatureDetail? get _defaultItem {
+  YgdkItem? get _defaultItem {
     final items = _validItems;
     for (final item in items) {
-      if (_itemName(item).contains('跑')) return item;
+      if (item.name.contains('跑')) return item;
     }
-    int sort(FeatureDetail item) => item.presentation is YgdkItemPresentation
-        ? (item.presentation as YgdkItemPresentation).sort ?? 2147483647
-        : 2147483647;
-    FeatureDetail? selected;
+    int sort(YgdkItem item) => item.sort ?? 2147483647;
+    YgdkItem? selected;
     for (final item in items) {
       if (selected == null || sort(item) < sort(selected)) selected = item;
     }
@@ -28,7 +26,8 @@ extension YgdkFormDefaults on _YgdkFormPageState {
           fileName: 'ygdk_auto.png',
           mimeType: 'image/png',
         );
-    if (selected == null) {
+    final action = selected == null ? null : _actionFor(selected);
+    if (selected == null || action == null) {
       _showError('请选择可提交的运动项目');
       return;
     }
@@ -47,7 +46,7 @@ extension YgdkFormDefaults on _YgdkFormPageState {
       end = format(hour + 1);
     }
     final input = YgdkSubmitInput(
-      action: selected.action<YgdkSubmitAction>()!,
+      action: action,
       startTime: start,
       endTime: end,
       place: draft.place.trim().isEmpty ? '操场' : draft.place.trim(),

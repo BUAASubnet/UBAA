@@ -5,21 +5,14 @@ Future<HomeTodoProjection> homeTodoFixture(
   HomeTodoRequest request, {
   bool visible = true,
   Map<String, String> statuses = const {},
-}) async => HomeTodoProjection([
-  if (visible)
-    for (final source in request.snapshots.values)
-      for (final detail in source.details)
-        if (switch (detail.presentation) {
-          SigninPresentation(signStatus: 1) &&
-              final SigninPresentation course =>
-            source.status == FeatureLoadStatus.success &&
-                source.evidence?.origin != DataOrigin.persisted &&
-                signinPhase(course, homeCampusTime(request.now)) ==
-                    SigninPhase.completedOpen,
-          _ => true,
-        })
-          if (_navigation(source.feature, detail.space ?? detail.presentation)
-              case final navigation?)
+}) async {
+  final todos = <HomeTodo>[];
+  if (visible) {
+    for (final source in request.snapshots.values) {
+      for (final detail in source.details) {
+        if (_navigation(source.feature, detail.space ?? detail.presentation)
+            case final navigation?) {
+          todos.add(
             HomeTodo(
               id: '${source.feature.name}:${detail.title}',
               feature: source.feature,
@@ -35,19 +28,51 @@ Future<HomeTodoProjection> homeTodoFixture(
               timeLabel: '明天 12:00 截止',
               sortTime: request.now,
               navigation: navigation,
-              signin:
-                  source.status == FeatureLoadStatus.success &&
-                      source.evidence?.origin != DataOrigin.persisted &&
-                      detail.presentation is SigninPresentation
-                  ? detail.presentation! as SigninPresentation
-                  : null,
-              signinAction:
-                  source.status == FeatureLoadStatus.success &&
-                      source.evidence?.origin != DataOrigin.persisted
-                  ? detail.action<SigninPerformAction>()
-                  : null,
             ),
-]);
+          );
+        }
+      }
+    }
+    if (request.signinToday case final signinSlot?) {
+      final result = signinSlot.data;
+      if (result != null) {
+        final online =
+            !signinSlot.stale &&
+            !signinSlot.isBusy &&
+            signinSlot.issue == null &&
+            result.partialError == null &&
+            result.evidence?.origin != DataOrigin.persisted;
+        for (final course in result.data) {
+          if (course.signStatus == 1 &&
+              (!online ||
+                  signinPhase(course, homeCampusTime(request.now)) !=
+                      SigninPhase.completedOpen)) {
+            continue;
+          }
+          todos.add(
+            HomeTodo(
+              id: 'signin:${course.courseName}',
+              feature: FeatureId.signin,
+              title: course.courseName,
+              subtitle: '合成来源',
+              statusLabel: statuses[course.courseName] ?? '',
+              timeLabel: '明天 12:00 截止',
+              sortTime: request.now,
+              navigation: const FeatureReadNavigation(
+                feature: FeatureId.signin,
+                query: FeatureQuery(view: FeatureQueryView.signinPending),
+              ),
+              signin: online ? course : null,
+              signinAction: course.performAction(writesEnabled: online),
+            ),
+          );
+        }
+      }
+    }
+  }
+  return HomeTodoProjection(todos);
+}
+
 FeatureReadNavigation? _navigation(FeatureId feature, Object? p) {
   final query = switch (p) {
     BykcChosenPresentation p => FeatureQuery(
@@ -64,9 +89,6 @@ FeatureReadNavigation? _navigation(FeatureId feature, Object? p) {
       assignmentId: p.assignmentId,
     ),
     CgyyOrderRecord() => const FeatureQuery(view: FeatureQueryView.cgyyOrders),
-    SigninPresentation() => const FeatureQuery(
-      view: FeatureQueryView.signinPending,
-    ),
     ExamPresentation() => const FeatureQuery(
       view: FeatureQueryView.examArranged,
     ),

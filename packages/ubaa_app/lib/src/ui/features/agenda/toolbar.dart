@@ -292,7 +292,7 @@ final class AgendaDisplayOptions {
 
 final class AgendaSchoolOptions {
   const AgendaSchoolOptions({
-    this.signinSnapshot,
+    this.signinState,
     this.signin = emptySigninCallbacks,
     this.failure,
     this.onRefreshSchool,
@@ -301,7 +301,7 @@ final class AgendaSchoolOptions {
     this.onEnsureSchedule,
   });
 
-  final FeatureSnapshot? signinSnapshot;
+  final SlotState<ReadResult<List<SigninClass>>>? signinState;
   final SigninCallbacks signin;
   final AgendaFailure? failure;
   final Future<void> Function()? onRefreshSchool;

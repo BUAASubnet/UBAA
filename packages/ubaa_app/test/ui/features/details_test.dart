@@ -2,11 +2,13 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show ResourceStore, YgdkRecordsKey;
 import 'package:ubaa_app/ui.dart';
 import '../support/write_harness.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import '../support/ui/cgyy_writes.dart' show fixtureFillCgyyForm;
-import '../support/ui/ygdk_writes.dart' show fixtureValidYgdkPhoto;
+import '../support/ui/ygdk_writes.dart'
+    show fixtureValidYgdkPhoto, fixtureYgdkStore;
 
 void _registerFeatureRenderingTests() {
   testWidgets('功能卡片打开真实详情字段而不是占位页', (tester) async {
@@ -210,30 +212,7 @@ void _registerFeatureInputTests() {
   });
 
   testWidgets('阳光打卡填写时间并选择内存照片后直接提交', (tester) async {
-    const expectedAction = YgdkSubmitAction(
-      classifyId: 31,
-      itemId: 7,
-      eligibility: ActionEligibility.allowed,
-    );
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.ygdk
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '跑步项目',
-                    fields: <FeatureField>[
-                      FeatureField(label: '展示编号已改名', value: '9999'),
-                    ],
-                    actions: <FeatureAction>[expectedAction],
-                  ),
-                ]
-              : const <FeatureDetail>[],
-        ),
-    };
+    final store = fixtureYgdkStore();
     var prepareCalls = 0;
     var commitCalls = 0;
     var ygdkRefreshCalls = 0;
@@ -242,14 +221,15 @@ void _registerFeatureInputTests() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          store: store,
+          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onSubmitYgdk: (input) async {
             prepareCalls++;
-            expect(identical(input.action, expectedAction), isTrue);
             expect(input.action.classifyId, 31);
             expect(input.action.itemId, 7);
+            expect(input.action.eligibility, ActionEligibility.allowed);
             expect(input.startTime, '2026-09-01 08:00');
             expect(input.endTime, '2026-09-01 09:00');
             expect(input.photo.fileName, 'photo-placeholder.png');
@@ -279,7 +259,7 @@ void _registerFeatureInputTests() {
     await tester.pumpAndSettle();
     await openFeature(tester, FeatureId.ygdk);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(OutlinedButton, '阳光打卡'));
+    await tester.tap(find.byTooltip('新增打卡'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, '开始时间'),
@@ -305,42 +285,56 @@ void _registerFeatureInputTests() {
   });
 
   testWidgets('阳光打卡不从展示标签推测目标且 unknown 资格 fail-closed', (tester) async {
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.ygdk
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '展示值不能授权',
-                    fields: <FeatureField>[
-                      FeatureField(label: '项目编号', value: '7'),
-                      FeatureField(label: '可提交', value: '是'),
-                    ],
-                  ),
-                  FeatureDetail(
-                    title: '未知资格',
-                    actions: <FeatureAction>[
-                      YgdkSubmitAction(
-                        classifyId: 31,
-                        itemId: 7,
-                        eligibility: ActionEligibility.unknown,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
+    final store = ResourceStore();
+    addTearDown(store.dispose);
+    final now = DateTime.now();
+    store.ygdk.seed(
+      const ReadResult<YgdkOverview>(
+        resolvedRoute: ConnectionMode.direct,
+        data: YgdkOverview(
+          complete: true,
+          retainedCounts: false,
+          summary: YgdkTermSummary(termCount: 0, termCountUnobserved: false),
+          classifyId: 31,
+          classifyName: '体育',
+          defaultItemId: 7,
+          defaultItemName: '未知资格',
+          items: <YgdkItem>[
+            YgdkItem(
+              itemId: 7,
+              name: '未知资格',
+              submitEligibility: ActionEligibility.unknown,
+              submitTarget: YgdkSubmitTarget(classifyId: 31, itemId: 7),
+            ),
+          ],
         ),
-    };
+      ),
+      updatedAt: now,
+    );
+    store
+        .dynamicSlot<ReadResult<YgdkRecordsPage>>(const YgdkRecordsKey())
+        .seed(
+          const ReadResult<YgdkRecordsPage>(
+            resolvedRoute: ConnectionMode.direct,
+            data: YgdkRecordsPage(
+              content: <YgdkRecord>[],
+              total: 0,
+              page: 1,
+              size: 20,
+              hasMore: false,
+            ),
+            pagination: PageInfo(page: 1, size: 20, total: 0, hasMore: false),
+          ),
+          updatedAt: now,
+        );
     var prepareCalls = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          store: store,
+          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onSubmitYgdk: (_) async {
@@ -359,7 +353,12 @@ void _registerFeatureInputTests() {
     await openFeature(tester, FeatureId.ygdk);
     await tester.pumpAndSettle();
 
-    expect(find.widgetWithText(OutlinedButton, '阳光打卡'), findsNothing);
+    final fab = tester.widget<FloatingActionButton>(
+      find.byWidgetPredicate(
+        (w) => w is FloatingActionButton && w.tooltip == '新增打卡',
+      ),
+    );
+    expect(fab.onPressed, isNull);
     expect(prepareCalls, 0);
   });
 

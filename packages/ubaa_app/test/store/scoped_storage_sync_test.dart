@@ -9,10 +9,19 @@ void main() {
     var now = DateTime.utc(2026, 12, 7);
     const key = YgdkRecordsKey(classifyId: 42);
     final client = FakeBridgeSessionClient()
-      ..remoteDynamicData[key] = const FeatureResult.empty();
+      ..remoteDynamicData[key] = const ReadResult<YgdkRecordsPage>(
+        data: YgdkRecordsPage(
+          content: <YgdkRecord>[],
+          total: 0,
+          page: 1,
+          size: 20,
+          hasMore: false,
+        ),
+        resolvedRoute: ConnectionMode.direct,
+      );
     final store = ResourceStore(client: client, now: () => now);
     addTearDown(store.dispose);
-    final records = store.dynamicSlot<FeatureResult>(key);
+    final records = store.dynamicSlot<ReadResult<YgdkRecordsPage>>(key);
 
     await store.refreshCoreSlot(CoreSlotId.ygdk);
     final overviewTime = store.ygdk.value.updatedAt;
@@ -20,7 +29,7 @@ void main() {
     expect(records.value.updatedAt, isNull);
 
     now = now.add(const Duration(minutes: 10));
-    await store.refreshDynamicSlot<FeatureResult>(key);
+    await store.refreshDynamicSlot<ReadResult<YgdkRecordsPage>>(key);
     expect(client.fetchedDynamicSlots, [key]);
     expect(records.value.updatedAt, now);
     expect(store.ygdk.value.updatedAt, overviewTime);
@@ -39,8 +48,19 @@ void main() {
     addTearDown(store.dispose);
     store.seedFromBootstrap(sampleBootstrapData(mutationSeq: 7));
     const key = YgdkRecordsKey(classifyId: 42);
-    final dynamicSlot = store.dynamicSlot<FeatureResult>(key);
-    dynamicSlot.seed(const FeatureResult.empty(), updatedAt: cachedAt);
+    final dynamicSlot = store.dynamicSlot<ReadResult<YgdkRecordsPage>>(key);
+    dynamicSlot.seed(
+      const ReadResult<YgdkRecordsPage>(
+        data: YgdkRecordsPage(
+          content: <YgdkRecord>[],
+          total: 0,
+          page: 1,
+          size: 20,
+          hasMore: false,
+        ),
+      ),
+      updatedAt: cachedAt,
+    );
     store.campusProfile.seed(
       const UserSummary(username: 'fixture-user'),
       updatedAt: cachedAt,

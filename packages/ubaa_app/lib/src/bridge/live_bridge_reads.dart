@@ -5,11 +5,9 @@ import '../store/resource_keys.dart';
 import 'features/academic/projection.dart';
 import 'features/bykc/projection.dart';
 import 'features/schedule/today_result.dart';
-import 'features/signin/projection.dart';
 import 'features/spoc/files.dart';
 import 'features/spoc/home_read.dart';
 import 'features/spoc/projection.dart';
-import 'features/ygdk/projection.dart';
 import 'live_bridge_dynamic_local.dart';
 import 'live_bridge_dynamic_reads.dart';
 import 'live_bridge_mappers.dart';
@@ -131,20 +129,25 @@ Future<ReadResult<EvaluationCoursesResponse>?> _readLocalEvaluation(
   );
 }
 
-Future<Object?> _readLocalYgdk(
+Future<ReadResult<YgdkOverview>?> _readLocalYgdk(
   BridgeClient client, {
   String accountId = '',
 }) async {
   final r = await client.ygdkOverview(mode: BridgeReadMode.cached);
   if (r == null) return null;
   final (data, meta) = r;
-  return bridgeWithEvidence(
-    bridgeMapCachedYgdkOverview(data, meta.route),
-    bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
+  return ReadResult<YgdkOverview>(
+    data: data,
+    resolvedRoute: meta.route,
+    evidence: bridgePersistedEvidence(
+      meta.fetchedAt ?? 0,
+      meta.complete,
+      accountId,
+    ),
   );
 }
 
-Future<Object?> _readLocalSignin(
+Future<ReadResult<List<SigninClass>>?> _readLocalSignin(
   BridgeClient client, {
   String accountId = '',
 }) async {
@@ -152,9 +155,10 @@ Future<Object?> _readLocalSignin(
   if (r == null) return null;
   final (data, meta) = r;
   final fetchedAtSeconds = meta.fetchedAt ?? 0;
-  return bridgeWithEvidence(
-    bridgeMapCachedSignin(data, meta.route),
-    bridgePersistedEvidence(
+  return ReadResult<List<SigninClass>>(
+    data: data,
+    resolvedRoute: meta.route,
+    evidence: bridgePersistedEvidence(
       fetchedAtSeconds,
       meta.complete,
       accountId,
@@ -250,11 +254,25 @@ Future<Object?> fetchLiveCoreSlot(
       final (data, meta) = bridgeRequireOnlineRead(
         await client.ygdkOverview(mode: BridgeReadMode.auto),
       );
-      return bridgeOnlineRead(
-        bridgeMapYgdkOverviewResult(data, meta.route),
-        complete: meta.complete && data.complete,
-        mixed: data.retainedCounts,
-        accountId: accountId,
+      final complete = meta.complete && data.complete;
+      return ReadResult<YgdkOverview>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: DataEvidence(
+          accountId: accountId,
+          origin: data.retainedCounts ? DataOrigin.mixed : DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: complete,
+          savedForOffline: false,
+        ),
+        partialError: complete
+            ? null
+            : const UiError(
+                code: UbaaErrorCode.upstreamUnavailable,
+                title: '读取不完整',
+                message: '学校只返回了部分数据。',
+                retryable: true,
+              ),
       );
     case CoreSlotId.bykcChosen:
       final (data, meta) = bridgeRequireOnlineRead(
@@ -268,9 +286,9 @@ Future<Object?> fetchLiveCoreSlot(
         await client.signinToday(mode: BridgeReadMode.auto),
       );
       final fetchedAt = DateTime.now();
-      return bridgeMapSigninHome(
-        data,
-        meta.route,
+      return ReadResult<List<SigninClass>>(
+        data: data,
+        resolvedRoute: meta.route,
         evidence: DataEvidence(
           origin: DataOrigin.online,
           fetchedAt: fetchedAt,

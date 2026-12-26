@@ -193,10 +193,11 @@ YgdkReminderSettings? observedReminderProgress(
       week.responseTerm.trim().isEmpty)
     return null;
   final weekKey = '${week.responseTerm}:${week.number}';
+  final summary = overview.summary;
   final weekDone =
-      (overview.weekCount ?? -1) >= 4 && current.weekDoneKey != weekKey;
+      (summary.weekCount ?? -1) >= 4 && current.weekDoneKey != weekKey;
   final termDone =
-      (overview.termCount ?? 0) >= 16 &&
+      (summary.observedTermCount ?? 0) >= 16 &&
       current.termDoneKey != week.responseTerm;
   return !weekDone && !termDone
       ? null

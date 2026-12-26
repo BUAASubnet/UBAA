@@ -96,9 +96,10 @@ final class SessionHomeProjection {
         _store.judgeSummaries.value,
       ),
       if (allowYgdk)
-        FeatureId.ygdk: slotToFeatureSnapshot(
+        FeatureId.ygdk: readResultSlotToStatusSnapshot<YgdkOverview>(
           FeatureId.ygdk,
           _store.ygdk.value,
+          isEmpty: (_) => false,
         ),
       if (allowBykc)
         FeatureId.bykc: slotToFeatureSnapshot(
@@ -110,14 +111,15 @@ final class SessionHomeProjection {
           FeatureId.cgyy,
           _store.cgyyOrders.value,
         ),
-      FeatureId.signin: slotToFeatureSnapshot(
+      FeatureId.signin: readResultSlotToStatusSnapshot<List<SigninClass>>(
         FeatureId.signin,
         _store.signinToday.value,
+        isEmpty: (courses) => courses.isEmpty,
       ),
       FeatureId.exam: slotToFeatureSnapshot(FeatureId.exam, _store.exams.value),
     };
     final todosSlot = _store.homeTodos.value;
-    final todoSources = [
+    final todoSources = <SlotState<dynamic>>[
       _store.spocAssignments.value,
       _store.judgeSummaries.value,
       if (allowYgdk) _store.ygdk.value,
@@ -143,6 +145,7 @@ final class SessionHomeProjection {
       sources: rawSources,
       schedule: scheduleState,
       week: _store.scheduleWeeks.value.data,
+      ygdk: allowYgdk ? _store.ygdk.value : null,
       todos: todosSlot.data ?? const <HomeTodo>[],
       projected: projected,
       hasCachedTodos: readiness == HomeTodosReadiness.cached,
@@ -318,11 +321,17 @@ final class SessionHomeProjection {
     return slotToFeatureSnapshot(FeatureId.schedule, slot);
   }
 
-  UiError? _sourceFailure(List<SlotState<FeatureResult>> sources) {
+  UiError? _sourceFailure(List<SlotState<dynamic>> sources) {
     for (final source in sources) {
-      final issue = source.issue ?? (source.isBusy ? null : source.data?.error);
+      final data = source.data;
+      final dataError = switch (data) {
+        ReadMetadata(:final partialError) => partialError,
+        FeatureResult(:final error) => error,
+        _ => null,
+      };
+      final issue = source.issue ?? (source.isBusy ? null : dataError);
       if (issue != null) return issue;
-      if (!source.isBusy && source.data?.evidence?.complete == false) {
+      if (!source.isBusy && slotReadEvidence(data)?.complete == false) {
         return const UiError(
           code: UbaaErrorCode.upstreamUnavailable,
           title: '待办来源不完整',
@@ -492,19 +501,16 @@ final class SessionHomeProjection {
         }
       }
     }
-    for (final detail
-        in _store.signinToday.value.data?.details ?? const <FeatureDetail>[]) {
-      final p = detail.presentation;
-      if (p is SigninPresentation) {
-        final range = homeCoursePeriod(
-          '${p.classBeginTime}-${p.classEndTime}',
-          campusNow,
-        );
-        if (range != null) {
-          consider(range.start.subtract(const Duration(minutes: 10)));
-          consider(range.start);
-          consider(range.end);
-        }
+    for (final course
+        in _store.signinToday.value.data?.data ?? const <SigninClass>[]) {
+      final range = homeCoursePeriod(
+        '${course.classBeginTime}-${course.classEndTime}',
+        campusNow,
+      );
+      if (range != null) {
+        consider(range.start.subtract(const Duration(minutes: 10)));
+        consider(range.start);
+        consider(range.end);
       }
     }
     final delay = nextUtc.difference(campusNowUtc);

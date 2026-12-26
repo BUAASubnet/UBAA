@@ -1,7 +1,5 @@
-import '../common/error.dart';
 import 'presentation.dart';
 import 'grade_record.dart';
-import 'data_evidence.dart';
 
 /// 只读结果的集合级统计，不从局部搜索或分页重新计算。
 sealed class FeatureOverview {
@@ -54,58 +52,6 @@ final class BykcCourseRecord {
   final String? category, start, end, location, status;
   final List<String> campus;
   final bool? selectable, alreadySelected;
-}
-
-/// 阳光集合概要来自公开统计，不由当前记录页重新计数。
-final class YgdkOverview extends FeatureOverview {
-  const YgdkOverview({
-    required this.termCount,
-    required this.classifyId,
-    required this.classifyName,
-    required this.defaultItemId,
-    required this.defaultItemName,
-    this.termId,
-    this.termName,
-    this.termTarget,
-    this.weekCount,
-    this.weekTarget,
-    this.monthCount,
-    this.monthTarget,
-    this.dayCount,
-    this.goodCount,
-    this.records,
-  });
-  final int classifyId, defaultItemId;
-  final int? termCount;
-  final String classifyName, defaultItemName;
-  final int? termId, termTarget, weekCount, weekTarget;
-  final int? monthCount, monthTarget, dayCount, goodCount;
-  final String? termName;
-
-  /// null表示尚未请求首页记录；空成功和局部失败由该对象分别表达。
-  final YgdkHomeRecords? records;
-}
-
-final class YgdkHomeRecords {
-  const YgdkHomeRecords({
-    required this.page,
-    required this.size,
-    this.content = const [],
-    this.total,
-    this.hasMore,
-    this.errorCode,
-    this.classifyId,
-    this.evidence,
-  });
-  final int page, size;
-  final List<YgdkRecordPresentation> content;
-  final int? total;
-  final bool? hasMore;
-  final UbaaErrorCode? errorCode;
-
-  /// 记录页独立于概览统计的分类与来源时间。
-  final int? classifyId;
-  final DataEvidence? evidence;
 }
 
 /// 单学期完整成绩集合，独立于已出/待出视图与本地搜索。

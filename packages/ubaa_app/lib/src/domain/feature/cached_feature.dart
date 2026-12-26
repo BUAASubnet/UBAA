@@ -100,33 +100,5 @@ FeatureOverview? readonlyFeatureOverview(FeatureOverview? overview) =>
         termCode: value.termCode,
         termName: value.termName,
       ),
-      YgdkOverview value => YgdkOverview(
-        termCount: value.termCount,
-        classifyId: value.classifyId,
-        classifyName: value.classifyName,
-        defaultItemId: value.defaultItemId,
-        defaultItemName: value.defaultItemName,
-        termId: value.termId,
-        termName: value.termName,
-        termTarget: value.termTarget,
-        weekCount: value.weekCount,
-        weekTarget: value.weekTarget,
-        monthCount: value.monthCount,
-        monthTarget: value.monthTarget,
-        dayCount: value.dayCount,
-        goodCount: value.goodCount,
-        records: value.records == null
-            ? null
-            : YgdkHomeRecords(
-                page: value.records!.page,
-                size: value.records!.size,
-                classifyId: value.records!.classifyId,
-                evidence: value.records!.evidence,
-                content: List.unmodifiable(value.records!.content),
-                total: value.records!.total,
-                hasMore: value.records!.hasMore,
-                errorCode: value.records!.errorCode,
-              ),
-      ),
       _ => null,
     };

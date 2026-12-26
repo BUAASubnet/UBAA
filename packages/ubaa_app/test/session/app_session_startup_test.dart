@@ -21,7 +21,7 @@ void main() {
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
     session.store.signinToday.seed(
-      const FeatureResult.empty(),
+      const ReadResult<List<SigninClass>>(data: <SigninClass>[]),
       updatedAt: DateTime.now(),
     );
     final first = session.current.checkSigninSigned('fixture-course');

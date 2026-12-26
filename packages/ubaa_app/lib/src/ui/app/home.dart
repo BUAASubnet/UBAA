@@ -121,7 +121,7 @@ class HomeViewState extends State<HomeView> {
     if (course == null || fetch == null) return;
     final phase = signinPhase(course, now);
     if (!phase.canOpenQr) return;
-    final target = course.actionTarget!.trim();
+    final target = course.normalizedSigninTarget!;
     final check = phase.isCompleted ? null : widget.signin.checkStatus;
     _signinQrOpen = true;
     try {
@@ -151,7 +151,7 @@ class HomeViewState extends State<HomeView> {
         signinPhase(course, now) != SigninPhase.open) {
       return null;
     }
-    return scan(course.actionTarget!.trim(), confirmMismatch);
+    return scan(course.normalizedSigninTarget!, confirmMismatch);
   }
 
   Future<void> _refreshSignin(HomeTodo item) async {
@@ -312,7 +312,6 @@ class HomeViewState extends State<HomeView> {
 
   void _observeProgress() {
     final scope = AccountScopeScope.effectiveScopeOf(context);
-    final sources = widget.state.sources;
     if (!featureAudience(FeatureId.ygdk).matches(scope)) return;
     final weeks =
         widget.state.week?.details
@@ -321,11 +320,17 @@ class HomeViewState extends State<HomeView> {
             .toList() ??
         [];
     final week = weeks.length == 1 ? weeks.single : null;
-    final overview = sources[FeatureId.ygdk]?.overview;
+    final ygdk = widget.state.ygdk;
+    final ygdkResult = ygdk?.data;
     if (widget.visible &&
         week != null &&
-        overview is YgdkOverview &&
-        sources[FeatureId.ygdk]?.status == FeatureLoadStatus.success) {
+        ygdk != null &&
+        !ygdk.isBusy &&
+        !ygdk.stale &&
+        ygdk.issue == null &&
+        ygdkResult != null &&
+        ygdkResult.partialError == null) {
+      final overview = ygdkResult.data;
       final prev = _lastObservedProgress;
       if (prev != null &&
           identical(prev.$1, week) &&

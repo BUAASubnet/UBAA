@@ -245,7 +245,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     super.dispose();
   }
 
-  bool _showOverview(FeatureOverview overview) => overview is YgdkOverview;
+  bool _showOverview(FeatureOverview overview) => false;
 
   @override
   Widget build(BuildContext context) {

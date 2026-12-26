@@ -41,7 +41,7 @@ void _registerYgdkFormTests() {
     expect((resized.width, resized.height), (720, 480));
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(OutlinedButton, '阳光打卡'));
+    await tester.tap(find.byTooltip('新增打卡'));
     await tester.pumpAndSettle();
     expect(
       tester
@@ -150,7 +150,7 @@ void _registerYgdkFormTests() {
         await tester.tap(find.byTooltip('关闭'));
       } else {
         await fixtureOpenYgdkDetails(tester);
-        await tester.tap(find.widgetWithText(OutlinedButton, '阳光打卡'));
+        await tester.tap(find.byTooltip('新增打卡'));
         await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('选择照片'));
         await tester.pumpAndSettle();
@@ -165,7 +165,7 @@ void _registerYgdkFormTests() {
         await tester.tap(find.text('取消'));
       }
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(OutlinedButton, '阳光打卡'));
+      await tester.tap(find.byTooltip('新增打卡'));
       await tester.pumpAndSettle();
       pending.complete(await fixtureValidYgdkPhoto());
       await tester.pumpAndSettle();

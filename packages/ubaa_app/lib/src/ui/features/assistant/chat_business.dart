@@ -45,7 +45,7 @@ AiBusinessInteraction businessInteraction(
       return uiCollectYgdkForm(
         context,
         items: items,
-        initialAction: items.singleOrNull?.action<YgdkSubmitAction>(),
+        initialAction: items.singleOrNull?.submitAction(writesEnabled: true),
         onPickPhoto: pickSportPhoto,
         onCapturePhoto: captureSportPhoto,
         generationSignal: generation,

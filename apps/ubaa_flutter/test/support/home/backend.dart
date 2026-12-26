@@ -21,6 +21,14 @@ FakeBridgeAdapter createHomeAdapter({
       }
       return _homeData(state, feature, query);
     },
+    readYgdkOverview: () {
+      log.homeQueries.add((FeatureId.ygdk, const FeatureQuery()));
+      return _homeYgdk(state);
+    },
+    readSigninToday: () {
+      log.homeQueries.add((FeatureId.signin, const FeatureQuery()));
+      return _homeSignin(state);
+    },
     homeTodos: () async {
       FeatureSnapshot snap(
         FeatureId feature, [
@@ -52,10 +60,12 @@ FakeBridgeAdapter createHomeAdapter({
             FeatureId.cgyy,
             const FeatureQuery(view: FeatureQueryView.cgyyOrders),
           ),
-          FeatureId.signin: snap(FeatureId.signin),
-          FeatureId.ygdk: snap(FeatureId.ygdk),
           FeatureId.exam: snap(FeatureId.exam),
         },
+        ygdk: SlotState<ReadResult<YgdkOverview>>(data: _homeYgdk(state)),
+        signinToday: SlotState<ReadResult<List<SigninClass>>>(
+          data: _homeSignin(state),
+        ),
         now: DateTime.now(),
         currentWeek: const WeekPresentation(
           requestTerm: 'synthetic-term',
@@ -297,38 +307,6 @@ FeatureResult _homeData(String state, FeatureId feature, FeatureQuery query) {
         ),
       ),
     );
-  } else if (feature == FeatureId.signin) {
-    details.add(
-      FeatureDetail(
-        title: '合成上课待办',
-        presentation: SigninPresentation(
-          courseId: 'signin-c',
-          actionTarget: 'signin-target',
-          classBeginTime: time(5),
-          classEndTime: time(65),
-          signStatus: 0,
-        ),
-        actions: const [
-          SigninPerformAction(
-            scheduleId: 'signin-target',
-            eligibility: ActionEligibility.allowed,
-          ),
-        ],
-      ),
-    );
-  } else if (feature == FeatureId.ygdk) {
-    return const FeatureResult.success(
-      overview: YgdkOverview(
-        termCount: 15,
-        weekCount: 3,
-        classifyId: 3,
-        classifyName: '合成体育',
-        defaultItemId: 7,
-        defaultItemName: '合成项目',
-        records: YgdkHomeRecords(page: 1, size: 20),
-      ),
-      resolvedRoute: ConnectionMode.direct,
-    );
   }
   if (state == 'many' &&
       feature == FeatureId.spoc &&
@@ -355,3 +333,50 @@ FeatureResult _homeData(String state, FeatureId feature, FeatureQuery query) {
     resolvedRoute: ConnectionMode.direct,
   );
 }
+
+ReadResult<List<SigninClass>> _homeSignin(String state) {
+  if (state == 'empty') {
+    return const ReadResult<List<SigninClass>>(
+      data: <SigninClass>[],
+      resolvedRoute: ConnectionMode.direct,
+    );
+  }
+  String time(int minutes) =>
+      homeCampusTime(DateTime.now())
+          .add(Duration(minutes: minutes))
+          .toIso8601String()
+          .substring(0, 19);
+  return ReadResult<List<SigninClass>>(
+    resolvedRoute: ConnectionMode.direct,
+    data: [
+      SigninClass(
+        courseId: 'signin-c',
+        courseName: '合成上课待办',
+        signinTarget: 'signin-target',
+        classBeginTime: time(5),
+        classEndTime: time(65),
+        signStatus: 0,
+        signinEligibility: ActionEligibility.allowed,
+      ),
+    ],
+  );
+}
+
+ReadResult<YgdkOverview> _homeYgdk(String state) =>
+    const ReadResult<YgdkOverview>(
+      resolvedRoute: ConnectionMode.direct,
+      data: YgdkOverview(
+        complete: true,
+        retainedCounts: false,
+        summary: YgdkTermSummary(
+          termCount: 15,
+          termCountUnobserved: false,
+          weekCount: 3,
+        ),
+        classifyId: 3,
+        classifyName: '合成体育',
+        defaultItemId: 7,
+        defaultItemName: '合成项目',
+        items: <YgdkItem>[],
+      ),
+    );

@@ -83,7 +83,8 @@ class AgendaView extends StatefulWidget {
   bool get visible => display.visible;
   DateTime? get now => display.now;
   Clock? get agendaClock => display.agendaClock;
-  FeatureSnapshot? get signinSnapshot => school.signinSnapshot;
+  SlotState<ReadResult<List<SigninClass>>>? get signinState =>
+      school.signinState;
   SigninCallbacks get signin => school.signin;
   AgendaFailure? get failure => school.failure;
   Future<void> Function()? get onRefreshSchool => school.onRefreshSchool;

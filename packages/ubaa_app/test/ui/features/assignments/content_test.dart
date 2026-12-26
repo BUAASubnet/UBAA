@@ -1,6 +1,9 @@
 import 'package:ubaa_app/src/ui/features/coursework/assignment_view.dart';
 import 'package:ubaa_app/src/ui/features/coursework/assignment_content.dart'
     show AssignmentCard;
+import 'package:ubaa_app/src/ui/features/signin/page.dart';
+import 'package:ubaa_app/src/store/resource_keys.dart';
+import 'package:ubaa_app/src/store/resource_slot.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -18,17 +21,35 @@ void main() {
     '上课缺少目标时不从课程编号生成动作',
     (tester) =>
         withClock(Clock.fixed(DateTime.utc(2026, 10, 28, 0, 10)), () async {
-          await showFeature(tester, FeatureId.signin, [
-            const FeatureDetail(
-              title: '合成上课课',
-              presentation: SigninPresentation(
-                courseId: '课程不是上课目标',
-                classBeginTime: '08:00',
-                classEndTime: '09:40',
-                signStatus: 0,
+          final slot = ResourceSlot<ReadResult<List<SigninClass>>>(
+            staleTime: const Duration(minutes: 4),
+            backing: ResourceBacking.memoryOnly,
+          );
+          addTearDown(slot.dispose);
+          slot.seed(
+            const ReadResult<List<SigninClass>>(
+              resolvedRoute: ConnectionMode.direct,
+              data: [
+                SigninClass(
+                  courseId: '课程不是上课目标',
+                  courseName: '合成上课课',
+                  classBeginTime: '08:00',
+                  classEndTime: '09:40',
+                  signStatus: 0,
+                  signinEligibility: ActionEligibility.unknown,
+                ),
+              ],
+            ),
+            updatedAt: DateTime.utc(2026, 10, 28, 0, 10),
+          );
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: SigninPage(slot: slot, onRefresh: () async {}),
               ),
             ),
-          ], []);
+          );
+          await tester.pumpAndSettle();
           final button = find.widgetWithText(FilledButton, '上课');
           expect(button, findsOneWidget);
           expect(tester.widget<FilledButton>(button).onPressed, isNull);

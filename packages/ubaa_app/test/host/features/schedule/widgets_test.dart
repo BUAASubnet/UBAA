@@ -121,15 +121,22 @@ void main() {
         ScheduleWeekKey(term: term, week: 1): const FeatureResult.empty(),
     });
     store.ygdk.seed(
-      const FeatureResult.success(
-        overview: YgdkOverview(
-          termCount: 16,
-          weekCount: 4,
+      const ReadResult<YgdkOverview>(
+        data: YgdkOverview(
+          complete: true,
+          retainedCounts: false,
+          summary: YgdkTermSummary(
+            termCount: 16,
+            termCountUnobserved: false,
+            weekCount: 4,
+          ),
           classifyId: 1,
           classifyName: '',
           defaultItemId: 1,
           defaultItemName: '',
+          items: <YgdkItem>[],
         ),
+        resolvedRoute: ConnectionMode.direct,
       ),
       updatedAt: today,
     );

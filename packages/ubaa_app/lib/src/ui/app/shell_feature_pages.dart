@@ -4,7 +4,9 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
   bool _isTypedFeature(FeatureId feature) =>
       feature == FeatureId.classroom ||
       feature == FeatureId.evaluation ||
-      feature == FeatureId.libbook;
+      feature == FeatureId.libbook ||
+      feature == FeatureId.ygdk ||
+      feature == FeatureId.signin;
 
   FeatureFeedController? _currentFeatureController(FeatureId feature) {
     for (var i = _featureControllers.length - 1; i >= 0; i--) {
@@ -112,7 +114,6 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
           onSave: _host.saveScheduleImport,
           onCancelImport: _host.cancelScheduleImport,
         ),
-        FeatureId.ygdk => _buildYgdkDetail(page),
         FeatureId.cgyy || FeatureId.hangzhouCgyy => _buildCgyyDetail(page),
         FeatureId.exam => ExamDetailView.forPage(
           page,
@@ -126,33 +127,12 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
           readCacheEpoch: _contentEpoch,
           loadAllGrades: _host.loadAllGrades,
         ),
-        FeatureId.signin => SigninDetailView.forPage(
-          page,
-          signin: _host.signin,
-          visible: page.isCurrent,
-          readCacheEpoch: _contentEpoch,
-        ),
         FeatureId.classroom ||
         FeatureId.evaluation ||
-        FeatureId.libbook => const SizedBox.shrink(),
+        FeatureId.libbook ||
+        FeatureId.ygdk ||
+        FeatureId.signin => const SizedBox.shrink(),
       };
-
-  YgdkDetailView _buildYgdkDetail(FeatureReadPage page) =>
-      YgdkDetailView.forPage(
-        page,
-        reminder: (
-          settings: _effectiveReminder,
-          error: _reminderError,
-          onChanged: _host.saveYgdkReminder == null
-              ? null
-              : _setReminderEnabled,
-        ),
-        writeBusy: _directWriteActive != null || _bykcWriteActive != null,
-        readCacheEpoch: _contentEpoch,
-        onSubmit: _hasYgdkSubmissionCapabilities ? _startYgdkSubmitWrite : null,
-        onPickPhoto: _host.ygdkPickPhoto,
-        onCapturePhoto: _host.ygdkCapturePhoto,
-      );
 
   CgyyDetailView _buildCgyyDetail(FeatureReadPage page) =>
       CgyyDetailView.forPage(
@@ -445,7 +425,7 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
   }
 }
 
-/// 面向已迁移类型化功能页（`classroom`、`evaluation`、`libbook`）的轻量路由宿主。
+/// 面向已迁移类型化功能页（`classroom`、`evaluation`、`libbook`、`ygdk`、`signin`）的轻量路由宿主。
 class _TypedFeatureRouteHost extends StatefulWidget {
   const _TypedFeatureRouteHost({
     required this.shell,
@@ -625,6 +605,48 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
         onCancel: shell._hasWriteCommands && host.libbookCancel != null
             ? shell._startLibbookCancelWrite
             : null,
+        writeBusy: shell._writeBusy,
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      ),
+      FeatureId.ygdk => YgdkPage(
+        store: store,
+        cacheEpoch: shell._contentEpoch,
+        classifyId: widget.initialQuery?.siteId,
+        reminder: (
+          settings: shell._effectiveReminder,
+          error: shell._reminderError,
+          onChanged: host.saveYgdkReminder == null
+              ? null
+              : shell._setReminderEnabled,
+        ),
+        onSubmit: shell._hasYgdkSubmissionCapabilities
+            ? shell._startYgdkSubmitWrite
+            : null,
+        onPickPhoto: host.ygdkPickPhoto,
+        onCapturePhoto: host.ygdkCapturePhoto,
+        writeBusy: shell._writeBusy,
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      ),
+      FeatureId.signin => SigninPage(
+        slot: store.signinToday,
+        onRefresh: () => store.refreshCoreSlot(
+          CoreSlotId.signinToday,
+          userInitiated: true,
+          forceRefresh: true,
+        ),
+        onEnsureLoaded: () => store.refreshCoreSlot(
+          CoreSlotId.signinToday,
+          userInitiated: false,
+          forceRefresh: false,
+        ),
+        signin: host.signin,
+        initialFilter: switch (widget.initialQuery?.view) {
+          FeatureQueryView.signinPending => SigninFilter.pending,
+          FeatureQueryView.signinCompleted => SigninFilter.completed,
+          _ => SigninFilter.all,
+        },
         writeBusy: shell._writeBusy,
         onRegisterRefresh: _registerRefresh,
         onSyncSlotChanged: _setSyncSlot,

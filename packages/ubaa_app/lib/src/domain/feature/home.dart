@@ -1,3 +1,8 @@
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show SigninClass, YgdkOverview;
+
+import '../store/read_result.dart';
+import '../store/slot_state.dart';
 import '../write/actions.dart';
 import 'catalog.dart';
 import '../common/route.dart';
@@ -55,13 +60,14 @@ final class HomeTodo {
     sortTime: sortTime,
     navigation: navigation,
     signin: switch (signin) {
-      final SigninPresentation course when course.signStatus == 1 =>
-        SigninPresentation(
-          courseId: course.courseId,
-          classBeginTime: course.classBeginTime,
-          classEndTime: course.classEndTime,
-          signStatus: 1,
-        ),
+      final SigninClass course when course.signStatus == 1 => SigninClass(
+        courseId: course.courseId,
+        courseName: course.courseName,
+        classBeginTime: course.classBeginTime,
+        classEndTime: course.classEndTime,
+        signStatus: 1,
+        signinEligibility: ActionEligibility.unknown,
+      ),
       _ => null,
     },
     deadline: deadline,
@@ -74,7 +80,7 @@ final class HomeTodo {
 
   final FeatureReadNavigation? navigation;
   final SigninPerformAction? signinAction;
-  final SigninPresentation? signin;
+  final SigninClass? signin;
 }
 
 String _clockHome(DateTime time) =>
@@ -134,7 +140,9 @@ final class YgdkReminderSettings {
 /// 首页只提交已经取得的 typed 读结果；纯时间刷新不会请求学校。
 final class HomeTodoRequest {
   HomeTodoRequest({
-    required Map<FeatureId, FeatureSnapshot> snapshots,
+    Map<FeatureId, FeatureSnapshot> snapshots = const {},
+    this.ygdk,
+    this.signinToday,
     required this.now,
     this.accountId,
     this.currentWeek,
@@ -142,6 +150,8 @@ final class HomeTodoRequest {
     this.reminder = const YgdkReminderSettings(),
   }) : snapshots = Map.unmodifiable(snapshots);
   final Map<FeatureId, FeatureSnapshot> snapshots;
+  final SlotState<ReadResult<YgdkOverview>>? ygdk;
+  final SlotState<ReadResult<List<SigninClass>>>? signinToday;
   final DateTime now;
   final String? accountId;
   final WeekPresentation? currentWeek;
@@ -165,7 +175,7 @@ HomeTodo formatHomeTodo(
   required DateTime now,
   FeatureReadNavigation? navigation,
   SigninPerformAction? signinAction,
-  SigninPresentation? signin,
+  SigninClass? signin,
 }) {
   if (entry.local case final local?) {
     final start = local.content.start?.rfc3339;

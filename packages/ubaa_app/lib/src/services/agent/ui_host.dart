@@ -95,11 +95,11 @@ final class UiHost {
     );
   }
 
-  Future<FeatureResult> _read(CoreSlotId key) async {
+  Future<ReadResult<T>> _readTyped<T>(CoreSlotId key) async {
     final data = await business.client.fetchCoreSlot(key, forceRefresh: true);
     if (!await valid() ||
-        data is! FeatureResult ||
-        data.error != null ||
+        data is! ReadResult<T> ||
+        data.partialError != null ||
         data.resolvedRoute == null ||
         data.evidence?.complete == false ||
         (data.evidence != null && data.evidence!.origin != DataOrigin.online)) {
@@ -109,20 +109,17 @@ final class UiHost {
   }
 
   Future<BridgeAgentReply> _exercise() async {
-    final data = await _read(CoreSlotId.ygdk);
-    final options = data.details.where((row) {
-      final action = row.action<YgdkSubmitAction>();
-      final item = row.presentation;
-      return item is YgdkItemPresentation &&
-          action != null &&
-          action.hasCanonicalTarget &&
-          action.itemId == item.itemId;
-    }).toList();
-    if (options.isEmpty) return cancelled;
+    final data = await _readTyped<YgdkOverview>(CoreSlotId.ygdk);
+    final submittable = data.data.submittableItems(writesEnabled: true);
+    if (submittable.isEmpty) return cancelled;
+    final options = [for (final entry in submittable) entry.item];
     final input = await ui.sport?.call(options);
     if (input == null ||
-        !options.any(
-          (row) => identical(row.action<YgdkSubmitAction>(), input.action),
+        !input.action.hasCanonicalTarget ||
+        !submittable.any(
+          (entry) =>
+              entry.action.classifyId == input.action.classifyId &&
+              entry.action.itemId == input.action.itemId,
         )) {
       return cancelled;
     }
@@ -134,19 +131,18 @@ final class UiHost {
   }
 
   Future<BridgeAgentReply> _scan() async {
-    final data = await _read(CoreSlotId.signinToday);
+    final data = await _readTyped<List<SigninClass>>(CoreSlotId.signinToday);
     final now = homeCampusTime(store.currentTimestamp());
     final options = [
-      for (final row in data.details)
-        if (row.presentation case SigninPresentation course
-            when course.actionTarget?.trim().isNotEmpty == true &&
-                signinPhase(course, now) == SigninPhase.open)
-          (course: course, title: row.title),
+      for (final course in data.data)
+        if (course.normalizedSigninTarget != null &&
+            signinPhase(course, now) == SigninPhase.open)
+          course,
     ];
     if (options.isEmpty) return cancelled;
     final labels = [
-      for (final option in options)
-        '${option.title} · ${option.course.classBeginTime} 至 ${option.course.classEndTime}',
+      for (final course in options)
+        '${course.courseName} · ${course.classBeginTime} 至 ${course.classEndTime}',
     ];
     final index = await ui.choose(AiBusinessSelection('扫码后将提交课堂签到', labels));
     if (index == null ||
@@ -155,7 +151,7 @@ final class UiHost {
         !await valid()) {
       return cancelled;
     }
-    final target = options[index].course.actionTarget!.trim();
+    final target = options[index].normalizedSigninTarget!;
     final qr = await ui.scan?.call(target, valid);
     if (qr == null) return cancelled;
     return BridgeAgentReply(

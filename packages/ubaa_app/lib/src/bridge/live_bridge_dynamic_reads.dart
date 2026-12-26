@@ -9,7 +9,6 @@ import 'features/bykc/projection.dart';
 import 'features/cgyy/projection.dart';
 import 'features/spoc/judge_scan_projection.dart';
 import 'features/spoc/projection.dart';
-import 'features/ygdk/projection.dart';
 import 'support/mapping.dart';
 
 Future<Object?> fetchLiveDynamicSlot(
@@ -120,7 +119,31 @@ Future<Object?> fetchLiveDynamicSlot(
         size: key.size,
         classifyId: key.classifyId,
       );
-      return bridgeMapYgdkRecordsResult(data, meta.route);
+      return ReadResult<YgdkRecordsPage>(
+        data: data,
+        resolvedRoute: meta.route,
+        pagination: PageInfo(
+          page: data.page <= 0 ? 1 : data.page,
+          size: data.size <= 0 ? 1 : data.size,
+          total: data.total < 0 ? 0 : data.total,
+          hasMore: data.hasMore,
+        ),
+        evidence: DataEvidence(
+          accountId: accountId,
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: meta.complete,
+          savedForOffline: false,
+        ),
+        partialError: meta.complete
+            ? null
+            : const UiError(
+                code: UbaaErrorCode.upstreamUnavailable,
+                title: '读取不完整',
+                message: '学校只返回了部分数据。',
+                retryable: true,
+              ),
+      );
   }
 }
 

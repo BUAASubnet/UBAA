@@ -599,6 +599,17 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
         resolvedRoute: ConnectionMode.direct,
         pagination: PageInfo(page: page, size: limit, total: 0),
       ),
+    YgdkRecordsKey(:final page, :final size) => ReadResult<YgdkRecordsPage>(
+      data: YgdkRecordsPage(
+        content: const <YgdkRecord>[],
+        total: 0,
+        page: page,
+        size: size,
+        hasMore: false,
+      ),
+      resolvedRoute: ConnectionMode.direct,
+      pagination: PageInfo(page: page, size: size, total: 0, hasMore: false),
+    ),
     _ => const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
   };
 
@@ -642,6 +653,23 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
         complete: true,
         savedForOffline: true,
       ),
+    ),
+    CoreSlotId.ygdk => const ReadResult<YgdkOverview>(
+      data: YgdkOverview(
+        complete: true,
+        retainedCounts: false,
+        summary: YgdkTermSummary(termCount: 0, termCountUnobserved: false),
+        classifyId: 0,
+        classifyName: '',
+        defaultItemId: 0,
+        defaultItemName: '',
+        items: <YgdkItem>[],
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    CoreSlotId.signinToday => const ReadResult<List<SigninClass>>(
+      data: <SigninClass>[],
+      resolvedRoute: ConnectionMode.direct,
     ),
     CoreSlotId.scheduleToday => FeatureResult.empty(
       resolvedRoute: ConnectionMode.direct,

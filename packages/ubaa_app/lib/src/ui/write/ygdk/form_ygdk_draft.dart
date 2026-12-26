@@ -2,10 +2,11 @@ part of 'form.dart';
 
 Future<YgdkSubmitInput?> uiCollectYgdkForm(
   BuildContext context, {
-  required List<FeatureDetail> items,
+  required List<YgdkItem> items,
   required YgdkPhotoPicker? onPickPhoto,
   YgdkPhotoPicker? onCapturePhoto,
   YgdkFormContext? formContext,
+  int? classifyId,
   YgdkSubmitAction? initialAction,
   ValueListenable<int>? generationSignal,
 }) async {
@@ -20,6 +21,7 @@ Future<YgdkSubmitInput?> uiCollectYgdkForm(
         onPickPhoto: onPickPhoto,
         onCapturePhoto: onCapturePhoto,
         data: data,
+        classifyId: classifyId,
         initialAction: initialAction,
       ),
     ),

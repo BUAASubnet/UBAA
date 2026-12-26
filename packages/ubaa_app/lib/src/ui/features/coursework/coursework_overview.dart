@@ -1,7 +1,6 @@
 import 'package:ubaa_app/src/ui/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import '../ygdk/summary.dart' show YgdkSummary;
 import '../../shared/text.dart' show uiNonBlank;
 
 class CourseworkOverview extends StatelessWidget {
@@ -22,7 +21,6 @@ class CourseworkOverview extends StatelessWidget {
             BykcChosenOverview p => Text(
               '已选查询范围 ${p.semesterStart} 至 ${p.semesterEnd}',
             ),
-            YgdkOverview p => YgdkSummary(p),
             // 成绩概要由成绩页随列表滚动，不进入常驻概要卡。
             HomeScheduleOverview _ => const SizedBox.shrink(),
             ScheduleWeekOverview _ => const SizedBox.shrink(),

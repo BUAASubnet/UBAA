@@ -6,6 +6,7 @@ import '../feature_adapter.dart';
 FakeBridgeAdapter createCourseworkAdapter({String state = 'normal'}) =>
     featureAdapter(
       read: (feature, query) => _courseworkData(state, feature, query),
+      readSigninToday: () => _courseworkSignin(state),
       configure: (client) {
         client.onWrite = (_) async => throw StateError('本测试不允许提交写入');
         client.onPrepareSigninScan = () async => FakeSigninScanHandle(
@@ -203,55 +204,44 @@ FeatureResult _courseworkData(
               ],
       );
     case FeatureId.signin:
-      final rows = <FeatureDetail>[];
-      for (var i = 0; i < (state == 'many' ? 42 : 6); i++) {
-        final status = <int?>[0, 1, 0, 1, null, 2][i % 6];
-        final eligibility = i % 6 == 0
-            ? ActionEligibility.allowed
-            : i % 6 == 1
-            ? ActionEligibility.denied
-            : ActionEligibility.unknown;
-        if (query.view == FeatureQueryView.signinPending &&
-            eligibility != ActionEligibility.allowed) {
-          continue;
-        }
-        if (query.view == FeatureQueryView.signinCompleted &&
-            eligibility != ActionEligibility.denied) {
-          continue;
-        }
-        rows.add(
-          FeatureDetail(
-            title: title('合成上课课程$i'),
-            presentation: SigninPresentation(
-              courseId: 'schedule-$i',
-              classBeginTime: '08:00',
-              classEndTime: '09:35',
-              signStatus: status,
-            ),
-            actions: i % 6 < 2 || i % 6 >= 4
-                ? [
-                    SigninPerformAction(
-                      scheduleId: 'schedule-$i',
-                      eligibility: eligibility,
-                    ),
-                  ]
-                : [],
-          ),
-        );
-      }
-      if (empty || rows.isEmpty) {
-        return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
-      }
-      return FeatureResult.success(
-        summary: query.view == FeatureQueryView.signinPending
-            ? '${empty ? 0 : rows.length} 门可上课课程'
-            : '合成上课记录',
-        details: empty ? [] : rows,
-        resolvedRoute: ConnectionMode.direct,
-      );
     case FeatureId.evaluation:
       return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
     default:
       return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
   }
+}
+
+ReadResult<List<SigninClass>> _courseworkSignin(String state) {
+  if (state == 'empty') {
+    return const ReadResult<List<SigninClass>>(
+      data: <SigninClass>[],
+      resolvedRoute: ConnectionMode.direct,
+    );
+  }
+  String title(String base) =>
+      state == 'long' ? '$base——合成跨学院课程长标题与状态布局检查' : base;
+  final rows = <SigninClass>[];
+  for (var i = 0; i < (state == 'many' ? 42 : 6); i++) {
+    final status = <int?>[0, 1, 0, 1, null, 2][i % 6];
+    final eligibility = i % 6 == 0
+        ? ActionEligibility.allowed
+        : i % 6 == 1
+        ? ActionEligibility.denied
+        : ActionEligibility.unknown;
+    rows.add(
+      SigninClass(
+        courseId: 'schedule-$i',
+        courseName: title('合成上课课程$i'),
+        classBeginTime: '08:00',
+        classEndTime: '09:35',
+        signStatus: status,
+        signinEligibility: eligibility,
+        signinTarget: i % 6 < 2 || i % 6 >= 4 ? 'schedule-$i' : null,
+      ),
+    );
+  }
+  return ReadResult<List<SigninClass>>(
+    data: rows,
+    resolvedRoute: ConnectionMode.direct,
+  );
 }

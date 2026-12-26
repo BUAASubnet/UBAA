@@ -121,7 +121,7 @@ extension FeatureActions on AuthenticatedSession {
     await store.refreshCoreSlot(CoreSlotId.signinToday, userInitiated: false);
     checkCurrent();
     final state = store.signinToday.value;
-    final issue = state.issue ?? state.data?.error;
+    final issue = state.issue ?? state.data?.partialError;
     if (issue != null) {
       diagnostics.markReadback(
         WriteOperation.signinCommitScan,

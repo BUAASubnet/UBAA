@@ -1,4 +1,7 @@
 import 'package:meta/meta.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart' show YgdkOverview;
+import '../store/read_result.dart';
+import '../store/slot_state.dart';
 import 'catalog.dart';
 import 'home.dart';
 import 'result.dart';
@@ -12,6 +15,7 @@ final class HomeState {
     required Map<FeatureId, FeatureSnapshot> sources,
     required this.schedule,
     this.week,
+    this.ygdk,
     this.todos = const [],
     this.projected = false,
     this.hasCachedTodos = false,
@@ -25,6 +29,7 @@ final class HomeState {
   final Map<FeatureId, FeatureSnapshot> sources;
   final HomeScheduleState schedule;
   final FeatureResult? week;
+  final SlotState<ReadResult<YgdkOverview>>? ygdk;
   final List<HomeTodo> todos;
 
   /// 启动快照已提供待办列表，包括可直接展示的空列表。

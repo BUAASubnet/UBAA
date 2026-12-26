@@ -9,6 +9,10 @@ FakeBridgeAdapter featureAdapter({
   Future<ReadResult<EvaluationCoursesResponse>> Function()? readEvaluation,
   Future<ReadResult<BridgeClassroomQuery>> Function(ClassroomsKey)?
   readClassrooms,
+  FutureOr<ReadResult<YgdkOverview>> Function()? readYgdkOverview,
+  FutureOr<ReadResult<YgdkRecordsPage>> Function(YgdkRecordsKey)?
+  readYgdkRecords,
+  FutureOr<ReadResult<List<SigninClass>>> Function()? readSigninToday,
   Future<List<HomeTodo>> Function()? homeTodos,
   void Function(FakeBridgeSessionClient)? configure,
   int mutationSeq = 1,
@@ -83,10 +87,12 @@ FakeBridgeAdapter featureAdapter({
       ),
       CoreSlotId.spocAssignments => read(FeatureId.spoc, const FeatureQuery()),
       CoreSlotId.judgeSummaries => read(FeatureId.judge, const FeatureQuery()),
-      CoreSlotId.ygdk => read(FeatureId.ygdk, const FeatureQuery()),
+      CoreSlotId.ygdk =>
+        readYgdkOverview?.call() ?? client.defaultCoreValue(id),
       CoreSlotId.evaluation =>
         readEvaluation?.call() ?? client.defaultCoreValue(id),
-      CoreSlotId.signinToday => read(FeatureId.signin, const FeatureQuery()),
+      CoreSlotId.signinToday =>
+        readSigninToday?.call() ?? client.defaultCoreValue(id),
       CoreSlotId.homeTodos => homeTodos?.call() ?? const <HomeTodo>[],
       CoreSlotId.courseHub => const CourseHubSnapshot(sources: {}),
       _ => client.defaultCoreValue(id),
@@ -142,15 +148,8 @@ FakeBridgeAdapter featureAdapter({
           assignmentId: assignmentId,
         ),
       ),
-      YgdkRecordsKey(:final classifyId, :final page, :final size) => read(
-        FeatureId.ygdk,
-        FeatureQuery(
-          view: FeatureQueryView.ygdkRecords,
-          siteId: classifyId,
-          page: page,
-          size: size,
-        ),
-      ),
+      YgdkRecordsKey() =>
+        readYgdkRecords?.call(key) ?? client.defaultDynamicValue(key),
       CgyyDayKey(:final siteId, :final date, :final hangzhou) => read(
         hangzhou ? FeatureId.hangzhouCgyy : FeatureId.cgyy,
         FeatureQuery(

@@ -52,6 +52,42 @@ FeatureSnapshot slotToFeatureSnapshot(
   );
 }
 
+/// 将已迁移类型化槽位 [SlotState<ReadResult<T>>] 投影为首页状态摘要快照（不含业务详情拷贝）。
+FeatureSnapshot readResultSlotToStatusSnapshot<T>(
+  FeatureId feature,
+  SlotState<ReadResult<T>> slot, {
+  required bool Function(T data) isEmpty,
+}) {
+  final res = slot.data;
+  final FeatureLoadStatus status;
+  if (slot.isBusy && res == null) {
+    status = FeatureLoadStatus.loading;
+  } else if (slot.issue != null && res == null) {
+    status = FeatureLoadStatus.failure;
+  } else if (res == null) {
+    status = slot.activity == SyncActivity.idle
+        ? FeatureLoadStatus.idle
+        : FeatureLoadStatus.loading;
+  } else if (slot.isBusy) {
+    status = FeatureLoadStatus.loading;
+  } else if (slot.stale || res.partialError != null) {
+    status = FeatureLoadStatus.stale;
+  } else if (isEmpty(res.data)) {
+    status = FeatureLoadStatus.empty;
+  } else {
+    status = FeatureLoadStatus.success;
+  }
+  return FeatureSnapshot(
+    feature: feature,
+    status: status,
+    error: slot.issue ?? res?.partialError,
+    resolvedRoute: res?.resolvedRoute,
+    updatedAt: slot.updatedAt ?? res?.evidence?.fetchedAt,
+    evidence: res?.evidence,
+    refining: slot.activity == SyncActivity.silentRevalidating && res != null,
+  );
+}
+
 FeatureSnapshot applyFeatureViewFilter(
   FeatureSnapshot base,
   FeatureQuery? query,
@@ -84,22 +120,6 @@ FeatureSnapshot applyFeatureViewFilter(
         ) when gradeMatchesView(record, view))
           detail,
     ];
-  } else if (view == FeatureQueryView.signinPending) {
-    filtered = base.details
-        .where(
-          (d) =>
-              d.presentation is SigninPresentation &&
-              (d.presentation! as SigninPresentation).signStatus == 0,
-        )
-        .toList(growable: false);
-  } else if (view == FeatureQueryView.signinCompleted) {
-    filtered = base.details
-        .where(
-          (d) =>
-              d.presentation is SigninPresentation &&
-              (d.presentation! as SigninPresentation).signStatus == 1,
-        )
-        .toList(growable: false);
   } else {
     return base;
   }

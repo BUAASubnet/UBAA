@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/features/coursework/signin_qr_sheet.dart';
+import 'package:ubaa_app/ubaa_app.dart' show ResourceStore;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import '../../support/write_harness.dart';
@@ -11,7 +12,7 @@ final _clock = Clock.fixed(DateTime.utc(2026, 11, 26, 7));
 final _sheet = find.byType(SigninQrSheet);
 
 void main() {
-  testWidgets('已签到课程使用 typed actionTarget 打开二维码且不轮询状态', (tester) async {
+  testWidgets('已签到课程使用 typed signinTarget 打开二维码且不轮询状态', (tester) async {
     await withClock(_clock, () async {
       final targets = <String>[];
       var checks = 0;
@@ -77,34 +78,22 @@ void main() {
       var reads = 0;
       await _mount(
         tester,
-        details: const [
-          FeatureDetail(
-            title: '缺失签到目标',
-            presentation: SigninPresentation(
-              courseId: 'public-course',
-              classBeginTime: '08:00',
-              classEndTime: '09:00',
-              signStatus: 0,
-            ),
-            fields: [
-              FeatureField(label: '课程 ID', value: 'legacy-target'),
-              FeatureField(label: '上课状态', value: '未上课'),
-            ],
+        courses: const [
+          SigninClass(
+            courseId: 'public-course',
+            courseName: '缺失签到目标',
+            classBeginTime: '08:00',
+            classEndTime: '09:00',
+            signStatus: 0,
+            signinEligibility: ActionEligibility.unknown,
           ),
-          FeatureDetail(
-            title: '未知签到状态',
-            presentation: SigninPresentation(
-              courseId: 'unknown-course',
-              actionTarget: 'unknown-target',
-              classBeginTime: '08:00',
-              classEndTime: '09:00',
-            ),
-            actions: [
-              SigninPerformAction(
-                scheduleId: 'unknown-target',
-                eligibility: ActionEligibility.unknown,
-              ),
-            ],
+          SigninClass(
+            courseId: 'unknown-course',
+            courseName: '未知签到状态',
+            signinTarget: 'unknown-target',
+            classBeginTime: '08:00',
+            classEndTime: '09:00',
+            signinEligibility: ActionEligibility.unknown,
           ),
         ],
         fetch: (_, _) async {
@@ -126,39 +115,36 @@ Future<void> _mount(
   required SigninCourseQrFetcher fetch,
   SigninStatusChecker? check,
   bool signed = false,
-  List<FeatureDetail>? details,
+  List<SigninClass>? courses,
 }) async {
+  final store = ResourceStore();
+  addTearDown(store.dispose);
+  store.signinToday.seed(
+    ReadResult<List<SigninClass>>(
+      resolvedRoute: ConnectionMode.direct,
+      data:
+          courses ??
+          [
+            SigninClass(
+              courseId: 'synthetic-course',
+              courseName: '合成课程',
+              signinTarget: 'synthetic-target',
+              classBeginTime: '15:00',
+              classEndTime: '17:00',
+              signStatus: signed ? 1 : 0,
+              signinEligibility: ActionEligibility.allowed,
+            ),
+          ],
+    ),
+    updatedAt: clock.now(),
+  );
   await tester.pumpWidget(
     MaterialApp(
       theme: UbaaTheme.light(),
       home: coordinatedShell(
         user: const UserSummary(username: 'synthetic'),
-        snapshots: {
-          FeatureId.signin: FeatureSnapshot(
-            feature: FeatureId.signin,
-            status: FeatureLoadStatus.success,
-            details:
-                details ??
-                [
-                  FeatureDetail(
-                    title: '合成课程',
-                    presentation: SigninPresentation(
-                      courseId: 'synthetic-course',
-                      actionTarget: 'synthetic-target',
-                      classBeginTime: '15:00',
-                      classEndTime: '17:00',
-                      signStatus: signed ? 1 : 0,
-                    ),
-                    actions: const [
-                      SigninPerformAction(
-                        scheduleId: 'legacy-target',
-                        eligibility: ActionEligibility.allowed,
-                      ),
-                    ],
-                  ),
-                ],
-          ),
-        },
+        store: store,
+        snapshots: const {},
         onRefresh: () async {},
         onRetryFeature: (_) async {},
         onFetchSigninQr: fetch,

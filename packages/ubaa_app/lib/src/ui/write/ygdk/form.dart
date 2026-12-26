@@ -19,12 +19,14 @@ class _YgdkFormPage extends StatefulWidget {
     required this.onPickPhoto,
     this.onCapturePhoto,
     required this.data,
+    this.classifyId,
     this.initialAction,
   });
-  final List<FeatureDetail> items;
+  final List<YgdkItem> items;
   final YgdkPhotoPicker? onPickPhoto;
   final YgdkPhotoPicker? onCapturePhoto;
   final YgdkFormContext data;
+  final int? classifyId;
   final YgdkSubmitAction? initialAction;
   @override
   State<_YgdkFormPage> createState() => _YgdkFormPageState();
@@ -42,20 +44,32 @@ class _YgdkFormPageState extends State<_YgdkFormPage> {
   String? _error;
   bool _picking = false;
 
-  List<FeatureDetail> get _validItems => widget.items.where((d) {
-    final a = d.action<YgdkSubmitAction>();
-    return a?.hasCanonicalTarget == true &&
-        widget.items.where((other) {
-              final b = other.action<YgdkSubmitAction>();
-              return b != null && uiYgdkItemKey(a!) == uiYgdkItemKey(b);
-            }).length ==
-            1;
-  }).toList();
+  YgdkSubmitAction? _actionFor(YgdkItem item) => item.submitAction(
+    writesEnabled: true,
+    expectedClassifyId: widget.classifyId,
+  );
 
-  FeatureDetail? get _selected {
-    for (final d in _validItems) {
-      if (uiYgdkItemKey(d.action<YgdkSubmitAction>()!) == draft.itemKey)
-        return d;
+  List<YgdkItem> get _validItems {
+    final counts = <String, int>{};
+    for (final item in widget.items) {
+      final action = _actionFor(item);
+      if (action != null) {
+        final key = uiYgdkItemKey(action);
+        counts.update(key, (count) => count + 1, ifAbsent: () => 1);
+      }
+    }
+    return [
+      for (final item in widget.items)
+        if (_actionFor(item) case final action?
+            when action.hasCanonicalTarget &&
+                counts[uiYgdkItemKey(action)] == 1)
+          item,
+    ];
+  }
+
+  YgdkItem? get _selected {
+    for (final item in _validItems) {
+      if (uiYgdkItemKey(_actionFor(item)!) == draft.itemKey) return item;
     }
     return null;
   }
@@ -93,34 +107,27 @@ class _YgdkFormPageState extends State<_YgdkFormPage> {
     super.dispose();
   }
 
-  String _itemName(FeatureDetail detail) =>
-      detail.presentation is YgdkItemPresentation
-      ? (detail.presentation as YgdkItemPresentation).name
-      : detail.title;
-
   Future<void> _chooseItem() async {
-    final selected = await showUiSheet<FeatureDetail>(
+    final validItems = _validItems;
+    final selected = await showUiSheet<YgdkItem>(
       context,
       builder: (context) => UiSheetBody(
         title: '选择运动项目',
         children: [
-          for (final d in widget.items)
+          for (final item in widget.items)
             ListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(_itemName(d)),
-              enabled: _validItems.contains(d),
-              subtitle: _validItems.contains(d) ? null : const Text('当前不可提交'),
-              onTap: () => Navigator.pop(context, d),
+              title: Text(item.name),
+              enabled: validItems.contains(item),
+              subtitle: validItems.contains(item) ? null : const Text('当前不可提交'),
+              onTap: () => Navigator.pop(context, item),
             ),
           if (widget.items.isEmpty) const Text('暂无可用运动项目'),
         ],
       ),
     );
     if (_valid && selected != null && _validItems.contains(selected)) {
-      setState(
-        () =>
-            draft.itemKey = uiYgdkItemKey(selected.action<YgdkSubmitAction>()!),
-      );
+      setState(() => draft.itemKey = uiYgdkItemKey(_actionFor(selected)!));
     }
   }
 
@@ -140,7 +147,7 @@ class _YgdkFormPageState extends State<_YgdkFormPage> {
         _section('运动项目', description: '留空时使用默认运动项目', [
           OutlinedButton(
             onPressed: _chooseItem,
-            child: Text(selected == null ? '选择运动项目' : _itemName(selected)),
+            child: Text(selected == null ? '选择运动项目' : selected.name),
           ),
         ]),
         _section('时间', description: '全部留空时自动生成一小时时间段', [

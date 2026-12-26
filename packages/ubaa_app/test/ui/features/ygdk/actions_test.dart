@@ -9,7 +9,8 @@ import '../../support/ui/ygdk_writes.dart'
         fixtureOpenYgdkDetails,
         fixturePumpYgdkShell,
         fixtureValidYgdkPhoto,
-        fixtureYgdkSnapshots;
+        fixtureYgdkSnapshots,
+        fixtureYgdkStore;
 import '../../support/write_harness.dart';
 
 void _registerYgdkWriteResultTests() {
@@ -22,7 +23,7 @@ void _registerYgdkWriteResultTests() {
     );
     await tester.pumpAndSettle();
     await fixtureOpenYgdkDetails(tester);
-    await tester.tap(find.widgetWithText(OutlinedButton, '阳光打卡'));
+    await tester.tap(find.byTooltip('新增打卡'));
     await tester.pumpAndSettle();
     final button = find.widgetWithText(FilledButton, '提交打卡');
     ScaffoldMessenger.of(tester.element(button)).showSnackBar(
@@ -45,13 +46,14 @@ void _registerYgdkWriteResultTests() {
       );
       await fixtureOpenYgdkDetails(tester);
       expect(
-        find.widgetWithText(OutlinedButton, '阳光打卡'),
+        find.byTooltip('新增打卡'),
         findsNothing,
         reason: '缺少 $missing 时必须 fail-closed',
       );
 
       final missingCapability = ValueNotifier<String?>(null);
       var submitCalls = 0;
+      final store = fixtureYgdkStore();
       await tester.pumpWidget(
         MaterialApp(
           theme: UbaaTheme.light(),
@@ -60,6 +62,7 @@ void _registerYgdkWriteResultTests() {
             builder: (context, unavailable, _) => coordinatedShell(
               key: ValueKey('confirm-missing-$missing'),
               user: const UserSummary(username: 'student'),
+              store: store,
               snapshots: fixtureYgdkSnapshots(),
               onRefresh: () async {},
               onRetryFeature: (_) async {},
@@ -182,6 +185,7 @@ void _registerYgdkWriteResultTests() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
+          store: fixtureYgdkStore(),
           snapshots: fixtureYgdkSnapshots(),
           onRefresh: () async {},
           onRetryFeature: (_) async {},

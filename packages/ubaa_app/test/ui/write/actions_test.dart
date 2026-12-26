@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/features/coursework/signin_qr_sheet.dart';
+import 'package:ubaa_app/ubaa_app.dart' show ResourceStore;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import '../support/write_harness.dart';
@@ -133,11 +134,24 @@ void _registerInitialWriteTests() {
     '每日课程点二维码打开面板且不触发写入',
     (tester) =>
         withClock(Clock.fixed(DateTime.utc(2026, 10, 29, 0, 10)), () async {
-          final snapshots = _signinSnapshots(
-            const SigninPerformAction(
-              scheduleId: 'schedule-7',
-              eligibility: ActionEligibility.allowed,
+          final store = ResourceStore();
+          addTearDown(store.dispose);
+          store.signinToday.seed(
+            const ReadResult<List<SigninClass>>(
+              resolvedRoute: ConnectionMode.direct,
+              data: [
+                SigninClass(
+                  courseId: '展示课程编号',
+                  courseName: '每日课程',
+                  signinTarget: 'qr-target',
+                  classBeginTime: '08:00',
+                  classEndTime: '09:40',
+                  signStatus: 0,
+                  signinEligibility: ActionEligibility.allowed,
+                ),
+              ],
             ),
+            updatedAt: clock.now(),
           );
           var writeCalls = 0;
           final reads = <(String, Duration)>[];
@@ -146,14 +160,15 @@ void _registerInitialWriteTests() {
               theme: UbaaTheme.light(),
               home: coordinatedShell(
                 user: const UserSummary(username: 'student'),
-                snapshots: snapshots,
+                store: store,
+                snapshots: const {},
                 onRefresh: () async {},
                 onRetryFeature: (_) async {},
                 onFetchSigninQr: (scheduleId, offset) async {
                   reads.add((scheduleId, offset));
                   return '合成二维码';
                 },
-                onScanSignin: (_, __) async {
+                onScanSignin: (_, _) async {
                   writeCalls++;
                   throw StateError('二维码入口不应提交写入');
                 },
@@ -175,31 +190,6 @@ void _registerInitialWriteTests() {
         }),
   );
 }
-
-Map<FeatureId, FeatureSnapshot> _signinSnapshots(SigninPerformAction action) =>
-    {
-      FeatureId.signin: FeatureSnapshot(
-        feature: FeatureId.signin,
-        status: FeatureLoadStatus.success,
-        details: [
-          FeatureDetail(
-            title: '每日课程',
-            presentation: const SigninPresentation(
-              courseId: '展示课程编号',
-              actionTarget: 'qr-target',
-              classBeginTime: '08:00',
-              classEndTime: '09:40',
-              signStatus: 0,
-            ),
-            fields: const [
-              FeatureField(label: '课程 ID', value: '误导目标'),
-              FeatureField(label: '上课状态', value: '已上课'),
-            ],
-            actions: [action],
-          ),
-        ],
-      ),
-    };
 
 void main() {
   _registerInitialWriteTests();

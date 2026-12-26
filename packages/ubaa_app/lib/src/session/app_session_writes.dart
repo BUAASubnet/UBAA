@@ -197,11 +197,10 @@ mixin AppSessionWrites {
     );
     final slot = writeStore.signinToday.value;
     if (slot.issue != null) throw slot.issue!;
-    final details = slot.data?.details ?? const <FeatureDetail>[];
-    for (final detail in details) {
-      final p = detail.presentation;
-      if (p is SigninPresentation && p.courseId == courseId) {
-        return p.signStatus == 1;
+    final courses = slot.data?.data ?? const <SigninClass>[];
+    for (final course in courses) {
+      if (course.courseId == courseId) {
+        return course.signStatus == 1;
       }
     }
     return false;

@@ -90,22 +90,21 @@ void main() {
             onOpenSchool: (_) => fail('上课入口应直接打开二维码'),
             display: AgendaDisplayOptions(agendaClock: Clock(() => instant)),
             school: AgendaSchoolOptions(
-              signinSnapshot: const FeatureSnapshot(
-                feature: FeatureId.signin,
-                status: FeatureLoadStatus.success,
-                resolvedRoute: ConnectionMode.direct,
-                details: [
-                  FeatureDetail(
-                    title: '合成课程',
-                    presentation: SigninPresentation(
+              signinState: const SlotState<ReadResult<List<SigninClass>>>(
+                data: ReadResult<List<SigninClass>>(
+                  resolvedRoute: ConnectionMode.direct,
+                  data: [
+                    SigninClass(
                       courseId: 'signin',
-                      actionTarget: 'qr-target',
+                      courseName: '合成课程',
+                      signinTarget: 'qr-target',
                       signStatus: 0,
                       classBeginTime: '09:00',
                       classEndTime: '10:00',
+                      signinEligibility: ActionEligibility.allowed,
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               signin: (
                 scan: (target, _) async {
@@ -174,22 +173,21 @@ void main() {
             onOpenSchool: (_) => fail('二维码入口应直接打开面板'),
             display: AgendaDisplayOptions(agendaClock: Clock(() => instant)),
             school: AgendaSchoolOptions(
-              signinSnapshot: const FeatureSnapshot(
-                feature: FeatureId.signin,
-                status: FeatureLoadStatus.success,
-                resolvedRoute: ConnectionMode.direct,
-                details: [
-                  FeatureDetail(
-                    title: '合成课程',
-                    presentation: SigninPresentation(
+              signinState: const SlotState<ReadResult<List<SigninClass>>>(
+                data: ReadResult<List<SigninClass>>(
+                  resolvedRoute: ConnectionMode.direct,
+                  data: [
+                    SigninClass(
                       courseId: 'signin',
-                      actionTarget: 'qr-target',
+                      courseName: '合成课程',
+                      signinTarget: 'qr-target',
                       signStatus: 1,
                       classBeginTime: '09:00',
                       classEndTime: '10:00',
+                      signinEligibility: ActionEligibility.denied,
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               signin: (
                 fetchQr: (target, _) async {

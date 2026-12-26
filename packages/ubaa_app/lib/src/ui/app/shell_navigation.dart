@@ -436,7 +436,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   Widget _buildAgendaTab() {
     Widget buildWithLive(
       AgendaLiveState live,
-      FeatureSnapshot? signinSnapshot,
+      SlotState<ReadResult<List<SigninClass>>>? signinState,
     ) => _courseEntries(
       live.term,
       AgendaView(
@@ -467,7 +467,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         school: AgendaSchoolOptions(
           prepareSync: _host.agenda.prepareSync,
           failure: live.failure,
-          signinSnapshot: signinSnapshot,
+          signinState: signinState,
           signin: _host.signin,
           onRefreshSchool: () => _joinRefresh('home-core', _host.refresh),
           onImportSchedule: _importAgendaSchedule,
@@ -479,13 +479,13 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     );
 
     Widget wrapSignin(AgendaLiveState live) {
-      final signinListenable = _host.snapshotListenables[FeatureId.signin];
-      if (signinListenable == null) {
-        return buildWithLive(live, _host.snapshots[FeatureId.signin]);
+      final signinSlot = _host.store?.signinToday;
+      if (signinSlot == null) {
+        return buildWithLive(live, null);
       }
-      return ValueListenableBuilder<FeatureSnapshot>(
-        valueListenable: signinListenable,
-        builder: (_, signinSnapshot, _) => buildWithLive(live, signinSnapshot),
+      return ValueListenableBuilder<SlotState<ReadResult<List<SigninClass>>>>(
+        valueListenable: signinSlot,
+        builder: (_, signinState, _) => buildWithLive(live, signinState),
       );
     }
 

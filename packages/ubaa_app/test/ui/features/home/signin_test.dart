@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show ResourceStore;
 import 'package:ubaa_app/src/ui/features/coursework/signin_qr_sheet.dart';
 import 'package:ubaa_app/src/ui/features/home/todo_card.dart';
 import '../../support/home_harness.dart';
@@ -136,12 +137,14 @@ void main() {
                 statusLabel: '未签到',
                 timeLabel: '合成时段',
                 sortTime: request.now,
-                signin: const SigninPresentation(
+                signin: const SigninClass(
                   courseId: 'synthetic-course',
-                  actionTarget: 'old-target',
+                  courseName: '午夜前上课',
+                  signinTarget: 'old-target',
                   classBeginTime: '23:50',
                   classEndTime: '23:59:59',
                   signStatus: 0,
+                  signinEligibility: ActionEligibility.allowed,
                 ),
               ),
             ]),
@@ -257,44 +260,54 @@ Future<Scenario> mount(
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
   final state = Scenario();
+  final store = ResourceStore();
+  addTearDown(store.dispose);
+  var courses = <SigninClass>[
+    for (var index = 1; index <= 2; index++)
+      SigninClass(
+        courseId: 'display-$index',
+        courseName: '课程$index',
+        signinTarget: 'canonical-$index',
+        classBeginTime: '14:00',
+        classEndTime: '17:00',
+        signStatus: signed && index == 1 ? 1 : 0,
+        signinEligibility: ActionEligibility.allowed,
+      ),
+  ];
+  void seedSignin({required bool isStale}) {
+    store.signinToday.seed(
+      ReadResult<List<SigninClass>>(
+        data: courses,
+        resolvedRoute: ConnectionMode.direct,
+      ),
+      updatedAt: clock.now(),
+      stale: isStale,
+    );
+  }
+
+  seedSignin(isStale: stale);
   final snapshots = {
     for (final feature in FeatureId.values)
       feature: FeatureSnapshot(
         feature: feature,
         status: FeatureLoadStatus.empty,
       ),
-    FeatureId.signin: FeatureSnapshot(
-      feature: FeatureId.signin,
-      status: stale ? FeatureLoadStatus.stale : FeatureLoadStatus.success,
-      details: [
-        for (var index = 1; index <= 2; index++)
-          FeatureDetail(
-            title: '课程$index',
-            presentation: SigninPresentation(
-              courseId: 'display-$index',
-              actionTarget: 'canonical-$index',
-              classBeginTime: '14:00',
-              classEndTime: '17:00',
-              signStatus: signed && index == 1 ? 1 : 0,
-            ),
-          ),
-      ],
-    ),
   };
   await tester.pumpWidget(
     MaterialApp(
       home: StatefulBuilder(
         builder: (_, rebuild) => coordinatedShell(
           user: const UserSummary(username: 'synthetic'),
+          store: store,
           snapshots: snapshots,
           onRefresh: () async {},
           onRetryFeature: (feature) async {
             state.refreshes++;
-            rebuild(
-              () => snapshots[feature] = snapshots[feature]!.copyWith(
-                status: FeatureLoadStatus.success,
-              ),
-            );
+            rebuild(() {
+              if (feature == FeatureId.signin) {
+                seedSignin(isStale: false);
+              }
+            });
           },
           onFeatureQuery: (_, _) async {},
           onFetchSigninQr: (target, _) async {
@@ -313,16 +326,11 @@ Future<Scenario> mount(
                   final signed = await check(target);
                   if (signed) {
                     rebuild(() {
-                      final snapshot = snapshots[FeatureId.signin]!;
-                      snapshots[FeatureId.signin] = snapshot.copyWith(
-                        details: [
-                          for (final detail in snapshot.details)
-                            if ((detail.presentation as SigninPresentation)
-                                    .actionTarget !=
-                                target)
-                              detail,
-                        ],
-                      );
+                      courses = [
+                        for (final course in courses)
+                          if (course.signinTarget != target) course,
+                      ];
+                      seedSignin(isStale: false);
                     });
                   }
                   return signed;

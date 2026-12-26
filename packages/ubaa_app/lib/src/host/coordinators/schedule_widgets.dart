@@ -203,8 +203,7 @@ final class ScheduleWidgetCoordinator {
                 final settings = reminder.owner == owner
                     ? reminder.settings
                     : const YgdkReminderSettings(enabled: false);
-                final overview = _auth.store.ygdk.value.data?.overview;
-                final progress = overview is YgdkOverview ? overview : null;
+                final progress = _auth.store.ygdk.value.data?.data.summary;
                 final week = homeWeekOn(weeks, day);
                 final ygdkEnabled =
                     settings.enabled &&
@@ -225,7 +224,7 @@ final class ScheduleWidgetCoordinator {
                           settings.weekDoneKey ==
                               '${week.responseTerm}:${week.number}'),
                   ygdkTermDone:
-                      (progress?.termCount ?? 0) >= 16 ||
+                      (progress?.observedTermCount ?? 0) >= 16 ||
                       (agendaTerm.isNotEmpty &&
                           settings.termDoneKey == agendaTerm),
                 );

@@ -123,11 +123,11 @@ void main() {
   testWidgets('每日课程通过宿主调用注入的扫码能力并刷新状态', (tester) {
     return withClock(Clock.fixed(DateTime.utc(2026, 11, 19, 0, 10)), () async {
       var committed = false;
-      final client = FakeBridgeSessionClient(accountId: 'synthetic')
-        ..onFetchCoreSlot = (id, _, _) async {
-          if (id != CoreSlotId.signinToday) return const FeatureResult.empty();
-          return _signinResult(committed ? 1 : 0);
-        };
+      final client = FakeBridgeSessionClient(accountId: 'synthetic');
+      client.onFetchCoreSlot = (id, _, _) async {
+        if (id != CoreSlotId.signinToday) return client.defaultCoreValue(id);
+        return _signinResult(committed ? 1 : 0);
+      };
       client.remoteCoreData[CoreSlotId.signinToday] = _signinResult(0);
       final scanner = MemoryQrScanner(value: '合成的相机识别内容');
       await tester.pumpWidget(
@@ -161,40 +161,30 @@ void main() {
 
       expect(scanner.scanCount, 1);
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      final row = shell
-          .host
-          .snapshotListenables[FeatureId.signin]!
-          .value
-          .details
-          .single;
-      expect((row.presentation as SigninPresentation).signStatus, 1);
+      final row = shell.host.store!.signinToday.value.data!.data.single;
+      expect(row.signStatus, 1);
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });
 }
 
-FeatureResult _signinResult(int signStatus) => FeatureResult.success(
-  details: [
-    FeatureDetail(
-      title: '合成课程',
-      presentation: SigninPresentation(
-        courseId: '1',
-        actionTarget: '1',
-        classBeginTime: '08:00',
-        classEndTime: '09:40',
-        signStatus: signStatus,
-      ),
-      actions: [
-        SigninPerformAction(
-          scheduleId: '1',
-          eligibility: signStatus == 1
+ReadResult<List<SigninClass>> _signinResult(int signStatus) =>
+    ReadResult<List<SigninClass>>(
+      resolvedRoute: ConnectionMode.direct,
+      data: [
+        SigninClass(
+          courseId: '1',
+          courseName: '合成课程',
+          classBeginTime: '08:00',
+          classEndTime: '09:40',
+          signStatus: signStatus,
+          signinTarget: '1',
+          signinEligibility: signStatus == 1
               ? ActionEligibility.denied
               : ActionEligibility.allowed,
         ),
       ],
-    ),
-  ],
-);
+    );
 
 class _ScanClient extends FakeBridgeSessionClient {
   final handle = _ScanHandle();

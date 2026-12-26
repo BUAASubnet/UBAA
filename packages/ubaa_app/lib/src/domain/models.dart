@@ -9,6 +9,7 @@ export 'feature/query.dart';
 export 'feature/result.dart';
 export 'feature/classroom_info.dart';
 export 'feature/evaluation_write.dart';
+export 'feature/ygdk_write.dart';
 export 'feature/space_record.dart';
 export 'feature/presentation.dart';
 export 'feature/read_navigation.dart';

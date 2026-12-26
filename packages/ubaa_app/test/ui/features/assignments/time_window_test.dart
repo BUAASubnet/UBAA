@@ -2,7 +2,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/src/ui/features/coursework/course_participation.dart';
+import 'package:ubaa_app/src/ui/features/signin/course_list.dart';
 import 'package:ubaa_app/src/ui/features/coursework/signin_qr_sheet.dart';
 import 'package:ubaa_app/src/ui/common/tag.dart';
 import 'package:ubaa_app/ui.dart' show SigninScanRunner;
@@ -17,12 +17,14 @@ void main() {
       int? status = 0,
       String? target = '课次',
     }) => signinPhase(
-      SigninPresentation(
+      SigninClass(
         courseId: '合成课程',
-        actionTarget: target,
+        courseName: '合成课程',
+        signinTarget: target,
         classBeginTime: begin,
         classEndTime: end,
         signStatus: status,
+        signinEligibility: ActionEligibility.unknown,
       ),
       homeCampusTime(DateTime.utc(2026, 10, 28, hour - 8, minute)),
     );
@@ -172,27 +174,18 @@ Widget _signinCard({
   SigninScanRunner? scan,
 }) => MaterialApp(
   home: Scaffold(
-    body: CourseParticipationContent(
-      feature: FeatureId.signin,
-      details: [
-        FeatureDetail(
-          title: '合成课程',
-          presentation: SigninPresentation(
-            courseId: '展示课程编号',
-            actionTarget: scheduleId,
-            classBeginTime: begin,
-            classEndTime: end,
-            signStatus: signed ? 1 : 0,
-          ),
-          actions: [
-            SigninPerformAction(
-              scheduleId: scheduleId,
-              eligibility: eligibility,
-            ),
-          ],
+    body: SigninCourseList(
+      courses: [
+        SigninClass(
+          courseId: '展示课程编号',
+          courseName: '合成课程',
+          signinTarget: scheduleId,
+          classBeginTime: begin,
+          classEndTime: end,
+          signStatus: signed ? 1 : 0,
+          signinEligibility: eligibility,
         ),
       ],
-      evaluationRow: (_) => const SizedBox(),
       signin: (fetchQr: fetch, checkStatus: check, scan: scan, saveQr: null),
     ),
   ),

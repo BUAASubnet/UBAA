@@ -66,20 +66,25 @@ void _registerWriteCoordinationTests() {
     final accounts = await widgetAccounts(tester);
     final backend = FixtureRecordingBackend()..signedIn = true;
     backend.client.remoteCoreData[CoreSlotId.ygdk] =
-        const FeatureResult.success(
-          summary: '已加载',
-          details: <FeatureDetail>[
-            FeatureDetail(
-              title: '跑步项目',
-              actions: <FeatureAction>[
-                YgdkSubmitAction(
-                  classifyId: 31,
-                  itemId: 7,
-                  eligibility: ActionEligibility.allowed,
-                ),
-              ],
-            ),
-          ],
+        const ReadResult<YgdkOverview>(
+          resolvedRoute: ConnectionMode.direct,
+          data: YgdkOverview(
+            complete: true,
+            retainedCounts: false,
+            summary: YgdkTermSummary(termCount: 0, termCountUnobserved: false),
+            classifyId: 31,
+            classifyName: '体育',
+            defaultItemId: 7,
+            defaultItemName: '跑步项目',
+            items: <YgdkItem>[
+              YgdkItem(
+                itemId: 7,
+                name: '跑步项目',
+                submitEligibility: ActionEligibility.allowed,
+                submitTarget: YgdkSubmitTarget(classifyId: 31, itemId: 7),
+              ),
+            ],
+          ),
         );
     final picker = _DeferredHostPhotoPicker();
     await tester.pumpWidget(
@@ -103,7 +108,7 @@ void _registerWriteCoordinationTests() {
     await tester.pumpAndSettle();
     await tester.tap(ygdkCard);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(OutlinedButton, '阳光打卡'));
+    await tester.tap(find.byTooltip('新增打卡'));
     await tester.pumpAndSettle();
     expect(
       find.descendant(of: find.byType(Dialog), matching: find.text('填写阳光打卡信息')),

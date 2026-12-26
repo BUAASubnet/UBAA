@@ -1,9 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/src/bridge/features/signin/projection.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart' show SigninClass;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -61,15 +59,14 @@ void main() {
   test('确认校区前保留待定，完整空缓存刷新失败后保留原观测', () async {
     var now = DateTime.utc(2026, 12, 8);
     final at = now.subtract(const Duration(hours: 1));
-    final cached = FeatureResult.empty(
-      evidence: DataEvidence(
-        accountId: 'fixture',
-        origin: DataOrigin.persisted,
-        fetchedAt: at,
-        complete: true,
-        savedForOffline: true,
-      ),
+    final cachedEvidence = DataEvidence(
+      accountId: 'fixture',
+      origin: DataOrigin.persisted,
+      fetchedAt: at,
+      complete: true,
+      savedForOffline: true,
     );
+    final cached = FeatureResult.empty(evidence: cachedEvidence);
     final client = FakeBridgeSessionClient()
       ..onProjectHomeTodos = (_) async => const [];
     final store = ResourceStore(client: client, now: () => now);
@@ -77,8 +74,6 @@ void main() {
     for (final id in [
       CoreSlotId.spocAssignments,
       CoreSlotId.judgeSummaries,
-      CoreSlotId.ygdk,
-      CoreSlotId.signinToday,
       CoreSlotId.cgyyOrders,
       CoreSlotId.bykcChosen,
       CoreSlotId.exams,
@@ -86,6 +81,29 @@ void main() {
     ]) {
       store.coreSlot(id).seed(cached, updatedAt: at);
     }
+    store.ygdk.seed(
+      ReadResult<YgdkOverview>(
+        data: const YgdkOverview(
+          complete: true,
+          retainedCounts: false,
+          summary: YgdkTermSummary(termCount: 0, termCountUnobserved: false),
+          classifyId: 0,
+          classifyName: '',
+          defaultItemId: 0,
+          defaultItemName: '',
+          items: <YgdkItem>[],
+        ),
+        evidence: cachedEvidence,
+      ),
+      updatedAt: at,
+    );
+    store.signinToday.seed(
+      ReadResult<List<SigninClass>>(
+        data: const <SigninClass>[],
+        evidence: cachedEvidence,
+      ),
+      updatedAt: at,
+    );
     store.setAccountScope(
       const AccountScope(
         campusPreference: CampusPreference.auto,
@@ -676,9 +694,9 @@ void main() {
           signinEligibility: ActionEligibility.allowed,
         ),
       ];
-      final mappedSignin = bridgeMapSigninHome(
-        signinItems,
-        ConnectionMode.direct,
+      final mappedSignin = ReadResult<List<SigninClass>>(
+        data: signinItems,
+        resolvedRoute: ConnectionMode.direct,
         evidence: DataEvidence(
           accountId: 'fixture',
           origin: DataOrigin.online,
@@ -713,9 +731,9 @@ void main() {
       expect(store.exams.isStale(now), isFalse);
 
       // 无显式 scopeDate 时也按 evidence.fetchedAt 的校园日期跨日失效。
-      final signinWithoutScopeDate = bridgeMapCachedSignin(
-        signinItems,
-        ConnectionMode.direct,
+      final signinWithoutScopeDate = ReadResult<List<SigninClass>>(
+        data: signinItems,
+        resolvedRoute: ConnectionMode.direct,
         evidence: DataEvidence(
           accountId: 'fixture',
           origin: DataOrigin.persisted,

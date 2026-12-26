@@ -1,3 +1,5 @@
+import 'package:ubaa_bindings/ubaa_bindings.dart' show YgdkItem;
+
 import 'common/route.dart';
 import 'feature/result.dart';
 import 'write/actions.dart';
@@ -42,7 +44,7 @@ final class AiBusinessInteraction {
   final Future<String?> Function(String target)? reason;
   final AiBusinessScan? scan;
 
-  final Future<YgdkSubmitInput?> Function(List<FeatureDetail> items)? sport;
+  final Future<YgdkSubmitInput?> Function(List<YgdkItem> items)? sport;
   final Future<CgyySubmitInput?> Function(AiVenueForm form)? venue;
   final Future<HangzhouCgyySubmitInput?> Function(AiHangzhouForm form)?
   hangzhou;

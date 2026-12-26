@@ -313,12 +313,6 @@ Iterable<String> uiAcademicSearchValues(Object? p) => switch (p) {
     p.type,
     p.taskId,
   ].whereType<String>(),
-  SigninPresentation p => [
-    p.courseId,
-    p.classBeginTime,
-    p.classEndTime,
-    p.signStatus?.toString(),
-  ].whereType<String>(),
   _ => const [],
 };
 

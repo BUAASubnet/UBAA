@@ -7,9 +7,7 @@ import '../support/write_harness.dart';
 
 void main() {
   for (final (feature, label, chip, expected) in [
-    (FeatureId.signin, '每日课程', '未上课', FeatureQueryView.signinPending),
     (FeatureId.grades, '成绩', '已出成绩', FeatureQueryView.gradesScored),
-    (FeatureId.evaluation, '评教', '待评课程', FeatureQueryView.evaluationPending),
   ]) {
     testWidgets('$label筛选点选$chip即提交派生视图', (tester) async {
       final received = await _mountAndSelectFilter(

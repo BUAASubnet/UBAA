@@ -148,8 +148,12 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
       staleTime: stale,
       backing: backing,
     ),
-    CoreSlotId.scheduleToday ||
-    CoreSlotId.signinToday => ResourceSlot<FeatureResult>(
+    CoreSlotId.scheduleToday => ResourceSlot<FeatureResult>(
+      staleTime: stale,
+      backing: backing,
+      isDataStale: isScopeDateStale,
+    ),
+    CoreSlotId.signinToday => ResourceSlot<ReadResult<List<SigninClass>>>(
       staleTime: stale,
       backing: backing,
       isDataStale: isScopeDateStale,
@@ -159,13 +163,16 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
         staleTime: stale,
         backing: backing,
       ),
+    CoreSlotId.ygdk => ResourceSlot<ReadResult<YgdkOverview>>(
+      staleTime: stale,
+      backing: backing,
+    ),
     CoreSlotId.scheduleWeek ||
     CoreSlotId.scheduleWeeks ||
     CoreSlotId.scheduleTerms ||
     CoreSlotId.examTerms ||
     CoreSlotId.spocAssignments ||
     CoreSlotId.judgeSummaries ||
-    CoreSlotId.ygdk ||
     CoreSlotId.bykcChosen ||
     CoreSlotId.cgyyOrders ||
     CoreSlotId.exams ||
@@ -261,11 +268,19 @@ HomeTodoRequest buildHomeTodoRequestFromSlots(
 
   put(FeatureId.spoc, CoreSlotId.spocAssignments);
   put(FeatureId.judge, CoreSlotId.judgeSummaries);
-  put(FeatureId.ygdk, CoreSlotId.ygdk);
-  put(FeatureId.signin, CoreSlotId.signinToday);
   put(FeatureId.bykc, CoreSlotId.bykcChosen);
   put(FeatureId.cgyy, CoreSlotId.cgyyOrders);
   put(FeatureId.exam, CoreSlotId.exams);
+
+  final ygdkState = applicable.contains(CoreSlotId.ygdk)
+      ? (slots[CoreSlotId.ygdk]! as ResourceSlot<ReadResult<YgdkOverview>>)
+            .value
+      : null;
+  final signinState = applicable.contains(CoreSlotId.signinToday)
+      ? (slots[CoreSlotId.signinToday]!
+                as ResourceSlot<ReadResult<List<SigninClass>>>)
+            .value
+      : null;
 
   WeekPresentation? currentWeek;
   final weeksRes = stateOf(CoreSlotId.scheduleWeeks).data;
@@ -280,6 +295,8 @@ HomeTodoRequest buildHomeTodoRequestFromSlots(
   }
   return HomeTodoRequest(
     snapshots: snapshots,
+    ygdk: ygdkState,
+    signinToday: signinState,
     now: now,
     accountId: accountId,
     currentWeek: currentWeek,
@@ -537,10 +554,19 @@ bool homeAccountScopeResolved(AccountScope scope) =>
     (scope.campusPreference != CampusPreference.auto ||
         scope.detectedCampus != null);
 
-bool isCompleteHomeSource(SlotState<FeatureResult> slot) =>
-    slot.hasData &&
-    (slot.data?.evidence?.complete == true ||
-        (slot.data?.error == null && slot.data?.evidence == null));
+UiError? _slotDataError(Object? data) => switch (data) {
+  ReadMetadata(:final partialError) => partialError,
+  FeatureResult(:final error) => error,
+  _ => null,
+};
+
+bool isCompleteHomeSource(SlotState<dynamic> slot) {
+  if (!slot.hasData) return false;
+  final data = slot.data;
+  final evidence = slotReadEvidence(data);
+  return evidence?.complete == true ||
+      (_slotDataError(data) == null && evidence == null);
+}
 
 HomeTodosReadiness homeReadinessFromSlots(
   Map<CoreSlotId, ResourceSlot<dynamic>> slots,
@@ -550,7 +576,7 @@ HomeTodosReadiness homeReadinessFromSlots(
   final sources = filterSlotsForAccountScope(
     kHomeTodoSourceSlots,
     accountScope,
-  ).map((id) => (slots[id]! as ResourceSlot<FeatureResult>).value);
+  ).map((id) => slots[id]!.value);
   if (homeAccountScopeResolved(accountScope) &&
       sources.every(isCompleteHomeSource) &&
       todos.hasData) {
@@ -559,8 +585,8 @@ HomeTodosReadiness homeReadinessFromSlots(
         sources.any(
           (source) =>
               source.issue != null ||
-              source.data?.error != null ||
-              source.data?.evidence?.origin == DataOrigin.persisted,
+              _slotDataError(source.data) != null ||
+              slotReadEvidence(source.data)?.origin == DataOrigin.persisted,
         );
     return cached ? HomeTodosReadiness.cached : HomeTodosReadiness.settled;
   }
@@ -569,8 +595,8 @@ HomeTodosReadiness homeReadinessFromSlots(
       sources.any(
         (s) =>
             s.issue != null ||
-            s.data?.error != null ||
-            s.data?.evidence?.complete == false,
+            _slotDataError(s.data) != null ||
+            slotReadEvidence(s.data)?.complete == false,
       )) {
     return HomeTodosReadiness.failed;
   }
@@ -648,8 +674,8 @@ DateTime? homeObservationTime(
 ) {
   DateTime? latest;
   for (final id in filterSlotsForAccountScope(kHomeTodoSourceSlots, scope)) {
-    final state = (slots[id]! as ResourceSlot<FeatureResult>).value;
-    final at = state.data?.evidence?.fetchedAt ?? state.updatedAt;
+    final state = slots[id]!.value;
+    final at = slotReadEvidence(state.data)?.fetchedAt ?? state.updatedAt;
     if (at != null && (latest == null || at.isAfter(latest))) latest = at;
   }
   return latest;
@@ -668,13 +694,17 @@ bool shouldRetainCompleteSpoc(Object? previous, Object? next) =>
                 (next.overview! as SpocTermOverview).termCode));
 
 void keepCompleteOnUnobservedRead(Object? previous, Object? read) {
-  if (previous is FeatureResult &&
-      previous.error == null &&
-      previous.evidence?.complete != false &&
-      read is FeatureResult &&
-      read.evidence?.complete != true &&
-      read.error != null) {
-    throw read.error!;
+  final prevErr = _slotDataError(previous);
+  final prevEv = slotReadEvidence(previous);
+  final readErr = _slotDataError(read);
+  final readEv = slotReadEvidence(read);
+  if (previous != null &&
+      prevErr == null &&
+      prevEv?.complete != false &&
+      read != null &&
+      readEv?.complete != true &&
+      readErr != null) {
+    throw readErr;
   }
 }
 

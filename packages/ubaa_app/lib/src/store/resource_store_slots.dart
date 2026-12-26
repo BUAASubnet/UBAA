@@ -30,13 +30,14 @@ mixin CoreResourceSlots {
       _core<CampusMetrics>(CoreSlotId.campusMetrics);
   ResourceSlot<ReadResult<EvaluationCoursesResponse>> get evaluation =>
       _core<ReadResult<EvaluationCoursesResponse>>(CoreSlotId.evaluation);
-  ResourceSlot<FeatureResult> get ygdk => _core<FeatureResult>(CoreSlotId.ygdk);
+  ResourceSlot<ReadResult<YgdkOverview>> get ygdk =>
+      _core<ReadResult<YgdkOverview>>(CoreSlotId.ygdk);
   ResourceSlot<FeatureResult> get bykcChosen =>
       _core<FeatureResult>(CoreSlotId.bykcChosen);
   ResourceSlot<FeatureResult> get cgyyOrders =>
       _core<FeatureResult>(CoreSlotId.cgyyOrders);
-  ResourceSlot<FeatureResult> get signinToday =>
-      _core<FeatureResult>(CoreSlotId.signinToday);
+  ResourceSlot<ReadResult<List<SigninClass>>> get signinToday =>
+      _core<ReadResult<List<SigninClass>>>(CoreSlotId.signinToday);
   ResourceSlot<FeatureResult> get exams =>
       _core<FeatureResult>(CoreSlotId.exams);
   ResourceSlot<FeatureResult> get grades =>

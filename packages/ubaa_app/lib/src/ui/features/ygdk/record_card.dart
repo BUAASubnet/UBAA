@@ -4,39 +4,40 @@ import '../../shared/dialogs/sheet.dart';
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/when.dart' show uiShortDateTime, uiShortRange;
 
-List<String> uiYgdkRecordSearchValues(YgdkRecordPresentation p) => [
+List<String> uiYgdkRecordSearchValues(YgdkRecord record) => [
   '记录编号',
-  '${p.recordId}',
+  '${record.recordId}',
   '图片数量',
-  '${p.imageCount}',
+  '${record.images.length}',
   '开始时间',
   '结束时间',
   '地点',
   '公开状态',
-  p.isOpen ? '公开 已分享' : '不公开 未分享',
+  record.isOpen ? '公开 已分享' : '不公开 未分享',
   ...[
-    p.itemId?.toString(),
-    p.itemName,
-    p.startTime,
-    p.endTime,
-    p.place,
-    p.state?.toString(),
-    p.createdAt,
-    p.createdAtLabel,
+    record.itemId?.toString(),
+    record.itemName,
+    record.startTime,
+    record.endTime,
+    record.place,
+    record.state?.toString(),
+    record.createdAt,
+    record.createdAtLabel,
   ].whereType<String>(),
 ];
 
 /// 列表统一为“9月9日 23:30–00:30”，跨天时两端都带日期。
-String _ygdkRecordTime(YgdkRecordPresentation record) =>
+String _ygdkRecordTime(YgdkRecord record) =>
     uiShortRange(uiNonBlank(record.startTime), uiNonBlank(record.endTime)) ??
     '时间待定';
 
 class YgdkRecordCard extends StatelessWidget {
-  const YgdkRecordCard(this.record);
-  final YgdkRecordPresentation record;
+  const YgdkRecordCard(this.record, {super.key});
+  final YgdkRecord record;
   @override
   Widget build(BuildContext context) {
     final p = record;
+    final imageCount = p.images.length;
     final theme = Theme.of(context);
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -57,10 +58,7 @@ class YgdkRecordCard extends StatelessWidget {
               ),
               if (uiNonBlank(p.place) case final place?)
                 UiInfoRow(icon: Icons.place_outlined, text: place),
-              UiInfoRow(
-                icon: Icons.image_outlined,
-                text: '${p.imageCount} 张图片',
-              ),
+              UiInfoRow(icon: Icons.image_outlined, text: '$imageCount 张图片'),
               UiInfoRow(
                 icon: p.isOpen ? Icons.public : Icons.lock_outline,
                 text: p.isOpen ? '已分享' : '未分享',
@@ -115,7 +113,7 @@ class YgdkRecordCard extends StatelessWidget {
                             '提交于 ${uiShortDateTime(submitted)}',
                           null => '提交于 时间未知',
                         },
-                        if (p.imageCount > 0) '${p.imageCount} 张图片',
+                        if (imageCount > 0) '$imageCount 张图片',
                         p.isOpen ? '已分享' : '未分享',
                       ].join(' · '),
                       style: theme.textTheme.bodySmall?.copyWith(

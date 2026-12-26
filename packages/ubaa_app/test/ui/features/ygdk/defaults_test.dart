@@ -5,17 +5,12 @@ import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/write/ygdk/form.dart';
 
 void main() {
-  const action = YgdkSubmitAction(
-    classifyId: 1,
-    itemId: 2,
-    eligibility: ActionEligibility.allowed,
-  );
-  final items = [
-    FeatureDetail(
-      title: '跑步',
-      fields: const [],
-      actions: const [action],
-      presentation: const YgdkItemPresentation(itemId: 2, name: '跑步'),
+  const items = [
+    YgdkItem(
+      itemId: 2,
+      name: '跑步',
+      submitEligibility: ActionEligibility.allowed,
+      submitTarget: YgdkSubmitTarget(classifyId: 1, itemId: 2),
     ),
   ];
   for (final sample in [

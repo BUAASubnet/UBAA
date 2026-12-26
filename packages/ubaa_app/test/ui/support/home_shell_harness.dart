@@ -520,6 +520,7 @@ class HomeProjectionController {
     required this.reminder,
     required this.isActive,
     required this.applyState,
+    this.store,
     this.shouldSkip,
     this.checkScheduleScopeDate = false,
     this.deferSupplements = false,
@@ -536,6 +537,7 @@ class HomeProjectionController {
   final YgdkReminderSettings Function() reminder;
   final bool Function() isActive;
   final void Function(VoidCallback) applyState;
+  final ResourceStore? Function()? store;
   final bool Function()? shouldSkip;
   final bool checkScheduleScopeDate;
   final bool deferSupplements;
@@ -606,6 +608,7 @@ class HomeProjectionController {
       sources: currentSnapshots,
       schedule: HomeScheduleState(date: date, snapshot: scheduleSnapshot),
       week: _generation > 0 ? state?.week : null,
+      ygdk: store?.call()?.ygdk.value,
       todos: _generation > 0 ? (state?.todos ?? const []) : const [],
       projected: previousProjected || activeReader == null,
       busy: busy,
@@ -651,9 +654,12 @@ class HomeProjectionController {
     var superseded = false;
     if (activeReader != null) {
       try {
+        final currentStore = store?.call();
         projection = await activeReader(
           HomeTodoRequest(
             snapshots: currentSnapshots,
+            ygdk: currentStore?.ygdk.value,
+            signinToday: currentStore?.signinToday.value,
             now: now,
             accountId: accountId(),
             currentWeek: week?.details
@@ -698,6 +704,7 @@ class HomeProjectionController {
         sources: currentSnapshots,
         schedule: HomeScheduleState(date: date, snapshot: scheduleSnapshot),
         week: week,
+        ygdk: store?.call()?.ygdk.value,
         todos: projection?.todos ?? state?.todos ?? const [],
         projected: activeReader == null || projection != null,
         projectionFailure: failure,
@@ -736,6 +743,7 @@ class _HomeShellHarnessState extends State<HomeShellHarness> {
     reader: () => widget.project ?? homeTodoFixture,
     loadSupplement: () => widget.loadSupplement,
     reminder: () => const YgdkReminderSettings(),
+    store: () => widget.fixture.store,
     checkScheduleScopeDate: true,
     shouldSkip: () =>
         widget.fixture.homeState != null ||

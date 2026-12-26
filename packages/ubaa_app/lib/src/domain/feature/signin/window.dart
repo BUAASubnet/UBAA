@@ -1,7 +1,32 @@
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show ActionEligibility, SigninClass;
+
+import '../../store/read_result.dart';
+import '../../store/slot_state.dart';
+import '../../write/actions.dart';
 import '../data_evidence.dart';
-import '../presentation.dart';
-import '../result.dart';
 import '../schedule/home.dart';
+
+export 'package:ubaa_bindings/ubaa_bindings.dart' show SigninClass;
+
+extension SigninClassWriteX on SigninClass {
+  String? get normalizedSigninTarget {
+    final trimmed = signinTarget?.trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
+  }
+
+  SigninPerformAction? performAction({required bool writesEnabled}) {
+    if (!writesEnabled) return null;
+    final target = normalizedSigninTarget;
+    if (target == null || signinEligibility != ActionEligibility.allowed) {
+      return null;
+    }
+    return SigninPerformAction(
+      scheduleId: target,
+      eligibility: signinEligibility,
+    );
+  }
+}
 
 enum SigninPhase {
   upcoming,
@@ -16,7 +41,7 @@ enum SigninPhase {
 }
 
 /// 依据校园墙上时间判断二维码是否开放，不授予学校写入资格。
-SigninPhase signinPhase(SigninPresentation course, DateTime campusNow) {
+SigninPhase signinPhase(SigninClass course, DateTime campusNow) {
   final completed = course.signStatus == 1;
   if (!completed && course.signStatus != 0) return SigninPhase.unknown;
   final start = _parseCampusTime(course.classBeginTime, campusNow);
@@ -27,7 +52,7 @@ SigninPhase signinPhase(SigninPresentation course, DateTime campusNow) {
   if (campusNow.isAfter(end)) {
     return completed ? SigninPhase.completed : SigninPhase.ended;
   }
-  if (course.actionTarget?.trim().isEmpty ?? true) {
+  if (course.normalizedSigninTarget == null) {
     return completed ? SigninPhase.completed : SigninPhase.unknown;
   }
   if (campusNow.isBefore(start.subtract(const Duration(minutes: 10)))) {
@@ -37,27 +62,31 @@ SigninPhase signinPhase(SigninPresentation course, DateTime campusNow) {
 }
 
 /// 只从同日成功的在线快照取得签到课程，不使用缓存编号重建目标。
-FeatureDetail? freshSigninDetail(
-  FeatureSnapshot? source, {
+SigninClass? freshSigninClass(
+  SlotState<ReadResult<List<SigninClass>>>? source, {
   required String? courseId,
   required String date,
 }) {
-  if (courseId == null ||
-      source == null ||
-      source.resolvedRoute == null ||
-      source.status != FeatureLoadStatus.success ||
-      source.evidence?.origin == DataOrigin.persisted ||
-      source.evidence?.complete == false)
+  if (courseId == null || source == null) return null;
+  final result = source.data;
+  if (result == null ||
+      result.resolvedRoute == null ||
+      source.stale ||
+      source.isBusy ||
+      source.issue != null ||
+      result.partialError != null ||
+      result.evidence?.origin == DataOrigin.persisted ||
+      result.evidence?.complete == false) {
     return null;
-  final updatedAt = source.updatedAt;
+  }
+  final updatedAt = source.updatedAt ?? result.evidence?.fetchedAt;
   final scopeDate =
-      source.evidence?.scopeDate ??
+      result.evidence?.scopeDate ??
       (updatedAt == null ? null : homeDateKey(homeCampusTime(updatedAt)));
   if (scopeDate != null && scopeDate != date) return null;
-  final matches = source.details.where((detail) {
-    final course = detail.presentation;
-    return course is SigninPresentation && course.courseId == courseId;
-  }).toList();
+  final matches = result.data
+      .where((course) => course.courseId == courseId)
+      .toList(growable: false);
   return matches.length == 1 ? matches.single : null;
 }
 

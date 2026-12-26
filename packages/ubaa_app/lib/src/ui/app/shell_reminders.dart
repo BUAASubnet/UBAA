@@ -36,11 +36,16 @@ extension UbaaShellReminders on _UbaaMainShellState {
               .whereType<WeekPresentation>()
               .toList() ??
           const [];
-      final ygdk = home?.sources[FeatureId.ygdk];
+      final ygdk = home?.ygdk;
+      final ygdkResult = ygdk?.data;
       if (weeks.length == 1 &&
-          ygdk?.status == FeatureLoadStatus.success &&
-          ygdk?.overview is YgdkOverview) {
-        _observeHomeProgress(weeks.single, ygdk!.overview! as YgdkOverview);
+          ygdk != null &&
+          !ygdk.isBusy &&
+          !ygdk.stale &&
+          ygdk.issue == null &&
+          ygdkResult != null &&
+          ygdkResult.partialError == null) {
+        _observeHomeProgress(weeks.single, ygdkResult.data);
       }
     }
   }

@@ -30,7 +30,6 @@ final class _FeatureBinding {
   VoidCallback? listener;
   VoidCallback? releaseVisibility;
   bool visible = false;
-  VoidCallback? ygdkOverviewListener;
 }
 
 /// 将 [AppSession] 与 [ResourceStore] 投影为各标签页/卡片独立消费的局部 [ValueListenable]。
@@ -111,6 +110,8 @@ final class HostSessionBindings {
     FeatureId.classroom,
     FeatureId.evaluation,
     FeatureId.libbook,
+    FeatureId.ygdk,
+    FeatureId.signin,
   };
 
   void _initFeatures() {
@@ -152,71 +153,7 @@ final class HostSessionBindings {
       query: binding.activeQuery,
       requestRevision: binding.requestRevision,
     );
-    final projected =
-        feature == FeatureId.ygdk &&
-            binding.activeTarget is YgdkRecordsKey &&
-            base.overview is! YgdkOverview
-        ? _mergeYgdkOverviewSnapshot(
-            base,
-            binding.activeTarget! as YgdkRecordsKey,
-          )
-        : base;
-    return applyFeatureViewFilter(projected, binding.activeQuery);
-  }
-
-  FeatureSnapshot _mergeYgdkOverviewSnapshot(
-    FeatureSnapshot base,
-    YgdkRecordsKey key,
-  ) {
-    final baseResult = _store.ygdk.value.data;
-    final baseOverview = baseResult?.overview;
-    if (baseOverview is! YgdkOverview) return base;
-    final YgdkHomeRecords? records;
-    if (base.status == FeatureLoadStatus.failure) {
-      records = YgdkHomeRecords(
-        page: key.page,
-        size: key.size,
-        classifyId: key.classifyId,
-        errorCode: base.error?.code ?? UbaaErrorCode.internalError,
-      );
-    } else if (base.status == FeatureLoadStatus.success ||
-        base.status == FeatureLoadStatus.empty ||
-        base.status == FeatureLoadStatus.stale) {
-      records = YgdkHomeRecords(
-        page: base.pagination?.page ?? key.page,
-        size: base.pagination?.size ?? key.size,
-        total: base.pagination?.total,
-        hasMore: base.pagination?.hasMore,
-        classifyId: key.classifyId,
-        evidence: base.evidence,
-        content: base.details
-            .map((d) => d.presentation)
-            .whereType<YgdkRecordPresentation>()
-            .toList(growable: false),
-      );
-    } else {
-      records = null;
-    }
-    return base.copyWith(
-      overview: YgdkOverview(
-        termId: baseOverview.termId,
-        termName: baseOverview.termName,
-        termCount: baseOverview.termCount,
-        termTarget: baseOverview.termTarget,
-        weekCount: baseOverview.weekCount,
-        weekTarget: baseOverview.weekTarget,
-        monthCount: baseOverview.monthCount,
-        monthTarget: baseOverview.monthTarget,
-        dayCount: baseOverview.dayCount,
-        goodCount: baseOverview.goodCount,
-        classifyId: baseOverview.classifyId,
-        classifyName: baseOverview.classifyName,
-        defaultItemId: baseOverview.defaultItemId,
-        defaultItemName: baseOverview.defaultItemName,
-        records: records,
-      ),
-      details: baseResult?.details ?? base.details,
-    );
+    return applyFeatureViewFilter(base, binding.activeQuery);
   }
 
   Future<void> onFeatureQuery(FeatureId feature, FeatureQuery query) =>
@@ -299,15 +236,6 @@ final class HostSessionBindings {
       binding.activeSlot = slot;
       slot.addListener(binding.listener!);
     }
-    if (dynamicKey is YgdkRecordsKey) {
-      if (binding.ygdkOverviewListener == null) {
-        binding.ygdkOverviewListener = binding.listener;
-        _store.ygdk.addListener(binding.listener!);
-      }
-    } else if (binding.ygdkOverviewListener case final listener?) {
-      _store.ygdk.removeListener(listener);
-      binding.ygdkOverviewListener = null;
-    }
   }
 
   Future<void> _runFeatureQuery(
@@ -349,28 +277,11 @@ final class HostSessionBindings {
       if (isBykcKey) {
         _bykcFetchedGenerations[target] = _bykcWriteGeneration;
       }
-      if (feature == FeatureId.ygdk &&
-          target is YgdkRecordsKey &&
-          (_store.ygdk.value.data == null || query.fullRefresh)) {
-        await Future.wait<void>([
-          _store.refreshCoreSlot(
-            CoreSlotId.ygdk,
-            userInitiated: query.fullRefresh,
-            forceRefresh: query.fullRefresh,
-          ),
-          _store.refreshDynamicSlot<FeatureResult>(
-            target,
-            userInitiated: query.fullRefresh,
-            forceRefresh: query.fullRefresh || staleAfterWrite,
-          ),
-        ]);
-      } else {
-        await _store.refreshDynamicSlot<FeatureResult>(
-          target,
-          userInitiated: query.fullRefresh,
-          forceRefresh: query.fullRefresh || staleAfterWrite,
-        );
-      }
+      await _store.refreshDynamicSlot<FeatureResult>(
+        target,
+        userInitiated: query.fullRefresh,
+        forceRefresh: query.fullRefresh || staleAfterWrite,
+      );
     } else if (target is CoreSlotId) {
       final staleAfterWrite =
           target == CoreSlotId.bykcChosen &&
@@ -388,9 +299,15 @@ final class HostSessionBindings {
 
   Future<void> onRetryFeature(FeatureId feature) async {
     if (_disposed) return;
-    if (feature == FeatureId.evaluation) {
+    final typedCore = switch (feature) {
+      FeatureId.evaluation => CoreSlotId.evaluation,
+      FeatureId.ygdk => CoreSlotId.ygdk,
+      FeatureId.signin => CoreSlotId.signinToday,
+      _ => null,
+    };
+    if (typedCore != null) {
       await _store.refreshCoreSlot(
-        CoreSlotId.evaluation,
+        typedCore,
         userInitiated: true,
         forceRefresh: true,
       );
@@ -404,21 +321,6 @@ final class HostSessionBindings {
         _store.dynamicSlot<FeatureResult>(key),
         dynamicKey: key,
       );
-      if (feature == FeatureId.ygdk && key is YgdkRecordsKey) {
-        await Future.wait<void>([
-          _store.refreshCoreSlot(
-            CoreSlotId.ygdk,
-            userInitiated: true,
-            forceRefresh: true,
-          ),
-          _store.refreshDynamicSlot<FeatureResult>(
-            key,
-            userInitiated: true,
-            forceRefresh: true,
-          ),
-        ]);
-        return;
-      }
       await _store.refreshDynamicSlot<FeatureResult>(
         key,
         userInitiated: true,
@@ -560,9 +462,6 @@ final class HostSessionBindings {
       binding.releaseVisibility?.call();
       if (binding.listener case final listener?) {
         binding.activeSlot.removeListener(listener);
-      }
-      if (binding.ygdkOverviewListener case final overviewListener?) {
-        _store.ygdk.removeListener(overviewListener);
       }
       if (binding.landingCoreId == null && !binding.landingSlot.isDisposed) {
         binding.landingSlot.dispose();

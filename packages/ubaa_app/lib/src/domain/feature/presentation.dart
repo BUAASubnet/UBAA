@@ -12,10 +12,8 @@ part 'presentation/schedule.dart';
 part 'presentation/exam.dart';
 part 'presentation/grade.dart';
 part 'presentation/assignment.dart';
-part 'presentation/signin.dart';
 part 'presentation/cgyy.dart';
 part 'presentation/bykc.dart';
-part 'presentation/ygdk.dart';
 
 sealed class FeaturePresentation {
   const FeaturePresentation();
