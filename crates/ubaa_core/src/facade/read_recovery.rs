@@ -28,6 +28,7 @@ pub enum RecoveryTarget {
     Cgyy,
     Ygdk,
     Evaluation,
+    Repair,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +123,7 @@ async fn recover_target(client: &UbaaClient, target: RecoveryTarget) -> RoutedRe
         RecoveryTarget::Cgyy => ReadonlyFeature::Cgyy,
         RecoveryTarget::Ygdk => ReadonlyFeature::Ygdk,
         RecoveryTarget::Evaluation => ReadonlyFeature::Evaluation,
+        RecoveryTarget::Repair => ReadonlyFeature::Repair,
     };
     client.recover_required_session(feature).await
 }

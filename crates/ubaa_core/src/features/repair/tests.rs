@@ -1,0 +1,364 @@
+use super::parser;
+use crate::domain::{RepairKind, RepairPhotoUpload};
+use crate::features::repair::image::normalize_upload_photos;
+use crate::ports::HttpRequest;
+use crate::runtime::ClientRuntime;
+use crate::session::FileSessionStore;
+use image::ImageEncoder as _;
+use std::sync::{Arc, Mutex};
+
+fn client_runtime(transport: impl crate::ports::HttpTransport + 'static) -> ClientRuntime {
+    let dir = ubaa_test_support::test_temp_dir("repair-fixture").unwrap();
+    let store = FileSessionStore::new(&dir).unwrap();
+    let version = store.load_dual_versioned().unwrap();
+    let slot = crate::session::RouteSessionSnapshot {
+        cookies: vec![],
+        authenticated_at: 1000,
+        last_activity: 1001,
+    };
+    store
+        .compare_exchange_dual(
+            version.revision,
+            Some(&crate::session::DualSessionSnapshot::new(Some(slot), None)),
+        )
+        .unwrap();
+    ClientRuntime::new(crate::domain::ConnectionMode::Direct, transport, store).unwrap()
+}
+
+fn html(body: &str) -> Vec<u8> {
+    body.as_bytes().to_vec()
+}
+
+fn response(_request: &HttpRequest, path: &str, body: Vec<u8>) -> crate::ports::HttpResponse {
+    let base = "https://repair.buaa.edu.cn";
+    crate::ports::HttpResponse::new(
+        200,
+        format!("{base}{path}?source=autologin&pn=fixture-pn"),
+        body,
+    )
+}
+
+fn entry_request() -> impl Fn(&HttpRequest) -> bool {
+    |request| {
+        request
+            .url
+            .starts_with("https://repair.buaa.edu.cn/Buaa/BuaaIndex.aspx")
+    }
+}
+
+#[tokio::test]
+async fn 报修列表空状态与结构错误可区分() {
+    let requests = Arc::new(Mutex::new(Vec::<HttpRequest>::new()));
+    let seen = Arc::clone(&requests);
+    let transport = crate::facade::testing::FnTransport(move |request: HttpRequest| {
+        seen.lock().unwrap().push(request.clone());
+        if entry_request()(&request) {
+            return Ok(response(
+                &request,
+                "/Buaa/BuaaIndex.aspx",
+                html("<a href='/Buaa/FwList.aspx?source=autologin&pn=fixture-pn'>入口</a>"),
+            ));
+        }
+        if request.url.contains("/Buaa/FwList.aspx") {
+            return Ok(response(
+                &request,
+                "/Buaa/FwList.aspx",
+                html(
+                    "<form><input type='hidden' name='__VIEWSTATE' value='fixture'></form>\
+                     <div id='content_divList'>没有您的服务申请记录</div>",
+                ),
+            ));
+        }
+        panic!("意外路径: {}", request.url);
+    });
+    let mut runtime = client_runtime(transport);
+    let page = super::read::list(
+        &mut runtime,
+        crate::domain::RepairListQuery {
+            kind: RepairKind::Repair,
+            start: "2026-12".into(),
+            end: "2026-12".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(page.items, []);
+
+    let requests = Arc::new(Mutex::new(Vec::<HttpRequest>::new()));
+    let seen = Arc::clone(&requests);
+    let transport = crate::facade::testing::FnTransport(move |request: HttpRequest| {
+        seen.lock().unwrap().push(request.clone());
+        if entry_request()(&request) {
+            return Ok(response(
+                &request,
+                "/Buaa/BuaaIndex.aspx",
+                html("<a href='/Buaa/FwList.aspx?source=autologin&pn=fixture-pn'>入口</a>"),
+            ));
+        }
+        Ok(response(
+            &request,
+            "/Buaa/FwList.aspx",
+            html("<form><input type='hidden' name='__VIEWSTATE' value='fixture'></form>"),
+        ))
+    });
+    let mut runtime = client_runtime(transport);
+    assert!(
+        super::read::list(
+            &mut runtime,
+            crate::domain::RepairListQuery {
+                kind: RepairKind::Repair,
+                start: "2026-12".into(),
+                end: "2026-12".into(),
+            },
+        )
+        .await
+        .is_err()
+    );
+}
+
+#[tokio::test]
+async fn 诉求非空列表展示字段并保留评价目标() {
+    let requests = Arc::new(Mutex::new(Vec::<HttpRequest>::new()));
+    let seen = Arc::clone(&requests);
+    let transport = crate::facade::testing::FnTransport(move |request: HttpRequest| {
+        seen.lock().unwrap().push(request.clone());
+        if entry_request()(&request) {
+            return Ok(response(
+                &request,
+                "/Buaa/BuaaIndex.aspx",
+                html("<a href='/Buaa/tsList.aspx?source=autologin&pn=fixture-pn'>入口</a>"),
+            ));
+        }
+        if request.url.contains("/Buaa/tsList.aspx")
+            && request.method == crate::ports::HttpMethod::Get
+        {
+            return Ok(response(
+                &request,
+                "/Buaa/tsList.aspx",
+                html("<form><input type='hidden' name='__VIEWSTATE' value='fixture'></form>"),
+            ));
+        }
+        if request.url.contains("/Buaa/tsList.aspx") {
+            return Ok(response(
+                &request,
+                "/Buaa/tsList.aspx",
+                html(
+                    "<form><input type='hidden' name='__VIEWSTATE' value='fixture'></form>\
+                     <div id='content_divList'>\
+                       <div class='list_table'>\
+                         <li class='subject'><div class='setFinishedColor'>已处理</div></li>\
+                         <ul class='top'><li class='label'>类别</li><li>建议</li></ul>\
+                         <ul class='bottom'><li class='label'>提交时间</li><li>2026-12-01</li></ul>\
+                         <table class='list-table-detail'><tr><td class='title'>内容</td><td class='detail'>合成内容</td></tr></table>\
+                       </div>\
+                       <ul class='comment-areat'><li><a onclick=\"GoComment('20261201.T000001','client-1')\">待评价</a></li></ul>\
+                     </div>",
+                ),
+            ));
+        }
+        panic!("意外路径: {}", request.url);
+    });
+    let mut runtime = client_runtime(transport);
+    let page = super::read::list(
+        &mut runtime,
+        crate::domain::RepairListQuery {
+            kind: RepairKind::Request,
+            start: "2026-11-26".into(),
+            end: "2026-12-26".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items[0].status, "已处理");
+    assert_eq!(page.items[0].fields[0].label, "类别");
+    assert_eq!(page.items[0].bill_no, "20261201.T000001");
+    assert_eq!(
+        page.items[0]
+            .review_target
+            .as_ref()
+            .map(|target| target.client_code.as_str()),
+        Some("client-1")
+    );
+}
+
+#[test]
+fn 诉求范围错误页不解释为空列表() {
+    let Err(error) = parser::parse_list(
+        "<form id='form1'>\
+           <div id='content_pnl_Bills' class='listArea'>\
+             <div id='content_pnl_errorArea' class='errorArea'>\
+               <span id='content_lblError' class='error'>一次最多可查询12个月的历史记录，请重新选择日期！</span>\
+             </div>\
+           </div>\
+         </form>",
+        RepairKind::Request,
+    ) else {
+        panic!("范围错误页应返回错误");
+    };
+    assert_eq!(error.code, crate::error::ErrorCode::InvalidInput);
+    assert_eq!(error.message, "咨询及诉求查询范围不能超过 12 个月");
+}
+
+#[test]
+fn 无type的input不能当作提交按钮() {
+    let form = parser::parse_form_page(
+        "<form>\
+         <input type='hidden' name='__VIEWSTATE' value='state'>\
+         <input name='ctl00$content$btnSubmit' value='普通文本框'>\
+         <span class='report option-report'>投诉</span>\
+         <input name='inpDate'>\
+         <input id='ddlorderTime' type='time'>\
+         <input type='hidden' name='ctl00$content$ddlTime'>\
+         <input id='hidlbl_houseId' type='hidden' name='ctl00$content$sevHeader$hidlbl_houseId' value='house'>\
+         </form>",
+    )
+    .unwrap();
+    assert_eq!(form.submit, parser::SubmitValue::Missing);
+}
+
+#[tokio::test]
+async fn 诉求详情和照片在core直接拒绝() {
+    let transport = crate::facade::testing::FnTransport(|request: HttpRequest| {
+        panic!("不应发送网络请求: {}", request.url);
+    });
+    let mut runtime = client_runtime(transport);
+    let query = crate::domain::RepairListQuery {
+        kind: RepairKind::Request,
+        start: "2026-11-26".into(),
+        end: "2026-12-26".into(),
+    };
+    let error = super::read::detail(
+        &mut runtime,
+        query.clone(),
+        "client-1".into(),
+        "20261201.T000001".into(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, crate::error::ErrorCode::InvalidInput);
+
+    let error = super::read::photo(
+        &mut runtime,
+        query,
+        "client-1".into(),
+        "20261201.T000001".into(),
+        "file-1".into(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, crate::error::ErrorCode::InvalidInput);
+}
+
+#[test]
+fn 报修预约日期范围和原生时间控件来自页面() {
+    let form = parser::parse_appointment_form(
+        "<form>\
+         <input name='inpDate' readonly>\
+         <input id='ddlorderTime' type='time'>\
+         <input type='hidden' name='ctl00$content$ddlTime'>\
+         <script>var mindate = '2026-12-26';</script>\
+         </form>",
+    )
+    .unwrap();
+    assert_eq!(form.min_date, "2026-12-26");
+    assert_eq!(form.max_date, "2026-12-29");
+}
+
+#[test]
+fn 诉求类型来自ajax目录并与表单select匹配() {
+    let types = vec![
+        crate::domain::RepairOption {
+            id: "1".into(),
+            name: "投诉".into(),
+        },
+        crate::domain::RepairOption {
+            id: "2".into(),
+            name: "建议".into(),
+        },
+    ];
+    let form = parser::parse_request_form(
+        "<form><select id='ProtestType' name='ctl00$content$ProtestType'></select>\
+         <span class='report option-report'>投诉</span>\
+         <span class='suggest option-suggest'>建议</span></form>",
+        types,
+    )
+    .unwrap();
+    assert_eq!(form.choices.len(), 2);
+    assert_eq!(form.request_types[0].id, "1");
+    assert_eq!(form.request_types[1].name, "建议");
+}
+
+#[test]
+fn 无房间页面的隐藏房屋值保持不变且不覆盖() {
+    let page = parser::parse_form_page(
+        "<form>\
+         <input id='hidlbl_houseId' type='hidden' name='ctl00$content$ddlHouse$hidlbl_houseId' value='server-empty'>\
+         <input type='hidden' name='__VIEWSTATE' value='state'>\
+         <input name='ctl00$content$CampusName' type='hidden'>\
+         <input name='ctl00$content$BuildID' type='hidden'>\
+         <input name='ctl00$content$HidProtestTypeNumber' type='hidden'>\
+         <input name='ctl00$content$HidOptionValue' type='hidden'>\
+         <input name='ctl00$content$inpPhone' type='text'>\
+         <input name='ctl00$content$inpUnit' type='text'>\
+         <input name='ctl00$content$DetailAddress' type='text'>\
+         <textarea name='ctl00$content$txtContent'></textarea>\
+         <input name='ctl00$content$hidWeiXinServerIds' type='hidden'>\
+         <input name='ctl00$content$btnSubmit' type='submit' value='提交'>\
+         </form>",
+    )
+    .unwrap();
+    assert!(matches!(
+        page.house,
+        parser::HouseControl::Hidden(ref name)
+            if name == "ctl00$content$ddlHouse$hidlbl_houseId"
+    ));
+    let hidden = page
+        .hidden
+        .iter()
+        .find(|(key, _)| key == "ctl00$content$ddlHouse$hidlbl_houseId")
+        .unwrap();
+    assert_eq!(hidden.1, "server-empty");
+}
+
+#[test]
+fn 类别选择只读取目标表单且缺失时拒绝() {
+    let form = parser::parse_form_page(
+        "<form id='first'>\
+         <input type='hidden' name='__VIEWSTATE' value='first'>\
+         <span class='report option-report'>投诉</span>\
+         <span class='suggest option-suggest'>建议</span>\
+         </form>\
+         <form id='second'>\
+         <input type='hidden' name='__VIEWSTATE' value='second'>\
+         <span class='report option-report'>另一投诉</span>\
+         </form>",
+    )
+    .unwrap();
+    assert_eq!(form.choices.len(), 2);
+    assert_eq!(form.choices[0].label, "投诉");
+    assert_eq!(form.choices[1].label, "建议");
+
+    let form = parser::parse_form_page(
+        "<form>\
+         <input type='hidden' name='__VIEWSTATE' value='first'>\
+         </form>",
+    )
+    .unwrap();
+    assert_eq!(form.choices, []);
+}
+
+#[test]
+fn 上传照片输出jpeg_data_uri() {
+    let mut bytes = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut bytes)
+        .write_image(&[12, 34, 56], 1, 1, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    let encoded = normalize_upload_photos(&[RepairPhotoUpload {
+        bytes,
+        file_name: "fixture.png".into(),
+        mime_type: "image/png".into(),
+    }])
+    .unwrap();
+    assert!(encoded.starts_with("data:image/jpeg;base64,"));
+}

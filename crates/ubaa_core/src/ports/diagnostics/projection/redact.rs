@@ -141,6 +141,7 @@ pub(super) fn query_key(key: &str) -> bool {
                 | "identifier"
                 | "filename"
                 | "relativepath"
+                | "pn"
         )
 }
 
