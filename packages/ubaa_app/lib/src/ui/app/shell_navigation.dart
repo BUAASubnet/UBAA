@@ -669,7 +669,18 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         _host.cacheAccountId != accountBefore) {
       return;
     }
-    await _host.logout();
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      await _host.logout();
+    } on Object {
+      if (messenger?.mounted == true) {
+        UbaaFeedback.showOn(
+          messenger!,
+          '退出登录未完全完成，请重新核实本机状态',
+          kind: UbaaFeedbackKind.error,
+        );
+      }
+    }
   }
 
   Future<void> _joinRefresh(Object key, Future<void> Function() action) {

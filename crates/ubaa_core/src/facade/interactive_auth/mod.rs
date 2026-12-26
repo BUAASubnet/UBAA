@@ -735,10 +735,19 @@ impl UbaaClient {
 
     pub(super) async fn clear_interactive_context(&self) {
         self.interactive.cancellation.cancel();
+        self.auth_tree.cancel_l0b();
         self.clear_interactive_state().await;
     }
 
     pub(super) async fn clear_interactive_state(&self) {
+        if self.reset_interactive_state().await {
+            for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+                self.auth_tree.l1_gate(route).workflow.lock().await.clear();
+            }
+        }
+    }
+
+    pub(super) async fn reset_interactive_state(&self) -> bool {
         *self
             .verified_login
             .write()
@@ -751,10 +760,8 @@ impl UbaaClient {
         };
         if cleared {
             self.raw_diagnostics.discard_interactive();
-            for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-                self.auth_tree.l1_gate(route).workflow.lock().await.clear();
-            }
         }
+        cleared
     }
 
     /// 在空闲或异步返回后释放已经撤销的 Core 准备状态；不发网络请求。

@@ -45,7 +45,12 @@ impl ClientRuntime {
         } else {
             transport.execute(request)
         };
-        let response = self.capture_transport(pending).await.map_err(|mut error| {
+        let response = if write {
+            self.capture_transport(pending).await
+        } else {
+            self.receive_read(pending).await
+        }
+        .map_err(|mut error| {
             if write {
                 if !sent.load(Ordering::Relaxed) || error.is_zero_byte_connect_failure() {
                     self.ctx.non_idempotent_boundary_crossed = prev_crossed;

@@ -246,6 +246,8 @@ final class AccountLifecycle {
     required bool clearAccount,
     required Future<void> Function(SharedAccountBinding?) logout,
     Future<void> Function()? drain,
+    Future<bool> Function()? deactivateAgenda,
+    Future<void> Function()? beforeClear,
     Future<void> Function()? onMaterialClearFailure,
   }) async {
     final accounts = store;
@@ -281,9 +283,18 @@ final class AccountLifecycle {
 
     if (drain != null) await attempt(drain);
     if (account != null) {
-      await attempt(() => _setExistingAgendaActive(account, active: false));
+      var deactivatedOpenHandle = false;
+      if (deactivateAgenda != null) {
+        await attempt(() async {
+          deactivatedOpenHandle = await deactivateAgenda();
+        });
+      }
+      if (!deactivatedOpenHandle) {
+        await attempt(() => _setExistingAgendaActive(account, active: false));
+      }
     }
     await attempt(() => logout(revoked));
+    if (beforeClear != null) await attempt(beforeClear);
     if (clearAccount && account != null) {
       final cleared = await attempt(() => _clear(account, revoked));
       if (!cleared && onMaterialClearFailure != null) {

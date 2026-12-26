@@ -229,14 +229,16 @@ async fn 后端释放仍在排队时旧客户端导出立即为空() {
 }
 
 async fn 结束诊断时拒绝迟到响应(closing: bool) {
-    use futures_util::FutureExt;
+    use std::time::Duration;
 
     let root = ubaa_test_support::test_temp_dir("ubaa_logout_diagnostics").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     store
         .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
-                cookies: vec![],
+                cookies: vec![ubaa_core::facade::testing::StoredCookie::fixture(
+                    "SESSION", "fixture",
+                )],
                 authenticated_at: 1000,
                 last_activity: 1001,
             }),
@@ -290,12 +292,10 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
             bridge.logout().await
         }
     };
-    tokio::pin!(logout);
-    if closing {
-        logout.as_mut().await.unwrap();
-    } else {
-        assert!(logout.as_mut().now_or_never().is_none());
-    }
+    tokio::time::timeout(Duration::from_millis(200), logout)
+        .await
+        .unwrap()
+        .unwrap();
     let empty = async || {
         let report: serde_json::Value =
             serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
@@ -303,20 +303,24 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
         assert_eq!(report["started_requests"], 0);
     };
     empty().await;
-    transport.finish_exam.notify_one();
-    let result = exam.await;
+    let result = tokio::time::timeout(Duration::from_millis(200), exam)
+        .await
+        .unwrap();
+    assert!(result.is_err());
+    assert!(transport.exam_dropped.load(Ordering::SeqCst));
+    empty().await;
     if closing {
-        empty().await;
         return;
     }
-    result.unwrap();
-    tokio::select! {
-        () = transport.logout_started.as_ref().unwrap().notified() => {},
-        result = &mut logout => panic!("远端退出应等待响应：{result:?}"),
-    }
+    tokio::time::timeout(
+        crate::TEST_HANG_TIMEOUT,
+        transport.logout_started.as_ref().unwrap().notified(),
+    )
+    .await
+    .unwrap();
     empty().await;
     transport.finish_logout.notify_one();
-    logout.await.unwrap();
+    tokio::task::yield_now().await;
     empty().await;
     bridge.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();

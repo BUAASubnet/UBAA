@@ -38,6 +38,14 @@ final class AppSession {
     BridgeAppService? appService,
     Duration dynamicEvictionDuration = ResourceStore.defaultEvictionDuration,
     DateTime Function()? now,
+    @visibleForTesting
+    AccountAssistant Function(
+      AiProfileStore profiles,
+      ResourceStore resources,
+      AssistantBusiness business,
+      AssistantCampus? campus,
+    )?
+    createAssistant,
   }) : _configDir = configDir,
        _bridge = bridge ?? const LiveBridgeAdapter(),
        _localAccountStore = localAccountStore,
@@ -46,10 +54,18 @@ final class AppSession {
        _appService = appService,
        _dynamicEvictionDuration = dynamicEvictionDuration,
        _now = now ?? clock.now,
+       _createAssistant = createAssistant,
        diagnostics = diagnostics ?? LocalDiagnostics();
 
   final Duration _dynamicEvictionDuration;
   final DateTime Function() _now;
+  final AccountAssistant Function(
+    AiProfileStore profiles,
+    ResourceStore resources,
+    AssistantBusiness business,
+    AssistantCampus? campus,
+  )?
+  _createAssistant;
   final LocalDiagnostics diagnostics;
   final String _configDir;
   final BridgeAdapter _bridge;
@@ -307,15 +323,20 @@ final class AppSession {
     scope = AuthenticatedSession(
       accounts: accounts is AccountStateStore ? accounts : null,
       onAssistantChanged: _publishAssistant,
-      createAssistant: (profiles) => AccountAssistant(
-        profiles,
-        resources: resources,
-        business: AssistantBusiness(client, scope),
-        campus: client is LiveBridgeSessionClient
+      createAssistant: (profiles) {
+        final business = AssistantBusiness(client, scope);
+        final campus = client is LiveBridgeSessionClient
             ? AssistantCampus(resources, client)
-            : null,
-        configDir: _configDir,
-      ),
+            : null;
+        return _createAssistant?.call(profiles, resources, business, campus) ??
+            AccountAssistant(
+              profiles,
+              resources: resources,
+              business: business,
+              campus: campus,
+              configDir: _configDir,
+            );
+      },
       offline: _offline,
       accountKey:
           mergedUser?.accountScope ?? mergedUser?.username ?? account.username,
@@ -437,6 +458,7 @@ final class AppSession {
   Future<void> submitLoginCaptcha() => _auth.submitLoginCaptcha();
 
   Future<void>? _signingOut;
+  AuthenticatedSession? _signingOutScope;
 
   Future<void> logout({
     bool clearAccount = false,
@@ -447,10 +469,34 @@ final class AppSession {
       if (clearAccount) throw const LocalAccountConflict();
       return _signingOut ?? Future.value();
     }
-    return _closeSession(
+    return logoutOwner(
       scope,
-      () => _revoke(scope, clearAccount, clearPreferences),
+      clearAccount: clearAccount,
+      clearPreferences: clearPreferences,
     );
+  }
+
+  /// 按归属作用域幂等退出：失效或已被新账号替换的旧 owner 绝不误退新会话，也不抛未捕获异常。
+  Future<void> logoutOwner(
+    AuthenticatedSession owner, {
+    bool clearAccount = false,
+    Future<void> Function()? clearPreferences,
+  }) {
+    if (_disposed) {
+      if (clearAccount) throw const LocalAccountConflict();
+      return Future.value();
+    }
+    if (identical(_activeScope, owner) && owner.isActive) {
+      return _closeSession(
+        owner,
+        () => _revoke(owner, clearAccount, clearPreferences),
+      );
+    }
+    if (clearAccount) throw const LocalAccountConflict();
+    if (_signingOut != null && identical(_signingOutScope, owner)) {
+      return _signingOut!;
+    }
+    return Future.value();
   }
 
   Future<void> _closeSession(
@@ -460,6 +506,7 @@ final class AppSession {
   }) {
     cancelLoginCaptcha();
     scope.stop();
+    _signingOutScope = scope;
     _phase.value = AppPhase.signingOut;
     _auth.recoveryOrigin = null;
     _appService?.setAccount();
@@ -471,18 +518,30 @@ final class AppSession {
     Future<void> Function()? revoke,
     String? reason,
   ) async {
-    (Object, StackTrace)? failure;
+    (Object, StackTrace)? revokeFailure;
+    if (revoke != null) {
+      try {
+        await revoke();
+      } on Object catch (error, stack) {
+        revokeFailure = (error, stack);
+      }
+    }
     for (final action in [
-      ?revoke,
       scope.drain,
       ?scope.clearPlatformState,
       scope.dispose,
-      if (!_disposed) _auth.prepare,
     ]) {
       try {
         await action();
       } on Object catch (error, stack) {
-        failure ??= (error, stack);
+        if (!_disposed) {
+          diagnostics.capture(
+            DiagnosticOperation.logout,
+            error,
+            stack,
+            background: true,
+          );
+        }
       }
     }
     _setActiveScope(null);
@@ -492,8 +551,11 @@ final class AppSession {
     _error.value = null;
     _accountScope.value = initialAccountScope;
     _signingOut = null;
+    _signingOutScope = null;
     if (!_disposed) _phase.value = AppPhase.login;
-    if (failure != null) Error.throwWithStackTrace(failure.$1, failure.$2);
+    if (revokeFailure != null) {
+      Error.throwWithStackTrace(revokeFailure.$1, revokeFailure.$2);
+    }
   }
 
   Future<void> _revoke(
@@ -509,6 +571,9 @@ final class AppSession {
         snapshot: scope.sharedSnapshot,
         clearAccount: clearAccount,
         drain: scope.drain,
+        deactivateAgenda: () =>
+            scope.deactivateAgendaForLogout(scope.account.id),
+        beforeClear: scope.closeLocalAiHandles,
         onMaterialClearFailure: pendingPreferences == null
             ? null
             : () async {

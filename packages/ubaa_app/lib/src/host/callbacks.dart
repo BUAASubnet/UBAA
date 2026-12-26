@@ -21,9 +21,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
               child: child,
               builder: (_, phase, navigator) {
                 final auth = _session.authenticated;
-                if (auth == null ||
-                    (phase != AppPhase.home && phase != AppPhase.signingOut))
-                  return navigator!;
+                if (auth == null || phase != AppPhase.home) return navigator!;
                 return AuthenticatedHost(
                   key: ValueKey(auth.sessionId),
                   controller: _session,

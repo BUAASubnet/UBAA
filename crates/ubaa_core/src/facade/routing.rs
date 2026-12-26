@@ -142,15 +142,22 @@ impl UbaaClient {
             .await
         };
         let observed_gen = self.auth_tree.l1_gate(mode).current_gen();
+        let state = self.state_for(mode);
+        let generation = state.authentication_generation();
         let (first, obs) = attempt().await;
         let first_error = match first {
             Err(error) if error.permits_primary_reauth() => error,
+            // 同一轮 401 的首个请求清除主会话时，其余读取可能先收到代次撤销通知。
+            Err(error) if error.is_replaced_session() && state.expired(generation) => error,
             result => return (result, obs),
         };
         if let Err(error) = self.guard_latest_session_ownership() {
             return (Err(error), obs);
         }
         match self.try_l1_reauth_for_read(mode, observed_gen).await {
+            Ok(_) if first_error.is_replaced_session() && !state.expired(generation) => {
+                (Err(first_error), obs)
+            }
             Ok(_) => attempt().await,
             Err(error) if error.permits_primary_reauth() => {
                 (Err(first_error.with_primary_reauth_exhausted()), obs)

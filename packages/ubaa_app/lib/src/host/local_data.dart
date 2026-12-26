@@ -245,10 +245,7 @@ class HostLocalData {
     owner.checkCurrent();
   }
 
-  Future<void> logoutLocalOwner() async {
-    owner.checkCurrent();
-    await _session.logout();
-  }
+  Future<void> logoutLocalOwner() => _session.logoutOwner(owner);
 
   Future<BykcCourseFilters?> readBykcFilters() async {
     await preferenceMigration;
@@ -280,13 +277,13 @@ class HostLocalData {
   }
 
   Future<void> logoutAndClearLocalData() async {
-    owner.checkCurrent();
     final identities = {
       if (owner.accountKey.isNotEmpty) owner.accountKey,
       ..._preferenceAliases,
     };
     try {
-      await _session.logout(
+      await _session.logoutOwner(
+        owner,
         clearAccount: true,
         clearPreferences: () => _stores._clearPreferences(identities),
       );

@@ -526,13 +526,33 @@ impl BridgeClient {
     /// 客户端已销毁或 Core 注销失败时返回安全错误。
     pub async fn logout(&self) -> Result<(), BridgeError> {
         let client = self.current_client()?;
+        let (logout, cleanup, cache_result) = self.begin_logout(&client).await?;
+        logout
+            .finish(Some(&cleanup.fence))
+            .await
+            .map_err(|error| BridgeError::from_core(error, None))?;
+        cache_result
+    }
+
+    async fn begin_logout<'a>(
+        &'a self,
+        client: &'a core::UbaaClient,
+    ) -> Result<
+        (
+            core::PendingLogout<'a>,
+            LogoutFence<'a>,
+            Result<(), BridgeError>,
+        ),
+        BridgeError,
+    > {
         self.end_local_session();
         self.cancel_bhpan_transfers();
-        let (cleanup, cache) = {
+        let (logout, cleanup, cache) = {
             let current = self
                 .fence
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let logout = client.prepare_logout();
             let generation = self.invalidate_generation(&current);
             let cleanup = AccountFence::from_epoch(self.fence_epoch.clone(), generation)
                 .with_session_retention(false);
@@ -541,7 +561,7 @@ impl BridgeClient {
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .take();
-            (cleanup, cache)
+            (logout, cleanup, cache)
         };
         let cache_result = if let Some(cache) = cache {
             let cache = cache.with_account_fence(cleanup.clone());
@@ -558,7 +578,7 @@ impl BridgeClient {
         } else {
             Ok(())
         };
-        let _cleanup = {
+        let guard = {
             let _current = self
                 .fence
                 .lock()
@@ -575,19 +595,12 @@ impl BridgeClient {
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             LogoutFence {
                 owner: self,
-                client: &client,
-                fence: cleanup.clone(),
+                client,
+                fence: cleanup,
                 previous,
             }
         };
-        client
-            .logout()
-            .await
-            .map_err(|error| BridgeError::from_core(error, None))?;
-        cleanup
-            .check()
-            .map_err(|error| BridgeError::from_core(error, None))?;
-        cache_result.map_err(cache_error)
+        Ok((logout, guard, cache_result.map_err(cache_error)))
     }
 }
 

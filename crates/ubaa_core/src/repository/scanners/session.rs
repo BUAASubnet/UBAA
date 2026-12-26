@@ -36,9 +36,7 @@ impl<'a> ScanFence<'a> {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if meta.authentication_generation != self.authentication
-            || meta
-                .authentication_revoked
-                .load(std::sync::atomic::Ordering::Acquire)
+            || meta.authentication_revoked.is_cancelled()
         {
             return Err(UbaaError::replaced_session());
         }

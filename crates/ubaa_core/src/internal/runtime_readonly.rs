@@ -72,11 +72,11 @@ impl ClientRuntime {
             state: Arc::downgrade(&feature_state),
             lifecycle_generation,
         };
-        let authentication_revoked = Arc::clone(&self.authentication_revoked);
+        let authentication_revoked = self.authentication_revoked.clone();
         let revision_current = move || store.revision_matches_for_cache(revision).unwrap_or(false);
         let lifecycle_current = move || {
             parent.lifecycle_generation() == lifecycle_generation
-                && !authentication_revoked.load(std::sync::atomic::Ordering::Acquire)
+                && !authentication_revoked.is_cancelled()
         };
         let _ = cache.write_after_revision_check(
             &account,

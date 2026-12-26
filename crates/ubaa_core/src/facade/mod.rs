@@ -86,6 +86,7 @@ pub use crate::domain::{
 pub use crate::domain::{CgyyLockDisplay, CgyyOrderState};
 pub use crate::events::{CoreEvent, CoreEventReceiver};
 pub use crate::repository::{BootstrapSnapshot, CachedTodaySchedule, CachedWeekSchedule};
+pub use auth::PendingLogout;
 pub use client::UbaaClient;
 pub use read::webpage::{CampusWebpageOutcome, extract_html_redirect_url, is_campus_webpage_url};
 mod sensitive;

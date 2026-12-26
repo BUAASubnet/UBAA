@@ -73,13 +73,16 @@ final class AssistantChat {
     final previous = _agent;
     if (previous != null) {
       if (_stopping case final pending?) {
-        final cleanup = pending.whenComplete(previous.dispose);
-        _stopping = cleanup;
-        unawaited(
-          cleanup.whenComplete(() {
+        late final Future<void> cleanup;
+        cleanup = pending.whenComplete(() {
+          try {
+            previous.dispose();
+          } finally {
             if (identical(_stopping, cleanup)) _stopping = null;
-          }),
-        );
+          }
+        });
+        _stopping = cleanup;
+        unawaited(cleanup);
       } else {
         previous.dispose();
       }
@@ -88,6 +91,29 @@ final class AssistantChat {
     _agentKey = null;
     _agentProfile = null;
     _agentUsesKey = (_) => false;
+  }
+
+  Future<void> close() async {
+    reset();
+    while (true) {
+      final settling = _settling;
+      final stopping = _stopping;
+      if (settling == null && stopping == null) break;
+      if (settling != null) {
+        try {
+          await settling;
+        } on Object {
+          // 关闭阶段仅等待在途轮次结束并释放本地句柄。
+        }
+      }
+      if (stopping != null) {
+        try {
+          await stopping;
+        } on Object {
+          // 关闭阶段仅等待取消与旧会话句柄销毁完成。
+        }
+      }
+    }
   }
 
   Stream<String> send(
@@ -254,13 +280,14 @@ final class _AssistantChat {
         trackStop: (stop) {
           final tracked =
               owner.service.business?.writes.trackWrite(stop) ?? stop;
-          final settled = tracked.then<void>((_) {}, onError: (Object _) {});
+          late final Future<void> settled;
+          settled = tracked
+              .then<void>((_) {}, onError: (Object _) {})
+              .whenComplete(() {
+                if (identical(owner._stopping, settled)) owner._stopping = null;
+              });
           owner._stopping = settled;
-          unawaited(
-            settled.whenComplete(() {
-              if (identical(owner._stopping, settled)) owner._stopping = null;
-            }),
-          );
+          unawaited(settled);
           return tracked;
         },
         interact: interact,
@@ -295,8 +322,8 @@ final class _AssistantChat {
       await _saveInterrupted();
       history?.dispose();
       history = null;
-      if (!_settled.isCompleted) _settled.complete();
       if (identical(owner._settling, _settled.future)) owner._settling = null;
+      if (!_settled.isCompleted) _settled.complete();
       await output.close();
     }
   }

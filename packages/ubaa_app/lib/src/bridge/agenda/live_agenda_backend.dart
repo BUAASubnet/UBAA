@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show PanicException;
 import 'package:ubaa_bindings/ubaa_bindings.dart'
@@ -32,15 +33,30 @@ final class LiveAgendaBackend
     required String configDir,
     required BridgeClient Function() client,
     BridgeClient? Function()? boundClient,
+    @visibleForTesting
+    Future<BridgeAgendaStore> Function({
+          required String configDir,
+          required String accountId,
+        })
+        openAgendaStore =
+        BridgeAgendaStore.open,
   }) : _configDir = configDir,
        _client = client,
-       _boundClient = boundClient;
+       _boundClient = boundClient,
+       _openAgendaStore = openAgendaStore;
 
   final String _configDir;
   final BridgeClient Function() _client;
   final BridgeClient? Function()? _boundClient;
+  final Future<BridgeAgendaStore> Function({
+    required String configDir,
+    required String accountId,
+  })
+  _openAgendaStore;
   BridgeAgendaStore? _handle;
+  BridgeAgendaStore? _unscopedHandle;
   BridgeAgendaSyncService? _syncHandle;
+  Future<void>? _pendingOpen;
   String? _account;
   bool _opened = false;
   int _opening = 0;
@@ -72,47 +88,104 @@ final class LiveAgendaBackend
   Future<bool> syncEnabled() => _call(() => _store.syncEnabled());
 
   @override
-  Future<void> openAccount(String accountId) => _call(() async {
+  Future<void> openAccount(String accountId) {
+    final future = _openAccount(accountId);
+    _pendingOpen = future;
+    return future.whenComplete(() {
+      if (identical(_pendingOpen, future)) _pendingOpen = null;
+    });
+  }
+
+  void _disposeHandles(BridgeAgendaStore? handle, BridgeAgendaStore? unscoped) {
+    try {
+      handle?.dispose();
+    } finally {
+      if (unscoped != null && !identical(unscoped, handle)) {
+        unscoped.dispose();
+      }
+    }
+  }
+
+  Future<void> _openAccount(String accountId) => _call(() async {
     close();
     final opening = _opening;
-    final opened = await BridgeAgendaStore.open(
+    final opened = await _openAgendaStore(
       configDir: _configDir,
       accountId: accountId,
     );
-    final bound = _boundClient?.call();
     final BridgeAgendaStore handle;
-    if (bound != null) {
-      handle = opened.bindClient(client: bound);
-      opened.dispose();
-    } else {
-      handle = opened;
-    }
     try {
       if (opening != _opening) {
         throw const AgendaException(AgendaFailure.superseded);
       }
+      final bound = _boundClient?.call();
+      handle = bound != null ? opened.bindClient(client: bound) : opened;
+    } on Object {
+      opened.dispose();
+      rethrow;
+    }
+    try {
       await handle.activate();
       if (opening != _opening) {
         throw const AgendaException(AgendaFailure.superseded);
       }
+      _unscopedHandle = opened;
       _handle = handle;
       _account = accountId;
       _opened = true;
     } on Object {
-      handle.dispose();
+      _disposeHandles(handle, opened);
       rethrow;
     }
   });
 
   void bindClient(BridgeClient client) {
     _opening++;
-    final handle = _handle;
-    if (handle == null) return;
-    final rebound = handle.bindClient(client: client);
+    final previous = _handle;
+    final unscoped = _unscopedHandle;
+    if (previous == null || unscoped == null) return;
+    final rebound = unscoped.bindClient(client: client);
     _handle = rebound;
     _syncHandle?.dispose();
     _syncHandle = null;
-    handle.dispose();
+    if (!identical(previous, unscoped) && !identical(previous, rebound)) {
+      previous.dispose();
+    }
+  }
+
+  /// 失活并关闭当前已打开的原生日程句柄。
+  /// 退出流程已先核验快照并撤销账号代次，使用同连接的未绑定句柄失活，避免 Superseded 或双开 SQLite。
+  Future<bool> deactivateAndClose({String? expectedAccountId}) async {
+    _opening++;
+    final pending = _pendingOpen;
+    if (pending != null) {
+      try {
+        await pending;
+      } on Object {
+        // 正在打开的句柄已因 _opening 递增而被中止并释放。
+      }
+    }
+    _opened = false;
+    _syncHandle?.dispose();
+    _syncHandle = null;
+    final handle = _handle;
+    final unscoped = _unscopedHandle;
+    final account = _account;
+    _handle = null;
+    _unscopedHandle = null;
+    _account = null;
+    final target = unscoped ?? handle;
+    if (target == null) return false;
+    var deactivated = false;
+    try {
+      if (expectedAccountId == null || account == expectedAccountId) {
+        await _call(() => target.deactivate());
+        deactivated = true;
+      }
+    } finally {
+      _disposeHandles(handle, unscoped);
+    }
+    return deactivated;
   }
 
   void close() {
@@ -120,9 +193,12 @@ final class LiveAgendaBackend
     _opened = false;
     _syncHandle?.dispose();
     _syncHandle = null;
-    _handle?.dispose();
+    final handle = _handle;
+    final unscoped = _unscopedHandle;
     _handle = null;
+    _unscopedHandle = null;
     _account = null;
+    _disposeHandles(handle, unscoped);
   }
 
   @override

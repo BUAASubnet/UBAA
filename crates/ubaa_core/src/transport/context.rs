@@ -66,6 +66,10 @@ impl CancellationToken {
         Self::default()
     }
 
+    pub(crate) fn same_token(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
+    }
+
     pub(crate) fn cancel(&self) {
         self.inner.cancelled.store(true, Ordering::Release);
         self.inner.notify.notify_waiters();

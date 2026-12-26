@@ -55,7 +55,8 @@ class AuthenticatedHost extends StatefulWidget {
   final bool Function() isBackgrounded;
 
   static Widget shellOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_SessionShell>()!.shell;
+      context.dependOnInheritedWidgetOfExactType<_SessionShell>()?.shell ??
+      const UbaaSigningOutView();
 
   @override
   State<AuthenticatedHost> createState() => _AuthenticatedHostState();

@@ -441,7 +441,13 @@ void main() {
       );
       await expectLater(
         shell.host.logoutAndClearAccount(),
-        throwsA(isA<BackendException>()),
+        throwsA(
+          isA<UiError>().having(
+            (e) => e.code,
+            '错误码',
+            UbaaErrorCode.operationConflict,
+          ),
+        ),
       );
       expect((await reminders.read('fixture-school')).enabled, isFalse);
       expect(grades.cleared, isEmpty);
@@ -462,16 +468,72 @@ void main() {
     });
   });
 
+  testWidgets('退出清除进入过渡页后再失败时，登录页仍可安全展示失败提示', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(599, 1000);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.runAsync(() async {
+      await mount(tester);
+      grades.gate = Completer<void>();
+      grades.fail = true;
+      await tester.tap(find.byKey(const ValueKey('tab-我的')));
+      await tester.pumpAndSettle();
+      for (final target in [
+        find.byKey(const ValueKey('me-settings')),
+        find.text('退出并清除本机数据'),
+      ]) {
+        await tester.scrollUntilVisible(
+          target,
+          250,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('退出并清除'));
+      try {
+        await support.pumpRecoveryUntil(
+          tester,
+          () => grades.cleared.isNotEmpty,
+          settle: false,
+        );
+        await tester.pump();
+        expect(find.byType(UbaaSigningOutView), findsOneWidget);
+        expect(find.byType(UbaaMainShell), findsNothing);
+      } finally {
+        if (!grades.gate!.isCompleted) grades.gate!.complete();
+      }
+      await support.pumpRecoveryUntil(
+        tester,
+        () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
+      );
+      expect(find.text('部分本机数据未清除，请重试'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
   testWidgets('登出清理后旧作用域回调全部失效，重登正常恢复', (tester) async {
     await tester.runAsync(() async {
       final shell = await mount(tester);
       grades.gate = Completer<void>();
       final clearing = shell.host.logoutAndClearAccount();
-      await support.pumpRecoveryUntil(tester, () => grades.cleared.isNotEmpty);
-      expect(find.byType(UbaaLoginView), findsNothing);
-      expect(find.byType(UbaaMainShell), findsOneWidget);
-      expect(client.disposeCalls, 0);
-      grades.gate!.complete();
+      try {
+        await support.pumpRecoveryUntil(
+          tester,
+          () => grades.cleared.isNotEmpty,
+          settle: false,
+        );
+        await tester.pump();
+        expect(find.byType(UbaaLoginView), findsNothing);
+        expect(find.byType(UbaaMainShell), findsNothing);
+        expect(find.byType(UbaaSigningOutView), findsOneWidget);
+        expect(client.disposeCalls, 0);
+      } finally {
+        if (!grades.gate!.isCompleted) grades.gate!.complete();
+      }
       await clearing;
       await tester.pumpAndSettle();
       final next = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
@@ -483,7 +545,11 @@ void main() {
         () => find.byType(UbaaMainShell).evaluate().isNotEmpty,
       );
       expect(find.byType(UbaaMainShell), findsOneWidget);
-      await expectLater(shell.host.logout(), throwsA(isA<BackendException>()));
+      // 旧 owner 普通退出幂等返回，绝不误退新会话。
+      await shell.host.logout();
+      await tester.pump();
+      expect(find.byType(UbaaMainShell), findsOneWidget);
+      expect(find.byType(UbaaLoginView), findsNothing);
       await expectLater(
         shell.host.saveRecentFeatures!([FeatureId.spoc]),
         throwsA(isA<BackendException>()),
@@ -494,8 +560,15 @@ void main() {
       );
       await expectLater(
         shell.host.logoutAndClearAccount(),
-        throwsA(isA<BackendException>()),
+        throwsA(
+          isA<UiError>().having(
+            (e) => e.code,
+            '错误码',
+            UbaaErrorCode.operationConflict,
+          ),
+        ),
       );
+      expect(find.byType(UbaaMainShell), findsOneWidget);
       expect(client.logoutCalls, 1);
       await tester.pumpWidget(const SizedBox());
     });

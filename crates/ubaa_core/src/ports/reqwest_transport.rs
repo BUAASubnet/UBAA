@@ -342,6 +342,18 @@ impl ReqwestTransport {
     }
 }
 
+/// 读取取消时丢弃整个 HTTP Future，包括连接、发送和响应体读取。已交付的业务写入独立收尾。
+pub(crate) async fn execute_cancellable_read(
+    request: impl Future<Output = Result<HttpResponse>>,
+    cancelled: impl Future<Output = UbaaError>,
+) -> Result<HttpResponse> {
+    tokio::select! {
+        biased;
+        error = cancelled => Err(error),
+        response = request => response,
+    }
+}
+
 fn uses_single_attempt(method: HttpMethod, url: &str) -> bool {
     is_single_use_signin_request(url) || method != HttpMethod::Get
 }

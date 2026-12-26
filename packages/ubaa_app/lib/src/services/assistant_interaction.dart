@@ -155,11 +155,13 @@ extension _Interaction on _AssistantChat {
     if (!identical(owner, next)) {
       owner._chat = null;
       owner._agent = null;
+      if (identical(owner._settling, _settled.future)) owner._settling = null;
       next.reset();
       next._agent = session;
       next._agentUsesKey = usesKey;
       next._agentProfile = profile;
       next._chat = this;
+      next._settling = _settled.future;
       owner = next;
     }
     login!.complete(true);
@@ -181,12 +183,17 @@ extension _Interaction on _AssistantChat {
     if (!await valid() || !current) return false;
     final db = await owner._database();
     if (!current) return false;
-    final previous = history;
-    history = await db.beginAgent(
+    final nextHistory = await db.beginAgent(
       account: binding.account.id,
       service: profile.id,
       id: id,
     );
+    if (!current) {
+      nextHistory.dispose();
+      return false;
+    }
+    final previous = history;
+    history = nextHistory;
     previous?.dispose();
     final accepted =
         current &&

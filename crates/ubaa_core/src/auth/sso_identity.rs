@@ -104,7 +104,7 @@ async fn validate(
         Err(error)
             if isolated_login.is_none() && error.code == ErrorCode::AuthenticationRequired =>
         {
-            runtime.clear_with_session(session, clear_workflow)?;
+            runtime.clear_session(session, error.permits_primary_reauth(), clear_workflow)?;
             return Err(error.with_main_session_invalidated());
         }
         result => result?,

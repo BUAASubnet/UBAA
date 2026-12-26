@@ -21,7 +21,7 @@ use crate::routing::RoutingEngine;
 use crate::runtime::ClientRuntime;
 use crate::runtime::session_state::RouteSessionState;
 use crate::session::{DualSessionCoordinator, FileSessionStore};
-use crate::transport::{RequestContext, TransportHub};
+use crate::transport::{CancellationToken, RequestContext, TransportHub};
 
 #[path = "client/account_scope.rs"]
 mod account_scope;
@@ -68,7 +68,7 @@ pub struct UbaaClient {
     pub(super) cloud_print_login: Arc<tokio::sync::Mutex<()>>,
     pub(super) verified_login: RwLock<Option<(String, uuid::Uuid, bool, std::time::Instant)>>,
     pub(super) verified_login_generations: RwLock<Option<(uuid::Uuid, uuid::Uuid)>>,
-    pub(super) consumer_closed: Arc<AtomicBool>,
+    pub(super) consumer_closed: CancellationToken,
 }
 
 impl UbaaClient {
@@ -145,10 +145,7 @@ impl UbaaClient {
     /// 返回只关闭当前客户端的独立控制句柄。
     #[must_use]
     pub fn close_control(&self) -> super::ClientCloseControl {
-        super::ClientCloseControl::new_with_shared(
-            Arc::clone(&self.consumer_closed),
-            Arc::clone(&self.consumer_closed),
-        )
+        super::ClientCloseControl(self.consumer_closed.clone())
     }
 
     /// 返回当前客户端绑定的进程内账号栅栏。
@@ -428,7 +425,7 @@ impl UbaaClient {
             route_pin,
         ));
 
-        let shared_closed = Arc::new(AtomicBool::new(false));
+        let shared_closed = CancellationToken::new();
         let mut direct_state = build_route_state(
             ConnectionMode::Direct,
             &sessions,
@@ -527,7 +524,7 @@ fn build_route_state(
     sessions: &DualSessionCoordinator,
     transport_hub: &Arc<TransportHub>,
     diagnostics: &super::RawDiagnostics,
-    shared_closed: &Arc<AtomicBool>,
+    shared_closed: &CancellationToken,
     business_sessions: &Arc<crate::session::business_cache::BusinessSessionCache>,
 ) -> Result<RouteSessionState> {
     let store = sessions.route_store(mode);
@@ -541,7 +538,7 @@ fn build_route_state(
     *state
         .consumer_closed
         .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::clone(shared_closed);
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = shared_closed.clone();
     *state
         .business_sessions
         .write()

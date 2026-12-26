@@ -23,12 +23,7 @@ fn stops_before_delivery(stop: Stop) {
     match stop {
         Stop::Cancel => transfer.cancel(),
         Stop::Revoked => fence.revoke(),
-        Stop::Closed => runtime
-            .shared
-            .consumer_closed
-            .read()
-            .unwrap()
-            .store(true, Ordering::SeqCst),
+        Stop::Closed => runtime.shared.consumer_closed.read().unwrap().cancel(),
     }
     let result = observer.check();
     if result.is_ok() {

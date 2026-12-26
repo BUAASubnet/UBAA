@@ -41,7 +41,7 @@ async fn stopped_before_delivery(write: bool, transfer_cancel: bool) {
                     if transfer_cancel {
                         transfer.cancel();
                     } else {
-                        closed.store(true, Ordering::SeqCst);
+                        closed.cancel();
                     }
                     return Ok(());
                 }

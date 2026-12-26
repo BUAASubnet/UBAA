@@ -3,7 +3,7 @@ import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ui.dart';
 
-enum _HostPhaseBucket { splash, login, home }
+enum _HostPhaseBucket { splash, login, signingOut, home }
 
 /// 会话和助手绑定变化时重建外壳，业务槽位仍由各页面局部订阅。
 class HostPhaseHome extends StatefulWidget {
@@ -28,7 +28,8 @@ class _HostPhaseHomeState extends State<HostPhaseHome> {
   static _HostPhaseBucket _bucketFor(AppPhase phase) => switch (phase) {
     AppPhase.splash || AppPhase.checkingSession => _HostPhaseBucket.splash,
     AppPhase.login || AppPhase.loggingIn => _HostPhaseBucket.login,
-    AppPhase.signingOut || AppPhase.home => _HostPhaseBucket.home,
+    AppPhase.signingOut => _HostPhaseBucket.signingOut,
+    AppPhase.home => _HostPhaseBucket.home,
   };
 
   late Listenable _signals;
@@ -72,6 +73,7 @@ class _HostPhaseHomeState extends State<HostPhaseHome> {
   Widget build(BuildContext context) => switch (_bucket) {
     _HostPhaseBucket.splash => const UbaaSplashView(),
     _HostPhaseBucket.login => widget.buildLogin(),
+    _HostPhaseBucket.signingOut => const UbaaSigningOutView(),
     _HostPhaseBucket.home => widget.buildShell(),
   };
 }

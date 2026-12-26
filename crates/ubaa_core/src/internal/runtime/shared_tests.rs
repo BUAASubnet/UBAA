@@ -7,7 +7,7 @@ use crate::session::FileSessionStore;
 use async_trait::async_trait;
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicU64, Ordering},
 };
 
 #[derive(Clone)]
@@ -58,10 +58,13 @@ async fn 共享身份在发送后撤销保留结果未知且旧资格不可再�
     std::fs::remove_dir_all(root).unwrap();
 }
 
-fn closing_transport(closed: Arc<AtomicBool>, calls: Arc<AtomicU64>) -> impl HttpTransport + Clone {
+fn closing_transport(
+    closed: crate::transport::CancellationToken,
+    calls: Arc<AtomicU64>,
+) -> impl HttpTransport + Clone {
     FnTransport(move |request: HttpRequest| {
         calls.fetch_add(1, Ordering::SeqCst);
-        closed.store(true, Ordering::SeqCst);
+        closed.cancel();
         Ok(HttpResponse::new(200, request.url, b"{}".to_vec()))
     })
 }
@@ -69,7 +72,7 @@ fn closing_transport(closed: Arc<AtomicBool>, calls: Arc<AtomicU64>) -> impl Htt
 async fn 普通关闭只撤销本进程发送资格并区分发送前后终态() {
     let root = std::env::temp_dir().join(format!("ubaa-close-write-{}", uuid::Uuid::new_v4()));
     let calls = Arc::new(AtomicU64::new(0));
-    let closed = Arc::new(AtomicBool::new(false));
+    let closed = crate::transport::CancellationToken::new();
     let store = FileSessionStore::new(&root).unwrap();
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,

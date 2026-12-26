@@ -7,7 +7,11 @@ impl ClientRuntime {
 
     /// 仅用于将访问学校的操作或请求交给网络之前。
     pub(crate) fn check_school_requests(&self) -> Result<()> {
-        self.check_operation_controls()?;
+        self.check_update_gate(|| self.check_operation_controls())
+    }
+
+    pub(crate) fn check_update_gate(&self, check: impl Fn() -> Result<()>) -> Result<()> {
+        check()?;
         let service = self
             .shared
             .app_service
@@ -16,7 +20,7 @@ impl ClientRuntime {
             .clone();
         if let Some(service) = service {
             let active = service.update_gate_active();
-            self.check_operation_controls()?;
+            check()?;
             return Self::finish_school_gate_check(active);
         }
         Ok(())
@@ -24,7 +28,15 @@ impl ClientRuntime {
 
     /// 异步路径下在阻塞线程池查询应用服务门控，不阻塞 Tokio 工作线程。
     pub(crate) async fn check_school_requests_async(&self) -> Result<()> {
-        self.check_operation_controls()?;
+        self.check_update_gate_async(|| self.check_operation_controls())
+            .await
+    }
+
+    pub(crate) async fn check_update_gate_async(
+        &self,
+        check: impl Fn() -> Result<()>,
+    ) -> Result<()> {
+        check()?;
         let service = self
             .shared
             .app_service
@@ -39,7 +51,7 @@ impl ClientRuntime {
             } else {
                 service.update_gate_active()
             };
-            self.check_operation_controls()?;
+            check()?;
             return Self::finish_school_gate_check(active);
         }
         Ok(())

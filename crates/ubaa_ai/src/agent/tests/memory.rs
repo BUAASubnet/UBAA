@@ -14,6 +14,34 @@ fn tools() -> ToolRegistry {
     tools
 }
 
+#[test]
+fn 关闭会话时立即释放记忆库和后端() {
+    let root = test_temp_dir("agent_close").unwrap();
+    let history = History::open(&root, ALIAS).unwrap();
+    // 草稿仅存在于打开的数据库实例中，可用于判断重新打开时是否仍复用了旧实例。
+    let draft = history.create("fixture", "草稿").unwrap();
+    let memories = PersonalMemories::open(&history).unwrap();
+    drop(history);
+    let (session, _) = session([]);
+    let handle = Arc::new(());
+    let weak = Arc::downgrade(&handle);
+    let backend = fake_reads(move |_| {
+        let _ = &handle;
+        panic!("关闭会话不应读取数据")
+    });
+    session.set_backend(backend, Some(memories));
+    assert!(weak.upgrade().is_some());
+    assert!(History::open(&root, ALIAS).unwrap().preview(&draft).is_ok());
+    session.close();
+    assert!(weak.upgrade().is_none());
+    assert!(
+        History::open(&root, ALIAS)
+            .unwrap()
+            .preview(&draft)
+            .is_err()
+    );
+}
+
 #[tokio::test]
 async fn maintenance_is_silent_idempotent_and_versioned() {
     let root = test_temp_dir("agent_manage").unwrap();

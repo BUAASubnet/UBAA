@@ -7,6 +7,7 @@ import 'package:ubaa_app/shared_accounts.dart';
 
 import '../bridge/bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
+import '../bridge/live_bridge_adapter.dart';
 import '../services/assistant.dart';
 import '../store/resource_store.dart';
 import 'app_session_reads.dart';
@@ -212,15 +213,29 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
 
   void _replaceAssistant({AiTaskAuthentication? task}) {
     final next = _buildAssistant();
+    final previous = assistant;
     if (task != null && next != null) {
-      assistant?.completeTaskAuthentication(task, next);
+      previous?.completeTaskAuthentication(task, next);
     }
-    assistant?.dispose();
+    if (previous != null) {
+      previous.dispose();
+      _trackAssistantClose(previous.close());
+    }
     _assistant.value = next;
     _onAssistantChanged?.call();
   }
 
   AccountAssistant? _retiringAssistant;
+  final _closingAssistants = <Future<void>>{};
+
+  void _trackAssistantClose(Future<void> closing) {
+    late final Future<void> tracked;
+    tracked = closing
+        .then<void>((_) {}, onError: (Object _) {})
+        .whenComplete(() => _closingAssistants.remove(tracked));
+    _closingAssistants.add(tracked);
+    unawaited(tracked);
+  }
 
   void stop() {
     if (_stopping) return;
@@ -244,6 +259,33 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     ]);
   }
 
+  Future<bool> deactivateAgendaForLogout(String accountId) async {
+    final agenda = _agenda;
+    _agenda = null;
+    try {
+      final live = client is LiveBridgeSessionClient
+          ? (client as LiveBridgeSessionClient).openAgendaBackend
+          : null;
+      if (live != null) {
+        return await live.deactivateAndClose(expectedAccountId: accountId);
+      }
+      return false;
+    } finally {
+      await agenda?.dispose();
+    }
+  }
+
+  Future<void> closeLocalAiHandles() async {
+    final retiring = _retiringAssistant;
+    _retiringAssistant = null;
+    if (retiring != null) {
+      _trackAssistantClose(retiring.close());
+    }
+    while (_closingAssistants.isNotEmpty) {
+      await Future.wait(List.of(_closingAssistants));
+    }
+  }
+
   Future<void> dispose() async {
     if (_disposed) return;
     stop();
@@ -251,16 +293,20 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     try {
       await drain();
     } finally {
-      _retiringAssistant?.dispose();
-      _retiringAssistant = null;
-      _assistant.dispose();
-      store.dispose();
-      mutationEpoch.dispose();
-      scheduleImportProgress.dispose();
       try {
-        await _agenda?.dispose();
+        await closeLocalAiHandles();
       } finally {
-        await _releaseClient();
+        _assistant.dispose();
+        store.dispose();
+        mutationEpoch.dispose();
+        scheduleImportProgress.dispose();
+        try {
+          final agenda = _agenda;
+          _agenda = null;
+          await agenda?.dispose();
+        } finally {
+          await _releaseClient();
+        }
       }
     }
   }

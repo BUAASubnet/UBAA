@@ -294,6 +294,79 @@ void main() {
     expect(current?.generation, retained.generation);
     expect(current?.canRestore, isTrue);
   });
+
+  test('logoutOwner 对已退出或已切换的旧 owner 幂等返回且绝不误退新账号', () async {
+    final clientA = FakeBridgeSessionClient(accountId: 'user-a');
+    final clientB = FakeBridgeSessionClient(accountId: 'user-b');
+    final adapter = FakeBridgeAdapter(
+      openClientFactory: () => clientB,
+      accountClientFactory: (_, expectedIdentity) =>
+          expectedIdentity == 'user-a' ? clientA : clientB,
+    );
+    final accounts = MemoryLocalAccountStore(
+      initialAccount: const LocalAccount(id: 'id-a', username: 'user-a'),
+    );
+    final session = AppSession(
+      configDir: '/tmp/ubaa-owner-logout',
+      bridge: adapter,
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+
+    await session.bootstrap(triggerStartupRevalidation: false);
+    final ownerA = session.current;
+
+    await session.logoutOwner(ownerA);
+    expect(session.phase.value, AppPhase.login);
+    // 对旧 ownerA 重复调用必须幂等成功，不抛 BackendException
+    await session.logoutOwner(ownerA);
+
+    await session.login(
+      const LoginInput(username: 'user-b', password: 'pw-b'),
+      triggerStartupRevalidation: false,
+    );
+    final ownerB = session.current;
+    expect(session.phase.value, AppPhase.home);
+
+    // 迟到的旧 ownerA 退出回调绝不能误登出新账号 ownerB
+    await session.logoutOwner(ownerA);
+    expect(session.phase.value, AppPhase.home);
+    expect(identical(session.authenticated, ownerB), isTrue);
+    expect(clientB.logoutCalls, 0);
+  });
+
+  test('退出收尾阶段非致命 dispose 异常写入诊断而非抛未捕获崩溃，并正常进入登录页', () async {
+    final client = _DisposeThrowingClient(accountId: 'user-d');
+    final adapter = FakeBridgeAdapter(accountClientFactory: (_, _) => client);
+    final accounts = MemoryLocalAccountStore(
+      initialAccount: const LocalAccount(id: 'id-d', username: 'user-d'),
+    );
+    final session = AppSession(
+      configDir: '/tmp/ubaa-dispose-noise',
+      bridge: adapter,
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+
+    await session.bootstrap(triggerStartupRevalidation: false);
+    await session.logout();
+    expect(session.phase.value, AppPhase.login);
+    expect(session.authenticated, isNull);
+    expect(client.logoutCalls, 1);
+  });
+}
+
+final class _DisposeThrowingClient extends FakeBridgeSessionClient {
+  _DisposeThrowingClient({super.accountId});
+
+  @override
+  Future<void> dispose() async {
+    await super.dispose();
+    throw const BackendException(
+      UbaaErrorCode.operationConflict,
+      clientDisposed: true,
+    );
+  }
 }
 
 final class _FrbSinkOrderClient implements BridgeSessionClient {

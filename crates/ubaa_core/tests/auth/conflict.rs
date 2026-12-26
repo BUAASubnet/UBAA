@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use tokio::sync::Barrier;
@@ -188,36 +189,134 @@ async fn aggregate_logout_opened_empty_rejects_a_later_external_session() {
 }
 
 #[tokio::test]
-async fn aggregate_logout_without_slots_attempts_both_remote_routes() {
-    let root = std::env::temp_dir().join(format!(
-        "ubaa-dual-empty-remote-logout-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
-    let direct_url = "https://sso.buaa.edu.cn/logout";
-    let webvpn_url = to_webvpn_url(direct_url).unwrap();
-    let direct = MockTransport::with_sso_checks([ExpectedRequest::new(
-        HttpMethod::Get,
-        direct_url,
-        response(503, direct_url, Vec::new()),
-    )]);
-    let direct_observer = direct.clone();
-    let webvpn = MockTransport::with_sso_checks([ExpectedRequest::new(
-        HttpMethod::Get,
-        &webvpn_url,
-        response(503, &webvpn_url, Vec::new()),
-    )]);
-    let webvpn_observer = webvpn.clone();
-    let client =
-        UbaaClient::with_transports(direct, webvpn, FileSessionStore::new(&root).unwrap()).unwrap();
-
+async fn aggregate_logout_without_slots_skips_both_routes() {
+    let root = ubaa_test_support::test_temp_dir("empty_logout").unwrap();
+    let mock = MockTransport::new([]);
+    let client = UbaaClient::with_transports(
+        mock.clone(),
+        mock.clone(),
+        FileSessionStore::new(&root).unwrap(),
+    )
+    .unwrap();
     client.logout().await.unwrap();
+    tokio::task::yield_now().await;
+    assert_eq!(mock.requests().unwrap(), []);
+}
 
-    direct_observer.assert_exhausted().unwrap();
-    webvpn_observer.assert_exhausted().unwrap();
-    assert_eq!(direct_observer.requests().unwrap().len(), 1);
-    assert_eq!(webvpn_observer.requests().unwrap().len(), 1);
-    let _ = std::fs::remove_dir_all(root);
+#[derive(Clone)]
+struct HangingLogout {
+    entered: tokio::sync::mpsc::UnboundedSender<HttpRequest>,
+}
+
+#[async_trait]
+impl HttpTransport for HangingLogout {
+    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+        self.entered.send(request).unwrap();
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn 注销后立即关闭客户端仍发出远端请求并在两秒后停止等待() {
+    let root = ubaa_test_support::test_temp_dir("detached_logout").unwrap();
+    let store = persisted_store(&root);
+    let (entered, mut requests) = tokio::sync::mpsc::unbounded_channel();
+    let client =
+        UbaaClient::with_transports(HangingLogout { entered }, MockTransport::new([]), store)
+            .unwrap();
+    let close = client.close_control();
+    let start = Instant::now();
+    client.logout().await.unwrap();
+    close.close();
+    drop(client);
+
+    let request = tokio::time::timeout(Duration::from_secs(1), requests.recv())
+        .await
+        .unwrap()
+        .expect("关闭客户端后仍应发送注销请求");
+    assert_eq!(request.url, "https://sso.buaa.edu.cn/logout");
+    assert_eq!(request.method, HttpMethod::Get);
+    assert!(request.headers.contains_key("Cookie"));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(2500), requests.recv())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(start.elapsed() >= Duration::from_secs(2));
+}
+
+#[tokio::test]
+async fn 两条路线并发注销且共享两秒总预算() {
+    let root = ubaa_test_support::test_temp_dir("bounded_logout").unwrap();
+    let store = FileSessionStore::new(&root).unwrap();
+    let mut snapshot = dual_snapshot("old");
+    snapshot.sessions.webvpn.as_mut().unwrap().cookies[0].domain = "d.buaa.edu.cn".into();
+    store.save_dual(&snapshot).unwrap();
+    let (entered, mut requests) = tokio::sync::mpsc::unbounded_channel();
+    let mock = HangingLogout { entered };
+    let client = UbaaClient::with_transports(mock.clone(), mock, store.clone()).unwrap();
+    let start = Instant::now();
+    let logout = client.logout_and_wait();
+    tokio::pin!(logout);
+    let both = async {
+        let mut sent = [
+            requests.recv().await.unwrap(),
+            requests.recv().await.unwrap(),
+        ];
+        sent.sort_by(|a, b| b.url.cmp(&a.url));
+        let url = "https://sso.buaa.edu.cn/logout";
+        assert_eq!(sent[0].url, url);
+        assert_eq!(sent[1].url, to_webvpn_url(url).unwrap());
+        for (request, route) in sent.iter().zip(["Direct", "WebVpn"]) {
+            assert_eq!(request.method, HttpMethod::Get);
+            let expected = format!("SESSION-old-{route}=fixture-cookie-old-{route}");
+            assert!(
+                request
+                    .headers
+                    .get("Cookie")
+                    .is_some_and(|cookie| cookie == &expected)
+            );
+        }
+        assert!(store.load_dual().unwrap().is_none());
+    };
+    tokio::select! {
+        () = both => {},
+        _ = &mut logout => panic!("两条路线都应在超时前发出"),
+    }
+    assert!(start.elapsed() < Duration::from_millis(200));
+    tokio::time::timeout(Duration::from_millis(2500), logout)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(start.elapsed() >= Duration::from_secs(2));
+    assert!(requests.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn 注销响应不能给下一次登录写入_cookie() {
+    let root = ubaa_test_support::test_temp_dir("logout_response").unwrap();
+    let store = persisted_store(&root);
+    let url = "https://sso.buaa.edu.cn/logout";
+    let direct = MockTransport::new([ExpectedRequest::new(
+        HttpMethod::Get,
+        url,
+        set_cookie(
+            response(200, url, Vec::new()),
+            "STALE=fixture; Path=/; Secure",
+        ),
+    )]);
+    let vpn = MockTransport::new([]);
+    let client = UbaaClient::with_transports(direct.clone(), vpn.clone(), store).unwrap();
+    client.logout_and_wait().await.unwrap();
+    assert_eq!(direct.write_requests().unwrap().len(), 1);
+    assert_eq!(vpn.requests().unwrap(), []);
+    let _ = client
+        .login_required_route(ConnectionMode::Direct, super::common::login_input())
+        .await;
+    let sent = direct.requests().unwrap();
+    assert!(sent[1].url.ends_with("/login"));
+    assert!(!sent[1].headers.contains_key("Cookie"));
 }
 
 #[tokio::test]
@@ -417,4 +516,64 @@ impl HttpTransport for ConcurrentStatusTransport {
             r#"{"code":0,"data":{"name":"Fixture User","schoolid":"TEST-0001","username":"fixture-user"}}"#,
         ))
     }
+}
+
+#[tokio::test]
+async fn 注销后在途原生桥接不能恢复磁盘会话或回滚旧_cookie() {
+    use crate::ibuaa_fixture::Fixture;
+    use tokio::sync::Notify;
+    use ubaa_core::facade::RoutePolicy;
+
+    #[derive(Clone)]
+    struct DelayedSso<T>(T, Arc<Notify>);
+
+    #[async_trait::async_trait]
+    impl<T: HttpTransport> HttpTransport for DelayedSso<T> {
+        async fn execute(&self, request: HttpRequest) -> ubaa_core::facade::Result<HttpResponse> {
+            if request.url.contains("/serviceValidate?") {
+                self.1.notify_one();
+                std::future::pending().await
+            } else {
+                self.0.execute(request).await
+            }
+        }
+    }
+
+    let fixture = Fixture::new();
+    let store = persisted_store(&fixture.root);
+    let entered = Arc::new(Notify::new());
+    let client = fixture.client_with_transport(
+        RoutePolicy::Direct,
+        DelayedSso(fixture.sso.clone(), entered.clone()),
+    );
+    let login = client.login_required_route(ConnectionMode::Direct, Fixture::input());
+    tokio::pin!(login);
+    tokio::select! {
+        () = entered.notified() => {},
+        _ = &mut login => panic!("原生桥接应等待验票"),
+    }
+    client.logout_and_wait().await.unwrap();
+    let revision = store.load_dual_versioned().unwrap().revision;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), login)
+            .await
+            .unwrap()
+            .is_err()
+    );
+    assert_eq!(store.load_dual_versioned().unwrap().revision, revision);
+    assert!(store.load_dual().unwrap().is_none());
+    assert_eq!(client.active_routes(), []);
+
+    let before = fixture.sso.requests().len();
+    let next = client.login_required_route(ConnectionMode::Direct, Fixture::input());
+    tokio::pin!(next);
+    tokio::select! {
+        () = entered.notified() => {},
+        _ = &mut next => panic!("新登录应重新验票"),
+    }
+    assert!(
+        !fixture.sso.requests()[before]
+            .headers
+            .contains_key("Cookie")
+    );
 }

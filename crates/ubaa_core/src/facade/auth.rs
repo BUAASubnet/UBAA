@@ -306,6 +306,7 @@ impl UbaaClient {
         } else {
             self.clear_interactive_context().await;
         }
+        let cancellation = self.interactive.cancellation.token();
         if self.login_changes_account(&input.username) {
             self.clear_account_for_login().await?;
         }
@@ -319,10 +320,14 @@ impl UbaaClient {
                 username: input.username.trim().to_owned(),
                 password: input.password.clone(),
             };
-            match self
+            let outcome = self
                 .login_route_with_attempt(route, single, generation, login, &shared_attempt)
-                .await
-            {
+                .await;
+            // 注销期间不能让原登录操作在另一条路线上重新取得新代次。
+            if cancellation.is_cancelled() {
+                return Err(UbaaError::replaced_session());
+            }
+            match outcome {
                 Ok(user) => {
                     let candidate = self.validate_login_profile(route, &user, &input.username);
                     let Some(identity) = candidate else {
@@ -478,22 +483,106 @@ impl UbaaClient {
         });
     }
 
-    /// 清理两条路线流程及两个持久化槽位。
+    /// 清理本地会话后在后台尽力注销远端。
     ///
     /// # Errors
-    /// 只读衍生实例拒绝注销，或清除凭据票据存储失败时返回错误。
+    /// 本地会话已被替换或清理失败。
     pub async fn logout(&self) -> Result<()> {
+        self.prepare_logout().finish(None).await
+    }
+
+    /// 命令行退出运行时前等待两条路线完成远端注销，合计最多两秒。
+    ///
+    /// # Errors
+    /// 本地会话已被替换或清理失败。
+    pub async fn logout_and_wait(&self) -> Result<()> {
+        let logout = self.prepare_logout();
+        // CLI 已发布撤销代次，仍须持该代次完成资料清理和命令结果交付。
+        let cleanup = self.account_fence();
+        self.logout_local(cleanup.as_ref()).await?;
+        logout.send().await;
+        Ok(())
+    }
+
+    /// 宿主撤销原账号前保存注销所需的请求头。只有本地清理成功后才能发送。
+    #[must_use]
+    pub fn prepare_logout(&self) -> PendingLogout<'_> {
+        let requests = self
+            .active_routes()
+            .into_iter()
+            .filter_map(|route| {
+                let runtime = self.runtime_for(route);
+                let url = runtime.url(crate::upstream::SSO_LOGOUT_URL).ok()?;
+                let now = runtime.now();
+                let cookie = zeroize::Zeroizing::new(
+                    runtime
+                        .with_jar_write(|jar| jar.cookie_header(&url, now))
+                        .ok()?,
+                );
+                (!cookie.is_empty()).then_some((runtime, url, cookie))
+            })
+            .collect();
+        PendingLogout {
+            client: self,
+            requests,
+        }
+    }
+
+    async fn logout_local(&self, cleanup: Option<&super::AccountFence>) -> Result<()> {
         self.raw_diagnostics.end_local_session();
+        let shared = self.account_fence();
+        super::AccountFence::check_delivery(shared.as_ref())?;
+        if let Some(cleanup) = cleanup
+            && !shared
+                .as_ref()
+                .is_some_and(|current| current.same_scope(cleanup))
+        {
+            return Err(UbaaError::shared_account_conflict());
+        }
         self.guard_latest_session_ownership()?;
         let cache_result = self.deactivate_bound_repository();
-        let shared = self.account_fence();
-        let ticket_result = {
-            super::AccountFence::check_delivery(shared.as_ref())?;
-            if let Err(error) = self.sessions.revoke_business_for_logout(
-                crate::session::business_cache::Invalidation::RevokeAll,
-            )? {
-                tracing::warn!(code = ?error.code, "注销轮换业务会话缓存撤销令牌失败");
+        if cleanup.is_none()
+            && let Some(previous) = &shared
+        {
+            previous.revoke();
+        }
+        self.interactive.cancellation.cancel();
+        self.auth_tree.cancel_l0b();
+        self.reset_interactive_state().await;
+        // 只与本地持久化互斥。旧请求由账号或路线代次撤销唤醒，无需等待网络锁。
+        let (ticket_result, session_result) = {
+            let _direct = self
+                .direct_state
+                .session_store_lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _webvpn = self
+                .webvpn_state
+                .session_store_lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            super::AccountFence::check_delivery(cleanup)?;
+            self.clear_runtime_memory();
+            for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+                if let Ok(mut workflow) = self.auth_tree.l1_gate(route).workflow.try_lock() {
+                    workflow.clear();
+                }
             }
+            let ticket = self.auth_tree.ibuaa.clear_now();
+            let revisions = self.sessions.clear_both();
+            if let Ok(revisions) = &revisions {
+                self.direct_state.set_session_revision(revisions.direct);
+                self.webvpn_state.set_session_revision(revisions.webvpn);
+            }
+            (ticket, revisions)
+        };
+        // 云打印初始化会持有此锁核验会话版本，须先释放两条路线的存储锁。
+        *self
+            .cloud_print
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        // 候选登录只清空内存槽位，未经过主会话落盘时的业务缓存撤销。
+        if session_result?.candidate {
             if let Some(dir) = &self.config_dir
                 && let Ok(store) = crate::session::FileSessionStore::new(dir)
             {
@@ -504,35 +593,7 @@ impl UbaaClient {
             } else {
                 self.business_sessions.discard_seeds();
             }
-            self.auth_tree.ibuaa.clear_now()
-        };
-        self.clear_interactive_context().await;
-        // 持 L1/L0 认证锁并推进代次，阻断登出瞬间在途 401 重建会话；并清除云打印隔离会话。
-        let _direct_l1_guard = self.auth_tree.l1_gate(ConnectionMode::Direct).lock().await;
-        let _webvpn_l1_guard = self.auth_tree.l1_gate(ConnectionMode::WebVpn).lock().await;
-        let _l0_guard = self.auth_tree.lock_l0().await;
-        super::AccountFence::check_delivery(shared.as_ref())?;
-        self.auth_tree.l1_gate(ConnectionMode::Direct).bump_gen();
-        self.auth_tree.l1_gate(ConnectionMode::WebVpn).bump_gen();
-        *self
-            .cloud_print
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-            let mut rt = self.open_call(route, false);
-            let mut wf = self.auth_tree.l1_gate(route).workflow.lock().await;
-            super::AccountFence::check_delivery(shared.as_ref())?;
-            let () = wf.remote_logout(&mut rt).await;
-            super::AccountFence::check_delivery(shared.as_ref())?;
-            rt.clear_memory();
-            wf.clear();
         }
-        let revisions = self.sessions.clear_both()?;
-        self.direct_state.set_session_revision(revisions.direct);
-        self.webvpn_state.set_session_revision(revisions.webvpn);
-        self.reset_campus_preference();
-        self.auth_tree.clear_all();
-        self.repository.unbind_sqlite();
         self.events.emit(CoreEvent::SessionChanged {
             route: None,
             authenticated: false,
@@ -677,4 +738,105 @@ pub(super) fn safe_error(error: &UbaaError) -> SafeError {
         retryable: error.facade_retryable(),
         message: error.message.clone(),
     }
+}
+
+type LogoutRequest = (
+    crate::runtime::ClientRuntime,
+    String,
+    zeroize::Zeroizing<String>,
+);
+
+/// 仅用于本次注销的路线快照，不向宿主暴露 Cookie。
+pub struct PendingLogout<'a> {
+    client: &'a UbaaClient,
+    requests: Vec<LogoutRequest>,
+}
+
+impl PendingLogout<'_> {
+    /// 在宿主临时清理许可下注销，网络请求独立于本地清理。
+    ///
+    /// # Errors
+    /// 许可失效、会话已替换或本地清理失败。
+    pub async fn finish(self, cleanup: Option<&super::AccountFence>) -> Result<()> {
+        self.client.logout_local(cleanup).await?;
+        if !self.requests.is_empty() {
+            tokio::spawn(self.send());
+        }
+        Ok(())
+    }
+
+    fn send(self) -> impl Future<Output = ()> + Send + 'static {
+        let requests = self.requests;
+        async move {
+            let sends = requests
+                .into_iter()
+                .map(|(runtime, url, cookie)| async move {
+                    if runtime
+                        .check_update_gate_async(super::operation_control::check)
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                    let request =
+                        crate::ports::HttpRequest::get(url).with_header("Cookie", cookie.as_str());
+                    let _ = runtime
+                        .transport()
+                        .execute_write_checked(request, &|| {
+                            runtime.check_update_gate(super::operation_control::check)
+                        })
+                        .await;
+                });
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                futures_util::future::join_all(sends),
+            )
+            .await;
+        }
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn 注销时登录锁被占用也不能复用旧表单() {
+    use crate::facade::testing::{
+        FileSessionStore, FnTransport, HttpMethod, HttpRequest, HttpResponse, PanicTransport,
+        TestProbe,
+    };
+    let root = ubaa_test_support::test_temp_dir("expired_form").unwrap();
+    let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sent = requests.clone();
+    let transport = FnTransport(move |request: HttpRequest| {
+        sent.lock().unwrap().push(request.method);
+        Ok(HttpResponse::new(
+            200,
+            request.url,
+            br#"<form id="fm1"><input type="hidden" name="execution" value="fixture"></form>"#
+                .to_vec(),
+        ))
+    });
+    let route = ConnectionMode::Direct;
+    let client = UbaaClient::with_routing(
+        transport,
+        PanicTransport,
+        FileSessionStore::new(&root).unwrap(),
+        Some(route),
+        TestProbe::Never,
+    )
+    .unwrap();
+    let mut workflow = client.auth_tree.l1_gate(route).workflow.lock().await;
+    workflow
+        .prepare_login(&mut client.runtime_for(route))
+        .await
+        .unwrap();
+    client.logout().await.unwrap();
+    let input = LoginInput {
+        username: "fixture".into(),
+        password: crate::domain::SecretValue::new("fixture"),
+    };
+    let _ = workflow.login(&mut client.runtime_for(route), input).await;
+    assert_eq!(
+        &requests.lock().unwrap()[..2],
+        &[HttpMethod::Get, HttpMethod::Get]
+    );
 }

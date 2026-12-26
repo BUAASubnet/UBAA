@@ -2,7 +2,7 @@
 
 use std::sync::{
     Arc, Mutex, RwLock, Weak,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicU64, Ordering},
 };
 use std::time::SystemTime;
 
@@ -13,7 +13,7 @@ use crate::ports::HttpTransport;
 use crate::ports::diagnostics::{ConfirmedOwner, RawDiagnostics};
 use crate::session::business_cache::BusinessSessionCache;
 use crate::session::{CoordinatedRouteSessionStore, RouteSessionSnapshot};
-use crate::transport::TransportHub;
+use crate::transport::{CancellationToken, TransportHub};
 
 #[derive(Clone)]
 pub(crate) struct SessionMeta {
@@ -23,7 +23,19 @@ pub(crate) struct SessionMeta {
     pub(crate) account_name: Option<String>,
     pub(crate) sso_username: Option<String>,
     pub(crate) authentication_generation: uuid::Uuid,
-    pub(crate) authentication_revoked: Arc<AtomicBool>,
+    // 只有 SSO 明确判失效的旧代次能加入本轮自动恢复，注销或换号会清除此记录。
+    expired_generation: Option<uuid::Uuid>,
+    pub(crate) authentication_revoked: CancellationToken,
+}
+
+impl SessionMeta {
+    fn renew(&mut self) {
+        self.authentication_revoked.cancel();
+        self.authentication_revoked = CancellationToken::new();
+        self.authentication_generation = uuid::Uuid::new_v4();
+        self.account_name = None;
+        self.sso_username = None;
+    }
 }
 
 /// 单个路线（Direct 或 WebVPN）在 `UbaaClient` 生命周期内共享的线程安全会话状态。
@@ -45,7 +57,7 @@ pub(crate) struct RouteSessionState {
     pub(crate) judge_selected_course: RwLock<Option<(u64, String)>>,
     pub(crate) business_sessions: RwLock<Option<Arc<BusinessSessionCache>>>,
     pub(crate) account_fence: Arc<RwLock<Option<crate::facade::AccountFence>>>,
-    pub(crate) consumer_closed: RwLock<Arc<AtomicBool>>,
+    pub(crate) consumer_closed: RwLock<CancellationToken>,
     pub(crate) clock: RwLock<Arc<dyn Fn() -> SystemTime + Send + Sync>>,
     #[cfg(test)]
     pub(crate) before_login_revocation: Mutex<Option<Box<dyn FnOnce() + Send + Sync>>>,
@@ -90,7 +102,8 @@ impl RouteSessionState {
                 account_name: None,
                 sso_username: None,
                 authentication_generation: uuid::Uuid::new_v4(),
-                authentication_revoked: Arc::new(AtomicBool::new(false)),
+                expired_generation: None,
+                authentication_revoked: CancellationToken::new(),
             }),
             session_revision: AtomicU64::new(session_revision),
             session_store_lock: Mutex::new(()),
@@ -100,7 +113,7 @@ impl RouteSessionState {
             judge_selected_course: RwLock::new(None),
             business_sessions: RwLock::new(None),
             account_fence: Arc::default(),
-            consumer_closed: RwLock::new(Arc::new(AtomicBool::new(false))),
+            consumer_closed: RwLock::new(CancellationToken::new()),
             clock: RwLock::new(clock),
             #[cfg(test)]
             before_login_revocation: Mutex::new(None),
@@ -236,7 +249,7 @@ impl RouteSessionState {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .authentication_revoked
-            .load(Ordering::Acquire)
+            .is_cancelled()
     }
 
     pub(crate) fn reset_msa(&self) {
@@ -248,36 +261,44 @@ impl RouteSessionState {
         *msa = Arc::default();
     }
 
+    pub(crate) fn expired(&self, generation: uuid::Uuid) -> bool {
+        self.meta
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .expired_generation
+            == Some(generation)
+    }
+
     pub(crate) fn renew_authentication_generation(&self) {
         self.reset_msa();
-        let mut meta = self
-            .meta
+        self.meta
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        meta.authentication_revoked.store(true, Ordering::Release);
-        meta.authentication_revoked = Arc::new(AtomicBool::new(false));
-        meta.authentication_generation = uuid::Uuid::new_v4();
-        meta.account_name = None;
-        meta.sso_username = None;
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .renew();
     }
 
     pub(crate) fn clear_memory(&self) {
-        self.renew_authentication_generation();
-        *self
-            .judge_selected_course
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        self.transport_hub.clear_jar(self.mode);
+        self.clear_session(false);
+    }
+
+    pub(super) fn clear_session(&self, expired: bool) {
+        self.reset_msa();
         {
             let mut meta = self
                 .meta
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            meta.expired_generation = expired.then_some(meta.authentication_generation);
+            meta.renew();
             meta.authenticated_at = None;
             meta.last_activity = None;
             meta.persisted_authentication = None;
-            meta.account_name = None;
         }
+        *self
+            .judge_selected_course
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        self.transport_hub.clear_jar(self.mode);
         *self
             .diagnostic_owner
             .write()
@@ -290,7 +311,7 @@ impl RouteSessionState {
             .consumer_closed
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if closed.load(Ordering::SeqCst) {
+        if closed.is_cancelled() {
             return Err(UbaaError::client_closed());
         }
         Ok(())

@@ -272,19 +272,35 @@ void main() {
           .widget<UbaaMainShell>(find.byType(UbaaMainShell))
           .host
           .logoutAndClearAccount();
-      await tester.pump();
-      expect(grades.cleared, isEmpty);
-      expect(filters.cleared, isEmpty);
-      expect(find.byType(UbaaLoginView), findsNothing);
-      filters.writeGate!.complete();
-      await pumpRecoveryUntil(tester, () => grades.cleared.isNotEmpty);
-      expect(filters.mutations, ['保存完成:fixture-a']);
-      expect(grades.cleared, ['fixture-a']);
-      expect(filters.cleared, isEmpty);
-      grades.clearGate!.complete();
-      await pumpRecoveryUntil(tester, () => filters.cleared.isNotEmpty);
-      expect(filters.cleared, ['fixture-a']);
-      filters.clearGate!.complete();
+      try {
+        await tester.pump();
+        expect(grades.cleared, isEmpty);
+        expect(filters.cleared, isEmpty);
+        expect(find.byType(UbaaLoginView), findsNothing);
+        expect(find.byType(UbaaMainShell), findsNothing);
+        expect(find.byType(UbaaSigningOutView), findsOneWidget);
+        filters.writeGate!.complete();
+        await pumpRecoveryUntil(
+          tester,
+          () => grades.cleared.isNotEmpty,
+          settle: false,
+        );
+        expect(filters.mutations, ['保存完成:fixture-a']);
+        expect(grades.cleared, ['fixture-a']);
+        expect(filters.cleared, isEmpty);
+        grades.clearGate!.complete();
+        await pumpRecoveryUntil(
+          tester,
+          () => filters.cleared.isNotEmpty,
+          settle: false,
+        );
+        expect(filters.cleared, ['fixture-a']);
+        filters.clearGate!.complete();
+      } finally {
+        if (!filters.writeGate!.isCompleted) filters.writeGate!.complete();
+        if (!grades.clearGate!.isCompleted) grades.clearGate!.complete();
+        if (!filters.clearGate!.isCompleted) filters.clearGate!.complete();
+      }
       await clearing;
       await pumpRecoveryUntil(
         tester,

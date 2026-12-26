@@ -853,7 +853,13 @@ mod accounts {
             },
         );
         {
-            let request = std::pin::pin!(a.logout());
+            a.runtime_for(ConnectionMode::Direct)
+                .set_scoped_cookie(
+                    "fixture=logout; Path=/; Secure",
+                    crate::upstream::SSO_LOGOUT_URL,
+                )
+                .unwrap();
+            let request = std::pin::pin!(a.logout_and_wait());
             tokio::select! {
                 result = request => panic!("注销不应先结束：{result:?}"),
                 result = tokio::time::timeout(crate::facade::testing::TEST_HANG_TIMEOUT, entered.notified()) => result.unwrap(),

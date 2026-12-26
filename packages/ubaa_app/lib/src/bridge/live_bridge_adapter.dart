@@ -147,6 +147,8 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   @override
   CloudPrintService get cloudPrint => _cloudPrint;
 
+  LiveAgendaBackend? get openAgendaBackend => _agendaBackend;
+
   @override
   AgendaBackend get agendaBackend => _agendaBackend ??= LiveAgendaBackend(
     configDir: configDir,

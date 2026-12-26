@@ -211,6 +211,8 @@ impl AgentSession {
         let mut state = self.lock();
         state.closed = true;
         state.stop();
+        state.binding.memories = None;
+        state.binding.backend = None;
     }
 
     pub fn supersede(&self) {

@@ -38,7 +38,7 @@ impl UbaaClient {
                     .read()
                     .unwrap_or_else(std::sync::PoisonError::into_inner),
             ),
-            consumer_closed: Arc::clone(&self.consumer_closed),
+            consumer_closed: self.consumer_closed.clone(),
         }
     }
 

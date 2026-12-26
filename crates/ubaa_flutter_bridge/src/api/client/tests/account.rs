@@ -1,21 +1,36 @@
 use super::{BridgeClient, BridgeErrorCode};
-use async_trait::async_trait;
 use std::sync::Arc;
 use ubaa_core::facade as core;
 use ubaa_core::facade::testing::{
-    ExpectedRequest, FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
-    MockTransport, PanicTransport, TestProbe, to_webvpn_url,
+    ExpectedRequest, FileSessionStore, HttpMethod, HttpResponse, MockTransport, PanicTransport,
+    TestProbe, to_webvpn_url,
 };
 
-#[derive(Clone)]
-struct WaitingTransport(Arc<tokio::sync::Notify>);
-#[async_trait]
-impl HttpTransport for WaitingTransport {
-    async fn execute(&self, _: HttpRequest) -> core::Result<HttpResponse> {
-        self.0.notify_one();
-        std::future::pending().await
-    }
+fn seed_session(store: &FileSessionStore) {
+    let route = |domain: &str, value: &str| {
+        let mut cookie = core::testing::StoredCookie::fixture("SESSION", value);
+        cookie.domain = domain.into();
+        core::testing::RouteSessionSnapshot {
+            cookies: vec![cookie],
+            authenticated_at: 1,
+            last_activity: 1,
+        }
+    };
+    store
+        .save_dual(&core::testing::DualSessionSnapshot::new(
+            Some(route("sso.buaa.edu.cn", "direct")),
+            Some(route("d.buaa.edu.cn", "vpn")),
+        ))
+        .unwrap();
 }
+
+async fn pause_cleanup(worker: Arc<BridgeClient>, entered: Arc<tokio::sync::Notify>) {
+    let client = worker.current_client().unwrap();
+    let _cleanup = worker.begin_logout(&client).await.unwrap();
+    entered.notify_one();
+    std::future::pending::<()>().await;
+}
+
 fn fixture() -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("ubaa-scoped-logout-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&root).unwrap();
@@ -153,7 +168,7 @@ async fn 退出期间绑定下一代次立即撤销清理许可() {
     let entered = Arc::new(tokio::sync::Notify::new());
     let bridge = Arc::new(BridgeClient::from_core(
         core::UbaaClient::with_routing(
-            WaitingTransport(entered.clone()),
+            PanicTransport,
             PanicTransport,
             FileSessionStore::new(&root).unwrap(),
             None,
@@ -165,7 +180,7 @@ async fn 退出期间绑定下一代次立即撤销清理许可() {
         .bind_account_generation(1, true, Some("first".into()))
         .unwrap();
     let worker = bridge.clone();
-    let task = tokio::spawn(async move { worker.logout().await });
+    let task = tokio::spawn(pause_cleanup(worker, entered.clone()));
     entered.notified().await;
     let client = bridge.current_client().unwrap();
     let cleanup = client.account_fence().unwrap();
@@ -197,6 +212,7 @@ async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
         HttpResponse::new(200, &routed, Vec::new()),
     )]);
     let bridge = BridgeClient::open(root.join("core").to_string_lossy().into()).unwrap();
+    seed_session(&FileSessionStore::new(root.join("core")).unwrap());
     bridge.replace_core_for_test(
         core::UbaaClient::with_routing(
             direct.clone(),
@@ -231,6 +247,17 @@ async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
         Err(core::CacheError::Inactive)
     ));
     drop(cache);
+    tokio::task::yield_now().await;
+    for (transport, expected) in [(&direct, "SESSION=direct"), (&web, "SESSION=vpn")] {
+        let sent = transport.write_requests().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert!(
+            sent[0]
+                .headers
+                .get("Cookie")
+                .is_some_and(|cookie| cookie == expected)
+        );
+    }
     assert_eq!(direct.requests().unwrap().len(), 1);
     assert_eq!(web.requests().unwrap().len(), 1);
     direct.assert_exhausted().unwrap();
@@ -276,7 +303,7 @@ async fn 退出_future取消也恢复旧归属不遗留活动清理许可() {
     let bridge = Arc::new(BridgeClient::open(root.join("core").to_string_lossy().into()).unwrap());
     bridge.replace_core_for_test(
         core::UbaaClient::with_routing(
-            WaitingTransport(entered.clone()),
+            PanicTransport,
             MockTransport::new([]),
             FileSessionStore::new(root.join("core")).unwrap(),
             None,
@@ -296,7 +323,7 @@ async fn 退出_future取消也恢复旧归属不遗留活动清理许可() {
     assert_eq!(bridge.cache_usage().await.unwrap().entry_count, 0);
     bridge.revoke_account_generation();
     let worker = bridge.clone();
-    let task = tokio::spawn(async move { worker.logout().await });
+    let task = tokio::spawn(pause_cleanup(worker, entered.clone()));
     entered.notified().await;
     task.abort();
     assert!(task.await.unwrap_err().is_cancelled());
@@ -333,6 +360,7 @@ async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() 
         let root = fixture();
         let bridge = BridgeClient::open(root.join("core").to_string_lossy().into()).unwrap();
         let session = FileSessionStore::new(root.join("core")).unwrap();
+        seed_session(&session);
         let client = if panic {
             core::UbaaClient::with_routing(
                 PanicTransport,
@@ -366,10 +394,13 @@ async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() 
         if panic {
             let client = bridge.clone();
             crate::api::simple::panic_wire::async_panic(async move {
-                let _ = client.logout().await;
+                let core = client.current_client().unwrap();
+                let _cleanup = client.begin_logout(&core).await.unwrap();
+                panic!("合成本地清理异常");
             });
         } else {
             bridge.logout().await.unwrap();
+            tokio::task::yield_now().await;
         }
         assert!(bridge.account_fence().check().is_err());
         assert!(bridge.cache_usage().await.is_err());
@@ -389,22 +420,13 @@ async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() 
     }
 }
 
-#[derive(Clone)]
-struct RevokeTransport(Arc<std::sync::atomic::AtomicU64>);
-#[async_trait]
-impl HttpTransport for RevokeTransport {
-    async fn execute(&self, request: HttpRequest) -> core::Result<HttpResponse> {
-        self.0.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-        Ok(HttpResponse::new(200, request.url, Vec::new()))
-    }
-}
 #[tokio::test]
 async fn 受限退出本地失败也恢复旧归属不采纳更新版本() {
     let root = fixture();
     let bridge = BridgeClient::open(root.join("core").to_string_lossy().into()).unwrap();
     bridge.replace_core_for_test(
         core::UbaaClient::with_routing(
-            RevokeTransport(bridge.fence_epoch.clone()),
+            PanicTransport,
             MockTransport::new([]),
             FileSessionStore::new(root.join("core")).unwrap(),
             None,
@@ -414,7 +436,11 @@ async fn 受限退出本地失败也恢复旧归属不采纳更新版本() {
     );
     bridge.bind_account_generation(1, true, None).unwrap();
     bridge.revoke_account_generation();
+    let store = FileSessionStore::new(root.join("core")).unwrap();
+    seed_session(&store);
+    let newer = store.load_dual().unwrap();
     assert!(bridge.logout().await.is_err());
+    assert_eq!(store.load_dual().unwrap(), newer);
     assert!(
         bridge
             .current_client()

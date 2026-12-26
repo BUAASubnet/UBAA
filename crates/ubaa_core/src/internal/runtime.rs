@@ -61,7 +61,7 @@ pub(crate) struct ClientRuntime {
     pub(crate) ctx: RequestContext,
     pub(crate) account_fence: Option<crate::facade::AccountFence>,
     authentication_generation: uuid::Uuid,
-    authentication_revoked: Arc<AtomicBool>,
+    authentication_revoked: crate::transport::CancellationToken,
     isolated_jar: Option<RwLock<CookieJar>>,
     interactive_login_scope: Option<InteractiveLoginHandle>,
 }
@@ -75,7 +75,7 @@ impl ClientRuntime {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             (
                 meta.authentication_generation,
-                Arc::clone(&meta.authentication_revoked),
+                meta.authentication_revoked.clone(),
             )
         };
         let account_fence = shared
@@ -174,7 +174,7 @@ impl ClientRuntime {
             account_fence: self.account_fence.clone(),
             ctx: RequestContext::for_read(self.ctx.use_fast_connect),
             authentication_generation: self.authentication_generation,
-            authentication_revoked: Arc::clone(&self.authentication_revoked),
+            authentication_revoked: self.authentication_revoked.clone(),
             isolated_jar: Some(RwLock::new(jar)),
             interactive_login_scope: None,
         }
@@ -201,7 +201,7 @@ impl ClientRuntime {
             account_fence: self.account_fence.clone(),
             ctx: RequestContext::for_read(self.ctx.use_fast_connect),
             authentication_generation: self.authentication_generation,
-            authentication_revoked: Arc::clone(&self.authentication_revoked),
+            authentication_revoked: self.authentication_revoked.clone(),
             isolated_jar: Some(RwLock::new(jar)),
             interactive_login_scope: None,
         }
@@ -318,16 +318,39 @@ impl ClientRuntime {
             .map(InteractiveLoginHandle::username)
     }
 
-    pub(crate) fn adopt_interactive_login_cookies(&self) {
+    fn check_session_owner(&self) -> Result<()> {
+        crate::facade::AccountFence::check_delivery(self.account_fence.as_ref())?;
+        if self.authentication_generation != self.shared.authentication_generation() {
+            return Err(UbaaError::replaced_session());
+        }
+        Ok(())
+    }
+
+    fn store_response_cookies(
+        &self,
+        response: &HttpResponse,
+        url: &str,
+        now: SystemTime,
+    ) -> Result<()> {
+        self.with_jar_write(|jar| {
+            self.check_session_owner()?;
+            jar.store_response(response, url, now)
+        })
+    }
+
+    fn adopt_interactive_login_cookies(&self) -> Result<()> {
         if self.isolated_login_username().is_some() {
             let cookies = self.with_jar_read(Clone::clone);
-            *self
+            let mut jar = self
                 .shared
                 .transport_hub
                 .jar_for(self.mode())
                 .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = cookies;
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.check_session_owner()?;
+            *jar = cookies;
         }
+        Ok(())
     }
 
     fn check_consumer(&self) -> Result<()> {
@@ -336,8 +359,8 @@ impl ClientRuntime {
 
     pub(crate) fn check_authentication_scope(&self) -> Result<()> {
         self.check_operation_controls()?;
-        if let Some(scope) = &self.interactive_login_scope {
-            scope.ensure_active()?;
+        self.check_session_owner()?;
+        if self.interactive_login_scope.is_some() {
             self.ensure_session_revision()?;
         }
         Ok(())
@@ -374,7 +397,7 @@ impl ClientRuntime {
             headers: std::collections::BTreeMap::from([("Set-Cookie".into(), vec![raw.into()])]),
             body: Vec::new(),
         };
-        self.with_jar_write(|jar| jar.store_response(&response, origin, now))
+        self.store_response_cookies(&response, origin, now)
     }
 
     pub(crate) fn clear_feature_state(&self) {
@@ -613,9 +636,7 @@ impl ClientRuntime {
         if let Some(scope) = self.account_fence.as_ref() {
             scope.check()?;
         }
-        if let Err(mut error) =
-            self.with_jar_write(|jar| jar.store_response(&response, &request_url, now))
-        {
+        if let Err(mut error) = self.store_response_cookies(&response, &request_url, now) {
             error.retryable = false;
             return Err(error);
         }
@@ -636,7 +657,7 @@ impl ClientRuntime {
     }
 
     pub(crate) fn authentication_revoked(&self) -> bool {
-        self.authentication_revoked.load(Ordering::Acquire)
+        self.authentication_revoked.is_cancelled()
     }
 
     pub(crate) fn sync_authentication_generation(&mut self) {
@@ -646,7 +667,7 @@ impl ClientRuntime {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.authentication_generation = meta.authentication_generation;
-        self.authentication_revoked = Arc::clone(&meta.authentication_revoked);
+        self.authentication_revoked = meta.authentication_revoked.clone();
     }
 
     pub(crate) fn renew_authentication_generation(&mut self) {
@@ -654,9 +675,9 @@ impl ClientRuntime {
         self.sync_authentication_generation();
     }
 
-    pub(crate) fn clear_memory(&mut self) {
+    fn clear_memory(&mut self, expired: bool) {
         if self.authentication_generation == self.shared.authentication_generation() {
-            self.shared.clear_memory();
+            self.shared.clear_session(expired);
             self.sync_authentication_generation();
         }
         self.interactive_login_scope = None;

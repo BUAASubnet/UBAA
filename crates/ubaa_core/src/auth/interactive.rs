@@ -48,7 +48,8 @@ impl AuthWorkflow {
             upstream_changed("SSO 登录页缺少 execution 令牌")
                 .with_auth_reason(crate::error::AuthReason::LoginPageInvalid)
         })?;
-        self.state.remember(page, execution);
+        self.state
+            .remember(runtime.authentication_generation(), page, execution);
         Ok(captcha.map_or(InteractivePreparation::Plain, InteractivePreparation::Image))
     }
 
@@ -62,7 +63,7 @@ impl AuthWorkflow {
     ) -> Result<InteractiveSubmission> {
         // 登录页 GET 会轮换挑战，答案必须直接对应取图时的准备页。
         let current = self
-            .state
+            .state_for(runtime)
             .page()
             .map(parse_image_captcha)
             .transpose()?
@@ -98,7 +99,11 @@ impl AuthWorkflow {
             && crate::upstream::find_login_error(&body).as_deref() == Some("用户名或密码错误。")
             && let Some(page) = parse_image_captcha(&body)?
         {
-            self.state.remember(body, page.execution.clone());
+            self.state.remember(
+                runtime.authentication_generation(),
+                body,
+                page.execution.clone(),
+            );
             return Ok(InteractiveSubmission::Rejected(page));
         }
         follow_login_response(runtime, response)

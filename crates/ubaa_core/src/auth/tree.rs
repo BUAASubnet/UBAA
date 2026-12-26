@@ -108,7 +108,7 @@ impl Drop for FlightLeader<'_> {
     }
 }
 
-/// 每条路线各自合并认证请求。异步锁还与登出和切换账号互斥。
+/// 每条路线各自合并认证请求。异步锁还与切换账号互斥。
 #[derive(Default)]
 pub(crate) struct SingleflightGate {
     lock: AsyncMutex<()>,
@@ -405,6 +405,14 @@ impl AuthTree {
             .collect()
     }
 
+    /// 关闭通道表示上下文撤销，显式拒绝则由宿主发送 None。
+    pub(crate) fn cancel_l0b(&self) {
+        self.pending_l0b
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+
     /// 清除内存及待决 L0b 通道（登出/冲突时使用）。
     pub(crate) fn clear_all(&self) {
         self.direct_gate.bump_gen();
@@ -412,13 +420,7 @@ impl AuthTree {
         for gate in &self.subsystems {
             gate.bump_version();
         }
-        let mut pending = self
-            .pending_l0b
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for (_, tx) in std::mem::take(&mut *pending) {
-            let _ = tx.send(None);
-        }
+        self.cancel_l0b();
         self.reset_l0_cooldown();
         *self
             .known_username
@@ -471,6 +473,7 @@ impl AuthTree {
                 Err(error) => return Err(error),
             }
         }
+        runtime.check_authentication_scope()?;
         if let Some(ref name) = preserved_username
             && self.known_username().is_none()
         {
@@ -557,12 +560,17 @@ impl AuthTree {
         self.events
             .emit(CoreEvent::RequestL0bCredential { request_id });
 
-        let wait_result = tokio::time::timeout(L0B_CREDENTIAL_TIMEOUT, rx).await;
+        let wait_result = tokio::select! {
+            biased;
+            error = runtime.cancelled() => return Err(error),
+            result = tokio::time::timeout(L0B_CREDENTIAL_TIMEOUT, rx) => result,
+        };
         drop(pending_guard);
 
         let password = match wait_result {
             Ok(Ok(Some(secret))) if !secret.is_empty() => secret,
-            Ok(Ok(Some(_) | None) | Err(_)) => {
+            Ok(Err(_)) => return Err(UbaaError::replaced_session()),
+            Ok(Ok(Some(_) | None)) => {
                 self.enter_cooldown("l0b_declined");
                 return Err(UbaaError::authentication_required("需要认证"));
             }
@@ -607,7 +615,12 @@ impl AuthTree {
                 Ok(())
             }
             Err(error) => {
-                if error.retryable || error.is_transient_transport_error() {
+                if runtime.authentication_revoked()
+                    || error.is_shared_account_conflict()
+                    || error.is_client_closed()
+                    || error.retryable
+                    || error.is_transient_transport_error()
+                {
                     return Err(error);
                 }
                 let reason = if error.is_captcha_required() {

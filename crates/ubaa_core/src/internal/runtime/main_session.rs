@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::error::Result;
+use crate::error::{Result, UbaaError};
 use crate::session::business_cache::Invalidation;
 use crate::session::{DualSessionMutation, RouteSessionSnapshot};
 
@@ -24,10 +24,14 @@ impl AuthCookieRollback<'_> {
 
 impl Drop for AuthCookieRollback<'_> {
     fn drop(&mut self) {
-        if self.runtime.authentication_generation() == self.generation
-            && let Some(original) = self.original.take()
-        {
-            self.runtime.with_jar_write(|jar| *jar = original);
+        if let Some(original) = self.original.take() {
+            self.runtime.with_jar_write(|jar| {
+                if self.runtime.authentication_generation() == self.generation
+                    && self.runtime.check_session_owner().is_ok()
+                {
+                    *jar = original;
+                }
+            });
         }
     }
 }
@@ -67,7 +71,7 @@ impl ClientRuntime {
             clear_workflow,
             Some(self.login_revocation(verified_account)),
         )?;
-        self.adopt_interactive_login_cookies();
+        self.adopt_interactive_login_cookies()?;
         Ok(times)
     }
 
@@ -77,16 +81,15 @@ impl ClientRuntime {
         revocation: Option<Invalidation>,
     ) -> Result<(i64, i64)> {
         self.check_authentication_scope()?;
+        let revision = self.current_session_revision();
         let now = now_seconds_at(self.now())?;
         let (authenticated_at, persisted_snapshot) = {
-            let mut meta = self
+            let meta = self
                 .shared
                 .meta
-                .write()
+                .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let authenticated_at = meta.authenticated_at.unwrap_or(now);
-            meta.authenticated_at = Some(authenticated_at);
-            meta.last_activity = Some(now);
             (authenticated_at, meta.persisted_authentication.clone())
         };
         let matches_persisted = persisted_snapshot.as_ref().is_some_and(|saved| {
@@ -107,80 +110,75 @@ impl ClientRuntime {
             {
                 before_revocation();
             }
-            if let Err(error) = self.check_revision_without_save(revocation) {
-                self.clear_memory();
-                clear_workflow();
-                return Err(error);
-            }
-            let meta = self
-                .shared
-                .meta
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            self.authentication_generation = meta.authentication_generation;
-            self.authentication_revoked = Arc::clone(&meta.authentication_revoked);
-            return Ok((authenticated_at, now));
         }
-        self.persist_main_session_cas(clear_workflow, revocation, authenticated_at, now)
+        let snapshot = (!matches_persisted).then(|| RouteSessionSnapshot {
+            cookies: self.with_jar_read(persistable_cookies),
+            authenticated_at,
+            last_activity: now,
+        });
+        self.persist_main_session_cas(
+            revision,
+            snapshot,
+            revocation,
+            (authenticated_at, now),
+            clear_workflow,
+        )
     }
 
     fn persist_main_session_cas(
         &mut self,
-        clear_workflow: &mut (dyn FnMut() + Send),
+        revision: u64,
+        snapshot: Option<RouteSessionSnapshot>,
         revocation: Option<Invalidation>,
-        authenticated_at: i64,
-        now: i64,
+        times: (i64, i64),
+        clear_workflow: &mut (dyn FnMut() + Send),
     ) -> Result<(i64, i64)> {
-        let cookies = self.with_jar_read(persistable_cookies);
-        let snapshot = RouteSessionSnapshot {
-            cookies,
-            authenticated_at,
-            last_activity: now,
-        };
-        crate::facade::AccountFence::check_delivery(self.account_fence.as_ref())?;
-        let mutation = {
-            let _store_guard = self
-                .shared
-                .session_store_lock
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let revision = self.current_session_revision();
-            let result = self.shared.store.compare_exchange_with_revocation(
-                revision,
-                Some(&snapshot),
-                revocation,
-            );
-            if let Ok(DualSessionMutation::Applied { revision: next }) = &result {
-                self.shared.set_session_revision(*next);
-            }
-            result
-        };
-        let mutation = match mutation {
-            Ok(mutation) => mutation,
-            Err(error) => {
-                self.clear_memory();
-                clear_workflow();
-                return Err(error);
-            }
-        };
-        match mutation {
-            DualSessionMutation::Applied { .. } => {
-                let mut meta = self
-                    .shared
-                    .meta
-                    .write()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                meta.persisted_authentication = Some(Arc::new(snapshot));
-                self.authentication_generation = meta.authentication_generation;
-                self.authentication_revoked = Arc::clone(&meta.authentication_revoked);
-                Ok((authenticated_at, now))
-            }
-            DualSessionMutation::Conflict => {
-                self.clear_memory();
-                clear_workflow();
-                Err(session_conflict())
-            }
+        let shared = Arc::clone(&self.shared);
+        let _store_guard = shared
+            .session_store_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.check_session_owner()?;
+        self.check_consumer()?;
+        if let Some(login) = &self.interactive_login_scope {
+            login.ensure_active()?;
         }
+        if revision != self.current_session_revision() {
+            return Err(UbaaError::replaced_session());
+        }
+        let result = if let Some(snapshot) = &snapshot {
+            shared
+                .store
+                .compare_exchange_with_revocation(revision, Some(snapshot), revocation)
+                .and_then(|mutation| match mutation {
+                    DualSessionMutation::Applied { revision } => {
+                        shared.set_session_revision(revision);
+                        Ok(())
+                    }
+                    DualSessionMutation::Conflict => Err(session_conflict()),
+                })
+        } else {
+            self.check_revision_without_save(revision, revocation)
+        };
+        if let Err(error) = result {
+            self.clear_memory(false);
+            clear_workflow();
+            return Err(error);
+        }
+        let mut meta = shared
+            .meta
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::facade::AccountFence::check_delivery(self.account_fence.as_ref())?;
+        if meta.authentication_generation != self.authentication_generation {
+            return Err(UbaaError::replaced_session());
+        }
+        meta.authenticated_at = Some(times.0);
+        meta.last_activity = Some(times.1);
+        if let Some(snapshot) = snapshot {
+            meta.persisted_authentication = Some(Arc::new(snapshot));
+        }
+        Ok(times)
     }
 
     fn login_revocation(&self, verified_account: Option<&str>) -> Invalidation {
@@ -209,21 +207,20 @@ impl ClientRuntime {
         }
     }
 
-    fn check_revision_without_save(&self, event: Option<Invalidation>) -> Result<()> {
+    fn check_revision_without_save(
+        &self,
+        revision: u64,
+        event: Option<Invalidation>,
+    ) -> Result<()> {
         let store = &self.shared.store;
         let Some(event) = event else {
-            return self.ensure_session_revision();
+            return if store.is_revision_current(revision)? {
+                Ok(())
+            } else {
+                Err(session_conflict())
+            };
         };
-        crate::facade::AccountFence::check_delivery(self.account_fence.as_ref())?;
-        let _store_guard = self
-            .shared
-            .session_store_lock
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if store
-            .revoke_business_for_login(self.current_session_revision(), event)?
-            .is_err()
-        {
+        if store.revoke_business_for_login(revision, event)?.is_err() {
             tracing::warn!("登录准备轮换业务会话缓存撤销令牌失败");
         }
         Ok(())
@@ -273,7 +270,16 @@ impl ClientRuntime {
 
     pub(crate) fn clear_with_session(
         &mut self,
+        session: (u64, uuid::Uuid),
+        clear_workflow: impl FnOnce(),
+    ) -> Result<()> {
+        self.clear_session(session, false, clear_workflow)
+    }
+
+    pub(crate) fn clear_session(
+        &mut self,
         (revision, authentication): (u64, uuid::Uuid),
+        expired: bool,
         clear_workflow: impl FnOnce(),
     ) -> Result<()> {
         let shared = Arc::clone(&self.shared);
@@ -282,6 +288,7 @@ impl ClientRuntime {
             .session_store_lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::facade::AccountFence::check_delivery(self.account_fence.as_ref())?;
         if revision != shared.current_session_revision()
             || authentication != shared.authentication_generation()
         {
@@ -290,7 +297,7 @@ impl ClientRuntime {
         match shared.store.compare_exchange(revision, None)? {
             DualSessionMutation::Applied { revision } => {
                 shared.set_session_revision(revision);
-                self.clear_memory();
+                self.clear_memory(expired);
                 clear_workflow();
                 Ok(())
             }
@@ -325,4 +332,50 @@ fn cookies_match_persisted(
             .iter()
             .zip(saved)
             .all(|(left, right)| left.same_for_persistence(right))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::facade::{AccountFence, ConnectionMode, UbaaClient, testing::PanicTransport};
+    use crate::session::{FileSessionStore, StoredCookie};
+
+    #[tokio::test]
+    async fn 注销或撤销后已准备好的认证快照不能写回() {
+        for logout in [false, true] {
+            let root = ubaa_test_support::test_temp_dir("stale_session_cas").unwrap();
+            let store = FileSessionStore::new(&root).unwrap();
+            let client = UbaaClient::with_routing(
+                PanicTransport,
+                PanicTransport,
+                store.clone(),
+                None,
+                crate::facade::testing::TestProbe::Never,
+            )
+            .unwrap();
+            let fence = AccountFence::new(1);
+            if !logout {
+                client.bind_account_fence(Some(fence.clone()));
+            }
+            let mut old = client.runtime_for(ConnectionMode::Direct);
+            let revision = old.current_session_revision();
+            let prepared = RouteSessionSnapshot {
+                authenticated_at: 1,
+                last_activity: 1,
+                cookies: vec![StoredCookie::fixture("SESSION", "old")],
+            };
+            if logout {
+                client.logout().await.unwrap();
+            } else {
+                fence.revoke();
+            }
+            let after = store.load_dual_versioned().unwrap();
+            assert!(
+                old.persist_main_session_cas(revision, Some(prepared), None, (1, 1), &mut || {})
+                    .is_err()
+            );
+            assert_eq!(store.load_dual_versioned().unwrap(), after);
+            assert!(!old.has_local_session());
+        }
+    }
 }

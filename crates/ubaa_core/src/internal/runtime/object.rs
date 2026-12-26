@@ -1,7 +1,4 @@
-use super::{
-    Arc, AtomicBool, ClientRuntime, HttpRequest, HttpResponse, Ordering, Result, UbaaError,
-    session_conflict,
-};
+use super::{Arc, ClientRuntime, HttpRequest, HttpResponse, Result, UbaaError, session_conflict};
 use crate::domain::bhpan::transfer::BhpanTransfer;
 use crate::ports::{HttpFileRange, HttpTransferObserver};
 
@@ -13,7 +10,7 @@ enum UploadEndpoint {
 struct Observer {
     operation: Option<crate::facade::operation_control::OperationCheck>,
     transfer: BhpanTransfer,
-    closed: Arc<AtomicBool>,
+    closed: crate::transport::CancellationToken,
     shared: Option<crate::facade::AccountFence>,
     store: crate::session::CoordinatedRouteSessionStore,
     revision: u64,
@@ -25,7 +22,7 @@ impl HttpTransferObserver for Observer {
             check()?;
         }
         self.transfer.ensure_active()?;
-        if self.closed.load(Ordering::SeqCst) {
+        if self.closed.is_cancelled() {
             return Err(UbaaError::client_closed());
         }
         if let Some(shared) = &self.shared {
@@ -38,7 +35,7 @@ impl HttpTransferObserver for Observer {
             check()?;
         }
         self.transfer.ensure_active()?;
-        if self.closed.load(Ordering::SeqCst) {
+        if self.closed.is_cancelled() {
             return Err(UbaaError::client_closed());
         }
         Ok(())
@@ -76,7 +73,7 @@ impl ClientRuntime {
             )
             .await?;
         if gateway {
-            self.with_jar_write(|jar| jar.store_response(&response, &url, now))?;
+            self.store_response_cookies(&response, &url, now)?;
         }
         Ok(response)
     }

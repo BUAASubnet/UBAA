@@ -314,7 +314,7 @@ pub(crate) async fn execute_auth(
         Command::Auth(AuthArgs {
             command: AuthCommand::Logout { .. },
         }) => AggregateResult::Logout {
-            result: backend.logout().await,
+            result: backend.logout_and_wait().await,
         },
         _ => AggregateResult::Error(invalid_input("聚合认证入口只接受 auth 命令")),
     }

@@ -15,7 +15,7 @@ export 'app/login.dart' show UbaaLoginView;
 export 'app/login_verification.dart' show UbaaCaptchaDialog;
 export 'app/shell.dart'
     show UbaaMainShell, UbaaShellHost, WidgetNavigationState;
-export 'app/splash.dart' show UbaaSplashView;
+export 'app/splash.dart' show UbaaSigningOutView, UbaaSplashView;
 export 'common/error_card.dart'
     show
         FriendlyErrorCard,

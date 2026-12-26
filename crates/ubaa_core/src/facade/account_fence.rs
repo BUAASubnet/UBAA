@@ -1,15 +1,16 @@
 use super::UbaaClient;
 use crate::error::{Result, UbaaError};
+use crate::transport::CancellationToken;
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicU64, Ordering},
 };
 
 #[derive(Clone)]
 pub struct AccountFence {
     epoch: Arc<AtomicU64>,
     expected: u64,
-    revoked: Arc<AtomicBool>,
+    revoked: CancellationToken,
     retain_session: bool,
     account_identity: Option<Arc<str>>,
 }
@@ -25,20 +26,27 @@ impl AccountFence {
         Self {
             epoch,
             expected,
-            revoked: Arc::new(AtomicBool::new(false)),
+            revoked: CancellationToken::new(),
             retain_session: true,
             account_identity: None,
         }
     }
 
     pub fn revoke(&self) {
-        self.revoked.store(true, Ordering::Release);
+        self.revoked.cancel();
+    }
+
+    pub(crate) async fn revoked(&self) {
+        if self.check().is_err() {
+            return;
+        }
+        self.revoked.cancelled().await;
     }
 
     /// # Errors
     /// 账号已撤销或客户端已切换代次时拒绝操作。
     pub fn check(&self) -> Result<()> {
-        let reason = if self.revoked.load(Ordering::Acquire) {
+        let reason = if self.revoked.is_cancelled() {
             "shared_authority_revoked"
         } else if self.epoch.load(Ordering::Acquire) != self.expected {
             self.revoke();
@@ -69,7 +77,7 @@ impl AccountFence {
 
     #[must_use]
     pub fn same_scope(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.revoked, &other.revoked) && self.retain_session == other.retain_session
+        self.revoked.same_token(&other.revoked) && self.retain_session == other.retain_session
     }
 
     pub(super) fn same_account(&self, other: &Self) -> bool {
@@ -125,19 +133,11 @@ impl UbaaClient {
 }
 
 #[derive(Clone)]
-pub struct ClientCloseControl {
-    pub(crate) direct: Arc<AtomicBool>,
-    pub(crate) webvpn: Arc<AtomicBool>,
-}
+pub struct ClientCloseControl(pub(crate) CancellationToken);
 
 impl ClientCloseControl {
-    pub(crate) fn new_with_shared(direct: Arc<AtomicBool>, webvpn: Arc<AtomicBool>) -> Self {
-        Self { direct, webvpn }
-    }
-
     pub fn close(&self) {
-        self.direct.store(true, Ordering::SeqCst);
-        self.webvpn.store(true, Ordering::SeqCst);
+        self.0.cancel();
     }
 }
 
@@ -154,6 +154,15 @@ mod tests {
         original.revoke();
         assert!(copy.with_current(|| panic!("不应交付")).is_err());
         AccountFence::new(1).check().unwrap();
+    }
+
+    #[test]
+    fn 等待撤销前代次已变时直接结束() {
+        use futures_util::FutureExt;
+        let epoch = Arc::new(AtomicU64::new(1));
+        let fence = AccountFence::from_epoch(epoch.clone(), 1);
+        epoch.store(2, Ordering::Release);
+        assert_eq!(fence.revoked().now_or_never(), Some(()));
     }
 
     #[test]

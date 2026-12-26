@@ -48,6 +48,7 @@ impl DualSessionState {
 pub(crate) struct DualRouteRevisions {
     pub(crate) direct: u64,
     pub(crate) webvpn: u64,
+    pub(crate) candidate: bool,
 }
 
 /// 双路线协调器中指定路线的会话存储。
@@ -153,14 +154,10 @@ impl DualSessionCoordinator {
         dual_session_conflict()
     }
 
-    /// 在首次远端注销前撤销指定范围的旁车，旁车 I/O 错误与主会话权属错误分开返回。
-    pub(crate) fn revoke_business_for_logout(&self, event: Invalidation) -> Result<Result<()>> {
-        self.revoke_business_if_current(None, event)
-    }
-
     fn revoke_business_if_current(
         &self,
-        route_revision: Option<(ConnectionMode, u64)>,
+        mode: ConnectionMode,
+        expected: u64,
         event: Invalidation,
     ) -> Result<Result<()>> {
         let state = self
@@ -170,7 +167,7 @@ impl DualSessionCoordinator {
         if state.conflicted {
             return Err(dual_session_conflict());
         }
-        if route_revision.is_some_and(|(mode, expected)| state.route_revision(mode) != expected) {
+        if state.route_revision(mode) != expected {
             self.lose_ownership(state);
             return Err(dual_session_conflict());
         }
@@ -234,6 +231,7 @@ impl DualSessionCoordinator {
             return Ok(DualRouteRevisions {
                 direct: next_direct,
                 webvpn: next_webvpn,
+                candidate: true,
             });
         }
         let cache = self.business_cache.upgrade();
@@ -257,6 +255,7 @@ impl DualSessionCoordinator {
                 Ok(DualRouteRevisions {
                     direct: next_direct,
                     webvpn: next_webvpn,
+                    candidate: false,
                 })
             }
             DualSessionMutation::Conflict => {
@@ -283,7 +282,7 @@ impl CoordinatedRouteSessionStore {
         event: Invalidation,
     ) -> Result<Result<()>> {
         self.coordinator
-            .revoke_business_if_current(Some((self.mode, expected_revision)), event)
+            .revoke_business_if_current(self.mode, expected_revision, event)
     }
 
     pub(crate) fn compare_exchange_with_revocation(

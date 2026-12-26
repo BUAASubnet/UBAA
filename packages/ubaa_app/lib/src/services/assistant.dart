@@ -73,6 +73,9 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
 
   bool _closed = false;
   bool _pendingCancelled = false;
+  final _openingHistory = <Future<void>>{};
+  final _pendingHistoryOps = <Future<void>>{};
+  Future<void>? _closing;
 
   void _cancel() {
     _revision++;
@@ -89,6 +92,20 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
     _cancel();
     _history?.revoke();
     memories.dispose();
+  }
+
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
+    cancelPending();
+    while (true) {
+      await _chat.close();
+      final pending = <Future<void>>[..._openingHistory, ..._pendingHistoryOps];
+      if (pending.isEmpty) break;
+      await Future.wait(pending);
+    }
+    _history?.dispose();
+    _history = null;
   }
 
   void dispose() {
@@ -146,6 +163,17 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
     final revision = _revision;
     await _validateOwner(revision);
     if (_history case final db?) return db;
+    final opening = _openAndStoreHistory(revision);
+    late final Future<void> tracked;
+    tracked = opening
+        .then<void>((_) {}, onError: (Object _) {})
+        .whenComplete(() => _openingHistory.remove(tracked));
+    _openingHistory.add(tracked);
+    unawaited(tracked);
+    return opening;
+  }
+
+  Future<BridgeAiHistory> _openAndStoreHistory(int revision) async {
     final db = await openHistory(
       configDir: configDir,
       accountId: _store.accountId,
@@ -156,6 +184,10 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
       db.dispose();
       rethrow;
     }
+    if (_closed || revision != _revision) {
+      db.dispose();
+      throw const AiException('账号或模型服务已变更');
+    }
     if (_history != null) {
       db.dispose();
       return _history!;
@@ -163,7 +195,18 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
     return _history = db;
   }
 
-  Future<T> _saved<T>(Future<T> Function(BridgeAiHistory) action) async {
+  Future<T> _saved<T>(Future<T> Function(BridgeAiHistory) action) {
+    final future = _runSaved(action);
+    late final Future<void> tracked;
+    tracked = future
+        .then<void>((_) {}, onError: (Object _) {})
+        .whenComplete(() => _pendingHistoryOps.remove(tracked));
+    _pendingHistoryOps.add(tracked);
+    unawaited(tracked);
+    return future;
+  }
+
+  Future<T> _runSaved<T>(Future<T> Function(BridgeAiHistory) action) async {
     final revision = _revision;
     try {
       final db = await _database();
@@ -249,7 +292,9 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
     AiHistoryCardKey key, {
     required AiModelProfile expectedProfile,
   }) => _saved((db) async {
+    final revision = _revision;
     final bound = await _store.loadBound();
+    _check(revision);
     final active = bound.profiles.firstOrNull;
     if (active == null ||
         !active.consentConfirmed ||
