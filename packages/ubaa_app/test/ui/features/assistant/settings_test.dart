@@ -10,6 +10,7 @@ import 'package:ubaa_app/src/ui/features/assistant/entry.dart';
 import 'package:ubaa_app/src/ui/features/assistant/memories.dart';
 import 'package:ubaa_app/src/ui/features/assistant/settings.dart';
 import 'package:ubaa_app/src/ui/theme.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 part 'memory_cases.dart';
 part 'settings_connection_cases.dart';

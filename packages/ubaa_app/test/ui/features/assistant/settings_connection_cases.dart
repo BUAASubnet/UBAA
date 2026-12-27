@@ -199,7 +199,7 @@ void _failureRecoveryTests() {
     expect(find.text('思考 · 高'), findsNothing);
   });
 
-  testWidgets('协议支持单选且保留自动探测，移除了海外官方快捷芯片，窄屏底部双按钮等高', (tester) async {
+  testWidgets('协议支持下拉切换且保留自动探测，移除了海外官方快捷芯片，窄屏底部双按钮等高', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -227,10 +227,11 @@ void _failureRecoveryTests() {
       equals(tester.getRect(saveButton).height),
     );
 
-    // 默认选中自动探测，可切换为指定协议并保存
+    // 默认选中自动探测，可通过下拉切换为指定协议并保存
     expect(find.text('自动探测'), findsOneWidget);
     await _fill(tester, '服务地址', 'https://relay.example.org/v1');
-    await _tap(tester, find.text('Anthropic Messages'));
+    await _tap(tester, find.byKey(const ValueKey('ai-protocol-selector')));
+    await _tap(tester, find.text('Anthropic Messages').last);
     await _fill(tester, 'API 密钥', 'relay-key');
     await _fill(tester, '模型名称', 'claude-sonnet');
     await _tap(tester, find.text('保存'));
@@ -239,10 +240,132 @@ void _failureRecoveryTests() {
     expect(service.saves.single.$1.protocol, AiProtocol.anthropic);
     expect(service.saves.single.$1.protocolLocked, isTrue);
 
-    // 重新编辑可切回自动探测
+    // 重新编辑可切回自动探测，且编辑已有服务时不展示新手推荐卡
     await _tap(tester, find.byTooltip('编辑服务'));
-    await _tap(tester, find.text('自动探测'));
+    expect(
+      find.byKey(const ValueKey('ai-deepseek-recommendation')),
+      findsNothing,
+    );
+    await _tap(tester, find.byKey(const ValueKey('ai-protocol-selector')));
+    await _tap(tester, find.text('自动探测').last);
     await _tap(tester, find.text('保存'));
     expect(service.saves.last.$1.protocolLocked, isFalse);
   });
+
+  testWidgets('新建服务展示 DeepSeek 推荐卡，可一键填入配置并跳转开放平台或降级复制链接', (tester) async {
+    final launcher = _FakeUrlLauncher();
+    final previousLauncher = UrlLauncherPlatform.instance;
+    UrlLauncherPlatform.instance = launcher;
+    addTearDown(() => UrlLauncherPlatform.instance = previousLauncher);
+
+    final copied = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied.add((call.arguments as Map)['text'] as String);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    final service = _Service();
+    await _mount(tester, service);
+    await _tap(tester, find.text('添加服务'));
+
+    expect(
+      find.byKey(const ValueKey('ai-deepseek-recommendation')),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('https://platform.deepseek.com'),
+      findsOneWidget,
+    );
+
+    await _tap(
+      tester,
+      find.byKey(const ValueKey('ai-recommend-deepseek-open')),
+    );
+    expect(launcher.urls, ['https://platform.deepseek.com']);
+    expect(copied, isEmpty);
+
+    launcher.result = false;
+    await _tap(
+      tester,
+      find.byKey(const ValueKey('ai-recommend-deepseek-open')),
+    );
+    expect(copied, ['https://platform.deepseek.com']);
+    expect(find.text('无法打开浏览器，已复制链接'), findsOneWidget);
+
+    // 先填其他服务及密钥，点击一键填入后自动清空旧密钥并切换到 DeepSeek 配置
+    await _fill(tester, '服务地址', 'https://other.example.org/v1');
+    await _fill(tester, 'API 密钥', 'other-key');
+    await _tap(
+      tester,
+      find.byKey(const ValueKey('ai-recommend-deepseek-fill')),
+    );
+    expect(
+      tester.widget<TextField>(_field('服务地址')).controller!.text,
+      AiProviderPreset.deepSeek.baseUrl,
+    );
+    expect(
+      tester.widget<TextField>(_field('服务名称')).controller!.text,
+      AiProviderPreset.deepSeek.label,
+    );
+    expect(
+      tester.widget<TextField>(_field('API 密钥')).controller!.text,
+      isEmpty,
+    );
+    expect(find.text('已填入配置'), findsOneWidget);
+    expect(find.text('OpenAI Chat'), findsOneWidget);
+
+    // 改填其他地址时清除自动填入的名称
+    await _fill(tester, '服务地址', 'https://relay.example.org/v1');
+    expect(tester.widget<TextField>(_field('服务名称')).controller!.text, isEmpty);
+
+    // 再次一键填入后点击忽略可隐藏推荐卡并保留表单内容，随后完成保存
+    await _tap(
+      tester,
+      find.byKey(const ValueKey('ai-recommend-deepseek-fill')),
+    );
+    await _tap(
+      tester,
+      find.byKey(const ValueKey('ai-recommend-deepseek-dismiss')),
+    );
+    expect(
+      find.byKey(const ValueKey('ai-deepseek-recommendation')),
+      findsNothing,
+    );
+    expect(
+      tester.widget<TextField>(_field('服务地址')).controller!.text,
+      AiProviderPreset.deepSeek.baseUrl,
+    );
+    await _fill(tester, 'API 密钥', 'deepseek-demo-key');
+    await _fill(tester, '模型名称', 'deepseek-chat');
+    await _tap(tester, find.text('保存'));
+    await _tap(tester, find.text('同意并启用'));
+
+    final saved = service.saves.single.$1;
+    expect(saved.name, 'DeepSeek');
+    expect(saved.baseUrl, 'https://api.deepseek.com');
+    expect(saved.protocol, AiProtocol.openAiChat);
+    expect(saved.protocolLocked, isTrue);
+    expect(saved.model, 'deepseek-chat');
+    expect(service.saves.single.$2, 'deepseek-demo-key');
+  });
+}
+
+class _FakeUrlLauncher extends UrlLauncherPlatform {
+  @override
+  get linkDelegate => null;
+
+  final urls = <String>[];
+  bool result = true;
+
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    urls.add(url);
+    return result;
+  }
 }

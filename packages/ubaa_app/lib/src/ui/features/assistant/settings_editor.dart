@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ubaa_app/ai_endpoint.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart' show openExternalUrl;
 
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/form_page.dart';
-import '../../shared/feedback.dart' show UbaaFeedback;
+import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
+import '../../theme.dart';
 import 'consent.dart';
 import 'settings_models.dart';
 
@@ -56,7 +58,13 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   bool _showKey = false,
       _writing = false,
       _listing = false,
-      _showModels = false;
+      _showModels = false,
+      _autoFilledName = false,
+      _dismissedRecommendation = false;
+
+  static final _deepSeekPlatformUri = Uri.parse(
+    'https://platform.deepseek.com',
+  );
 
   String get _url => _address.text.trim();
   AiProtocol get _effectiveProtocol => _protocolLocked
@@ -166,6 +174,55 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       }
       _explicitDialect = null;
     });
+  }
+
+  bool get _isDeepSeekPresetApplied =>
+      sameAiEndpoint(
+        _url,
+        AiProviderPreset.deepSeek.baseUrl,
+        protocol: AiProviderPreset.deepSeek.protocol,
+        previous: _effectiveProtocol,
+      ) &&
+      _protocolLocked &&
+      _protocol == AiProviderPreset.deepSeek.protocol;
+
+  void _applyDeepSeekPreset() {
+    if (_writing) return;
+    const preset = AiProviderPreset.deepSeek;
+    if (_isDeepSeekPresetApplied) return;
+    setState(() {
+      _changed();
+      _bindKey();
+      _address.text = preset.baseUrl;
+      _protocolLocked = true;
+      _protocol = preset.protocol;
+      _explicitDialect = null;
+      if (_name.text.trim().isEmpty) {
+        _name.text = preset.label;
+        _autoFilledName = true;
+      }
+      _bindKey();
+    });
+  }
+
+  Future<void> _openDeepSeekPlatform() async {
+    if (await openExternalUrl(_deepSeekPlatformUri)) return;
+    try {
+      await Clipboard.setData(
+        ClipboardData(text: _deepSeekPlatformUri.toString()),
+      );
+      if (mounted && _current) {
+        UbaaFeedback.show(context, '无法打开浏览器，已复制链接');
+      }
+    } on Object {
+      if (mounted && _current) {
+        UbaaFeedback.show(
+          context,
+          '打开链接失败，请手动访问 https://platform.deepseek.com',
+          kind: UbaaFeedbackKind.error,
+        );
+      }
+    }
   }
 
   void _setModel(String id) => setState(() {
@@ -428,6 +485,105 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     ),
   );
 
+  Widget _deepSeekRecommendation() {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final applied = _isDeepSeekPresetApplied;
+    return Card(
+      key: const ValueKey('ai-deepseek-recommendation'),
+      margin: const EdgeInsets.only(bottom: 12),
+      color: Color.alphaBlend(
+        colors.primary.withValues(alpha: .06),
+        colors.surface,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
+        side: BorderSide(color: colors.primary.withValues(alpha: .28)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.auto_awesome_outlined,
+                  size: 18,
+                  color: colors.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '推荐使用 DeepSeek 服务',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: colors.onSurface,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('ai-recommend-deepseek-dismiss'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: colors.onSurfaceVariant,
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () =>
+                      setState(() => _dismissedRecommendation = true),
+                  child: const Text('忽略'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '还没有模型接口？前往 https://platform.deepseek.com 创建 API 密钥，一键填入配置后粘贴密钥并获取模型列表即可使用。',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonalIcon(
+                  key: const ValueKey('ai-recommend-deepseek-fill'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                  ),
+                  onPressed: _writing ? null : _applyDeepSeekPreset,
+                  icon: Icon(
+                    applied ? Icons.check : Icons.bolt_outlined,
+                    size: 18,
+                  ),
+                  label: Text(applied ? '已填入配置' : '一键填入配置'),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('ai-recommend-deepseek-open'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    side: BorderSide(
+                      color: colors.primary.withValues(alpha: .35),
+                    ),
+                  ),
+                  onPressed: _openDeepSeekPlatform,
+                  icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                  label: const Text('打开 DeepSeek 平台'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _connectionFields() => Column(
     key: _fields,
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -442,6 +598,8 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
             ),
           ),
         ),
+      if (widget.profile == null && !_dismissedRecommendation)
+        _deepSeekRecommendation(),
       _section('连接配置', [
         TextField(
           controller: _address,
@@ -450,7 +608,18 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
           keyboardType: TextInputType.url,
           autocorrect: false,
           textInputAction: TextInputAction.next,
-          onChanged: (_) => setState(() => _changed(_address)),
+          onChanged: (_) => setState(() {
+            _changed(_address);
+            if (_autoFilledName &&
+                !sameAiRecipient(
+                  _url,
+                  AiProviderPreset.deepSeek.baseUrl,
+                  protocol: _effectiveProtocol,
+                )) {
+              _name.clear();
+              _autoFilledName = false;
+            }
+          }),
           decoration: InputDecoration(
             labelText: '服务地址',
             hintText: 'https://example.org/v1',
@@ -478,75 +647,27 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   );
 
   Widget _protocolSelector() {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final selectedValue = _protocolLocked ? _protocol : null;
-    const options = <(AiProtocol?, String, String?)>[
-      (null, '自动探测', '优先 OpenAI Responses，按需回退'),
-      (AiProtocol.openAiChat, 'OpenAI Chat', null),
-      (AiProtocol.openAiResponses, 'OpenAI Responses', null),
-      (AiProtocol.anthropic, 'Anthropic Messages', null),
-      (AiProtocol.gemini, 'Google Gemini', null),
-    ];
-    return Column(
+    return KeyedSubtree(
       key: const ValueKey('ai-protocol-selector'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('接口协议', style: theme.textTheme.labelLarge),
-        const SizedBox(height: 8),
-        Material(
-          color: colors.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: colors.outlineVariant),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: RadioGroup<AiProtocol?>(
-            groupValue: selectedValue,
-            onChanged: _selectProtocol,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (index, (value, title, subtitle))
-                    in options.indexed) ...[
-                  if (index > 0)
-                    Divider(
-                      height: 1,
-                      color: colors.outlineVariant.withValues(alpha: .5),
-                    ),
-                  RadioListTile<AiProtocol?>(
-                    value: value,
-                    enabled: !_writing,
-                    dense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 2,
-                    ),
-                    visualDensity: VisualDensity.compact,
-                    shape: const RoundedRectangleBorder(),
-                    title: Text(
-                      title,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: selectedValue == value
-                            ? FontWeight.w600
-                            : null,
-                      ),
-                    ),
-                    subtitle: subtitle == null
-                        ? null
-                        : Text(
-                            subtitle,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+      child: DropdownButtonFormField<AiProtocol?>(
+        key: ValueKey(selectedValue),
+        isExpanded: true,
+        initialValue: selectedValue,
+        decoration: InputDecoration(
+          labelText: '接口协议',
+          helperText: selectedValue == null ? '优先 OpenAI Responses，按需回退' : null,
         ),
-      ],
+        items: [
+          const DropdownMenuItem<AiProtocol?>(value: null, child: Text('自动探测')),
+          for (final value in AiProtocol.values)
+            DropdownMenuItem<AiProtocol?>(
+              value: value,
+              child: Text(value.label),
+            ),
+        ],
+        onChanged: _writing ? null : _selectProtocol,
+      ),
     );
   }
 
@@ -555,6 +676,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     enabled: !_writing,
     textInputAction: TextInputAction.next,
     onChanged: (_) => setState(() {
+      _autoFilledName = false;
       _errors.remove(_name);
       _error = null;
     }),

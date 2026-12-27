@@ -194,7 +194,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
             Text('还没有模型服务', style: theme.textTheme.titleMedium),
             const SizedBox(height: 6),
             Text(
-              '填写兼容接口地址与密钥，本机模型可以免密钥。',
+              '推荐使用 DeepSeek 快速上手，也可填写任意兼容接口或本机模型。',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: colors.onSurfaceVariant,
