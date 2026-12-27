@@ -21,6 +21,7 @@ pub(crate) mod hzsso;
 pub(crate) mod ihome;
 pub mod judge;
 pub mod libbook;
+pub(crate) mod mail;
 pub(crate) mod msa;
 mod multipart;
 pub mod schedule;

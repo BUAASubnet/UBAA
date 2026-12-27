@@ -42,7 +42,7 @@ fn 财务投影保留部门和可空项目字段() {
     );
     let value = serde_json::to_value(output).unwrap();
     assert_cli_schema(&value);
-    assert_eq!(value["schemaVersion"], 27);
+    assert_eq!(value["schemaVersion"], 28);
     assert_eq!(value["meta"]["feature"], "finance");
     let entries = value["data"]["entries"].as_array().unwrap();
     assert_eq!(entries.len(), 2);
@@ -79,7 +79,7 @@ fn 报销信封保留路线与整数分并符合版本27() {
     );
     let value = serde_json::to_value(output).unwrap();
     assert_cli_schema(&value);
-    assert_eq!(value["schemaVersion"], 27);
+    assert_eq!(value["schemaVersion"], 28);
     assert_eq!(value["meta"]["feature"], "finance");
     assert_eq!(value["meta"]["resolvedRoute"], "direct");
     let row = &value["data"]["entries"][0];

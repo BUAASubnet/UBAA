@@ -137,6 +137,7 @@ wire_enum! {
         LibraryLoans,
         Dormitory,
         Repair,
+        Mail,
     }
 }
 

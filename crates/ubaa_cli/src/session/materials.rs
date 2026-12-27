@@ -117,6 +117,7 @@ fn resume(tx: &mut Transaction<'_>, root: &Path, state: &mut AccountState) -> Re
         }
         crate::mcp::grant::clear(tx)?;
         tx.delete(CREDENTIAL)?;
+        tx.delete(&format!("mail-credential.{id}"))?;
         state.pending = Some(PendingTransition::RemovingKey);
         save(tx, state)?;
     }

@@ -71,6 +71,23 @@ describe("遥测关联约束", () => {
     throw new Error("最小遥测夹具必须是遥测请求");
   }
 
+  it("接受校园邮箱计数，拒绝夹带邮件正文", () => {
+    const counter = {
+      event: "feature_loaded",
+      feature: "mail",
+      route: "direct",
+      result: "success",
+      count: 1,
+    };
+    const valid = (item: unknown) =>
+      validateTelemetryRequest(
+        { ...base, days: [{ ...base.days[0], counters: [item] }] },
+        2026,
+      );
+    expect(valid(counter)).toBe(true);
+    expect(valid({ ...counter, body: "正文" })).toBe(false);
+  });
+
   it.each(fixtures.constraints)("$name", async (fixture) => {
     const [day] = base.days;
     const { kind, payload, bytes, campusYear, valid } = fixture;

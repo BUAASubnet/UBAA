@@ -3,6 +3,7 @@ use crate::command::args::{
     EvaluationArgs, EvaluationCommand, LibBookArgs, LibBookCommand, SigninArgs, SigninCommand,
     YgdkArgs, YgdkCommand,
 };
+use crate::command::mail::{MailAuth, MailCommand};
 use crate::command::{
     BhpanCommand, BhpanRecycleCommand, BhpanShareCommand, CliFeature, render_startup_error,
 };
@@ -39,7 +40,9 @@ impl CommandPlan {
             Command::Bhpan(args) if args.command.confirmation().is_some() => {
                 CommandClass::SchoolWrite
             }
-            Command::Auth(_) => CommandClass::ExplicitAuth,
+            Command::Mail(MailCommand::Auth { .. }) | Command::Auth(_) => {
+                CommandClass::ExplicitAuth
+            }
             Command::Agenda(crate::command::AgendaArgs {
                 command: crate::command::AgendaCommand::Sync { .. },
             })
@@ -80,6 +83,11 @@ impl CommandPlan {
                     confirm_write: true
                 }
             })
+        ) || matches!(
+            &self.cli.command,
+            Command::Mail(MailCommand::Auth {
+                command: MailAuth::Set { .. }
+            })
         ) || matches!(&self.cli.command, Command::Bhpan(args) if args.command.password_stdin())
             || matches!(&self.cli.command, Command::Agenda(args) if crate::command::agenda::confirmed(&args.command) && crate::command::agenda::input_path(&args.command).is_some_and(|p| p==std::path::Path::new("-")));
         CommandRequirements {
@@ -114,6 +122,7 @@ impl CommandPlan {
             )
             .then_some(RecoveryTarget::Bhpan),
             Command::Schema
+            | Command::Mail(_)
             | Command::Auth(_)
             | Command::Agenda(_)
             | Command::Cgyy(CgyyArgs {
@@ -299,7 +308,18 @@ where
 {
     let argv: Vec<OsString> = argv.into_iter().map(Into::into).collect();
     let json = argv.iter().any(|s| s == "--json");
+    let mail_auth = argv.iter().any(|arg| arg == "mail") && argv.iter().any(|arg| arg == "auth");
     Cli::try_parse_from(argv)
+        .map_err(|error| {
+            if mail_auth && error.exit_code() != 0 {
+                clap::Error::raw(
+                    error.kind(),
+                    "邮箱绑定参数无效，请使用 mail auth --help 查看用法。密码仅通过终端或 --password-stdin 输入。\n",
+                )
+            } else {
+                error
+            }
+        })
         .and_then(|cli| {
             if cli.json
                 && matches!(

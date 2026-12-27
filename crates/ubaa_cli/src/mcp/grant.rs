@@ -25,6 +25,8 @@ pub struct McpScope {
     pub campus_info: bool,
     pub files: bool,
     pub recordings: bool,
+    #[serde(default)]
+    pub mail: bool,
     pub campus: Option<String>,
 }
 
@@ -38,7 +40,8 @@ impl McpScope {
             || self.loans
             || self.campus_info
             || self.files
-            || self.recordings)
+            || self.recordings
+            || self.mail)
             && (!self.include_personal_titles || self.agenda_read)
             && matches!(
                 (self.spaces, self.campus.as_deref()),
@@ -143,4 +146,17 @@ impl Session {
         })
         .await
     }
+}
+
+#[test]
+fn 旧版许可不授予邮箱访问权() {
+    let raw = serde_json::json!({
+        "data_id":"fixture","revision":1,"grant_id":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+        "scope":{"agenda_read":true,"include_personal_titles":false,"agenda_write":false,
+            "academic":false,"spaces":false,"loans":false,"campus_info":false,
+            "files":false,"recordings":false,"campus":null}
+    });
+    let grant: McpGrant = serde_json::from_value(raw).unwrap();
+    assert!(grant.scope.valid());
+    assert!(!grant.scope.mail);
 }

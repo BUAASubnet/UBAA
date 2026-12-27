@@ -209,6 +209,11 @@ pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
         | ReadQuery::Spaces(_)
         | ReadQuery::Booking(_)
         | ReadQuery::RefreshSpace(_)
+        | ReadQuery::MailFolders
+        | ReadQuery::MailList(_)
+        | ReadQuery::MailDetail { .. }
+        | ReadQuery::MailReplyTemplate { .. }
+        | ReadQuery::MaterializeMailAttachment { .. }
         | ReadQuery::CampusWebpage(_) => panic!(),
     }
 }

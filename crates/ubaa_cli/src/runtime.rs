@@ -25,6 +25,7 @@ pub struct Request {
 /// 账号层只返回类型化结果，不直接操作标准流。
 pub enum Outcome {
     Command(ResultHandle),
+    MailAuth(crate::command::mail::MailAuthOutput),
     Agenda(Box<SharedAgendaResult>),
     AgendaSync(AgendaSyncCommandResult),
     LocalError(LocalError),

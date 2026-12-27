@@ -17,7 +17,7 @@ TEMPLATE_VAR = re.compile(r'\$\{([^}]+)\}')
 SQL_LITERAL = re.compile(r"'(?:''|[^'])*'")
 TABLE_REF = re.compile(r'\b(?:FROM|JOIN)\s+([a-z_][a-z0-9_]*)\b', re.IGNORECASE)
 FORBIDDEN_OUTPUT_COLS = {'install_id', 'user_key'}
-EXPECTED_EXTRA_FEATURES = {'repair', 'dormitory', 'health_cloud', 'library_loans', 'hangzhou_cgyy'}
+EXPECTED_EXTRA_FEATURES = {'mail', 'repair', 'dormitory', 'health_cloud', 'library_loans', 'hangzhou_cgyy'}
 PUBLIC_REQUIRED_VARS = {'platform', 'channel', 'app_version', 'feature'}
 DIAGNOSTICS_REQUIRED_VARS = {
     'app_version',
@@ -140,23 +140,23 @@ class AppServiceDashboardTest(unittest.TestCase):
                         self.assertEqual(organize['id'], 'organize')
                         self.assertEqual(list(organize['options']['indexByName']), names, panel['title'])
 
-    def test_feature_labels_cover_all_25_schema_features(self):
+    def test_feature_labels_cover_all_26_schema_features(self):
         schema = json.loads(SCHEMA.read_text(encoding='utf-8'))
         schema_features = set(schema['$defs']['feature']['enum'])
         feature_keys = [key for key, _ in dashboard.FEATURES]
         feature_labels = [label for _, label in dashboard.FEATURES]
 
-        self.assertEqual(len(schema_features), 25)
-        self.assertEqual(len(feature_keys), 25)
+        self.assertEqual(len(schema_features), 26)
+        self.assertEqual(len(feature_keys), 26)
         self.assertEqual(set(feature_keys), schema_features)
         self.assertTrue(EXPECTED_EXTRA_FEATURES.issubset(schema_features))
-        self.assertEqual(len(set(feature_labels)), 25)
+        self.assertEqual(len(set(feature_labels)), 26)
         self.assertTrue(all(label.strip() for label in feature_labels))
         self.assertNotIn('其他', feature_labels)
 
         feature_var = next(v for v in self.public['templating']['list'] if v['name'] == 'feature')
         pairs = [item.strip() for item in feature_var['query'].split(',')]
-        self.assertEqual(len(pairs), 25)
+        self.assertEqual(len(pairs), 26)
         self.assertEqual(
             {tuple(pair.split(' : ')) for pair in pairs},
             {(label, key) for key, label in dashboard.FEATURES},

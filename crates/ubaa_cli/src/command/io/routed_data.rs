@@ -15,6 +15,10 @@ macro_rules! routed_data {
 
 routed_data! {
     Bhpan(BhpanOutput),
+    MailFolders(Vec<core::MailFolder>),
+    MailList(core::MailInboxSnapshot),
+    MailDetail(Box<core::MailDetail>),
+    MailAttachment(std::path::PathBuf),
     YgdkRecords(core::YgdkRecordsPage<RecordSummary>),
     PortalProfile(core::PortalProfile),
     CampusMetrics(core::CampusMetrics),

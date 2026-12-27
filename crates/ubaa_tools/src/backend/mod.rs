@@ -14,6 +14,8 @@ mod files;
 mod finance;
 pub use finance::format_yuan;
 mod grades;
+mod mail;
+pub use mail::MailWriteChange;
 mod guide;
 mod ihome;
 mod info;
@@ -29,9 +31,12 @@ pub use info_types::*;
 use serde::Serialize;
 pub use space_types::*;
 use std::{future::Future, sync::Arc};
+#[cfg(any(test, feature = "test-support"))]
+use ubaa_core::facade::MailBindingStatus;
 use ubaa_core::facade::{
-    AgendaStore, CachePayload, CacheQuery, ConnectionMode, OfflineCache, RoutedError, UbaaClient,
-    UbaaError,
+    AgendaStore, CachePayload, CacheQuery, ConnectionMode, MailDetail, MailFolder,
+    MailInboxSnapshot, MailQuery, MailReplyTemplate, MailTarget, OfflineCache, RoutedError,
+    UbaaClient, UbaaError,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +81,24 @@ pub struct CampusClient {
     pub online: bool,
 }
 pub enum ReadQuery {
+    MailFolders,
+    MailList(MailQuery),
+    MailDetail {
+        target: MailTarget,
+        binding_epoch: Option<i64>,
+        allow_large: bool,
+    },
+    MailReplyTemplate {
+        target: MailTarget,
+        binding_epoch: Option<i64>,
+        reply_all: bool,
+    },
+    MaterializeMailAttachment {
+        target: MailTarget,
+        binding_epoch: Option<i64>,
+        attachment_index: u32,
+        dest_path: std::path::PathBuf,
+    },
     Appeals(AppealQuery),
     Recording(RecordingQuery),
     Timeline(TimelineQuery),
@@ -103,16 +126,51 @@ pub enum ReadQuery {
     RefreshSpace(Space),
     CampusWebpage(String),
 }
+impl ReadQuery {
+    fn supports_offline(&self) -> bool {
+        matches!(
+            self,
+            ReadQuery::Timeline(_)
+                | ReadQuery::Assignments
+                | ReadQuery::Academic(AcademicRequest {
+                    scope: AcademicScope::Grades | AcademicScope::Credits | AcademicScope::Courses,
+                    ..
+                })
+                | ReadQuery::Info(CampusInfoRequest {
+                    scope: CampusInfoScope::AppStatus
+                        | CampusInfoScope::CampusGuide
+                        | CampusInfoScope::Finance
+                        | CampusInfoScope::Reimbursements
+                        | CampusInfoScope::Profile
+                        | CampusInfoScope::Network
+                        | CampusInfoScope::UnreadMailCount
+                        | CampusInfoScope::CampusCard,
+                    ..
+                })
+        )
+    }
+}
 pub enum CampusFacts {
+    MailFolders(Vec<MailFolder>),
+    MailList {
+        binding_epoch: i64,
+        page: MailInboxSnapshot,
+    },
+    MailDetail(Box<MailDetail>),
+    MailReplyTemplate(MailReplyTemplate),
     Appeals(AppealFacts),
     Recording(RecordingFacts),
     Timeline(Timeline),
     Detail(Detail),
-    MaterializedFile { bytes: u64 },
+    MaterializedFile {
+        bytes: u64,
+    },
     Academic(Box<AcademicPage>),
     Info(Box<CampusInfoPage>),
     Files(FilesPage),
-    Loans { items: Vec<Loan> },
+    Loans {
+        items: Vec<Loan>,
+    },
     Spaces(Spaces),
     CampusWebpage(ubaa_core::facade::CampusWebpageOutcome),
 }
@@ -130,7 +188,7 @@ pub struct CampusBackend(BackendInner);
 enum BackendInner {
     Live(Box<ClientSource>),
     #[cfg(any(test, feature = "test-support"))]
-    Stub(CampusStub),
+    Stub(CampusStub, Box<dyn Fn() -> MailBindingStatus + Send + Sync>),
 }
 #[cfg(any(test, feature = "test-support"))]
 use futures_util::future::BoxFuture;
@@ -151,7 +209,18 @@ impl CampusBackend {
     #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn stub(stub: CampusStub) -> Self {
-        Self(BackendInner::Stub(stub))
+        Self::stub_with_mail(stub, || MailBindingStatus {
+            bound: false,
+            email: None,
+            binding_epoch: 0,
+        })
+    }
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn stub_with_mail(
+        stub: CampusStub,
+        status: impl Fn() -> MailBindingStatus + Send + Sync + 'static,
+    ) -> Self {
+        Self(BackendInner::Stub(stub, Box::new(status)))
     }
     #[doc = "# Errors\n账号或授权代次已变化、读取失败时返回错误。"]
     pub async fn read(
@@ -164,7 +233,7 @@ impl CampusBackend {
         let source = match &self.0 {
             BackendInner::Live(source) => source,
             #[cfg(any(test, feature = "test-support"))]
-            BackendInner::Stub(stub) => return (stub.read)(account, generation, query).await,
+            BackendInner::Stub(stub, _) => return (stub.read)(account, generation, query).await,
         };
         let current = source(account, generation)?;
         let result = Box::pin(current.execute(query)).await;
@@ -208,33 +277,15 @@ impl CampusClient {
     }
     #[doc = "执行已绑定账号的只读查询。\n# Errors\n会话失效或来源不可用时返回读取错误。"]
     pub async fn execute(&self, query: ReadQuery) -> ReadResult<CampusFacts> {
-        if !self.online
-            && !matches!(
-                &query,
-                ReadQuery::Timeline(_)
-                    | ReadQuery::Assignments
-                    | ReadQuery::Academic(AcademicRequest {
-                        scope: AcademicScope::Grades
-                            | AcademicScope::Credits
-                            | AcademicScope::Courses,
-                        ..
-                    })
-                    | ReadQuery::Info(CampusInfoRequest {
-                        scope: CampusInfoScope::AppStatus
-                            | CampusInfoScope::CampusGuide
-                            | CampusInfoScope::Finance
-                            | CampusInfoScope::Reimbursements
-                            | CampusInfoScope::Profile
-                            | CampusInfoScope::Network
-                            | CampusInfoScope::UnreadMailCount
-                            | CampusInfoScope::CampusCard,
-                        ..
-                    })
-            )
-        {
+        if !self.online && !query.supports_offline() {
             return Err(ReadError::Unavailable);
         }
         Ok(match query {
+            ReadQuery::MailFolders
+            | ReadQuery::MailList(_)
+            | ReadQuery::MailDetail { .. }
+            | ReadQuery::MailReplyTemplate { .. }
+            | ReadQuery::MaterializeMailAttachment { .. } => return self.read_mail(query).await,
             ReadQuery::Appeals(query) => CampusFacts::Appeals(self.appeals(query).await?),
             ReadQuery::Recording(query) => CampusFacts::Recording(self.recording(query).await?),
             ReadQuery::Timeline(query) => CampusFacts::Timeline(self.timeline(query).await?),

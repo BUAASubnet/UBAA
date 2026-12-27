@@ -41,10 +41,13 @@ hmac = "0.13.0"
 htmd = "0.8.1"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 icalendar = { version = "=0.17.17", default-features = false }
+imap-proto = "0.17.0"
 jni = "=0.22.4"
 jsonschema = { version = "0.64.1", default-features = false }
 log = "0.4.35"
 lopdf = { version = "0.48.0", default-features = false }
+mail-parser = { version = "1.1", features = ["full_encoding"] }
+mail-send = { version = "0.7", default-features = false, features = ["aws-lc-rs", "tls12", "builder"] }
 md-5 = "0.11.0"
 mime_guess = "2.0.5"
 percent-encoding = "2.3.2"
@@ -62,12 +65,16 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha1 = "0.11.0"
 sha2 = "0.11.3"
+rustls = { version = "0.23.48", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+rustls-pki-types = "1.16.0"
 rustls-platform-verifier = "=0.7.1"
 tokio = { version = "1.54.1" }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws-lc-rs", "tls12"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false }
 tract-onnx = { version = "=0.23.11", default-features = false }
 url = "2.5.9"
+utf7-imap = "0.3"
 uuid = { version = "=1.29.3", features = ["v4", "serde"] }
 zeroize = "1.9.2"
 flutter_rust_bridge = "=2.13.0"

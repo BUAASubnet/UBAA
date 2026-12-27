@@ -12,7 +12,7 @@ use ubaa_core::facade::{UbaaClient, bhpan::BhpanTransfer};
 #[derive(Clone)]
 pub struct PreparedCommand {
     pub(crate) plan: CommandPlan,
-    pub(crate) input: Vec<u8>,
+    pub(crate) input: zeroize::Zeroizing<Vec<u8>>,
     bhpan_input: Option<crate::command::bhpan::BhpanPreparedInput>,
     ygdk_request: Option<ubaa_core::facade::YgdkClockinSubmitRequest>,
 }
@@ -192,7 +192,7 @@ pub fn prepare_input(
     control: &CommandControl,
 ) -> ubaa_core::facade::Result<PreparedCommand> {
     control.check().map_err(stop_error)?;
-    let mut bytes = Vec::new();
+    let mut bytes = zeroize::Zeroizing::new(Vec::new());
     plan.validate_local_arguments()?;
     if let crate::command::Command::Auth(crate::command::AuthArgs {
         command: crate::command::AuthCommand::Login(args),
@@ -341,7 +341,7 @@ pub(super) async fn run_prepared(
         client,
         control,
         transfer,
-        &mut Cursor::new(&prepared.input),
+        &mut Cursor::new(prepared.input.as_slice()),
         prepared.ygdk_request.clone(),
         prepared.bhpan_input.clone(),
     )
@@ -404,7 +404,7 @@ pub async fn execute_auth_attempt(
         control.run(crate::command::execute::aggregate::execute_auth(
             prepared.plan.cli.clone(),
             backend,
-            &mut Cursor::new(&prepared.input),
+            &mut Cursor::new(prepared.input.as_slice()),
         )),
     )
     .await;

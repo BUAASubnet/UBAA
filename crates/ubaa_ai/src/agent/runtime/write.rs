@@ -1,10 +1,11 @@
 use super::{
     AgentEvent, AgentNeed, AgentReply, ConfirmDecision, ConfirmationEdit, Invocation, OpaqueLocal,
-    PreparedAction, ReceiptView, RefKind, RefRecord, ToolHandler, WriteOutcome, WriteState,
-    pipeline::needs_auth,
+    PreparedAction, Receipt, ReceiptView, RefKind, RefRecord, ToolHandler, WriteOutcome,
+    WriteState, pipeline::needs_auth,
 };
 use crate::agent::protocol::{Status, ToolError, ToolOutput, UiCard};
 use serde_json::json;
+use ubaa_core::facade::MailSendStatus;
 use ubaa_tools::backend::{AgendaAction, CampusWrite, FilesScope};
 
 impl Invocation<'_> {
@@ -28,7 +29,14 @@ impl Invocation<'_> {
         let ids = ctx.state()?.ledger.prepare(name, &actions)?;
         let confirm = actions
             .iter()
-            .map(|action| action.confirmation.clone())
+            .map(|action| {
+                let mut card = action.confirmation.clone();
+                // 完整预览仅供本机确认，不写入回执和后续模型上下文。
+                if let Some(draft) = &card.mail {
+                    card.target = draft.preview();
+                }
+                card
+            })
             .collect();
         let decision = if let [action] = actions.as_slice()
             && let Some(approved) = action.form_approved
@@ -196,7 +204,6 @@ impl Invocation<'_> {
             }
             return Ok(view);
         }
-        let mut file_pin = None;
         if let Some(file) = action.file_source.take() {
             let cached = match ctx.materialize(&file).await {
                 Ok(cached) => cached,
@@ -214,7 +221,7 @@ impl Invocation<'_> {
                 }
                 _ => return Err(ToolError::stale()),
             }
-            file_pin = Some(cached);
+            action.file_pins.push(cached);
         }
         ctx.boundary()?;
         {
@@ -230,7 +237,8 @@ impl Invocation<'_> {
             Some(CampusWrite::Agenda(change)) if change.action == AgendaAction::Create
         );
         let outcome = if let Some(prepared) = action.campus {
-            ctx.submit_campus(*prepared, created, file_pin).await
+            ctx.submit_campus(*prepared, created, action.file_pins)
+                .await
         } else {
             handler.submit(ctx, action).await
         };
@@ -245,8 +253,9 @@ impl Invocation<'_> {
         outcome: WriteOutcome,
     ) -> Result<ReceiptView, ToolError> {
         let mut session = self.context.state()?;
-        let state = match outcome {
-            WriteOutcome::Verified(mut receipt) => {
+        let state = match outcome.into_receipt(&mut session.ledger.entries[index]) {
+            Err(state) => state,
+            Ok(mut receipt) => {
                 let account = session.binding.account_id.clone();
                 if let Some(entry) = receipt.created_file.take() {
                     let file = RefRecord::file(FilesScope::Bhpan, entry);
@@ -265,14 +274,6 @@ impl Invocation<'_> {
                 session.refs.insert(record, &account)?;
                 WriteState::Succeeded { receipt_ref }
             }
-            WriteOutcome::Unverified(_) => WriteState::Uncertain {
-                hint: "尚未核实操作结果".into(),
-            },
-            WriteOutcome::PendingApproval(_) => WriteState::Uncertain {
-                hint: "已提交，等待审核".into(),
-            },
-            WriteOutcome::Rejected(reason) => WriteState::Failed { reason },
-            WriteOutcome::Unknown(hint) => WriteState::Uncertain { hint },
         };
         session.ledger.in_flight = None;
         session.ledger.entries[index].state = state;
@@ -295,6 +296,41 @@ impl Invocation<'_> {
         self.context
             .emit(AgentEvent::Card(UiCard::Receipt(view.clone())));
         view
+    }
+}
+
+impl WriteOutcome {
+    fn into_receipt(self, view: &mut ReceiptView) -> Result<Receipt, WriteState> {
+        match self {
+            Self::Verified(receipt) => Ok(receipt),
+            Self::MailSend(status) => {
+                view.mail_status = Some(status);
+                view.action_label = match status {
+                    MailSendStatus::Sent => "邮件已发送，副本已保存",
+                    MailSendStatus::SentWithoutSavedCopy => "邮件已发送，未保存副本",
+                    MailSendStatus::SentCopyUncertain => "邮件已发送，副本是否保存不确定",
+                    MailSendStatus::OutcomeUnknown => {
+                        return Err(WriteState::Uncertain {
+                            hint: "发送结果未知。邮件可能已发出，但北航邮箱默认不自动保存已发送副本，已发送箱未必有记录。请与收件人核实，切勿重复发送。".into(),
+                        });
+                    }
+                }
+                .into();
+                Ok(Receipt::default())
+            }
+            Self::MailDraftSaved => {
+                view.action_label = "已保存至草稿箱".into();
+                Ok(Receipt::default())
+            }
+            Self::Unverified(_) => Err(WriteState::Uncertain {
+                hint: "尚未核实操作结果".into(),
+            }),
+            Self::PendingApproval(_) => Err(WriteState::Uncertain {
+                hint: "已提交，等待审核".into(),
+            }),
+            Self::Rejected(reason) => Err(WriteState::Failed { reason }),
+            Self::Unknown(hint) => Err(WriteState::Uncertain { hint }),
+        }
     }
 }
 

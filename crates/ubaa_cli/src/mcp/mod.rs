@@ -18,11 +18,11 @@ pub const HELP: &str = "桌面 MCP：ubaa-cli mcp serve（标准流）\n授权�
 const USAGE: &str = "ubaa-cli mcp serve
 ubaa-cli mcp grant [--agenda-read] [--include-personal-titles] [--agenda-write]
   [--academic] [--spaces] [--campus 学院路|沙河|杭州] [--loans] [--campus-info]
-  [--files] [--recordings] [--all-readonly]
+  [--files] [--recordings] [--mail] [--all-readonly]
 ubaa-cli mcp status
 ubaa-cli mcp revoke
 可用 --config-dir <绝对路径> 指定 CLI 目录，优先于 UBAA_CONFIG_DIR。
-空间及全部只读授权必须指定校区。全部只读不含个人标题。本机终端确认后替换原范围。";
+空间及全部只读授权必须指定校区。全部只读不含个人标题和邮箱，读取邮箱必须显式指定 --mail。本机终端确认后替换原范围。";
 
 fn campus(name: &str) -> bool {
     matches!(name, "学院路" | "沙河" | "杭州")
@@ -42,6 +42,7 @@ fn scope(args: &[&str]) -> Option<McpScope> {
             "--loans" => scope.loans = true,
             "--campus-info" => scope.campus_info = true,
             "--files" => scope.files = true,
+            "--mail" => scope.mail = true,
             "--recordings" => scope.recordings = true,
             "--all-readonly" => {
                 scope.agenda_read = true;
@@ -203,6 +204,26 @@ mod tests {
         }
         let grant = scope(&["--all-readonly", "--campus", "杭州"]).unwrap();
         assert!(!grant.include_personal_titles);
+        assert!(!grant.mail);
+        let mail = scope(&["--mail"]).unwrap();
+        assert!(mail.mail);
+        let mail_tools = tools(&mail);
+        assert_eq!(
+            mail_tools
+                .iter()
+                .map(|tool| tool.name.as_ref())
+                .collect::<Vec<_>>(),
+            [
+                "campus_mail_folders",
+                "campus_mail_list",
+                "campus_mail_detail"
+            ]
+        );
+        assert!(
+            scope(&["--mail", "--all-readonly", "--campus", "沙河"])
+                .unwrap()
+                .mail
+        );
         let list = tools(&grant);
         assert_eq!(
             list.iter()

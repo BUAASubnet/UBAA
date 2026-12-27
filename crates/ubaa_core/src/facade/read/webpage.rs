@@ -58,7 +58,7 @@ pub fn is_campus_webpage_url(raw: &str) -> bool {
 
 fn is_campus_host(host: &str) -> bool {
     let host = host.trim_matches(['[', ']']).to_ascii_lowercase();
-    if host == WEBVPN_HOST {
+    if matches!(host.as_str(), WEBVPN_HOST | "mail.buaa.edu.cn") {
         return false;
     }
     host == "buaa.edu.cn"
@@ -455,6 +455,11 @@ impl UbaaClient {
 mod tests {
     use super::*;
     use crate::connection::to_webvpn_url;
+
+    #[test]
+    fn mail_网页不携带学校登录态() {
+        assert!(!is_campus_webpage_url("https://mail.buaa.edu.cn/"));
+    }
 
     #[test]
     fn accepts_buaa_subdomains_known_campus_ips_and_decodes_webvpn_urls() {

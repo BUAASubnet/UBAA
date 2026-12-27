@@ -15,6 +15,7 @@ pub enum CacheInvalidation {
     Ygdk { classify_id: i32 },
     Evaluation,
     Library,
+    Mail { folder: Option<String> },
     Spoc { assignment_id: String },
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -25,6 +26,15 @@ impl CacheInvalidation {
     fn watermark_tags(&self) -> Vec<String> {
         match self {
             Self::Signin { .. } | Self::Evaluation => Vec::new(),
+            Self::Mail { folder: None } => vec!["__mail:all".into()],
+            Self::Mail { folder: Some(name) } => {
+                let folder = if name.eq_ignore_ascii_case("INBOX") {
+                    "INBOX"
+                } else {
+                    name
+                };
+                vec!["__mail:folders".into(), format!("__mail:folder:{folder}")]
+            }
             Self::Library => vec!["__library:loans".into()],
             Self::Bykc { .. } => vec!["__bykc:lists".into()],
             Self::Cgyy { order_id } => {
@@ -48,6 +58,7 @@ impl CacheInvalidation {
 
     fn exact_entry_query(&self) -> Option<CacheQuery> {
         match self {
+            Self::Mail { .. } => Some(CacheQuery::MailFolders),
             Self::Signin { date } => Some(CacheQuery::SigninToday { date: date.clone() }),
             Self::Evaluation => Some(CacheQuery::EvaluationCurrent),
             Self::Bykc { .. }
@@ -80,7 +91,7 @@ impl CacheInvalidation {
             Self::Bykc { course_id } => *course_id > 0,
             Self::Cgyy { order_id } => order_id.is_none_or(|id| id > 0),
             Self::Ygdk { classify_id } => *classify_id > 0,
-            Self::Evaluation | Self::Library => true,
+            Self::Evaluation | Self::Library | Self::Mail { .. } => true,
             Self::Spoc { assignment_id } => !assignment_id.trim().is_empty(),
         };
         if valid {
@@ -163,6 +174,17 @@ impl OfflineRepository {
         let mut scan = false;
         for impact in impacts {
             impact.validate()?;
+            // 邮箱只有两个固定键，直接撤销快照，避免扫描解密其他业务。
+            if let CacheInvalidation::Mail { folder } = impact
+                && folder
+                    .as_ref()
+                    .is_none_or(|s| s.eq_ignore_ascii_case("INBOX"))
+            {
+                keys.insert(
+                    self.crypto
+                        .index(&(&self.account, CacheQuery::MailInboxSnapshot))?,
+                );
+            }
             if let Some(query) = impact.exact_entry_query() {
                 keys.insert(self.crypto.index(&(&self.account, query))?);
             } else {

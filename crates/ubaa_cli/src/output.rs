@@ -96,6 +96,7 @@ pub(super) fn render(
     match outcome {
         Outcome::Agenda(result) => result.render(json, control, out, err),
         Outcome::AgendaSync(result) => result.render(json, control, out, err),
+        Outcome::MailAuth(status) => status.render(json, out, err),
         Outcome::Command(handle) => handle.render_bounded(control, out, err),
         Outcome::LocalError(error) => {
             let Command::Agenda(args) = &cli.command else {

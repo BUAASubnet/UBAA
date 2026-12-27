@@ -11,6 +11,17 @@ pub(super) fn output(
     owner: &str,
 ) -> Result<Value, ErrorData> {
     match facts {
+        CampusFacts::MailFolders(folders) if scope.mail => Ok(json!({"folders":folders})),
+        CampusFacts::MailList { page, .. } if scope.mail => Ok(json!(page)),
+        CampusFacts::MailDetail(mail) if scope.mail => Ok(json!({
+            "envelope":mail.envelope, "cc":mail.cc, "reply_to":mail.reply_to,
+            "plain_text":mail.plain_text, "attachments":mail.attachments,
+            "truncated_due_to_size":mail.truncated_due_to_size, "raw_size_bytes":mail.raw_size_bytes
+        })),
+        CampusFacts::MailFolders(_)
+        | CampusFacts::MailList { .. }
+        | CampusFacts::MailDetail(_)
+        | CampusFacts::MailReplyTemplate(_) => Err(invalid()),
         CampusFacts::Recording(data) => recording(data, keyword, owner),
         CampusFacts::Spaces(mut spaces) => {
             let campus = scope.campus.as_deref().ok_or_else(invalid)?;
@@ -185,6 +196,30 @@ pub(super) fn agenda(
 mod tests {
     use super::*;
     use ubaa_core::facade::{Transcript, TranscriptSegment};
+    #[test]
+    fn 邮件详情只交付纯文本和附件元数据() {
+        use ubaa_core::facade::{MailDetail, MailInlineAsset};
+        let mail = MailDetail {
+            plain_text: "正文".into(),
+            html_body: Some("<html>内容</html>".into()),
+            inline_assets: vec![MailInlineAsset {
+                content_id: "image".into(),
+                content_type: "image/png".into(),
+                bytes: vec![1, 2],
+            }],
+            ..Default::default()
+        };
+        let facts = || CampusFacts::MailDetail(Box::new(mail.clone()));
+        assert!(output(facts(), &McpScope::default(), None, "fixture").is_err());
+        let scope = McpScope {
+            mail: true,
+            ..Default::default()
+        };
+        let value = output(facts(), &scope, None, "fixture").unwrap();
+        assert_eq!(value["plain_text"], "正文");
+        assert!(value.get("html_body").is_none() && value.get("inline_assets").is_none());
+    }
+
     #[test]
     fn 日程写权限只公开本地覆盖所需的学校键() {
         let request = serde_json::from_value(json!({

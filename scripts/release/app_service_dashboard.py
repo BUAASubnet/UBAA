@@ -34,7 +34,7 @@ DAYS = (
 )
 TS = "(extract(epoch FROM (d.day || 'T00:00:00+08:00')::timestamptz) * 1000)::bigint AS time"
 
-# 覆盖 docs/contracts/app-service.schema.json $defs.feature.enum 全部 25 项。
+# 覆盖 docs/contracts/app-service.schema.json 中的全部功能。
 FEATURES = [
     ("schedule", "课表"),
     ("exam", "考试"),
@@ -51,6 +51,7 @@ FEATURES = [
     ("evaluation", "评教"),
     ("cloud_print", "云打印"),
     ("bhpan", "北航云盘"),
+    ("mail", "校园邮箱"),
     ("ihome", "iHome"),
     ("portal", "校园门户"),
     ("network", "校园网络"),

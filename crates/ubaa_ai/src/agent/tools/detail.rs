@@ -25,7 +25,7 @@ impl ToolHandler for GetItemDetail {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "item_detail".try_into().unwrap(),
-            "读取过往对话、iHome 诉求与部门回复、平台公告、预约详情、SPOC、Judge 作业要求和题目、博雅课程完整详情、作业附件引用，长正文按 next_offset 续读。",
+            "读取过往对话、iHome 诉求与部门回复、平台公告、校园邮件正文与附件引用、预约详情、SPOC、Judge 作业要求和题目、博雅课程完整详情、作业附件引用，长正文按 next_offset 续读。",
             json!({"type":"object","additionalProperties":false,"required":["target_ref"],"properties":{"target_ref":{"type":"string"},"offset":{"type":"integer","minimum":0}}}),
         )
     }
@@ -42,6 +42,10 @@ impl ToolHandler for GetItemDetail {
             };
             let offset = query.offset;
             let request = match local {
+                LocalObject::Mail {
+                    target,
+                    binding_epoch,
+                } => return super::mail::detail(call, target, *binding_epoch, offset).await,
                 LocalObject::Conversation(id) => {
                     return super::conversations::detail(call, id, offset);
                 }

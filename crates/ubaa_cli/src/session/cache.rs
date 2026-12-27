@@ -114,7 +114,8 @@ impl Session {
         }
         self.bind(client)?;
         self.bound()?.attach(&self.root, client, &key, true)?;
-        self.ticket(client, Some(&key))
+        self.ticket(client, Some(&key))?;
+        self.restore_mail(client).await
     }
     /// 本机日程读取学校缓存时不得隐式新建空库。
     /// # Errors
@@ -124,8 +125,11 @@ impl Session {
             return Err(Error::MissingCache);
         }
         self.bind(client)?;
-        self.bound()?
-            .attach(&self.root, client, &self.key().await?, false)
+        let cache = self
+            .bound()?
+            .attach(&self.root, client, &self.key().await?, false)?;
+        self.restore_mail(client).await?;
+        Ok(cache)
     }
     /// 同步仅绑定原生票据；普通命令还可附加账号业务缓存。
     /// # Errors
@@ -136,6 +140,7 @@ impl Session {
         mode: Binding,
     ) -> Result<Option<OfflineCache>> {
         self.bind(client)?;
+        self.restore_mail(client).await?;
         let key = match self.key().await {
             Ok(key) => key,
             Err(Error::MissingKey) if mode != Binding::Write => {

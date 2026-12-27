@@ -62,6 +62,7 @@ pub struct UbaaClient {
     pub(super) session_conflict_seen: Arc<AtomicBool>,
     pub(super) business_sessions: Arc<crate::session::business_cache::BusinessSessionCache>,
     pub(super) interactive: Arc<super::interactive_auth::state::InteractiveAuthController>,
+    pub(super) mail: Arc<std::sync::Mutex<super::mail::MailState>>,
     pub(super) bhpan: Arc<std::sync::Mutex<super::bhpan::state::BhpanState>>,
     pub(super) bhpan_token: super::bhpan::state::SharedBhpanToken,
     pub(super) cloud_print: Arc<std::sync::Mutex<Option<Box<ClientRuntime>>>>,
@@ -182,6 +183,7 @@ impl UbaaClient {
         guard: Option<super::AccountFence>,
         username: Option<String>,
     ) {
+        let mut mail = self.mail_state();
         let current = self.account_fence();
         let guard = guard.map(|guard| {
             if username.is_none() && guard.account_identity().is_some() {
@@ -200,6 +202,7 @@ impl UbaaClient {
             _ => true,
         };
         if changed {
+            mail.reset();
             self.reset_campus_preference();
             let adopting_account = username
                 .as_deref()
@@ -259,6 +262,7 @@ impl UbaaClient {
             .account_fence
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = guard;
+        drop(mail);
         if let Some(name) = username {
             self.remember_account_username(&name);
         }
@@ -480,6 +484,7 @@ impl UbaaClient {
             interactive: Arc::new(
                 super::interactive_auth::state::InteractiveAuthController::default(),
             ),
+            mail: Arc::default(),
             bhpan: Arc::new(std::sync::Mutex::new(
                 super::bhpan::state::BhpanState::default(),
             )),

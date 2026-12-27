@@ -26,6 +26,9 @@ pub(crate) enum DomainRoutePolicy {
 /// `print.lib.buaa.edu.cn` 保留 `WebVPN` 能力，归类为 [`DomainRoutePolicy::Auto`]。
 pub(crate) const DOMAIN_POLICIES: &[(&str, DomainRoutePolicy)] = &[
     // DirectOnly
+    ("imap.buaa.edu.cn", DomainRoutePolicy::DirectOnly),
+    ("smtp.buaa.edu.cn", DomainRoutePolicy::DirectOnly),
+    ("mail.buaa.edu.cn", DomainRoutePolicy::DirectOnly),
     ("space.lib.buaa.edu.cn", DomainRoutePolicy::DirectOnly),
     ("bhpan.buaa.edu.cn", DomainRoutePolicy::DirectOnly),
     ("10.60.0.100", DomainRoutePolicy::DirectOnly),

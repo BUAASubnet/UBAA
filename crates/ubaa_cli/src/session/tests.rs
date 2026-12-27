@@ -38,6 +38,8 @@ fn 清理中断保留密钥并在重开时仅清除目标账号() {
         .unwrap();
     let id = &state.active().unwrap().data_id;
     let key = format!("cache-key.{id}");
+    let mail = format!("mail-credential.{id}");
+    vault.coordinate(|tx| tx.write(&mail, "fixture")).unwrap();
     let path = root.join("agenda").join(format!("{id}.sqlite"));
     let other = root.join("agenda/other.sqlite");
     fs::create_dir_all(&path).unwrap();
@@ -56,6 +58,7 @@ fn 清理中断保留密钥并在重开时仅清除目标账号() {
         .unwrap();
     assert!(recovered.owner.is_none() && recovered.pending.is_none());
     assert!(vault.coordinate(|tx| tx.read(&key)).unwrap().is_none());
+    assert!(vault.coordinate(|tx| tx.read(&mail)).unwrap().is_none());
     assert!(!path.exists());
     assert_eq!(fs::read(other).unwrap(), b"other");
 }

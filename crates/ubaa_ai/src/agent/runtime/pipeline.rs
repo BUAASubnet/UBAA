@@ -8,7 +8,7 @@ use crate::agent::protocol::{
 use futures_util::future::{BoxFuture, join_all};
 use rig_core::completion::ToolDefinition;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 use ubaa_tools::backend;
 
 pub struct CallPlan {
@@ -67,13 +67,22 @@ fn unsupported<'call, Output>() -> ToolFuture<'call, Output> {
     Box::pin(async { Err(ToolError::new(ErrorCode::Unsupported, "不支持此操作")) })
 }
 
-#[derive(Default)]
-pub struct ToolRegistry(BTreeMap<String, Box<dyn ToolHandler>>);
+#[derive(Clone, Default)]
+pub struct ToolRegistry(BTreeMap<String, Arc<dyn ToolHandler>>);
 
 impl ToolRegistry {
+    pub(crate) fn for_turn(&self, ctx: &TurnContext) -> Self {
+        let mut tools = self.clone();
+        if let Ok(binding) = ctx.binding()
+            && let Ok(status) = binding.mail_status()
+        {
+            crate::agent::tools::mail::register(&mut tools, status.binding_epoch);
+        }
+        tools
+    }
     pub(crate) fn register(&mut self, handler: impl ToolHandler + 'static) {
         self.0
-            .insert(handler.definition().name.to_string(), Box::new(handler));
+            .insert(handler.definition().name.to_string(), Arc::new(handler));
     }
     pub(in crate::agent) fn definitions(&self) -> Vec<ToolDefinition> {
         self.0

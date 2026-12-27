@@ -86,6 +86,8 @@ pub enum CacheQuery {
     /// 门户身份与学院，仅供“我的”页展示。
     CampusProfile,
     /// 五项账户指标的逐项最近成功值。
+    MailFolders,
+    MailInboxSnapshot,
     CampusMetrics,
     /// 网费系统的产品流量表。
     NetworkUsage,
@@ -139,6 +141,8 @@ pub enum CachePayload {
     JudgeSummaries(Vec<JudgeAssignmentSummary>),
     JudgeDetail(Box<JudgeAssignmentDetail>),
     CampusProfile(PortalProfile),
+    MailFolders(Vec<crate::domain::mail::MailFolder>),
+    MailInboxSnapshot(crate::domain::mail::MailInboxSnapshot),
     CampusMetrics(CachedCampusMetrics),
     NetworkUsage(NetworkUsage),
     FinanceIncomes(crate::domain::FinanceIncomes),
@@ -298,6 +302,8 @@ impl CacheQuery {
             | Self::JudgeSummaries { .. }
             | Self::JudgeDetail { .. }
             | Self::CampusProfile
+            | Self::MailFolders
+            | Self::MailInboxSnapshot
             | Self::CampusMetrics
             | Self::NetworkUsage
             | Self::FinanceIncomes
@@ -331,6 +337,8 @@ impl CacheQuery {
                 vec!["__spoc:lists".into()]
             }
             Self::SpocDetail { assignment_id } => vec![format!("__spoc:detail:{assignment_id}")],
+            Self::MailFolders => vec!["__mail:all".into(), "__mail:folders".into()],
+            Self::MailInboxSnapshot => vec!["__mail:all".into(), "__mail:folder:INBOX".into()],
             Self::CampusMetrics => vec!["__library:loans".into()],
             Self::SigninToday { .. }
             | Self::EvaluationCurrent
@@ -423,6 +431,18 @@ impl CachePayload {
         Some(match (self, query) {
             (Self::CampusProfile(v), CacheQuery::CampusProfile) => {
                 !v.identity.trim().is_empty() && !v.department.trim().is_empty()
+            }
+            (Self::MailFolders(folders), CacheQuery::MailFolders) => {
+                folders.iter().all(|f| !f.name.is_empty())
+            }
+            (Self::MailInboxSnapshot(page), CacheQuery::MailInboxSnapshot) => {
+                page.folder.eq_ignore_ascii_case("INBOX")
+                    && page.uid_validity > 0
+                    && page.items.iter().all(|m| {
+                        m.target.uid_validity == page.uid_validity
+                            && m.target.folder == page.folder
+                            && m.target.uid > 0
+                    })
             }
             (Self::CampusMetrics(v), CacheQuery::CampusMetrics) => v.valid(),
             (Self::FinanceIncomes(v), CacheQuery::FinanceIncomes) => {

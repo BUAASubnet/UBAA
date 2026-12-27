@@ -22,6 +22,7 @@ impl UbaaClient {
             session_conflict_seen: Arc::clone(&self.session_conflict_seen),
             business_sessions: Arc::clone(&self.business_sessions),
             interactive: Arc::clone(&self.interactive),
+            mail: Arc::clone(&self.mail),
             bhpan: Arc::clone(&self.bhpan),
             bhpan_token: self.bhpan_token.clone(),
             cloud_print: Arc::clone(&self.cloud_print),

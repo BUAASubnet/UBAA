@@ -493,6 +493,7 @@ impl UbaaClient {
     }
 
     pub(super) fn clear_runtime_memory(&self) {
+        self.mail_state().reset();
         self.reset_campus_preference();
         self.bhpan_token.clear();
         self.direct_state.clear_memory();

@@ -167,6 +167,7 @@ impl UbaaClient {
     /// # Errors
     /// 未绑定仓储、账号已退出或存储失败时返回稳定缓存错误。
     pub fn clear_cache(&self) -> CacheResult<()> {
+        self.mail_state().bodies.clear();
         self.repository.clear()
     }
 

@@ -286,7 +286,7 @@ async fn 作业引用和提交文件仅在确认后下载() {
     }
 }
 
-fn slides(dir: &std::path::Path) -> Vec<u8> {
+pub(super) fn slides(dir: &std::path::Path) -> Vec<u8> {
     let path = dir.join("slides.pptx");
     let mut writer = office_oxide::pptx::write::PptxWriter::new();
     writer.add_slide().add_text("第一页");

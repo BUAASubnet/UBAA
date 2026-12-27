@@ -30,6 +30,9 @@ pub(crate) async fn execute_routed(
     prepared_bhpan: Option<crate::command::bhpan::BhpanPreparedInput>,
 ) -> ubaa_core::facade::RoutedResult<CommandOutput> {
     match cli.command {
+        Command::Mail(command) => {
+            super::routed_readonly(Box::pin(command.read(client)).await, CliFeature::Mail)
+        }
         Command::Bhpan(arguments) => {
             let input = prepared_bhpan.ok_or_else(|| RoutedError {
                 error: crate::command::io::input::internal_error("缺少云盘输入快照"),

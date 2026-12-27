@@ -1,5 +1,6 @@
 //! 命令账号、缓存和会话生命周期。
 mod cache;
+mod mail;
 mod materials;
 mod paths;
 mod recovery;
@@ -217,6 +218,9 @@ impl Session {
         let (revoked, owner) = self
             .transaction(|tx, index| {
                 let owner = index.owner.clone();
+                if let Some(owner) = &owner {
+                    tx.delete(&format!("mail-credential.{}", owner.data_id))?;
+                }
                 index.revoke()?;
 
                 materials::save(tx, index)?;

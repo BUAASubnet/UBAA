@@ -63,7 +63,13 @@ pub(super) async fn execute(
                     return Delivery::new(Outcome::Command(handle.replace_error(unknown())));
                 }
                 Ok(Outcome::AgendaSync(_)) => return Delivery::new(Outcome::Error(unknown())),
-                Ok(Outcome::Agenda(_) | Outcome::Error(_) | Outcome::LocalError(_)) | Err(_) => (),
+                Ok(
+                    Outcome::MailAuth(_)
+                    | Outcome::Agenda(_)
+                    | Outcome::Error(_)
+                    | Outcome::LocalError(_),
+                )
+                | Err(_) => (),
             }
         }
         return Delivery::new(failure(Error::Conflict, local));
@@ -180,6 +186,14 @@ async fn online(
         Binding::Read
     };
     session.bind_online(&client, mode).await?;
+    if let Command::Mail(crate::command::mail::MailCommand::Auth { command }) = command {
+        let status = session
+            .mail_auth(&client, command, &request.prepared.input)
+            .await?;
+        return Ok(Outcome::MailAuth(
+            crate::command::mail::MailAuthOutput::new(status),
+        ));
+    }
     let run = execute_school_command(
         &request.prepared,
         &client,

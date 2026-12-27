@@ -32,6 +32,7 @@ impl WriteState {
 
 #[derive(Clone, Debug)]
 pub struct ReceiptView {
+    pub mail_status: Option<ubaa_core::facade::MailSendStatus>,
     pub action_label: String,
     pub consequence: String,
     pub created_ref: Option<RefId>,
@@ -49,6 +50,9 @@ impl ReceiptView {
         let mut fact = json!({
             "operation": self.operation, "tool": self.tool, "target": self.target,
         });
+        if let Some(status) = self.mail_status {
+            fact["mail_status"] = json!(status);
+        }
         if !self.action_label.is_empty() {
             fact["action"] = json!(self.action_label);
         }
@@ -155,6 +159,7 @@ impl WriteLog {
         let first = self.entries.len();
         self.entries
             .extend(actions.iter().map(|action| ReceiptView {
+                mail_status: None,
                 tool: tool.into(),
                 operation: unique(),
                 target: action.confirmation.target.clone(),

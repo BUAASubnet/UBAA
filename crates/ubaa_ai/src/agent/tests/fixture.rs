@@ -91,7 +91,7 @@ fn stub_submit_payload(
         CampusWrite::Booking(change) => (json!(change.space), None, None, None),
         CampusWrite::Scan(_) => (json!("scan"), None, None, None),
         CampusWrite::Appeal(change) => (json!([change.reaction, change.enabled]), None, None, None),
-        CampusWrite::ExerciseAuto(_) => panic!(),
+        CampusWrite::ExerciseAuto(_) | CampusWrite::Mail(_) => panic!(),
         CampusWrite::Exercise(input) => (
             json!({
                 "kind": "exercise",
@@ -233,6 +233,7 @@ pub fn action(key: &str, effect: &str) -> PreparedAction {
         effect_key: effect.into(),
         route: "原路线".into(),
         confirmation: Confirmation {
+            mail: None,
             file_write: None,
             action_label: "修改".into(),
             target: format!("本机目标{key}"),
@@ -242,6 +243,7 @@ pub fn action(key: &str, effect: &str) -> PreparedAction {
             is_local: true,
             agenda: None,
         },
+        file_pins: vec![],
         file_source: None,
         form_approved: None,
     }

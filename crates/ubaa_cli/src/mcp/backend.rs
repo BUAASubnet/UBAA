@@ -34,6 +34,24 @@ pub(super) struct Recording {
     keyword: Option<String>,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MailList {
+    folder: Option<String>,
+    before_uid: Option<u32>,
+    #[schemars(range(min = 1, max = 50))]
+    limit: Option<u32>,
+    keyword: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MailDetail {
+    folder: String,
+    uid_validity: u32,
+    uid: u32,
+}
+
 fn parse<T: DeserializeOwned>(args: Value) -> Result<T, ErrorData> {
     serde_json::from_value(args).map_err(|_| invalid())
 }
@@ -77,6 +95,25 @@ fn file_query(args: Value) -> Result<ReadQuery, ErrorData> {
     })
 }
 
+fn mail_list(args: Value) -> Result<ReadQuery, ErrorData> {
+    let list: MailList = parse(args)?;
+    let limit = list.limit.unwrap_or(20);
+    let folder = list.folder.unwrap_or_else(|| "INBOX".into());
+    if !(1..=50).contains(&limit)
+        || list.before_uid == Some(0)
+        || folder.trim().is_empty()
+        || list.keyword.as_ref().is_some_and(|s| s.trim().is_empty())
+    {
+        return Err(invalid());
+    }
+    Ok(ReadQuery::MailList(ubaa_core::facade::MailQuery {
+        folder,
+        limit,
+        before_uid: list.before_uid,
+        keyword: list.keyword,
+    }))
+}
+
 fn query(
     scope: &McpScope,
     name: &str,
@@ -84,6 +121,30 @@ fn query(
 ) -> Result<(ReadQuery, Option<String>), ErrorData> {
     let mut keyword = None;
     let query = match name {
+        "campus_mail_folders" if scope.mail => {
+            let _: Empty = parse(args)?;
+            ReadQuery::MailFolders
+        }
+        "campus_mail_list" if scope.mail => mail_list(args)?,
+        "campus_mail_detail" if scope.mail => {
+            let MailDetail {
+                folder,
+                uid_validity,
+                uid,
+            } = parse(args)?;
+            if folder.trim().is_empty() || uid_validity == 0 || uid == 0 {
+                return Err(invalid());
+            }
+            ReadQuery::MailDetail {
+                target: ubaa_core::facade::MailTarget {
+                    folder,
+                    uid_validity,
+                    uid,
+                },
+                binding_epoch: None,
+                allow_large: false,
+            }
+        }
         "campus_academic" if scope.academic => {
             let request: AcademicRequest = parse(args)?;
             if request.fit_free == Some(true) && !scope.agenda_read {
@@ -232,4 +293,28 @@ async fn connect(
         backend,
         _lease: lease,
     })
+}
+
+#[test]
+fn 邮箱须独立授权且不能更改已读状态或放宽大小限制() {
+    use serde_json::json;
+    let grant = McpScope {
+        mail: true,
+        ..Default::default()
+    };
+    let target = json!({"folder":"INBOX","uid_validity":2,"uid":3});
+    for (name, args) in [
+        ("campus_mail_folders", json!({})),
+        ("campus_mail_list", json!({"keyword":"通知"})),
+        ("campus_mail_detail", target.clone()),
+    ] {
+        assert!(query(&McpScope::default(), name, args.clone()).is_err());
+        assert!(query(&grant, name, args).is_ok());
+    }
+    for key in ["peek_only", "allow_large"] {
+        let mut args = target.clone();
+        args[key] = json!(true);
+        assert!(query(&grant, "campus_mail_detail", args).is_err());
+    }
+    assert!(query(&grant, "campus_mail_send", json!({})).is_err());
 }

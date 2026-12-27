@@ -16,7 +16,7 @@ use super::routed_data::CliRoutedData;
 use crate::command::io::error::{CliJsonError, output_invariant_error};
 
 /// CLI 唯一支持的 JSON 架构版本。
-pub const CLI_JSON_SCHEMA_VERSION: u32 = 27;
+pub const CLI_JSON_SCHEMA_VERSION: u32 = 28;
 
 pub use contract::cli_json_schema;
 
@@ -40,6 +40,7 @@ mod contract {
         Resolved(ResolvedRoutedEnvelope<CliRoutedData>),
         Unresolved(UnresolvedRoutedFailureEnvelope),
         Auth(AggregateAuthOutput),
+        MailAuth(crate::command::mail::MailAuthOutput),
         Logout(AggregateJsonEnvelope<AggregateLogoutData>),
         Agenda(AgendaJsonEnvelope<'static>),
         Sync(AgendaSyncJsonEnvelope),
@@ -110,6 +111,7 @@ mod contract {
 pub enum CliFeature {
     /// 云盘。
     Bhpan,
+    Mail,
     /// 本机日程。
     Agenda,
     /// 门户身份及校园账户指标。
@@ -158,6 +160,7 @@ impl CliFeature {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Agenda => "agenda",
+            Self::Mail => "mail",
             Self::Bhpan => "bhpan",
             Self::Portal => "portal",
             Self::Network => "network",

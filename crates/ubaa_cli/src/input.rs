@@ -1,3 +1,4 @@
+use crate::command::mail::{MailAuth, MailCommand};
 use crate::command::{
     AuthArgs, AuthCommand, Command, CommandControl, CommandPlan, PreparedCommand, prepare_input,
 };
@@ -91,6 +92,21 @@ pub(super) async fn prepare(
         let prompt = if args.password_stdin { "" } else { "密码：" };
         let (_, password) = line(input, prompt, terminal, LIMIT, stderr).await?;
         bytes.extend_from_slice(&password);
+    } else if let Command::Mail(MailCommand::Auth {
+        command: MailAuth::Set { password_stdin, .. },
+    }) = &plan.cli().command
+    {
+        if !terminal && !password_stdin {
+            return Err(UbaaError::invalid_input(
+                "非交互环境请使用 --password-stdin",
+            ));
+        }
+        let prompt = if *password_stdin {
+            ""
+        } else {
+            "邮箱客户端专用密码："
+        };
+        (_, bytes) = line(input, prompt, terminal, 4096, stderr).await?;
     } else if matches!(&plan.cli().command,Command::Bhpan(args) if args.command.password_stdin()) {
         (_, bytes) = line(input, "", terminal, 4096, stderr).await?;
     } else if plan.requirements().stdin {

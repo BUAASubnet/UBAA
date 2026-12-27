@@ -12,6 +12,7 @@ mod files;
 mod free_slots;
 mod grades;
 mod loans;
+pub(crate) mod mail;
 mod memory;
 mod projection;
 mod recording;

@@ -18,6 +18,7 @@ pub use agenda::{AgendaAction, AgendaBatch, AgendaChange, AgendaScope};
 
 #[derive(Clone)]
 pub enum CampusWrite {
+    Mail(Box<super::MailWriteChange>),
     Appeal(AppealChange),
     Agenda(AgendaChange),
     Renew(Loan),
@@ -41,6 +42,8 @@ pub struct PreparedWrite {
 }
 
 pub enum CampusOutcome {
+    MailSend(ubaa_core::facade::MailSendStatus),
+    MailDraftSaved,
     Applied {
         id: String,
         date: Option<chrono::NaiveDate>,
@@ -103,10 +106,16 @@ impl CampusBackend {
         let source = match &self.0 {
             BackendInner::Live(source) => source,
             #[cfg(any(test, feature = "test-support"))]
-            BackendInner::Stub(stub) => return (stub.prepare)(account, generation, command),
+            BackendInner::Stub(stub, status) => {
+                return match command {
+                    CampusWrite::Mail(change) => change.prepare(&status()),
+                    other => (stub.prepare)(account, generation, other),
+                };
+            }
         };
         let client = source(account, generation)?;
         let prepared = match command {
+            CampusWrite::Mail(change) => change.prepare(&client.client.mail_binding_status())?,
             CampusWrite::Appeal(change) => client.prepare_appeal(change).await?,
             CampusWrite::Agenda(change) => client.prepare_agenda(change).await?,
             CampusWrite::Renew(loan) => client.prepare_renewal(loan).await?,
@@ -136,7 +145,9 @@ impl CampusBackend {
         let source = match &self.0 {
             BackendInner::Live(source) => source,
             #[cfg(any(test, feature = "test-support"))]
-            BackendInner::Stub(stub) => return (stub.submit)(account, generation, prepared).await,
+            BackendInner::Stub(stub, _) => {
+                return (stub.submit)(account, generation, prepared).await;
+            }
         };
         if let CampusWrite::Agenda(change) = &prepared.command {
             let Ok(current) =
@@ -158,6 +169,7 @@ impl CampusBackend {
         };
         Box::pin(async move {
             match prepared.command {
+                CampusWrite::Mail(change) => client.commit_mail(*change).await,
                 CampusWrite::Appeal(change) => client.commit_appeal(change).await,
                 CampusWrite::Agenda(change) => client
                     .commit_agenda(change, prepared.baseline.as_deref())

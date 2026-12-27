@@ -10,7 +10,7 @@ pub enum RefKind {
     Receipt,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Receipt {
     pub created_file: Option<Box<FileEntry>>,
     pub start: Option<BeijingDateTime>,
@@ -23,6 +23,10 @@ pub struct Receipt {
 
 #[derive(Clone)]
 pub enum LocalObject {
+    Mail {
+        target: ubaa_core::facade::MailTarget,
+        binding_epoch: i64,
+    },
     WorkspaceFile(String),
     Academic {
         scope: String,

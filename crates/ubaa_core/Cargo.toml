@@ -30,11 +30,15 @@ cbc.workspace = true
 cfb-mode.workspace = true
 ecb.workspace = true
 hex.workspace = true
+htmd.workspace = true
 image.workspace = true
 flate2.workspace = true
 tract-onnx = { workspace = true, optional = true }
 icalendar.workspace = true
+imap-proto.workspace = true
 lopdf.workspace = true
+mail-parser.workspace = true
+mail-send.workspace = true
 md-5.workspace = true
 mime_guess.workspace = true
 percent-encoding.workspace = true
@@ -45,13 +49,18 @@ rand.workspace = true
 rqrr.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
 rsa.workspace = true
+rustls.workspace = true
+rustls-pki-types.workspace = true
+rustls-platform-verifier.workspace = true
 scraper.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["arbitrary_precision", "raw_value"] }
 sha1.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time", "fs", "io-util", "net"] }
+tokio-rustls.workspace = true
 tracing.workspace = true
 url.workspace = true
+utf7-imap.workspace = true
 rusqlite.workspace = true
 aes-gcm.workspace = true
 hmac.workspace = true

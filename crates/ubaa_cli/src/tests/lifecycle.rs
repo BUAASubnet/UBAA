@@ -367,3 +367,43 @@ async fn 同步未通过路线身份核验时拒绝上传并保留本机待办()
     assert_eq!(agenda.unsynced_count().unwrap(), 1);
     assert!(!agenda.sync_enabled().unwrap());
 }
+
+#[tokio::test]
+async fn 邮箱凭据只随当前账号恢复且解绑和普通退出均擦除() {
+    let app = Sandbox::new();
+    app.login("a").await;
+    let index = app.index();
+    let key = format!(
+        "mail-credential.{}",
+        index["owner"]["dataId"].as_str().unwrap()
+    );
+    let seed = || {
+        app.vault
+            .coordinate(|tx| {
+                tx.write(
+                    &key,
+                    r#"{"email":"fixture@buaa.edu.cn","password":"synthetic-only"}"#,
+                )
+            })
+            .unwrap();
+    };
+    let set = ["mail", "auth", "set", "--email", "fixture@buaa.edu.cn"];
+    assert_ne!(app.run("a", &set, b"synthetic-only\n").await.0, 0);
+    seed();
+    let (code, value) = app.run("a", &["mail", "auth", "status"], b"").await;
+    assert_eq!(code, 0);
+    assert_eq!(value["meta"]["feature"], "mail");
+    assert_eq!(value["data"]["email"], "fixture@buaa.edu.cn");
+    assert_eq!(value["data"]["bound"], true);
+    assert!(value["data"].get("password").is_none());
+    assert!(jsonschema::is_valid(
+        &crate::command::cli_json_schema(),
+        &value
+    ));
+    let (_, value) = app.run("a", &["mail", "auth", "clear"], b"").await;
+    assert_eq!(value["data"]["bound"], false);
+    assert!(app.vault.coordinate(|tx| tx.read(&key)).unwrap().is_none());
+    seed();
+    assert_eq!(app.run("a", &["auth", "logout"], b"").await.0, 0);
+    assert!(app.vault.coordinate(|tx| tx.read(&key)).unwrap().is_none());
+}

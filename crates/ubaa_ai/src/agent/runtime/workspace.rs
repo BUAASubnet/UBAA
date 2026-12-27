@@ -41,6 +41,14 @@ pub struct DownloadedFileReceipt {
 }
 
 pub(crate) enum FileSource {
+    MailAttachment {
+        target: ubaa_core::facade::MailTarget,
+        binding_epoch: i64,
+        attachment_index: u32,
+        filename: String,
+        content_type: String,
+        size_bytes: u32,
+    },
     Local {
         path: PathBuf,
         name: String,
@@ -81,6 +89,7 @@ impl FileSource {
     }
     pub fn name(&self) -> &str {
         match self {
+            Self::MailAttachment { filename, .. } => filename,
             Self::Local { name, .. }
             | Self::Generated { name, .. }
             | Self::RemoteUrl { name, .. } => name,
@@ -90,6 +99,7 @@ impl FileSource {
     pub fn size(&self) -> Option<u64> {
         match self {
             Self::Local { size, .. } | Self::Generated { size, .. } => Some(*size),
+            Self::MailAttachment { size_bytes, .. } => Some(u64::from(*size_bytes)),
             Self::RemoteUrl { size, .. } => *size,
             Self::Bhpan(e) | Self::Spoc(e) | Self::CloudPrintScan(e) => {
                 e.size.as_ref()?.parse().ok()
@@ -98,6 +108,7 @@ impl FileSource {
     }
     pub fn label(&self) -> &'static str {
         match self {
+            Self::MailAttachment { .. } => "邮件附件",
             Self::Local { .. } => "本地文件",
             Self::Generated { label, .. } => label,
             Self::Bhpan(_) => "北航云盘",
@@ -112,6 +123,12 @@ impl FileSource {
             } => "校园网页链接",
             Self::RemoteUrl { .. } => "网页链接",
         }
+    }
+    fn check_binding(&self, binding: &AgentBinding) -> Result<(), ToolError> {
+        if let Self::MailAttachment { binding_epoch, .. } = self {
+            binding.check_mail(*binding_epoch)?;
+        }
+        Ok(())
     }
     pub fn folder(&self) -> bool {
         matches!(self, Self::Bhpan(e) if e.folder)
@@ -270,6 +287,7 @@ impl FileWorkspace {
         file: &WorkspaceFile,
     ) -> Result<Arc<CachedFile>, ToolError> {
         let _guard = file.gate.lock().await;
+        file.source.check_binding(binding)?;
         if let Some(cached) = self.cached(&file.key) {
             return Ok(cached);
         }
@@ -290,32 +308,41 @@ impl FileWorkspace {
             return Err(ToolError::new(ErrorCode::Unsupported, "文件超过缓存容量"));
         }
         let mut cached = self.allocate(file.source.name())?;
-        cached.bytes = match &file.source {
+        let query = match &file.source {
+            FileSource::MailAttachment {
+                target,
+                binding_epoch,
+                attachment_index,
+                ..
+            } => ReadQuery::MaterializeMailAttachment {
+                target: target.clone(),
+                binding_epoch: Some(*binding_epoch),
+                attachment_index: *attachment_index,
+                dest_path: cached.path.clone(),
+            },
             FileSource::Bhpan(entry)
             | FileSource::Spoc(entry)
-            | FileSource::CloudPrintScan(entry) => {
-                let facts = binding
-                    .backend
-                    .as_ref()
-                    .ok_or_else(ToolError::unavailable)?
-                    .read(
-                        &binding.account_id,
-                        binding.auth_generation,
-                        ReadQuery::MaterializeFile {
-                            target: *entry.clone(),
-                            dest_path: cached.path.clone(),
-                        },
-                    )
-                    .await
-                    .map_err(read_error)?;
-                let CampusFacts::MaterializedFile { bytes } = facts else {
-                    return Err(ToolError::unavailable());
-                };
-                bytes
+            | FileSource::CloudPrintScan(entry) => ReadQuery::MaterializeFile {
+                target: *entry.clone(),
+                dest_path: cached.path.clone(),
+            },
+            FileSource::RemoteUrl { url, .. } => {
+                cached.bytes = web::download(binding, url, &cached.path).await?;
+                return self.save(&file.key, cached);
             }
-            FileSource::RemoteUrl { url, .. } => web::download(binding, url, &cached.path).await?,
             FileSource::Local { .. } | FileSource::Generated { .. } => unreachable!(),
         };
+        let facts = binding
+            .backend
+            .as_ref()
+            .ok_or_else(ToolError::unavailable)?
+            .read(&binding.account_id, binding.auth_generation, query)
+            .await
+            .map_err(read_error)?;
+        let CampusFacts::MaterializedFile { bytes } = facts else {
+            return Err(ToolError::unavailable());
+        };
+        cached.bytes = bytes;
         self.save(&file.key, cached)
     }
 }
@@ -411,6 +438,37 @@ impl TurnContext {
         state.refs.insert(record.clone(), &account)?;
         Ok((record, file))
     }
+    pub(crate) fn register_attachment(&self, source: FileSource) -> Result<RefRecord, ToolError> {
+        Ok(self.state()?.workspace.register(source).0)
+    }
+    pub(crate) async fn compose_attachment(
+        &self,
+        record: &RefRecord,
+    ) -> Result<(ubaa_core::facade::MailComposeAttachment, Arc<CachedFile>), ToolError> {
+        let file = self.resolve_file(record, false)?;
+        let cached = match &file.source {
+            FileSource::Local { .. } | FileSource::Generated { .. } => {
+                self.materialize(&file).await?
+            }
+            _ => self.state()?.workspace.cached(&file.key).ok_or_else(|| {
+                ToolError::new(ErrorCode::InvalidArgs, "请先用 files_read 读取附件")
+            })?,
+        };
+        let content_type = match &file.source {
+            FileSource::MailAttachment { content_type, .. } => Some(content_type.clone()),
+            _ => None,
+        };
+        let attachment = ubaa_core::facade::MailComposeAttachment {
+            filename: file.source.name().into(),
+            content_type,
+            path: cached
+                .path
+                .to_str()
+                .ok_or_else(ToolError::unavailable)?
+                .into(),
+        };
+        Ok((attachment, cached))
+    }
     pub(crate) fn resolve_file(
         &self,
         record: &RefRecord,
@@ -449,6 +507,7 @@ impl TurnContext {
             }
             _ => return Err(ToolError::stale()),
         };
+        file.source.check_binding(&self.binding()?)?;
         if file.source.folder() && !allow_folder {
             return Err(ToolError::new(ErrorCode::InvalidArgs, "请选择文件"));
         }

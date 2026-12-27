@@ -31,6 +31,28 @@ pub struct AgentBinding {
 }
 
 impl AgentBinding {
+    pub(crate) fn mail_status(
+        &self,
+    ) -> Result<ubaa_core::facade::MailBindingStatus, crate::agent::protocol::ToolError> {
+        use crate::agent::protocol::ToolError;
+        let status = self
+            .backend
+            .as_ref()
+            .ok_or_else(ToolError::unavailable)?
+            .mail_binding_status(&self.account_id, self.auth_generation)
+            .map_err(super::read_error)?;
+        if !status.bound {
+            return Err(ToolError::stale());
+        }
+        Ok(status)
+    }
+    pub(crate) fn check_mail(&self, epoch: i64) -> Result<(), crate::agent::protocol::ToolError> {
+        if self.mail_status()?.binding_epoch != epoch {
+            return Err(crate::agent::protocol::ToolError::stale());
+        }
+        Ok(())
+    }
+
     pub(crate) fn with_memories<Output>(
         &self,
         operation: impl FnOnce(&crate::PersonalMemories) -> Result<Output, crate::AiError>,
@@ -230,8 +252,46 @@ pub struct ConfirmationFileWrite {
     pub course_name: Option<String>,
     pub assignment_title: Option<String>,
 }
+/// 仅供本机确认与写信页预填。附件路径来自工作区，不能写入模型回执或日志。
+#[derive(Clone)]
+pub struct MailComposeDraft {
+    pub sender: String,
+    pub binding_epoch: i64,
+    pub send: bool,
+    pub request: ubaa_core::facade::MailComposeRequest,
+}
+impl MailComposeDraft {
+    pub(super) fn preview(&self) -> String {
+        let mail = &self.request;
+        let attachments = mail
+            .attachments
+            .iter()
+            .map(|a| a.filename.as_str())
+            .collect::<Vec<_>>()
+            .join("、");
+        format!(
+            "发件人：{}\n收件人：{}\n抄送：{}\n主题：{}\n附件：{}\n正文：\n{}",
+            self.sender,
+            mail.to.join("、"),
+            mail.cc.join("、"),
+            mail.subject,
+            attachments,
+            mail.body
+        )
+    }
+}
+
+impl std::fmt::Debug for MailComposeDraft {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MailComposeDraft")
+            .field("send", &self.send)
+            .finish_non_exhaustive()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Confirmation {
+    pub mail: Option<Box<MailComposeDraft>>,
     pub file_write: Option<ConfirmationFileWrite>,
     pub action_label: String,
     pub target: String,
@@ -284,6 +344,7 @@ impl ConfirmDecision {
 
 #[derive(Clone)]
 pub struct PreparedAction {
+    pub(crate) file_pins: Vec<Arc<super::workspace::CachedFile>>,
     pub(crate) file_source: Option<Arc<WorkspaceFile>>,
     pub campus: Option<Box<ubaa_tools::backend::PreparedWrite>>,
     pub canonical_object_key: String,
@@ -294,6 +355,8 @@ pub struct PreparedAction {
 }
 
 pub enum WriteOutcome {
+    MailSend(ubaa_core::facade::MailSendStatus),
+    MailDraftSaved,
     Verified(Receipt),
     PendingApproval(Option<Receipt>),
     Rejected(String),

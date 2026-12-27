@@ -1,4 +1,11 @@
 //! CLI 与未来绑定层使用的稳定 facade。
+pub(crate) mod mail;
+pub use crate::domain::mail::{
+    MailAddress, MailAttachmentMeta, MailBindingStatus, MailComposeAttachment, MailComposeRequest,
+    MailDetail, MailDraftSaved, MailEnvelope, MailFolder, MailFolderKind, MailInboxSnapshot,
+    MailInlineAsset, MailQuery, MailReplyTemplate, MailSendOutcome, MailSendStatus, MailTarget,
+    MailTrashOutcome, MailTrashStatus,
+};
 mod auth;
 pub use crate::repository::scanners::judge::JudgeScanOutcome;
 pub use crate::repository::scanners::spoc::SpocScanOutcome;

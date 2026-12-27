@@ -9,6 +9,7 @@ mod campus_tools;
 mod catalog;
 mod fixture;
 mod input;
+mod mail;
 mod memory;
 mod reads;
 mod recording;

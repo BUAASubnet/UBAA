@@ -10,12 +10,14 @@ impl PreparedAction {
     pub(crate) fn declined(action_label: &str, title: &str) -> Self {
         Self {
             campus: None,
+            file_pins: vec![],
             file_source: None,
             form_approved: Some(false),
             canonical_object_key: title.into(),
             effect_key: title.into(),
             route: "local".into(),
             confirmation: Confirmation {
+                mail: None,
                 file_write: None,
                 action_label: action_label.into(),
                 target: title.into(),
@@ -82,6 +84,7 @@ impl TurnContext {
                 .as_ref()
                 .and_then(|row| row.route.clone())
                 .unwrap_or_else(|| "school".into()),
+            CampusWrite::Mail(_) => "direct".into(),
             CampusWrite::Agenda(_) => "local".into(),
             CampusWrite::Academic(_, target) => target.route.clone(),
             CampusWrite::Renew(loan) => loan.route.clone(),
@@ -114,9 +117,11 @@ impl TurnContext {
             canonical_object_key,
             effect_key: String::new(),
             route,
+            file_pins: vec![],
             file_source: None,
             form_approved: None,
             confirmation: Confirmation {
+                mail: None,
                 file_write: file_confirmation(&prepared.command),
                 action_label: prepared.action_label.clone(),
                 target: prepared.target.clone(),
@@ -134,7 +139,7 @@ impl TurnContext {
         &self,
         mut prepared: PreparedWrite,
         created: &mut ubaa_tools::backend::AgendaBatch,
-        file_pin: Option<std::sync::Arc<super::workspace::CachedFile>>,
+        file_pins: Vec<std::sync::Arc<super::workspace::CachedFile>>,
     ) -> WriteOutcome {
         if let CampusWrite::Agenda(change) = &mut prepared.command {
             created.bind(change);
@@ -153,19 +158,25 @@ impl TurnContext {
             DataScope::SchoolCache
         };
         let Ok((sent, mut guard)) = tokio::spawn(async move {
-            let _pin = file_pin;
+            let _pins = file_pins;
             let mut guard = permit;
             let sent = backend
                 .submit(&binding.account_id, binding.auth_generation, prepared)
                 .await;
-            if matches!(sent, CampusOutcome::Applied { .. } | CampusOutcome::Pending) {
+            if matches!(
+                sent,
+                CampusOutcome::Applied { .. }
+                    | CampusOutcome::Pending
+                    | CampusOutcome::MailSend(_)
+                    | CampusOutcome::MailDraftSaved
+            ) {
                 *guard = Some(scope);
             }
             (sent, guard)
         })
         .await
         else {
-            return WriteOutcome::Unknown("请只读核对操作结果".into());
+            return uncertain(&command);
         };
         if self.state().is_ok()
             && let Some(changed) = guard.take()
@@ -173,11 +184,13 @@ impl TurnContext {
             self.emit(AgentEvent::DataChanged(vec![changed]));
         }
         match sent {
+            CampusOutcome::MailSend(status) => WriteOutcome::MailSend(status),
+            CampusOutcome::MailDraftSaved => WriteOutcome::MailDraftSaved,
             CampusOutcome::Pending => WriteOutcome::PendingApproval(None),
             CampusOutcome::Rejected(reason) => WriteOutcome::Rejected(
                 reason.unwrap_or_else(|| "目标已变化或操作未获接受，请重新查询".into()),
             ),
-            CampusOutcome::Uncertain => WriteOutcome::Unknown("请只读核对操作结果".into()),
+            CampusOutcome::Uncertain => uncertain(&command),
             CampusOutcome::Applied {
                 id,
                 date,
@@ -186,13 +199,11 @@ impl TurnContext {
                 created_file,
             } => {
                 let mut receipt = Receipt {
-                    start: None,
-                    end: None,
                     date: date.and_then(|day| day.to_string().try_into().ok()),
-                    agenda: None,
                     share_link,
                     extract_code,
                     created_file,
+                    ..Receipt::default()
                 };
                 match command {
                     CampusWrite::Agenda(change) => {
@@ -213,19 +224,27 @@ impl TurnContext {
                         receipt.start = change.space.start.try_into().ok();
                         receipt.end = change.space.end.try_into().ok();
                     }
-                    CampusWrite::Exercise(_)
-                    | CampusWrite::Appeal(_)
-                    | CampusWrite::ExerciseAuto(_)
-                    | CampusWrite::Scan(_)
-                    | CampusWrite::SpocSubmit(_)
-                    | CampusWrite::Files(_)
-                    | CampusWrite::Academic(..)
-                    | CampusWrite::Renew(_) => (),
+                    _ => (),
                 }
                 WriteOutcome::Verified(receipt)
             }
         }
     }
+}
+
+fn uncertain(command: &CampusWrite) -> WriteOutcome {
+    use ubaa_tools::backend::MailWriteChange;
+    if let CampusWrite::Mail(change) = command {
+        return match change.as_ref() {
+            MailWriteChange::Send { .. } => {
+                WriteOutcome::MailSend(ubaa_core::facade::MailSendStatus::OutcomeUnknown)
+            }
+            MailWriteChange::SaveDraft { .. } => {
+                WriteOutcome::Unknown("请刷新草稿箱核对保存结果".into())
+            }
+        };
+    }
+    WriteOutcome::Unknown("请只读核对操作结果".into())
 }
 
 fn file_confirmation(command: &CampusWrite) -> Option<super::ConfirmationFileWrite> {

@@ -2,6 +2,7 @@
 
 pub mod agenda;
 pub mod bhpan;
+pub mod mail;
 pub use args::{
     BhpanArgs, BhpanCommand, BhpanLibraryKind, BhpanRecycleCommand, BhpanShareCommand,
     BhpanShareOptions, bhpan_password,

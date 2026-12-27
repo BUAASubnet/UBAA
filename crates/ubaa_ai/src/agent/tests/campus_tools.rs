@@ -931,6 +931,7 @@ async fn app_dates_and_pages() {
     }
     for (name, args) in [
         ("app_open_page", json!({"page":"hangzhouSpaces"})),
+        ("app_open_page", json!({"page":"mail"})),
         (
             "app_open_classroom",
             json!({"name":"数学","mode":"live","session":"第一节"}),

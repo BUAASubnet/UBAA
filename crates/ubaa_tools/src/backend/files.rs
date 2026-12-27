@@ -471,7 +471,7 @@ impl super::CampusBackend {
         let source = match &self.0 {
             super::BackendInner::Live(source) => source,
             #[cfg(any(test, feature = "test-support"))]
-            super::BackendInner::Stub(_) => return Err(ReadError::Unavailable),
+            super::BackendInner::Stub(..) => return Err(ReadError::Unavailable),
         };
         let current = source(account, generation)?;
         if !current.online {
