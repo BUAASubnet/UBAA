@@ -13,11 +13,38 @@ import 'package:ubaa_app/ui.dart';
 import 'harness.dart';
 
 class _StubMailService implements MailService {
-  @override
-  Future<MailBindingStatus> bindingStatus() async => const MailBindingStatus(
+  MailBindingStatus status = const MailBindingStatus(
+    aliases: ['alice@buaa.edu.cn'],
     bound: true,
     email: 'student@buaa.edu.cn',
     bindingEpoch: 7,
+  );
+
+  @override
+  Future<MailBindingStatus> bindingStatus() async => status;
+
+  @override
+  Future<MailBindingStatus> addAlias({
+    required int bindingEpoch,
+    required String alias,
+  }) async => status = MailBindingStatus(
+    aliases: [...status.aliases, alias],
+    bound: status.bound,
+    email: status.email,
+    bindingEpoch: status.bindingEpoch,
+  );
+
+  @override
+  Future<MailBindingStatus> removeAlias({
+    required int bindingEpoch,
+    required String alias,
+  }) async => status = MailBindingStatus(
+    aliases: status.aliases
+        .where((item) => item.toLowerCase() != alias.toLowerCase())
+        .toList(growable: false),
+    bound: status.bound,
+    email: status.email,
+    bindingEpoch: status.bindingEpoch,
   );
 
   @override
@@ -37,21 +64,20 @@ class _StubMailService implements MailService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-MailAccess _stubMailAccess() => MailAccess(
-  service: _StubMailService(),
-  ensureRestored: () async => const MailBindingStatus(
-    bound: true,
-    email: 'student@buaa.edu.cn',
-    bindingEpoch: 7,
-  ),
-  bind: (_, _) async => const MailBindingStatus(
-    bound: true,
-    email: 'student@buaa.edu.cn',
-    bindingEpoch: 7,
-  ),
-  unbind: () async {},
-  openExternalUrl: (_) async => true,
-);
+MailAccess _stubMailAccess() {
+  final svc = _StubMailService();
+  return MailAccess(
+    service: svc,
+    ensureRestored: () async => svc.status,
+    bind: (_, _) async => svc.status,
+    unbind: () async {},
+    addAlias: (alias) =>
+        svc.addAlias(bindingEpoch: svc.status.bindingEpoch, alias: alias),
+    removeAlias: (alias) =>
+        svc.removeAlias(bindingEpoch: svc.status.bindingEpoch, alias: alias),
+    openExternalUrl: (_) async => true,
+  );
+}
 
 void main() {
   test('AssistantShell 注册 mail 入口并路由到 ShellUtility.mail', () {
@@ -134,6 +160,7 @@ void main() {
       bindingEpoch: 7,
       send: true,
       request: const MailComposeRequest(
+        from: 'alice@buaa.edu.cn',
         to: ['prof@buaa.edu.cn'],
         cc: ['ta@buaa.edu.cn'],
         subject: '关于周五课程请假',
@@ -167,7 +194,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('发送后不可撤回'), findsOneWidget);
-    expect(find.textContaining('student@buaa.edu.cn'), findsOneWidget);
+    expect(find.textContaining('alice@buaa.edu.cn'), findsOneWidget);
     expect(find.textContaining('prof@buaa.edu.cn'), findsOneWidget);
     expect(find.textContaining('ta@buaa.edu.cn'), findsOneWidget);
     expect(find.textContaining('关于周五课程请假'), findsOneWidget);
@@ -178,13 +205,26 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 必须立即向 Agent 返回取消，并打开预填好的 MailComposePage
+    // 必须立即向 Agent 返回取消，并打开预填好发件人（draft.request.from ?? draft.sender）的 MailComposePage
     expect(receivedDecision, isNotNull);
     expect(receivedDecision!.approved, isFalse);
     expect(find.byType(MailComposePage), findsOneWidget);
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(const ValueKey('mail-sender-chip-alice@buaa.edu.cn')),
+          )
+          .selected,
+      isTrue,
+    );
     expect(find.text('prof@buaa.edu.cn'), findsOneWidget);
     expect(find.text('ta@buaa.edu.cn'), findsOneWidget);
     expect(find.text('关于周五课程请假'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('proof.pdf'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('proof.pdf'), findsOneWidget);
   });
 

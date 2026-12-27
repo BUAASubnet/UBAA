@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/chip_strip.dart' show UiChipStrip;
 import '../../shared/refresh.dart' show PullToRefresh;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/when.dart' show uiCampusNow;
@@ -93,13 +94,16 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
       ...ordered,
       ...(present.difference(ordered.toSet()).toList()..sort()),
     ];
+    final selectedCourse = courses.length > 1 && courses.contains(_course)
+        ? _course
+        : null;
     final visible = [
       for (final a in all)
-        if (_course == null || courseOf(a) == _course) a,
+        if (selectedCourse == null || courseOf(a) == selectedCourse) a,
     ];
     final visibleLocal = [
       for (final e in allLocal)
-        if (_course == null || localCourseOf(e) == _course) e,
+        if (selectedCourse == null || localCourseOf(e) == selectedCourse) e,
     ];
     final pending = <CourseHubAssignment>[];
     final overdue = <CourseHubAssignment>[];
@@ -129,6 +133,7 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
     }
     final rows = _buildRows(
       courses: courses,
+      selectedCourse: selectedCourse,
       labels: (assignment: courseOf, local: localCourseOf),
       now: now,
       assignments: (pending: pending, overdue: overdue, other: other),
@@ -151,6 +156,7 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
 
   List<WidgetBuilder> _buildRows({
     required List<String> courses,
+    required String? selectedCourse,
     required ({
       String Function(CourseHubAssignment) assignment,
       String Function(AgendaEntry) local,
@@ -179,7 +185,7 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
     Widget localItem(AgendaEntry e) => _buildLocalTodoRow(e, labels.local, now);
     final pending = assignments.pending;
     final rows = <WidgetBuilder>[
-      if (courses.length > 1) (_) => _buildCourseChips(courses),
+      if (courses.length > 1) (_) => _buildCourseChips(courses, selectedCourse),
       (_) => const SizedBox(height: 12),
       ...courseHubNoticeRows(notices, onRetry: widget.onRefresh),
       for (final a in pending) (_) => item(a),
@@ -213,22 +219,19 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
     return rows;
   }
 
-  Widget _buildCourseChips(List<String> courses) => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    child: Row(
-      children: [
-        for (final name in [null, ...courses])
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: ChoiceChip(
+  Widget _buildCourseChips(List<String> courses, String? selectedCourse) =>
+      UiChipStrip(
+        spacing: 8,
+        bleed: true,
+        children: [
+          for (final name in [null, ...courses])
+            ChoiceChip(
               label: Text(name ?? '全部课程'),
-              selected: _course == name,
+              selected: selectedCourse == name,
               onSelected: (_) => setState(() => _course = name),
             ),
-          ),
-      ],
-    ),
-  );
+        ],
+      );
 
   List<WidgetBuilder> _buildPendingLocalRows(
     List<AgendaEntry> pendingLocal,

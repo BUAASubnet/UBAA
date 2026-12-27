@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../../store/resource_slot.dart';
 import 'package:ubaa_app/src/ui/common/state_panel.dart';
-import '../../common/error_card.dart' show uiErrorDetailsAction;
+import '../../common/detail_fields.dart';
+import '../../common/error_card.dart' show FriendlyErrorCard;
 import 'package:ubaa_app/src/ui/common/tag.dart';
+import 'package:ubaa_app/src/ui/shared/app_bar_slot.dart'
+    show UiUtilitySyncScope, UiUtilitySyncState;
 import 'package:ubaa_app/src/ui/shared/feedback.dart';
 import 'package:ubaa_app/src/ui/shared/loading.dart';
 import 'package:ubaa_app/src/ui/shared/refresh.dart';
@@ -35,6 +38,7 @@ class LibraryLoansView extends StatefulWidget {
 }
 
 class _LibraryLoansViewState extends State<LibraryLoansView> {
+  static const _syncKey = 'library_loans';
   ReadResult<LibraryLoans>? _result;
   UiError? _error;
   bool _loading = false;
@@ -69,6 +73,12 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
       _renewing = null;
       unawaited(_load());
     }
+  }
+
+  @override
+  void deactivate() {
+    UiUtilitySyncScope.publish(context, _syncKey, null);
+    super.deactivate();
   }
 
   @override
@@ -185,10 +195,32 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
     return _refresh();
   }
 
-  List<Widget> _headerItems(List<LibraryLoan>? loans, UiError? error) => [
+  List<Widget> _headerItems(
+    List<LibraryLoan>? loans,
+    UiError? error, {
+    required bool hasScope,
+  }) => [
+    if (_loading &&
+        _renewing == null &&
+        !uiIsTouchPlatform(context) &&
+        !hasScope)
+      const LoadingPlaceholder(compact: true),
     if (loans != null)
-      _Header(total: loans.length, loading: _loading, onRefresh: _refresh),
-    if (error != null) _ErrorBanner(error: error, onRetry: _refresh),
+      _Header(
+        total: loans.length,
+        loading: _loading,
+        showRefresh: !uiIsTouchPlatform(context) && !hasScope,
+        onRefresh: _refresh,
+      ),
+    if (error != null)
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: FriendlyErrorCard(
+          error: error,
+          allowManualRetry: true,
+          onRetry: _refresh,
+        ),
+      ),
     if (loans != null && loans.isEmpty)
       const SizedBox(
         height: 280,
@@ -202,6 +234,18 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
 
   @override
   Widget build(BuildContext context) {
+    final hasScope = UiUtilitySyncScope.hasScope(context);
+    if (hasScope) {
+      UiUtilitySyncScope.publish(
+        context,
+        _syncKey,
+        UiUtilitySyncState(
+          onRefresh: _refresh,
+          busy: _loading && _renewing == null,
+          updatedAt: _result?.evidence?.fetchedAt,
+        ),
+      );
+    }
     final result = _result;
     if (result == null) {
       return PullToRefresh(
@@ -240,7 +284,9 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
               insets.right,
               hasLoans ? 0 : insets.bottom,
             ),
-            sliver: SliverList.list(children: _headerItems(loans, error)),
+            sliver: SliverList.list(
+              children: _headerItems(loans, error, hasScope: hasScope),
+            ),
           ),
           if (hasLoans) ...[
             SliverPadding(
@@ -278,11 +324,13 @@ class _Header extends StatelessWidget {
   const _Header({
     required this.total,
     required this.loading,
+    required this.showRefresh,
     required this.onRefresh,
   });
 
   final int total;
   final bool loading;
+  final bool showRefresh;
   final Future<bool> Function() onRefresh;
 
   @override
@@ -300,42 +348,16 @@ class _Header extends StatelessWidget {
               ),
             ),
           ),
-          if (!uiIsTouchPlatform(context))
+          if (showRefresh)
             IconButton(
               tooltip: '刷新',
               onPressed: loading ? null : onRefresh,
-              icon: loading ? const LoadingGlyph() : const Icon(Icons.refresh),
+              icon: const Icon(Icons.refresh),
             ),
         ],
       ),
     );
   }
-}
-
-class _ErrorBanner extends StatelessWidget {
-  const _ErrorBanner({required this.error, required this.onRetry});
-
-  final UiError error;
-  final Future<bool> Function() onRetry;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    margin: const EdgeInsets.only(bottom: 12),
-    color: Theme.of(context).colorScheme.errorContainer,
-    child: ListTile(
-      leading: const Icon(Icons.cloud_off_outlined),
-      title: Text(error.title),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(error.message),
-          if (uiErrorDetailsAction(context, error) case final details?)
-            TextButton(onPressed: details, child: const Text('错误详情')),
-        ],
-      ),
-      trailing: TextButton(onPressed: onRetry, child: const Text('重试')),
-    ),
-  );
 }
 
 class _LoanCard extends StatelessWidget {
@@ -398,10 +420,10 @@ class _LoanCard extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 10),
-            _Detail(label: '借阅日期', value: _date(loan.loanDate)),
-            _Detail(label: '应还日期', value: _date(loan.dueDate)),
+            DetailField(label: '借阅日期', value: _date(loan.loanDate)),
+            DetailField(label: '应还日期', value: _date(loan.dueDate)),
             if (location != null && uiNonBlank(location) != null)
-              _Detail(label: '馆藏地', value: location),
+              DetailField(label: '馆藏地', value: location),
             const SizedBox(height: 10),
             // 待核对时续借不可用，主操作换成只读核对，避免同时出现两个入口。
             Row(
@@ -419,10 +441,9 @@ class _LoanCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 FilledButton.tonalIcon(
                   onPressed: renewEnabled ? onRenew : null,
-                  icon: Icon(
-                    renewing ? Icons.hourglass_top : Icons.autorenew,
-                    size: 18,
-                  ),
+                  icon: renewing
+                      ? const LoadingGlyph()
+                      : const Icon(Icons.autorenew, size: 18),
                   label: Text(renewing ? '处理中' : '续借'),
                 ),
               ],
@@ -443,34 +464,6 @@ class _LoanCard extends StatelessWidget {
     0 => '不可续借',
     final count => '可续借 $count 次',
   };
-}
-
-class _Detail extends StatelessWidget {
-  const _Detail({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: Text.rich(
-        TextSpan(
-          children: [
-            TextSpan(
-              text: '$label  ',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            TextSpan(text: value, style: theme.textTheme.bodyMedium),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _FooterNote extends StatelessWidget {

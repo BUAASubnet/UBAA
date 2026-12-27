@@ -3,6 +3,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/section.dart' show UiSectionTitle;
 import '../../shared/layout/seven_day_grid.dart';
 import '../../shared/schedule_values.dart' show uiScheduled, uiWeekdays;
 import '../../shared/text.dart' show uiNonBlank;
@@ -269,11 +270,9 @@ class _ScheduleContentState extends State<ScheduleContent> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 12),
-                                child: Text('时间待定'),
-                              ),
-                              for (final course in unknown)
+                              const UiSectionTitle('时间待定'),
+                              for (final (i, course) in unknown.indexed) ...[
+                                if (i > 0) const SizedBox(height: 8),
                                 Card(
                                   child: ListTile(
                                     title: Text(course.courseName),
@@ -285,6 +284,7 @@ class _ScheduleContentState extends State<ScheduleContent> {
                                         uiShowScheduleDetails(context, course),
                                   ),
                                 ),
+                              ],
                             ],
                           ),
                         ),

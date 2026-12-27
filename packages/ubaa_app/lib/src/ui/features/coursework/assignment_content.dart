@@ -256,12 +256,7 @@ class AssignmentCard extends StatelessWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: scheme.onSurfaceVariant,
     );
-    return Card.outlined(
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
-        side: BorderSide(color: scheme.outlineVariant),
-      ),
+    return Card(
       clipBehavior: Clip.none,
       child: InkWell(
         borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
@@ -740,27 +735,50 @@ class _JudgeProblems extends StatelessWidget {
         )
       : Column(
           children: [
-            for (final problem in problems)
+            for (final (index, problem) in problems.indexed)
               Container(
                 width: double.infinity,
-                margin: const EdgeInsets.only(top: 8),
+                margin: EdgeInsets.only(top: index == 0 ? 0 : 8),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(12),
+                  color: UbaaTheme.insetFill(Theme.of(context).colorScheme),
+                  borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      problem.name,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w500,
-                        height: 1.5,
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            problem.name,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w500,
+                                  height: 1.5,
+                                ),
+                          ),
+                        ),
+                        if (uiNonBlank(problem.statusText)
+                            case final status?) ...[
+                          const SizedBox(width: 8),
+                          UiTag(
+                            status,
+                            tone: switch (problem.status) {
+                              JudgeSubmissionStatus.submitted =>
+                                UiTagTone.primary,
+                              JudgeSubmissionStatus.partial =>
+                                UiTagTone.warning,
+                              JudgeSubmissionStatus.unsubmitted ||
+                              JudgeSubmissionStatus.unknown =>
+                                UiTagTone.neutral,
+                            },
+                          ),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 4),
-                    _assignmentLine(context, problem.statusText),
                     _assignmentLine(
                       context,
                       '得分 ${uiNonBlank(problem.score) ?? '未提供'} / 满分 ${uiNonBlank(problem.maxScore) ?? '未提供'}',

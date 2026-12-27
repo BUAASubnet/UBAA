@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../shared/loading.dart' show LoadingGlyph;
 import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../../theme.dart' show UbaaTheme;
 import '../../write_callbacks.dart' show YgdkPhotoPicker;
@@ -205,11 +206,7 @@ Widget _assistantEntryIcon(
     return Icon(Icons.notifications_active_outlined, size: iconSize);
   }
   if (status.running) {
-    return SizedBox(
-      width: spinnerSize,
-      height: spinnerSize,
-      child: CircularProgressIndicator(strokeWidth: 2, color: foreground),
-    );
+    return LoadingGlyph(dimension: spinnerSize, color: foreground);
   }
   return Icon(Icons.auto_awesome, size: iconSize);
 }

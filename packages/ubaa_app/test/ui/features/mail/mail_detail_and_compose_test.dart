@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ui.dart';
@@ -96,6 +98,7 @@ MailEnvelope _sampleEnvelope({
 );
 
 const _boundStatus = MailBindingStatus(
+  aliases: [],
   bound: true,
   email: 'student@buaa.edu.cn',
   bindingEpoch: 3,
@@ -104,6 +107,8 @@ const _boundStatus = MailBindingStatus(
 class _FakeMailService implements MailService {
   _FakeMailService({
     required this.detailBuilder,
+    this.status = _boundStatus,
+    this.suggestedReplyFrom,
     this.sendOutcome = const MailSendOutcome(
       status: MailSendStatus.sent,
       messageId: 'fixture-msg-id',
@@ -112,32 +117,67 @@ class _FakeMailService implements MailService {
   });
 
   final MailDetail Function(MailTarget target, bool allowLarge) detailBuilder;
+  MailBindingStatus status;
+  String? suggestedReplyFrom;
   MailSendOutcome sendOutcome;
   MailTrashOutcome trashOutcome;
+  Completer<MailTrashOutcome>? trashGate;
   final List<({MailTarget target, bool value})> seenCalls = [];
   final List<({MailTarget target, int index, String path})> downloadCalls = [];
   final List<MailComposeRequest> sentRequests = [];
   final List<MailComposeRequest> savedDrafts = [];
   final List<bool> detailAllowLargeCalls = [];
+  final List<MailQuery> fetchListQueries = [];
+  List<MailEnvelope> inboxItems = const [];
 
   @override
-  Future<MailBindingStatus> bindingStatus() async => _boundStatus;
+  Future<MailBindingStatus> bindingStatus() async => status;
 
   @override
-  Future<MailBindingStatus> clearCredential() async =>
-      const MailBindingStatus(bound: false, bindingEpoch: 4);
+  Future<MailBindingStatus> clearCredential() async => status =
+      const MailBindingStatus(aliases: [], bound: false, bindingEpoch: 4);
 
   @override
   Future<MailBindingStatus> setCredential({
     required String email,
     required String password,
-  }) async => _boundStatus;
+    List<String> aliases = const [],
+  }) async => status = MailBindingStatus(
+    aliases: List<String>.of(aliases),
+    bound: true,
+    email: email,
+    bindingEpoch: status.bindingEpoch + 1,
+  );
 
   @override
   Future<MailBindingStatus> verifyAndBind({
     required String email,
     required String password,
-  }) async => _boundStatus;
+  }) async => setCredential(email: email, password: password);
+
+  @override
+  Future<MailBindingStatus> addAlias({
+    required int bindingEpoch,
+    required String alias,
+  }) async => status = MailBindingStatus(
+    aliases: [...status.aliases, alias],
+    bound: status.bound,
+    email: status.email,
+    bindingEpoch: status.bindingEpoch,
+  );
+
+  @override
+  Future<MailBindingStatus> removeAlias({
+    required int bindingEpoch,
+    required String alias,
+  }) async => status = MailBindingStatus(
+    aliases: status.aliases
+        .where((item) => item.toLowerCase() != alias.toLowerCase())
+        .toList(growable: false),
+    bound: status.bound,
+    email: status.email,
+    bindingEpoch: status.bindingEpoch,
+  );
 
   @override
   Future<ReadResult<List<MailFolder>>?> cachedFolders(int bindingEpoch) async =>
@@ -157,15 +197,18 @@ class _FakeMailService implements MailService {
   Future<ReadResult<MailInboxSnapshot>> fetchList(
     int bindingEpoch,
     MailQuery query,
-  ) async => const ReadResult(
-    data: MailInboxSnapshot(
-      folder: 'INBOX',
-      uidValidity: 100,
-      totalCount: 0,
-      unreadCount: 0,
-      items: [],
-    ),
-  );
+  ) async {
+    fetchListQueries.add(query);
+    return ReadResult(
+      data: MailInboxSnapshot(
+        folder: query.folder,
+        uidValidity: 100,
+        totalCount: inboxItems.length,
+        unreadCount: 0,
+        items: inboxItems,
+      ),
+    );
+  }
 
   @override
   Future<MailDetail> detail({
@@ -182,11 +225,12 @@ class _FakeMailService implements MailService {
     required int bindingEpoch,
     required MailTarget target,
     bool replyAll = false,
-  }) async => const MailReplyTemplate(
-    to: ['jwc@buaa.edu.cn'],
-    cc: [],
+  }) async => MailReplyTemplate(
+    suggestedFrom: suggestedReplyFrom,
+    to: const ['jwc@buaa.edu.cn'],
+    cc: const [],
     subject: 'Re: 关于期末考核安排的通知',
-    references: [],
+    references: const [],
     quotedHeader: '在 2026-12-27，教务处 写道：',
   );
 
@@ -221,7 +265,7 @@ class _FakeMailService implements MailService {
   Future<MailTrashOutcome> moveToTrash({
     required int bindingEpoch,
     required MailTarget target,
-  }) async => trashOutcome;
+  }) async => trashGate?.future ?? trashOutcome;
 
   @override
   Future<MailSendOutcome> send({
@@ -242,17 +286,28 @@ class _FakeMailService implements MailService {
   }
 }
 
-MailAccess _makeAccess(MailService service, {List<Uri>? openedUrls}) =>
-    MailAccess(
-      service: service,
-      ensureRestored: () async => _boundStatus,
-      bind: (email, password) async => _boundStatus,
-      unbind: () async {},
-      openExternalUrl: (uri) async {
-        openedUrls?.add(uri);
-        return true;
-      },
-    );
+MailAccess _makeAccess(
+  _FakeMailService service, {
+  List<Uri>? openedUrls,
+  String? defaultSenderName,
+}) => MailAccess(
+  service: service,
+  ensureRestored: () async => service.status,
+  bind: (email, password) =>
+      service.verifyAndBind(email: email, password: password),
+  unbind: () async {},
+  addAlias: (alias) =>
+      service.addAlias(bindingEpoch: service.status.bindingEpoch, alias: alias),
+  removeAlias: (alias) => service.removeAlias(
+    bindingEpoch: service.status.bindingEpoch,
+    alias: alias,
+  ),
+  openExternalUrl: (uri) async {
+    openedUrls?.add(uri);
+    return true;
+  },
+  defaultSenderName: defaultSenderName,
+);
 
 void main() {
   testWidgets('MailDetailPage 默认阻断远程图片并展示横幅、cid 内联图正常渲染、点击显示后放行', (
@@ -416,13 +471,16 @@ void main() {
     // 只下载非内联附件并预填到写信页
     expect(service.downloadCalls, hasLength(1));
     expect(service.downloadCalls.single.index, 0);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('mail-remove-attachment-0')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('lecture.pdf'), findsOneWidget);
     expect(find.text('inline.png'), findsNothing);
 
     // 用户可手动移除预填的原附件
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('mail-remove-attachment-0')),
-    );
     await tester.tap(find.byKey(const ValueKey('mail-remove-attachment-0')));
     await tester.pumpAndSettle();
     expect(find.text('lecture.pdf'), findsNothing);
@@ -724,5 +782,486 @@ void main() {
 
     expect(removedCalls, 0);
     expect(refreshCalls, 1);
+  });
+
+  testWidgets('MailComposePage 支持一键切换学号/别名发件人并透传 MailComposeRequest.from', (
+    tester,
+  ) async {
+    const multiStatus = MailBindingStatus(
+      aliases: ['alice@buaa.edu.cn'],
+      bound: true,
+      email: '20260001@buaa.edu.cn',
+      bindingEpoch: 5,
+    );
+    final service = _FakeMailService(
+      status: multiStatus,
+      detailBuilder: (_, _) => throw UnimplementedError(),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: MailComposePage(
+          access: _makeAccess(service),
+          bindingEpoch: multiStatus.bindingEpoch,
+          binding: multiStatus,
+          initialRequest: const MailComposeRequest(
+            to: ['teacher@buaa.edu.cn'],
+            cc: [],
+            subject: '切换发件人测试',
+            body: '正文内容',
+            replyAll: false,
+            attachments: [],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 默认选中主邮箱，提供一键切换 ChoiceChip
+    final primaryChip = tester.widget<ChoiceChip>(
+      find.byKey(const ValueKey('mail-sender-chip-20260001@buaa.edu.cn')),
+    );
+    final aliasChip = tester.widget<ChoiceChip>(
+      find.byKey(const ValueKey('mail-sender-chip-alice@buaa.edu.cn')),
+    );
+    expect(primaryChip.selected, isTrue);
+    expect(aliasChip.selected, isFalse);
+
+    // 点击别名 Chip 切换发件人
+    await tester.tap(
+      find.byKey(const ValueKey('mail-sender-chip-alice@buaa.edu.cn')),
+    );
+    await tester.pumpAndSettle();
+
+    // 存草稿应带上所选别名 from
+    await tester.tap(find.byKey(const ValueKey('mail-save-draft')));
+    await tester.pumpAndSettle();
+    expect(service.savedDrafts, hasLength(1));
+    expect(service.savedDrafts.single.from, 'alice@buaa.edu.cn');
+
+    // 发送二次确认弹窗应展示所选发件人，确认发送后透传 from
+    await tester.tap(find.byKey(const ValueKey('mail-send')));
+    await tester.pumpAndSettle();
+    expect(find.text('发件人：alice@buaa.edu.cn'), findsOneWidget);
+    await tester.tap(find.text('确认发送'));
+    await tester.pumpAndSettle();
+    expect(service.sentRequests, hasLength(1));
+    expect(service.sentRequests.single.from, 'alice@buaa.edu.cn');
+  });
+
+  testWidgets('MailDetailPage 回复默认沿用 template.suggestedFrom 并支持写信页切换与管理别名', (
+    tester,
+  ) async {
+    const multiStatus = MailBindingStatus(
+      aliases: ['alice@buaa.edu.cn'],
+      bound: true,
+      email: '20260001@buaa.edu.cn',
+      bindingEpoch: 5,
+    );
+    final env = _sampleEnvelope(seen: true);
+    final service = _FakeMailService(
+      status: multiStatus,
+      suggestedReplyFrom: 'alice@buaa.edu.cn',
+      detailBuilder: (_, _) => MailDetail(
+        envelope: env,
+        cc: const [],
+        replyTo: const [],
+        plainText: '请查收通知',
+        textBody: '请查收通知',
+        htmlBody: null,
+        inlineAssets: const [],
+        attachments: const [],
+        truncatedDueToSize: false,
+        rawSizeBytes: 256,
+      ),
+    );
+
+    MailBindingStatus? updatedInParent;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: MailDetailPage(
+          access: _makeAccess(service),
+          binding: multiStatus,
+          envelope: env,
+          folderKind: MailFolderKind.inbox,
+          onBindingUpdated: (status) => updatedInParent = status,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 点击回复 -> 自动预选 suggestedFrom (alice@buaa.edu.cn)
+    await tester.tap(find.byKey(const ValueKey('mail-reply')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MailComposePage), findsOneWidget);
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(const ValueKey('mail-sender-chip-alice@buaa.edu.cn')),
+          )
+          .selected,
+      isTrue,
+    );
+
+    // 可在写信页直接打开管理别名弹窗新增第二个别名并通知上层刷新
+    await tester.tap(find.byKey(const ValueKey('mail-compose-manage-aliases')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('mail-alias-input')),
+      'lab_alias',
+    );
+    await tester.tap(find.byKey(const ValueKey('mail-alias-add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mail-alias-done')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('mail-sender-chip-lab_alias@buaa.edu.cn')),
+      findsOneWidget,
+    );
+    expect(updatedInParent?.aliases, [
+      'alice@buaa.edu.cn',
+      'lab_alias@buaa.edu.cn',
+    ]);
+  });
+
+  testWidgets('MailComposePage 默认带 defaultSenderName，清空传 null、改名传新名并在确认弹窗展示', (
+    tester,
+  ) async {
+    final service = _FakeMailService(
+      detailBuilder: (_, _) => throw UnimplementedError(),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: MailComposePage(
+          access: _makeAccess(service, defaultSenderName: '张三'),
+          bindingEpoch: _boundStatus.bindingEpoch,
+          binding: _boundStatus,
+          initialRequest: const MailComposeRequest(
+            to: ['teacher@buaa.edu.cn'],
+            cc: [],
+            subject: '发件人名称测试',
+            body: '正文内容',
+            replyAll: false,
+            attachments: [],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 默认预填 defaultSenderName
+    final nameField = tester.widget<TextField>(
+      find.byKey(const ValueKey('mail-compose-from-name')),
+    );
+    expect(nameField.controller?.text, '张三');
+
+    // 存草稿应带上默认发件人显示名
+    await tester.tap(find.byKey(const ValueKey('mail-save-draft')));
+    await tester.pumpAndSettle();
+    expect(service.savedDrafts, hasLength(1));
+    expect(service.savedDrafts.last.fromName, '张三');
+
+    // 发送前确认弹窗展示「显示名 <addr>」
+    await tester.tap(find.byKey(const ValueKey('mail-send')));
+    await tester.pumpAndSettle();
+    expect(find.text('发件人：张三 <student@buaa.edu.cn>'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    // 点击一键清空后存草稿传 null，且确认弹窗仅展示裸地址
+    await tester.tap(
+      find.byKey(const ValueKey('mail-compose-from-name-clear')),
+    );
+    await tester.pumpAndSettle();
+    expect(nameField.controller?.text, isEmpty);
+    expect(
+      find.byKey(const ValueKey('mail-compose-from-name-clear')),
+      findsNothing,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('mail-save-draft')));
+    await tester.pumpAndSettle();
+    expect(service.savedDrafts, hasLength(2));
+    expect(service.savedDrafts.last.fromName, isNull);
+
+    await tester.tap(find.byKey(const ValueKey('mail-send')));
+    await tester.pumpAndSettle();
+    expect(find.text('发件人：student@buaa.edu.cn'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    // 改名（含首尾空白）后发送应去空白并透传新名
+    await tester.enterText(
+      find.byKey(const ValueKey('mail-compose-from-name')),
+      '  Alice Zhang  ',
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('mail-send')));
+    await tester.pumpAndSettle();
+    expect(find.text('发件人：Alice Zhang <student@buaa.edu.cn>'), findsOneWidget);
+    await tester.tap(find.text('确认发送'));
+    await tester.pumpAndSettle();
+    expect(service.sentRequests, hasLength(1));
+    expect(service.sentRequests.single.from, 'student@buaa.edu.cn');
+    expect(service.sentRequests.single.fromName, 'Alice Zhang');
+  });
+
+  testWidgets('MailDetailPage 渲染可点击联系人名牌与名片弹窗，支持复制地址、给 TA 写信、查看往来邮件', (
+    tester,
+  ) async {
+    String? copiedText;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copiedText = (call.arguments as Map?)?['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    final env = _sampleEnvelope(seen: true);
+    final service = _FakeMailService(
+      detailBuilder: (_, _) => MailDetail(
+        envelope: env,
+        cc: const [MailAddress(name: '辅导员', address: 'counselor@buaa.edu.cn')],
+        replyTo: const [],
+        plainText: '请查收通知',
+        textBody: '请查收通知',
+        htmlBody: null,
+        inlineAssets: const [],
+        attachments: const [],
+        truncatedDueToSize: false,
+        rawSizeBytes: 256,
+      ),
+    );
+
+    String? searchedAddress;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => MailDetailPage(
+                    access: _makeAccess(service, defaultSenderName: '李四'),
+                    binding: _boundStatus,
+                    envelope: env,
+                    folderKind: MailFolderKind.inbox,
+                    onSearchAddress: (addr) => searchedAddress = addr,
+                  ),
+                ),
+              ),
+              child: const Text('打开详情'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开详情'));
+    await tester.pumpAndSettle();
+
+    // 顶部联系人名牌展示短名而非冗长的「名称 <地址>」
+    expect(
+      find.byKey(const ValueKey('mail-contact-chip-from-0')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('mail-contact-chip-to-0')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('mail-contact-chip-cc-0')),
+      findsOneWidget,
+    );
+    expect(find.text('教务处'), findsOneWidget);
+    expect(find.text('student@buaa.edu.cn'), findsOneWidget);
+    expect(find.text('辅导员'), findsOneWidget);
+    expect(find.text('jwc@buaa.edu.cn'), findsNothing);
+
+    // 1. 点击发件人名牌 -> 弹出联系人名片（首字头像 + 名称 + 完整地址），验证「复制地址」
+    await tester.tap(find.byKey(const ValueKey('mail-contact-chip-from-0')));
+    await tester.pumpAndSettle();
+    expect(find.byType(CircleAvatar), findsOneWidget);
+    expect(find.text('教'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('mail-contact-card-address')),
+      findsOneWidget,
+    );
+    expect(find.text('jwc@buaa.edu.cn'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mail-contact-copy')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mail-contact-compose')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mail-contact-search')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('mail-contact-copy')));
+    await tester.pumpAndSettle();
+    expect(copiedText, 'jwc@buaa.edu.cn');
+
+    // 2. 点击抄送人名牌 -> 验证「给 TA 写信」打开预填收件人的 MailComposePage
+    await tester.tap(find.byKey(const ValueKey('mail-contact-chip-cc-0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mail-contact-compose')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MailComposePage), findsOneWidget);
+    final toField = tester.widget<TextField>(
+      find.byKey(const ValueKey('mail-compose-to')),
+    );
+    expect(toField.controller?.text, 'counselor@buaa.edu.cn');
+    Navigator.of(tester.element(find.byType(MailComposePage))).pop();
+    await tester.pumpAndSettle();
+
+    // 3. 点击发件人名牌 -> 验证「查看往来邮件」退出详情页并回调邮箱地址
+    await tester.tap(find.byKey(const ValueKey('mail-contact-chip-from-0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mail-contact-search')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MailDetailPage), findsNothing);
+    expect(searchedAddress, 'jwc@buaa.edu.cn');
+  });
+
+  testWidgets('MailInboxPage 通过详情页「查看往来邮件」自动填充搜索框并触发服务端检索', (tester) async {
+    final env = _sampleEnvelope(seen: true);
+    final service = _FakeMailService(
+      detailBuilder: (_, _) => MailDetail(
+        envelope: env,
+        cc: const [],
+        replyTo: const [],
+        plainText: '请查收通知',
+        textBody: '请查收通知',
+        htmlBody: null,
+        inlineAssets: const [],
+        attachments: const [],
+        truncatedDueToSize: false,
+        rawSizeBytes: 256,
+      ),
+    )..inboxItems = [env];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: Scaffold(
+          body: MailInboxPage(
+            access: _makeAccess(service),
+            binding: _boundStatus,
+            onRebind: () {},
+            onUnbind: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 打开邮件详情页
+    await tester.tap(find.text('关于期末考核安排的通知'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MailDetailPage), findsOneWidget);
+
+    // 点击发件人名牌 -> 查看往来邮件
+    await tester.tap(find.byKey(const ValueKey('mail-contact-chip-from-0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mail-contact-search')));
+    await tester.pumpAndSettle();
+
+    // 返回收件箱、搜索框已填充该邮箱地址且触发带 keyword 的服务端检索
+    expect(find.byType(MailDetailPage), findsNothing);
+    expect(find.text('jwc@buaa.edu.cn'), findsOneWidget);
+    expect(service.fetchListQueries.last.keyword, 'jwc@buaa.edu.cn');
+  });
+
+  testWidgets('MailDetailPage 顶栏使用简洁标题，删除期间禁用联系人名片且不误关上层写信页', (tester) async {
+    final env = _sampleEnvelope(seen: true);
+    final trashGate = Completer<MailTrashOutcome>();
+    final service = _FakeMailService(
+      detailBuilder: (_, _) => MailDetail(
+        envelope: env,
+        cc: const [],
+        replyTo: const [],
+        plainText: '正文内容',
+        textBody: '正文内容',
+        htmlBody: null,
+        inlineAssets: const [],
+        attachments: const [],
+        truncatedDueToSize: false,
+        rawSizeBytes: 256,
+      ),
+    )..trashGate = trashGate;
+
+    late BuildContext detailContext;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (ctx) {
+                    detailContext = ctx;
+                    return MailDetailPage(
+                      access: _makeAccess(service),
+                      binding: _boundStatus,
+                      envelope: env,
+                      folderKind: MailFolderKind.inbox,
+                    );
+                  },
+                ),
+              ),
+              child: const Text('进入详情'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('进入详情'));
+    await tester.pumpAndSettle();
+
+    // AppBar 使用简洁「邮件详情」，长主题仅在正文展示一次。
+    expect(find.widgetWithText(AppBar, '邮件详情'), findsOneWidget);
+    expect(find.text('关于期末考核安排的通知'), findsOneWidget);
+
+    // 触发移至回收站并在挂起期间点击联系人名牌：应被禁用，不弹出名片。
+    await tester.tap(find.byKey(const ValueKey('mail-detail-trash')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('移至回收站'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('mail-contact-chip-from-0')));
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('mail-contact-card-address')),
+      findsNothing,
+    );
+
+    // 若此时有上层写信页覆盖，移至回收站完成时仅移除底层详情页，不误关上层写信页。
+    unawaited(
+      Navigator.of(detailContext).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => MailComposePage(
+            access: _makeAccess(service),
+            bindingEpoch: _boundStatus.bindingEpoch,
+            binding: _boundStatus,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(MailComposePage), findsOneWidget);
+
+    trashGate.complete(const MailTrashOutcome(status: MailTrashStatus.moved));
+    await tester.pumpAndSettle();
+    expect(find.byType(MailComposePage), findsOneWidget);
+    expect(find.byType(MailDetailPage, skipOffstage: false), findsNothing);
   });
 }

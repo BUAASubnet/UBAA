@@ -116,7 +116,7 @@ class _IdentityHeader extends StatelessWidget {
         username,
       if (department != null) department,
     ];
-    return Card.outlined(
+    return Card(
       margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -533,7 +533,7 @@ class _MetricTile extends StatelessWidget {
         style: valueStyle?.copyWith(color: scheme.outline),
       ),
     };
-    return Card.outlined(
+    return Card(
       margin: EdgeInsets.zero,
       child: InkWell(
         onTap: onTap,
@@ -580,8 +580,10 @@ class _MetricTile extends StatelessWidget {
           ),
         ),
       ),
-      if (onTap != null)
+      if (onTap != null) ...[
+        const SizedBox(width: 4),
         Icon(Icons.chevron_right, size: 16, color: scheme.onSurfaceVariant),
+      ],
     ],
   );
 }
@@ -607,7 +609,7 @@ class _NetworkPanel extends StatelessWidget {
       }
     } else {
       children.add(
-        Card.outlined(
+        Card(
           margin: EdgeInsets.zero,
           child: Padding(
             padding: const EdgeInsets.all(20),
@@ -712,7 +714,7 @@ class _NetworkProductCard extends StatelessWidget {
     final freeRemaining = product.freeRemaining;
     final billableRemaining = product.billableRemaining;
     final freeProgress = _freeProgress(product);
-    return Card.outlined(
+    return Card(
       margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -848,7 +850,7 @@ class _Shortcuts extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Card.outlined(
+    return Card(
       margin: EdgeInsets.zero,
       child: Column(
         children: [

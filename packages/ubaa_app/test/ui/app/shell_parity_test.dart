@@ -13,6 +13,7 @@ import 'package:ubaa_app/ubaa_app.dart' show ScheduleWeekKey;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/app/home.dart' show HomeView;
 import 'package:ubaa_app/src/ui/features/agenda/view.dart';
+import 'package:ubaa_app/src/ui/shared/sync_status.dart' show UiSyncStatus;
 
 import '../support/shell_mount.dart';
 
@@ -462,6 +463,89 @@ void main() {
     expect(
       tester.widget<PopScope<void>>(find.byType(PopScope<void>).first).canPop,
       isTrue,
+    );
+  });
+
+  testWidgets('宽屏跨标签切换保留子栈，再次点击当前激活标签回根页', (tester) async {
+    await mount(tester, tab: UiDestination.study);
+    tester.view.physicalSize = const Size(900, 874);
+    await tester.pumpAndSettle();
+
+    await openGrade(tester);
+    expect(find.widgetWithText(AppBar, FeatureId.grades.title), findsOneWidget);
+
+    // 切到校园再切回学习，成绩子页仍保留在学习栈顶。
+    await tester.tap(find.byTooltip('校园'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '校园'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('学习'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, FeatureId.grades.title), findsOneWidget);
+
+    // 二次点击当前已激活的学习标签，弹出子栈回到学习根页。
+    await tester.tap(find.byTooltip('学习'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '学习'), findsOneWidget);
+  });
+
+  testWidgets('宽屏处于独立设置标签时缩窄窗口自动归位至我的标签', (tester) async {
+    await mount(tester);
+    tester.view.physicalSize = const Size(900, 874);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '设置'), findsOneWidget);
+
+    tester.view.physicalSize = const Size(402, 874);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '我的'), findsOneWidget);
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      UiDestination.me.index,
+    );
+  });
+
+  testWidgets('宽屏打开非关于工具页保持主标签高亮，矮窗口仍保留关于入口与顶栏对称右边距', (tester) async {
+    await mount(tester, tab: UiDestination.campus);
+    tester.view.physicalSize = const Size(900, 480);
+    await tester.pumpAndSettle();
+
+    // 600..999 矮窗口（height < 560）保持隐藏短标签且仍能找到并打开关于页。
+    expect(
+      tester.widget<NavigationRail>(find.byType(NavigationRail)).labelType,
+      NavigationRailLabelType.none,
+    );
+    expect(find.byTooltip('关于'), findsOneWidget);
+
+    // 高度恢复至常规窗口（>= 560）时，中宽屏侧栏展示短标签。
+    tester.view.physicalSize = const Size(900, 760);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<NavigationRail>(find.byType(NavigationRail)).labelType,
+      NavigationRailLabelType.all,
+    );
+    tester.view.physicalSize = const Size(900, 480);
+    await tester.pumpAndSettle();
+
+    // 宽屏无 trailingAction 时，顶栏右侧同步控件与正文右边距（24px）对齐，不再贴死窗口右缘。
+    final appBarRect = tester.getRect(find.byType(AppBar).first);
+    final refreshRect = tester.getRect(
+      find.descendant(
+        of: find.byType(AppBar).first,
+        matching: find.byType(UiSyncStatus),
+      ),
+    );
+    expect(appBarRect.right - refreshRect.right, UbaaTheme.pagePadding(900));
+
+    // 在校园标签打开校园邮箱二级页，侧边栏仍保持“校园”选中高亮。
+    await tester.tap(find.text('校园邮箱'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '校园邮箱'), findsOneWidget);
+    expect(
+      tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex,
+      UiDestination.campus.index,
     );
   });
 }

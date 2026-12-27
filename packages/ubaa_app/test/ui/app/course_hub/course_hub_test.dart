@@ -372,10 +372,12 @@ void main() {
     await tester.pumpAndSettle();
     final warning = find.byKey(const ValueKey('course-hub-source-warning'));
     expect(
-      find.descendant(of: warning, matching: find.text('错误详情')),
+      find.descendant(of: warning, matching: find.byTooltip('错误详情')),
       findsOneWidget,
     );
-    await tester.tap(find.descendant(of: warning, matching: find.text('错误详情')));
+    await tester.tap(
+      find.descendant(of: warning, matching: find.byTooltip('错误详情')),
+    );
     await tester.pumpAndSettle();
     expect(find.text('错误编号：UBAA-hub-spoc-1'), findsOneWidget);
     await tester.binding.handlePopRoute();
@@ -411,7 +413,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: warning, matching: find.text('错误详情')));
+    await tester.tap(
+      find.descendant(of: warning, matching: find.byTooltip('错误详情')),
+    );
     await tester.pumpAndSettle();
     expect(find.text('学习来源加载状态'), findsOneWidget);
     expect(find.text('SPOC 课程：SPOC 课程超时'), findsOneWidget);

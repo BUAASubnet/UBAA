@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/state_panel.dart' show UiInlineRetry;
 import '../../shared/text.dart' show uiNonBlank;
-import '../../theme.dart' show UbaaTheme;
 
 final _trailingZeroPattern = RegExp(r'\.?0+$');
 
@@ -87,18 +87,23 @@ class GradeSummaryCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Text(
-                  title,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w500,
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
-                const Spacer(),
-                if (counts.isNotEmpty || noScores)
+                if (counts.isNotEmpty || noScores) ...[
+                  const SizedBox(width: 8),
                   Text(
                     [...counts, if (noScores) '成绩待出'].join(' · '),
                     style: theme.textTheme.bodySmall?.copyWith(color: muted),
                   ),
+                ],
               ],
             ),
             // 本学期还没有出分时不占三个“--”的位置，只保留标题行和全部学期统计。
@@ -143,15 +148,19 @@ class GradeSummaryCard extends StatelessWidget {
                 ],
               ),
             ],
-            if (notice != null) ...[
+            if (notice != null && onRetry != null) ...[
+              const SizedBox(height: 6),
+              UiInlineRetry(message: notice!, onRetry: onRetry),
+            ] else if (notice != null) ...[
               const SizedBox(height: 6),
               Text(
                 notice!,
                 style: theme.textTheme.bodySmall?.copyWith(color: muted),
               ),
+            ] else if (onRetry != null) ...[
+              const SizedBox(height: 6),
+              UiInlineRetry(message: '部分成绩统计加载失败', onRetry: onRetry),
             ],
-            if (onRetry != null)
-              TextButton(onPressed: onRetry, child: const Text('重试')),
           ],
         ),
       ),
@@ -181,12 +190,8 @@ class GradeCard extends StatelessWidget {
       ?uiNonBlank(grade.courseType),
       ?uiNonBlank(grade.scoreType),
     ].join(' · ');
-    return Card.outlined(
+    return Card(
       margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
-        side: BorderSide(color: theme.colorScheme.outlineVariant),
-      ),
       // 课程名、分数、绩点和学分已全部在卡片上，不再弹详情。
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),

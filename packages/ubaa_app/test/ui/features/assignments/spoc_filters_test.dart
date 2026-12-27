@@ -184,4 +184,26 @@ void main() {
     expect(listReads, 0);
     expect(detailReads, hasLength(1));
   });
+
+  testWidgets('SPOC 默认筛选隐藏全部作业时展示空态并支持一键显示全部作业', (tester) async {
+    final store = ResourceStore(client: FakeBridgeSessionClient());
+    addTearDown(store.dispose);
+    store.spocAssignments.seed(
+      ReadResult<SpocAssignments>(
+        resolvedRoute: ConnectionMode.direct,
+        data: SpocAssignments(
+          termCode: '2026-2027-1',
+          assignments: [
+            spoc('已交作业', SpocSubmissionStatus.submitted, '2099-01-01 00:00:00'),
+          ],
+        ),
+      ),
+      updatedAt: DateTime.now(),
+    );
+    await showTypedFeature(tester, FeatureId.spoc, store);
+    expect(find.text('当前筛选下没有 SPOC 作业'), findsOneWidget);
+    await tester.tap(find.text('显示全部作业'));
+    await tester.pumpAndSettle();
+    expect(find.text('已交作业'), findsOneWidget);
+  });
 }

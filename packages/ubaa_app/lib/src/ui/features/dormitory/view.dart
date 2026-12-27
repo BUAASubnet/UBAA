@@ -7,6 +7,8 @@ import '../../common/app_links.dart' show uiShowAppLinkFailure;
 import '../../common/error_card.dart'
     show UiDiagnosticsScope, uiErrorDetailsAction;
 import '../../common/state_panel.dart';
+import '../../shared/app_bar_slot.dart'
+    show UiUtilitySyncScope, UiUtilitySyncState;
 import '../../shared/loading.dart';
 import '../../shared/refresh.dart';
 import '../../shared/sync_status.dart' show uiIsTouchPlatform;
@@ -60,6 +62,7 @@ class DormitoryView extends StatefulWidget {
 }
 
 class _DormitoryViewState extends State<DormitoryView> {
+  static const _syncKey = 'dormitory';
   ReadResult<DormitorySnapshot>? _result;
   UiError? _error;
   bool _loading = false;
@@ -94,6 +97,12 @@ class _DormitoryViewState extends State<DormitoryView> {
         _loading = false;
       }
     }
+  }
+
+  @override
+  void deactivate() {
+    UiUtilitySyncScope.publish(context, _syncKey, null);
+    super.deactivate();
   }
 
   @override
@@ -151,10 +160,23 @@ class _DormitoryViewState extends State<DormitoryView> {
 
   @override
   Widget build(BuildContext context) {
+    final hasScope = UiUtilitySyncScope.hasScope(context);
     if (widget.read == null) {
+      if (hasScope) UiUtilitySyncScope.publish(context, _syncKey, null);
       return const UiStatePanel(
         icon: Icons.block_outlined,
         title: '当前账号未提供宿舍查询服务',
+      );
+    }
+    if (hasScope) {
+      UiUtilitySyncScope.publish(
+        context,
+        _syncKey,
+        UiUtilitySyncState(
+          onRefresh: _load,
+          busy: _loading || widget.connecting,
+          updatedAt: _result?.evidence?.fetchedAt,
+        ),
       );
     }
     final result = _result;
@@ -179,7 +201,7 @@ class _DormitoryViewState extends State<DormitoryView> {
         ),
       );
     }
-    final desktop = !uiIsTouchPlatform(context);
+    final showInlineRefresh = !uiIsTouchPlatform(context) && !hasScope;
     final colors = Theme.of(context).colorScheme;
     return PullToRefresh(
       onRefresh: _load,
@@ -188,22 +210,14 @@ class _DormitoryViewState extends State<DormitoryView> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: UbaaTheme.pageInsets(context, top: 12),
         children: [
-          if (_loading) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(2),
-              child: const LinearProgressIndicator(),
-            ),
-            const SizedBox(height: 8),
-          ],
-          if (desktop) ...[
+          if (_loading && !hasScope) const LoadingPlaceholder(compact: true),
+          if (showInlineRefresh) ...[
             Align(
               alignment: Alignment.centerRight,
               child: IconButton(
                 tooltip: '刷新',
                 onPressed: _loading || widget.connecting ? null : _load,
-                icon: _loading
-                    ? const LoadingGlyph()
-                    : const Icon(Icons.refresh),
+                icon: const Icon(Icons.refresh),
               ),
             ),
             const SizedBox(height: 4),
@@ -309,7 +323,7 @@ class _CardHeader extends StatelessWidget {
           height: 40,
           decoration: BoxDecoration(
             color: colors.primaryContainer,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
           ),
           child: Icon(icon, size: 20, color: colors.onPrimaryContainer),
         ),

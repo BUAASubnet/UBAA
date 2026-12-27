@@ -22,6 +22,15 @@ extension _AgendaToolbar on AgendaViewState {
         child: Row(
           children: [
             Expanded(child: _buildPeriodTitle(Theme.of(context))),
+            UiSyncStatus(
+              busy:
+                  !pulling && ((loading && result != null) || schoolRefreshing),
+              onShowDetails: available ? dataSheet : null,
+              onRefresh: !uiIsTouchPlatform(context) && available
+                  ? _refreshAgenda
+                  : null,
+              refreshTooltip: '刷新日程',
+            ),
             IconButton(
               tooltip: '搜索日程',
               isSelected: searchVisible,
@@ -248,52 +257,46 @@ extension _AgendaToolbar on AgendaViewState {
   Widget _buildAgendaHeader({
     required bool wide,
     required List<AgendaEntry> filtered,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      if (searchVisible)
+  }) {
+    final gutter = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
+    final edgeOffset = (gutter - 8).clamp(0.0, gutter);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (searchVisible)
+          Padding(
+            padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 8),
+            child: UiSearchField(
+              key: const ValueKey('agenda-search'),
+              controller: searchField,
+              focusNode: searchFocus,
+              hintText: '搜索标题、备注或地点',
+              onChanged: (value) => update(() => search = value),
+            ),
+          ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: UiSearchField(
-            key: const ValueKey('agenda-search'),
-            controller: searchField,
-            focusNode: searchFocus,
-            hintText: '搜索标题、备注或地点',
-            onChanged: (value) => update(() => search = value),
-          ),
+          padding: EdgeInsets.fromLTRB(edgeOffset, 0, gutter, 0),
+          child: viewControls(),
         ),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: viewControls(),
-      ),
-      if (!wide && mode == AgendaViewMode.list)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
-          child: AgendaDateStrip(
-            date: focusDate,
-            today: agendaDay(now),
-            entries: filtered,
-            onSelected: goDate,
-            onSwipe: move,
-            colorOf: (e) => agendaSourceColor(e, Theme.of(context).colorScheme),
+        if (!wide && mode == AgendaViewMode.list)
+          Padding(
+            padding: EdgeInsets.fromLTRB(edgeOffset, 2, edgeOffset, 4),
+            child: AgendaDateStrip(
+              date: focusDate,
+              today: agendaDay(now),
+              entries: filtered,
+              onSelected: goDate,
+              onSwipe: move,
+              colorOf: (e) =>
+                  agendaSourceColor(e, Theme.of(context).colorScheme),
+            ),
           ),
-        ),
-      if (available) statusLine(),
-      ...notices(),
-      // 读取进度统一使用线性进度条，下拉期间已有下拉指示器不重复显示。
-      if (loading && !pulling)
-        const Padding(
-          padding: EdgeInsets.only(top: 2, bottom: 3),
-          child: LinearProgressIndicator(
-            key: ValueKey('agenda-sync-progress'),
-            minHeight: 3,
-            backgroundColor: Colors.transparent,
-          ),
-        )
-      else
+        if (available) statusLine(),
+        ...notices(),
         const SizedBox(height: 8),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 final class AgendaDisplayOptions {

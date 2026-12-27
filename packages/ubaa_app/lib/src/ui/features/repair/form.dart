@@ -633,11 +633,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
                         }
                       : null,
                 ),
-                if (_directoryLoading)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 12),
-                    child: LinearProgressIndicator(),
-                  ),
+                if (_directoryLoading) const LoadingPlaceholder(compact: true),
                 if (_directoryError case final error?)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
@@ -827,15 +823,21 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
                             fit: StackFit.expand,
                             children: [
                               ClipRRect(
-                                borderRadius: BorderRadius.circular(10),
+                                borderRadius: BorderRadius.circular(
+                                  UbaaTheme.controlRadius,
+                                ),
                                 child: Image.memory(
                                   photo.preview,
                                   fit: BoxFit.cover,
                                   cacheWidth: _previewSize,
                                   cacheHeight: _previewSize,
-                                  errorBuilder: (_, _, _) => const ColoredBox(
-                                    color: Colors.black12,
-                                    child: Icon(Icons.broken_image_outlined),
+                                  errorBuilder: (context, _, _) => ColoredBox(
+                                    color: UbaaTheme.insetFill(
+                                      Theme.of(context).colorScheme,
+                                    ),
+                                    child: const Icon(
+                                      Icons.broken_image_outlined,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -844,11 +846,9 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
                                 right: 2,
                                 child: IconButton(
                                   tooltip: '移除照片',
-                                  visualDensity: VisualDensity.compact,
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 28,
-                                    minHeight: 28,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: kMinInteractiveDimension,
+                                    height: kMinInteractiveDimension,
                                   ),
                                   style: IconButton.styleFrom(
                                     backgroundColor: Theme.of(context)
@@ -859,7 +859,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
                                   onPressed: editable
                                       ? () => _removePhoto(index)
                                       : null,
-                                  icon: const Icon(Icons.close, size: 16),
+                                  icon: const Icon(Icons.close, size: 20),
                                 ),
                               ),
                             ],

@@ -110,6 +110,7 @@ class UbaaTheme {
   static Color accentPrimary(UbaaAccent accent, Brightness brightness) =>
       accent.retint(brightness == Brightness.dark ? _darkPrimary : seedColor);
   static const double pageMaxWidth = 1040;
+  static const double narrowPageMaxWidth = 840;
   static const double cardRadius = 16;
   static const double controlRadius = 12;
   static const double appBarHeightCompact = 56;

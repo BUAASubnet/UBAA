@@ -123,7 +123,8 @@ void main() {
       expect(find.textContaining('12月1日'), findsOneWidget);
       expect(find.text('续借 1 次'), findsOneWidget);
       expect(find.text('可续借 2 次'), findsOneWidget);
-      expect(find.text('馆藏地  合成馆藏地'), findsOneWidget);
+      expect(find.text('馆藏地'), findsOneWidget);
+      expect(find.text('合成馆藏地'), findsOneWidget);
       expect(find.text('共 1 本在借'), findsOneWidget);
     });
   });

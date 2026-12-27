@@ -7,6 +7,7 @@ import 'package:ubaa_app/domain.dart';
 import '../../../store/resource_slot.dart';
 import '../../common/resource_page_scaffold.dart';
 import '../../common/slot_visibility_scope.dart';
+import '../../common/state_panel.dart';
 import '../../shared/refresh.dart' show RefreshViewport;
 import '../../theme.dart' show UbaaTheme;
 import '../../write_callbacks.dart' show SigninCallbacks, emptySigninCallbacks;
@@ -120,36 +121,47 @@ class _SigninPageState extends State<SigninPage> {
           },
           onRetry: () => unawaited(widget.onRefresh()),
           onRefresh: widget.onRefresh,
-          header: Padding(
-            padding: UbaaTheme.pageInsets(context, top: 8, bottom: 4),
-            child: SegmentedButton<SigninFilter>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment<SigninFilter>(
-                  value: SigninFilter.all,
-                  label: Text('全部'),
+          header: state.data?.data.isEmpty != false
+              ? null
+              : Padding(
+                  padding: UbaaTheme.pageInsets(context, top: 8, bottom: 4),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<SigninFilter>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment<SigninFilter>(
+                          value: SigninFilter.all,
+                          label: Text('全部'),
+                        ),
+                        ButtonSegment<SigninFilter>(
+                          value: SigninFilter.pending,
+                          label: Text('未签到'),
+                        ),
+                        ButtonSegment<SigninFilter>(
+                          value: SigninFilter.completed,
+                          label: Text('已签到'),
+                        ),
+                      ],
+                      selected: {_filter},
+                      onSelectionChanged: (selection) {
+                        final next = selection.single;
+                        if (next != _filter) setState(() => _filter = next);
+                      },
+                    ),
+                  ),
                 ),
-                ButtonSegment<SigninFilter>(
-                  value: SigninFilter.pending,
-                  label: Text('未上课'),
-                ),
-                ButtonSegment<SigninFilter>(
-                  value: SigninFilter.completed,
-                  label: Text('已上课'),
-                ),
-              ],
-              selected: {_filter},
-              onSelectionChanged: (selection) {
-                final next = selection.single;
-                if (next != _filter) setState(() => _filter = next);
-              },
-            ),
-          ),
           builder: (context, courses, writesEnabled) {
             final visible = _applyFilter(courses);
             if (visible.isEmpty) {
-              return const RefreshViewport(
-                child: Center(child: Text('没有匹配的课程')),
+              return RefreshViewport(
+                child: UiStatePanel.noMatches(
+                  title: '没有匹配的课程',
+                  action: _filter != SigninFilter.all ? '显示全部' : null,
+                  onReset: _filter != SigninFilter.all
+                      ? () => setState(() => _filter = SigninFilter.all)
+                      : null,
+                ),
               );
             }
             return SigninCourseList(

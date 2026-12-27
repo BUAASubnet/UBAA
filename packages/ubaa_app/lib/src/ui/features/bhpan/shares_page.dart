@@ -13,6 +13,7 @@ import '../../shared/refresh.dart';
 import '../../shared/loading.dart';
 import '../../shared/when.dart' show uiClock, uiFullDay;
 import '../../common/state_panel.dart';
+import '../../theme.dart';
 
 /// 有效期的展示文字；过期时第二项为 true。
 (String, bool) bhpanShareExpiry(
@@ -210,7 +211,7 @@ class _BhpanSharesPageState extends State<BhpanSharesPage> {
                   color: (expired ? colors.error : colors.primary).withValues(
                     alpha: .12,
                   ),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
                 ),
                 child: Icon(
                   expired ? Icons.link_off : Icons.link,

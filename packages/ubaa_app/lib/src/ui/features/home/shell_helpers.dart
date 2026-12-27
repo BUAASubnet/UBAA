@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../common/error_card.dart'
     show UiDiagnosticsScope, uiErrorDetailsAction;
+import '../../common/tag.dart' show UiTag, UiTagTone;
+import '../../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import '../../shared/feedback.dart';
 import '../../shared/sync_status.dart' show uiFormatSyncTime, uiOldestUpdate;
 
@@ -81,6 +83,16 @@ String _sourceStatus(FeatureId feature, SlotState<ReadResult<dynamic>> slot) {
   };
 }
 
+UiTagTone _sourceTone(SlotState<ReadResult<dynamic>> slot) {
+  if (_slotError(slot) != null) return UiTagTone.error;
+  if (slot.isBusy || _slotRefining(slot)) return UiTagTone.primary;
+  if (!slot.hasData) return UiTagTone.neutral;
+  if (slot.data?.evidence?.complete == false || slot.stale) {
+    return UiTagTone.warning;
+  }
+  return UiTagTone.neutral;
+}
+
 void showHomeSyncDetails(
   BuildContext context,
   HomeState home, {
@@ -101,145 +113,181 @@ void showHomeSyncDetails(
     _ => null,
   };
   final login = UiDiagnosticsScope.of(context)?.onLogin;
-  showDialog<void>(
-    context: context,
-    builder: (dialogContext) {
+  showUiSheet<void>(
+    context,
+    builder: (sheetContext) {
+      final theme = Theme.of(sheetContext);
+      final colors = theme.colorScheme;
+      final muted = theme.textTheme.bodySmall?.copyWith(
+        color: colors.onSurfaceVariant,
+      );
       final projectionDetails = uiErrorDetailsAction(
-        dialogContext,
+        sheetContext,
         projectionIssue,
       );
       final showProjectionLogin =
           projectionIssue != null &&
           projectionIssue.action == UiErrorAction.login &&
           login != null;
-      return AlertDialog(
-        title: const Text('首页更新状态'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final MapEntry(key: feature, value: slot) in entries.entries)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('${feature.title}：${_sourceStatus(feature, slot)}'),
-                      if (_slotError(slot) case final error?) ...[
-                        Text(
-                          error.message,
-                          style: Theme.of(dialogContext).textTheme.bodySmall,
-                        ),
-                        if (slot.data?.evidence != null ||
-                            (slot.updatedAt != null && slot.hasData))
-                          const Text('正在显示上次数据'),
-                        Wrap(
-                          children: [
-                            if (error.action == UiErrorAction.login &&
-                                login != null)
-                              TextButton(
-                                onPressed: () {
-                                  Navigator.pop(dialogContext);
-                                  if (context.mounted) login(context);
-                                },
-                                child: const Text('重新登录'),
-                              )
-                            else if (!home.offline && retrySource != null)
-                              TextButton(
-                                onPressed: () {
-                                  Navigator.pop(dialogContext);
-                                  retrySource(feature);
-                                },
-                                child: const Text('重新获取'),
-                              ),
-                            if (uiErrorDetailsAction(dialogContext, error)
-                                case final action?)
-                              TextButton(
-                                onPressed: action,
-                                child: const Text('错误详情'),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              if (home.scheduleWeeks?.data != null || weeksError != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('当前教学周：${weeksError?.title ?? '已取得数据'}'),
-                      if (weeksError != null) ...[
-                        Text(
-                          weeksError.message,
-                          style: Theme.of(dialogContext).textTheme.bodySmall,
-                        ),
-                        if ((weeksError.action == UiErrorAction.login &&
-                                login != null) ||
-                            uiErrorDetailsAction(dialogContext, weeksError) !=
-                                null)
-                          Wrap(
-                            children: [
-                              if (weeksError.action == UiErrorAction.login &&
-                                  login != null)
-                                TextButton(
-                                  onPressed: () {
-                                    Navigator.pop(dialogContext);
-                                    if (context.mounted) login(context);
-                                  },
-                                  child: const Text('重新登录'),
-                                ),
-                              if (uiErrorDetailsAction(
-                                    dialogContext,
-                                    weeksError,
-                                  )
-                                  case final action?)
-                                TextButton(
-                                  onPressed: action,
-                                  child: const Text('错误详情'),
-                                ),
-                            ],
-                          ),
-                      ],
-                    ],
-                  ),
-                ),
-              if (projectionIssue != null &&
-                  (showProjectionLogin || projectionDetails != null)) ...[
-                Text('待办更新失败：${projectionIssue.message}'),
+      final items = <Widget>[
+        for (final MapEntry(key: feature, value: slot) in entries.entries)
+          _SyncDetailItem(
+            title: feature.title,
+            tag: UiTag(_sourceStatus(feature, slot), tone: _sourceTone(slot)),
+            body: [
+              if (_slotError(slot) case final error?) ...[
+                Text(error.message, style: muted),
+                if (slot.data?.evidence != null ||
+                    (slot.updatedAt != null && slot.hasData))
+                  Text('正在显示上次数据', style: muted),
                 Wrap(
+                  spacing: 4,
                   children: [
-                    if (showProjectionLogin)
+                    if (error.action == UiErrorAction.login && login != null)
                       TextButton(
                         onPressed: () {
-                          Navigator.pop(dialogContext);
+                          Navigator.pop(sheetContext);
                           if (context.mounted) login(context);
                         },
                         child: const Text('重新登录'),
-                      ),
-                    if (projectionDetails != null)
+                      )
+                    else if (!home.offline && retrySource != null)
                       TextButton(
-                        onPressed: projectionDetails,
-                        child: const Text('错误详情'),
+                        onPressed: () {
+                          Navigator.pop(sheetContext);
+                          retrySource(feature);
+                        },
+                        child: const Text('重新获取'),
                       ),
+                    if (uiErrorDetailsAction(sheetContext, error)
+                        case final action?)
+                      TextButton(onPressed: action, child: const Text('错误详情')),
                   ],
                 ),
               ],
             ],
           ),
-        ),
+        if (home.scheduleWeeks?.data != null || weeksError != null)
+          _SyncDetailItem(
+            title: '当前教学周：${weeksError?.title ?? '已取得数据'}',
+            tag: UiTag(
+              weeksError != null ? '更新失败' : '已更新',
+              tone: weeksError != null ? UiTagTone.error : UiTagTone.neutral,
+            ),
+            body: [
+              if (weeksError != null) ...[
+                Text(weeksError.message, style: muted),
+                if ((weeksError.action == UiErrorAction.login &&
+                        login != null) ||
+                    uiErrorDetailsAction(sheetContext, weeksError) != null)
+                  Wrap(
+                    spacing: 4,
+                    children: [
+                      if (weeksError.action == UiErrorAction.login &&
+                          login != null)
+                        TextButton(
+                          onPressed: () {
+                            Navigator.pop(sheetContext);
+                            if (context.mounted) login(context);
+                          },
+                          child: const Text('重新登录'),
+                        ),
+                      if (uiErrorDetailsAction(sheetContext, weeksError)
+                          case final action?)
+                        TextButton(
+                          onPressed: action,
+                          child: const Text('错误详情'),
+                        ),
+                    ],
+                  ),
+              ],
+            ],
+          ),
+        if (projectionIssue != null &&
+            (showProjectionLogin || projectionDetails != null))
+          _SyncDetailItem(
+            title: '待办更新失败：${projectionIssue.message}',
+            tag: const UiTag('更新失败', tone: UiTagTone.error),
+            body: [
+              Wrap(
+                spacing: 4,
+                children: [
+                  if (showProjectionLogin)
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(sheetContext);
+                        if (context.mounted) login(context);
+                      },
+                      child: const Text('重新登录'),
+                    ),
+                  if (projectionDetails != null)
+                    TextButton(
+                      onPressed: projectionDetails,
+                      child: const Text('错误详情'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+      ];
+      return UiSheetBody(
+        title: '首页更新状态',
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(sheetContext),
             child: const Text('关闭'),
           ),
+        ],
+        children: [
+          for (final (i, item) in items.indexed) ...[
+            if (i > 0) const Divider(height: 1),
+            item,
+          ],
         ],
       );
     },
   );
+}
+
+class _SyncDetailItem extends StatelessWidget {
+  const _SyncDetailItem({
+    required this.title,
+    required this.tag,
+    this.body = const [],
+  });
+
+  final String title;
+  final Widget tag;
+  final List<Widget> body;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(child: tag),
+            ],
+          ),
+          if (body.isNotEmpty) ...[const SizedBox(height: 4), ...body],
+        ],
+      ),
+    );
+  }
 }
 
 Future<void> importAgendaSchedule(

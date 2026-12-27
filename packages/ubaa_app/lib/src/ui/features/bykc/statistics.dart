@@ -9,6 +9,7 @@ import '../../../store/resource_slot.dart';
 import '../../../store/resource_store.dart';
 import '../../common/resource_page_scaffold.dart';
 import '../../common/slot_visibility_scope.dart';
+import '../../common/state_panel.dart';
 import '../../theme.dart';
 import 'display.dart' show uiBykcStatisticSearchValues;
 
@@ -157,6 +158,9 @@ class BykcStatisticsContent extends StatelessWidget {
     // 大类都相同（通常都是“博雅课程”）时不再逐行重复。
     final mixedParents =
         categories.map((c) => c.categoryName).toSet().length > 1;
+    final knownCategories = statistics.categories
+        .where((c) => c.qualified != null)
+        .toList(growable: false);
     return ListView(
       padding: UbaaTheme.pageInsets(context, top: 8),
       children: [
@@ -185,10 +189,9 @@ class BykcStatisticsContent extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                if (categories.where((c) => c.qualified != null).toList()
-                    case final known when known.isNotEmpty)
+                if (knownCategories.isNotEmpty)
                   Text(
-                    '达标 ${known.where((c) => c.qualified!).length}/${known.length} 类',
+                    '达标 ${knownCategories.where((c) => c.qualified!).length}/${knownCategories.length} 类',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onPrimaryContainer,
                     ),
@@ -221,9 +224,10 @@ class BykcStatisticsContent extends StatelessWidget {
                 ),
               ),
               if (categories.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text('没有匹配的分类统计'),
+                const UiStatePanel(
+                  compact: true,
+                  icon: Icons.search_off,
+                  title: '没有匹配的分类统计',
                 ),
               for (final category in categories) ...[
                 const Divider(height: 1),

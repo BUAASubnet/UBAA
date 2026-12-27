@@ -1,4 +1,6 @@
+import 'package:ubaa_app/src/ui/common/tag.dart' show UiTag;
 import 'package:ubaa_app/src/ui/features/home/shell_helpers.dart';
+import 'package:ubaa_app/src/ui/shared/dialogs/sheet.dart' show UiSheetBody;
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -204,6 +206,18 @@ void main() {
       of: find.byType(UiSyncStatus),
       matching: find.text(value),
     );
+    void expectSyncDetail(FeatureId feature, String status) {
+      final title = find.descendant(
+        of: find.byType(UiSheetBody),
+        matching: find.text(feature.title),
+      );
+      final row = find.ancestor(of: title, matching: find.byType(Row)).first;
+      expect(
+        find.descendant(of: row, matching: find.widgetWithText(UiTag, status)),
+        findsOneWidget,
+      );
+    }
+
     await withClock(Clock.fixed(now), () async {
       await mount(cache: true);
       expect(statusText('部分数据使用缓存'), findsNothing);
@@ -212,7 +226,7 @@ void main() {
       await tester.tap(statusText('部分更新失败'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('${FeatureId.exam.title}：更新失败：连接失败'), findsOneWidget);
+      expectSyncDetail(FeatureId.exam, '更新失败：连接失败');
       await tester.tap(find.text('重新获取'));
       expect(retries, [FeatureId.exam]);
       await tester.pump();
@@ -223,8 +237,8 @@ void main() {
       await tester.tap(statusText(staleLabel));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('${FeatureId.exam.title}：显示上次数据'), findsOneWidget);
-      expect(find.text('${FeatureId.schedule.title}：尚未更新'), findsOneWidget);
+      expectSyncDetail(FeatureId.exam, '显示上次数据');
+      expectSyncDetail(FeatureId.schedule, '尚未更新');
       await tester.tap(find.text('关闭'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -323,9 +337,24 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('${FeatureId.exam.title}：显示上次数据'), findsOneWidget);
-      expect(find.text('${FeatureId.schedule.title}：更新完成'), findsOneWidget);
-      expect(find.text('${FeatureId.ygdk.title}：部分数据未更新完整'), findsOneWidget);
+      void expectSyncDetail(FeatureId feature, String status) {
+        final title = find.descendant(
+          of: find.byType(UiSheetBody),
+          matching: find.text(feature.title),
+        );
+        final row = find.ancestor(of: title, matching: find.byType(Row)).first;
+        expect(
+          find.descendant(
+            of: row,
+            matching: find.widgetWithText(UiTag, status),
+          ),
+          findsOneWidget,
+        );
+      }
+
+      expectSyncDetail(FeatureId.exam, '显示上次数据');
+      expectSyncDetail(FeatureId.schedule, '更新完成');
+      expectSyncDetail(FeatureId.ygdk, '部分数据未更新完整');
     });
   });
 }

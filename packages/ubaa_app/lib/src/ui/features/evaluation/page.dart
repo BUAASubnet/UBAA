@@ -7,7 +7,6 @@ import 'package:ubaa_app/domain.dart';
 import '../../../store/resource_slot.dart';
 import '../../common/resource_page_scaffold.dart';
 import '../../common/slot_visibility_scope.dart';
-import '../../theme.dart' show UbaaTheme;
 import '../../write_callbacks.dart';
 import 'course_list.dart';
 
@@ -70,50 +69,47 @@ class _EvaluationPageState extends State<EvaluationPage> {
     super.dispose();
   }
 
-  Widget _buildOverview(
+  Widget? _buildOverview(
     BuildContext context,
     EvaluationCoursesResponse data,
     bool complete,
   ) {
     final progress = data.progress;
-    if (data.failedScopes.isNotEmpty || progress.totalCourses <= 0) {
-      return const SizedBox.shrink();
+    if (!complete ||
+        data.failedScopes.isNotEmpty ||
+        progress.totalCourses <= 0) {
+      return null;
     }
-    return Padding(
-      padding: UbaaTheme.pageInsets(context, top: 12, bottom: 0),
-      child: SizedBox(
-        width: double.infinity,
-        child: Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('评教进度', style: Theme.of(context).textTheme.titleSmall),
-                const SizedBox(height: 8),
-                if (complete)
-                  Wrap(
-                    spacing: 16,
-                    runSpacing: 4,
-                    children: [
-                      Text(
-                        '已评 ${progress.evaluatedCourses} / ${progress.totalCourses} 门',
-                      ),
-                      Text('待评 ${progress.pendingCourses} 门'),
-                    ],
+    return SizedBox(
+      width: double.infinity,
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('评教进度', style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 16,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    '已评 ${progress.evaluatedCourses} / ${progress.totalCourses} 门',
                   ),
-                if (complete &&
-                    progress.evaluatedCourses >= 0 &&
-                    progress.evaluatedCourses <= progress.totalCourses)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: LinearProgressIndicator(
-                      value: progress.evaluatedCourses / progress.totalCourses,
-                    ),
+                  Text('待评 ${progress.pendingCourses} 门'),
+                ],
+              ),
+              if (progress.evaluatedCourses >= 0 &&
+                  progress.evaluatedCourses <= progress.totalCourses)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: LinearProgressIndicator(
+                    value: progress.evaluatedCourses / progress.totalCourses,
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
       ),
@@ -148,11 +144,10 @@ class _EvaluationPageState extends State<EvaluationPage> {
                 },
                 onRetry: () => unawaited(widget.onRefresh()),
                 onRefresh: widget.onRefresh,
-                overviewBuilder: (context, data) =>
-                    _buildOverview(context, data, complete),
                 builder: (context, data, _) => EvaluationCourseList(
                   response: data,
                   filter: _searchText,
+                  header: _buildOverview(context, data, complete),
                   canExecuteWrites: state.canExecuteWrites,
                   writeBusy: widget.writeBusy,
                   onSubmit: widget.onSubmit,

@@ -34,7 +34,13 @@ void main() {
         expect(backend.attempts, 1);
         expect(backend.lastQuery, same(originalQuery));
         if (closeEditor) {
-          await tester.tap(find.text('取消'));
+          expect(
+            tester
+                .widget<TextButton>(find.widgetWithText(TextButton, '取消'))
+                .onPressed,
+            isNull,
+          );
+          Navigator.of(tester.element(title)).pop();
           await tester.pumpAndSettle();
           expect(title, findsNothing);
         }

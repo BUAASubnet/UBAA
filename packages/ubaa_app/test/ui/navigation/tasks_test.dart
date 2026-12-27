@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/src/ui/features/signin/page.dart' show SigninFilter;
 import 'package:ubaa_app/src/ui/shared/feature_catalog.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/navigation.dart';
@@ -198,7 +199,7 @@ void main() {
         expect(find.byType(NavigationRail), findsOneWidget);
         final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
         expect(rail.extended, isFalse);
-        expect(rail.labelType, NavigationRailLabelType.none);
+        expect(rail.labelType, NavigationRailLabelType.all);
       } else {
         expect(find.widgetWithText(ListTile, '校园'), findsOneWidget);
       }
@@ -217,8 +218,15 @@ void _expectToolbar(FeatureId feature, String? hint, bool filter) {
     expect(find.text(hint), findsOneWidget, reason: feature.name);
   }
   if (feature == FeatureId.signin) {
-    expect(find.text('未上课'), findsOneWidget);
-    expect(find.text('已上课'), findsOneWidget);
+    final segments = find.byType(SegmentedButton<SigninFilter>);
+    expect(
+      find.descendant(of: segments, matching: find.text('未签到')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: segments, matching: find.text('已签到')),
+      findsOneWidget,
+    );
   } else if (feature == FeatureId.evaluation) {
     expect(find.textContaining('待评 1'), findsWidgets);
     expect(find.textContaining('已评'), findsWidgets);

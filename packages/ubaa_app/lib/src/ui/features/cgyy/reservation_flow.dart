@@ -14,7 +14,7 @@ import '../../common/slot_visibility_scope.dart';
 import '../../common/state_panel.dart';
 import '../../shared/layout/page_transition.dart' show uiIsRouteEnteringOf;
 import '../../shared/loading.dart' show LoadingPlaceholder;
-import '../../shared/refresh.dart' show PullToRefresh;
+import '../../shared/refresh.dart' show PullToRefresh, RefreshViewport;
 import '../../shared/when.dart' show uiCampusNow, uiDay, uiWeekdayLabel;
 import '../../theme.dart';
 import '../../write/cgyy/draft.dart' show CgyyFormContext;
@@ -503,22 +503,26 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
         return const LoadingPlaceholder();
       }
       if (sitesState.issue case final issue?) {
-        return Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: FriendlyErrorCard(
-                error: issue,
-                onRetry: () => unawaited(refresh()),
+        return RefreshViewport(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: FriendlyErrorCard(
+                  error: issue,
+                  onRetry: () => unawaited(refresh()),
+                ),
               ),
             ),
           ),
         );
       }
-      return UiStatePanel(
-        icon: Icons.meeting_room_outlined,
-        title: widget.hangzhouVenue ? '暂无杭州空间场馆' : '暂无研讨室预约站点',
+      return RefreshViewport(
+        child: UiStatePanel(
+          icon: Icons.meeting_room_outlined,
+          title: widget.hangzhouVenue ? '暂无杭州空间场馆' : '暂无研讨室预约站点',
+        ),
       );
     }
 
@@ -534,22 +538,26 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
                   (_busy || (_site == null && _visibleSites.isNotEmpty))
               ? const LoadingPlaceholder()
               : day == null && dayIssue != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 560),
-                      child: FriendlyErrorCard(
-                        error: dayIssue,
-                        onRetry: () => unawaited(refresh()),
+              ? RefreshViewport(
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 560),
+                        child: FriendlyErrorCard(
+                          error: dayIssue,
+                          onRetry: () => unawaited(refresh()),
+                        ),
                       ),
                     ),
                   ),
                 )
               : day == null
-              ? UiStatePanel(
-                  icon: Icons.meeting_room_outlined,
-                  title: widget.hangzhouVenue ? '当前暂无可预约时段' : '当前暂无研讨室时段',
+              ? RefreshViewport(
+                  child: UiStatePanel(
+                    icon: Icons.meeting_room_outlined,
+                    title: widget.hangzhouVenue ? '当前暂无可预约时段' : '当前暂无研讨室时段',
+                  ),
                 )
               : !_readyAfterTransition && uiIsRouteEnteringOf(context)
               ? const LoadingPlaceholder()

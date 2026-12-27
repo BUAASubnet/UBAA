@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../theme.dart';
+
 final _cmSuffixPattern = RegExp(r'\s*(?:厘米|cm)$', caseSensitive: false);
 
 class HealthCloudEvents extends StatelessWidget {
@@ -29,7 +31,7 @@ class HealthCloudEvents extends StatelessWidget {
       final gap = (gridWidth * .034).clamp(10.0, 20.0);
       final columns = gridWidth >= math.max(268, textHeight * 18) ? 2 : 1;
       final width = (gridWidth - gap * (columns - 1)) / columns;
-      final height = ((viewportHeight - 20 - gap) / 2).clamp(104.0, 168.0);
+      final height = ((viewportHeight - 20 - gap) / 2).clamp(96.0, 132.0);
       return Center(
         child: SizedBox(
           width: gridWidth,
@@ -67,20 +69,15 @@ class _EventCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
     final status = event.status;
     final (background, foreground, label) = switch (status) {
       HealthCloudGrade.pass => (
-        dark ? const Color(0xff146b53) : const Color(0xff00765a),
-        Colors.white,
+        UbaaTheme.success(colors),
+        colors.surface,
         '及格',
       ),
-      HealthCloudGrade.fail => (
-        dark ? const Color(0xffa63239) : const Color(0xffbd202d),
-        Colors.white,
-        '不及格',
-      ),
-      HealthCloudGrade.missing => (const Color(0xff6d7178), Colors.white, '缺项'),
+      HealthCloudGrade.fail => (colors.error, colors.onError, '不及格'),
+      HealthCloudGrade.missing => (colors.secondary, colors.onSecondary, '缺项'),
       HealthCloudGrade.unknown => (
         colors.surfaceContainerHighest,
         colors.onSurfaceVariant,
@@ -101,42 +98,39 @@ class _EventCard extends StatelessWidget {
         '${value.substring(0, value.length - 1)}″',
       (_, final String value) => value.replaceFirst(_cmSuffixPattern, 'cm'),
     };
-    final badgeSize = (minHeight * .30).clamp(40.0, 50.0);
-    const radius = BorderRadius.all(Radius.circular(11));
-    return ClipRRect(
-      borderRadius: radius,
+    final badgeSize = (minHeight * .30).clamp(34.0, 42.0);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      margin: EdgeInsets.zero,
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: minHeight),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border.all(color: colors.outlineVariant),
-            borderRadius: radius,
-          ),
-          child: LayoutBuilder(
-            builder: (context, constraints) => Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.fromSTEB(
-                          14,
-                          12,
-                          8,
-                          0,
-                        ),
-                        child: Text(
-                          event.name,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+        child: LayoutBuilder(
+          builder: (context, constraints) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        14,
+                        12,
+                        8,
+                        0,
+                      ),
+                      child: Text(
+                        event.name,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                    Semantics(
+                  ),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 10, end: 10),
+                    child: Semantics(
                       label:
                           points == null || status == HealthCloudGrade.missing
                           ? label
@@ -150,47 +144,45 @@ class _EventCard extends StatelessWidget {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: background,
-                          borderRadius: const BorderRadiusDirectional.only(
-                            bottomStart: Radius.circular(7),
-                          ),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
-                          vertical: 6,
+                          vertical: 4,
                         ),
                         child: Text(
                           badge,
                           style: theme.textTheme.titleMedium?.copyWith(
                             color: foreground,
-                            fontSize: badgeSize * .40,
+                            fontSize: badgeSize * .42,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
                     ),
-                  ],
-                ),
-                Padding(
-                  padding: EdgeInsetsDirectional.fromSTEB(
-                    14,
-                    8,
-                    10,
-                    (minHeight * .17).clamp(12.0, 28.0),
                   ),
-                  child: Text(
-                    result,
-                    semanticsLabel: event.name == '50米跑' ? rawResult : null,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      color: rawResult == null
-                          ? colors.onSurfaceVariant
-                          : colors.primary,
-                      fontSize: (constraints.maxWidth * .134).clamp(24.0, 40.0),
-                      fontWeight: FontWeight.w600,
-                    ),
+                ],
+              ),
+              Padding(
+                padding: EdgeInsetsDirectional.fromSTEB(
+                  14,
+                  8,
+                  10,
+                  (minHeight * .14).clamp(12.0, 18.0),
+                ),
+                child: Text(
+                  result,
+                  semanticsLabel: event.name == '50米跑' ? rawResult : null,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    color: rawResult == null
+                        ? colors.onSurfaceVariant
+                        : colors.primary,
+                    fontSize: (constraints.maxWidth * .12).clamp(24.0, 34.0),
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

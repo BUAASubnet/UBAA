@@ -16,6 +16,13 @@ final _mailWebmailEntryUri = Uri.parse('$_mailWebmailOrigin/');
 const _mailAltpwdFragment = 'setting.security.altpwd';
 const _mailMaxAppPasswords = 6;
 
+/// 北航网页邮箱电脑版标准桌面浏览器 UA（避免移动端 UA 触发 302 跳转至 `/coremail/xphone`）。
+@visibleForTesting
+const mailDesktopUserAgent =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
+    'AppleWebKit/537.36 (KHTML, like Gecko) '
+    'Chrome/131.0.0.0 Safari/537.36';
+
 @visibleForTesting
 bool isMailWebmailOrigin(String? rawUrl) {
   if (rawUrl == null || rawUrl.isEmpty) return false;
@@ -33,12 +40,25 @@ bool isMailCoremailPortalUrl(String? rawUrl) {
   return uri.path == '/coremail/XT/index.jsp';
 }
 
+/// 从初始邮箱或学号中提取用于预填网页登录 `#uid` 的用户名本地部分。
 @visibleForTesting
-bool isCoremailSuccessEnvelope(Object? result) {
-  if (result is! Map) return false;
-  final code = result['code'];
-  if (code is String) return code.trim() == 'S_OK';
-  return result['ok'] == true || result['success'] == true;
+String? extractMailWebmailLoginUid(String? initialEmail) {
+  final raw = initialEmail?.trim();
+  if (raw == null || raw.isEmpty) return null;
+  final normalized = normalizeBuaaMailAddress(raw);
+  if (normalized == null) return null;
+  final at = normalized.indexOf('@');
+  if (at <= 0) return null;
+  return normalized.substring(0, at);
+}
+
+bool _hasCoremailFailureStatus(Map<Object?, Object?> map) {
+  if (map.containsKey('code')) {
+    final code = map['code']?.toString().trim();
+    if (code != 'S_OK') return true;
+  }
+  if (map['ok'] == false || map['success'] == false) return true;
+  return false;
 }
 
 bool _isCoremailStatusToken(String value) {
@@ -53,15 +73,16 @@ String? _validAppPasswordCandidate(Object? value) {
   return trimmed;
 }
 
-int? _extractCountFromPayload(Object? payload) {
-  if (payload is List) return payload.length;
+List<Object?>? _extractAltPwdList(Object? payload) {
+  if (payload is List) return payload.cast<Object?>();
   if (payload is Map) {
+    if (_hasCoremailFailureStatus(payload)) return null;
     for (final key in const ['var', 'data', 'items', 'list', 'pwds']) {
       if (!payload.containsKey(key)) continue;
       final value = payload[key];
-      if (value is List) return value.length;
+      if (value is List) return value.cast<Object?>();
       if (value is Map) {
-        final nested = _extractCountFromPayload(value);
+        final nested = _extractAltPwdList(value);
         if (nested != null) return nested;
       }
     }
@@ -73,47 +94,52 @@ String? _extractPasswordFromPayload(Object? payload) {
   final direct = _validAppPasswordCandidate(payload);
   if (direct != null) return direct;
   if (payload is Map) {
-    for (final key in const ['pwd', 'password', 'appPwd', 'passwd', 'value']) {
-      final candidate = _validAppPasswordCandidate(payload[key]);
-      if (candidate != null) return candidate;
-    }
+    if (_hasCoremailFailureStatus(payload)) return null;
     for (final key in const ['var', 'data', 'result']) {
       if (!payload.containsKey(key)) continue;
       final nested = _extractPasswordFromPayload(payload[key]);
       if (nested != null) return nested;
     }
+    for (final key in const ['pwd', 'password', 'appPwd', 'passwd', 'value']) {
+      final candidate = _validAppPasswordCandidate(payload[key]);
+      if (candidate != null) return candidate;
+    }
   }
   return null;
 }
 
 @visibleForTesting
-int? extractCoremailPasswordCount(Object? result) {
-  if (!isCoremailSuccessEnvelope(result)) return null;
-  final map = result as Map;
-  if (map.containsKey('var')) {
-    return _extractCountFromPayload(map['var']);
-  }
-  return _extractCountFromPayload(map);
-}
+int? extractCoremailPasswordCount(Object? result) =>
+    _extractAltPwdList(result)?.length;
 
 @visibleForTesting
 String? extractCoremailGeneratedPassword(Object? result) {
-  if (!isCoremailSuccessEnvelope(result)) return null;
-  final map = result as Map;
-  if (map.containsKey('var')) {
-    final fromVar = _extractPasswordFromPayload(map['var']);
-    if (fromVar != null) return fromVar;
+  if (result is Map && _hasCoremailFailureStatus(result)) return null;
+  return _extractPasswordFromPayload(result);
+}
+
+/// 从 `!altpwd` 返回列表中收集已有条目 `name`（不区分大小写），依次挑选第一个未占用的名称：
+/// `UBAA` → `UBAA-2` → `UBAA-3` → ...
+@visibleForTesting
+String pickNextUbaaAppPasswordName(Object? altpwdResult) {
+  final items = _extractAltPwdList(altpwdResult);
+  final used = <String>{};
+  if (items != null) {
+    for (final entry in items) {
+      if (entry is Map) {
+        final rawName = entry['name'];
+        if (rawName is String) {
+          final trimmed = rawName.trim();
+          if (trimmed.isNotEmpty) used.add(trimmed.toLowerCase());
+        }
+      }
+    }
   }
-  for (final key in const ['data', 'result']) {
-    if (!map.containsKey(key)) continue;
-    final nested = _extractPasswordFromPayload(map[key]);
-    if (nested != null) return nested;
+  if (!used.contains('ubaa')) return 'UBAA';
+  for (var i = 2; ; i++) {
+    final candidate = 'UBAA-$i';
+    if (!used.contains(candidate.toLowerCase())) return candidate;
   }
-  for (final key in const ['pwd', 'password', 'appPwd', 'passwd', 'value']) {
-    final candidate = _validAppPasswordCandidate(map[key]);
-    if (candidate != null) return candidate;
-  }
-  return null;
 }
 
 /// 移动四端（Android/iOS/macOS/HarmonyOS）内嵌 WebView 引导生成 UBAA 专用密码页。
@@ -140,6 +166,7 @@ class _MailWebViewAuthPageState extends State<MailWebViewAuthPage> {
   String _currentUrl = _mailWebmailEntryUri.toString();
   int _progress = 0;
   bool _inPortal = false;
+  bool _prefilledUid = false;
   bool _navigatedToAltpwd = false;
   bool _busy = false;
   bool _addSubmitted = false;
@@ -158,8 +185,9 @@ class _MailWebViewAuthPageState extends State<MailWebViewAuthPage> {
       if (capability.isAvailable) {
         _controller = capability.createController(
           initialUrl: _mailWebmailEntryUri,
+          userAgent: mailDesktopUserAgent,
           onPageStarted: _onUrlUpdated,
-          onPageFinished: _onUrlUpdated,
+          onPageFinished: _onPageFinished,
           onUrlChanged: _onUrlUpdated,
           onProgress: (value) {
             if (mounted) setState(() => _progress = value);
@@ -232,6 +260,40 @@ class _MailWebViewAuthPageState extends State<MailWebViewAuthPage> {
     if (changed) setState(() {});
   }
 
+  void _onPageFinished(String url) {
+    _onUrlUpdated(url);
+    if (!mounted || _prefilledUid || _inPortal) return;
+    if (!isMailWebmailOrigin(url) || isMailCoremailPortalUrl(url)) return;
+    final uid = extractMailWebmailLoginUid(widget.initialEmail);
+    if (uid == null || uid.isEmpty) return;
+    _prefilledUid = true;
+    unawaited(_prefillLoginUid(uid));
+  }
+
+  Future<void> _prefillLoginUid(String uid) async {
+    final controller = _controller;
+    if (controller == null) return;
+    final uidJson = jsonEncode(uid);
+    final prefillJs =
+        '''
+(function() {
+  try {
+    if (window.location.origin !== '$_mailWebmailOrigin') return;
+    var input = document.querySelector('#uid') || document.querySelector('input[name="uid"]');
+    if (!input || typeof input.value !== 'string' || input.value.trim() !== '') return;
+    input.value = $uidJson;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  } catch (_) {}
+})();
+''';
+    try {
+      await controller.runJavaScript(prefillJs);
+    } on Object {
+      // 预填失败不影响用户在网页内手动输入。
+    }
+  }
+
   Future<void> _navigateToAltpwd() async {
     final controller = _controller;
     if (controller == null) return;
@@ -268,26 +330,118 @@ class _MailWebViewAuthPageState extends State<MailWebViewAuthPage> {
       window.$slot = { done: true, error: 'wmcall_unavailable' };
       return;
     }
-    var finish = function(res) {
-      if (window.$slot && window.$slot.done) return;
-      var detectedEmail = '';
+    var safeClone = function(val, depth, seen) {
+      if (val === null || val === undefined) return null;
+      var t = typeof val;
+      if (t === 'string' || t === 'number' || t === 'boolean') return val;
+      if (t !== 'object' || depth > 6) return undefined;
+      for (var i = 0; i < seen.length; i++) {
+        if (seen[i] === val) return undefined;
+      }
+      seen.push(val);
       try {
-        if (window.gMain && typeof window.gMain.uid === 'string') {
-          detectedEmail = window.gMain.uid;
+        if (Array.isArray(val)) {
+          var arr = [];
+          for (var j = 0; j < val.length; j++) {
+            var item = safeClone(val[j], depth + 1, seen);
+            if (item !== undefined) arr.push(item);
+          }
+          return arr;
+        }
+        var obj = {};
+        var keys = Object.keys(val);
+        for (var k = 0; k < keys.length; k++) {
+          var key = keys[k];
+          try {
+            var cloned = safeClone(val[key], depth + 1, seen);
+            if (cloned !== undefined) obj[key] = cloned;
+          } catch (_) {}
+        }
+        return obj;
+      } finally {
+        seen.pop();
+      }
+    };
+    var collectAliases = function(src, out, seen) {
+      if (!src) return;
+      if (typeof src === 'string') {
+        var parts = src.split(/[,;\\s]+/);
+        for (var i = 0; i < parts.length; i++) {
+          var s = parts[i].trim();
+          if (s && /@buaa\\.edu\\.cn\$/i.test(s)) {
+            var k = s.toLowerCase();
+            if (!seen[k]) {
+              seen[k] = true;
+              out.push(s);
+            }
+          }
+        }
+        return;
+      }
+      if (Array.isArray(src)) {
+        for (var j = 0; j < src.length; j++) {
+          collectAliases(src[j], out, seen);
+        }
+        return;
+      }
+      if (typeof src === 'object') {
+        collectAliases(src.email || src.address || src.uid || src.mail, out, seen);
+      }
+    };
+    var readIdentity = function() {
+      var detectedEmail = '';
+      var aliases = [];
+      var seen = {};
+      try {
+        var sources = [];
+        if (window.gMain && typeof window.gMain === 'object') sources.push(window.gMain);
+        if (window.X && window.X.U && typeof window.X.U === 'object') sources.push(window.X.U);
+        for (var i = 0; i < sources.length; i++) {
+          var s = sources[i];
+          if (!detectedEmail) {
+            if (typeof s.uid === 'string' && s.uid.trim()) detectedEmail = s.uid.trim();
+            else if (typeof s.email === 'string' && s.email.trim()) detectedEmail = s.email.trim();
+          }
+          collectAliases(s.alias, aliases, seen);
+          collectAliases(s.aliases, aliases, seen);
+          collectAliases(s.aliasList, aliases, seen);
+          collectAliases(s.mailAlias, aliases, seen);
+          collectAliases(s.aliasMail, aliases, seen);
+          collectAliases(s.senders, aliases, seen);
         }
       } catch (_) {}
-      window.$slot = { done: true, result: res, email: detectedEmail };
+      return { email: detectedEmail, aliases: aliases };
+    };
+    var finish = function(res) {
+      if (window.$slot && window.$slot.done) return;
+      var id = readIdentity();
+      window.$slot = {
+        done: true,
+        result: safeClone(res, 0, []),
+        email: id.email,
+        aliases: id.aliases
+      };
+    };
+    var fail = function(err) {
+      if (window.$slot && window.$slot.done) return;
+      var msg = 'promise_rejected';
+      try {
+        if (typeof err === 'string') msg = err;
+        else if (err && typeof err.code === 'string') msg = err.code;
+        else if (err && typeof err.message === 'string') msg = err.message;
+        else if (err != null) msg = String(err);
+      } catch (_) {}
+      window.$slot = { done: true, error: msg };
     };
     var params = $paramsJson;
     var ret = params === null
-      ? window.X.wmCall($funcJson, finish)
-      : window.X.wmCall($funcJson, params, finish);
-    if (ret && typeof ret.then === 'function') {
-      ret.then(finish, function(err) {
-        if (window.$slot && window.$slot.done) return;
-        window.$slot = { done: true, error: String(err || 'promise_rejected') };
-      });
+      ? window.X.wmCall($funcJson)
+      : window.X.wmCall($funcJson, params);
+    if (!ret || typeof ret.then !== 'function') {
+      window.$slot = { done: true, error: 'wmcall_not_thenable' };
+      return;
     }
+    ret.then(finish, fail);
   } catch (e) {
     window.$slot = { done: true, error: String(e || 'exception') };
   }
@@ -332,11 +486,31 @@ class _MailWebViewAuthPageState extends State<MailWebViewAuthPage> {
     return decoded is Map ? decoded.cast<String, Object?>() : null;
   }
 
-  static int? _extractPasswordCount(Object? result) =>
-      extractCoremailPasswordCount(result);
+  static List<String> _collectCandidateAliases({
+    required String primaryEmail,
+    required List<Object?> sources,
+  }) {
+    final primaryKey = primaryEmail.trim().toLowerCase();
+    final seen = <String>{primaryKey};
+    final result = <String>[];
+    void addRaw(Object? raw) {
+      if (raw is String) {
+        final normalized = normalizeBuaaMailAddress(raw);
+        if (normalized != null && seen.add(normalized.toLowerCase())) {
+          result.add(normalized);
+        }
+      } else if (raw is List) {
+        for (final item in raw) {
+          addRaw(item);
+        }
+      }
+    }
 
-  static String? _extractGeneratedPassword(Object? result) =>
-      extractCoremailGeneratedPassword(result);
+    for (final source in sources) {
+      addRaw(source);
+    }
+    return result;
+  }
 
   Future<void> _refreshAltPwdListReadOnly() async {
     final controller = _controller;
@@ -374,7 +548,7 @@ class _MailWebViewAuthPageState extends State<MailWebViewAuthPage> {
         return;
       }
 
-      // 1. 只读查询已有专用密码列表，检查 6 个上限。
+      // 1. 只读查询已有专用密码列表，检查 6 个上限与防重名。
       final listReply = await _invokeCoremailCall(controller, func: '!altpwd');
       if (!mounted) return;
       if (listReply == null || listReply['error'] != null) {
@@ -384,7 +558,7 @@ class _MailWebViewAuthPageState extends State<MailWebViewAuthPage> {
         });
         return;
       }
-      final existingCount = _extractPasswordCount(listReply['result']);
+      final existingCount = extractCoremailPasswordCount(listReply['result']);
       if (existingCount == null) {
         setState(() {
           _bannerMessage =
@@ -401,6 +575,7 @@ class _MailWebViewAuthPageState extends State<MailWebViewAuthPage> {
         });
         return;
       }
+      final appPwdName = pickNextUbaaAppPasswordName(listReply['result']);
 
       // 2. 再次核验 origin，并标记已提交防重边界，单次调用 user:addAppPwd。
       final verifiedUrl = await controller.currentUrl() ?? _currentUrl;
@@ -418,34 +593,40 @@ class _MailWebViewAuthPageState extends State<MailWebViewAuthPage> {
         addReply = await _invokeCoremailCall(
           controller,
           func: 'user:addAppPwd',
-          params: const {'name': 'UBAA', 'logintype': 'default'},
+          params: {'name': appPwdName, 'logintype': 'default'},
         );
       } on Object {
         addReply = null;
       }
       if (!mounted) return;
 
-      final generatedPassword = addReply == null || addReply['error'] != null
+      final addResult = addReply;
+      final generatedPassword = addResult == null || addResult['error'] != null
           ? null
-          : _extractGeneratedPassword(addReply['result']);
+          : extractCoremailGeneratedPassword(addResult['result']);
       if (generatedPassword == null || generatedPassword.isEmpty) {
         // 防重底线：已发起 addAppPwd 后结果不明或异常，严禁自动重调，转为只读刷新列表并提示核对。
         _addUncertain = true;
         unawaited(_refreshAltPwdListReadOnly());
         setState(() {
           _bannerMessage =
-              '已发起生成 UBAA 专用密码请求，但未能确认返回结果。为避免重复占用 6 个名额，请勿重复生成，请核对上方列表是否已出现 UBAA 项并复制后手动绑定。';
+              '已发起生成 $appPwdName 专用密码请求，但未能确认返回结果。为避免重复占用 6 个名额，请勿重复生成，请核对上方列表是否已出现 $appPwdName 项并复制后手动绑定。';
           _bannerIsError = true;
         });
         return;
       }
 
-      final detectedEmail = (addReply?['email'] as String?)?.trim();
-      final email =
-          (widget.initialEmail?.trim().isNotEmpty == true
-              ? widget.initialEmail!.trim()
-              : detectedEmail) ??
-          '';
+      final initialNormalized = widget.initialEmail?.trim().isNotEmpty == true
+          ? normalizeBuaaMailAddress(widget.initialEmail!)
+          : null;
+      final detectedRaw =
+          (addResult?['email'] as String?)?.trim().isNotEmpty == true
+          ? (addResult!['email'] as String).trim()
+          : (listReply['email'] as String?)?.trim();
+      final detectedNormalized = detectedRaw != null && detectedRaw.isNotEmpty
+          ? normalizeBuaaMailAddress(detectedRaw)
+          : null;
+      final email = initialNormalized ?? detectedNormalized ?? '';
       if (email.isEmpty) {
         _addUncertain = true;
         setState(() {
@@ -455,7 +636,25 @@ class _MailWebViewAuthPageState extends State<MailWebViewAuthPage> {
         return;
       }
 
-      final status = await widget.access.bind(email, generatedPassword);
+      var status = await widget.access.bind(email, generatedPassword);
+      if (!mounted) return;
+
+      // 顺手静默校验并保存网页环境提取到的其它 @buaa.edu.cn 别名（单条失败忽略，不阻断主绑定）。
+      final candidateAliases = _collectCandidateAliases(
+        primaryEmail: status.email ?? email,
+        sources: [
+          addResult?['aliases'],
+          listReply['aliases'],
+          if (detectedNormalized != null) detectedNormalized,
+        ],
+      );
+      for (final alias in candidateAliases) {
+        try {
+          status = await widget.access.addAlias(alias);
+        } on Object {
+          // 单条别名保存失败不影响主绑定成功。
+        }
+      }
       if (!mounted) return;
       await _cleanupWebViewData();
       if (!mounted) return;

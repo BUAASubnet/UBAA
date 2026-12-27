@@ -163,7 +163,41 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('预约面板打开期间到达截止时间会关闭面板并显示整页提示', (tester) async {
+  testWidgets('预约对话框（宽屏）打开期间到达截止时间会自动关闭并显示整页提示', (tester) async {
+    var now = DateTime.utc(2026, 11, 17, 14, 59);
+    final queries = <DynamicResourceKey>[];
+    final store = _buildWindowStore(queries);
+    addTearDown(store.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LibbookReservationView(
+            store: store,
+            cacheEpoch: 0,
+            now: () => now,
+            onReserve: (_) async {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('001'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    now = DateTime.utc(2026, 11, 17, 15, 1);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('不在预约时间'), findsOneWidget);
+    expect(find.byType(GridView), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('预约面板（窄屏）打开期间到达截止时间会关闭面板并显示整页提示', (tester) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     var now = DateTime.utc(2026, 11, 17, 14, 59);
     final queries = <DynamicResourceKey>[];
     final store = _buildWindowStore(queries);

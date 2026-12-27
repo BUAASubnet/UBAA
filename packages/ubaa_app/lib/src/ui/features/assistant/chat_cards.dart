@@ -65,117 +65,108 @@ void showReadCardsSheet(
   ValueChanged<AiRecordingPoint>? onRecording,
 }) {
   if (cards.isEmpty) return;
-  showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (sheetContext) {
-      final theme = Theme.of(sheetContext);
-      final colors = theme.colorScheme;
-      final maxHeight = MediaQuery.of(sheetContext).size.height * 0.72;
-      return SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxHeight),
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-            children: [
-              for (final card in cards) ...[
-                Builder(
-                  builder: (context) {
-                    final (title, command) = _historyPage(card.kind);
-                    final open = command == null ? null : openOriginal(command);
-                    final loan = command == 'loans';
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              _domainIcon(card.kind),
-                              size: 18,
-                              color: colors.primary,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Wrap(
-                                spacing: 6,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Text(
-                                    title,
-                                    style: theme.textTheme.titleMedium
-                                        ?.copyWith(fontWeight: FontWeight.w600),
+  unawaited(
+    showUiSheet<void>(
+      context,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        final colors = theme.colorScheme;
+        return UiSheetBody(
+          title: '查询明细',
+          children: [
+            for (final card in cards)
+              Builder(
+                builder: (context) {
+                  final (title, command) = _historyPage(card.kind);
+                  final open = command == null ? null : openOriginal(command);
+                  final loan = command == 'loans';
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            _domainIcon(card.kind),
+                            size: 18,
+                            color: colors.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Wrap(
+                              spacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  title,
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
                                   ),
-                                  _tag(context, '${card.rows.length} 条'),
-                                  if (card.coverage != null &&
-                                      card.coverage != AiTaskCoverage.complete)
-                                    _tag(context, _coverage(card.coverage!)),
-                                ],
-                              ),
+                                ),
+                                _tag(context, '${card.rows.length} 条'),
+                                if (card.coverage != null &&
+                                    card.coverage != AiTaskCoverage.complete)
+                                  _tag(context, _coverage(card.coverage!)),
+                              ],
                             ),
-                            if (open != null)
-                              TextButton(
-                                onPressed: () {
+                          ),
+                          if (open != null)
+                            TextButton(
+                              onPressed: () {
+                                Navigator.pop(sheetContext);
+                                open();
+                              },
+                              child: const Text('去原页查看'),
+                            ),
+                        ],
+                      ),
+                      Text(
+                        '获取于 ${_fetched(card.fetchedAtMs)}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      if (card.rows.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            _rowSummary(card.rows, loan, card.coverage),
+                          ),
+                        ),
+                      for (final (idx, row) in card.rows.indexed) ...[
+                        if (idx > 0)
+                          Divider(
+                            height: 1,
+                            thickness: .6,
+                            color: colors.outlineVariant.withValues(alpha: .55),
+                          ),
+                        _entry(
+                          context,
+                          row,
+                          loan: loan,
+                          open: open == null
+                              ? null
+                              : () {
                                   Navigator.pop(sheetContext);
                                   open();
                                 },
-                                child: const Text('去原页查看'),
-                              ),
-                          ],
+                          onRecording: onRecording == null
+                              ? null
+                              : (point) {
+                                  Navigator.pop(sheetContext);
+                                  onRecording(point);
+                                },
                         ),
-                        Text(
-                          '获取于 ${_fetched(card.fetchedAtMs)}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        if (card.rows.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: Text(
-                              _rowSummary(card.rows, loan, card.coverage),
-                            ),
-                          ),
-                        for (final (idx, row) in card.rows.indexed) ...[
-                          if (idx > 0)
-                            Divider(
-                              height: 1,
-                              thickness: .6,
-                              color: colors.outlineVariant.withValues(
-                                alpha: .55,
-                              ),
-                            ),
-                          _entry(
-                            context,
-                            row,
-                            loan: loan,
-                            open: open == null
-                                ? null
-                                : () {
-                                    Navigator.pop(sheetContext);
-                                    open();
-                                  },
-                            onRecording: onRecording == null
-                                ? null
-                                : (point) {
-                                    Navigator.pop(sheetContext);
-                                    onRecording(point);
-                                  },
-                          ),
-                        ],
-                        const SizedBox(height: 12),
                       ],
-                    );
-                  },
-                ),
-              ],
-            ],
-          ),
-        ),
-      );
-    },
+                      const SizedBox(height: 12),
+                    ],
+                  );
+                },
+              ),
+          ],
+        );
+      },
+    ),
   );
 }
 

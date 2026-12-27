@@ -11,6 +11,7 @@ import 'package:ubaa_app/ui.dart';
 class _FakeWebViewController implements PlatformWebViewController {
   _FakeWebViewController({
     required this.initialUrl,
+    this.userAgent,
     this.onPageStarted,
     this.onPageFinished,
     this.onUrlChanged,
@@ -20,6 +21,7 @@ class _FakeWebViewController implements PlatformWebViewController {
   }) : _url = initialUrl.toString();
 
   final Uri initialUrl;
+  final String? userAgent;
   final ValueChanged<String>? onPageStarted;
   final ValueChanged<String>? onPageFinished;
   final ValueChanged<String>? onUrlChanged;
@@ -84,6 +86,7 @@ class _FakeWebViewCapability implements PlatformWebViewCapability {
   @override
   PlatformWebViewController createController({
     required Uri initialUrl,
+    String? userAgent,
     ValueChanged<String>? onPageStarted,
     ValueChanged<String>? onPageFinished,
     ValueChanged<String>? onUrlChanged,
@@ -92,6 +95,7 @@ class _FakeWebViewCapability implements PlatformWebViewCapability {
   }) {
     final controller = _FakeWebViewController(
       initialUrl: initialUrl,
+      userAgent: userAgent,
       onPageStarted: onPageStarted,
       onPageFinished: onPageFinished,
       onUrlChanged: onUrlChanged,
@@ -136,23 +140,29 @@ class _InboxMailService implements MailService {
   Future<ReadResult<MailInboxSnapshot>> Function(MailQuery query)?
   onFetchListOverride;
   MailBindingStatus status = const MailBindingStatus(
+    aliases: [],
     bound: true,
     email: 'student@buaa.edu.cn',
     bindingEpoch: 1,
   );
+  Object? addAliasError;
+  final List<String> addedAliases = [];
+  final List<String> removedAliases = [];
 
   @override
   Future<MailBindingStatus> bindingStatus() async => status;
 
   @override
-  Future<MailBindingStatus> clearCredential() async =>
-      status = const MailBindingStatus(bound: false, bindingEpoch: 2);
+  Future<MailBindingStatus> clearCredential() async => status =
+      const MailBindingStatus(aliases: [], bound: false, bindingEpoch: 2);
 
   @override
   Future<MailBindingStatus> setCredential({
     required String email,
     required String password,
+    List<String> aliases = const [],
   }) async => status = MailBindingStatus(
+    aliases: List<String>.of(aliases),
     bound: true,
     email: email,
     bindingEpoch: status.bindingEpoch + 1,
@@ -163,6 +173,45 @@ class _InboxMailService implements MailService {
     required String email,
     required String password,
   }) async => setCredential(email: email, password: password);
+
+  @override
+  Future<MailBindingStatus> addAlias({
+    required int bindingEpoch,
+    required String alias,
+  }) async {
+    if (addAliasError != null) throw addAliasError!;
+    addedAliases.add(alias);
+    final next = <String>[
+      ...status.aliases,
+      if (!status.aliases.any(
+        (item) => item.toLowerCase() == alias.toLowerCase(),
+      ))
+        alias,
+    ];
+    return status = MailBindingStatus(
+      aliases: next,
+      bound: status.bound,
+      email: status.email,
+      bindingEpoch: status.bindingEpoch,
+    );
+  }
+
+  @override
+  Future<MailBindingStatus> removeAlias({
+    required int bindingEpoch,
+    required String alias,
+  }) async {
+    removedAliases.add(alias);
+    final next = status.aliases
+        .where((item) => item.toLowerCase() != alias.toLowerCase())
+        .toList(growable: false);
+    return status = MailBindingStatus(
+      aliases: next,
+      bound: status.bound,
+      email: status.email,
+      bindingEpoch: status.bindingEpoch,
+    );
+  }
 
   @override
   Future<ReadResult<List<MailFolder>>?> cachedFolders(int bindingEpoch) async =>
@@ -262,7 +311,12 @@ class _InboxMailService implements MailService {
 }
 
 void main() {
-  test('Coremail RPC 信封解析：校验 S_OK、拒绝状态码误当密码、校验 !altpwd 明确数量', () {
+  test('Coremail RPC 解析：支持官方裸数组/裸对象与信封格式、拒绝状态码误当密码、自动防重名 UBAA-2', () {
+    // 官方解包后的裸对象与带信封格式
+    expect(
+      extractCoremailGeneratedPassword({'pwd': 'unwrapped-app-pwd'}),
+      'unwrapped-app-pwd',
+    );
     expect(
       extractCoremailGeneratedPassword({
         'code': 'S_OK',
@@ -282,13 +336,7 @@ void main() {
       }),
       isNull,
     );
-    expect(
-      extractCoremailGeneratedPassword({
-        'code': 'S_OK',
-        'var': {'pwd': 'FA_LIMIT'},
-      }),
-      isNull,
-    );
+    expect(extractCoremailGeneratedPassword({'pwd': 'FA_LIMIT'}), isNull);
     expect(extractCoremailGeneratedPassword({'code': 'FA_ERROR'}), isNull);
     expect(
       extractCoremailGeneratedPassword({
@@ -297,7 +345,20 @@ void main() {
       }),
       isNull,
     );
+    expect(
+      extractCoremailGeneratedPassword({'ok': false, 'pwd': 'secret-app-pwd'}),
+      isNull,
+    );
 
+    // 官方解包后的裸数组与信封计数
+    expect(extractCoremailPasswordCount(const []), 0);
+    expect(
+      extractCoremailPasswordCount(const [
+        {'name': 'UBAA'},
+        {'name': 'Mail'},
+      ]),
+      2,
+    );
     expect(
       extractCoremailPasswordCount({
         'code': 'S_OK',
@@ -313,19 +374,43 @@ void main() {
       isNull,
     );
     expect(
-      extractCoremailPasswordCount({
-        'var': [
-          {'id': 1},
-        ],
-      }),
+      extractCoremailPasswordCount({'ok': false, 'items': const []}),
       isNull,
     );
+    expect(
+      extractCoremailPasswordCount({'success': false, 'list': const []}),
+      isNull,
+    );
+    expect(extractCoremailPasswordCount({'unexpected': true}), isNull);
     expect(
       extractCoremailPasswordCount({
         'code': 'S_OK',
         'var': {'unexpected': true},
       }),
       isNull,
+    );
+
+    // 自动防重名：UBAA -> UBAA-2 -> UBAA-3
+    expect(pickNextUbaaAppPasswordName(const []), 'UBAA');
+    expect(
+      pickNextUbaaAppPasswordName(const [
+        {'name': 'ubaa'},
+      ]),
+      'UBAA-2',
+    );
+    expect(
+      pickNextUbaaAppPasswordName(const [
+        {'name': 'UBAA'},
+        {'name': 'UBAA-2'},
+      ]),
+      'UBAA-3',
+    );
+    expect(
+      pickNextUbaaAppPasswordName(const [
+        {'name': 'UBAA'},
+        {'name': 'UBAA-3'},
+      ]),
+      'UBAA-2',
     );
   });
 
@@ -344,7 +429,7 @@ void main() {
     expect(error.message, '邮箱专用密码无效或已失效，请确认输入的是客户端专用密码并重新绑定');
   });
 
-  test('defaultMailAddressForUser 优先 @buaa.edu.cn 邮箱，否则拼接学号', () {
+  test('defaultMailAddressForUser 不读取 UC 个人邮箱，直接按学号（回退用户名）生成北航邮箱', () {
     expect(
       defaultMailAddressForUser(
         const UserSummary(
@@ -353,31 +438,59 @@ void main() {
           email: 'alice@buaa.edu.cn',
         ),
       ),
-      'alice@buaa.edu.cn',
+      '20260001@buaa.edu.cn',
     );
     expect(
       defaultMailAddressForUser(
         const UserSummary(
           username: '20260001',
-          schoolId: '20260001',
+          schoolId: 'SY2600001',
           email: 'alice@gmail.com',
         ),
       ),
-      '20260001@buaa.edu.cn',
+      'SY2600001@buaa.edu.cn',
+    );
+    expect(
+      defaultMailAddressForUser(
+        const UserSummary(
+          username: '20260002',
+          schoolId: '',
+          email: 'personal@qq.com',
+        ),
+      ),
+      '20260002@buaa.edu.cn',
     );
   });
 
-  testWidgets('MailSetupPage 在无 WebView 平台展示 3 步浏览器引导并支持手动绑定', (tester) async {
+  test('normalizeBuaaMailAddress 自动补全、规范化域名并拒绝非法输入', () {
+    expect(normalizeBuaaMailAddress(' 20260001 '), '20260001@buaa.edu.cn');
+    expect(normalizeBuaaMailAddress('alice.wang'), 'alice.wang@buaa.edu.cn');
+    expect(normalizeBuaaMailAddress('Alice@BUAA.EDU.CN'), 'Alice@buaa.edu.cn');
+    expect(normalizeBuaaMailAddress(''), isNull);
+    expect(normalizeBuaaMailAddress('   '), isNull);
+    expect(normalizeBuaaMailAddress('@buaa.edu.cn'), isNull);
+    expect(normalizeBuaaMailAddress('a@b@buaa.edu.cn'), isNull);
+    expect(normalizeBuaaMailAddress('alice@gmail.com'), isNull);
+    expect(normalizeBuaaMailAddress('alice bob'), isNull);
+    expect(normalizeBuaaMailAddress('alice\n@buaa.edu.cn'), isNull);
+  });
+
+  testWidgets('MailSetupPage 在无 WebView 平台展示 3 步浏览器引导并支持省略域名直接绑定', (
+    tester,
+  ) async {
     final service = _InboxMailService(liveSnapshots: const {});
     final opened = <Uri>[];
     MailBindingStatus? bound;
     final access = MailAccess(
       service: service,
       ensureRestored: () async =>
-          const MailBindingStatus(bound: false, bindingEpoch: 0),
+          const MailBindingStatus(aliases: [], bound: false, bindingEpoch: 0),
       bind: (email, password) =>
           service.verifyAndBind(email: email, password: password),
       unbind: () async {},
+      addAlias: (alias) => service.addAlias(bindingEpoch: 1, alias: alias),
+      removeAlias: (alias) =>
+          service.removeAlias(bindingEpoch: 1, alias: alias),
       openExternalUrl: (uri) async {
         opened.add(uri);
         return true;
@@ -406,6 +519,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('mail-setup-open-browser')));
     expect(opened, [Uri.parse('https://mail.buaa.edu.cn/')]);
 
+    // 直接输入不含域名的学号/别名，提交时自动规范化补全 @buaa.edu.cn
+    await tester.enterText(
+      find.byKey(const ValueKey('mail-setup-email')),
+      'alice_alias',
+    );
     await tester.enterText(
       find.byKey(const ValueKey('mail-setup-password')),
       'fixture-app-pwd',
@@ -414,7 +532,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(bound?.bound, isTrue);
-    expect(bound?.email, '20260001@buaa.edu.cn');
+    expect(bound?.email, 'alice_alias@buaa.edu.cn');
   });
 
   testWidgets(
@@ -472,10 +590,13 @@ void main() {
       final access = MailAccess(
         service: service,
         ensureRestored: () async =>
-            const MailBindingStatus(bound: false, bindingEpoch: 0),
+            const MailBindingStatus(aliases: [], bound: false, bindingEpoch: 0),
         bind: (email, password) =>
             service.verifyAndBind(email: email, password: password),
         unbind: () async {},
+        addAlias: (alias) => service.addAlias(bindingEpoch: 1, alias: alias),
+        removeAlias: (alias) =>
+            service.removeAlias(bindingEpoch: 1, alias: alias),
         openExternalUrl: (_) async => true,
         defaultEmail: '20260001@buaa.edu.cn',
       );
@@ -539,6 +660,170 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
       expect(capability.clearAllDataCalls, greaterThanOrEqualTo(1));
+    },
+  );
+
+  testWidgets(
+    'MailWebViewAuthPage 传桌面 UA、登录页仅预填 #uid 不碰密码、按官方 wmCall 签名防重名并静默保存别名',
+    (tester) async {
+      String? lastSlot;
+      String? lastFunc;
+      String? capturedAddJs;
+      MailBindingStatus? poppedStatus;
+
+      final capability = _FakeWebViewCapability(
+        available: true,
+        onRunJs: (js, returning) async {
+          if (!returning) {
+            // 严禁把回调作为第 2 参数传给 X.wmCall
+            expect(js, isNot(contains(', finish)')));
+            final slotMatch = RegExp(
+              r'window\.(__ubaaMailCall_\d+)\s*=',
+            ).firstMatch(js);
+            if (slotMatch != null) {
+              lastSlot = slotMatch.group(1);
+              if (js.contains('"!altpwd"')) {
+                expect(js, contains('window.X.wmCall("!altpwd")'));
+                lastFunc = '!altpwd';
+              } else if (js.contains('"user:addAppPwd"')) {
+                expect(
+                  js,
+                  contains('window.X.wmCall("user:addAppPwd", params)'),
+                );
+                lastFunc = 'user:addAppPwd';
+                capturedAddJs = js;
+              }
+            }
+            return null;
+          }
+          if (lastSlot != null && js.contains(lastSlot!)) {
+            if (lastFunc == '!altpwd') {
+              // 模拟北航官方解包后的裸数组，且已存在 UBAA
+              return jsonEncode({
+                'done': true,
+                'result': [
+                  {'name': 'UBAA'},
+                ],
+                'email': '20260001@buaa.edu.cn',
+                'aliases': ['alice@buaa.edu.cn'],
+              });
+            }
+            if (lastFunc == 'user:addAppPwd') {
+              // 模拟北航官方解包后的裸对象 { pwd }
+              return jsonEncode({
+                'done': true,
+                'result': {'pwd': 'gen-app-pwd-2'},
+                'email': '20260001@buaa.edu.cn',
+                'aliases': ['alice@buaa.edu.cn', 'broken@buaa.edu.cn'],
+              });
+            }
+          }
+          return 'null';
+        },
+      );
+
+      final service = _InboxMailService(liveSnapshots: const {});
+      final access = MailAccess(
+        service: service,
+        ensureRestored: () async =>
+            const MailBindingStatus(aliases: [], bound: false, bindingEpoch: 0),
+        bind: (email, password) =>
+            service.verifyAndBind(email: email, password: password),
+        unbind: () async {},
+        addAlias: (alias) async {
+          if (alias == 'broken@buaa.edu.cn') {
+            throw StateError('simulated single alias failure');
+          }
+          return service.addAlias(
+            bindingEpoch: service.status.bindingEpoch,
+            alias: alias,
+          );
+        },
+        removeAlias: (alias) => service.removeAlias(
+          bindingEpoch: service.status.bindingEpoch,
+          alias: alias,
+        ),
+        openExternalUrl: (_) async => true,
+        defaultEmail: '20260001@buaa.edu.cn',
+      );
+
+      await tester.pumpWidget(
+        UbaaHostMediaScope(
+          media: UbaaHostMedia(webView: capability),
+          child: MaterialApp(
+            theme: UbaaTheme.light(),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () async {
+                    poppedStatus = await Navigator.of(context)
+                        .push<MailBindingStatus>(
+                          MaterialPageRoute(
+                            builder: (_) => MailWebViewAuthPage(
+                              access: access,
+                              initialEmail: '20260001@buaa.edu.cn',
+                            ),
+                          ),
+                        );
+                  },
+                  child: const Text('打开网页引导'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开网页引导'));
+      await tester.pumpAndSettle();
+
+      // 1. 传入桌面浏览器 UA
+      final controller = capability.lastController!;
+      expect(controller.userAgent, mailDesktopUserAgent);
+
+      // 2. 登录页加载完成自动预填 #uid，且不触碰密码框/勾选框/登录按钮，且只预填一次
+      controller.simulateNavigation('https://mail.buaa.edu.cn/');
+      await tester.pumpAndSettle();
+      final prefillScripts = controller.executedJs
+          .where((s) => s.contains("querySelector('#uid')"))
+          .toList();
+      expect(prefillScripts, hasLength(1));
+      final prefill = prefillScripts.single;
+      expect(
+        prefill,
+        contains("window.location.origin !== 'https://mail.buaa.edu.cn'"),
+      );
+      expect(prefill, contains('input[name="uid"]'));
+      expect(prefill, contains("input.value.trim() !== ''"));
+      expect(prefill, contains('"20260001"'));
+      expect(prefill, contains("new Event('input'"));
+      expect(prefill, contains("new Event('change'"));
+      expect(prefill.toLowerCase(), isNot(contains('password')));
+      expect(prefill.toLowerCase(), isNot(contains('submit')));
+      expect(prefill.toLowerCase(), isNot(contains('click')));
+
+      // 再次触发登录页 finished 不重复预填
+      controller.simulateNavigation('https://mail.buaa.edu.cn/');
+      await tester.pumpAndSettle();
+      expect(
+        controller.executedJs.where((s) => s.contains("querySelector('#uid')")),
+        hasLength(1),
+      );
+
+      // 3. 进入门户页后一键生成：防重名选 UBAA-2，官方裸对象解包，静默保存 alice 别名且忽略 broken 失败
+      controller.simulateNavigation(
+        'https://mail.buaa.edu.cn/coremail/XT/index.jsp?sid=xyz',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mail-webview-generate')));
+      await tester.pumpAndSettle();
+
+      expect(capturedAddJs, isNotNull);
+      expect(capturedAddJs, contains('"name":"UBAA-2"'));
+      expect(capturedAddJs, contains('ret.then(finish, fail)'));
+      expect(poppedStatus?.bound, isTrue);
+      expect(poppedStatus?.email, '20260001@buaa.edu.cn');
+      expect(poppedStatus?.aliases, ['alice@buaa.edu.cn']);
+      expect(service.addedAliases, ['alice@buaa.edu.cn']);
     },
   );
 
@@ -611,6 +896,14 @@ void main() {
       bind: (email, password) =>
           service.verifyAndBind(email: email, password: password),
       unbind: () async {},
+      addAlias: (alias) => service.addAlias(
+        bindingEpoch: service.status.bindingEpoch,
+        alias: alias,
+      ),
+      removeAlias: (alias) => service.removeAlias(
+        bindingEpoch: service.status.bindingEpoch,
+        alias: alias,
+      ),
       clearStoredCredential: () async => clearedStoredCredentials++,
       openExternalUrl: (_) async => true,
     );
@@ -618,11 +911,13 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
-        home: MailInboxPage(
-          access: access,
-          binding: service.status,
-          onRebind: () {},
-          onUnbind: () {},
+        home: Scaffold(
+          body: MailInboxPage(
+            access: access,
+            binding: service.status,
+            onRebind: () {},
+            onUnbind: () {},
+          ),
         ),
       ),
     );
@@ -638,7 +933,11 @@ void main() {
 
     // 模拟真实邮箱认证失效（BusinessRejected + mail_authentication_failed）
     // -> 必须清理本机失效凭据并展示重绑横幅（不触发学校 SSO 重登）
-    service.status = const MailBindingStatus(bound: false, bindingEpoch: 2);
+    service.status = const MailBindingStatus(
+      aliases: [],
+      bound: false,
+      bindingEpoch: 2,
+    );
     service.fetchListError = const UiErrorMapper().fromCore(
       CoreErrorPayload(
         code: UbaaErrorCode.businessRejected,
@@ -668,6 +967,14 @@ void main() {
           message: '无法从本机安全存储清除邮箱专用密码，请稍后重试',
         );
       },
+      addAlias: (alias) => service.addAlias(
+        bindingEpoch: service.status.bindingEpoch,
+        alias: alias,
+      ),
+      removeAlias: (alias) => service.removeAlias(
+        bindingEpoch: service.status.bindingEpoch,
+        alias: alias,
+      ),
       openExternalUrl: (_) async => true,
     );
 
@@ -759,17 +1066,27 @@ void main() {
       bind: (email, password) =>
           service.verifyAndBind(email: email, password: password),
       unbind: () async {},
+      addAlias: (alias) => service.addAlias(
+        bindingEpoch: service.status.bindingEpoch,
+        alias: alias,
+      ),
+      removeAlias: (alias) => service.removeAlias(
+        bindingEpoch: service.status.bindingEpoch,
+        alias: alias,
+      ),
       openExternalUrl: (_) async => true,
     );
 
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
-        home: MailInboxPage(
-          access: access,
-          binding: service.status,
-          onRebind: () {},
-          onUnbind: () {},
+        home: Scaffold(
+          body: MailInboxPage(
+            access: access,
+            binding: service.status,
+            onRebind: () {},
+            onUnbind: () {},
+          ),
         ),
       ),
     );
@@ -804,5 +1121,90 @@ void main() {
     await tester.pumpAndSettle();
     expect(loadMoreCalls, 2);
     expect(find.text('第二页邮件'), findsOneWidget);
+  });
+
+  testWidgets('MailFeatureView 管理发件邮箱弹窗支持验证添加别名、报错不解绑主邮箱及移除别名', (tester) async {
+    final service = _InboxMailService(liveSnapshots: const {});
+    service.status = const MailBindingStatus(
+      aliases: [],
+      bound: true,
+      email: '20260001@buaa.edu.cn',
+      bindingEpoch: 1,
+    );
+    final access = MailAccess(
+      service: service,
+      ensureRestored: () async => service.status,
+      bind: (email, password) =>
+          service.verifyAndBind(email: email, password: password),
+      unbind: () async {},
+      addAlias: (alias) => service.addAlias(
+        bindingEpoch: service.status.bindingEpoch,
+        alias: alias,
+      ),
+      removeAlias: (alias) => service.removeAlias(
+        bindingEpoch: service.status.bindingEpoch,
+        alias: alias,
+      ),
+      openExternalUrl: (_) async => true,
+    );
+
+    await tester.pumpWidget(
+      UbaaHostMediaScope(
+        media: const UbaaHostMedia(webView: UnavailableWebViewCapability()),
+        child: MaterialApp(
+          theme: UbaaTheme.light(),
+          home: Scaffold(body: MailFeatureView(access: access)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('mail-account-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('管理发件邮箱（学号 / 别名）'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('mail-alias-dialog')), findsOneWidget);
+    expect(find.text('20260001@buaa.edu.cn'), findsOneWidget);
+    expect(find.text('主邮箱'), findsOneWidget);
+
+    // 验证失败时明确报错且绝不解绑主邮箱
+    service.addAliasError = const UiError(
+      code: UbaaErrorCode.businessRejected,
+      title: '别名验证失败',
+      message: '该别名不属于当前邮箱账号',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('mail-alias-input')),
+      'other_user',
+    );
+    await tester.tap(find.byKey(const ValueKey('mail-alias-add')));
+    await tester.pumpAndSettle();
+    expect(find.text('该别名不属于当前邮箱账号'), findsOneWidget);
+    expect(service.status.bound, isTrue);
+
+    // 清除错误后输入不含域名的别名 -> 自动补全 @buaa.edu.cn 并添加成功
+    service.addAliasError = null;
+    await tester.enterText(
+      find.byKey(const ValueKey('mail-alias-input')),
+      'alice_alias',
+    );
+    await tester.tap(find.byKey(const ValueKey('mail-alias-add')));
+    await tester.pumpAndSettle();
+
+    expect(service.addedAliases, ['alice_alias@buaa.edu.cn']);
+    expect(find.text('alice_alias@buaa.edu.cn'), findsOneWidget);
+
+    // 移除别名
+    await tester.tap(
+      find.byKey(const ValueKey('mail-alias-remove-alice_alias@buaa.edu.cn')),
+    );
+    await tester.pumpAndSettle();
+    expect(service.removedAliases, ['alice_alias@buaa.edu.cn']);
+    expect(find.text('alice_alias@buaa.edu.cn'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('mail-alias-done')));
+    await tester.pumpAndSettle();
+    expect(find.byType(MailInboxPage), findsOneWidget);
   });
 }

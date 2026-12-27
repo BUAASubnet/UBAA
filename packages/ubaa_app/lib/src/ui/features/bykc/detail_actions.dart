@@ -161,7 +161,7 @@ Widget bykcSignButton(
   final icon = Icon(entering ? Icons.login : Icons.logout);
   final label = entering ? '上课' : '下课';
   if (!compact) {
-    return OutlinedButton.icon(
+    return FilledButton.icon(
       onPressed: onPressed,
       icon: icon,
       label: Text('博雅$label'),

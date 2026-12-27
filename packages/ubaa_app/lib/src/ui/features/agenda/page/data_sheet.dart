@@ -5,6 +5,7 @@ import 'package:ubaa_app/domain.dart';
 
 import '../../../shared/dialogs/sheet.dart' show UiSheetBody, UiInfoRow;
 import '../../../shared/loading.dart';
+import '../../../theme.dart' show UbaaTheme;
 import '../cache_status.dart';
 import '../format.dart' show SystemCalendarSyncAccess;
 import 'system_calendar_card.dart';
@@ -190,14 +191,15 @@ class AgendaDataNotice extends StatelessWidget {
     final warn = noSchool || degraded;
     if (!warn) return const SizedBox.shrink();
     final text = noSchool ? '学校事项待刷新' : '部分学校数据更新失败';
+    final gutter = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+      padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 0),
       child: Material(
         color: colors.tertiaryContainer.withValues(alpha: .55),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
         child: InkWell(
           key: const ValueKey('agenda-data-notice'),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
           onTap: onOpen,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

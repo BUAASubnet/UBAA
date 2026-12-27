@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show ValueListenable, setEquals;
 import 'package:ubaa_app/domain.dart';
 import 'format.dart';
 import '../../shared/dialogs/form_page.dart';
+import '../../theme.dart' show UbaaTheme;
 
 /// 本页受控的中文输入校验异常，避免底层 FormatException 英文正文暴露给用户。
 final class _AgendaInputException implements Exception {
@@ -88,6 +89,92 @@ class _AgendaEditorState extends State<AgendaEditor> {
   String initialTime(AgendaTime? value, DateTime fallback) => value == null
       ? '${agendaDate(fallback)} ${fallback.hour.toString().padLeft(2, '0')}:${fallback.minute.toString().padLeft(2, '0')}'
       : '${value.rfc3339.substring(0, 10)} ${value.rfc3339.substring(11, 16)}';
+
+  /// 全天事项在底层使用次日零点排他结束；编辑回显时减一天展示包含式结束日期。
+  String _initialEndTime(AgendaContent? content, DateTime fallback) {
+    final rawEnd = content?.end;
+    if (rawEnd == null) return initialTime(null, fallback);
+    if (content?.allDay == true) {
+      final endDate = agendaValue(rawEnd);
+      if (endDate != null) {
+        final inclusive = DateTime(
+          endDate.year,
+          endDate.month,
+          endDate.day - 1,
+        );
+        final startDate = agendaValue(content?.start);
+        final startDay = startDate == null
+            ? null
+            : DateTime(startDate.year, startDate.month, startDate.day);
+        final safe = startDay != null && inclusive.isBefore(startDay)
+            ? startDay
+            : inclusive;
+        return initialTime(null, safe);
+      }
+    }
+    return initialTime(rawEnd, fallback);
+  }
+
+  DateTime? _tryParseField(String key) {
+    final text = _fields[key]?.text.trim();
+    if (text == null || text.isEmpty) return null;
+    return DateTime.tryParse(text.replaceFirst(' ', 'T'));
+  }
+
+  void _syncEndAfterStartChange(DateTime oldStart, DateTime nextStart) {
+    final endController = _fields['end'];
+    final currentEnd = _tryParseField('end');
+    if (endController == null || currentEnd == null) return;
+    if (_allDay) {
+      final startDay = DateTime(nextStart.year, nextStart.month, nextStart.day);
+      final endDay = DateTime(
+        currentEnd.year,
+        currentEnd.month,
+        currentEnd.day,
+      );
+      if (startDay.isAfter(endDay)) {
+        final adjusted = DateTime(
+          startDay.year,
+          startDay.month,
+          startDay.day,
+          currentEnd.hour,
+          currentEnd.minute,
+        );
+        endController.text = initialTime(null, adjusted);
+      }
+    } else if (!currentEnd.isAfter(nextStart)) {
+      final span = currentEnd.difference(oldStart);
+      final adjusted = nextStart.add(
+        span > Duration.zero ? span : const Duration(hours: 1),
+      );
+      endController.text = initialTime(null, adjusted);
+    }
+  }
+
+  void _toggleAllDay(bool next) {
+    setState(() {
+      _allDay = next;
+      final start = _tryParseField('start');
+      final end = _tryParseField('end');
+      if (start == null || end == null) return;
+      if (next) {
+        final startDay = DateTime(start.year, start.month, start.day);
+        final endDay = DateTime(end.year, end.month, end.day);
+        if (endDay.isBefore(startDay)) {
+          _fields['end']!.text = initialTime(
+            null,
+            DateTime(startDay.year, startDay.month, startDay.day),
+          );
+        }
+      } else if (!end.isAfter(start)) {
+        _fields['end']!.text = initialTime(
+          null,
+          start.add(const Duration(hours: 1)),
+        );
+      }
+    });
+  }
+
   static final _dateTimeInputPattern = RegExp(
     r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$',
   );
@@ -138,8 +225,11 @@ class _AgendaEditorState extends State<AgendaEditor> {
     DateTime current() =>
         DateTime.tryParse(controller.text.trim().replaceFirst(' ', 'T')) ??
         widget.now;
-    void write(DateTime v) =>
-        setState(() => controller.text = initialTime(null, v));
+    void write(DateTime v) => setState(() {
+      final old = current();
+      controller.text = initialTime(null, v);
+      if (key == 'start') _syncEndAfterStartChange(old, v);
+    });
     Future<void> pickDate() async {
       final c = current();
       final picked = await showDatePicker(
@@ -176,10 +266,10 @@ class _AgendaEditorState extends State<AgendaEditor> {
           excludeSemantics: true,
           child: Material(
             color: colors.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
             child: InkWell(
               key: key,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
               onTap: onTap,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
@@ -341,9 +431,16 @@ class _AgendaEditorState extends State<AgendaEditor> {
       end = parse('end');
       if (_allDay) {
         start = DateTime(start.year, start.month, start.day);
-        end = DateTime(end.year, end.month, end.day);
-      }
-      if (!end.isAfter(start)) {
+        final inclusiveEnd = DateTime(end.year, end.month, end.day);
+        if (inclusiveEnd.isBefore(start)) {
+          throw const _AgendaInputException('结束日期不能早于开始日期');
+        }
+        end = DateTime(
+          inclusiveEnd.year,
+          inclusiveEnd.month,
+          inclusiveEnd.day + 1,
+        );
+      } else if (!end.isAfter(start)) {
         throw const _AgendaInputException('结束时间必须晚于开始时间');
       }
     } else if (!_undated) {
@@ -596,7 +693,7 @@ class _AgendaEditorState extends State<AgendaEditor> {
             contentPadding: EdgeInsets.zero,
             title: const Text('全天'),
             value: _allDay,
-            onChanged: _busy ? null : (v) => setState(() => _allDay = v),
+            onChanged: _busy ? null : _toggleAllDay,
           ),
           const Divider(height: 1),
           timeField(
@@ -607,8 +704,8 @@ class _AgendaEditorState extends State<AgendaEditor> {
           ),
           timeField(
             'end',
-            _allDay ? '结束（次日零点）' : '结束',
-            initialTime(content?.end, now.add(const Duration(hours: 1))),
+            '结束',
+            _initialEndTime(content, now.add(const Duration(hours: 1))),
             dateOnly: _allDay,
           ),
         ])
@@ -676,8 +773,9 @@ class _AgendaEditorState extends State<AgendaEditor> {
                 child: Text('双周'),
               ),
             ],
-            onChanged: (v) => setState(() => _pattern = v!),
+            onChanged: _busy ? null : (v) => setState(() => _pattern = v!),
           ),
+          const SizedBox(height: 16),
           DropdownButtonFormField<int>(
             initialValue: _weekday,
             decoration: const InputDecoration(labelText: '星期'),
@@ -688,8 +786,9 @@ class _AgendaEditorState extends State<AgendaEditor> {
                   child: Text('星期${'一二三四五六日'[d - 1]}'),
                 ),
             ],
-            onChanged: (v) => setState(() => _weekday = v!),
+            onChanged: _busy ? null : (v) => setState(() => _weekday = v!),
           ),
+          const SizedBox(height: 16),
         ],
         if (_repeat != '不重复') text('skips', '跳过日期 / 假期（逗号分隔）', initialSkips),
       ],
@@ -697,14 +796,6 @@ class _AgendaEditorState extends State<AgendaEditor> {
       text('location', '地点', content?.location ?? ''),
       text('notes', '备注', content?.notes ?? '', lines: 5, minLines: 2),
       section([colorPicker()]),
-      if (_error != null)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Text(
-            _error!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        ),
     ];
     return Form(
       key: _form,
@@ -713,10 +804,11 @@ class _AgendaEditorState extends State<AgendaEditor> {
         listKey: const ValueKey('agenda-editor-list'),
         hint: '时间均为北京时间',
         error: _error,
+        canClose: !_busy,
         children: fields,
         secondary: uiInDialogPage(context)
             ? TextButton(
-                onPressed: () => Navigator.maybePop(context),
+                onPressed: _busy ? null : () => Navigator.maybePop(context),
                 child: const Text('取消'),
               )
             : null,

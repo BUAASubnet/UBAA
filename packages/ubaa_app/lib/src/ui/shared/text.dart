@@ -22,9 +22,3 @@ String uiFormatYuanCents(int cents) {
   final fraction = (abs % 100).toString().padLeft(2, '0');
   return '${negative ? '-' : ''}¥$whole.$fraction';
 }
-
-/// 课程号、课程代码、课序号、学期编码等教务内部编号，不向用户展示。
-bool uiHiddenAcademicField(String label) {
-  final key = label.replaceAll(RegExp(r'\s'), '').toLowerCase();
-  return const {'课程号', '课程代码', '课程编号', '课程序号', '课序号', '课程id'}.contains(key);
-}

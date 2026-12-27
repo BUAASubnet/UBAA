@@ -3,6 +3,7 @@ import 'package:ubaa_app/domain.dart';
 
 import '../../common/state_panel.dart' show UiInlineRetry, UiStatePanel;
 import '../../shared/loading.dart' show LoadingPlaceholder;
+import '../../shared/refresh.dart' show PullToRefresh, RefreshViewport;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../theme.dart' show UbaaTheme;
 import '../coursework/course_files_view.dart' show CourseFilesView;
@@ -97,25 +98,24 @@ class _CourseFilesTabState extends State<CourseFilesTab>
     ];
     if (withFiles.isEmpty) {
       final error = failed.firstOrNull?.error;
-      return ListView(
-        padding: UbaaTheme.pageInsets(context, top: 12),
-        children: [
-          if (failed.isEmpty)
-            const UiStatePanel(
-              icon: Icons.folder_open,
-              title: '这里还没有文件',
-              detail: '老师上传课件后会显示在这里',
-            )
-          else
-            UiStatePanel(
-              icon: Icons.folder_open,
-              title: '课件读取失败',
-              detail: error is UiError ? error.message : '请稍后重试',
-              error: error is UiError ? error : null,
-              action: '重试',
-              onAction: _load,
-            ),
-        ],
+      return PullToRefresh(
+        onRefresh: _load,
+        child: RefreshViewport(
+          child: failed.isEmpty
+              ? const UiStatePanel(
+                  icon: Icons.folder_open,
+                  title: '这里还没有文件',
+                  detail: '老师上传课件后会显示在这里',
+                )
+              : UiStatePanel(
+                  icon: Icons.folder_open,
+                  title: '课件读取失败',
+                  detail: error is UiError ? error.message : '请稍后重试',
+                  error: error is UiError ? error : null,
+                  action: '重试',
+                  onAction: _load,
+                ),
+        ),
       );
     }
     final index = _selected.clamp(0, withFiles.length - 1);

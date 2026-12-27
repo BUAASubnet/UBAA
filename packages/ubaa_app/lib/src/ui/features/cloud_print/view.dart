@@ -8,9 +8,13 @@ import '../../common/chip_strip.dart' show UiChipStrip;
 import '../../common/error_card.dart' show uiErrorDetailsAction;
 import '../../shared/refresh.dart' show PullToRefresh, RefreshViewport;
 import '../../common/state_panel.dart' show UiStatePanel;
+import '../../shared/app_bar_slot.dart'
+    show UiUtilitySyncScope, UiUtilitySyncState;
 import '../../shared/create_button.dart';
 import '../../shared/dialogs/confirmation.dart' show uiConfirmIrreversible;
 import '../../shared/dialogs/date_range.dart' show uiShowDateRangePicker;
+import '../../shared/dialogs/sheet.dart'
+    show showUiSheet, UiSheetBody, uiInSheetDialog;
 import '../../shared/feedback.dart';
 import '../../shared/image_viewer.dart' show UiZoomableImage;
 import '../../shared/loading.dart' show LoadingPlaceholder;
@@ -27,6 +31,8 @@ part 'document_entries.dart';
 part 'document_preview.dart';
 part 'records.dart';
 part 'upload.dart';
+
+const _cloudPrintSyncKey = 'cloud_print';
 
 enum _Section {
   queue('待打印'),
@@ -79,9 +85,8 @@ class _CloudPrintViewState extends State<CloudPrintView> {
       children: [
         Padding(
           padding: UbaaTheme.pageInsets(context, top: 8, bottom: 4),
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 4,
+          child: UiChipStrip(
+            bleed: true,
             children: [
               for (final section in _Section.values)
                 ChoiceChip(
@@ -142,26 +147,14 @@ class _Load<T> extends StatelessWidget {
         );
       } else if (snapshot.hasError) {
         final error = _asUiError(snapshot.error);
-        child = Center(
+        child = RefreshViewport(
           key: const ValueKey('cloud-print-error'),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(_error(snapshot.error), textAlign: TextAlign.center),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    OutlinedButton(onPressed: retry, child: const Text('重试')),
-                    if (uiErrorDetailsAction(context, error)
-                        case final details?)
-                      TextButton(onPressed: details, child: const Text('错误详情')),
-                  ],
-                ),
-              ],
-            ),
+          child: UiStatePanel(
+            icon: Icons.cloud_off_outlined,
+            title: _error(snapshot.error),
+            error: error,
+            action: '重试',
+            onAction: retry,
           ),
         );
       } else {

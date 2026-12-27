@@ -2,7 +2,7 @@ import 'package:clock/clock.dart' show clock;
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import '../../theme.dart' show UiDisplayPreferencesScope;
+import '../../theme.dart' show UbaaTheme, UiDisplayPreferencesScope;
 import 'calendar/entry_chip.dart';
 import '../../shared/layout/seven_day_grid.dart';
 import 'calendar_values.dart';
@@ -528,7 +528,7 @@ class _WeekHeaderDay extends StatelessWidget {
           '周${['一', '二', '三', '四', '五', '六', '日'][index]} ${day.month}月${day.day}日',
       excludeSemantics: true,
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),

@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../theme.dart' show UbaaTheme;
-import '../../write/forms/action_bar.dart' show FormActionBar;
 import 'sheet.dart' show uiPrefersDialog;
 
 /// 编辑表单与子页面的统一入口：窄窗口整页推入；宽窗口为居中对话框，不盖住侧边栏。
@@ -198,7 +197,9 @@ class UiFormScaffold extends StatelessWidget {
         bottom: false,
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 840),
+            constraints: const BoxConstraints(
+              maxWidth: UbaaTheme.narrowPageMaxWidth,
+            ),
             child: ListView(
               key: listKey,
               padding: flush
@@ -211,7 +212,7 @@ class UiFormScaffold extends StatelessWidget {
           ),
         ),
       ),
-      bottomNavigationBar: FormActionBar(
+      bottomNavigationBar: _FormActionBar(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: Column(
@@ -312,4 +313,23 @@ class UiFormSection extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 由 Scaffold 为底部操作栏预留空间，避免 SnackBar 遮挡按钮。
+class _FormActionBar extends StatelessWidget {
+  const _FormActionBar({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: Center(
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: UbaaTheme.narrowPageMaxWidth,
+        ),
+        child: child,
+      ),
+    ),
+  );
 }

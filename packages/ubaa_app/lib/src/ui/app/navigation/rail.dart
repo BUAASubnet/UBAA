@@ -21,18 +21,20 @@ Widget uiShellRail(
   final assistantWidget = assistant?.call(extended);
   if (!extended) {
     final railButtonStyle = homeRailButtonStyle(colors);
-    // 矮窗口收紧间距、设置紧跟分组、省去“关于”（在“我的”页），不再遮住分组。
+    // 矮窗口收紧间距、设置与关于紧跟分组（侧栏自身可滚动），不再遮住分组且保留更新入口。
     return LayoutBuilder(
       builder: (context, constraints) {
         final short = constraints.maxHeight < 560;
         return NavigationRail(
           scrollable: true,
           minWidth: 88,
-          selectedIndex: selectedIndex < 4 && utilityPage == null
+          selectedIndex: selectedIndex < 4 && utilityPage != ShellUtility.about
               ? selectedIndex
               : null,
           onDestinationSelected: onSelectTab,
-          labelType: NavigationRailLabelType.none,
+          labelType: short
+              ? NavigationRailLabelType.none
+              : NavigationRailLabelType.all,
           leading: assistantWidget == null
               ? leading(false)
               : Column(
@@ -54,26 +56,27 @@ Widget uiShellRail(
                   tooltip: '设置',
                   isSelected:
                       selectedIndex == UiDestination.settings.index &&
-                      utilityPage == null,
+                      utilityPage != ShellUtility.about,
                   style: railButtonStyle,
                   onPressed: () => onSelectTab(UiDestination.settings.index),
                   icon: Icon(UiDestination.settings.icon),
                   selectedIcon: Icon(UiDestination.settings.selectedIcon),
                 ),
-                if (!short) ...[
-                  const SizedBox(height: 8),
-                  IconButton(
-                    tooltip: '关于',
-                    isSelected:
-                        utilityPage == ShellUtility.about && !featureOpen,
-                    style: railButtonStyle,
-                    onPressed: onOpenAbout,
-                    icon: Badge(
-                      isLabelVisible: hasUpdateBadge,
-                      child: const Icon(Icons.info_outline),
-                    ),
+                SizedBox(height: short ? 4 : 8),
+                IconButton(
+                  tooltip: '关于',
+                  isSelected: utilityPage == ShellUtility.about && !featureOpen,
+                  style: railButtonStyle,
+                  onPressed: onOpenAbout,
+                  icon: Badge(
+                    isLabelVisible: hasUpdateBadge,
+                    child: const Icon(Icons.info_outline),
                   ),
-                ],
+                  selectedIcon: Badge(
+                    isLabelVisible: hasUpdateBadge,
+                    child: const Icon(Icons.info),
+                  ),
+                ),
               ],
             ),
           ),
@@ -81,7 +84,7 @@ Widget uiShellRail(
               .take(4)
               .map(
                 (tab) => NavigationRailDestination(
-                  padding: EdgeInsets.symmetric(vertical: short ? 0 : 8),
+                  padding: EdgeInsets.symmetric(vertical: short ? 0 : 4),
                   icon: Tooltip(
                     message: tab.label,
                     excludeFromSemantics: true,
@@ -92,7 +95,11 @@ Widget uiShellRail(
                     excludeFromSemantics: true,
                     child: Icon(tab.selectedIcon),
                   ),
-                  label: Text(tab.label),
+                  label: Text(
+                    tab.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               )
               .toList(),
@@ -100,17 +107,22 @@ Widget uiShellRail(
       },
     );
   }
-  Widget entry(UiDestination tab) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-    child: ListTile(
-      selected: selectedIndex == tab.index && utilityPage == null,
-      selectedTileColor: colors.secondaryContainer,
-      selectedColor: colors.onSecondaryContainer,
-      leading: Icon(selectedIndex == tab.index ? tab.selectedIcon : tab.icon),
-      title: Text(tab.label),
-      onTap: () => onSelectTab(tab.index),
-    ),
-  );
+  Widget entry(UiDestination tab) {
+    final selected =
+        selectedIndex == tab.index && utilityPage != ShellUtility.about;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      child: ListTile(
+        selected: selected,
+        selectedTileColor: colors.secondaryContainer,
+        selectedColor: colors.onSecondaryContainer,
+        leading: Icon(selected ? tab.selectedIcon : tab.icon),
+        title: Text(tab.label),
+        onTap: () => onSelectTab(tab.index),
+      ),
+    );
+  }
+
   return Material(
     color: colors.surfaceContainer,
     child: SizedBox(

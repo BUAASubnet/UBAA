@@ -297,7 +297,7 @@ void _layoutTests() {
     expect(tester.getSize(find.byType(TextField)).width, lessThan(960));
     expect(
       tester.widget<TextField>(find.byType(TextField)).decoration?.hintText,
-      isNull,
+      '输入问题…',
     );
     final modifier = defaultTargetPlatform == TargetPlatform.macOS
         ? LogicalKeyboardKey.metaLeft

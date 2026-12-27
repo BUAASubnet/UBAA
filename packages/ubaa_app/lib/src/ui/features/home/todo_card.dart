@@ -184,7 +184,10 @@ class HomeTodoCard extends StatelessWidget {
     SigninPhase phase,
     String status,
     String subtitle,
-  ) => Row(
+  ) => Wrap(
+    spacing: 6,
+    runSpacing: 4,
+    crossAxisAlignment: WrapCrossAlignment.center,
     children: [
       UiTag(
         uiHomeFeatureLabel(
@@ -202,35 +205,26 @@ class HomeTodoCard extends StatelessWidget {
           customColor: item.color,
         ),
       ),
-      if (subtitle.isNotEmpty) ...[
-        const SizedBox(width: 8),
-        Flexible(
-          // 不截断：窄屏大字时课程名或地点换行保留全文。
-          child: Text(
-            subtitle,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+      if (subtitle.isNotEmpty)
+        // 不截断：窄屏大字时课程名或地点换行保留全文。
+        Text(
+          subtitle,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
-      ],
-      if (moreCount > 0) ...[
-        const SizedBox(width: 6),
-        UiTag('另有 $moreCount 项'),
-      ],
+      if (moreCount > 0) UiTag('另有 $moreCount 项'),
       // “待××”与时间信息重复，不显示。
       if ((!phase.isCompleted || refreshingSignin) &&
           status.isNotEmpty &&
-          !status.startsWith('待')) ...[
-        const SizedBox(width: 6),
+          !status.startsWith('待'))
         UiTag(status),
-      ],
     ],
   );
 
   Widget? _trailing(bool isSignin, SigninPhase phase, ColorScheme colors) {
     if (!isSignin) {
-      return item.navigation == null
+      return item.navigation == null && !item.local
           ? null
           : Icon(Icons.chevron_right, color: colors.onSurfaceVariant);
     }

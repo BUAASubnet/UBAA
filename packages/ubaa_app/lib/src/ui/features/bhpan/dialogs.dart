@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/dialogs/form_page.dart' show showUiPage;
 import '../../shared/dialogs/sheet.dart';
+import '../../shared/file_list/file_tile.dart' show UiFileTypeIcon;
 import 'package:ubaa_app/domain.dart';
 import '../../shared/loading.dart';
 import '../../common/state_panel.dart';
@@ -333,7 +334,7 @@ class _DestinationState extends State<_Destination> {
       children: [
         for (final folder in folders)
           ListTile(
-            leading: const Icon(Icons.folder_rounded, color: Color(0xFFF2B53A)),
+            leading: UiFileTypeIcon(name: folder.name, isFolder: true),
             title: Text(folder.name),
             trailing: Icon(Icons.chevron_right, color: colors.outline),
             onTap: _loading

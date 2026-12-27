@@ -116,29 +116,30 @@ extension on _AiChatPageState {
     if (_active != null) {
       return _conversation();
     }
-    if (_loading) return const Center(child: LoadingPlaceholder());
+    if (_loading) return const LoadingPlaceholder();
     if (_conversationId != null) {
       return _conversation();
     }
     if (_profileError case final message?) {
-      return _notice(
-        icon: Icons.error_outline,
-        title: message,
-        action: FilledButton.tonal(
-          onPressed: _loadProfiles,
-          child: const Text('重试'),
+      return _statePanel(
+        UiStatePanel(
+          icon: Icons.error_outline,
+          title: message,
+          action: '重试',
+          onAction: _loadProfiles,
+          error: _profileUiError,
         ),
       );
     }
     if (_profile == null) {
-      return _notice(
-        icon: Icons.tune_outlined,
-        title: '先添加一个模型服务',
-        description: '添加服务后即可提问。无需配置服务，也可以点右上角的历史图标查看和管理本机对话。',
-        action: FilledButton.icon(
-          onPressed: _setup,
-          icon: const Icon(Icons.add),
-          label: const Text('设置模型服务'),
+      return _statePanel(
+        UiStatePanel(
+          icon: Icons.tune_outlined,
+          title: '先添加一个模型服务',
+          detail: '添加服务后即可提问。无需配置服务，也可以点右上角的历史图标查看和管理本机对话。',
+          action: '设置模型服务',
+          actionIcon: Icons.add,
+          onAction: _setup,
         ),
       );
     }
@@ -176,43 +177,12 @@ extension on _AiChatPageState {
     return _composer(_profile!);
   }
 
-  Widget _notice({
-    required IconData icon,
-    required String title,
-    String? description,
-    Widget? action,
-  }) {
-    final theme = Theme.of(context);
-    return Center(
-      child: SingleChildScrollView(
-        keyboardDismissBehavior: _dismissKeyboard,
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 40, color: theme.colorScheme.primary),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              style: theme.textTheme.titleLarge,
-              textAlign: TextAlign.center,
-            ),
-            if (description != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                description,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-            if (action != null) ...[const SizedBox(height: 20), action],
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _statePanel(Widget child) => Center(
+    child: SingleChildScrollView(
+      keyboardDismissBehavior: _dismissKeyboard,
+      child: child,
+    ),
+  );
 
   Widget _conversation() => _turns.isEmpty && _restored.isEmpty
       ? const SizedBox.shrink()

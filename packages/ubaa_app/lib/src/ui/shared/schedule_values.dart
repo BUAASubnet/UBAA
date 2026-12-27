@@ -8,11 +8,6 @@ int uiCourseStart(TodayClass course) {
   return hour < 24 && minute < 60 ? hour * 60 + minute : 9999;
 }
 
-String uiSavedScheduleTime(DateTime value) {
-  final campus = value.toUtc().add(const Duration(hours: 8));
-  return '${campus.month}月${campus.day}日 ${campus.hour.toString().padLeft(2, '0')}:${campus.minute.toString().padLeft(2, '0')}';
-}
-
 bool uiScheduled(CourseClass course) => course.isScheduled;
 
 const uiWeekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];

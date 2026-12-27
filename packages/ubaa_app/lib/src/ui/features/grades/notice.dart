@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../theme.dart' show UbaaTheme;
+
 class GradeScoreBanner extends StatelessWidget {
   const GradeScoreBanner({required this.notice, this.onOpen, this.onDismiss});
   final GradeScoreNotice notice;
@@ -34,7 +36,7 @@ class GradeScoreBanner extends StatelessWidget {
     return Material(
       key: const ValueKey('home-grade-update'),
       color: colors.primaryContainer,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: LayoutBuilder(

@@ -4,6 +4,7 @@ import '../../shared/refresh.dart' show PullToRefresh;
 import 'package:flutter/material.dart';
 import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import 'package:ubaa_app/domain.dart';
+import '../../common/detail_fields.dart' show DetailField;
 import '../../common/section.dart' show UiSectionTitle;
 import '../../theme.dart';
 
@@ -218,16 +219,7 @@ class _CgyyLockDisplayState extends State<UbaaCgyyLockDisplayView>
             const SizedBox(height: 12),
             const UiSectionTitle('预约信息'),
             for (final entry in _entries(value))
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(entry.$1, style: theme.textTheme.labelMedium),
-                    Text(entry.$2),
-                  ],
-                ),
-              ),
+              DetailField(label: entry.$1, value: entry.$2),
           ],
         ],
       ),

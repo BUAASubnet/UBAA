@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../common/error_card.dart' show FriendlyErrorCard;
+import '../../common/state_panel.dart' show UiStatePanel;
 import '../../shared/app_bar_slot.dart' show UiAppBarSlot;
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/dialogs/sheet.dart' show showUiSheet;
@@ -10,7 +11,7 @@ import '../../shared/feedback.dart';
 import '../../shared/layout/page_transition.dart' show UiPageTransition;
 import '../../shared/layout/period_switcher.dart' show UiPeriodSwitcher;
 import '../../shared/loading.dart' show LoadingPlaceholder;
-import '../../shared/refresh.dart' show RefreshViewport;
+import '../../shared/refresh.dart' show PullToRefresh, RefreshViewport;
 import '../../theme.dart';
 import '../academic/terms.dart' show AcademicTermDialog;
 import 'colors.dart' show ScheduleCourseColors;
@@ -346,14 +347,26 @@ class ScheduleFlowState extends State<ScheduleFlow> {
       return const RefreshViewport(child: LoadingPlaceholder());
     }
     if (widget.error != null && widget.week == null) {
-      return RefreshViewport(
+      final errorBody = RefreshViewport(
         child: Center(
-          child: FriendlyErrorCard(
-            error: widget.error!,
-            onRetry: widget.onRetry,
+          child: Padding(
+            padding: UbaaTheme.pageInsets(context),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: FriendlyErrorCard(
+                error: widget.error!,
+                onRetry: widget.onRetry,
+              ),
+            ),
           ),
         ),
       );
+      return widget.onRetry == null
+          ? errorBody
+          : PullToRefresh(
+              onRefresh: () async => widget.onRetry!(),
+              child: errorBody,
+            );
     }
     final term = widget.term ?? _weeksTerm;
     final candidates = term != null ? _weekCandidates(term) : const <Week>[];
@@ -361,13 +374,15 @@ class ScheduleFlowState extends State<ScheduleFlow> {
     final currentIndex = candidates.indexWhere(
       (w) => w.serialNumber == currentWeekNum,
     );
-    final prevWeek = currentIndex > 0
-        ? candidates[currentIndex - 1].serialNumber
+    final prevWeek = currentIndex >= 0
+        ? (currentIndex > 0 ? candidates[currentIndex - 1].serialNumber : null)
         : (currentWeekNum != null && currentWeekNum > 1
               ? currentWeekNum - 1
               : null);
-    final nextWeek = currentIndex >= 0 && currentIndex < candidates.length - 1
-        ? candidates[currentIndex + 1].serialNumber
+    final nextWeek = currentIndex >= 0
+        ? (currentIndex < candidates.length - 1
+              ? candidates[currentIndex + 1].serialNumber
+              : null)
         : (currentWeekNum != null ? currentWeekNum + 1 : null);
     VoidCallback? goWeek(int? week) =>
         term == null || week == null || widget.onSelectWeek == null
@@ -413,24 +428,23 @@ class ScheduleFlowState extends State<ScheduleFlow> {
 
     Widget content;
     if (widget.selectionNeeded || term == null || widget.week == null) {
-      content = RefreshViewport(
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(term == null ? '请选择学期' : '请选择教学周'),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                icon: const Icon(Icons.calendar_view_week),
-                label: Text(term == null ? '选择学期' : '选择教学周'),
-                onPressed: term == null
-                    ? selectTerm
-                    : () => _openWeekDialog(context, term),
-              ),
-            ],
-          ),
+      final emptyBody = RefreshViewport(
+        child: UiStatePanel(
+          icon: Icons.calendar_view_week_outlined,
+          title: term == null ? '请选择学期' : '请选择教学周',
+          action: term == null ? '选择学期' : '选择教学周',
+          actionIcon: Icons.calendar_view_week,
+          onAction: term == null
+              ? selectTerm
+              : () => _openWeekDialog(context, term),
         ),
       );
+      content = widget.onRetry == null
+          ? emptyBody
+          : PullToRefresh(
+              onRefresh: () async => widget.onRetry!(),
+              child: emptyBody,
+            );
     } else {
       if (!widget.loading || _shownWeek == (null, null)) {
         _shownWeek = (widget.term, widget.week);

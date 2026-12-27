@@ -5,6 +5,7 @@ import 'package:clock/clock.dart' show clock;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/chip_strip.dart';
 import '../../shared/app_bar_slot.dart' show UiAppBarPicker, UiAppBarSlot;
 import '../../shared/dialogs/sheet.dart';
 import '../../shared/place_memory.dart' show UiPlaceKeys, UiPlaceMemory;
@@ -152,9 +153,12 @@ class _ClassroomContentState extends State<ClassroomContent> {
         .toList(growable: false);
 
     final gutter = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
-    final availableColor = Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFF3F7A5A)
-        : const Color(0xFFBFE0C6);
+    final colors = Theme.of(context).colorScheme;
+    final availableColor = Color.lerp(
+      colors.surface,
+      UbaaTheme.success(colors),
+      colors.brightness == Brightness.dark ? .5 : .3,
+    )!;
     _restore(availableBuildings);
     _publishCampusPicker(context, campus, dateObj);
     return Column(
@@ -221,10 +225,11 @@ class _ClassroomContentState extends State<ClassroomContent> {
     List<String> availableBuildings,
     int? current,
   ) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return Padding(
       padding: UbaaTheme.pageInsets(context, top: 4, bottom: 4),
-      child: Row(
+      child: UiChipStrip(
+        spacing: 8,
+        bleed: true,
         children: [
           // 与楼栋芯片同高，避免一行内高低不齐。
           ActionChip(
@@ -234,25 +239,18 @@ class _ClassroomContentState extends State<ClassroomContent> {
                 ? null
                 : () => _pickDate(context),
           ),
-          const SizedBox(width: 8),
           if (current != null)
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: FilterChip(
-                label: const Text('此刻空闲'),
-                selected: _freeNow,
-                onSelected: (value) => setState(() => _freeNow = value),
-              ),
+            FilterChip(
+              label: const Text('此刻空闲'),
+              selected: _freeNow,
+              onSelected: (value) => setState(() => _freeNow = value),
             ),
           for (final building in availableBuildings)
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: FilterChip(
-                label: Text(building),
-                selected: _selectedBuilding == building,
-                onSelected: (selected) =>
-                    _selectBuilding(selected ? building : null),
-              ),
+            FilterChip(
+              label: Text(building),
+              selected: _selectedBuilding == building,
+              onSelected: (selected) =>
+                  _selectBuilding(selected ? building : null),
             ),
         ],
       ),

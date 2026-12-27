@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../write_callbacks.dart' show YgdkPhotoPicker;
 
+import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/scope_boundary.dart';
+import '../../shared/dialogs/sheet.dart';
 import '../../write/cgyy/form.dart';
 import '../../write/cgyy/draft.dart';
 import '../../write/cgyy/hangzhou_form.dart';
@@ -21,15 +23,6 @@ AiBusinessInteraction businessInteraction(
 }) {
   final route = ModalRoute.of(context);
   bool current() => context.mounted && active() && route?.isCurrent == true;
-  Future<T?> dialog<T>(WidgetBuilder builder) async {
-    if (!current()) return null;
-    final result = await showDialog<T>(
-      context: context,
-      builder: (context) =>
-          UiScopeBoundary(generation: generation, child: builder(context)),
-    );
-    return current() ? result : null;
-  }
 
   return AiBusinessInteraction(
     dismiss: () {
@@ -84,10 +77,29 @@ AiBusinessInteraction businessInteraction(
         generationSignal: generation,
       );
     },
-    choose: (request) => dialog<int>((context) => _choices(context, request)),
-    confirm: (operation, title) async =>
-        await dialog<bool>((context) => _confirm(context, operation, title)) ??
-        false,
+    choose: (request) async {
+      if (!current()) return null;
+      final result = await showUiSheet<int>(
+        context,
+        builder: (context) => UiScopeBoundary(
+          generation: generation,
+          child: _choices(context, request),
+        ),
+      );
+      return current() ? result : null;
+    },
+    confirm: (operation, title) async {
+      if (!current()) return false;
+      final confirmed = await uiConfirmIrreversible(
+        context,
+        title: '确认$operation？',
+        message: title,
+        action: '确认$operation',
+        scrollable: true,
+        generation: generation,
+      );
+      return current() && confirmed;
+    },
     reason: (target) async => current()
         ? await uiAskHangzhouCgyyCancelReason(
             context,
@@ -99,53 +111,24 @@ AiBusinessInteraction businessInteraction(
 }
 
 Widget _choices(BuildContext context, AiBusinessSelection request) =>
-    AlertDialog(
-      title: Text(request.operation),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('请核对操作和目标后选择。'),
-            const SizedBox(height: 12),
-            Flexible(
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: request.choices.length,
-                separatorBuilder: (_, _) => const Divider(),
-                itemBuilder: (context, index) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(request.choices[index]),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.pop(context, index),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+    UiSheetBody(
+      title: request.operation,
+      subtitle: '请核对操作和目标后选择。',
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('取消'),
         ),
       ],
-    );
-
-Widget _confirm(BuildContext context, String operation, String title) =>
-    AlertDialog(
-      title: Text('确认$operation？'),
-      scrollable: true,
-      content: Text(title),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, true),
-          child: Text('确认$operation'),
-        ),
+      children: [
+        for (var index = 0; index < request.choices.length; index++) ...[
+          if (index > 0) const Divider(height: 1),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(request.choices[index]),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.pop(context, index),
+          ),
+        ],
       ],
     );

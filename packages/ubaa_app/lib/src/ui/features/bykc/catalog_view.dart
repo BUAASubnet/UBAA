@@ -11,8 +11,10 @@ import '../../../store/resource_store.dart';
 import '../../common/paged_list.dart';
 import '../../common/resource_page_scaffold.dart';
 import '../../common/slot_visibility_scope.dart';
+import '../../common/state_panel.dart';
 import '../../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import '../../shared/infinite_scroll.dart';
+import '../../shared/loading.dart' show LoadingGlyph;
 import '../../shared/refresh.dart' show RefreshViewport;
 import '../../theme.dart';
 import 'agenda_conflicts.dart';
@@ -352,21 +354,44 @@ class _BykcCatalogViewState extends State<BykcCatalogView> {
         context,
         builder: (sheetContext) => ValueListenableBuilder<int>(
           valueListenable: _filterRevision,
-          builder: (_, _, _) => UiSheetBody(
-            title: '筛选',
-            closeTooltip: '关闭筛选',
-            onClose: () => Navigator.of(sheetContext).pop(),
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: BykcFilterControls(
-                  filters: widget.filters,
-                  items: _paged.items,
-                  onChanged: widget.onFiltersChanged,
+          builder: (_, _, _) {
+            final filters = widget.filters;
+            final activeCount = uiBykcActiveFilterCount(filters);
+            return UiSheetBody(
+              title: '筛选',
+              closeTooltip: '关闭筛选',
+              actions: [
+                TextButton(
+                  onPressed:
+                      widget.onFiltersChanged == null ||
+                          filters.statuses.isEmpty
+                      ? null
+                      : () => widget.onFiltersChanged!(
+                          filters.copyWith(statuses: const {}),
+                        ),
+                  child: const Text('状态不限'),
                 ),
-              ),
-            ],
-          ),
+                TextButton(
+                  onPressed: widget.onFiltersChanged == null || activeCount == 0
+                      ? null
+                      : () => widget.onFiltersChanged!(
+                          const BykcCourseFilters.defaults(),
+                        ),
+                  child: const Text('恢复默认'),
+                ),
+              ],
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: BykcFilterControls(
+                    filters: filters,
+                    items: _paged.items,
+                    onChanged: widget.onFiltersChanged,
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ).whenComplete(() {
         _filterSheetOpen = false;
@@ -437,7 +462,8 @@ class _BykcCatalogViewState extends State<BykcCatalogView> {
         state.data?.evidence?.complete != false &&
         state.data?.evidence?.origin != DataOrigin.persisted &&
         _paged.pageInfo != null;
-    final hasActiveFilter = uiBykcActiveFilterCount(widget.filters) > 0;
+    final filterCount = uiBykcActiveFilterCount(widget.filters);
+    final hasActiveFilter = filterCount > 0;
     return SlotVisibilityScope(
       slots: [_slot],
       child: ResourcePageScaffold<BykcCourseCatalogPage>(
@@ -459,6 +485,7 @@ class _BykcCatalogViewState extends State<BykcCatalogView> {
         },
         onOpenFilter: _openFilterSheet,
         hasActiveFilter: hasActiveFilter,
+        activeFilterCount: hasActiveFilter ? filterCount : null,
         overviewBuilder: widget.filterError == null
             ? null
             : (_, _) => Semantics(
@@ -507,31 +534,86 @@ class _BykcCatalogViewState extends State<BykcCatalogView> {
                   key: ValueKey(_listGeneration),
                   child: visibleItems.isEmpty
                       ? RefreshViewport(
-                          child: Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  !endReached
+                          child: paging.loading
+                              ? const Center(
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      LoadingGlyph(dimension: 20),
+                                      SizedBox(width: 8),
+                                      Text('正在加载更多课程…'),
+                                    ],
+                                  ),
+                                )
+                              : !endReached &&
+                                    !hasActiveFilter &&
+                                    paging.hasMore
+                              ? UiStatePanel(
+                                  icon: Icons.search_off,
+                                  title: '已加载内容中没有匹配项',
+                                  action: '加载更多',
+                                  onAction: () => unawaited(_loadMore()),
+                                )
+                              : hasActiveFilter
+                              ? UiStatePanel(
+                                  icon: Icons.search_off,
+                                  title: !endReached
                                       ? '已加载内容中没有匹配项'
-                                      : loaded.isEmpty
+                                      : '没有匹配的课程',
+                                  action: widget.onFiltersChanged == null
+                                      ? null
+                                      : '恢复默认筛选',
+                                  onAction: widget.onFiltersChanged == null
+                                      ? null
+                                      : () => widget.onFiltersChanged!(
+                                          const BykcCourseFilters.defaults(),
+                                        ),
+                                )
+                              : !endReached
+                              ? const UiStatePanel(
+                                  icon: Icons.search_off,
+                                  title: '已加载内容中没有匹配项',
+                                )
+                              : UiStatePanel(
+                                  icon: loaded.isEmpty
+                                      ? Icons.school_outlined
+                                      : Icons.search_off,
+                                  title: loaded.isEmpty
                                       ? '暂无博雅课程数据'
                                       : '没有匹配的课程',
                                 ),
-                                if (endReached) const _BykcListEnd(),
-                              ],
-                            ),
-                          ),
                         )
                       : ListView.separated(
                           controller: _scrollController,
                           padding: UbaaTheme.pageInsets(context, top: 8),
-                          itemCount: visibleItems.length + (endReached ? 1 : 0),
+                          itemCount:
+                              visibleItems.length +
+                              (paging.loading
+                                  ? 1
+                                  : endReached
+                                  ? 1
+                                  : 0),
                           separatorBuilder: (_, _) =>
                               const SizedBox(height: 12),
                           itemBuilder: (context, index) {
                             if (index == visibleItems.length) {
-                              return const _BykcListEnd();
+                              return paging.loading
+                                  ? const Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        vertical: 16,
+                                      ),
+                                      child: Center(
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            LoadingGlyph(dimension: 18),
+                                            SizedBox(width: 8),
+                                            Text('正在加载更多课程…'),
+                                          ],
+                                        ),
+                                      ),
+                                    )
+                                  : const _BykcListEnd();
                             }
                             final item = visibleItems[index];
                             final pending = widget.pendingCourseId != null;

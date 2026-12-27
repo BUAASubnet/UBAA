@@ -4,6 +4,7 @@ import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/host.dart' show UbaaHostMedia;
 
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
+import '../../shared/loading.dart' show LoadingGlyph;
 import '../../theme.dart';
 import 'access.dart';
 import 'format.dart';
@@ -61,11 +62,25 @@ class _MailSetupPageState extends State<MailSetupPage> {
 
   Future<void> _openWebViewGuide() async {
     if (_submitting) return;
+    final rawEmail = _email.text.trim();
+    String? initialEmail;
+    if (rawEmail.isNotEmpty) {
+      initialEmail = normalizeBuaaMailAddress(rawEmail);
+      if (initialEmail == null) {
+        UbaaFeedback.show(
+          context,
+          '请输入有效的北航学号或 @buaa.edu.cn 邮箱地址',
+          kind: UbaaFeedbackKind.error,
+        );
+        return;
+      }
+      _email.text = initialEmail;
+    }
     final status = await Navigator.of(context).push<MailBindingStatus>(
       MaterialPageRoute(
         builder: (_) => MailWebViewAuthPage(
           access: widget.access,
-          initialEmail: _email.text.trim().isEmpty ? null : _email.text.trim(),
+          initialEmail: initialEmail,
         ),
       ),
     );
@@ -90,16 +105,17 @@ class _MailSetupPageState extends State<MailSetupPage> {
 
   Future<void> _submitManual() async {
     if (_submitting) return;
-    final email = _email.text.trim();
+    final email = normalizeBuaaMailAddress(_email.text);
     final password = _password.text.trim();
-    if (email.isEmpty || !email.contains('@')) {
-      setState(() => _errorMessage = '请输入有效的北航邮箱地址');
+    if (email == null) {
+      setState(() => _errorMessage = '请输入有效的北航学号或 @buaa.edu.cn 邮箱地址');
       return;
     }
     if (password.isEmpty) {
       setState(() => _errorMessage = '请输入客户端专用密码');
       return;
     }
+    _email.text = email;
     setState(() {
       _submitting = true;
       _errorMessage = null;
@@ -129,7 +145,7 @@ class _MailSetupPageState extends State<MailSetupPage> {
         keyboardType: TextInputType.emailAddress,
         decoration: const InputDecoration(
           labelText: '北航邮箱地址',
-          hintText: '例如：学号@buaa.edu.cn 或别名@buaa.edu.cn',
+          hintText: '北航学号或邮箱别名，可省略 @buaa.edu.cn',
           border: OutlineInputBorder(),
         ),
       ),
@@ -177,14 +193,7 @@ class _MailSetupPageState extends State<MailSetupPage> {
         key: const ValueKey('mail-setup-submit'),
         onPressed: _submitting ? null : _submitManual,
         icon: _submitting
-            ? SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: colors.onPrimary,
-                ),
-              )
+            ? LoadingGlyph(dimension: 16, color: colors.onPrimary)
             : const Icon(Icons.check_rounded, size: 18),
         label: Text(_submitting ? '正在验证并绑定…' : '验证并绑定'),
       ),
@@ -205,7 +214,7 @@ class _MailSetupPageState extends State<MailSetupPage> {
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: colors.errorContainer,
+              color: colors.secondaryContainer,
               borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
             ),
             child: Row(
@@ -214,22 +223,21 @@ class _MailSetupPageState extends State<MailSetupPage> {
                 Icon(
                   Icons.info_outline,
                   size: 18,
-                  color: colors.onErrorContainer,
+                  color: colors.onSecondaryContainer,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     notice,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onErrorContainer,
+                      color: colors.onSecondaryContainer,
                     ),
                   ),
                 ),
               ],
             ),
           ),
-        Card.outlined(
-          margin: EdgeInsets.zero,
+        Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -264,7 +272,8 @@ class _MailSetupPageState extends State<MailSetupPage> {
                     enabled: !_submitting,
                     keyboardType: TextInputType.emailAddress,
                     decoration: const InputDecoration(
-                      labelText: '北航邮箱地址（可修改为邮箱别名）',
+                      labelText: '北航邮箱地址',
+                      hintText: '北航学号或邮箱别名，可省略 @buaa.edu.cn',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -307,8 +316,7 @@ class _MailSetupPageState extends State<MailSetupPage> {
         ),
         const SizedBox(height: 12),
         if (webViewAvailable)
-          Card.outlined(
-            margin: EdgeInsets.zero,
+          Card(
             child: ExpansionTile(
               key: const ValueKey('mail-setup-manual-toggle'),
               initiallyExpanded: _manualExpanded,
@@ -319,8 +327,7 @@ class _MailSetupPageState extends State<MailSetupPage> {
             ),
           )
         else
-          Card.outlined(
-            margin: EdgeInsets.zero,
+          Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: _buildManualForm(theme, colors),

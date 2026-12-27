@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
-import '../app/home.dart' show uiCacheReadFailureText;
 import '../shared/loading.dart' show LoadingPlaceholder;
 import '../shared/refresh.dart' show PullToRefresh, RefreshViewport;
 import '../theme.dart' show UbaaTheme;
@@ -266,7 +265,7 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
 
     final cacheFailureMessage =
         !state.isBusy && result?.evidence?.cacheFailure != null
-        ? uiCacheReadFailureText(result!.evidence!.cacheFailure!)
+        ? _cacheReadFailureText(result!.evidence!.cacheFailure!)
         : null;
     final banner = _resolveBanner(context, state, result);
 
@@ -413,3 +412,10 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
         );
   }
 }
+
+/// 提示存储空间不足或刷新已被替代，其他保存失败不影响已显示内容。
+String? _cacheReadFailureText(CacheError failure) => switch (failure) {
+  CacheError.capacity => '手机存储空间不足，本次内容未能保存。',
+  CacheError.superseded => '本次刷新已被较新的请求替代。',
+  _ => null,
+};

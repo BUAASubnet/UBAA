@@ -6,10 +6,12 @@ import '../../common/detail_fields.dart';
 import '../../common/search_field.dart';
 import '../../common/state_panel.dart';
 import '../../common/tag.dart';
+import '../../shared/app_bar_slot.dart'
+    show UiUtilitySyncScope, UiUtilitySyncState;
 import '../../shared/dialogs/sheet.dart';
 import '../../shared/loading.dart';
 import '../../shared/refresh.dart';
-import '../../shared/sync_status.dart' show uiIsTouchPlatform;
+import '../../shared/sync_status.dart' show uiIsTouchPlatform, uiOldestUpdate;
 import '../../shared/text.dart' show uiFormatYuanCents, uiNonBlank;
 import '../../shared/when.dart' show uiClock, uiDay, uiCampusNow;
 import '../../theme.dart';
@@ -48,12 +50,14 @@ class FinanceView extends StatefulWidget {
 }
 
 class _FinanceViewState extends State<FinanceView> {
+  static const _syncKey = 'finance';
   static const _all = '';
   final _search = TextEditingController();
   ReadResult<FinanceIncomes>? _snapshot;
   ReadResult<FinancePrivateReimbursements>? _privateSnapshot;
   bool _incomeLoading = false;
   bool _privateLoading = false;
+  bool _pulling = false;
   UiError? _error;
   UiError? _privateError;
   String _keyword = '';
@@ -101,6 +105,12 @@ class _FinanceViewState extends State<FinanceView> {
   }
 
   @override
+  void deactivate() {
+    UiUtilitySyncScope.publish(context, _syncKey, null);
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
     _revision++;
     _search.dispose();
@@ -108,8 +118,9 @@ class _FinanceViewState extends State<FinanceView> {
   }
 
   /// 下拉、按钮与重试加入同一次进行中的读取。
-  Future<void> _load({bool withCache = false}) {
+  Future<void> _load({bool withCache = false, bool pulling = false}) {
     if (_pending case final pending?) return pending;
+    _pulling = pulling;
     late final Future<void> read;
     read = _fetch(withCache).whenComplete(() {
       if (identical(_pending, read)) _pending = null;
@@ -255,7 +266,7 @@ class _FinanceViewState extends State<FinanceView> {
             IconButton(
               tooltip: '刷新',
               onPressed: _loading ? null : _load,
-              icon: _loading ? const LoadingGlyph() : const Icon(Icons.refresh),
+              icon: const Icon(Icons.refresh),
             ),
           ],
         ],
@@ -341,7 +352,7 @@ class _FinanceViewState extends State<FinanceView> {
         (_privateLoading && _privateSnapshot == null);
     if (!hasRecords && waitingForMissingStream) {
       return PullToRefresh(
-        onRefresh: _load,
+        onRefresh: () => _load(pulling: true),
         child: const RefreshViewport(child: LoadingPlaceholder()),
       );
     }
@@ -351,7 +362,7 @@ class _FinanceViewState extends State<FinanceView> {
         primaryFailedWithoutRecords) {
       final error = _error ?? _privateError;
       return PullToRefresh(
-        onRefresh: _load,
+        onRefresh: () => _load(pulling: true),
         child: RefreshViewport(
           child: error != null
               ? UiStatePanel(
@@ -372,6 +383,23 @@ class _FinanceViewState extends State<FinanceView> {
 
   @override
   Widget build(BuildContext context) {
+    final hasScope = UiUtilitySyncScope.hasScope(context);
+    if (hasScope) {
+      UiUtilitySyncScope.publish(
+        context,
+        _syncKey,
+        widget.service == null
+            ? null
+            : UiUtilitySyncState(
+                onRefresh: _load,
+                busy: (_loading && !_pulling) || widget.connecting,
+                updatedAt: uiOldestUpdate([
+                  _snapshot?.evidence?.fetchedAt,
+                  _privateSnapshot?.evidence?.fetchedAt,
+                ]),
+              ),
+      );
+    }
     final incomeEntries = _snapshot?.data.entries ?? const <FinanceIncome>[];
     final privateEntries =
         _privateSnapshot?.data.entries ?? const <FinancePrivateReimbursement>[];
@@ -412,13 +440,20 @@ class _FinanceViewState extends State<FinanceView> {
         .where((g) => g.entries.isNotEmpty)
         .toList();
     final visible = [for (final g in groups) ...g.entries];
-    final desktop = !uiIsTouchPlatform(context);
+    final showInlineRefresh = !uiIsTouchPlatform(context) && !hasScope;
     final insets = UbaaTheme.pageInsets(context, top: 8);
     return PullToRefresh(
-      onRefresh: _load,
+      onRefresh: () => _load(pulling: true),
       child: CustomScrollView(
         key: const PageStorageKey<String>('finance-page'),
         slivers: [
+          if (_loading && !_pulling && !hasScope)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: insets.left),
+                child: const LoadingPlaceholder(compact: true),
+              ),
+            ),
           SliverPadding(
             padding: EdgeInsets.fromLTRB(
               insets.left,
@@ -428,7 +463,7 @@ class _FinanceViewState extends State<FinanceView> {
             ),
             sliver: SliverList.list(
               children: _buildHeaderChildren(
-                desktop: desktop,
+                desktop: showInlineRefresh,
                 showCategoryFilter: showCategoryFilter,
                 years: years,
                 year: year,

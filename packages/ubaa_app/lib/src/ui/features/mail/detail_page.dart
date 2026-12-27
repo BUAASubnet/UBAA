@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -9,9 +10,11 @@ import 'package:ubaa_app/domain.dart';
 
 import '../../common/state_panel.dart';
 import '../../shared/dialogs/confirmation.dart' show uiConfirmIrreversible;
+import '../../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
 import '../../shared/file_list/file_tile.dart' show uiFileIcon;
-import '../../shared/loading.dart' show LoadingPlaceholder;
+import '../../shared/layout/sub_page_scaffold.dart';
+import '../../shared/loading.dart' show LoadingGlyph, LoadingPlaceholder;
 import '../../theme.dart';
 import 'access.dart';
 import 'compose_page.dart';
@@ -29,7 +32,9 @@ class MailDetailPage extends StatefulWidget {
     this.onEnvelopeUpdated,
     this.onRemoved,
     this.onRefreshRequested,
+    this.onBindingUpdated,
     this.onBindingRevoked,
+    this.onSearchAddress,
   });
 
   final MailAccess access;
@@ -39,13 +44,16 @@ class MailDetailPage extends StatefulWidget {
   final ValueChanged<MailEnvelope>? onEnvelopeUpdated;
   final VoidCallback? onRemoved;
   final VoidCallback? onRefreshRequested;
+  final ValueChanged<MailBindingStatus>? onBindingUpdated;
   final VoidCallback? onBindingRevoked;
+  final ValueChanged<String>? onSearchAddress;
 
   @override
   State<MailDetailPage> createState() => _MailDetailPageState();
 }
 
 class _MailDetailPageState extends State<MailDetailPage> {
+  late MailBindingStatus _binding = widget.binding;
   late MailEnvelope _envelope = widget.envelope;
   MailDetail? _detail;
   bool _loading = true;
@@ -63,6 +71,32 @@ class _MailDetailPageState extends State<MailDetailPage> {
     if (!_envelope.seen) {
       unawaited(_markSeenOnEnter());
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant MailDetailPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.binding != widget.binding) {
+      _binding = widget.binding;
+    }
+  }
+
+  void _handleBindingUpdated(MailBindingStatus updated) {
+    if (!mounted) return;
+    setState(() => _binding = updated);
+    widget.onBindingUpdated?.call(updated);
+  }
+
+  String? _matchBoundAddress(String? raw) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    final lower = trimmed.toLowerCase();
+    final primary = _binding.email?.trim();
+    if (primary != null && primary.toLowerCase() == lower) return primary;
+    for (final alias in _binding.aliases) {
+      if (alias.trim().toLowerCase() == lower) return alias.trim();
+    }
+    return null;
   }
 
   Future<void> _handlePotentialAuthFailure(Object error) async {
@@ -242,6 +276,7 @@ class _MailDetailPageState extends State<MailDetailPage> {
 
   Future<void> _moveToTrash() async {
     if (_busyAction || widget.folderKind == MailFolderKind.trash) return;
+    final route = ModalRoute.of(context);
     final confirmed = await uiConfirmIrreversible(
       context,
       title: '移至回收站？',
@@ -262,7 +297,14 @@ class _MailDetailPageState extends State<MailDetailPage> {
           widget.access.onMailboxMutated?.call();
           UbaaFeedback.show(context, '已移至回收站', kind: UbaaFeedbackKind.success);
           widget.onRemoved?.call();
-          Navigator.of(context).pop();
+          if (route != null && route.isActive) {
+            final navigator = Navigator.of(context);
+            if (route.isCurrent) {
+              if (navigator.canPop()) navigator.pop(true);
+            } else {
+              navigator.removeRoute(route);
+            }
+          }
         case MailTrashStatus.failedBeforeCopy:
           UbaaFeedback.show(
             context,
@@ -422,10 +464,13 @@ class _MailDetailPageState extends State<MailDetailPage> {
         MaterialPageRoute(
           builder: (_) => MailComposePage(
             access: widget.access,
-            bindingEpoch: widget.binding.bindingEpoch,
+            bindingEpoch: _binding.bindingEpoch,
+            binding: _binding,
             title: replyAll ? '回复全部' : '回复邮件',
+            onBindingUpdated: _handleBindingUpdated,
             onBindingRevoked: widget.onBindingRevoked,
             initialRequest: MailComposeRequest(
+              from: template.suggestedFrom,
               to: template.to,
               cc: template.cc,
               subject: template.subject,
@@ -486,9 +531,11 @@ class _MailDetailPageState extends State<MailDetailPage> {
         MaterialPageRoute(
           builder: (_) => MailComposePage(
             access: widget.access,
-            bindingEpoch: widget.binding.bindingEpoch,
+            bindingEpoch: _binding.bindingEpoch,
+            binding: _binding,
             title: '转发邮件',
             tempDirToCleanup: passedDir,
+            onBindingUpdated: _handleBindingUpdated,
             onBindingRevoked: widget.onBindingRevoked,
             initialRequest: MailComposeRequest(
               to: const [],
@@ -541,16 +588,26 @@ class _MailDetailPageState extends State<MailDetailPage> {
       }
       final passedDir = tempDir;
       tempDir = null;
+      final draftFrom = _matchBoundAddress(
+        detail.envelope.from.firstOrNull?.address,
+      );
+      final draftFromName = detail.envelope.from.firstOrNull?.name?.trim();
       await Navigator.of(context).push<bool>(
         MaterialPageRoute(
           builder: (_) => MailComposePage(
             access: widget.access,
-            bindingEpoch: widget.binding.bindingEpoch,
+            bindingEpoch: _binding.bindingEpoch,
+            binding: _binding,
             title: '继续编辑草稿',
             isEditingDraft: true,
             tempDirToCleanup: passedDir,
+            onBindingUpdated: _handleBindingUpdated,
             onBindingRevoked: widget.onBindingRevoked,
             initialRequest: MailComposeRequest(
+              from: draftFrom,
+              fromName: draftFromName != null && draftFromName.isNotEmpty
+                  ? draftFromName
+                  : null,
               to: [for (final a in detail.envelope.to) a.address],
               cc: [for (final a in detail.cc) a.address],
               subject: detail.envelope.subject,
@@ -575,6 +632,123 @@ class _MailDetailPageState extends State<MailDetailPage> {
       UbaaFeedback.showError(context, issue.message, issue);
     } finally {
       if (mounted) setState(() => _busyAction = false);
+    }
+  }
+
+  static String _contactInitial(MailAddress address) {
+    final source = mailAddressShort(address).trim();
+    if (source.isEmpty) return '?';
+    return source.characters.first.toUpperCase();
+  }
+
+  Future<void> _showContactCard(MailAddress address) async {
+    if (_busyAction) return;
+    final trimmedName = address.name?.trim();
+    final hasName =
+        trimmedName != null &&
+        trimmedName.isNotEmpty &&
+        trimmedName != address.address;
+    final canSearch = widget.onSearchAddress != null;
+    final action = await showUiSheet<_ContactCardAction>(
+      context,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        final colors = theme.colorScheme;
+        return UiSheetBody(
+          title: hasName ? trimmedName : '联系人',
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 22,
+                  backgroundColor: colors.primaryContainer,
+                  foregroundColor: colors.onPrimaryContainer,
+                  child: Text(
+                    _contactInitial(address),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: colors.onPrimaryContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: SelectableText(
+                    address.address,
+                    key: const ValueKey('mail-contact-card-address'),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: hasName
+                          ? colors.onSurfaceVariant
+                          : colors.onSurface,
+                      fontWeight: hasName ? null : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            const Divider(height: 1),
+            const SizedBox(height: 6),
+            ListTile(
+              key: const ValueKey('mail-contact-copy'),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+              ),
+              leading: const Icon(Icons.copy_rounded),
+              title: const Text('复制地址'),
+              onTap: () => Navigator.pop(sheetContext, _ContactCardAction.copy),
+            ),
+            ListTile(
+              key: const ValueKey('mail-contact-compose'),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+              ),
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('给 TA 写信'),
+              onTap: () =>
+                  Navigator.pop(sheetContext, _ContactCardAction.compose),
+            ),
+            if (canSearch)
+              ListTile(
+                key: const ValueKey('mail-contact-search'),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+                ),
+                leading: const Icon(Icons.manage_search_rounded),
+                title: const Text('查看往来邮件'),
+                onTap: () =>
+                    Navigator.pop(sheetContext, _ContactCardAction.search),
+              ),
+          ],
+        );
+      },
+    );
+    if (action == null || !mounted || _busyAction) return;
+    switch (action) {
+      case _ContactCardAction.copy:
+        await Clipboard.setData(ClipboardData(text: address.address));
+        if (!mounted) return;
+        UbaaFeedback.show(context, '已复制邮箱地址', kind: UbaaFeedbackKind.success);
+      case _ContactCardAction.compose:
+        await Navigator.of(context).push<bool>(
+          MaterialPageRoute(
+            builder: (_) => MailComposePage(
+              access: widget.access,
+              bindingEpoch: _binding.bindingEpoch,
+              binding: _binding,
+              initialTo: [address.address],
+              onBindingUpdated: _handleBindingUpdated,
+              onBindingRevoked: widget.onBindingRevoked,
+            ),
+          ),
+        );
+      case _ContactCardAction.search:
+        final onSearch = widget.onSearchAddress;
+        if (onSearch == null) return;
+        if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
+        onSearch(address.address);
     }
   }
 
@@ -660,13 +834,9 @@ class _MailDetailPageState extends State<MailDetailPage> {
     final isDraft = widget.folderKind == MailFolderKind.drafts;
     final isTrash = widget.folderKind == MailFolderKind.trash;
 
-    return Scaffold(
+    return UiSubPageScaffold(
       appBar: AppBar(
-        title: Text(
-          mailSubjectDisplay(_envelope.subject),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: const Text('邮件详情'),
         actions: [
           IconButton(
             tooltip: _envelope.flagged ? '取消星标' : '添加星标',
@@ -696,149 +866,144 @@ class _MailDetailPageState extends State<MailDetailPage> {
             ),
         ],
       ),
-      body: SafeArea(
-        top: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: UbaaTheme.pageMaxWidth),
-            child: _loading
-                ? const LoadingPlaceholder()
-                : _error != null && detail == null
-                ? UiStatePanel(
-                    icon: Icons.error_outline,
-                    title: '无法读取邮件',
-                    detail: _error!.message,
-                    error: _error,
-                    action: '重试',
-                    onAction: () => _loadDetail(allowLarge: false),
-                  )
-                : ListView(
-                    padding: UbaaTheme.pageInsets(context, top: 12),
-                    children: [
-                      Text(
-                        mailSubjectDisplay(_envelope.subject),
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Card.outlined(
-                        margin: EdgeInsets.zero,
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _MetaLine(
-                                label: '发件人',
-                                value: mailRecipientsSummary(_envelope.from),
-                              ),
-                              const SizedBox(height: 4),
-                              _MetaLine(
-                                label: '收件人',
-                                value: mailRecipientsSummary(_envelope.to),
-                              ),
-                              if (detail != null && detail.cc.isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                _MetaLine(
-                                  label: '抄送',
-                                  value: mailRecipientsSummary(detail.cc),
-                                ),
-                              ],
-                              const SizedBox(height: 4),
-                              _MetaLine(
-                                label: '时间',
-                                value: mailDateFull(_envelope.dateUnixSecs),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (detail != null && detail.truncatedDueToSize) ...[
-                        const SizedBox(height: 12),
-                        Card.filled(
-                          key: const ValueKey('mail-truncated-card'),
-                          margin: EdgeInsets.zero,
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.unfold_more_rounded,
-                                  color: colors.primary,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    '此邮件体积较大（${formatByteSize(detail.rawSizeBytes)}），当前仅展示摘要；转发或继续编辑草稿前请先加载完整邮件。',
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                FilledButton.tonal(
-                                  key: const ValueKey('mail-load-full'),
-                                  onPressed: _loadingFull
-                                      ? null
-                                      : () => _loadDetail(allowLarge: true),
-                                  child: Text(_loadingFull ? '加载中…' : '加载完整邮件'),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                      if (nonInlineAttachments.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        Text(
-                          '附件（${nonInlineAttachments.length}）',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        for (final att in nonInlineAttachments)
-                          Card.outlined(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            child: ListTile(
-                              dense: true,
-                              leading: Icon(
-                                uiFileIcon(att.filename),
-                                color: colors.primary,
-                              ),
-                              title: Text(
-                                att.filename,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              subtitle: Text(formatByteSize(att.sizeBytes)),
-                              trailing: _downloadingIndices.contains(att.index)
-                                  ? const SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : IconButton(
-                                      key: ValueKey(
-                                        'mail-download-att-${att.index}',
-                                      ),
-                                      tooltip: '下载附件',
-                                      onPressed: () => _downloadAttachment(att),
-                                      icon: const Icon(Icons.download_outlined),
-                                    ),
-                              onTap: () => _downloadAttachment(att),
-                            ),
-                          ),
-                      ],
-                      const SizedBox(height: 16),
-                      if (detail != null) _buildBodyContent(detail, theme),
-                      const SizedBox(height: 24),
-                    ],
+      maxWidth: UbaaTheme.pageMaxWidth,
+      body: _loading
+          ? const LoadingPlaceholder()
+          : _error != null && detail == null
+          ? UiStatePanel(
+              icon: Icons.error_outline,
+              title: '无法读取邮件',
+              detail: _error!.message,
+              error: _error,
+              action: '重试',
+              onAction: () => _loadDetail(allowLarge: false),
+            )
+          : ListView(
+              padding: UbaaTheme.pageInsets(context, top: 12),
+              children: [
+                Text(
+                  mailSubjectDisplay(_envelope.subject),
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
-          ),
-        ),
-      ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _ContactMetaRow(
+                          label: '发件人',
+                          role: 'from',
+                          addresses: _envelope.from,
+                          onTapAddress: _busyAction ? null : _showContactCard,
+                        ),
+                        const SizedBox(height: 6),
+                        _ContactMetaRow(
+                          label: '收件人',
+                          role: 'to',
+                          addresses: _envelope.to,
+                          onTapAddress: _busyAction ? null : _showContactCard,
+                        ),
+                        if (detail != null && detail.cc.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          _ContactMetaRow(
+                            label: '抄送',
+                            role: 'cc',
+                            addresses: detail.cc,
+                            onTapAddress: _busyAction ? null : _showContactCard,
+                          ),
+                        ],
+                        const SizedBox(height: 6),
+                        _MetaLine(
+                          label: '时间',
+                          value: mailDateFull(_envelope.dateUnixSecs),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (detail != null && detail.truncatedDueToSize) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                    key: const ValueKey('mail-truncated-card'),
+                    color: colors.surfaceContainerHigh,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.all(
+                        Radius.circular(UbaaTheme.cardRadius),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.unfold_more_rounded,
+                            color: colors.primary,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '此邮件体积较大（${formatByteSize(detail.rawSizeBytes)}），当前仅展示摘要；转发或继续编辑草稿前请先加载完整邮件。',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.tonal(
+                            key: const ValueKey('mail-load-full'),
+                            onPressed: _loadingFull
+                                ? null
+                                : () => _loadDetail(allowLarge: true),
+                            child: Text(_loadingFull ? '加载中…' : '加载完整邮件'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                if (nonInlineAttachments.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    '附件（${nonInlineAttachments.length}）',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final att in nonInlineAttachments)
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ListTile(
+                        dense: true,
+                        leading: Icon(
+                          uiFileIcon(att.filename),
+                          color: colors.primary,
+                        ),
+                        title: Text(
+                          att.filename,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(formatByteSize(att.sizeBytes)),
+                        trailing: _downloadingIndices.contains(att.index)
+                            ? const LoadingGlyph(dimension: 20)
+                            : IconButton(
+                                key: ValueKey('mail-download-att-${att.index}'),
+                                tooltip: '下载附件',
+                                onPressed: () => _downloadAttachment(att),
+                                icon: const Icon(Icons.download_outlined),
+                              ),
+                        onTap: () => _downloadAttachment(att),
+                      ),
+                    ),
+                ],
+                const SizedBox(height: 16),
+                if (detail != null) _buildBodyContent(detail, theme),
+                const SizedBox(height: 24),
+              ],
+            ),
       bottomNavigationBar: detail == null
           ? null
           : SafeArea(
@@ -890,6 +1055,103 @@ class _MailDetailPageState extends State<MailDetailPage> {
                 ),
               ),
             ),
+    );
+  }
+}
+
+enum _ContactCardAction { copy, compose, search }
+
+class _ContactMetaRow extends StatelessWidget {
+  const _ContactMetaRow({
+    required this.label,
+    required this.role,
+    required this.addresses,
+    required this.onTapAddress,
+  });
+
+  final String label;
+  final String role;
+  final List<MailAddress> addresses;
+  final ValueChanged<MailAddress>? onTapAddress;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final onTap = onTapAddress;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(top: addresses.isEmpty ? 0 : 4),
+          child: SizedBox(
+            width: 48,
+            child: Text(
+              label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: addresses.isEmpty
+              ? Text(
+                  '（未填写）',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                )
+              : Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final (index, address) in addresses.indexed)
+                      _ContactChip(
+                        key: ValueKey('mail-contact-chip-$role-$index'),
+                        address: address,
+                        onTap: onTap == null ? null : () => onTap(address),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ContactChip extends StatelessWidget {
+  const _ContactChip({super.key, required this.address, required this.onTap});
+
+  final MailAddress address;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Material(
+      color: colors.secondaryContainer.withValues(alpha: .55),
+      borderRadius: BorderRadius.circular(999),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 220),
+            child: Text(
+              mailAddressShort(address),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: colors.onSecondaryContainer,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

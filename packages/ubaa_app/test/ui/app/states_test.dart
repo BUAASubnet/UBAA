@@ -329,11 +329,11 @@ void _registerBykcStateTests() {
     await tester.tap(find.widgetWithText(Card, '展示字段已改名的已选课程'));
     await tester.pumpAndSettle();
 
-    final signIn = tester.widget<OutlinedButton>(
-      find.widgetWithText(OutlinedButton, '博雅上课'),
+    final signIn = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '博雅上课'),
     );
-    final signOut = tester.widget<OutlinedButton>(
-      find.widgetWithText(OutlinedButton, '博雅下课'),
+    final signOut = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '博雅下课'),
     );
     expect(signIn.onPressed, isNotNull);
     expect(signOut.onPressed, isNull);
@@ -419,11 +419,11 @@ void _registerBykcStateTests() {
     await tester.tap(find.widgetWithText(Card, '资格未知'));
     await tester.pumpAndSettle();
 
-    final signIn = tester.widget<OutlinedButton>(
-      find.widgetWithText(OutlinedButton, '博雅上课'),
+    final signIn = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '博雅上课'),
     );
-    final signOut = tester.widget<OutlinedButton>(
-      find.widgetWithText(OutlinedButton, '博雅下课'),
+    final signOut = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '博雅下课'),
     );
     expect(signIn.onPressed, isNull);
     expect(signOut.onPressed, isNull);

@@ -408,13 +408,8 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     ),
   );
 
-  Widget _section(String title, List<Widget> fields) => Card.outlined(
+  Widget _section(String title, List<Widget> fields) => Card(
     margin: const EdgeInsets.only(bottom: 12),
-    color: Theme.of(context).colorScheme.surfaceContainerLow,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-      side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-    ),
     child: Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -506,68 +501,49 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
             side: BorderSide(color: colors.outlineVariant),
           ),
           clipBehavior: Clip.antiAlias,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (index, (value, title, subtitle))
-                  in options.indexed) ...[
-                if (index > 0)
-                  Divider(
-                    height: 1,
-                    color: colors.outlineVariant.withValues(alpha: .5),
-                  ),
-                Semantics(
-                  inMutuallyExclusiveGroup: true,
-                  checked: selectedValue == value,
-                  button: true,
-                  child: InkWell(
-                    onTap: _writing ? null : () => _selectProtocol(value),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            selectedValue == value
-                                ? Icons.radio_button_checked
-                                : Icons.radio_button_off,
-                            size: 20,
-                            color: selectedValue == value
-                                ? colors.primary
-                                : colors.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  title,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    fontWeight: selectedValue == value
-                                        ? FontWeight.w600
-                                        : null,
-                                  ),
-                                ),
-                                if (subtitle != null)
-                                  Text(
-                                    subtitle,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
+          child: RadioGroup<AiProtocol?>(
+            groupValue: selectedValue,
+            onChanged: _selectProtocol,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (index, (value, title, subtitle))
+                    in options.indexed) ...[
+                  if (index > 0)
+                    Divider(
+                      height: 1,
+                      color: colors.outlineVariant.withValues(alpha: .5),
+                    ),
+                  RadioListTile<AiProtocol?>(
+                    value: value,
+                    enabled: !_writing,
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 2,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    shape: const RoundedRectangleBorder(),
+                    title: Text(
+                      title,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: selectedValue == value
+                            ? FontWeight.w600
+                            : null,
                       ),
                     ),
+                    subtitle: subtitle == null
+                        ? null
+                        : Text(
+                            subtitle,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ],
@@ -820,7 +796,6 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   }
 
   Widget _advanced() {
-    final colors = Theme.of(context).colorScheme;
     final fields = <Widget>[
       if (_effectiveProtocol == AiProtocol.openAiChat || !_protocolLocked)
         DropdownButtonFormField<AiDialect>(
@@ -844,14 +819,8 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
         ),
       _reasoningEffortField(),
     ];
-    return Card.outlined(
+    return Card(
       margin: const EdgeInsets.only(bottom: 12),
-      color: colors.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
         shape: const Border(),
         collapsedShape: const Border(),

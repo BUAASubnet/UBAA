@@ -49,13 +49,7 @@ class CourseHubLocalTodoCard extends StatelessWidget {
       title: content.title,
       customColor: content.color,
     );
-    return Card.outlined(
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
-        side: BorderSide(color: scheme.outlineVariant),
-      ),
-      clipBehavior: Clip.antiAlias,
+    return Card(
       child: InkWell(
         borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
         onTap: onTap,

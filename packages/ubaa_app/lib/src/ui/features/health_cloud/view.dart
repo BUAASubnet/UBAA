@@ -3,8 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/error_card.dart' show FriendlyErrorCard;
+import '../../common/state_panel.dart';
+import '../../shared/app_bar_slot.dart'
+    show UiUtilitySyncScope, UiUtilitySyncState;
 import '../../shared/loading.dart' show LoadingPlaceholder;
-import '../../common/error_card.dart' show uiErrorDetailsAction;
+import '../../shared/refresh.dart' show PullToRefresh;
+import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import 'events.dart';
 import 'measurements.dart';
 import 'switches.dart';
@@ -22,13 +27,13 @@ class HealthCloudView extends StatefulWidget {
 }
 
 class _HealthCloudViewState extends State<HealthCloudView> {
+  static const _syncKey = 'health_cloud';
   HealthCloudPage? _page;
   String? _year;
   int _request = 0;
   bool _showEvents = false;
   bool _loading = true;
   bool _pulling = false;
-  String? _error;
   UiError? _issue;
 
   @override
@@ -39,19 +44,30 @@ class _HealthCloudViewState extends State<HealthCloudView> {
     });
   }
 
-  Future<void> _load([String? year]) async {
+  @override
+  void deactivate() {
+    UiUtilitySyncScope.publish(context, _syncKey, null);
+    super.deactivate();
+  }
+
+  Future<void> _refresh() => _load();
+
+  Future<void> _load({String? year, bool pulling = false}) async {
     final read = widget.read;
     final request = ++_request;
     setState(() {
       _year = year ?? _year;
       _loading = true;
       _issue = null;
-      _error = null;
+      _pulling = pulling;
     });
     try {
       if (read == null) {
-        setState(() => _error = '请登录后查看体测成绩');
-        return;
+        throw const UiError(
+          code: UbaaErrorCode.authenticationRequired,
+          title: '请登录后查看体测成绩',
+          message: '请登录后查看体测成绩',
+        );
       }
       final result = await read(_year);
       if (!mounted || request != _request) return;
@@ -63,69 +79,45 @@ class _HealthCloudViewState extends State<HealthCloudView> {
     } on Object catch (error) {
       if (!mounted || request != _request) return;
       setState(() {
-        _issue = error is UiError ? error : null;
-        _error = error is UiError ? error.message : '暂时无法读取体测成绩';
+        _issue = error is UiError
+            ? error
+            : const UiError(
+                code: UbaaErrorCode.internalError,
+                title: '体测成绩读取失败',
+                message: '暂时无法读取体测成绩，请稍后重试',
+              );
       });
     } finally {
       if (mounted && request == _request) setState(() => _loading = false);
     }
   }
 
-  Future<void> _refresh() async {
-    _pulling = true;
-    try {
-      await _load();
-    } finally {
-      _pulling = false;
-    }
-  }
-
-  Widget _buildReportBody(HealthCloudReport? report, double viewportHeight) {
-    if (_loading && (!_pulling || report == null)) {
-      return const KeyedSubtree(
-        key: ValueKey('health-loading'),
-        child: LoadingPlaceholder(compact: true),
-      );
-    }
-    if (_error != null) {
-      return Column(
-        key: const ValueKey('health-error'),
-        children: [
-          Text(_error!, textAlign: TextAlign.center),
-          if (uiErrorDetailsAction(context, _issue) case final details?)
-            TextButton(onPressed: details, child: const Text('错误详情')),
-          TextButton(onPressed: _load, child: const Text('重试')),
-        ],
-      );
-    }
-    if (report == null) {
-      return const Center(
-        key: ValueKey('health-empty'),
-        child: Text('该年度暂无体测成绩'),
-      );
-    }
+  Widget _buildReportBody(HealthCloudReport report, double viewportHeight) {
     return _showEvents
         ? HealthCloudEvents(
-            key: ValueKey(('events', _request)),
+            key: ObjectKey(report),
             report: report,
             viewportHeight: viewportHeight,
           )
         : HealthCloudMeasurements(
-            key: ValueKey(('measure', _request)),
+            key: ObjectKey(report),
             report: report,
             viewportHeight: viewportHeight,
           );
   }
 
-  Widget _buildYearHeader(List<HealthCloudYear> years, double inset) => Padding(
+  Widget _buildYearHeader(
+    List<HealthCloudYear> years,
+    double inset, {
+    required bool showInlineRefresh,
+  }) => Padding(
     padding: EdgeInsets.symmetric(horizontal: inset),
     child: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 660),
         child: Row(
           children: [
-            // Reserve the same space on both sides so refresh never shifts the track.
-            const SizedBox(width: 42),
+            if (showInlineRefresh) const SizedBox(width: 42),
             Expanded(
               child: HealthCloudSwitch(
                 items: [
@@ -133,17 +125,18 @@ class _HealthCloudViewState extends State<HealthCloudView> {
                     ('${year.year}年', Text('${year.year}', maxLines: 1)),
                 ],
                 selected: years.indexWhere((year) => year.key == _year),
-                onSelected: (index) => unawaited(_load(years[index].key)),
+                onSelected: (index) => unawaited(_load(year: years[index].key)),
               ),
             ),
-            SizedBox(
-              width: 42,
-              child: IconButton(
-                tooltip: '刷新体测成绩',
-                onPressed: _loading ? null : _load,
-                icon: const Icon(Icons.refresh, size: 20),
+            if (showInlineRefresh)
+              SizedBox(
+                width: 42,
+                child: IconButton(
+                  tooltip: '刷新体测成绩',
+                  onPressed: _loading ? null : _load,
+                  icon: const Icon(Icons.refresh, size: 20),
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -179,68 +172,100 @@ class _HealthCloudViewState extends State<HealthCloudView> {
           final events = index == 1;
           if (_showEvents == events) return;
           setState(() => _showEvents = events);
-          unawaited(_load());
+          if (_page == null) unawaited(_load());
         },
       ),
     ),
   );
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final report = _page?.report;
-      final initialLoading = _loading && _page == null;
-      final inset = (constraints.maxWidth * .035).clamp(10.0, 30.0);
-      return Column(
-        children: [
-          if (_page?.years case final years? when years.isNotEmpty)
-            _buildYearHeader(years, inset),
-          Expanded(
-            child: initialLoading
-                ? const Align(
-                    alignment: Alignment.topCenter,
-                    child: LoadingPlaceholder(key: ValueKey('health-loading')),
-                  )
-                : RefreshIndicator(
-                    onRefresh: _refresh,
-                    child: LayoutBuilder(
-                      builder: (context, viewport) => ListView(
-                        key: PageStorageKey(_showEvents),
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: EdgeInsets.fromLTRB(inset, 12, inset, 8),
-                        children: [
-                          Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 900),
-                              child: SizedBox(
-                                width: double.infinity,
-                                child: AnimatedSwitcher(
-                                  duration: const Duration(milliseconds: 200),
-                                  layoutBuilder:
-                                      (currentChild, previousChildren) => Stack(
-                                        alignment: Alignment.topCenter,
-                                        fit: StackFit.passthrough,
-                                        children: [
-                                          ...previousChildren,
-                                          ?currentChild,
-                                        ],
-                                      ),
+  Widget build(BuildContext context) {
+    final hasScope = UiUtilitySyncScope.hasScope(context);
+    if (hasScope) {
+      UiUtilitySyncScope.publish(
+        context,
+        _syncKey,
+        widget.read == null
+            ? null
+            : UiUtilitySyncState(
+                onRefresh: _refresh,
+                busy: _loading && !_pulling,
+                refreshTooltip: '刷新体测成绩',
+              ),
+      );
+    }
+    final showInlineRefresh = !uiIsTouchPlatform(context) && !hasScope;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final page = _page;
+        final report = page?.report;
+        final initialLoading = _loading && page == null;
+        final inset = (constraints.maxWidth * .035).clamp(10.0, 30.0);
+        return Column(
+          children: [
+            if (page?.years case final years? when years.isNotEmpty)
+              _buildYearHeader(
+                years,
+                inset,
+                showInlineRefresh: showInlineRefresh,
+              ),
+            if (_loading && !initialLoading && !_pulling && !hasScope)
+              const LoadingPlaceholder(compact: true),
+            Expanded(
+              child: initialLoading
+                  ? const Align(
+                      alignment: Alignment.topCenter,
+                      child: LoadingPlaceholder(
+                        key: ValueKey('health-loading'),
+                      ),
+                    )
+                  : PullToRefresh(
+                      enabled: !_loading,
+                      onRefresh: () => _load(pulling: true),
+                      child: LayoutBuilder(
+                        builder: (context, viewport) => ListView(
+                          key: PageStorageKey(_showEvents),
+                          padding: EdgeInsets.fromLTRB(inset, 12, inset, 8),
+                          children: [
+                            if (_issue case final issue?)
+                              FriendlyErrorCard(
+                                key: const ValueKey('health-error'),
+                                error: issue,
+                                allowManualRetry: true,
+                                onRetry: _load,
+                              ),
+                            if (report != null) ...[
+                              if (page?.selectedYear != _year)
+                                const Text(
+                                  '以下为切换年度前的成绩',
+                                  textAlign: TextAlign.center,
+                                ),
+                              Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 900,
+                                  ),
                                   child: _buildReportBody(
                                     report,
                                     viewport.maxHeight,
                                   ),
                                 ),
                               ),
-                            ),
-                          ),
-                        ],
+                            ] else if (!_loading && _issue == null)
+                              const UiStatePanel(
+                                key: ValueKey('health-empty'),
+                                icon: Icons.fitness_center_outlined,
+                                title: '该年度暂无体测成绩',
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-          ),
-          if (!initialLoading) _buildBottomSwitch(context),
-        ],
-      );
-    },
-  );
+            ),
+            if (!initialLoading) _buildBottomSwitch(context),
+          ],
+        );
+      },
+    );
+  }
 }

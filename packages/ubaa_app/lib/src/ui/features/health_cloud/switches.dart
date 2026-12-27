@@ -28,6 +28,11 @@ class _HealthCloudSwitchState extends State<HealthCloudSwitch> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final colors = Theme.of(context).colorScheme;
+      final dark = colors.brightness == Brightness.dark;
+      final trackColor = dark
+          ? colors.surfaceContainerLow
+          : colors.surfaceContainerHighest;
+      final thumbColor = dark ? colors.secondaryContainer : colors.surface;
       final count = widget.items.length;
       final textHeight = MediaQuery.textScalerOf(context).scale(14);
       final height = widget.iconsOnly ? 52.0 : math.max(40.0, textHeight + 20);
@@ -54,7 +59,7 @@ class _HealthCloudSwitchState extends State<HealthCloudSwitch> {
         height: height,
         width: width,
         child: Material(
-          color: colors.surfaceContainerHighest,
+          color: trackColor,
           borderRadius: radius,
           clipBehavior: Clip.antiAlias,
           child: GestureDetector(
@@ -87,17 +92,19 @@ class _HealthCloudSwitchState extends State<HealthCloudSwitch> {
                     bottom: inset,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: colors.surface,
+                        color: thumbColor,
                         borderRadius: BorderRadius.circular(
                           widget.iconsOnly ? height / 2 : 9,
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: colors.shadow.withValues(alpha: .14),
-                            offset: const Offset(0, 1),
-                            blurRadius: 3,
-                          ),
-                        ],
+                        boxShadow: dark
+                            ? null
+                            : [
+                                BoxShadow(
+                                  color: colors.shadow.withValues(alpha: .14),
+                                  offset: const Offset(0, 1),
+                                  blurRadius: 3,
+                                ),
+                              ],
                       ),
                     ),
                   ),
@@ -128,6 +135,10 @@ class _HealthCloudSwitchState extends State<HealthCloudSwitch> {
     final (label, content) = widget.items[index];
     final selected = index == widget.selected;
     final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final foreground = selected
+        ? (dark ? colors.onSecondaryContainer : colors.onSurface)
+        : colors.onSurfaceVariant;
     final item = Semantics(
       button: true,
       selected: selected,
@@ -138,12 +149,15 @@ class _HealthCloudSwitchState extends State<HealthCloudSwitch> {
         borderRadius: radius,
         onTap: () => widget.onSelected(index),
         child: Center(
-          child: DefaultTextStyle(
-            style: Theme.of(context).textTheme.labelLarge!.copyWith(
-              color: selected ? colors.onSurface : colors.onSurfaceVariant,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          child: IconTheme.merge(
+            data: IconThemeData(color: foreground),
+            child: DefaultTextStyle(
+              style: Theme.of(context).textTheme.labelLarge!.copyWith(
+                color: foreground,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+              child: content,
             ),
-            child: content,
           ),
         ),
       ),

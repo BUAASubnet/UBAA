@@ -4,9 +4,13 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
+import '../../common/chip_strip.dart';
+import '../../common/filters/filter_section.dart';
 import '../../common/search_field.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../shared/feedback.dart';
+import '../../shared/loading.dart';
+import '../../shared/sync_status.dart';
 import 'entry_actions.dart';
 import 'format.dart';
 import '../../shared/dialogs/scope_boundary.dart';
@@ -549,9 +553,17 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
     if (filter != '全部' &&
         !(filter == '作业' ? source.contains('作业') : filter == source))
       return false;
-    return '${agendaTitle(e)} ${e.note ?? ''} ${e.local?.content.courseName ?? ''} ${e.school?.subtitle ?? ''}'
-        .toLowerCase()
-        .contains(search.toLowerCase());
+    final needle = search.trim().toLowerCase();
+    if (needle.isEmpty) return true;
+    return [
+      agendaTitle(e),
+      e.note ?? '',
+      e.local?.content.courseName ?? '',
+      e.local?.content.location ?? '',
+      e.local?.content.notes ?? '',
+      e.school?.subtitle ?? '',
+      e.school?.location ?? '',
+    ].join(' ').toLowerCase().contains(needle);
   }
 
   void alignRange() {
@@ -612,7 +624,15 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
     unawaited(load());
   }
 
-  Widget filters({VoidCallback? onUpdate}) => _buildFilters(onUpdate: onUpdate);
+  Widget filters({VoidCallback? onUpdate, bool showReset = false}) =>
+      _buildFilters(onUpdate: onUpdate, showReset: showReset);
+
+  void _resetFilters() {
+    filter = '全部';
+    todos = false;
+    includeCompleted = true;
+    includeHidden = false;
+  }
 
   Future<void> showFilters() => _showFilters();
 
@@ -638,6 +658,14 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
       }
     } else {
       importSchedule();
+    }
+  }
+
+  Future<void> _refreshAgenda() async {
+    if (widget.onRefreshSchool != null) {
+      await refreshSchool();
+    } else {
+      await load();
     }
   }
 
@@ -712,24 +740,16 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
 
   Widget statusLine() => AgendaDataNotice(data: result, onOpen: dataSheet);
 
-  List<Widget> notices() => [
-    if (!available && result == null)
-      Padding(
-        padding: const EdgeInsets.all(24),
-        child: Text(
-          widget.failure != null
-              ? '日程暂时无法打开，数据未丢失'
-              : widget.signedIn
-              ? '日程暂不可用，请检查设备安全存储是否已启用'
-              : '登录后可使用日程',
+  List<Widget> notices() {
+    final gutter = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
+    return [
+      if (error != null)
+        Padding(
+          padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 0),
+          child: UiInlineRetry(message: error!, onRetry: load),
         ),
-      ),
-    if (error != null)
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-        child: UiInlineRetry(message: error!, onRetry: load),
-      ),
-  ];
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -838,6 +858,7 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
           onSelected: goDate,
           onOpen: open,
         );
+        final gutter = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
         // 翻周、翻月和选日按日期先后滑入；切换列表、周、月视图只淡入。
         final content = UiPageTransition(
           pageKey: (mode, from),
@@ -847,7 +868,7 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
             onRefresh: () async {
               setState(() => pulling = true);
               try {
-                await load();
+                await _refreshAgenda();
               } finally {
                 if (mounted) setState(() => pulling = false);
               }
@@ -857,9 +878,25 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
               controller: contentScroll,
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
-                if (result != null && monthGrid)
+                if (!available && result == null)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: UiStatePanel(
+                      icon: widget.failure != null
+                          ? Icons.error_outline
+                          : Icons.event_note_outlined,
+                      title: widget.failure != null
+                          ? '日程暂时无法打开，数据未丢失'
+                          : widget.signedIn
+                          ? '日程暂不可用，请检查设备安全存储是否已启用'
+                          : '登录后可使用日程',
+                    ),
+                  )
+                else if (result == null && loading)
+                  const SliverToBoxAdapter(child: LoadingPlaceholder())
+                else if (result != null && monthGrid)
                   SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 12),
                     sliver: fillsWeek
                         ? SliverFillRemaining(child: grid)
                         : SliverToBoxAdapter(
@@ -868,7 +905,7 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
                   )
                 else if (result != null && mode == AgendaViewMode.week)
                   SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: EdgeInsets.symmetric(horizontal: gutter),
                     // 周网格撑满到底栏；矮窗口保留最小高度，整页可滚动。
                     sliver: fillsWeek
                         ? SliverFillRemaining(child: week)
@@ -879,7 +916,7 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
                 else if (result != null) ...[
                   if (mode == AgendaViewMode.month && !wide)
                     SliverPadding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      padding: EdgeInsets.symmetric(horizontal: gutter),
                       sliver: SliverToBoxAdapter(
                         child: AgendaMonthCalendar(
                           date: focusDate,
@@ -910,6 +947,8 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
                       search: search,
                       onClearSearch: () =>
                           setState(() => _clearSearch(close: false)),
+                      filtered: _selectedFilterCount > 0,
+                      onResetFilters: () => update(_resetFilters),
                     ),
                   ),
                 ],
@@ -937,13 +976,17 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
                         agendaSourceColor(e, Theme.of(context).colorScheme),
                   ),
                   const SizedBox(height: 16),
-                  filters(),
+                  filters(showReset: true),
                 ]
               : null,
           detail: !detailPane
               ? null
               : selected == null
-              ? const Center(child: Text('选择事项查看详情'))
+              ? const UiStatePanel(
+                  compact: true,
+                  icon: Icons.event_note_outlined,
+                  title: '选择事项查看详情',
+                )
               : detailContent(
                   selected,
                   () => setState(() => selectedKey = null),

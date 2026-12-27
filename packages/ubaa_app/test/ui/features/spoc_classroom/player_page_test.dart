@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_test_support/lifecycle.dart';
+import 'package:ubaa_app/src/ui/shared/loading.dart' show LoadingPlaceholder;
 import 'package:ubaa_app/src/ui/features/spoc_classroom/player_controls.dart';
 import 'package:ubaa_app/src/ui/features/spoc_classroom/player_page.dart';
 
@@ -763,4 +764,41 @@ void main() {
       },
     );
   }
+
+  testWidgets('回放加载中资料区显示加载占位而非空态，全屏按 Esc 退出全屏', (tester) async {
+    final fixture = await ClassroomFixture.load();
+    final sessionGate = Completer<ReadResult<ClassroomSession>>();
+    fixture.readSession = (_, _) => sessionGate.future;
+    final capability = MemoryVideoPlaybackCapability();
+    setViewport(tester, width: 420, height: 900);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ClassroomPlayerPage(
+          access: fixture.access(playback: capability),
+          courseId: fixture.data.courseId,
+          courseTitle: fixture.data.title,
+          session: fixture.period(ClassroomStatus.replay),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(LoadingPlaceholder), findsOneWidget);
+    expect(find.text('本节没有课堂资料'), findsNothing);
+
+    final replay = fixture.period(ClassroomStatus.replay);
+    sessionGate.complete(
+      await ClassroomFixture.demo.session(fixture.data.courseId, replay.subId),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(LoadingPlaceholder), findsNothing);
+    expect(find.text('章节'), findsOneWidget);
+
+    await tapAndSettle(tester, find.byTooltip('全屏'));
+    expect(find.byTooltip('退出全屏'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byTooltip('退出全屏'), findsNothing);
+    expect(find.byTooltip('全屏'), findsOneWidget);
+  });
 }

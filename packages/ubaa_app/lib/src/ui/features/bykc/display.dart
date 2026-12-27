@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/detail_fields.dart' show DetailField;
 import '../../common/tag.dart';
 import '../../shared/when.dart'
     show uiCampusNow, uiClock, uiDay, uiParseCampusTime;
@@ -98,29 +99,7 @@ class BykcInfoLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (value == null || value!.trim().isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            softWrap: false,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              value!,
-              maxLines: maxLines,
-              overflow: maxLines == null ? null : TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
-    );
+    return DetailField(label: label, value: value!, maxLines: maxLines);
   }
 }
 

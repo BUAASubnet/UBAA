@@ -61,12 +61,14 @@ class BhpanAccess {
 class BhpanBackHandle {
   bool Function()? _handler;
   bool _hasInnerBack = false;
+  bool _disposed = false;
   final _revision = ValueNotifier<int>(0);
 
   Listenable get revision => _revision;
   bool get hasInnerBack => _hasInnerBack;
 
   void _attach(bool Function() handler, bool hasInnerBack) {
+    if (_disposed) return;
     _handler = handler;
     _hasInnerBack = hasInnerBack;
   }
@@ -79,18 +81,21 @@ class BhpanBackHandle {
   }
 
   void _syncInnerBack(bool value) {
-    if (_hasInnerBack == value) return;
+    if (_disposed || _hasInnerBack == value) return;
     _hasInnerBack = value;
     _revision.value++;
   }
 
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     _handler = null;
+    _hasInnerBack = false;
     _revision.dispose();
   }
 
   /// 云盘消费了这次返回时为 true。
-  bool handleBack() => _handler?.call() ?? false;
+  bool handleBack() => !_disposed && (_handler?.call() ?? false);
 }
 
 enum BhpanSortKey { name, modified, size }
@@ -128,6 +133,7 @@ class _BhpanViewState extends State<BhpanView> {
   String _filter = '';
   final _search = TextEditingController();
   final _keys = FocusNode(debugLabel: 'bhpan-keys');
+  final _createMenu = GlobalKey<BhpanCreateMenuState>();
   final _searchFocus = FocusNode(debugLabel: 'bhpan-search');
   bool _searchVisible = false;
   bool _loading = false, _working = false;
@@ -794,9 +800,11 @@ class _BhpanViewState extends State<BhpanView> {
     final body = _buildBody(items, all, selecting);
     final showFab =
         !selecting && _page != null && (_canUpload || _canCreateFolder);
-    // 桌面快捷键：⌘/Ctrl+F 打开搜索，Esc 先退出多选、再关闭搜索。
+    // 桌面快捷键：⌘/Ctrl+F 打开搜索，Esc 先收起创建菜单、再退出多选、最后关闭搜索。
     void escape() {
-      if (_selected.isNotEmpty) {
+      if (_createMenu.currentState?.closeIfOpen() ?? false) {
+        return;
+      } else if (_selected.isNotEmpty) {
         setState(_selected.clear);
       } else if (_searchVisible) {
         setState(_clearSearch);
@@ -829,6 +837,7 @@ class _BhpanViewState extends State<BhpanView> {
             if (showFab)
               Positioned.fill(
                 child: BhpanCreateMenu(
+                  key: _createMenu,
                   enabled: !_busy,
                   onUpload: _canUpload ? _upload : null,
                   onNewFolder: _canCreateFolder ? _newFolder : null,

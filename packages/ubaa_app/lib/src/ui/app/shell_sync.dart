@@ -39,6 +39,28 @@ extension UbaaShellSync on _UbaaMainShellState {
   Future<void> _refreshCampusAccount() =>
       _joinRefresh(UiDestination.me, _loadCampusAccount);
 
+  Widget _buildUtilitySyncStatus(
+    ShellUtility page, {
+    required Object syncKey,
+    required bool touchRefresh,
+  }) {
+    return ValueListenableBuilder<Map<Object, UiUtilitySyncState>>(
+      valueListenable: _utilitySync,
+      builder: (context, states, _) {
+        final state = states[syncKey];
+        return UiSyncStatus(
+          key: ValueKey(('utility', page)),
+          busy: state?.busy ?? false,
+          updatedAt: state?.updatedAt,
+          notice: state?.notice,
+          onShowDetails: state?.onShowDetails,
+          onRefresh: touchRefresh ? null : state?.onRefresh,
+          refreshTooltip: state?.refreshTooltip ?? '刷新',
+        );
+      },
+    );
+  }
+
   Widget _buildSyncStatus(Future<void> Function()? refresh) => shellSyncStatus(
     context,
     state: (

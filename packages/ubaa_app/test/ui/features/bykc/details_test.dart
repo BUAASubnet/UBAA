@@ -75,12 +75,12 @@ void main() {
         findsNothing,
       );
       await _show(tester, find.text('选课'));
-      final button = tester.widget<OutlinedButton>(
-        find.widgetWithText(OutlinedButton, '选课'),
+      final button = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, '选课'),
       );
       expect(button.onPressed != null, enabled);
       if (enabled) {
-        await tester.tap(find.widgetWithText(OutlinedButton, '选课'));
+        await tester.tap(find.widgetWithText(FilledButton, '选课'));
         await tester.pumpAndSettle();
         expect(state.preparedCourses, [(WriteOperation.bykcSelectCourse, 71)]);
       }
@@ -90,7 +90,7 @@ void main() {
         await _show(tester, find.text('选课'));
         expect(
           tester
-              .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '选课'))
+              .widget<FilledButton>(find.widgetWithText(FilledButton, '选课'))
               .onPressed,
           isNotNull,
         );
@@ -327,11 +327,11 @@ void main() {
     await _show(tester, find.text('博雅上课'));
     expect(
       tester
-          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '博雅上课'))
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '博雅上课'))
           .onPressed,
       isNotNull,
     );
-    await tester.tap(find.widgetWithText(OutlinedButton, '博雅上课'));
+    await tester.tap(find.widgetWithText(FilledButton, '博雅上课'));
     await tester.pumpAndSettle();
     expect(state.prepared.single.courseId, 71);
     expect(state.prepared.single.kind, BykcSignKind.signIn);

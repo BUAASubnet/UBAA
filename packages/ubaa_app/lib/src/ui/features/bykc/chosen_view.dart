@@ -9,6 +9,7 @@ import '../../../store/resource_slot.dart';
 import '../../../store/resource_store.dart';
 import '../../common/resource_page_scaffold.dart';
 import '../../common/slot_visibility_scope.dart';
+import '../../common/state_panel.dart';
 import '../../shared/refresh.dart' show RefreshViewport;
 import '../../shared/when.dart' show uiCampusNow, uiParseCampusTime;
 import '../../theme.dart';
@@ -203,7 +204,9 @@ class _BykcChosenViewState extends State<BykcChosenView> {
         builder: (context, courses, scaffoldWritesEnabled) {
           final visible = _filtered(courses);
           if (visible.isEmpty) {
-            return const RefreshViewport(child: Center(child: Text('没有匹配的详情')));
+            return const RefreshViewport(
+              child: UiStatePanel.noMatches(title: '没有匹配的已选课程'),
+            );
           }
           final writesEnabled =
               scaffoldWritesEnabled &&

@@ -97,16 +97,7 @@ class _SpocPageState extends State<SpocPage> {
       builder: (context, setSheetState) => UiSheetBody(
         title: '筛选',
         closeTooltip: '关闭筛选',
-        onClose: () => Navigator.of(sheetContext).pop(),
-        children: [
-          AssignmentFilterControls(
-            filters: _filters,
-            onChanged: (next) {
-              setState(() => _filters = next);
-              setSheetState(() {});
-            },
-          ),
-          const SizedBox(height: 16),
+        actions: [
           TextButton(
             onPressed: _filters.activeCount == 0
                 ? null
@@ -120,9 +111,60 @@ class _SpocPageState extends State<SpocPage> {
             child: const Text('恢复默认'),
           ),
         ],
+        children: [
+          AssignmentFilterControls(
+            filters: _filters,
+            onChanged: (next) {
+              setState(() => _filters = next);
+              setSheetState(() {});
+            },
+          ),
+        ],
       ),
     ),
   );
+
+  Widget _buildEmptyFiltered() {
+    final hasSearch = _searchText.trim().isNotEmpty;
+    final hidesItems = _filters.onlyUnfinished || !_filters.showExpired;
+    final title = hasSearch ? '没有匹配的 SPOC 作业' : '当前筛选下没有 SPOC 作业';
+    final detail = hasSearch
+        ? (hidesItems ? '可修改搜索词，或显示全部作业后再查' : '请尝试更换或清除搜索关键词')
+        : (hidesItems ? '已提交或已截止的作业默认已隐藏' : null);
+    final action = hidesItems
+        ? '显示全部作业'
+        : _filters.activeCount > 0
+        ? '重置筛选'
+        : null;
+    final onAction = hidesItems
+        ? () => setState(
+            () => _filters = _filters.copyWith(
+              onlyUnfinished: false,
+              showExpired: true,
+            ),
+          )
+        : _filters.activeCount > 0
+        ? () => setState(
+            () => _filters = const AssignmentListFilters(isSpoc: true),
+          )
+        : null;
+    return RefreshViewport(
+      child: hasSearch
+          ? UiStatePanel.noMatches(
+              title: title,
+              detail: detail,
+              action: action,
+              onReset: onAction,
+            )
+          : UiStatePanel(
+              icon: Icons.task_alt_outlined,
+              title: title,
+              detail: detail,
+              action: action,
+              onAction: onAction,
+            ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => SlotVisibilityScope(
@@ -137,6 +179,7 @@ class _SpocPageState extends State<SpocPage> {
         searchHint: '搜索 SPOC 作业',
         searchMemoryKey: 'spoc',
         hasActiveFilter: _filters.activeCount > 0,
+        activeFilterCount: _filters.activeCount,
         onSearchChanged: (value) {
           if (_searchText != value) setState(() => _searchText = value);
         },
@@ -149,11 +192,7 @@ class _SpocPageState extends State<SpocPage> {
         onRefresh: refresh,
         builder: (context, data, _) {
           final visible = _filters.applySpoc(data.assignments, _searchText);
-          if (visible.isEmpty) {
-            return const RefreshViewport(
-              child: Center(child: Text('暂无符合条件的 SPOC 作业')),
-            );
-          }
+          if (visible.isEmpty) return _buildEmptyFiltered();
           return SpocAssignmentList(
             assignments: visible,
             onOpenDetail: widget.onOpenDetail,
@@ -292,22 +331,7 @@ class _JudgePageState extends State<JudgePage> {
       builder: (context, setSheetState) => UiSheetBody(
         title: '筛选',
         closeTooltip: '关闭筛选',
-        onClose: () => Navigator.of(sheetContext).pop(),
-        children: [
-          AssignmentFilterControls(
-            filters: _filters,
-            onChanged: (next) {
-              setState(() => _filters = next);
-              setSheetState(() {});
-            },
-            onLoadHistory: _includeExpired || _slot.value.isBusy
-                ? null
-                : () {
-                    _loadHistory();
-                    setSheetState(() {});
-                  },
-          ),
-          const SizedBox(height: 16),
+        actions: [
           TextButton(
             onPressed: _filters.activeCount == 0
                 ? null
@@ -321,9 +345,70 @@ class _JudgePageState extends State<JudgePage> {
             child: const Text('恢复默认'),
           ),
         ],
+        children: [
+          AssignmentFilterControls(
+            filters: _filters,
+            onChanged: (next) {
+              setState(() => _filters = next);
+              setSheetState(() {});
+            },
+            onLoadHistory: _includeExpired || _slot.value.isBusy
+                ? null
+                : () {
+                    Navigator.of(sheetContext).pop();
+                    _loadHistory();
+                  },
+          ),
+        ],
       ),
     ),
   );
+
+  Widget _buildEmptyFiltered() {
+    final hasSearch = _searchText.trim().isNotEmpty;
+    final hidesItems = _filters.onlyUnfinished || !_filters.showExpired;
+    final title = hasSearch ? '没有匹配的希冀作业' : '当前筛选下没有希冀作业';
+    final detail = hasSearch
+        ? (hidesItems ? '可修改搜索词，或显示全部作业后再查' : '请尝试更换或清除搜索关键词')
+        : (hidesItems
+              ? (_includeExpired
+                    ? '已完成或已截止的作业默认已隐藏'
+                    : '已完成或已截止的作业默认已隐藏，也可在筛选中加载历史作业')
+              : null);
+    final action = hidesItems
+        ? '显示全部作业'
+        : _filters.activeCount > 0
+        ? '重置筛选'
+        : null;
+    final onAction = hidesItems
+        ? () => setState(
+            () => _filters = _filters.copyWith(
+              onlyUnfinished: false,
+              showExpired: true,
+            ),
+          )
+        : _filters.activeCount > 0
+        ? () => setState(
+            () => _filters = const AssignmentListFilters(isSpoc: false),
+          )
+        : null;
+    return RefreshViewport(
+      child: hasSearch
+          ? UiStatePanel.noMatches(
+              title: title,
+              detail: detail,
+              action: action,
+              onReset: onAction,
+            )
+          : UiStatePanel(
+              icon: Icons.task_alt_outlined,
+              title: title,
+              detail: detail,
+              action: action,
+              onAction: onAction,
+            ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => SlotVisibilityScope(
@@ -352,6 +437,7 @@ class _JudgePageState extends State<JudgePage> {
                 searchHint: '搜索希冀作业',
                 searchMemoryKey: 'judge',
                 hasActiveFilter: _filters.activeCount > 0,
+                activeFilterCount: _filters.activeCount,
                 onSearchChanged: (value) {
                   if (_searchText != value) setState(() => _searchText = value);
                 },
@@ -360,11 +446,7 @@ class _JudgePageState extends State<JudgePage> {
                 onRefresh: refresh,
                 builder: (context, items, _) {
                   final visible = _filters.applyJudge(items, _searchText);
-                  if (visible.isEmpty) {
-                    return const RefreshViewport(
-                      child: Center(child: Text('暂无符合条件的希冀作业')),
-                    );
-                  }
+                  if (visible.isEmpty) return _buildEmptyFiltered();
                   return JudgeAssignmentList(
                     assignments: visible,
                     onOpenDetail: widget.onOpenDetail,

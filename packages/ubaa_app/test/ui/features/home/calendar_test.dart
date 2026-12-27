@@ -51,4 +51,40 @@ void main() {
     await tester.pumpAndSettle();
     expect(retries, 1);
   });
+
+  testWidgets('无课且读取失败时仅展示错误卡片并直接重试，不重复堆叠提示或跳转课表页', (tester) async {
+    var retries = 0;
+    var opened = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HomeScheduleSection(
+            state: const HomeScheduleState(
+              date: '2026-10-26',
+              remote: true,
+              slot: SlotState<ReadResult<BridgeTodaySchedule>>(
+                issue: UiError(
+                  code: UbaaErrorCode.networkError,
+                  title: '课表读取失败',
+                  message: '合成网络失败',
+                  retryable: true,
+                ),
+              ),
+            ),
+            now: DateTime(2026, 10, 26, 9),
+            onOpenSchedule: () => opened++,
+            onRetry: () => retries++,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-schedule-error')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-schedule-empty')), findsNothing);
+    expect(find.text('合成网络失败'), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(retries, 1);
+    expect(opened, 0);
+  });
 }

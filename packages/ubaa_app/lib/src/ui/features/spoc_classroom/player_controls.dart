@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../coursework/spoc_classroom_access.dart' show ClassroomPlayer;
 import 'classroom_format.dart' show mediaClock, playbackSourceLabel;
 import 'player_gestures.dart';
@@ -25,10 +26,12 @@ class ClassroomPlayerControls extends StatefulWidget {
     required this.onExternal,
     required this.fullscreen,
     required this.onFullscreen,
+    this.title,
     this.gestures,
   });
   final ClassroomPlayer playback;
   final bool live, fullscreen;
+  final String? title;
   final double rate;
   final List<double> rates;
   final ClassroomSourceControl sourceControl;
@@ -50,6 +53,7 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
   double? _gestureSeekMs, _gestureStartMs;
   PlayerDragKind? _verticalKind;
   double? _verticalValue, _boostRate;
+  double _lastNonZeroVolume = 1.0;
   bool _wasPlaying = false;
   bool _wasBuffering = false;
   bool _hadDuration = false;
@@ -235,8 +239,10 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
   Widget build(BuildContext context) {
     final state = widget.playback.state.value;
     final showAll = _visible || !state.isPlaying;
+    final isTouch = uiIsTouchPlatform(context);
     final allowSeek = !widget.live && state.duration > Duration.zero;
     final hasGestures = widget.gestures != null;
+    final allowVertical = isTouch && hasGestures;
     final allowBoost = hasGestures && !widget.live && widget.rates.length > 1;
     return MouseRegion(
       onHover: (_) => _bump(),
@@ -261,18 +267,18 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
                     : null,
                 onHorizontalDragEnd: allowSeek ? (_) => _endSeek() : null,
                 onHorizontalDragCancel: allowSeek ? _cancelSeek : null,
-                onVerticalDragStart: hasGestures
+                onVerticalDragStart: allowVertical
                     ? (d) => _startVertical(
                         d,
                         box.maxWidth,
                         widget.playback.state.value,
                       )
                     : null,
-                onVerticalDragUpdate: hasGestures
+                onVerticalDragUpdate: allowVertical
                     ? (d) => _updateVertical(d, box.maxHeight)
                     : null,
-                onVerticalDragEnd: hasGestures ? (_) => _endVertical() : null,
-                onVerticalDragCancel: hasGestures ? _endVertical : null,
+                onVerticalDragEnd: allowVertical ? (_) => _endVertical() : null,
+                onVerticalDragCancel: allowVertical ? _endVertical : null,
                 onLongPressStart: allowBoost
                     ? (d) => _startBoost(d, box.maxWidth)
                     : null,
@@ -281,7 +287,13 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
               ),
             ),
             if (state.isBuffering) _bufferingIndicator(),
-            _overlayControls(context, state, showAll),
+            _overlayControls(
+              context,
+              state,
+              showAll,
+              isTouch: isTouch,
+              width: box.maxWidth,
+            ),
             if (_boostRate case final boost?)
               PlayerBoostHud(label: _rateLabel(boost)),
             if (_gestureSeekMs case final targetMs?
@@ -316,8 +328,10 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
   Widget _overlayControls(
     BuildContext context,
     VideoPlaybackState state,
-    bool showAll,
-  ) => IgnorePointer(
+    bool showAll, {
+    required bool isTouch,
+    required double width,
+  }) => IgnorePointer(
     ignoring: !showAll,
     child: AnimatedOpacity(
       opacity: showAll ? 1 : 0,
@@ -370,10 +384,20 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
                     valueListenable: widget.playback.state,
                     builder: (context, liveState, _) {
                       _lastVisibleState = liveState;
-                      return _bottomBar(context, liveState);
+                      return _bottomBar(
+                        context,
+                        liveState,
+                        isTouch: isTouch,
+                        width: width,
+                      );
                     },
                   )
-                : _bottomBar(context, _lastVisibleState ?? state),
+                : _bottomBar(
+                    context,
+                    _lastVisibleState ?? state,
+                    isTouch: isTouch,
+                    width: width,
+                  ),
           ),
         ],
       ),
@@ -382,12 +406,36 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
 
   Widget _topBar(BuildContext context) {
     final switchable = widget.sourceControl.sources.length > 1;
+    final title = widget.title;
+    final showTitle = widget.fullscreen && title != null && title.isNotEmpty;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 6, 4, 0),
       child: Row(
         children: [
+          if (widget.fullscreen)
+            IconButton(
+              tooltip: '返回',
+              color: Colors.white,
+              onPressed: widget.onFullscreen,
+              icon: const Icon(Icons.arrow_back),
+            ),
+          if (showTitle) ...[
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
           if (widget.live) const _LivePill(),
-          const Spacer(),
+          if (!showTitle) const Spacer(),
           if (switchable)
             _SourceSwitch(
               sources: widget.sourceControl.sources,
@@ -423,7 +471,12 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
     );
   }
 
-  Widget _bottomBar(BuildContext context, VideoPlaybackState state) {
+  Widget _bottomBar(
+    BuildContext context,
+    VideoPlaybackState state, {
+    required bool isTouch,
+    required double width,
+  }) {
     final theme = Theme.of(context);
     final text = theme.textTheme.bodyMedium?.copyWith(
       fontSize: 13.5,
@@ -439,6 +492,10 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
         .toDouble()
         .clamp(0, durationMs > 0 ? durationMs : 0)
         .toDouble();
+    final volume = state.volume.clamp(0.0, 1.0).toDouble();
+    if (volume > 0.001) _lastNonZeroVolume = volume;
+    final muted = volume <= 0.001;
+    final showDesktopVolume = !isTouch && widget.gestures != null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 2),
       child: Column(
@@ -467,6 +524,47 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
                   style: text,
                 ),
               const Spacer(),
+              if (showDesktopVolume) ...[
+                IconButton(
+                  tooltip: muted ? '取消静音' : '静音',
+                  color: Colors.white,
+                  onPressed: () {
+                    widget.gestures!.onVolume(muted ? _lastNonZeroVolume : 0.0);
+                    _bump();
+                  },
+                  icon: Icon(
+                    muted
+                        ? Icons.volume_off_rounded
+                        : volume < 0.5
+                        ? Icons.volume_down_rounded
+                        : Icons.volume_up_rounded,
+                  ),
+                ),
+                if (width >= 420)
+                  SizedBox(
+                    width: 72,
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: 2.5,
+                        thumbShape: const RoundSliderThumbShape(
+                          enabledThumbRadius: 5,
+                        ),
+                        overlayShape: const RoundSliderOverlayShape(
+                          overlayRadius: 12,
+                        ),
+                        activeTrackColor: Colors.white,
+                        inactiveTrackColor: Colors.white30,
+                        thumbColor: Colors.white,
+                      ),
+                      child: Slider(
+                        value: volume,
+                        onChangeStart: (_) => _hide?.cancel(),
+                        onChanged: (v) => widget.gestures!.onVolume(v),
+                        onChangeEnd: (_) => _bump(),
+                      ),
+                    ),
+                  ),
+              ],
               if (!widget.live && widget.rates.length > 1)
                 _ratePicker(context, text),
               IconButton(

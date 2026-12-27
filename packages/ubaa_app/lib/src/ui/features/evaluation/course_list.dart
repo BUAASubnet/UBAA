@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/state_panel.dart';
+import '../../common/tag.dart';
 import '../../shared/dialogs/sheet.dart'
     show UiInfoRow, UiSheetBody, showUiSheet;
 import '../../shared/refresh.dart' show RefreshViewport;
@@ -15,6 +17,7 @@ class EvaluationCourseList extends StatefulWidget {
     required this.canExecuteWrites,
     this.filter = '',
     this.writeBusy = false,
+    this.header,
     this.onSubmit,
   });
 
@@ -22,6 +25,7 @@ class EvaluationCourseList extends StatefulWidget {
   final String filter;
   final bool canExecuteWrites;
   final bool writeBusy;
+  final Widget? header;
   final EvaluationSubmitStarter? onSubmit;
 
   @override
@@ -93,7 +97,7 @@ class _EvaluationCourseListState extends State<EvaluationCourseList> {
         ),
     };
     final targets = <EvaluationSubmitTarget>[
-      for (final course in widget.response.courses)
+      for (final course in courses)
         if (actionsByCourse[course] case final action?
             when action.hasCanonicalTarget)
           action.target!,
@@ -106,51 +110,63 @@ class _EvaluationCourseListState extends State<EvaluationCourseList> {
       children: [
         Expanded(
           child: courses.isEmpty
-              ? const RefreshViewport(child: Center(child: Text('没有匹配的课程')))
+              ? const RefreshViewport(
+                  child: UiStatePanel.noMatches(
+                    compact: true,
+                    title: '没有匹配的课程',
+                  ),
+                )
               : _courseSections(courses, actionsByCourse),
         ),
         if (targets.isNotEmpty && _canSubmit)
           Material(
             color: Theme.of(context).colorScheme.surfaceContainer,
-            child: Padding(
-              padding: UbaaTheme.pageInsets(context, top: 8, bottom: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      selected.isEmpty
-                          ? '待评 ${targets.length} 门'
-                          : '已选 ${selected.length} 门',
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: UbaaTheme.pageInsets(context, top: 8, bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        selected.isEmpty
+                            ? '待评 ${targets.length} 门'
+                            : '已选 ${selected.length} 门',
+                      ),
                     ),
-                  ),
-                  TextButton(
-                    onPressed: !controlsEnabled
-                        ? null
-                        : () => setState(() {
-                            if (selected.length == targets.length) {
-                              _selected.clear();
-                            } else {
-                              _selected
-                                ..clear()
-                                ..addAll(
-                                  targets.map((target) => target.selectionKey),
-                                );
-                            }
-                          }),
-                    child: Text(
-                      selected.length == targets.length ? '取消全选' : '全选',
+                    TextButton(
+                      onPressed: !controlsEnabled
+                          ? null
+                          : () => setState(() {
+                              if (selected.length == targets.length) {
+                                _selected.clear();
+                              } else {
+                                _selected
+                                  ..clear()
+                                  ..addAll(
+                                    targets.map(
+                                      (target) => target.selectionKey,
+                                    ),
+                                  );
+                              }
+                            }),
+                      child: Text(
+                        selected.length == targets.length ? '取消全选' : '全选',
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: !controlsEnabled || selected.isEmpty
-                        ? null
-                        : () => _submit(selected),
-                    child: Text(
-                      selected.length <= 1 ? '提交评教' : '提交 ${selected.length} 门',
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: !controlsEnabled || selected.isEmpty
+                          ? null
+                          : () => _submit(selected),
+                      child: Text(
+                        selected.length <= 1
+                            ? '提交评教'
+                            : '提交 ${selected.length} 门',
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -169,13 +185,24 @@ class _EvaluationCourseListState extends State<EvaluationCourseList> {
         .where((course) => course.isEvaluated)
         .toList(growable: false);
     final insets = UbaaTheme.pageInsets(context, top: 8);
+    final header = widget.header;
     return CustomScrollView(
       slivers: [
-        if (pending.isNotEmpty)
+        if (header != null)
           SliverPadding(
             padding: EdgeInsets.fromLTRB(
               insets.left,
               insets.top,
+              insets.right,
+              12,
+            ),
+            sliver: SliverToBoxAdapter(child: header),
+          ),
+        if (pending.isNotEmpty)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              insets.left,
+              header == null ? insets.top : 0,
               insets.right,
               done.isEmpty ? insets.bottom : 0,
             ),
@@ -189,7 +216,7 @@ class _EvaluationCourseListState extends State<EvaluationCourseList> {
           SliverPadding(
             padding: EdgeInsets.fromLTRB(
               insets.left,
-              pending.isEmpty ? insets.top : 0,
+              pending.isEmpty && header == null ? insets.top : 0,
               insets.right,
               insets.bottom,
             ),
@@ -254,6 +281,7 @@ class _EvaluationCourseListState extends State<EvaluationCourseList> {
       ),
     );
     return Card(
+      margin: const EdgeInsets.only(bottom: 8),
       color: selected ? theme.colorScheme.primaryContainer : null,
       child: target != null && _canSubmit
           ? CheckboxListTile(
@@ -283,7 +311,16 @@ class _EvaluationCourseListState extends State<EvaluationCourseList> {
               subtitle: Text(teacher),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
-                children: [Text(course.isEvaluated ? '已评' : '待评'), info],
+                children: [
+                  UiTag(
+                    course.isEvaluated ? '已评' : '待评',
+                    tone: course.isEvaluated
+                        ? UiTagTone.neutral
+                        : UiTagTone.warning,
+                  ),
+                  const SizedBox(width: 4),
+                  info,
+                ],
               ),
             ),
     );

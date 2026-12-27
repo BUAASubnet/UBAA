@@ -97,9 +97,9 @@ extension AgendaDetails on AgendaViewState {
     bool modal = false,
   }) {
     final token = generation.value;
-    void action(VoidCallback run) {
+    void action(VoidCallback run, {bool dismiss = true}) {
       if (!current(token)) return;
-      close();
+      if (dismiss) close();
       run();
     }
 
@@ -115,9 +115,12 @@ extension AgendaDetails on AgendaViewState {
       onClose: close,
       onEdit: () => action(() => unawaited(editEntry(entry))),
       onDelete: () => action(() => unawaited(deleteEntry(entry))),
-      onComplete: () =>
-          action(() => unawaited(complete(entry, !entry.completed))),
-      onSaveNote: (note) => action(() => unawaited(saveNote(entry, note))),
+      onComplete: () => action(
+        () => unawaited(complete(entry, !entry.completed)),
+        dismiss: modal,
+      ),
+      onSaveNote: (note) =>
+          action(() => unawaited(saveNote(entry, note)), dismiss: modal),
       onHide: () => action(() => unawaited(toggleHidden(entry))),
       onOpenSchool: () => action(
         () => widget.onOpenSchool(agendaNavigation(entry.school!.navigation)),

@@ -29,6 +29,105 @@ class UiAppBarSlot extends InheritedWidget {
       slot != oldWidget.slot || isAlive != oldWidget.isAlive;
 }
 
+/// 校园服务二级页向主壳顶栏上报的同步状态。
+@immutable
+class UiUtilitySyncState {
+  const UiUtilitySyncState({
+    this.onRefresh,
+    this.busy = false,
+    this.updatedAt,
+    this.notice,
+    this.onShowDetails,
+    this.refreshTooltip = '刷新',
+  });
+
+  final Future<void> Function()? onRefresh;
+  final bool busy;
+  final DateTime? updatedAt;
+  final String? notice;
+  final VoidCallback? onShowDetails;
+  final String refreshTooltip;
+
+  @override
+  bool operator ==(Object other) =>
+      other is UiUtilitySyncState &&
+      onRefresh == other.onRefresh &&
+      busy == other.busy &&
+      updatedAt == other.updatedAt &&
+      notice == other.notice &&
+      onShowDetails == other.onShowDetails &&
+      refreshTooltip == other.refreshTooltip;
+
+  @override
+  int get hashCode => Object.hash(
+    onRefresh,
+    busy,
+    updatedAt,
+    notice,
+    onShowDetails,
+    refreshTooltip,
+  );
+}
+
+/// 校园服务二级页向主壳顶栏同步状态的共享作用域。
+/// 按 [scopeKey] 分别登记，主壳顶栏与刷新快捷键只消费当前激活服务页的状态。
+class UiUtilitySyncScope extends InheritedWidget {
+  const UiUtilitySyncScope({
+    super.key,
+    required this.slot,
+    this.isAlive,
+    this.scopeKey,
+    required super.child,
+  });
+
+  final ValueNotifier<Map<Object, UiUtilitySyncState>> slot;
+  final bool Function()? isAlive;
+
+  /// 当前路由实例绑定的局部同步槽键；非空时优先于调用方传入的共享 key，
+  /// 避免跨标签同时打开同一校园服务页时互相覆盖或误注销。
+  final Object? scopeKey;
+
+  static bool hasScope(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<UiUtilitySyncScope>() != null;
+
+  static UiUtilitySyncScope? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<UiUtilitySyncScope>();
+
+  /// 在帧结束后登记或清除指定 [scopeKey] 的同步状态；[state] 为 null 时清除。
+  static void publish(
+    BuildContext context,
+    Object scopeKey,
+    UiUtilitySyncState? state,
+  ) {
+    final scope = maybeOf(context);
+    if (scope == null) return;
+    scope.publishState(scopeKey, state);
+  }
+
+  /// 直接向作用域登记或清除，适用于 `dispose()` 等无法再查 ancestor 的生命周期。
+  void publishState(Object scopeKey, UiUtilitySyncState? state) {
+    final effectiveKey = this.scopeKey ?? scopeKey;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (isAlive != null && !isAlive!()) return;
+      final existing = slot.value[effectiveKey];
+      if (state == null ? existing == null : existing == state) return;
+      final next = {...slot.value};
+      if (state != null) {
+        next[effectiveKey] = state;
+      } else {
+        next.remove(effectiveKey);
+      }
+      slot.value = next;
+    });
+  }
+
+  @override
+  bool updateShouldNotify(UiUtilitySyncScope oldWidget) =>
+      slot != oldWidget.slot ||
+      isAlive != oldWidget.isAlive ||
+      scopeKey != oldWidget.scopeKey;
+}
+
 /// 顶栏里的紧凑选择：显示当前项，点开列出全部选项。
 class UiAppBarPicker<T> extends StatelessWidget {
   const UiAppBarPicker({

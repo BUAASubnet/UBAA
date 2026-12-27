@@ -1,21 +1,33 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import '../../common/error_card.dart' show FriendlyErrorCard;
 import '../../common/state_panel.dart';
 import '../../common/tag.dart';
 import '../../shared/dialogs/sheet.dart';
 import '../../shared/loading.dart';
+
+/// 返回完整学期信息，供需要名称等字段的页面使用。
+Future<Term?> showAcademicTermOptionDialog(
+  BuildContext context, {
+  required Future<ReadResult<List<Term>>> Function(bool forceRefresh) loader,
+  required String selected,
+}) => showUiSheet<Term>(
+  context,
+  builder: (_) =>
+      AcademicTermDialog(loader: loader, selected: selected, returnTerm: true),
+);
 
 class AcademicTermDialog extends StatefulWidget {
   const AcademicTermDialog({
     super.key,
     required this.loader,
     required this.selected,
+    this.returnTerm = false,
   });
 
   final Future<ReadResult<List<Term>>> Function(bool forceRefresh) loader;
   final String selected;
+  final bool returnTerm;
 
   @override
   State<AcademicTermDialog> createState() => _AcademicTermDialogState();
@@ -27,11 +39,12 @@ class _AcademicTermDialogState extends State<AcademicTermDialog> {
   @override
   void initState() {
     super.initState();
-    _result = Future.sync(() => widget.loader(false));
+    _result = Future.sync(() => widget.loader(false))..ignore();
   }
 
   void _reload() {
-    final next = Future<ReadResult<List<Term>>>.sync(() => widget.loader(true));
+    final next = Future<ReadResult<List<Term>>>.sync(() => widget.loader(true))
+      ..ignore();
     setState(() {
       _result = next;
     });
@@ -59,21 +72,23 @@ class _AcademicTermDialogState extends State<AcademicTermDialog> {
               child: Center(child: LoadingGlyph(dimension: 32)),
             );
           }
-          if (snapshot.error case final UiError error) {
-            return FriendlyErrorCard(error: error, onRetry: _reload);
-          }
           final result = snapshot.data;
-          if (result?.partialError case final error?) {
-            return FriendlyErrorCard(error: error, onRetry: _reload);
-          }
-          if (snapshot.hasError || result == null) {
+          final error =
+              (snapshot.error is UiError ? snapshot.error as UiError : null) ??
+              result?.partialError;
+          if (error != null || snapshot.hasError || result == null) {
             return UiStatePanel(
               compact: true,
-              icon: Icons.cloud_off_outlined,
-              title: '学期读取失败',
-              detail: '可以重试，或关闭后手动填写学期编码',
+              icon: Icons.error_outline,
+              title: error != null && error.title.trim().isNotEmpty
+                  ? error.title
+                  : '学期读取失败',
+              detail: error != null && error.message.trim().isNotEmpty
+                  ? error.message
+                  : '请稍后重试',
               action: '重试',
               onAction: _reload,
+              error: error,
             );
           }
           final terms = <String, Term>{};
@@ -87,8 +102,7 @@ class _AcademicTermDialogState extends State<AcademicTermDialog> {
             return const UiStatePanel(
               compact: true,
               icon: Icons.event_busy_outlined,
-              title: '暂无可选学期',
-              detail: '可关闭后手动填写学期编码',
+              title: '当前暂无可选学期',
             );
           }
           return Column(
@@ -113,7 +127,13 @@ class _AcademicTermDialogState extends State<AcademicTermDialog> {
                   trailing: entry.key == widget.selected
                       ? const Icon(Icons.check)
                       : null,
-                  onTap: () => Navigator.of(context).pop(entry.key),
+                  onTap: () {
+                    if (widget.returnTerm) {
+                      Navigator.of(context).pop(entry.value);
+                    } else {
+                      Navigator.of(context).pop(entry.key);
+                    }
+                  },
                 ),
             ],
           );

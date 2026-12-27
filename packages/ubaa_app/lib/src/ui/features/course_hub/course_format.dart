@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/state_panel.dart' show UiInlineRetry;
 import '../../shared/schedule_values.dart' show uiWeekdays;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/when.dart' show uiClock, uiDay, uiParseCampusTime;
@@ -215,21 +216,25 @@ bool courseHubHasIncompleteSources(
 
 /// 把作业来源分成「正在更新」和真实失败两组；notLoaded/loading/stale/partial 等不弹报错条，
 /// 但明确失败（`CourseHubSourceState.failed`）必须如实提示并提供重试入口。
-({List<String> loading, List<String> incomplete}) courseHubAssignmentNotices(
+({List<String> loading, List<String> incomplete, UiError? error})
+courseHubAssignmentNotices(
   CourseHubSnapshot hub,
   List<(CourseHubSource, String)> tracked,
 ) {
   final loading = <String>[];
   final incomplete = <String>[];
+  UiError? error;
   for (final (source, label) in tracked) {
-    final state = hub.sources[source]?.state;
+    final status = hub.sources[source];
+    final state = status?.state;
     if (state == CourseHubSourceState.loading) {
       loading.add(label);
     } else if (state == CourseHubSourceState.failed) {
       incomplete.add(label);
+      error ??= status?.error;
     }
   }
-  return (loading: loading, incomplete: incomplete);
+  return (loading: loading, incomplete: incomplete, error: error);
 }
 
 /// 作业来源仍在后台更新时的轻量提示，与错误重试条区分。
@@ -262,7 +267,7 @@ class CourseHubLoadingNotice extends StatelessWidget {
 
 /// 生成作业列表顶部的轻量状态提示；仅对真实失败来源展示错误与重试按钮。
 List<WidgetBuilder> courseHubNoticeRows(
-  ({List<String> loading, List<String> incomplete}) notices, {
+  ({List<String> loading, List<String> incomplete, UiError? error}) notices, {
   Future<void> Function()? onRetry,
 }) => [
   if (notices.loading.isNotEmpty)
@@ -273,27 +278,12 @@ List<WidgetBuilder> courseHubNoticeRows(
       ),
     ),
   if (notices.incomplete.isNotEmpty)
-    (context) => Padding(
+    (_) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        children: [
-          Icon(
-            Icons.error_outline,
-            size: 18,
-            color: Theme.of(context).colorScheme.error,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '${notices.incomplete.join('、')}加载失败，可能遗漏待交作业',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.error,
-              ),
-            ),
-          ),
-          if (onRetry != null)
-            TextButton(onPressed: onRetry, child: const Text('重试')),
-        ],
+      child: UiInlineRetry(
+        message: '${notices.incomplete.join('、')}加载失败，可能遗漏待交作业',
+        error: notices.error,
+        onRetry: onRetry,
       ),
     ),
 ];

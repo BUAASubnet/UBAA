@@ -28,7 +28,10 @@ void main() {
           return true;
         },
       );
-      expect(find.text('已签到'), findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(Card), matching: find.text('已签到')),
+        findsOneWidget,
+      );
       expect(find.text('上课'), findsNothing);
       await tester.tap(find.byTooltip('上课二维码'));
       await tester.pumpAndSettle();
@@ -46,7 +49,10 @@ void main() {
     testWidgets('已签到课程在窗口外没有二维码入口（$instant）', (tester) async {
       await withClock(Clock.fixed(instant), () async {
         await _mount(tester, signed: true, fetch: (_, _) async => '合成二维码');
-        expect(find.text('已签到'), findsOneWidget);
+        expect(
+          find.descendant(of: find.byType(Card), matching: find.text('已签到')),
+          findsOneWidget,
+        );
         expect(find.byTooltip('上课二维码'), findsNothing);
         expect(find.text('上课'), findsNothing);
       });

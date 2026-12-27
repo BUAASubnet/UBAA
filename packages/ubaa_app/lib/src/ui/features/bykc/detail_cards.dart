@@ -119,22 +119,15 @@ class BykcCourseDetailContent extends StatelessWidget {
               ...uiBykcDisplaySignFields(detail.signConfig),
           ]),
         ],
-        if (course.selected == true && onOpenChosen != null) ...[
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: !writesEnabled ? null : onOpenChosen,
-            icon: const Icon(Icons.fact_check_outlined),
-            label: const Text('查看上课与下课'),
-          ),
-        ],
-        if (onWrite != null) ...[
+        if ((course.selected == true && onOpenChosen != null) ||
+            onWrite != null) ...[
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              if (course.selected != true || canSelect)
-                OutlinedButton.icon(
+              if (onWrite != null && (course.selected != true || canSelect))
+                FilledButton.tonalIcon(
                   onPressed: canSelect
                       ? () => onWrite!(select.operation, select.courseId)
                       : null,
@@ -151,7 +144,7 @@ class BykcCourseDetailContent extends StatelessWidget {
                     ),
                   ),
                 ),
-              if (course.selected != false || canDeselect)
+              if (onWrite != null && (course.selected != false || canDeselect))
                 OutlinedButton.icon(
                   onPressed: canDeselect
                       ? () => onWrite!(deselect.operation, deselect.courseId)
@@ -169,9 +162,18 @@ class BykcCourseDetailContent extends StatelessWidget {
                     ),
                   ),
                 ),
+              if (course.selected == true && onOpenChosen != null)
+                OutlinedButton.icon(
+                  onPressed: !writesEnabled ? null : onOpenChosen,
+                  icon: const Icon(Icons.fact_check_outlined),
+                  label: const Text('查看上课与下课'),
+                ),
             ],
           ),
-          if (!canSelect && !canDeselect && status == BykcCourseStatus.full)
+          if (onWrite != null &&
+              !canSelect &&
+              !canDeselect &&
+              status == BykcCourseStatus.full)
             const Padding(
               padding: EdgeInsets.only(top: 8),
               child: Text('该课程人数已满，当前不可选择。'),

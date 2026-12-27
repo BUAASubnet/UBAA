@@ -116,13 +116,8 @@ class AiProbeDetails extends StatelessWidget {
     final colors = theme.colorScheme;
     return Semantics(
       liveRegion: true,
-      child: Card.outlined(
+      child: Card(
         margin: const EdgeInsets.only(bottom: 12),
-        color: colors.surfaceContainerLow,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: colors.outlineVariant),
-        ),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(

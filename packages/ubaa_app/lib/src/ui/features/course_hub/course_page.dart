@@ -10,6 +10,7 @@ import '../../write_callbacks.dart'
 import '../agenda/format.dart' show AgendaAccess;
 import '../coursework/signin_qr_sheet.dart' show SigninQrImageSaver;
 import '../../shared/dialogs/sheet.dart' show UiInfoRow;
+import '../../shared/refresh.dart' show PullToRefresh, RefreshViewport;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/when.dart' show uiCampusNow;
 import '../../theme.dart' show UbaaTheme;
@@ -141,18 +142,19 @@ class CourseHubCoursePage extends StatelessWidget {
                         courses: course.spocCourses,
                         courseName: course.name,
                       )
-                    : const _NoSpoc(what: '课堂'),
+                    : _NoSpoc(what: '课堂', onRefresh: onRefresh),
                 hasSpoc && filesAccess?.canBrowseCourses == true
                     ? CourseFilesTab(
                         access: filesAccess!,
                         courses: course.spocCourses,
                         courseName: course.name,
                       )
-                    : const _NoSpoc(what: '课件'),
+                    : _NoSpoc(what: '课件', onRefresh: onRefresh),
                 _InfoTab(
                   snapshot: snapshot,
                   course: course,
                   onSetJudgeLink: onSetJudgeLink,
+                  onRefresh: onRefresh,
                 ),
               ],
             ),
@@ -337,11 +339,15 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
       ),
       notices: notices,
     );
-    return ListView.builder(
-      key: const ValueKey('course-hub-assignments'),
-      padding: UbaaTheme.pageInsets(context, top: 12, bottom: 24),
-      itemCount: rows.length,
-      itemBuilder: (context, index) => rows[index](context),
+    return PullToRefresh(
+      enabled: widget.onRetry != null,
+      onRefresh: widget.onRetry ?? () async {},
+      child: ListView.builder(
+        key: const ValueKey('course-hub-assignments'),
+        padding: UbaaTheme.pageInsets(context, top: 12, bottom: 24),
+        itemCount: rows.length,
+        itemBuilder: (context, index) => rows[index](context),
+      ),
     );
   }
 
@@ -358,7 +364,8 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
       List<AgendaEntry> done,
     })
     localTodos,
-    required ({List<String> loading, List<String> incomplete}) notices,
+    required ({List<String> loading, List<String> incomplete, UiError? error})
+    notices,
   }) {
     Widget card(CourseHubAssignment a) {
       final nav = a.navigation;
@@ -483,19 +490,21 @@ class _GroupLabel extends StatelessWidget {
 }
 
 class _NoSpoc extends StatelessWidget {
-  const _NoSpoc({required this.what});
+  const _NoSpoc({required this.what, this.onRefresh});
   final String what;
+  final Future<void> Function()? onRefresh;
 
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: UbaaTheme.pageInsets(context, top: 12),
-    children: [
-      UiStatePanel(
+  Widget build(BuildContext context) => PullToRefresh(
+    enabled: onRefresh != null,
+    onRefresh: onRefresh ?? () async {},
+    child: RefreshViewport(
+      child: UiStatePanel(
         icon: Icons.school_outlined,
         title: '这门课没有 SPOC $what',
         detail: '没有在 SPOC 课程列表里找到这门课',
       ),
-    ],
+    ),
   );
 }
 
@@ -505,10 +514,12 @@ class _InfoTab extends StatelessWidget {
     required this.snapshot,
     required this.course,
     required this.onSetJudgeLink,
+    this.onRefresh,
   });
   final CourseHubSnapshot snapshot;
   final CourseHubCourse course;
   final SetJudgeLink? onSetJudgeLink;
+  final Future<void> Function()? onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -522,39 +533,60 @@ class _InfoTab extends StatelessWidget {
       });
     final exams = course.exams;
     final grades = course.grades;
-    return ListView(
-      key: const ValueKey('course-hub-info'),
-      padding: UbaaTheme.pageInsets(context, top: 12, bottom: 24),
-      children: [
-        if (slots.isNotEmpty) ...[
-          _InfoTitle('上课安排'),
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final p in slots)
-                    UiInfoRow(
-                      icon: Icons.schedule_outlined,
-                      text: courseHubSlotWhen(p) ?? '时间待公布',
-                      detail: [
-                        uiNonBlank(p.placeName) ?? '地点待公布',
-                        ?uiNonBlank(p.weeksAndTeachers),
-                      ].join(' · '),
+    final hasMeta =
+        courseHubTeachers(course.teachers) != null ||
+        course.courseCode != null ||
+        uiNonBlank(course.credit) != null;
+    final isEmpty =
+        slots.isEmpty &&
+        !hasMeta &&
+        exams.isEmpty &&
+        grades.isEmpty &&
+        course.judgeLinks.isEmpty;
+    return PullToRefresh(
+      enabled: onRefresh != null,
+      onRefresh: onRefresh ?? () async {},
+      child: isEmpty
+          ? const RefreshViewport(
+              key: ValueKey('course-hub-info'),
+              child: UiStatePanel(icon: Icons.info_outline, title: '暂无更多课程信息'),
+            )
+          : ListView(
+              key: const ValueKey('course-hub-info'),
+              padding: UbaaTheme.pageInsets(context, top: 12, bottom: 24),
+              children: [
+                if (slots.isNotEmpty) ...[
+                  _InfoTitle('上课安排'),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final p in slots)
+                            UiInfoRow(
+                              icon: Icons.schedule_outlined,
+                              text: courseHubSlotWhen(p) ?? '时间待公布',
+                              detail: [
+                                uiNonBlank(p.placeName) ?? '地点待公布',
+                                ?uiNonBlank(p.weeksAndTeachers),
+                              ].join(' · '),
+                            ),
+                        ],
+                      ),
                     ),
+                  ),
                 ],
-              ),
+                if (hasMeta) ..._courseMetaSection(),
+                if (exams.isNotEmpty) ..._examsSection(exams),
+                if (grades.isNotEmpty) ..._gradesSection(grades),
+                if (course.judgeLinks.isNotEmpty) ..._judgeLinksSection(theme),
+              ],
             ),
-          ),
-        ],
-        if (course.courseCode != null || uiNonBlank(course.credit) != null)
-          ..._courseMetaSection(),
-        if (exams.isNotEmpty) ..._examsSection(exams),
-        if (grades.isNotEmpty) ..._gradesSection(grades),
-        if (course.judgeLinks.isNotEmpty) ..._judgeLinksSection(theme),
-      ],
     );
   }
 

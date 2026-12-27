@@ -30,7 +30,7 @@ void main() {
   });
 
   testWidgets('只有在线完整末页才展示已到末尾，缓存、不完整和刷新中不误报', (tester) async {
-    for (final kind in ['在线空列表', '缓存', '不完整', '刷新中', '失败']) {
+    for (final kind in ['在线末页', '在线空列表', '缓存', '不完整', '刷新中', '失败']) {
       final client = FakeBridgeSessionClient()
         ..onFetchDynamicSlot = (key, _, _) async {
           if (key is! BykcCoursesKey) return null;
@@ -147,9 +147,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       expect(
         find.text('没有更多课程').hitTestable(),
-        kind == '在线空列表' ? findsOneWidget : findsNothing,
+        kind == '在线末页' ? findsOneWidget : findsNothing,
         reason: kind,
       );
+      if (kind == '在线空列表') {
+        expect(find.text('暂无博雅课程数据'), findsOneWidget, reason: kind);
+      }
     }
   });
 

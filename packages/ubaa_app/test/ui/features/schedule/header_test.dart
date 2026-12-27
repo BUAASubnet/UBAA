@@ -84,6 +84,25 @@ void main() {
     await tester.fling(find.text('原有正文'), const Offset(200, 0), 900);
     await tester.pumpAndSettle();
     expect(harness.selectedWeeks, [2], reason: '第1周没有上一周');
+
+    // 处于学期末周（第2周）时禁用下一周，防止无限向后翻到不存在的周次。
+    harness.week = 2;
+    await tester.pumpWidget(harness.build());
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<IconButton>(
+            find.ancestor(
+              of: find.byTooltip('下一周'),
+              matching: find.byType(IconButton),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tester.fling(find.text('原有正文'), const Offset(-200, 0), 900);
+    await tester.pumpAndSettle();
+    expect(harness.selectedWeeks, [2]);
   });
 
   testWidgets('学期列表返回后顶栏选择学期按钮展示当前学期名称', (tester) async {

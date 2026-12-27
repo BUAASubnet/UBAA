@@ -290,7 +290,7 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
         IconButton(
           key: const ValueKey('sync-refresh'),
           tooltip: widget.refreshTooltip,
-          onPressed: _manual ? null : _refresh,
+          onPressed: _manual || widget.busy ? null : _refresh,
           icon: const Icon(Icons.refresh),
         ),
       ],

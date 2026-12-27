@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/features/health_cloud/mascot.dart';
+import 'package:ubaa_app/src/ui/features/health_cloud/switches.dart';
 import 'package:ubaa_app/src/ui/features/health_cloud/view.dart';
+import 'package:ubaa_app/src/ui/theme.dart';
 
 const latest = HealthCloudYear(year: 2026, key: '2026-2027_1');
 const earlier = HealthCloudYear(year: 2025, key: '2025-2026_1');
@@ -66,7 +68,7 @@ void main() {
     expect(narrower.values.end, lessThan(initial.values.end));
   });
 
-  testWidgets('切换类别和刷新重新读取，临时滑杆值不会覆盖成绩', (tester) async {
+  testWidgets('切换类别复用成绩，手动刷新重新读取，临时滑杆值不会覆盖成绩', (tester) async {
     final calls = <String?>[];
     await mount(tester, (year) async {
       calls.add(year);
@@ -97,10 +99,11 @@ void main() {
     await tester.tap(find.byTooltip('身体指标'));
     await tester.pumpAndSettle();
     expect(find.text('体重 · 68 kg'), findsOneWidget);
+    expect(calls, [null]);
     await tester.tap(find.byTooltip('刷新体测成绩'));
     await tester.pumpAndSettle();
-    expect(calls, [null, latest.key, latest.key, latest.key]);
-  });
+    expect(calls, [null, latest.key]);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('连续选年份时不接受迟到的成绩', (tester) async {
     final yearRequest = Completer<ReadResult<HealthCloudPage>>();
@@ -114,11 +117,45 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('2025'));
     await tester.pump();
+    expect(find.text('体重 · 68 kg'), findsOneWidget);
     await tester.tap(find.text('2026'));
     await tester.pumpAndSettle();
     yearRequest.complete(page(earlier, 81));
     await tester.pumpAndSettle();
     expect(find.text('体重 · 69 kg'), findsOneWidget);
     expect(find.text('体重 · 81 kg'), findsNothing);
+  });
+
+  testWidgets('深色模式下 HealthCloudSwitch 选中滑块亮于轨道且不倒置', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.dark(),
+        home: Scaffold(
+          body: Center(
+            child: HealthCloudSwitch(
+              items: const [('2026', Text('2026')), ('2025', Text('2025'))],
+              selected: 0,
+              onSelected: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final switchFinder = find.byType(HealthCloudSwitch);
+    final trackMaterial = tester.widget<Material>(
+      find.descendant(of: switchFinder, matching: find.byType(Material)).first,
+    );
+    final thumbBox = tester.widget<DecoratedBox>(
+      find
+          .descendant(of: switchFinder, matching: find.byType(DecoratedBox))
+          .first,
+    );
+    final thumbColor = (thumbBox.decoration as BoxDecoration).color!;
+    expect(
+      thumbColor.computeLuminance(),
+      greaterThan(trackMaterial.color!.computeLuminance()),
+    );
   });
 }

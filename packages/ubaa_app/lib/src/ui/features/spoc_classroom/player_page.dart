@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
     show ValueListenable, defaultTargetPlatform;
@@ -9,8 +10,10 @@ import 'package:ubaa_app/domain.dart';
 import '../../common/error_card.dart' show uiErrorDetailsAction;
 import '../../common/state_panel.dart' show UiStatePanel;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
+import '../../shared/loading.dart' show LoadingPlaceholder;
 import '../../shared/sync_status.dart' show uiIsTouchPlatformName;
 import '../../shared/text.dart' show uiNonBlank;
+import '../../theme.dart' show UbaaTheme;
 import '../coursework/spoc_classroom_access.dart'
     show SpocClassroomAccess, ClassroomPlayer, ClassroomPlayerCapability;
 import 'classroom_format.dart';
@@ -443,19 +446,25 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
       PageRouteBuilder<void>(
         opaque: true,
         pageBuilder: (_, _, _) => _FullscreenPlayer(
-          content: ListenableBuilder(
-            listenable: Listenable.merge([_playbackView, _rate]),
-            builder: (viewContext, _) => mounted
-                ? _videoContent(fullscreen: true)
-                : Center(
-                    child: BackButton(
-                      color: Colors.white,
-                      onPressed: () => Navigator.of(
-                        viewContext,
-                        rootNavigator: true,
-                      ).maybePop(),
-                    ),
-                  ),
+          content: _wrapShortcuts(
+            fullscreen: true,
+            child: Focus(
+              autofocus: true,
+              child: ListenableBuilder(
+                listenable: Listenable.merge([_playbackView, _rate]),
+                builder: (viewContext, _) => mounted
+                    ? _videoContent(fullscreen: true)
+                    : Center(
+                        child: BackButton(
+                          color: Colors.white,
+                          onPressed: () => Navigator.of(
+                            viewContext,
+                            rootNavigator: true,
+                          ).maybePop(),
+                        ),
+                      ),
+              ),
+            ),
           ),
         ),
       ),
@@ -466,6 +475,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
       ClassroomPlayerControls(
         playback: playback,
         live: _isLive,
+        title: widget.courseTitle,
         rate: _rate.value,
         rates: _capability?.supportedRates ?? const [1],
         sourceControl: (
@@ -493,84 +503,105 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: '返回',
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const Icon(Icons.arrow_back),
-        ),
-        titleSpacing: 4,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.courseTitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleMedium,
+    return _wrapShortcuts(
+      fullscreen: false,
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          appBar: AppBar(
+            leading: IconButton(
+              tooltip: '返回',
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.arrow_back),
             ),
-            Text(
-              _subtitle(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontSize: 13.5,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-        actions: [if (!_isLive) _exportAction()],
-      ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          // 宽屏，或手机横屏（宽明显大于高）时左右排布，避免 16:9 画面超出屏幕高度。
-          final wide =
-              constraints.maxWidth >= 900 ||
-              constraints.maxWidth > constraints.maxHeight * 1.2;
-          final sideWidth = constraints.maxWidth >= 900
-              ? 380.0
-              : constraints.maxWidth * .42;
-          final video = _videoArea();
-          final strip = _slides == null
-              ? const SizedBox.shrink()
-              : ClassroomSlideStrip(
-                  load: _slides!,
-                  position: _teacherPosition,
-                  onSeek: _seekTeacher,
-                );
-          if (_isLive || _sessionError != null) {
-            return ListView(
-              children: [video, if (_sessionError == null) _liveInfo(theme)],
-            );
-          }
-          final tabs = _tabs();
-          if (wide) {
-            return Row(
+            titleSpacing: 4,
+            title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    child: Column(children: [video, strip]),
+                Text(
+                  widget.courseTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium,
+                ),
+                Text(
+                  _subtitle(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontSize: 13.5,
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-                VerticalDivider(
-                  width: 1,
-                  color: theme.colorScheme.outlineVariant,
-                ),
-                SizedBox(width: sideWidth, child: tabs),
               ],
-            );
-          }
-          return Column(
-            children: [
-              video,
-              strip,
-              Expanded(child: tabs),
-            ],
-          );
-        },
+            ),
+            actions: [if (!_isLive) _exportAction()],
+          ),
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              // 宽屏，或手机横屏（宽明显大于高）时左右排布，避免 16:9 画面超出屏幕高度。
+              final wide =
+                  constraints.maxWidth >= 900 ||
+                  constraints.maxWidth > constraints.maxHeight * 1.2;
+              final sideWidth = constraints.maxWidth >= 900
+                  ? 380.0
+                  : constraints.maxWidth * .42;
+              final strip = _slides == null
+                  ? const SizedBox.shrink()
+                  : ClassroomSlideStrip(
+                      load: _slides!,
+                      position: _teacherPosition,
+                      onSeek: _seekTeacher,
+                    );
+              if (_isLive || _sessionError != null) {
+                final liveVideoMaxHeight = wide
+                    ? math.max(200.0, constraints.maxHeight * 0.65)
+                    : null;
+                return ListView(
+                  children: [
+                    _videoArea(maxHeight: liveVideoMaxHeight),
+                    if (_sessionError == null) _liveInfo(context, theme),
+                  ],
+                );
+              }
+              final tabs = _tabs();
+              if (wide) {
+                final stripReserve = _slides == null ? 0.0 : 104.0;
+                final maxVideoHeight = math.max(
+                  180.0,
+                  constraints.maxHeight - stripReserve,
+                );
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          children: [
+                            _videoArea(maxHeight: maxVideoHeight),
+                            strip,
+                          ],
+                        ),
+                      ),
+                    ),
+                    VerticalDivider(
+                      width: 1,
+                      color: theme.colorScheme.outlineVariant,
+                    ),
+                    SizedBox(width: sideWidth, child: tabs),
+                  ],
+                );
+              }
+              return Column(
+                children: [
+                  _videoArea(),
+                  strip,
+                  Expanded(child: tabs),
+                ],
+              );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -776,13 +807,44 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
               child,
               SafeArea(
                 child: Align(
-                  alignment: Alignment.topRight,
-                  child: IconButton(
-                    tooltip: '退出全屏',
-                    color: Colors.white,
-                    icon: const Icon(Icons.fullscreen_exit),
-                    onPressed: () =>
-                        Navigator.of(context, rootNavigator: true).maybePop(),
+                  alignment: Alignment.topCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 6, 4, 0),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          tooltip: '返回',
+                          color: Colors.white,
+                          icon: const Icon(Icons.arrow_back),
+                          onPressed: () => Navigator.of(
+                            context,
+                            rootNavigator: true,
+                          ).maybePop(),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            widget.courseTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleSmall
+                                ?.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: '退出全屏',
+                          color: Colors.white,
+                          icon: const Icon(Icons.fullscreen_exit),
+                          onPressed: () => Navigator.of(
+                            context,
+                            rootNavigator: true,
+                          ).maybePop(),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -791,45 +853,72 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
         : child;
   }
 
-  Widget _videoArea() {
-    return Shortcuts(
-      shortcuts: const {
-        SingleActivator(LogicalKeyboardKey.space): _TogglePlayIntent(),
-        SingleActivator(LogicalKeyboardKey.arrowLeft): _SeekByIntent(-10),
-        SingleActivator(LogicalKeyboardKey.arrowRight): _SeekByIntent(10),
-      },
-      child: Actions(
-        actions: {
-          _TogglePlayIntent: CallbackAction<_TogglePlayIntent>(
-            onInvoke: (_) {
-              final p = _playback;
-              if (p == null) return null;
-              unawaited(_togglePlay(p));
-              return null;
-            },
-          ),
-          _SeekByIntent: CallbackAction<_SeekByIntent>(
-            onInvoke: (intent) {
-              final p = _playback;
-              if (p == null || _isLive) return null;
-              final next =
-                  p.state.value.position + Duration(seconds: intent.seconds);
-              unawaited(_seek(p, next.isNegative ? Duration.zero : next));
-              return null;
-            },
-          ),
+  static bool _editingText() {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return false;
+    return ctx.widget is EditableText ||
+        ctx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  Widget _wrapShortcuts({required Widget child, required bool fullscreen}) =>
+      Shortcuts(
+        shortcuts: {
+          const SingleActivator(LogicalKeyboardKey.space):
+              const _TogglePlayIntent(),
+          const SingleActivator(LogicalKeyboardKey.arrowLeft):
+              const _SeekByIntent(-10),
+          const SingleActivator(LogicalKeyboardKey.arrowRight):
+              const _SeekByIntent(10),
+          if (fullscreen)
+            const SingleActivator(LogicalKeyboardKey.escape):
+                const _ExitFullscreenIntent(),
         },
-        child: Focus(
-          autofocus: true,
-          child: AspectRatio(
-            aspectRatio: 16 / 9,
-            child: ColoredBox(
-              color: Colors.black,
-              child: _videoContent(fullscreen: false),
+        child: Actions(
+          actions: {
+            _TogglePlayIntent: _PlayerShortcutAction<_TogglePlayIntent>(
+              enabled: () => !_editingText() && _playback != null,
+              onInvoke: (_) {
+                final p = _playback;
+                if (p != null) unawaited(_togglePlay(p));
+              },
             ),
-          ),
+            _SeekByIntent: _PlayerShortcutAction<_SeekByIntent>(
+              enabled: () => !_editingText() && _playback != null && !_isLive,
+              onInvoke: (intent) {
+                final p = _playback;
+                if (p == null || _isLive) return;
+                final next =
+                    p.state.value.position + Duration(seconds: intent.seconds);
+                unawaited(_seek(p, next.isNegative ? Duration.zero : next));
+              },
+            ),
+            if (fullscreen)
+              _ExitFullscreenIntent:
+                  _PlayerShortcutAction<_ExitFullscreenIntent>(
+                    enabled: () => true,
+                    onInvoke: (_) {
+                      if (mounted) {
+                        Navigator.of(context, rootNavigator: true).maybePop();
+                      }
+                    },
+                  ),
+          },
+          child: child,
         ),
+      );
+
+  Widget _videoArea({double? maxHeight}) {
+    final video = AspectRatio(
+      aspectRatio: 16 / 9,
+      child: ColoredBox(
+        color: Colors.black,
+        child: _videoContent(fullscreen: false),
       ),
+    );
+    if (maxHeight == null) return video;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: SizedBox(width: double.infinity, child: video),
     );
   }
 
@@ -844,8 +933,8 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
     return message == null || message == '视频播放失败' ? '请重试，或用外部播放器打开' : message;
   }
 
-  Widget _liveInfo(ThemeData theme) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+  Widget _liveInfo(BuildContext context, ThemeData theme) => Padding(
+    padding: UbaaTheme.pageInsets(context, top: 16, bottom: 24),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -878,6 +967,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
   );
 
   Widget _tabs() {
+    if (_session == null) return const LoadingPlaceholder();
     final transcript = _transcript, summary = _summary;
     if (transcript == null || summary == null) {
       return const UiStatePanel(
@@ -932,6 +1022,26 @@ class _TogglePlayIntent extends Intent {
 class _SeekByIntent extends Intent {
   const _SeekByIntent(this.seconds);
   final int seconds;
+}
+
+class _ExitFullscreenIntent extends Intent {
+  const _ExitFullscreenIntent();
+}
+
+final class _PlayerShortcutAction<T extends Intent> extends Action<T> {
+  _PlayerShortcutAction({required this.enabled, required this.onInvoke});
+
+  final bool Function() enabled;
+  final void Function(T intent) onInvoke;
+
+  @override
+  bool isEnabled(T intent) => enabled();
+
+  @override
+  Object? invoke(T intent) {
+    onInvoke(intent);
+    return null;
+  }
 }
 
 /// 登记画面和控件对播放器句柄的引用，画面按视频自身宽高比显示。

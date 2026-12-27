@@ -2,8 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../common/filters/filter_section.dart';
-import 'display.dart'
-    show uiBykcActiveFilterCount, uiBykcCampusOptions, uiBykcStatusLabel;
+import 'display.dart' show uiBykcCampusOptions, uiBykcStatusLabel;
 
 /// 博雅课程筛选面板正文：点选即生效，“恢复默认”一次撤销全部条件。
 class BykcFilterControls extends StatelessWidget {
@@ -20,7 +19,6 @@ class BykcFilterControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final activeCount = uiBykcActiveFilterCount(filters);
     void update(BykcCourseFilters next) => onChanged?.call(next);
     Set<T> toggled<T>(Set<T> values, T value, bool selected) =>
         selected ? {...values, value} : ({...values}..remove(value));
@@ -98,24 +96,6 @@ class BykcFilterControls extends StatelessWidget {
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
-        ),
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          children: [
-            TextButton(
-              onPressed: filters.statuses.isEmpty
-                  ? null
-                  : () => update(filters.copyWith(statuses: const {})),
-              child: const Text('状态不限'),
-            ),
-            TextButton(
-              onPressed: activeCount == 0
-                  ? null
-                  : () => update(const BykcCourseFilters.defaults()),
-              child: const Text('恢复默认'),
-            ),
-          ],
         ),
       ],
     );

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../../shared/loading.dart';
+import '../../../theme.dart' show UbaaTheme;
 import '../format.dart' show SystemCalendarSyncAccess;
 
 /// 移动端「数据与同步」中的系统日历单向同步控制卡片。
@@ -28,8 +29,8 @@ class AgendaSystemCalendarCard extends StatelessWidget {
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(16),
+            color: UbaaTheme.insetFill(colors),
+            borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -62,7 +63,7 @@ class AgendaSystemCalendarCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  Switch(
+                  Switch.adaptive(
                     key: const ValueKey('system-calendar-toggle'),
                     value: enabled,
                     onChanged: busy
@@ -124,7 +125,9 @@ class AgendaSystemCalendarCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(
+                          UbaaTheme.controlRadius,
+                        ),
                         onTap: busy
                             ? null
                             : () => unawaited(
@@ -132,18 +135,20 @@ class AgendaSystemCalendarCard extends StatelessWidget {
                                   !settings.includeCompleted,
                                 ),
                               ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: Checkbox(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 44),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Checkbox(
                                   key: const ValueKey(
                                     'system-calendar-include-completed',
                                   ),
+                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
                                   value: settings.includeCompleted,
                                   onChanged: busy
                                       ? null
@@ -153,15 +158,15 @@ class AgendaSystemCalendarCard extends StatelessWidget {
                                           ),
                                         ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: Text(
-                                  '包含已完成事项',
-                                  style: theme.textTheme.bodySmall,
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    '包含已完成事项',
+                                    style: theme.textTheme.bodySmall,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),

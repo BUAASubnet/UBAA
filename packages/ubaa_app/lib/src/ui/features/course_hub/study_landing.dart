@@ -5,6 +5,7 @@ import '../../app/account/account_scope.dart' show AccountScopeScope;
 import '../../common/error_card.dart' show uiErrorDetailsAction;
 import '../../common/section.dart'
     show UiEntryCard, UiEntryList, UiSectionHeader;
+import '../../common/state_panel.dart' show UiInlineRetry;
 import '../../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import '../../shared/feature_catalog.dart' show uiFeatureIcon;
 import '../../shared/loading.dart' show LoadingPlaceholder;
@@ -79,7 +80,7 @@ class CourseHubLanding extends StatelessWidget {
                 data: theme.copyWith(dividerColor: Colors.transparent),
                 child: ExpansionTile(
                   key: const PageStorageKey('course-hub-other-courses'),
-                  tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+                  tilePadding: EdgeInsets.zero,
                   childrenPadding: EdgeInsets.zero,
                   title: Text('其他课程（${unlinked.length}）'),
                   subtitle: const Text('仅来自教学平台，尚未关联课表'),
@@ -162,6 +163,7 @@ class CourseHubLanding extends StatelessWidget {
   Widget _courseList(List<CourseHubCourse> courses, DateTime now) =>
       UiEntryList(
         maxColumns: 1,
+        dividerIndent: 34,
         children: [
           for (final course in courses)
             _CourseRow(
@@ -225,14 +227,18 @@ class CourseHubLanding extends StatelessWidget {
           if (uiErrorDetailsAction(context, err) != null && err.issueId != null)
             err.issueId!: err,
     };
-    final VoidCallback? onErrorDetails = switch (distinctIssues.length) {
-      0 => null,
-      1 => uiErrorDetailsAction(context, distinctIssues.values.single),
-      _ => () => _showFailedSourcesSheet(context, failed),
+    final UiError? singleError = switch (distinctIssues.length) {
+      0 => failed.first.value.error,
+      1 => distinctIssues.values.single,
+      _ => null,
     };
+    final VoidCallback? onErrorDetails = distinctIssues.length > 1
+        ? () => _showFailedSourcesSheet(context, failed)
+        : null;
     return [
       _SourceWarning(
         message: '${failed.map((e) => _label(e.key)).join('、')}暂未加载，课程信息可能不全',
+        error: singleError,
         onRetry: onRefresh,
         onErrorDetails: onErrorDetails,
       ),
@@ -379,7 +385,9 @@ class _QuickTile extends StatelessWidget {
                     height: 44,
                     decoration: BoxDecoration(
                       color: scheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(
+                        UbaaTheme.controlRadius,
+                      ),
                     ),
                     child: Icon(icon, size: 22, color: scheme.primary),
                   ),
@@ -526,9 +534,11 @@ class _SourceWarning extends StatelessWidget {
   const _SourceWarning({
     required this.message,
     required this.onRetry,
+    this.error,
     this.onErrorDetails,
   });
   final String message;
+  final UiError? error;
   final Future<void> Function() onRetry;
   final VoidCallback? onErrorDetails;
 
@@ -538,27 +548,22 @@ class _SourceWarning extends StatelessWidget {
     return Material(
       key: const ValueKey('course-hub-source-warning'),
       color: scheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
       child: Padding(
-        padding: const EdgeInsets.only(left: 12, right: 4),
-        child: Row(
-          children: [
-            Icon(Icons.info_outline, size: 20, color: scheme.onSurfaceVariant),
-            const SizedBox(width: 8),
-            Expanded(child: Text(message)),
-            if (onErrorDetails != null)
-              TextButton(
-                style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
-                onPressed: onErrorDetails,
-                child: const Text('错误详情'),
+        padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+        child: onErrorDetails == null
+            ? UiInlineRetry(message: message, error: error, onRetry: onRetry)
+            : Row(
+                children: [
+                  Expanded(child: UiInlineRetry(message: message)),
+                  IconButton(
+                    tooltip: '错误详情',
+                    onPressed: onErrorDetails,
+                    icon: const Icon(Icons.info_outline, size: 18),
+                  ),
+                  TextButton(onPressed: onRetry, child: const Text('重试')),
+                ],
               ),
-            TextButton(
-              style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
-              onPressed: onRetry,
-              child: const Text('重试'),
-            ),
-          ],
-        ),
       ),
     );
   }

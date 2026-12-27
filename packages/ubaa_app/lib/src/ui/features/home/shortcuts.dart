@@ -133,9 +133,10 @@ Future<void> showHomeShortcutsSheet(
   required List<String> selectedIds,
   required ValueChanged<String> onSaveRaw,
 }) {
+  final byId = {for (final item in available) item.id: item};
   final selected = <String>[
     for (final id in selectedIds)
-      if (available.any((item) => item.id == id)) id,
+      if (byId.containsKey(id)) id,
   ];
   return showUiSheet<void>(
     context,
@@ -151,6 +152,7 @@ Future<void> showHomeShortcutsSheet(
           });
         }
 
+        final full = selected.length >= 4;
         return UiSheetBody(
           title: '自定义快捷入口',
           subtitle: '已选 ${selected.length}/4 项（最多 4 项）',
@@ -174,21 +176,45 @@ Future<void> showHomeShortcutsSheet(
             ),
           ],
           children: [
+            if (selected.isNotEmpty) ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final id in selected)
+                    if (byId[id] case final item?)
+                      InputChip(
+                        avatar: Icon(item.icon, size: 16),
+                        label: Text(item.shortTitle),
+                        onDeleted: () => toggle(id),
+                      ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const Divider(height: 1),
+              const SizedBox(height: 4),
+            ],
             for (final item in available)
-              ListTile(
-                key: ValueKey('shortcut-option-${item.id}'),
-                leading: Icon(item.icon),
-                title: Text(item.title),
-                subtitle: item.shortTitle != item.title
-                    ? Text(item.shortTitle)
-                    : null,
-                trailing: Checkbox(
-                  value: selected.contains(item.id),
-                  onChanged: selected.contains(item.id) || selected.length < 4
-                      ? (_) => toggle(item.id)
-                      : null,
-                ),
-                onTap: () => toggle(item.id),
+              Builder(
+                builder: (_) {
+                  final isSelected = selected.contains(item.id);
+                  final canToggle = isSelected || !full;
+                  return ListTile(
+                    key: ValueKey('shortcut-option-${item.id}'),
+                    contentPadding: EdgeInsets.zero,
+                    enabled: canToggle,
+                    leading: Icon(item.icon),
+                    title: Text(item.title),
+                    subtitle: item.shortTitle != item.title
+                        ? Text(item.shortTitle)
+                        : null,
+                    trailing: Checkbox(
+                      value: isSelected,
+                      onChanged: canToggle ? (_) => toggle(item.id) : null,
+                    ),
+                    onTap: canToggle ? () => toggle(item.id) : null,
+                  );
+                },
               ),
           ],
         );

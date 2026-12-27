@@ -8,6 +8,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:ubaa_app/domain.dart' show UiError;
 
 import '../../shared/dialogs/sheet.dart';
+import '../../shared/sync_status.dart' show uiIsTouchPlatformName;
 import '../../common/error_card.dart' show uiErrorDetailsAction;
 
 /// 取一次签到二维码内容：服务器时间戳加上 [offset] 后拼成的签到地址。
@@ -219,10 +220,7 @@ class _SigninQrSheetState extends State<SigninQrSheet> {
   }
 
   /// 手机存进相册；桌面端没有相册，是另存为图片。
-  bool get _savesToAlbum => switch (defaultTargetPlatform) {
-    TargetPlatform.iOS || TargetPlatform.android => true,
-    final platform => platform.name == 'ohos',
-  };
+  bool get _savesToAlbum => uiIsTouchPlatformName(defaultTargetPlatform.name);
 
   static Future<Uint8List> _renderPng(String content) async {
     const side = 720.0;

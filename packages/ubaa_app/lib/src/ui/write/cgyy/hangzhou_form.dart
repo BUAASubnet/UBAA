@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../shared/dialogs/confirmation.dart' show uiDangerButtonStyle;
 import '../../shared/dialogs/form_page.dart';
 import '../../shared/loading.dart' show LoadingGlyph;
 
@@ -164,10 +165,7 @@ class _HangzhouCgyyFormState extends State<_HangzhouCgyyForm> {
               FilteringTextInputFormatter.digitsOnly,
               LengthLimitingTextInputFormatter(11),
             ],
-            decoration: const InputDecoration(
-              labelText: '联系电话',
-              border: OutlineInputBorder(),
-            ),
+            decoration: const InputDecoration(labelText: '联系电话'),
           ),
           const SizedBox(height: 16),
           Text('拖动滑块，让拼图对准缺口', style: theme.textTheme.titleSmall),
@@ -290,7 +288,7 @@ class _HangzhouSliderCaptchaState extends State<_HangzhouSliderCaptcha> {
         height: 120,
         child: Center(
           child: _loading
-              ? const CircularProgressIndicator()
+              ? const LoadingGlyph()
               : TextButton.icon(
                   onPressed: _reload,
                   icon: const Icon(Icons.refresh),
@@ -466,7 +464,6 @@ class _HangzhouCancelReasonDialogState
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return AlertDialog(
       title: const Text('取消这条杭州预约？'),
       content: Column(
@@ -480,9 +477,10 @@ class _HangzhouCancelReasonDialogState
             key: const ValueKey('hangzhou-cgyy-cancel-reason'),
             controller: reason,
             maxLength: 200,
-            decoration: const InputDecoration(
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
               labelText: '取消原因',
-              border: OutlineInputBorder(),
+              errorText: reason.text.trim().isEmpty ? '请填写取消原因' : null,
             ),
           ),
         ],
@@ -493,11 +491,10 @@ class _HangzhouCancelReasonDialogState
           child: const Text('保留预约'),
         ),
         FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: colors.error),
-          onPressed: () {
-            final value = reason.text.trim();
-            if (value.isNotEmpty) Navigator.of(context).pop(value);
-          },
+          style: uiDangerButtonStyle(context),
+          onPressed: reason.text.trim().isEmpty
+              ? null
+              : () => Navigator.of(context).pop(reason.text.trim()),
           child: const Text('确认取消'),
         ),
       ],

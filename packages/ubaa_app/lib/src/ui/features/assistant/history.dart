@@ -6,6 +6,7 @@ import 'package:ubaa_app/domain.dart';
 import '../../common/search_field.dart';
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/scope_boundary.dart';
+import '../../shared/layout/sub_page_scaffold.dart';
 import '../../shared/loading.dart';
 import '../../theme.dart';
 
@@ -256,7 +257,7 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
     final wide = MediaQuery.sizeOf(context).width >= 600;
     return PopScope(
       canPop: !_writing,
-      child: Scaffold(
+      child: UiSubPageScaffold(
         appBar: AppBar(
           toolbarHeight: UbaaTheme.appBarHeight(wide),
           titleSpacing: 4,
@@ -283,78 +284,69 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
               ),
           ],
         ),
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 840),
-              child: Column(
-                children: [
-                  if (_showSearch) _searchBar(),
-                  if (_searchError case final warning?)
-                    Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: UbaaTheme.pagePadding(
-                          MediaQuery.sizeOf(context).width,
-                        ),
-                        vertical: 4,
-                      ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          warning,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
-                              ),
-                        ),
-                      ),
+        maxWidth: UbaaTheme.narrowPageMaxWidth,
+        body: Column(
+          children: [
+            if (_showSearch) _searchBar(),
+            if (_searchError case final warning?)
+              Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: UbaaTheme.pagePadding(
+                    MediaQuery.sizeOf(context).width,
+                  ),
+                  vertical: 4,
+                ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    warning,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
-                  if (_error case final message?) _failure(message),
-                  if (items == null && (_busy || _searching))
-                    const Expanded(child: Center(child: LoadingPlaceholder())),
-                  if (items != null && items.isEmpty && !_searching)
-                    Expanded(
-                      child: Center(
-                        child: Text(
-                          query.isEmpty
-                              ? '还没有历史对话'
-                              : _hits == null
-                              ? '没有匹配的标题'
-                              : '没有匹配的对话',
-                        ),
-                      ),
-                    ),
-                  if (items != null && items.isNotEmpty)
-                    Expanded(
-                      child: Stack(
-                        children: [
-                          ListView.separated(
-                            padding: EdgeInsets.all(
-                              UbaaTheme.pagePadding(
-                                MediaQuery.sizeOf(context).width,
-                              ),
-                            ),
-                            itemCount: items.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 8),
-                            itemBuilder: (_, index) => _tile(items[index]),
-                          ),
-                          if (_busy || _searching)
-                            const Positioned(
-                              top: 0,
-                              left: 0,
-                              right: 0,
-                              child: LinearProgressIndicator(minHeight: 2),
-                            ),
-                        ],
-                      ),
-                    ),
-                ],
+                  ),
+                ),
               ),
-            ),
-          ),
+            if (_error case final message?) _failure(message),
+            if (items == null && (_busy || _searching))
+              const Expanded(child: LoadingPlaceholder()),
+            if (items != null && items.isEmpty && !_searching)
+              Expanded(
+                child: Center(
+                  child: Text(
+                    query.isEmpty
+                        ? '还没有历史对话'
+                        : _hits == null
+                        ? '没有匹配的标题'
+                        : '没有匹配的对话',
+                  ),
+                ),
+              ),
+            if (items != null && items.isNotEmpty)
+              Expanded(
+                child: Stack(
+                  children: [
+                    ListView.separated(
+                      padding: EdgeInsets.all(
+                        UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width),
+                      ),
+                      itemCount: items.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (_, index) => _tile(items[index]),
+                    ),
+                    if (_busy || _searching)
+                      const Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: LoadingPlaceholder(
+                          compact: true,
+                          padding: EdgeInsets.zero,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -395,7 +387,7 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
       else
         widget.services[item.serviceId] ?? '原服务不可用',
     ].join(' · ');
-    return Card.outlined(
+    return Card(
       clipBehavior: Clip.antiAlias,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(

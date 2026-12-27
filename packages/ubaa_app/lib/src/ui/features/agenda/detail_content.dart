@@ -109,7 +109,40 @@ class _AgendaDetailContentState extends State<AgendaDetailContent> {
           ].join(' · '),
         ),
         if (course != null && course.isNotEmpty)
-          UiInfoRow(icon: Icons.book_outlined, text: course),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.book_outlined,
+                  size: 20,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 14),
+                Expanded(child: Text(course, style: theme.textTheme.bodyLarge)),
+                if (widget.onOpenCourse != null) ...[
+                  const SizedBox(width: 8),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: busy ? null : widget.onOpenCourse,
+                    child: const Text('进入课程'),
+                  ),
+                ],
+              ],
+            ),
+          )
+        else if (widget.onOpenCourse != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: busy ? null : widget.onOpenCourse,
+              icon: const Icon(Icons.book_outlined, size: 18),
+              label: const Text('进入课程'),
+            ),
+          ),
         if (location != null && location.isNotEmpty)
           UiInfoRow(icon: Icons.place_outlined, text: location),
         if (teacher != null)
@@ -187,11 +220,6 @@ class _AgendaDetailContentState extends State<AgendaDetailContent> {
       ];
     }
     return [
-      if (widget.onOpenCourse != null)
-        OutlinedButton(
-          onPressed: busy ? null : widget.onOpenCourse,
-          child: const Text('进入课程'),
-        ),
       OutlinedButton(
         onPressed: busy ? null : widget.onEdit,
         child: const Text('编辑事项'),

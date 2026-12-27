@@ -3,6 +3,7 @@ import 'package:ubaa_app/domain.dart';
 import '../../shared/dialogs/sheet.dart';
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/when.dart' show uiShortDateTime, uiShortRange;
+import '../../theme.dart';
 
 List<String> uiYgdkRecordSearchValues(YgdkRecord record) => [
   '记录编号',
@@ -77,7 +78,7 @@ class YgdkRecordCard extends StatelessWidget {
                 height: 40,
                 decoration: BoxDecoration(
                   color: theme.colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
                 ),
                 child: Icon(
                   Icons.directions_run,

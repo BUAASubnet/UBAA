@@ -46,7 +46,8 @@ import '../features/repair/access.dart' show RepairAccess;
 import '../features/schedule/page.dart' show SchedulePage;
 import '../features/signin/page.dart' show SigninFilter, SigninPage;
 import '../features/ygdk/page.dart' show YgdkPage;
-import '../shared/app_bar_slot.dart' show UiAppBarSlot;
+import '../shared/app_bar_slot.dart'
+    show UiAppBarSlot, UiUtilitySyncScope, UiUtilitySyncState;
 import '../shared/create_button.dart' show UiCreateButtonHost;
 import '../shared/dialogs/confirmation.dart';
 import '../shared/feature_catalog.dart' show UiDestination;
@@ -296,7 +297,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
               _effectiveReminder?.enabled == value.enabled;
         },
       ),
-      tab: _selectTab,
+      tab: (index) => _selectTab(index, popToRoot: true),
       utility: _openUtility,
       feature: _openFeatureList,
       resetRoute: _host.resetNetworkRouting,
@@ -446,6 +447,13 @@ class _UbaaMainShellState extends WidgetNavigationState {
   bool _navSyncScheduled = false;
   int _envRevision = 0;
   final _appBarSlot = ValueNotifier<Map<FeatureId, Widget>>(const {});
+  final _utilitySync = ValueNotifier<Map<Object, UiUtilitySyncState>>(const {});
+  final _utilitySyncKeys = <Route<dynamic>, Object>{};
+  final _utilityBhpanBacks = <Route<dynamic>, BhpanBackHandle>{};
+  late final _shortcutListenable = Listenable.merge([
+    _navRevision,
+    _utilitySync,
+  ]);
   late final _places = <String, String>{..._host.placePreferences};
   bool _cgyyOnlyAvailable = true;
   HangzhouCgyyShellCallbacks? _lastHangzhouCallbacks;
@@ -560,6 +568,8 @@ class _UbaaMainShellState extends WidgetNavigationState {
       _examFilter = ExamFilter.all;
       _featureRefreshes.clear();
       _searchMemory.clear();
+      _utilitySyncKeys.clear();
+      _utilityBhpanBacks.clear();
       _initNavContainers();
       _syncNavNotifiers();
     }
@@ -625,6 +635,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
     _bottomBarVisible.dispose();
     _rootCanPop.dispose();
     _appBarSlot.dispose();
+    _utilitySync.dispose();
     super.dispose();
   }
 
@@ -637,9 +648,13 @@ class _UbaaMainShellState extends WidgetNavigationState {
   Widget build(BuildContext context) {
     _envRevision++;
     final wide = MediaQuery.sizeOf(context).width >= 600;
-    if (!wide && _wideAbout) {
+    if (!wide &&
+        (_wideAbout || _selectedIndex == UiDestination.settings.index)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _wideAbout && MediaQuery.sizeOf(context).width < 600) {
+        if (!mounted || MediaQuery.sizeOf(context).width >= 600) return;
+        if (_selectedIndex == UiDestination.settings.index) {
+          _selectTab(UiDestination.me.index);
+        } else if (_wideAbout) {
           _updateShell(() => _wideAbout = false);
         }
       });
@@ -721,48 +736,52 @@ class _UbaaMainShellState extends WidgetNavigationState {
       builder: (_, createButton) => UiAppBarSlot(
         slot: _appBarSlot,
         isAlive: () => mounted,
-        child: UiPlaceMemory(
-          values: _places,
-          onChanged: _savePlace,
-          child: ValueListenableBuilder<bool>(
-            valueListenable: _bottomBarVisible,
-            builder: (context, showBar, body) {
-              final bottom = math.max(
-                0.0,
-                MediaQuery.paddingOf(context).bottom -
-                    MediaQuery.viewInsetsOf(context).bottom,
-              );
-              return Scaffold(
-                extendBody: true,
-                floatingActionButton: createButton,
-                body: Builder(
-                  builder: (bodyContext) {
-                    final media = MediaQuery.of(bodyContext);
-                    return MediaQuery(
-                      data: media.copyWith(
-                        padding: media.padding.copyWith(bottom: bottom),
-                      ),
-                      child: body!,
-                    );
-                  },
-                ),
-                // 可见底栏画在各 Tab 根路由内，确保 Android 预测性返回拖动时背景就带着底栏；
-                // 此处仅保留同高度不可交互占位，供 FAB 与 SnackBar 避让底栏且不挤压 body。
-                bottomNavigationBar:
-                    !wide &&
-                        (showBar ||
-                            (_wideAbout && _activeObserver.depth.value <= 1))
-                    ? IgnorePointer(
-                        child: ExcludeSemantics(
-                          child: SizedBox(
-                            height: uiShellBottomBarHeight(context),
-                          ),
+        child: UiUtilitySyncScope(
+          slot: _utilitySync,
+          isAlive: () => mounted,
+          child: UiPlaceMemory(
+            values: _places,
+            onChanged: _savePlace,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _bottomBarVisible,
+              builder: (context, showBar, body) {
+                final bottom = math.max(
+                  0.0,
+                  MediaQuery.paddingOf(context).bottom -
+                      MediaQuery.viewInsetsOf(context).bottom,
+                );
+                return Scaffold(
+                  extendBody: true,
+                  floatingActionButton: createButton,
+                  body: Builder(
+                    builder: (bodyContext) {
+                      final media = MediaQuery.of(bodyContext);
+                      return MediaQuery(
+                        data: media.copyWith(
+                          padding: media.padding.copyWith(bottom: bottom),
                         ),
-                      )
-                    : null,
-              );
-            },
-            child: shellBody,
+                        child: body!,
+                      );
+                    },
+                  ),
+                  // 可见底栏画在各 Tab 根路由内，确保 Android 预测性返回拖动时背景就带着底栏；
+                  // 此处仅保留同高度不可交互占位，供 FAB 与 SnackBar 避让底栏且不挤压 body。
+                  bottomNavigationBar:
+                      !wide &&
+                          (showBar ||
+                              (_wideAbout && _activeObserver.depth.value <= 1))
+                      ? IgnorePointer(
+                          child: ExcludeSemantics(
+                            child: SizedBox(
+                              height: uiShellBottomBarHeight(context),
+                            ),
+                          ),
+                        )
+                      : null,
+                );
+              },
+              child: shellBody,
+            ),
           ),
         ),
       ),
@@ -781,8 +800,8 @@ class _UbaaMainShellState extends WidgetNavigationState {
     return touchRefresh
         ? shell
         : ListenableBuilder(
-            listenable: _navRevision,
-            child: shell,
+            listenable: _shortcutListenable,
+            child: FocusScope(child: shell),
             builder: (_, child) =>
                 withRefreshShortcuts(child!, _currentRefreshAction()),
           );
@@ -805,6 +824,34 @@ class _ShellEnvScope extends InheritedWidget {
   @override
   bool updateShouldNotify(_ShellEnvScope oldWidget) =>
       oldWidget.revision != revision;
+}
+
+/// 持有单个校园服务二级路由实例的局部句柄并在路由销毁时安全回收。
+class _UtilityRouteHost extends StatefulWidget {
+  const _UtilityRouteHost({
+    required this.bhpanBack,
+    required this.onDispose,
+    required this.child,
+  });
+
+  final BhpanBackHandle? bhpanBack;
+  final VoidCallback onDispose;
+  final Widget child;
+
+  @override
+  State<_UtilityRouteHost> createState() => _UtilityRouteHostState();
+}
+
+class _UtilityRouteHostState extends State<_UtilityRouteHost> {
+  @override
+  void dispose() {
+    widget.onDispose();
+    widget.bhpanBack?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// 需要人工介入重新认证时展示在页面区顶部的 Material 3 提示横幅。

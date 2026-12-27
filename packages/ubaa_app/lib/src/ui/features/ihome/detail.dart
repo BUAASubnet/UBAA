@@ -103,7 +103,7 @@ extension _IhomeCards on _IhomeViewState {
             ),
           ),
           if (loading || _submitting.contains(id))
-            const LinearProgressIndicator(),
+            const LoadingPlaceholder(compact: true),
           if (_detailErrors[id] case final error?)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -114,7 +114,7 @@ extension _IhomeCards on _IhomeViewState {
                 label: _uncertain.contains(id) ? '刷新' : '重试',
               ),
             ),
-          if (expanded && detail != null && detail.history.isNotEmpty)
+          if (expanded && detail != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               child: Column(
@@ -129,6 +129,7 @@ extension _IhomeCards on _IhomeViewState {
                     ),
                   ),
                   const SizedBox(height: 8),
+                  if (detail.history.isEmpty) const Text('暂无处理进度'),
                   // 时间线：圆点加竖线，按上游给出的顺序排列。
                   for (final (i, history) in detail.history.indexed)
                     _ihomeHistoryStep(
@@ -290,14 +291,17 @@ class _IhomeNoticeCardState extends State<_IhomeNoticeCard> {
               future: _future,
               builder: (context, snapshot) {
                 if (snapshot.connectionState != ConnectionState.done)
-                  return const LinearProgressIndicator();
-                if (snapshot.hasError)
-                  return TextButton(
-                    onPressed: () => setState(
+                  return const LoadingPlaceholder(compact: true);
+                if (snapshot.hasError) {
+                  final error = _ihomeError(snapshot.error!, '公告读取失败');
+                  return UiInlineRetry(
+                    message: error.message,
+                    error: error,
+                    onRetry: () => setState(
                       () => _future = widget.service.notice(widget.notice.id),
                     ),
-                    child: const Text('读取失败，点击重试'),
                   );
+                }
                 return SelectableText(
                   snapshot.data!.data.content,
                   scrollPhysics: const NeverScrollableScrollPhysics(),

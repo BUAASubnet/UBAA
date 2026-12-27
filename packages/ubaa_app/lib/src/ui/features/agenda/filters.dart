@@ -14,7 +14,7 @@ extension _AgendaFilters on AgendaViewState {
     }
   }
 
-  Widget _buildFilters({VoidCallback? onUpdate}) {
+  Widget _buildFilters({VoidCallback? onUpdate, bool showReset = false}) {
     final scope = AccountScopeScope.effectiveScopeOf(context);
     void apply(VoidCallback action) {
       update(action);
@@ -24,12 +24,9 @@ extension _AgendaFilters on AgendaViewState {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('事项来源', style: Theme.of(context).textTheme.titleSmall),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
+        UiFilterSection(
+          title: '事项来源',
+          chips: [
             for (final source in [
               '全部',
               '课程',
@@ -68,6 +65,17 @@ extension _AgendaFilters on AgendaViewState {
           value: includeHidden,
           onChanged: (value) => apply(() => includeHidden = value),
         ),
+        if (showReset && _selectedFilterCount > 0) ...[
+          const SizedBox(height: 4),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => apply(_resetFilters),
+              icon: const Icon(Icons.restart_alt, size: 18),
+              label: const Text('重置'),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -87,12 +95,7 @@ extension _AgendaFilters on AgendaViewState {
             actions: [
               OutlinedButton(
                 onPressed: () {
-                  update(() {
-                    filter = '全部';
-                    todos = false;
-                    includeCompleted = true;
-                    includeHidden = false;
-                  });
+                  update(_resetFilters);
                   refresh(() {});
                 },
                 child: const Text('重置'),
@@ -110,25 +113,20 @@ extension _AgendaFilters on AgendaViewState {
       for (final name in AgendaViewState._quickFilters)
         if (_sourceAllowed(name, scope)) name,
     ];
-    return SizedBox(
-      // 随系统字号增高，避免大字号下选项文字被裁切。
-      height: MediaQuery.textScalerOf(context).scale(40).clamp(40, 72),
-      child: ListView.separated(
-        key: const ValueKey('agenda-quick-filters'),
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: items.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 6),
-        itemBuilder: (context, i) {
-          final name = items[i];
-          final selected = name == '待办'
-              ? todos
-              : name == '全部'
-              ? filter == '全部' && !todos
-              : filter == name;
-          return ChoiceChip(
+    final gutter = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
+    return UiChipStrip(
+      key: const ValueKey('agenda-quick-filters'),
+      spacing: 6,
+      padding: EdgeInsets.symmetric(horizontal: gutter),
+      children: [
+        for (final name in items)
+          ChoiceChip(
             label: Text(name),
-            selected: selected,
+            selected: name == '待办'
+                ? todos
+                : name == '全部'
+                ? filter == '全部' && !todos
+                : filter == name,
             showCheckmark: false,
             visualDensity: VisualDensity.compact,
             onSelected: (_) => update(() {
@@ -141,9 +139,8 @@ extension _AgendaFilters on AgendaViewState {
                 filter = filter == name ? '全部' : name;
               }
             }),
-          );
-        },
-      ),
+          ),
+      ],
     );
   }
 }

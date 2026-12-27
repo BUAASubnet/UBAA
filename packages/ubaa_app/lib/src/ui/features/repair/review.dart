@@ -295,23 +295,23 @@ class _RepairReviewPageState extends State<RepairReviewPage> {
         widget.writesEnabled && view?.state == RepairReviewState.editable;
     final missingScores =
         _attitude == null || _efficiency == null || _quality == null;
-    final hint = _unknown
-        ? '提交结果未确认，请返回列表刷新核对，勿重复提交'
-        : editable && !_loading && !_submitting && view != null
+    final warning = UbaaTheme.warning(Theme.of(context).colorScheme);
+    final hint =
+        !_unknown && editable && !_loading && !_submitting && view != null
         ? missingScores
               ? '请选择三项评分后提交'
               : _route == null
               ? '尚未确定连接路线，请重新打开评价后再试'
               : null
         : null;
-    final secondary = _unknown || (editable && view != null)
+    final secondary = !_unknown && editable && view != null
         ? TextButton(
             onPressed: _submitting ? null : _close,
-            child: Text(_unknown ? '返回并刷新' : '取消'),
+            child: const Text('取消'),
           )
         : null;
     final primary = _unknown
-        ? const FilledButton(onPressed: null, child: Text('结果待核对'))
+        ? FilledButton(onPressed: _close, child: const Text('返回并刷新'))
         : editable && view != null
         ? FilledButton(
             onPressed: _canSubmit ? _submit : null,
@@ -339,23 +339,25 @@ class _RepairReviewPageState extends State<RepairReviewPage> {
         title: view?.state == RepairReviewState.readOnly ? '查看评价' : '评价',
         onClose: _submitting ? null : _close,
         canClose: !_submitting,
-        error: _error?.message,
+        error: _unknown || view == null ? null : _error?.message,
         hint: hint,
         secondary: secondary,
         primary: primary,
         children: [
           if (_unknown)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: warning.withValues(alpha: .08),
+                borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+              ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    Icons.warning_amber_rounded,
-                    color: Theme.of(context).colorScheme.error,
-                  ),
+                  Icon(Icons.warning_amber_rounded, color: warning),
                   const SizedBox(width: 8),
-                  const Expanded(child: Text('评价提交结果未确认，请勿重复提交。请返回列表刷新核对。')),
+                  const Expanded(child: Text('评价提交结果未确认，请返回列表刷新核对，勿重复提交。')),
                 ],
               ),
             ),

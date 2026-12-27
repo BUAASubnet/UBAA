@@ -18,6 +18,20 @@ class UiStatePanel extends StatelessWidget {
     this.error,
     this.compact = false,
   });
+
+  const UiStatePanel.noMatches({
+    super.key,
+    required this.title,
+    this.detail,
+    String? action,
+    VoidCallback? onReset,
+    this.compact = false,
+  }) : icon = Icons.search_off_rounded,
+       action = action ?? (onReset != null ? '重置筛选' : null),
+       actionIcon = null,
+       onAction = onReset,
+       error = null;
+
   final IconData icon;
   final String title;
   final String? detail, action;

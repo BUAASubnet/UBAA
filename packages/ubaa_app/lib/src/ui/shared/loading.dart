@@ -12,9 +12,7 @@ class UiBodyLoadingTracker extends ChangeNotifier {
   bool _scheduled = false;
   bool _disposed = false;
 
-  bool get active => _active;
   bool get hasActive => _count > 0;
-  bool get headerBusy => _headerActive;
 
   /// 正文没有线性占位条且同步处于忙碌时，在标题栏下沿显示统一的线性进度条。
   bool get showTopProgressBar => _headerActive && !_active;
@@ -154,54 +152,24 @@ class _LoadingPlaceholderState extends State<LoadingPlaceholder> {
         backgroundColor: colors.surfaceContainerHighest,
       ),
     );
+    final padded = Padding(
+      padding:
+          widget.padding ??
+          (widget.compact
+              ? const EdgeInsets.symmetric(vertical: 12)
+              : UbaaTheme.pageInsets(context, top: 8, bottom: 16)),
+      child: bar,
+    );
     return Semantics(
       label: '正在加载',
       excludeSemantics: true,
+      // 整页占位在有界高度下自动占满约束高度并贴顶，即便被外层误包 Center 也不会居中；
+      // 在 ListView/Column 等无界高度或 compact 模式下则自动收缩至自身高度，且原生支持固有尺寸计算。
       child: Align(
         alignment: Alignment.topCenter,
-        heightFactor: 1,
-        child: Padding(
-          padding:
-              widget.padding ??
-              (widget.compact
-                  ? const EdgeInsets.symmetric(vertical: 12)
-                  : UbaaTheme.pageInsets(context, top: 8, bottom: 16)),
-          child: bar,
-        ),
+        heightFactor: widget.compact ? 1 : null,
+        child: padded,
       ),
     );
   }
-}
-
-/// 刷新期间保留按钮位置并禁止重复触发，不改变内容布局。
-class RefreshActionButton extends StatefulWidget {
-  const RefreshActionButton({
-    required this.onRefresh,
-    required this.tooltip,
-    super.key,
-  });
-  final Future<void> Function() onRefresh;
-  final String tooltip;
-  @override
-  State<RefreshActionButton> createState() => _RefreshActionButtonState();
-}
-
-class _RefreshActionButtonState extends State<RefreshActionButton> {
-  bool _busy = false;
-  Future<void> _refresh() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      await widget.onRefresh();
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: widget.tooltip,
-    onPressed: _busy ? null : _refresh,
-    icon: _busy ? const LoadingGlyph() : const Icon(Icons.refresh),
-  );
 }

@@ -94,7 +94,7 @@ extension _RepairDetailCards on _RepairViewState {
               ],
             ),
           ),
-          if (loading) const LinearProgressIndicator(),
+          if (loading) const LoadingPlaceholder(compact: true),
           if (error != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),

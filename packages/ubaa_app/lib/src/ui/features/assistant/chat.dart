@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../app/app_service/privacy.dart' show PrivacyPolicyPage;
+import '../../common/state_panel.dart';
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/scope_boundary.dart';
-import '../../shared/feedback.dart' show UbaaFeedback, UbaaTopFeedbackHost;
+import '../../shared/feedback.dart' show UbaaFeedback;
+import '../../shared/layout/sub_page_scaffold.dart';
 import '../../shared/loading.dart';
 import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../../theme.dart';
@@ -85,6 +87,7 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
   AiModelProfile? _profile;
   List<AiModelProfile> _profiles = const [];
   String? _profileError;
+  UiError? _profileUiError;
   bool _loading = true;
 
   List<AiChatTurn> get _turns => _session.turns;
@@ -191,6 +194,7 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
     setState(() {
       _loading = true;
       _profileError = null;
+      _profileUiError = null;
     });
     try {
       final profiles = await service.profiles();
@@ -204,7 +208,13 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
       }
     } on Object catch (error) {
       if (!mounted || !identical(service, widget.service)) return;
-      _profileError = error is AiException ? error.message : '无法读取模型服务';
+      if (error is UiError) {
+        _profileUiError = error;
+        _profileError = error.message;
+      } else {
+        _profileUiError = null;
+        _profileError = error is AiException ? error.message : '无法读取模型服务';
+      }
     } finally {
       if (mounted && identical(service, widget.service)) {
         _setLoading(false);
@@ -509,12 +519,14 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
 
   Widget _page() {
     final touch = uiIsTouchPlatform(context);
-    final wide = MediaQuery.sizeOf(context).width >= 600;
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = width >= 600;
+    final hasLeading = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
     final bar = AppBar(
       toolbarHeight: UbaaTheme.appBarHeight(wide),
       title: AiChatTitle(_title ?? 'UBAA 助手'),
       centerTitle: false,
-      titleSpacing: 4,
+      titleSpacing: hasLeading ? 4 : UbaaTheme.pagePadding(width),
       actions: [
         if (!_loading) ...[
           IconButton(
@@ -535,23 +547,12 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
     return GestureDetector(
       excludeFromSemantics: true,
       onTap: touch ? () => FocusScope.of(context).unfocus() : null,
-      child: Scaffold(
+      child: UiSubPageScaffold(
         appBar: bar,
-        body: UbaaTopFeedbackHost(
-          child: Builder(
-            key: _feedbackKey,
-            builder: (_) => SafeArea(
-              top: false,
-              bottom: bottomBar == null,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 840),
-                  child: _body(),
-                ),
-              ),
-            ),
-          ),
-        ),
+        maxWidth: UbaaTheme.narrowPageMaxWidth,
+        safeBottom: bottomBar == null,
+        topFeedbackHost: true,
+        body: Builder(key: _feedbackKey, builder: (_) => _body()),
         bottomNavigationBar: bottomBar == null
             ? null
             : AnimatedPadding(
@@ -565,7 +566,9 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
                   child: Center(
                     heightFactor: 1,
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 840),
+                      constraints: const BoxConstraints(
+                        maxWidth: UbaaTheme.narrowPageMaxWidth,
+                      ),
                       child: bottomBar,
                     ),
                   ),

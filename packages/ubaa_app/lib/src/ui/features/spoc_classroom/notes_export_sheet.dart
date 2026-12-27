@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../common/error_card.dart' show uiErrorDetailsAction;
-import '../../shared/dialogs/sheet.dart' show showUiSheet, uiInSheetDialog;
+import '../../common/state_panel.dart' show UiInlineRetry;
+import '../../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
+import '../../theme.dart' show UbaaTheme;
 import 'classroom_panels.dart' show ClassroomLoad;
 
 /// 打开课堂摘要、章节与逐字稿导出弹窗（窄屏用底部面板，宽屏用居中弹窗）。
@@ -186,255 +188,226 @@ class _ClassroomNotesExportContentState
 
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
-        final dialog = uiInSheetDialog(context);
-        return SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(20, dialog ? 20 : 4, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+        final loadError = summarySnap.error is UiError
+            ? summarySnap.error as UiError
+            : transcriptSnap.error is UiError
+            ? transcriptSnap.error as UiError
+            : null;
+        return UiSheetBody(
+          title: '导出课堂笔记',
+          primaryAction: FilledButton.icon(
+            onPressed: canExport
+                ? () => _submit(summary, transcript, options)
+                : null,
+            icon: _exporting || waitingSelected
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.download_outlined, size: 18),
+            label: Text(
+              _exporting
+                  ? '正在保存...'
+                  : waitingSelected
+                  ? '正在加载资料...'
+                  : '保存文件',
+            ),
+          ),
+          children: [
+            Text(
+              '导出内容',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '导出课堂笔记',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                FilterChip(
+                  label: Text(
+                    _chipLabel(
+                      '摘要',
+                      loading: summaryLoading,
+                      error: summaryError,
+                      available: hasSummary,
                     ),
-                    if (dialog)
-                      IconButton(
-                        tooltip: '关闭',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: _exporting
-                            ? null
-                            : () => Navigator.of(context).pop(),
-                        icon: const Icon(Icons.close, size: 20),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  '导出内容',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: colors.onSurfaceVariant,
                   ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    FilterChip(
-                      label: Text(
-                        _chipLabel(
-                          '摘要',
-                          loading: summaryLoading,
-                          error: summaryError,
-                          available: hasSummary,
-                        ),
-                      ),
-                      selected:
-                          !isSrt &&
-                          _includeSummary &&
-                          (summaryLoading || hasSummary),
-                      onSelected:
-                          _exporting ||
-                              isSrt ||
-                              (!summaryLoading && !hasSummary)
-                          ? null
-                          : (value) => setState(() {
-                              _includeSummary = value;
-                              _statusMessage = null;
-                              _statusError = null;
-                            }),
-                    ),
-                    FilterChip(
-                      label: Text(
-                        _chipLabel(
-                          '章节',
-                          loading: summaryLoading,
-                          error: summaryError,
-                          available: hasChapters,
-                          count: hasChapters ? summary!.chapters.length : null,
-                        ),
-                      ),
-                      selected:
-                          !isSrt &&
-                          _includeChapters &&
-                          (summaryLoading || hasChapters),
-                      onSelected:
-                          _exporting ||
-                              isSrt ||
-                              (!summaryLoading && !hasChapters)
-                          ? null
-                          : (value) => setState(() {
-                              _includeChapters = value;
-                              _statusMessage = null;
-                              _statusError = null;
-                            }),
-                    ),
-                    FilterChip(
-                      label: Text(
-                        _chipLabel(
-                          '逐字稿',
-                          loading: transcriptLoading,
-                          error: transcriptError,
-                          available: hasTranscript,
-                        ),
-                      ),
-                      selected:
-                          (isSrt || _includeTranscript) &&
-                          (transcriptLoading || hasTranscript),
-                      onSelected:
-                          _exporting ||
-                              isSrt ||
-                              (!transcriptLoading && !hasTranscript)
-                          ? null
-                          : (value) => setState(() {
-                              _includeTranscript = value;
-                              _statusMessage = null;
-                              _statusError = null;
-                            }),
-                    ),
-                  ],
-                ),
-                if (summaryError || transcriptError) ...[
-                  const SizedBox(height: 10),
-                  _loadErrorBanner(
-                    context,
-                    summaryError: summaryError,
-                    transcriptError: transcriptError,
-                  ),
-                ],
-                const SizedBox(height: 16),
-                Text(
-                  '导出格式',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SegmentedButton<ClassroomNotesFormat>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(
-                      value: ClassroomNotesFormat.markdown,
-                      label: Text('Markdown'),
-                    ),
-                    ButtonSegment(
-                      value: ClassroomNotesFormat.text,
-                      label: Text('纯文本'),
-                    ),
-                    ButtonSegment(
-                      value: ClassroomNotesFormat.srt,
-                      label: Text('SRT 字幕'),
-                    ),
-                  ],
-                  selected: {_format},
-                  onSelectionChanged: _exporting
+                  selected:
+                      !isSrt &&
+                      _includeSummary &&
+                      (summaryLoading || hasSummary),
+                  onSelected:
+                      _exporting || isSrt || (!summaryLoading && !hasSummary)
                       ? null
-                      : (selected) => setState(() {
-                          _format = selected.first;
+                      : (value) => setState(() {
+                          _includeSummary = value;
                           _statusMessage = null;
                           _statusError = null;
                         }),
                 ),
-                const SizedBox(height: 10),
-                if (isSrt)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Text(
-                      'SRT 字幕仅导出逐字稿，并自动保留精确起止时间轴。',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
+                FilterChip(
+                  label: Text(
+                    _chipLabel(
+                      '章节',
+                      loading: summaryLoading,
+                      error: summaryError,
+                      available: hasChapters,
+                      count: hasChapters ? summary!.chapters.length : null,
                     ),
-                  )
-                else
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: const Text('包含时间戳'),
-                    subtitle: Text(
-                      hasChapters ? '逐字稿默认按章节分段，关闭时间戳更适合纯阅读' : '关闭时间戳后仅输出正文内容',
-                    ),
-                    value: _includeTimestamps,
-                    onChanged: _exporting
-                        ? null
-                        : (value) => setState(() => _includeTimestamps = value),
                   ),
-                if (_statusMessage case final message?) ...[
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Icon(
-                        _statusIsError
-                            ? Icons.error_outline_rounded
-                            : Icons.info_outline_rounded,
-                        size: 16,
+                  selected:
+                      !isSrt &&
+                      _includeChapters &&
+                      (summaryLoading || hasChapters),
+                  onSelected:
+                      _exporting || isSrt || (!summaryLoading && !hasChapters)
+                      ? null
+                      : (value) => setState(() {
+                          _includeChapters = value;
+                          _statusMessage = null;
+                          _statusError = null;
+                        }),
+                ),
+                FilterChip(
+                  label: Text(
+                    _chipLabel(
+                      '逐字稿',
+                      loading: transcriptLoading,
+                      error: transcriptError,
+                      available: hasTranscript,
+                    ),
+                  ),
+                  selected:
+                      (isSrt || _includeTranscript) &&
+                      (transcriptLoading || hasTranscript),
+                  onSelected:
+                      _exporting ||
+                          isSrt ||
+                          (!transcriptLoading && !hasTranscript)
+                      ? null
+                      : (value) => setState(() {
+                          _includeTranscript = value;
+                          _statusMessage = null;
+                          _statusError = null;
+                        }),
+                ),
+              ],
+            ),
+            if (summaryError || transcriptError) ...[
+              const SizedBox(height: 10),
+              _loadErrorBanner(
+                context,
+                summaryError: summaryError,
+                transcriptError: transcriptError,
+                error: loadError,
+              ),
+            ],
+            const SizedBox(height: 16),
+            Text(
+              '导出格式',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SegmentedButton<ClassroomNotesFormat>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: ClassroomNotesFormat.markdown,
+                  label: Text('Markdown'),
+                ),
+                ButtonSegment(
+                  value: ClassroomNotesFormat.text,
+                  label: Text('纯文本'),
+                ),
+                ButtonSegment(
+                  value: ClassroomNotesFormat.srt,
+                  label: Text('SRT 字幕'),
+                ),
+              ],
+              selected: {_format},
+              onSelectionChanged: _exporting
+                  ? null
+                  : (selected) => setState(() {
+                      _format = selected.first;
+                      _statusMessage = null;
+                      _statusError = null;
+                    }),
+            ),
+            const SizedBox(height: 10),
+            if (isSrt)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Text(
+                  'SRT 字幕仅导出逐字稿，并自动保留精确起止时间轴。',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              )
+            else
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('包含时间戳'),
+                subtitle: Text(
+                  hasChapters ? '逐字稿默认按章节分段，关闭时间戳更适合纯阅读' : '关闭时间戳后仅输出正文内容',
+                ),
+                value: _includeTimestamps,
+                onChanged: _exporting
+                    ? null
+                    : (value) => setState(() => _includeTimestamps = value),
+              ),
+            if (_statusMessage case final message?) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Icon(
+                    _statusIsError
+                        ? Icons.error_outline_rounded
+                        : Icons.info_outline_rounded,
+                    size: 16,
+                    color: _statusIsError
+                        ? colors.error
+                        : colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      message,
+                      style: theme.textTheme.bodySmall?.copyWith(
                         color: _statusIsError
                             ? colors.error
                             : colors.onSurfaceVariant,
                       ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          message,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: _statusIsError
-                                ? colors.error
-                                : colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                      if (uiErrorDetailsAction(context, _statusError)
-                          case final onDetails?)
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                          ),
-                          onPressed: onDetails,
-                          child: const Text('错误详情'),
-                        ),
-                    ],
-                  ),
-                ] else if (hint != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    hint,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
                     ),
                   ),
+                  if (uiErrorDetailsAction(context, _statusError)
+                      case final onDetails?)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: onDetails,
+                      child: const Text('错误详情'),
+                    ),
                 ],
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: canExport
-                      ? () => _submit(summary, transcript, options)
-                      : null,
-                  icon: _exporting || waitingSelected
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.download_outlined, size: 18),
-                  label: Text(
-                    _exporting
-                        ? '正在保存...'
-                        : waitingSelected
-                        ? '正在加载资料...'
-                        : '保存文件',
-                  ),
+              ),
+            ] else if (hint != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                hint,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
                 ),
-              ],
-            ),
-          ),
+              ),
+            ],
+          ],
         );
       },
     );
@@ -488,6 +461,7 @@ class _ClassroomNotesExportContentState
     BuildContext context, {
     required bool summaryError,
     required bool transcriptError,
+    UiError? error,
   }) {
     final colors = Theme.of(context).colorScheme;
     final failed = [
@@ -495,33 +469,20 @@ class _ClassroomNotesExportContentState
       if (transcriptError) '逐字稿',
     ].join('、');
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+      padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
       decoration: BoxDecoration(
         color: colors.errorContainer.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
       ),
-      child: Row(
-        children: [
-          Icon(Icons.cloud_off, size: 16, color: colors.error),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '$failed读取失败',
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: colors.onSurface),
-            ),
-          ),
-          TextButton(
-            onPressed: _exporting
-                ? null
-                : () {
-                    if (summaryError) widget.summaryLoad.reload();
-                    if (transcriptError) widget.transcriptLoad.reload();
-                  },
-            child: const Text('重试'),
-          ),
-        ],
+      child: UiInlineRetry(
+        message: '$failed读取失败',
+        error: error,
+        onRetry: _exporting
+            ? null
+            : () {
+                if (summaryError) widget.summaryLoad.reload();
+                if (transcriptError) widget.transcriptLoad.reload();
+              },
       ),
     );
   }

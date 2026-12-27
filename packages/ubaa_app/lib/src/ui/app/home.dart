@@ -613,13 +613,6 @@ class HomeViewState extends State<HomeView> {
   }
 }
 
-/// 提示存储空间不足或刷新已被替代，其他保存失败不影响已显示内容。
-String? uiCacheReadFailureText(CacheError failure) => switch (failure) {
-  CacheError.capacity => '手机存储空间不足，本次内容未能保存。',
-  CacheError.superseded => '本次刷新已被较新的请求替代。',
-  _ => null,
-};
-
 /// 构建“校园”顶层分页网格，按当前账号作用域过滤功能与校园服务。
 Widget uiBuildCampusTab({
   required AccountScope scope,
@@ -788,7 +781,9 @@ class _QuickEntries extends StatelessWidget {
                       height: 44,
                       decoration: BoxDecoration(
                         color: scheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(
+                          UbaaTheme.controlRadius,
+                        ),
                       ),
                       child: Icon(item.icon, size: 22, color: scheme.primary),
                     ),

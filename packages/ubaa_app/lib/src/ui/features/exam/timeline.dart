@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../common/section.dart' show UiSectionTitle;
+import '../../common/tag.dart';
 import '../../shared/academic_fields.dart' show AcademicInfo;
 import '../../shared/dialogs/sheet.dart'
     show UiInfoRow, UiSheetBody, showUiSheet;
@@ -25,7 +26,7 @@ class ExamTimeline extends StatefulWidget {
 }
 
 class _ExamTimelineState extends State<ExamTimeline> {
-  bool _showFinished = false;
+  bool? _showFinished;
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +36,7 @@ class _ExamTimelineState extends State<ExamTimeline> {
     for (final exam in widget.arranged) {
       (exam.isFinishedAt(now, arranged: true) ? finished : upcoming).add(exam);
     }
+    final showFinished = _showFinished ?? upcoming.isEmpty;
     final other = widget.notArranged;
     final rows = <WidgetBuilder>[
       if (upcoming.isNotEmpty) ...[
@@ -50,30 +52,20 @@ class _ExamTimelineState extends State<ExamTimeline> {
           ),
       ],
       if (finished.isNotEmpty) ...[
-        if (upcoming.isEmpty)
-          (context) => Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: _ExamOutlinedCard(
-              child: ListTile(
-                leading: const Icon(Icons.event_available_outlined),
-                title: const Text('暂无即将进行的考试'),
-              ),
-            ),
-          ),
         (context) => Padding(
           padding: const EdgeInsets.only(bottom: 12, top: 4),
           child: _ExamOutlinedCard(
             child: ListTile(
-              onTap: () => setState(() => _showFinished = !_showFinished),
+              onTap: () => setState(() => _showFinished = !showFinished),
               leading: const Icon(Icons.history),
               title: Text('已结束考试 (${finished.length})'),
               trailing: Icon(
-                _showFinished ? Icons.expand_less : Icons.expand_more,
+                showFinished ? Icons.expand_less : Icons.expand_more,
               ),
             ),
           ),
         ),
-        if (_showFinished) ..._groups(finished, finished: true),
+        if (showFinished) ..._groups(finished, finished: true),
       ],
     ];
     return ListView.builder(
@@ -187,14 +179,8 @@ class _ExamOutlinedCard extends StatelessWidget {
   const _ExamOutlinedCard({required this.child});
   final Widget child;
   @override
-  Widget build(BuildContext context) => Card.outlined(
-    clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
-      side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-    ),
-    child: child,
-  );
+  Widget build(BuildContext context) =>
+      Card(clipBehavior: Clip.antiAlias, child: child);
 }
 
 class _ExamCompactCard extends StatelessWidget {
@@ -211,11 +197,7 @@ class _ExamCompactCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card.outlined(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
-        side: BorderSide(color: theme.colorScheme.outlineVariant),
-      ),
+    return Card(
       color: finished ? theme.colorScheme.surface : null,
       child: InkWell(
         onTap: () => uiShowExamDetails(context, exam, arranged: arranged),
@@ -245,28 +227,9 @@ class _ExamCompactCard extends StatelessWidget {
                     const SizedBox(width: 8),
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 120),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: finished
-                              ? theme.colorScheme.surfaceContainerHigh
-                              : theme.colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          '座位 ${exam.examSeatNo}',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            fontWeight: FontWeight.w500,
-                            color: finished
-                                ? theme.colorScheme.onSurfaceVariant
-                                : theme.colorScheme.onPrimaryContainer,
-                          ),
-                        ),
+                      child: UiTag(
+                        '座位 ${exam.examSeatNo}',
+                        tone: finished ? UiTagTone.neutral : UiTagTone.primary,
                       ),
                     ),
                   ],

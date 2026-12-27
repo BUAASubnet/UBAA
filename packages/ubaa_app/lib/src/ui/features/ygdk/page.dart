@@ -14,6 +14,7 @@ import '../../common/section.dart' show UiSectionTitle;
 import '../../common/slot_visibility_scope.dart';
 import '../../common/state_panel.dart';
 import '../../shared/create_button.dart';
+import '../../shared/infinite_scroll.dart';
 import '../../shared/loading.dart' show LoadingGlyph, LoadingPlaceholder;
 import '../../theme.dart' show UbaaTheme;
 import '../../write/ygdk/draft.dart' show YgdkFormContext, YgdkFormDraft;
@@ -349,11 +350,10 @@ class _YgdkPageState extends State<YgdkPage> {
                     )
                     .toList(growable: false);
           final recordsLoading = recordsState.isBusy || _paged.isLoading;
+          final recordsError =
+              recordsState.issue ?? recordsState.data?.partialError;
           final recordsFailed =
-              !recordsLoading &&
-              (recordsState.issue != null ||
-                  recordsState.data?.partialError != null ||
-                  _paged.error != null);
+              !recordsLoading && (recordsError != null || _paged.error != null);
           final recordsComplete =
               recordsState.data != null &&
               recordsState.issue == null &&
@@ -374,116 +374,123 @@ class _YgdkPageState extends State<YgdkPage> {
           final insets = UbaaTheme.pageInsets(context, top: 16, bottom: 96);
           return Stack(
             children: [
-              CustomScrollView(
-                slivers: [
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      insets.left,
-                      insets.top,
-                      insets.right,
-                      0,
-                    ),
-                    sliver: SliverList.list(
-                      children: [
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: YgdkSummary(
-                              overview,
-                              statisticsKnown: statisticsKnown,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        if (widget.reminder.onChanged != null)
+              InfiniteScroll(
+                onLoadMore: _loadMore,
+                loading: recordsLoading,
+                error: recordsLoading ? null : _paged.error,
+                hasMore: showMore,
+                child: CustomScrollView(
+                  slivers: [
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        insets.left,
+                        insets.top,
+                        insets.right,
+                        0,
+                      ),
+                      sliver: SliverList.list(
+                        children: [
                           Card(
-                            child: SwitchListTile(
-                              title: const Text('首页提醒'),
-                              subtitle: widget.reminder.error == null
-                                  ? null
-                                  : Text(widget.reminder.error!),
-                              value: widget.reminder.settings?.enabled ?? false,
-                              onChanged: widget.reminder.settings == null
-                                  ? null
-                                  : widget.reminder.onChanged,
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: YgdkSummary(
+                                overview,
+                                statisticsKnown: statisticsKnown,
+                              ),
                             ),
                           ),
-                        const UiSectionTitle('打卡记录'),
-                        UiSearchField(
-                          fieldKey: const ValueKey<String>(
-                            'resource-search-field',
+                          const SizedBox(height: 12),
+                          if (widget.reminder.onChanged != null)
+                            Card(
+                              child: SwitchListTile(
+                                title: const Text('首页提醒'),
+                                subtitle: widget.reminder.error == null
+                                    ? null
+                                    : Text(widget.reminder.error!),
+                                value:
+                                    widget.reminder.settings?.enabled ?? false,
+                                onChanged: widget.reminder.settings == null
+                                    ? null
+                                    : widget.reminder.onChanged,
+                              ),
+                            ),
+                          const UiSectionTitle('打卡记录'),
+                          UiSearchField(
+                            fieldKey: const ValueKey<String>(
+                              'resource-search-field',
+                            ),
+                            controller: _searchController,
+                            hintText: '搜索打卡记录',
+                            onChanged: _handleSearchChanged,
+                            onClear: () {
+                              _searchController.clear();
+                              _handleSearchChanged('');
+                            },
                           ),
-                          controller: _searchController,
-                          hintText: '搜索打卡记录',
-                          onChanged: _handleSearchChanged,
-                          onClear: () {
-                            _searchController.clear();
-                            _handleSearchChanged('');
-                          },
-                        ),
-                        const SizedBox(height: 12),
-                        if (recordsLoading &&
-                            visible.isEmpty &&
-                            recordsState.data == null)
-                          const LoadingPlaceholder(compact: true),
-                        if (recordsFailed)
-                          UiInlineRetry(
-                            message: '打卡记录读取失败',
-                            onRetry: _retryRecords,
-                          )
-                        else if (recordsState.data == null && !recordsLoading)
-                          TextButton(
-                            onPressed: _retryRecords,
-                            child: const Text('加载打卡记录'),
-                          ),
-                        if (recordsComplete && visible.isEmpty)
-                          UiStatePanel(
-                            compact: true,
-                            icon: filter.isEmpty
-                                ? Icons.inbox_outlined
-                                : Icons.search_off,
-                            title: filter.isEmpty ? '暂无打卡记录' : '没有匹配的打卡记录',
-                          ),
-                      ],
+                          const SizedBox(height: 12),
+                          if (recordsLoading &&
+                              visible.isEmpty &&
+                              recordsState.data == null)
+                            const LoadingPlaceholder(compact: true),
+                          if (recordsFailed && _paged.error == null)
+                            UiInlineRetry(
+                              message: '打卡记录读取失败',
+                              error: recordsError,
+                              onRetry: _retryRecords,
+                            )
+                          else if (recordsState.data == null && !recordsLoading)
+                            TextButton(
+                              onPressed: _retryRecords,
+                              child: const Text('加载打卡记录'),
+                            ),
+                          if (recordsComplete && visible.isEmpty)
+                            UiStatePanel(
+                              compact: true,
+                              icon: filter.isEmpty
+                                  ? Icons.inbox_outlined
+                                  : Icons.search_off,
+                              title: filter.isEmpty ? '暂无打卡记录' : '没有匹配的打卡记录',
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  if (visible.isNotEmpty)
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        insets.left,
-                        0,
-                        insets.right,
-                        showMore ? 0 : insets.bottom,
-                      ),
-                      sliver: SliverList.builder(
-                        itemCount: visible.length,
-                        itemBuilder: (context, index) => Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: YgdkRecordCard(visible[index]),
+                    if (visible.isNotEmpty)
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          insets.left,
+                          0,
+                          insets.right,
+                          recordsLoading ? 0 : insets.bottom,
+                        ),
+                        sliver: SliverList.builder(
+                          itemCount: visible.length,
+                          itemBuilder: (context, index) => Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: YgdkRecordCard(visible[index]),
+                          ),
                         ),
                       ),
-                    ),
-                  if (showMore)
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        insets.left,
-                        0,
-                        insets.right,
-                        insets.bottom,
-                      ),
-                      sliver: SliverToBoxAdapter(
-                        child: OutlinedButton.icon(
-                          icon: recordsLoading
-                              ? const LoadingGlyph()
-                              : const Icon(Icons.expand_more),
-                          onPressed: recordsLoading ? null : _loadMore,
-                          label: const Text('加载更多'),
+                    if (recordsLoading && visible.isNotEmpty)
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          insets.left,
+                          0,
+                          insets.right,
+                          insets.bottom,
                         ),
+                        sliver: const SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(vertical: 12),
+                            child: LoadingGlyph(),
+                          ),
+                        ),
+                      )
+                    else if (visible.isEmpty)
+                      SliverToBoxAdapter(
+                        child: SizedBox(height: insets.bottom),
                       ),
-                    )
-                  else if (visible.isEmpty)
-                    SliverToBoxAdapter(child: SizedBox(height: insets.bottom)),
-                ],
+                  ],
+                ),
               ),
               if (widget.onSubmit != null)
                 ubaaPositionedCreateButton(

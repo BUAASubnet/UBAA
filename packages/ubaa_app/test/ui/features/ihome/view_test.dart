@@ -35,6 +35,7 @@ IhomeAppeal appeal(
 ReadResult<IhomePage> page(
   int id, {
   int current = 1,
+  int lastPage = 1,
   String content = '测试诉求',
 }) => ReadResult(
   data: IhomePage(
@@ -42,8 +43,8 @@ ReadResult<IhomePage> page(
       IhomeEntry(appeal: appeal(id, content: content), evaluation: null),
     ],
     page: current,
-    lastPage: 3,
-    total: 3,
+    lastPage: lastPage,
+    total: lastPage,
   ),
   resolvedRoute: ConnectionMode.webVpn,
 );
@@ -65,8 +66,8 @@ class Service implements IhomeService {
             data: IhomePage(
               entries: [IhomeEntry(appeal: appeal(42), evaluation: null)],
               page: 1,
-              lastPage: 3,
-              total: 3,
+              lastPage: 1,
+              total: 1,
             ),
             resolvedRoute: ConnectionMode.webVpn,
           ),
@@ -374,7 +375,7 @@ void main() {
     expect(find.text('我的诉求内容'), findsOneWidget);
     expect(find.text('迟到的公共内容'), findsNothing);
   });
-  testWidgets('iHome 按共享样本展示首屏和次页', (tester) async {
+  testWidgets('iHome 首屏不足一屏时按共享样本自动续载次页', (tester) async {
     final json =
         jsonDecode(
               File(
@@ -393,30 +394,59 @@ void main() {
     final service = Service()
       ..load = (query) async {
         final display = samples[query.page]!;
-        return page(display, current: display, content: '诉求样本 $display');
+        return page(
+          display,
+          current: display,
+          lastPage: samples.length,
+          content: '诉求样本 $display',
+        );
       };
     await mount(tester, service);
     expect(find.text('诉求样本 1'), findsOneWidget);
-    await tester.ensureVisible(find.text('加载更多'));
-    await tester.tap(find.text('加载更多'));
-    await tester.pumpAndSettle();
     expect(find.text('诉求样本 2'), findsOneWidget);
     expect(service.queries.map((query) => (query.page, query.limit)), [
       for (final requested in samples.keys) (requested, row[3]),
     ]);
   });
-  testWidgets('上游重复首屏时终止分页并保留已显示诉求', (tester) async {
-    final service = Service();
+  testWidgets('续页失败时保留首屏，手动重试只读取失败页', (tester) async {
+    var failed = false;
+    final service = Service()
+      ..load = (query) async {
+        if (query.page == 2 && !failed) {
+          failed = true;
+          throw const UiError(
+            code: UbaaErrorCode.networkError,
+            title: '网络不可用',
+            message: '暂时无法加载下一页',
+          );
+        }
+        return page(
+          query.page,
+          current: query.page,
+          lastPage: 2,
+          content: '诉求 ${query.page}',
+        );
+      };
     await mount(tester, service);
-    await tester.ensureVisible(find.text('加载更多'));
-    await tester.tap(find.text('加载更多'));
+    expect(find.text('诉求 1'), findsOneWidget);
+    expect(find.text('暂时无法加载下一页'), findsOneWidget);
+    expect(service.queries.map((q) => q.page), [1, 2]);
+
+    await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
+    expect(service.queries.map((q) => q.page), [1, 2, 2]);
+    expect(find.text('诉求 1'), findsOneWidget);
+    expect(find.text('诉求 2'), findsOneWidget);
+  });
+  testWidgets('上游重复首屏时终止分页并保留已显示诉求', (tester) async {
+    final service = Service()..load = (_) async => page(42, lastPage: 3);
+    await mount(tester, service);
     expect(service.queries.map((query) => (query.page, query.limit)), [
       (ihomeFirstPage, ihomeDefaultLimit),
       (ihomeFirstPage + 1, ihomeDefaultLimit),
     ]);
     expect(find.text('测试诉求'), findsOneWidget);
-    expect(find.text('加载更多'), findsNothing);
+    expect(find.text('重试'), findsNothing);
   });
   testWidgets('跨路线回执不能改变关注状态，只读核对一次且不重发', (tester) async {
     final service = Service()..responseRoute = ConnectionMode.direct;

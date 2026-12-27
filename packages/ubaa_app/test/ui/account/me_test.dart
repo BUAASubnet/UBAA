@@ -244,7 +244,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('me-metric-books')));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '续借'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('续借这本书？'), findsOneWidget);
     expect(renewed, 0);
     await tester.tap(find.text('确认续借'));
@@ -291,7 +292,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('me-metric-books')));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '续借'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('确认续借'));
     await tester.pumpAndSettle();
 
@@ -348,7 +350,8 @@ void main() {
     await tester.pumpAndSettle();
     for (final (index, reason) in reasons.indexed) {
       await tester.tap(find.widgetWithText(FilledButton, '续借'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('确认续借'));
       await tester.pumpAndSettle();
 

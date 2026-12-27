@@ -6,7 +6,9 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../shared/dialogs/sheet.dart';
 import '../../shared/feedback.dart';
+import '../../theme.dart';
 
 /// 仅在用户点击时取值，回答、代码和卡片使用各自的内容。
 class ChatCopy extends StatelessWidget {
@@ -495,74 +497,70 @@ class ChatMarkdown extends StatelessWidget {
     final isMailto = uri.scheme == 'mailto';
     final display = _displayTarget(uri);
     unawaited(
-      showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
-        useSafeArea: true,
-        constraints: const BoxConstraints(maxWidth: 480),
+      showUiSheet<void>(
+        context,
+        dialogWidth: 480,
         builder: (sheetContext) {
           final theme = Theme.of(sheetContext);
           final colors = theme.colorScheme;
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    display,
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontFamily: 'monospace',
-                      color: colors.onSurfaceVariant,
-                    ),
+          return UiSheetBody(
+            title: isMailto ? '邮箱操作' : '链接操作',
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+                ),
+                child: Text(
+                  display,
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontFamily: 'monospace',
+                    color: colors.onSurfaceVariant,
                   ),
                 ),
-                const SizedBox(height: 8),
-                ListTile(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  leading: Icon(
-                    isMailto
-                        ? Icons.mail_outline_rounded
-                        : Icons.open_in_new_rounded,
-                    color: colors.primary,
-                  ),
-                  title: Text(isMailto ? '发送邮件' : '打开链接'),
-                  subtitle: Text(isMailto ? '在系统邮件应用中打开' : '在系统浏览器中打开'),
-                  onTap: () {
-                    Navigator.pop(sheetContext);
-                    if (hostContext.mounted) {
-                      unawaited(_openLink(hostContext, uri));
-                    }
-                  },
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
                 ),
-                ListTile(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  leading: const Icon(Icons.copy_outlined),
-                  title: Text(isMailto ? '复制邮箱' : '复制链接'),
-                  onTap: () {
-                    Navigator.pop(sheetContext);
-                    if (hostContext.mounted) {
-                      unawaited(_copyLink(hostContext, uri));
-                    }
-                  },
+                leading: Icon(
+                  isMailto
+                      ? Icons.mail_outline_rounded
+                      : Icons.open_in_new_rounded,
+                  color: colors.primary,
                 ),
-              ],
-            ),
+                title: Text(isMailto ? '发送邮件' : '打开链接'),
+                subtitle: Text(isMailto ? '在系统邮件应用中打开' : '在系统浏览器中打开'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  if (hostContext.mounted) {
+                    unawaited(_openLink(hostContext, uri));
+                  }
+                },
+              ),
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+                ),
+                leading: const Icon(Icons.copy_outlined),
+                title: Text(isMailto ? '复制邮箱' : '复制链接'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  if (hostContext.mounted) {
+                    unawaited(_copyLink(hostContext, uri));
+                  }
+                },
+              ),
+            ],
           );
         },
       ),

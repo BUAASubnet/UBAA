@@ -1,5 +1,6 @@
 import '../features/assistant/controls.dart';
 import '../shared/feedback.dart';
+import '../shared/loading.dart' show LoadingGlyph;
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
@@ -22,8 +23,6 @@ class ProfileView extends StatelessWidget {
     this.onResetNetworkRouting,
     this.settingsOnly = false,
     this.dataOnly = false,
-    this.onOpenProfile,
-    this.onOpenAbout,
     this.cacheAccountId,
     this.canClearBusinessCache = true,
     this.onReadCacheUsage,
@@ -32,7 +31,6 @@ class ProfileView extends StatelessWidget {
   });
 
   final bool settingsOnly, dataOnly;
-  final VoidCallback? onOpenProfile, onOpenAbout;
   final String? cacheAccountId;
   final bool canClearBusinessCache;
   final Future<BridgeCacheUsage> Function(String)? onReadCacheUsage;
@@ -57,6 +55,7 @@ class ProfileView extends StatelessWidget {
 
   Widget _themeModeTile() => LayoutBuilder(
     builder: (context, constraints) {
+      final scaler = MediaQuery.textScalerOf(context);
       final picker = SegmentedButton<ThemeMode>(
         key: const ValueKey('theme-mode'),
         showSelectedIcon: false,
@@ -71,24 +70,35 @@ class ProfileView extends StatelessWidget {
           final changed => (value) => changed(value.single),
         },
       );
-      // 宽屏把选择放在行尾，不把三个选项拉成整行宽。
-      final inline =
-          constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(600);
-      return ListTile(
-        leading: const Icon(Icons.palette_outlined),
-        title: const Text('外观主题'),
-        trailing: inline
-            ? SizedBox(
-                width: MediaQuery.textScalerOf(context).scale(300),
-                child: picker,
-              )
-            : null,
-        subtitle: inline
-            ? null
-            : Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: SizedBox(width: double.infinity, child: picker),
-              ),
+      // 宽屏把选择放在行尾，窄态改为整行上下排版，避免塞入被 leading 挤偏的 subtitle。
+      final inline = constraints.maxWidth >= scaler.scale(600);
+      if (inline) {
+        return ListTile(
+          leading: const Icon(Icons.palette_outlined),
+          title: const Text('外观主题'),
+          trailing: SizedBox(width: scaler.scale(300), child: picker),
+        );
+      }
+      final theme = Theme.of(context);
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.palette_outlined,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 16),
+                Expanded(child: Text('外观主题', style: theme.textTheme.bodyLarge)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            picker,
+          ],
+        ),
       );
     },
   );
@@ -108,12 +118,12 @@ class ProfileView extends StatelessWidget {
           child: Column(
             children: [
               _themeModeTile(),
-              const Divider(height: 1),
+              const Divider(height: 1, indent: 16),
               _AccentTile(
                 selected: appearance.accent,
                 onChanged: appearance.onAccentChanged,
               ),
-              const Divider(height: 1),
+              const Divider(height: 1, indent: 16),
               SwitchListTile(
                 key: const ValueKey('adjust-midnight-deadline'),
                 secondary: const Icon(Icons.schedule_outlined),
@@ -132,7 +142,7 @@ class ProfileView extends StatelessWidget {
           const SizedBox(height: 16),
         ],
       ],
-      if (settingsOnly || dataOnly) ...[
+      if ((settingsOnly || dataOnly) && hasDataSettings) ...[
         if (settingsOnly) const UiSectionTitle('数据与隐私'),
         // 缓存、统计与诊断合在一张卡片里。
         Card(
@@ -148,11 +158,12 @@ class ProfileView extends StatelessWidget {
                 ),
               // 未接入应用服务的构建不显示统计开关。
               if (appService case final controls?) ...[
-                if (hasCache) const Divider(height: 1),
+                if (hasCache) const Divider(height: 1, indent: 16),
                 AppServiceSettings(controls: controls),
               ],
               if (onReadDiagnostics != null) ...[
-                if (hasCache || appService != null) const Divider(height: 1),
+                if (hasCache || appService != null)
+                  const Divider(height: 1, indent: 16),
                 ListTile(
                   leading: const Icon(Icons.bug_report_outlined),
                   title: const Text('诊断信息'),
@@ -167,7 +178,7 @@ class ProfileView extends StatelessWidget {
         ),
       ],
       if (settingsOnly) ...[
-        const SizedBox(height: 16),
+        if (hasDataSettings) const SizedBox(height: 16),
         const UiSectionTitle('账号'),
         Card(
           child: Column(
@@ -178,7 +189,7 @@ class ProfileView extends StatelessWidget {
                 title: const Text('退出登录'),
                 onTap: () => unawaited(onLogout()),
               ),
-              const Divider(height: 1),
+              const Divider(height: 1, indent: 16),
               ListTile(
                 leading: Icon(
                   Icons.delete_outline,
@@ -271,12 +282,13 @@ class _ResetNetworkRoutingTileState extends State<_ResetNetworkRoutingTile> {
     leading: const Icon(Icons.settings_backup_restore_outlined),
     title: const Text('重置网络连接与路由状态'),
     subtitle: const Text('重置连接池与自动路由探测状态'),
+    trailing: _resetting ? const LoadingGlyph() : null,
     enabled: !_resetting,
     onTap: _resetting ? null : () => unawaited(_handleReset()),
   );
 }
 
-/// 主题色预设：色块展示当前明暗下的实际主色，宽屏放在行尾。
+/// 主题色预设：色块展示当前明暗下的实际主色，宽屏放在行尾，窄态改为整行上下排版。
 class _AccentTile extends StatelessWidget {
   const _AccentTile({required this.selected, required this.onChanged});
   final UbaaAccent selected;
@@ -286,7 +298,7 @@ class _AccentTile extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final scale = MediaQuery.textScalerOf(context);
-      // 触控区已含圆点间距，窄屏六个色块排成一行。
+      // 触控区已含圆点间距，整行宽度可让六个色块排成一行，避免被 leading 挤成 5+1 孤儿圆点。
       final swatches = Wrap(
         children: [
           for (final accent in UbaaAccent.values)
@@ -299,13 +311,45 @@ class _AccentTile extends StatelessWidget {
         ],
       );
       final inline = constraints.maxWidth >= scale.scale(600);
-      return ListTile(
-        leading: const Icon(Icons.format_color_fill_outlined),
-        title: const Text('主题色'),
-        subtitle: inline
-            ? Text(selected.label)
-            : Padding(padding: const EdgeInsets.only(top: 8), child: swatches),
-        trailing: inline ? swatches : null,
+      if (inline) {
+        return ListTile(
+          leading: const Icon(Icons.format_color_fill_outlined),
+          title: const Text('主题色'),
+          subtitle: Text(selected.label),
+          trailing: swatches,
+        );
+      }
+      final theme = Theme.of(context);
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.format_color_fill_outlined,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 16),
+                Expanded(child: Text('主题色', style: theme.textTheme.bodyLarge)),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    selected.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            swatches,
+          ],
+        ),
       );
     },
   );

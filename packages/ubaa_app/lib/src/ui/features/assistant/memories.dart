@@ -4,9 +4,11 @@ import 'package:ubaa_app/domain.dart';
 
 import '../../common/search_field.dart';
 import '../../common/section.dart';
+import '../../common/state_panel.dart';
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/form_page.dart';
 import '../../shared/dialogs/scope_boundary.dart';
+import '../../shared/layout/sub_page_scaffold.dart';
 import '../../shared/loading.dart';
 import '../../theme.dart';
 import 'memory_editor.dart';
@@ -38,6 +40,7 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
 
   List<AiMemory>? _items;
   String? _error;
+  UiError? _errorDetail;
   bool _busy = false;
 
   @override
@@ -56,6 +59,7 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
     setState(() {
       _busy = true;
       _error = null;
+      _errorDetail = null;
     });
     String? completed;
     try {
@@ -67,8 +71,12 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
       final items = await widget.service.read();
       if (mounted) _items = items;
     } on Object catch (error) {
-      _items = null;
-      final message = error is AiException ? error.message : '无法访问个人记忆，请重试';
+      final message = error is UiError
+          ? error.message
+          : error is AiException
+          ? error.message
+          : '无法访问个人记忆，请重试';
+      _errorDetail = error is UiError ? error : null;
       _error = completed == null ? message : '$completed。$message';
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -103,7 +111,7 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
     }, item == null ? '个人记忆已清空' : null);
   }
 
-  Widget _undo(AiMemory old, {required bool deleted}) => Card.outlined(
+  Widget _undo(AiMemory old, {required bool deleted}) => Card(
     margin: const EdgeInsets.only(bottom: 12),
     child: ListTile(
       title: Text(deleted ? '已删除一条记忆' : '已修改一条记忆'),
@@ -145,7 +153,7 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
   Widget build(BuildContext context) {
     final items = _items;
     final wide = MediaQuery.sizeOf(context).width >= 600;
-    return Scaffold(
+    return UiSubPageScaffold(
       appBar: AppBar(
         toolbarHeight: UbaaTheme.appBarHeight(wide),
         titleSpacing: 4,
@@ -170,40 +178,18 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
             ),
         ],
       ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 840),
-            child: _error != null
-                ? SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      children: [
-                        Text(_error!),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          alignment: WrapAlignment.center,
-                          spacing: 8,
-                          children: [
-                            TextButton(
-                              onPressed: _reload,
-                              child: const Text('重试'),
-                            ),
-                            TextButton(
-                              onPressed: _delete,
-                              child: const Text('清空记忆'),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+      maxWidth: UbaaTheme.narrowPageMaxWidth,
+      body: items == null
+          ? (_error != null
+                ? UiStatePanel(
+                    icon: Icons.error_outline,
+                    title: _error!,
+                    action: '重试',
+                    onAction: _reload,
+                    error: _errorDetail,
                   )
-                : items == null
-                ? const LoadingPlaceholder()
-                : _list(items),
-          ),
-        ),
-      ),
+                : const LoadingPlaceholder())
+          : _list(items),
     );
   }
 
@@ -237,8 +223,17 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
               onChanged: (_) => setState(() {}),
             ),
           ),
+        if (_error case final message?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: UiInlineRetry(
+              message: message,
+              onRetry: _reload,
+              error: _errorDetail,
+            ),
+          ),
         if (_undoable case final undo?) _undo(undo.item, deleted: undo.deleted),
-        if (_busy) const LinearProgressIndicator(),
+        if (_busy) const LoadingPlaceholder(compact: true),
         if (all.isNotEmpty && items.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 36),

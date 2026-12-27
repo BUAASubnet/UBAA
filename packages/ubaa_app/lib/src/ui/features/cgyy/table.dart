@@ -175,10 +175,12 @@ extension CgyyReservationTable on CgyyReservationFlowState {
     Map<String, CgyyReserveAction> actions,
   ) {
     if (day.spaces.isEmpty) {
-      return UiStatePanel(
-        compact: true,
-        icon: Icons.meeting_room_outlined,
-        title: widget.hangzhouVenue ? '暂无场地' : '暂无研讨室',
+      return RefreshViewport(
+        child: UiStatePanel(
+          compact: true,
+          icon: Icons.meeting_room_outlined,
+          title: widget.hangzhouVenue ? '暂无场地' : '暂无研讨室',
+        ),
       );
     }
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
@@ -227,11 +229,13 @@ extension CgyyReservationTable on CgyyReservationFlowState {
               onRetry: () => unawaited(refresh()),
             ),
           Expanded(
-            child: UiStatePanel(
-              icon: Icons.event_busy_outlined,
-              title: '这一天该楼层没有可预约时段',
-              action: '显示全部时段',
-              onAction: _showAll,
+            child: RefreshViewport(
+              child: UiStatePanel(
+                icon: Icons.event_busy_outlined,
+                title: '这一天该楼层没有可预约时段',
+                action: '显示全部时段',
+                onAction: _showAll,
+              ),
             ),
           ),
         ],

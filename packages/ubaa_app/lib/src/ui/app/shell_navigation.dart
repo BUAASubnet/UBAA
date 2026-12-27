@@ -96,16 +96,19 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     } else {
       _widgetDateRequest++;
     }
-    _selectTab(UiDestination.agenda.index, agendaDate: date);
+    _selectTab(UiDestination.agenda.index, agendaDate: date, popToRoot: true);
   }
 
   void _goBack() {
     if (_writeBusy) return;
     _navigationGeneration++;
     _widgetAgendaDate = null;
+    final topRoute = _activeObserver.topRoute.value;
     if (!_activeObserver.hasPopup &&
         _activeUtility == ShellUtility.bhpan &&
-        _bhpanBack.handleBack()) {
+        topRoute != null &&
+        topRoute.settings.arguments is UtilityRouteInfo &&
+        (_utilityBhpanBacks[topRoute]?.handleBack() ?? false)) {
       return;
     }
     final navigator = _activeNavigator;
@@ -122,14 +125,17 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     }
   }
 
-  void _selectTab(int index, {DateTime? agendaDate}) {
+  void _selectTab(int index, {DateTime? agendaDate, bool popToRoot = false}) {
     if (_writeBusy) return;
     _navigationGeneration++;
     _widgetAgendaDate = agendaDate;
     final targetTab = _UbaaMainShellState._tabs[index];
-    final targetNav = _tabNavKeys[targetTab]?.currentState;
-    if (targetNav != null && targetNav.canPop()) {
-      targetNav.popUntil((route) => route.isFirst);
+    final reselectingActiveTab = index == _selectedIndex && !_wideAbout;
+    if (popToRoot || reselectingActiveTab) {
+      final targetNav = _tabNavKeys[targetTab]?.currentState;
+      if (targetNav != null && targetNav.canPop()) {
+        targetNav.popUntil((route) => route.isFirst);
+      }
     }
     _updateShell(() {
       _selectedIndex = index;
@@ -173,17 +179,30 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       }
       final wire = page.wireName;
       if (wire != null) _host.onFeatureOpened?.call(wire);
-      unawaited(
-        navigator.push(
-          shellRoute<void>(
-            context: navigator.context,
-            settings: RouteSettings(
-              name: 'utility:${page.name}',
-              arguments: UtilityRouteInfo(page),
-            ),
-            builder: (routeContext) => _buildUtilityRoute(routeContext, page),
-          ),
+      final routeScopeKey = Object();
+      final bhpanBack = page == ShellUtility.bhpan ? BhpanBackHandle() : null;
+      late final PageRoute<void> route;
+      route = shellRoute<void>(
+        context: navigator.context,
+        settings: RouteSettings(
+          name: 'utility:${page.name}',
+          arguments: UtilityRouteInfo(page),
         ),
+        builder: (routeContext) => _buildUtilityRoute(
+          routeContext,
+          page,
+          route: route,
+          syncScopeKey: routeScopeKey,
+          bhpanBack: bhpanBack,
+        ),
+      );
+      _utilitySyncKeys[route] = routeScopeKey;
+      if (bhpanBack != null) _utilityBhpanBacks[route] = bhpanBack;
+      unawaited(
+        navigator.push(route).whenComplete(() {
+          _utilitySyncKeys.remove(route);
+          _utilityBhpanBacks.remove(route);
+        }),
       );
     });
   }
@@ -214,11 +233,25 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     if (_activeFeature case final feature?) {
       return () => _refreshFeature(feature);
     }
-    if (_activeUtility == null && _selectedIndex == 0) return _refreshHome;
+    if (_activeUtility case final page?) {
+      if (_wideAbout || _activeObserver.hasPopup) return null;
+      final topRoute = _activeObserver.topRoute.value;
+      if (topRoute == null) return null;
+      if (topRoute.settings.arguments case UtilityRouteInfo(
+        :final utility,
+      ) when utility == page) {
+        final key = _utilitySyncKeys[topRoute];
+        if (key == null) return null;
+        final state = _utilitySync.value[key];
+        return state == null || state.busy ? null : state.onRefresh;
+      }
+      return null;
+    }
+    if (_selectedIndex == 0) return _refreshHome;
     if (_onMeTab && _host.campusAccountService != null) {
       return _refreshCampusAccount;
     }
-    if (_activeUtility == null && _selectedIndex == UiDestination.study.index) {
+    if (_selectedIndex == UiDestination.study.index) {
       return _courseHubRefreshAction;
     }
     return null;
@@ -318,24 +351,31 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   UiShellHeaderSpec _buildHeaderSpec({
     required bool touchRefresh,
     VoidCallback? goBack,
+    Widget Function(Future<void> Function()? refresh)? syncStatusBuilder,
   }) => UiShellHeaderSpec(
     slots: _appBarSlot,
     goBack: goBack ?? _goBack,
     connectionStatus: _host.connectionStatus,
     onReconnect: _host.onReconnect,
     onCompleteLogin: _host.onCompleteLogin,
-    syncStatusBuilder: _buildSyncStatus,
+    syncStatusBuilder: syncStatusBuilder ?? _buildSyncStatus,
     touchRefresh: touchRefresh,
   );
 
-  Widget _buildUtilityRoute(BuildContext context, ShellUtility page) {
+  Widget _buildUtilityRoute(
+    BuildContext context,
+    ShellUtility page, {
+    required Route<dynamic> route,
+    required Object syncScopeKey,
+    required BhpanBackHandle? bhpanBack,
+  }) {
     final wide = MediaQuery.sizeOf(context).width >= 600;
     final touchRefresh = uiIsTouchPlatform(context);
-    final isBhpan = page == ShellUtility.bhpan;
+    final isBhpan = bhpanBack != null;
     Widget buildPane(bool canPop) => PopScope<void>(
       canPop: canPop,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !_writeBusy && isBhpan) _bhpanBack.handleBack();
+        if (!didPop && !_writeBusy && isBhpan) bhpanBack.handleBack();
       },
       child: Material(
         color: Theme.of(context).scaffoldBackgroundColor,
@@ -347,9 +387,14 @@ extension UbaaShellNavigation on _UbaaMainShellState {
                 touchRefresh: touchRefresh,
                 goBack: () {
                   if (_writeBusy) return;
-                  if (isBhpan && _bhpanBack.handleBack()) return;
+                  if (isBhpan && bhpanBack.handleBack()) return;
                   Navigator.of(context).maybePop();
                 },
+                syncStatusBuilder: (_) => _buildUtilitySyncStatus(
+                  page,
+                  syncKey: syncScopeKey,
+                  touchRefresh: touchRefresh,
+                ),
               ).build(
                 context,
                 wide: wide,
@@ -358,25 +403,48 @@ extension UbaaShellNavigation on _UbaaMainShellState {
                 rootTitle: page.title,
                 refreshAction: null,
               ),
-          body: _buildUtilityBody(page),
+          body: _buildUtilityBody(page, bhpanBack: bhpanBack ?? _bhpanBack),
         ),
       ),
     );
-    return Builder(
-      builder: (context) {
-        _ShellEnvScope.depend(context);
-        return isBhpan
-            ? ListenableBuilder(
-                listenable: _bhpanBack.revision,
-                builder: (_, _) =>
-                    buildPane(!_writeBusy && !_bhpanBack.hasInnerBack),
-              )
-            : buildPane(!_writeBusy);
+    return _UtilityRouteHost(
+      bhpanBack: bhpanBack,
+      onDispose: () {
+        _utilitySyncKeys.remove(route);
+        _utilityBhpanBacks.remove(route);
+        if (!mounted) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final next = {..._utilitySync.value};
+          if (next.remove(syncScopeKey) != null) {
+            _utilitySync.value = next;
+          }
+        });
       },
+      child: UiUtilitySyncScope(
+        slot: _utilitySync,
+        isAlive: () => mounted,
+        scopeKey: syncScopeKey,
+        child: Builder(
+          builder: (context) {
+            _ShellEnvScope.depend(context);
+            return isBhpan
+                ? ListenableBuilder(
+                    listenable: bhpanBack.revision,
+                    builder: (_, _) =>
+                        buildPane(!_writeBusy && !bhpanBack.hasInnerBack),
+                  )
+                : buildPane(!_writeBusy);
+          },
+        ),
+      ),
     );
   }
 
-  Widget _buildUtilityBody(ShellUtility page) => page.isProfileSubpage
+  Widget _buildUtilityBody(
+    ShellUtility page, {
+    required BhpanBackHandle bhpanBack,
+  }) => page.isProfileSubpage
       ? _buildProfile(
           dataOnly: page == ShellUtility.dataPrivacy,
           settingsOnly: page == ShellUtility.settings,
@@ -385,7 +453,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           page: page,
           scopeKey: _pageContentScope,
           connecting: _host.connecting,
-          bhpanBack: _bhpanBack,
+          bhpanBack: bhpanBack,
           bhpanAccess: BhpanAccess(
             service: _host.bhpanService,
             pickFile: _host.pickBhpanFile,
@@ -615,8 +683,6 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     onReadCacheUsage: _host.readCacheUsage,
     onClearBusinessCache: _host.clearBusinessCache,
     settingsOnly: settingsOnly,
-    onOpenProfile: () => _selectTab(UiDestination.me.index),
-    onOpenAbout: () => _openUtility(ShellUtility.about),
     user: _host.user,
     appService: _host.appService,
     onLogout: _logout,
@@ -640,7 +706,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         selected:
             _selectedIndex == UiDestination.me.index &&
             !_wideAbout &&
-            _activeUtility == null,
+            _activeUtility != ShellUtility.about,
         onTap: () => _selectTab(UiDestination.me.index),
       ),
       assistant: (extended) => AssistantEntry.railButton(

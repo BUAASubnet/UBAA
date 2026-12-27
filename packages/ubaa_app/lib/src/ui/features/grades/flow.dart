@@ -21,6 +21,7 @@ class GradesFlow extends StatefulWidget {
     required this.cacheEpoch,
     required this.filter,
     this.scoreFilter = GradeScoreFilter.all,
+    this.onResetFilter,
     this.initialTermCode,
     this.loader,
   });
@@ -32,6 +33,7 @@ class GradesFlow extends StatefulWidget {
   final int cacheEpoch;
   final String filter;
   final GradeScoreFilter scoreFilter;
+  final VoidCallback? onResetFilter;
   final String? initialTermCode;
   final GradesAggregateLoader? loader;
 
@@ -205,14 +207,16 @@ class GradesFlowState extends State<GradesFlow> {
 
     final header = <Widget>[
       if (!_loading && activeTerm?.effectiveError != null && activeData != null)
-        MaterialBanner(
-          content: const Text('学期成绩更新失败，已保留上次读取的成绩。'),
-          actions: [
-            TextButton(
-              onPressed: () => _load(force: true),
-              child: const Text('重试'),
+        Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: UiInlineRetry(
+              message: '学期成绩更新失败，已保留上次读取的成绩。',
+              error: activeTerm?.effectiveError,
+              onRetry: () => _load(force: true),
             ),
-          ],
+          ),
         ),
       if (widget.loader != null || hasTerms) ...[
         UiPeriodSwitcher(
@@ -313,11 +317,18 @@ class GradesFlowState extends State<GradesFlow> {
       ),
       const SizedBox(height: 12),
       if (grades.isEmpty)
-        UiStatePanel(
-          compact: true,
-          icon: rawGrades.isEmpty ? Icons.inbox_outlined : Icons.search_off,
-          title: rawGrades.isEmpty ? '暂无成绩查询数据' : '没有匹配的成绩',
-        ),
+        rawGrades.isEmpty
+            ? const UiStatePanel(
+                compact: true,
+                icon: Icons.inbox_outlined,
+                title: '暂无成绩查询数据',
+              )
+            : UiStatePanel.noMatches(
+                compact: true,
+                title: '没有匹配的成绩',
+                action: widget.onResetFilter != null ? '显示全部' : null,
+                onReset: widget.onResetFilter,
+              ),
     ];
 
     return ListView.builder(

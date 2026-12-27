@@ -137,6 +137,17 @@ class _GradesPageState extends State<GradesPage> {
       builder: (context, setSheetState) => UiSheetBody(
         title: '筛选',
         closeTooltip: '关闭筛选',
+        actions: [
+          TextButton(
+            onPressed: _scoreFilter == GradeScoreFilter.all
+                ? null
+                : () {
+                    setState(() => _scoreFilter = GradeScoreFilter.all);
+                    setSheetState(() {});
+                  },
+            child: const Text('恢复默认'),
+          ),
+        ],
         children: [
           UiFilterSection(
             title: '状态',
@@ -157,16 +168,6 @@ class _GradesPageState extends State<GradesPage> {
                 ),
             ],
           ),
-          const SizedBox(height: 16),
-          TextButton(
-            onPressed: _scoreFilter == GradeScoreFilter.all
-                ? null
-                : () {
-                    setState(() => _scoreFilter = GradeScoreFilter.all);
-                    setSheetState(() {});
-                  },
-            child: const Text('恢复默认'),
-          ),
         ],
       ),
     ),
@@ -186,6 +187,9 @@ class _GradesPageState extends State<GradesPage> {
           cacheEpoch: widget.cacheEpoch,
           filter: _searchText,
           scoreFilter: _scoreFilter,
+          onResetFilter: _scoreFilter == GradeScoreFilter.all
+              ? null
+              : () => setState(() => _scoreFilter = GradeScoreFilter.all),
           initialTermCode: widget.initialTermCode,
           loader: widget.loadAllGrades,
           pageBuilder: (content) => ResourcePageScaffold<GradeData>(
@@ -197,6 +201,7 @@ class _GradesPageState extends State<GradesPage> {
             searchHint: '搜索成绩',
             searchMemoryKey: 'grades',
             hasActiveFilter: _scoreFilter != GradeScoreFilter.all,
+            activeFilterCount: _scoreFilter == GradeScoreFilter.all ? null : 1,
             onSearchChanged: (value) {
               if (_searchText != value) {
                 setState(() => _searchText = value);

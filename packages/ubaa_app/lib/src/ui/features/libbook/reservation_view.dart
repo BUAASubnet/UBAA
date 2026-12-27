@@ -12,9 +12,10 @@ import '../../common/error_card.dart' show FriendlyErrorCard;
 import '../../common/slot_visibility_scope.dart';
 import '../../common/state_panel.dart';
 import '../../shared/app_bar_slot.dart' show UiAppBarPicker, UiAppBarSlot;
+import '../../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import '../../shared/loading.dart' show LoadingPlaceholder;
 import '../../shared/place_memory.dart' show UiPlaceKeys, UiPlaceMemory;
-import '../../shared/refresh.dart' show PullToRefresh;
+import '../../shared/refresh.dart' show PullToRefresh, RefreshViewport;
 import '../../shared/when.dart' show uiShortDateTime;
 import '../../theme.dart';
 import '../../write_callbacks.dart';
@@ -834,31 +835,26 @@ class LibbookReservationViewState extends State<LibbookReservationView> {
       UiAppBarSlot.publish(context, FeatureId.libbook, null);
       return SlotVisibilityScope(
         slots: _activeSlots,
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.access_time, size: 40),
-                const SizedBox(height: 16),
-                Text('不在预约时间', style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 8),
-                Text(notice, textAlign: TextAlign.center),
-                const SizedBox(height: 16),
-                TextButton(
-                  onPressed: _busy || _areaId == null
-                      ? null
-                      : () {
-                          if (_areaId case final areaId?) {
-                            unawaited(
-                              _loadSchedule(areaId, forceRefresh: true),
-                            );
-                          }
-                        },
-                  child: const Text('刷新'),
-                ),
-              ],
+        child: PullToRefresh(
+          enabled: !_busy && _areaId != null,
+          onRefresh: () async {
+            if (_areaId case final areaId?) {
+              await _loadSchedule(areaId, forceRefresh: true);
+            }
+          },
+          child: RefreshViewport(
+            child: UiStatePanel(
+              icon: Icons.access_time,
+              title: '不在预约时间',
+              detail: notice,
+              action: '刷新',
+              onAction: _busy || _areaId == null
+                  ? null
+                  : () {
+                      if (_areaId case final areaId?) {
+                        unawaited(_loadSchedule(areaId, forceRefresh: true));
+                      }
+                    },
             ),
           ),
         ),
@@ -999,6 +995,7 @@ class LibbookReservationViewState extends State<LibbookReservationView> {
     ValueChanged<String> select,
   ) => UiChipStrip(
     key: ValueKey('libbook-choice-$label'),
+    bleed: true,
     padding: const EdgeInsets.symmetric(vertical: 4),
     children: [
       for (final entry in choices.entries)
@@ -1154,11 +1151,8 @@ class LibbookReservationViewState extends State<LibbookReservationView> {
     required bool writesEnabled,
   }) async {
     setState(() => _selectedSeat = _selectedSeat == seat.id ? null : seat.id);
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
+    await showUiSheet<void>(
+      context,
       builder: (sheetContext) {
         _seatSheetContext = sheetContext;
         return StreamBuilder<int>(
@@ -1166,37 +1160,27 @@ class LibbookReservationViewState extends State<LibbookReservationView> {
             const Duration(seconds: 1),
             (value) => value,
           ),
-          builder: (context, _) => SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  '已选座位：${seat.no}',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 8),
-                Text('${scope.day} ${scope.startTime}–${scope.endTime}'),
-                if (_bookingNotice case final notice?) Text('不在预约时间\n$notice'),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed:
-                      !_busy &&
-                          writesEnabled &&
-                          _bookingNotice == null &&
-                          uiCanReserveSeat(action) &&
-                          widget.onReserve != null
-                      ? () {
-                          Navigator.of(sheetContext).pop();
-                          widget.onReserve?.call(action);
-                        }
-                      : null,
-                  icon: const Icon(Icons.event_available),
-                  label: const Text('预约此座位'),
-                ),
-              ],
+          builder: (context, _) => UiSheetBody(
+            title: '已选座位：${seat.no}',
+            subtitle: '${scope.day} ${scope.startTime}–${scope.endTime}',
+            primaryAction: FilledButton.icon(
+              onPressed:
+                  !_busy &&
+                      writesEnabled &&
+                      _bookingNotice == null &&
+                      uiCanReserveSeat(action) &&
+                      widget.onReserve != null
+                  ? () {
+                      Navigator.of(sheetContext).pop();
+                      widget.onReserve?.call(action);
+                    }
+                  : null,
+              icon: const Icon(Icons.event_available),
+              label: const Text('预约此座位'),
             ),
+            children: [
+              if (_bookingNotice case final notice?) Text('不在预约时间\n$notice'),
+            ],
           ),
         );
       },

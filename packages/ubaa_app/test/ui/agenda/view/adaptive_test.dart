@@ -69,8 +69,15 @@ void main() {
     await tester.tap(find.text('保存备注'));
     await tester.pumpAndSettle();
     expect(backend.overlays.values.single.value.note, '宽屏备注');
-    await tester.tap(find.text('合成课程时段'));
-    await tester.pumpAndSettle();
+    // 宽屏非模态详情栏保存备注后保留选中，不清空详情栏。
+    expect(
+      find.descendant(of: pane, matching: find.text('合成课程时段')),
+      findsOneWidget,
+    );
+    // 三栏模式下新建 FAB 位于中间主栏内，不遮挡右侧详情栏。
+    final fabRect = tester.getRect(find.byKey(const ValueKey('agenda-create')));
+    final paneRect = tester.getRect(pane);
+    expect(fabRect.right, lessThanOrEqualTo(paneRect.left));
     await tester.tap(find.byKey(const ValueKey('agenda-day-2026-11-06')));
     await tester.pumpAndSettle();
     expect(
@@ -181,6 +188,47 @@ void main() {
       }
     });
   }
+
+  testWidgets('日程搜索支持匹配地点、自建备注并忽略首尾空格', (tester) async {
+    final backend = MemoryAgenda()..school.add(course());
+    final service = await opened(backend);
+    await service.create(
+      AgendaDraft(
+        content: AgendaContent(
+          kind: AgendaKind.event,
+          title: '小组讨论',
+          location: '新主楼G849',
+          notes: '带上实验报告',
+          allDay: false,
+          start: AgendaTime(
+            rfc3339: '2026-11-05T14:00:00+08:00',
+            timezone: 'Asia/Shanghai',
+          ),
+          end: AgendaTime(
+            rfc3339: '2026-11-05T15:00:00+08:00',
+            timezone: 'Asia/Shanghai',
+          ),
+        ),
+        exdates: const [],
+      ),
+      AgendaTime(
+        rfc3339: '2026-11-01T09:00:00+08:00',
+        timezone: 'Asia/Shanghai',
+      ),
+    );
+    await tester.pumpWidget(app(service));
+    await tester.pumpAndSettle();
+
+    final search = await openAgendaSearch(tester);
+    await tester.enterText(search, '  新主楼G849  ');
+    await tester.pumpAndSettle();
+    expect(find.text('小组讨论'), findsOneWidget);
+    expect(find.text('合成课程时段'), findsNothing);
+
+    await tester.enterText(search, '实验报告');
+    await tester.pumpAndSettle();
+    expect(find.text('小组讨论'), findsOneWidget);
+  });
 
   testWidgets('切换账号关闭旧日程草稿，再次新建使用空表单', (tester) async {
     final previous = MemoryAgenda();

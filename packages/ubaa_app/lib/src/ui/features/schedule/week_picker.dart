@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../common/error_card.dart' show FriendlyErrorCard;
+import '../../common/state_panel.dart' show UiStatePanel;
 import '../../common/tag.dart';
 import '../../shared/dialogs/sheet.dart';
 import '../../shared/loading.dart';
@@ -88,16 +89,23 @@ class _AcademicWeekDialogState extends State<AcademicWeekDialog> {
             return FriendlyErrorCard(error: error, onRetry: _reload);
           }
           if (snapshot.hasError || snapshot.data == null) {
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('暂时无法获取教学周，可重试或手动填写。'),
-                TextButton(onPressed: _reload, child: const Text('重试')),
-              ],
+            return UiStatePanel(
+              compact: true,
+              icon: Icons.error_outline,
+              title: '暂时无法获取教学周',
+              detail: '请稍后重试',
+              action: '重试',
+              onAction: _reload,
             );
           }
           final options = uiUniqueWeekOptions(snapshot.data!, widget.term);
-          if (options.isEmpty) return const Text('暂无可确定的教学周，可关闭后手动填写。');
+          if (options.isEmpty) {
+            return const UiStatePanel(
+              compact: true,
+              icon: Icons.calendar_view_week_outlined,
+              title: '当前暂无可选教学周',
+            );
+          }
           // 打开时滚到已选周（没有则本周），不用从第 1 周往下找。
           final target = options.any((w) => w.serialNumber == widget.selected)
               ? widget.selected
@@ -125,10 +133,7 @@ class _AcademicWeekDialogState extends State<AcademicWeekDialog> {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(
-                        week.name,
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
+                      Text(week.name),
                       if (week.curWeek)
                         const UiTag('本周', tone: UiTagTone.primary),
                     ],

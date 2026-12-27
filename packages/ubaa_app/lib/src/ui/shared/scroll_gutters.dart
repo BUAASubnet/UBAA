@@ -189,7 +189,8 @@ class _ScrollGuttersState extends State<ScrollGutters> {
     behavior: HitTestBehavior.opaque,
     onPointerSignal: _onPointerSignal,
     onPointerPanZoomStart: _onPanZoomStart,
-    child: Center(
+    child: Align(
+      alignment: Alignment.topCenter,
       child: ConstrainedBox(
         key: _contentKey,
         constraints: BoxConstraints(maxWidth: widget.maxWidth),

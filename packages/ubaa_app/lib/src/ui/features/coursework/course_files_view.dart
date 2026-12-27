@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/theme.dart';
 import '../../common/error_card.dart' show uiErrorDetailsAction;
-import '../../common/state_panel.dart' show UiStatePanel;
+import '../../common/state_panel.dart' show UiInlineRetry, UiStatePanel;
 import '../../shared/dialogs/sheet.dart' show showUiSheet, UiSheetBody;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
 import '../../shared/file_list/file_tile.dart';
 import '../../shared/file_list/selection_bar.dart';
+import '../../shared/layout/sub_page_scaffold.dart';
 import '../../shared/loading.dart' show LoadingPlaceholder;
+import '../../shared/refresh.dart' show PullToRefresh;
+import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/transfer_progress.dart'
     show BhpanProgressTile, TransferProgressTracker;
@@ -110,13 +113,14 @@ class _CourseFilesViewState extends State<CourseFilesView> {
     _loadFiles();
   }
 
-  Future<void> _loadFiles() async {
+  Future<void> _loadFiles({bool preserveItems = false}) async {
     final service = widget.access.service;
     final courseId = _courseId;
     if (service == null || courseId == null) return;
     final generation = ++_generation;
+    final keepExisting = preserveItems && _items != null;
     setState(() {
-      _selection = null;
+      if (!keepExisting) _selection = null;
       _loading = true;
       _error = null;
     });
@@ -128,25 +132,46 @@ class _CourseFilesViewState extends State<CourseFilesView> {
       if (!_current(generation)) return;
       setState(() {
         _items = read.data;
+        if (keepExisting) _selection = null;
         _loading = false;
+        _error = null;
       });
     } on Object catch (error) {
       if (!_current(generation)) return;
       setState(() {
         _loading = false;
-        _items = null;
+        if (!keepExisting) _items = null;
         _error = error;
       });
     }
   }
 
+  Future<void> _handleRefresh() async {
+    if (_zipping) return;
+    _pulling = true;
+    try {
+      await (_courseId == null
+          ? _loadCourses()
+          : _loadFiles(preserveItems: true));
+    } finally {
+      _pulling = false;
+    }
+  }
+
   void _enter(SpocCourseFile folder) {
-    setState(() => _path = [..._path, (id: folder.id, name: folder.name)]);
+    setState(() {
+      _path = [..._path, (id: folder.id, name: folder.name)];
+      _items = null;
+    });
     _loadFiles();
   }
 
   void _upTo(int depth) {
-    setState(() => _path = _path.sublist(0, depth));
+    if (depth == _path.length) return;
+    setState(() {
+      _path = _path.sublist(0, depth);
+      _items = null;
+    });
     _loadFiles();
   }
 
@@ -282,17 +307,19 @@ class _CourseFilesViewState extends State<CourseFilesView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final physics = widget.embedded
-        ? const AlwaysScrollableScrollPhysics()
-        : null;
+    final isTouch = uiIsTouchPlatform(context);
+    final showEmbeddedRefresh =
+        widget.embedded &&
+        !isTouch &&
+        widget.access.service != null &&
+        _courseId != null;
     final hasHeader = widget.embedded
         ? _path.isNotEmpty
         : (_courses.isNotEmpty || _courseId != null);
     final items = _items ?? const <SpocCourseFile>[];
     final showFiles =
         !_coursesLoading &&
-        (!_loading || _pulling) &&
-        _error == null &&
+        (!_loading || _pulling || items.isNotEmpty) &&
         _courseId != null &&
         items.isNotEmpty;
     final list = showFiles
@@ -301,58 +328,67 @@ class _CourseFilesViewState extends State<CourseFilesView> {
             colors,
             items,
             hasHeader: hasHeader,
-            physics: physics,
+            showEmbeddedRefresh: showEmbeddedRefresh,
           )
         : _statusListView(
             theme,
             colors,
             hasHeader: hasHeader,
-            physics: physics,
+            showEmbeddedRefresh: showEmbeddedRefresh,
           );
-    final body = Column(
-      children: [
-        Expanded(child: list),
-        if (_zipping)
-          _zipProgress()
-        else if (_selection case final selected?)
-          _selectionBar(items, selected),
-      ],
-    );
-    if (widget.embedded) {
-      return RefreshIndicator(
-        onRefresh: () async {
-          if (_zipping) return;
-          _pulling = true;
-          try {
-            await _loadFiles();
-          } finally {
-            _pulling = false;
-          }
-        },
-        child: body,
-      );
-    }
-    return Scaffold(
-      appBar: AppBar(
-        // 与应用内其它下钻页保持一致：同一枚返回箭头、同样的标题间距。
-        leading: IconButton(
-          tooltip: '返回',
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const Icon(Icons.arrow_back),
-        ),
-        titleSpacing: 4,
-        title: const Text('课程文件'),
-        actions: [
-          IconButton(
-            tooltip: '刷新',
-            onPressed: _loading || _coursesLoading || _zipping
-                ? null
-                : () => _courseId == null ? _loadCourses() : _loadFiles(),
-            icon: const Icon(Icons.refresh),
-          ),
+    final body = PullToRefresh(
+      enabled: !_zipping,
+      onRefresh: _handleRefresh,
+      child: Column(
+        children: [
+          Expanded(child: list),
+          if (_zipping)
+            _zipProgress()
+          else if (_selection case final selected?)
+            _selectionBar(items, selected),
         ],
       ),
-      body: body,
+    );
+    final content = widget.embedded
+        ? body
+        : UiSubPageScaffold(
+            appBar: AppBar(
+              // 与应用内其它下钻页保持一致：同一枚返回箭头、同样的标题间距。
+              leading: IconButton(
+                tooltip: '返回',
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(Icons.arrow_back),
+              ),
+              titleSpacing: 4,
+              title: const Text('课程文件'),
+              actions: [
+                if (!isTouch)
+                  IconButton(
+                    tooltip: '刷新',
+                    onPressed: _loading || _coursesLoading || _zipping
+                        ? null
+                        : () => _courseId == null
+                              ? _loadCourses()
+                              : _loadFiles(preserveItems: true),
+                    icon: const Icon(Icons.refresh),
+                  ),
+              ],
+            ),
+            body: body,
+          );
+    return PopScope(
+      canPop:
+          !TickerMode.valuesOf(context).enabled ||
+          (_selection == null && _path.isEmpty),
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_selection != null) {
+          setState(() => _selection = null);
+        } else if (_path.isNotEmpty && !_zipping) {
+          _upTo(_path.length - 1);
+        }
+      },
+      child: content,
     );
   }
 
@@ -466,19 +502,35 @@ class _CourseFilesViewState extends State<CourseFilesView> {
   }) {
     final isCurrent = current || depth == _path.length;
     return InkWell(
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(8),
       onTap: isCurrent || _zipping ? null : () => _upTo(depth),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-        child: Text(
-          label,
-          style: style?.copyWith(
-            color: isCurrent ? null : Theme.of(context).colorScheme.primary,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 36, minWidth: 36),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          child: Align(
+            widthFactor: 1,
+            alignment: Alignment.center,
+            child: Text(
+              label,
+              style: style?.copyWith(
+                color: isCurrent ? null : Theme.of(context).colorScheme.primary,
+              ),
+            ),
           ),
         ),
       ),
     );
   }
+
+  Widget _embeddedRefreshButton() => IconButton(
+    tooltip: '刷新',
+    visualDensity: VisualDensity.compact,
+    onPressed: _loading || _zipping
+        ? null
+        : () => _loadFiles(preserveItems: true),
+    icon: const Icon(Icons.refresh, size: 20),
+  );
 
   Widget _errorPanel() => UiStatePanel(
     icon: Icons.cloud_off,
@@ -498,17 +550,26 @@ class _CourseFilesViewState extends State<CourseFilesView> {
     ThemeData theme,
     ColorScheme colors, {
     required bool hasHeader,
-    required ScrollPhysics? physics,
+    required bool showEmbeddedRefresh,
   }) => ListView(
     key: const ValueKey('spoc-course-files'),
-    physics: physics,
     padding: UbaaTheme.pageInsets(
       context,
       top: widget.embedded ? 12 : 8,
       bottom: 24,
     ),
     children: [
-      if (hasHeader) _topSection(theme, colors),
+      if (hasHeader || showEmbeddedRefresh)
+        Row(
+          children: [
+            Expanded(
+              child: hasHeader
+                  ? _topSection(theme, colors)
+                  : const SizedBox.shrink(),
+            ),
+            if (showEmbeddedRefresh) _embeddedRefreshButton(),
+          ],
+        ),
       if (_coursesLoading || _loading)
         const LoadingPlaceholder(compact: true)
       else if (_error != null)
@@ -535,15 +596,15 @@ class _CourseFilesViewState extends State<CourseFilesView> {
     ColorScheme colors,
     List<SpocCourseFile> items, {
     required bool hasHeader,
-    required ScrollPhysics? physics,
+    required bool showEmbeddedRefresh,
   }) {
     final canSelect =
         widget.access.downloadCourseZip != null &&
         items.any((item) => item.batchDownloadAllowed);
-    final offset = hasHeader || canSelect ? 1 : 0;
+    final hasToolbar = hasHeader || canSelect || showEmbeddedRefresh;
+    final offset = hasToolbar || _error != null ? 1 : 0;
     return ListView.builder(
       key: const ValueKey('spoc-course-files'),
-      physics: physics,
       padding: UbaaTheme.pageInsets(
         context,
         top: widget.embedded ? 12 : 8,
@@ -552,20 +613,40 @@ class _CourseFilesViewState extends State<CourseFilesView> {
       itemCount: offset + items.length,
       itemBuilder: (context, index) {
         if (offset == 1 && index == 0) {
-          return Row(
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: hasHeader
-                    ? _topSection(theme, colors)
-                    : const SizedBox.shrink(),
-              ),
-              if (canSelect && _selection == null)
-                TextButton.icon(
-                  onPressed: _loading || _downloadingId != null
-                      ? null
-                      : () => setState(() => _selection = {}),
-                  icon: const Icon(Icons.checklist),
-                  label: const Text('多选'),
+              if (hasToolbar)
+                Row(
+                  children: [
+                    Expanded(
+                      child: hasHeader
+                          ? _topSection(theme, colors)
+                          : const SizedBox.shrink(),
+                    ),
+                    if (showEmbeddedRefresh) _embeddedRefreshButton(),
+                    if (canSelect && _selection == null)
+                      TextButton.icon(
+                        onPressed: _loading || _downloadingId != null
+                            ? null
+                            : () => setState(() => _selection = {}),
+                        icon: const Icon(Icons.checklist),
+                        label: const Text('多选'),
+                      ),
+                  ],
+                ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: UiInlineRetry(
+                    message: _error is UiError
+                        ? (_error as UiError).message
+                        : '刷新失败，请稍后重试',
+                    error: _error is UiError ? _error as UiError : null,
+                    onRetry: _loading || _zipping
+                        ? null
+                        : () => _loadFiles(preserveItems: true),
+                  ),
                 ),
             ],
           );

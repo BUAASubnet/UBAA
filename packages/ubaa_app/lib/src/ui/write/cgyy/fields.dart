@@ -75,7 +75,7 @@ extension on _CgyyReservationFormState {
     final enabled = !_submitting && !loading && options.isNotEmpty;
     return InkWell(
       onTap: enabled ? _choosePurpose : null,
-      borderRadius: BorderRadius.circular(4),
+      borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
       child: InputDecorator(
         isEmpty: current == null,
         isFocused: false,

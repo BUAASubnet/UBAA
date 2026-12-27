@@ -113,6 +113,7 @@ void main() {
     await tester.tap(find.text('加载历史作业'));
     await tester.pumpAndSettle();
     expect(historyFetches, 1);
+    await openQueryPanel(tester);
     for (var i = 0; i < 4; i++) {
       await tester.tap(find.text('显示已截止'));
       await tester.pumpAndSettle();

@@ -36,7 +36,7 @@ void main() {
     expect(find.text('有什么想问的？'), findsNothing);
     expect(find.text('下一场考试前会到期的书还有几本？'), findsNothing);
     expect(find.text('查明天的课表和考试'), findsNothing);
-    expect(tester.widget<TextField>(chatInput).decoration?.hintText, isNull);
+    expect(tester.widget<TextField>(chatInput).decoration?.hintText, '输入问题…');
     await askChat(tester, '明天有什么课？');
     service.lastTools!.onTask(
       AiReadCard((

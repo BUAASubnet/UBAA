@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import '../../common/error_card.dart' show FriendlyErrorCard;
 import '../../common/section.dart' show UiSectionHeader;
 import '../../common/state_panel.dart';
 import '../../common/tag.dart';
@@ -85,12 +86,14 @@ class _HomeScheduleSectionState extends State<HomeScheduleSection> {
           alignment: Alignment.topCenter,
           child: _buildBody(loading, effectiveCourses),
         ),
-        if (error != null)
+        if (error != null && effectiveCourses.isNotEmpty) ...[
+          const SizedBox(height: 4),
           UiInlineRetry(
             message: error.message,
             error: error,
             onRetry: widget.onRetry,
           ),
+        ],
       ],
     );
   }
@@ -120,16 +123,15 @@ class _HomeScheduleSectionState extends State<HomeScheduleSection> {
           key: const ValueKey('home-schedule-courses'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final course in courses)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _CourseCard(
-                  course: course,
-                  day: day,
-                  now: widget.now,
-                  onTap: widget.onOpenSchedule,
-                ),
+            for (final (i, course) in courses.indexed) ...[
+              if (i > 0) const SizedBox(height: 12),
+              _CourseCard(
+                course: course,
+                day: day,
+                now: widget.now,
+                onTap: widget.onOpenSchedule,
               ),
+            ],
           ],
         ),
       );
@@ -148,11 +150,20 @@ class _HomeScheduleSectionState extends State<HomeScheduleSection> {
     }
     _hadResolved = true;
     final error = slot.issue ?? result?.partialError;
+    if (error != null) {
+      return _fadeOnce(
+        FriendlyErrorCard(
+          key: const ValueKey('home-schedule-error'),
+          error: error,
+          allowManualRetry: true,
+          onRetry: widget.onRetry,
+        ),
+      );
+    }
     final confirmedEmpty =
         result != null &&
         !slot.isBusy &&
         !slot.stale &&
-        error == null &&
         result.data.classes.isEmpty;
     return _fadeOnce(
       Card(
@@ -160,9 +171,7 @@ class _HomeScheduleSectionState extends State<HomeScheduleSection> {
         child: ListTile(
           leading: const Icon(Icons.calendar_today),
           title: Text(
-            error != null
-                ? '课表读取失败，请重试'
-                : isIdle
+            isIdle
                 ? '暂无今日课表'
                 : remote ||
                       (evidence?.origin == DataOrigin.persisted &&
@@ -231,7 +240,12 @@ class _CourseCard extends StatelessWidget {
                 const SizedBox(width: 3),
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+                    padding: EdgeInsets.fromLTRB(
+                      14,
+                      14,
+                      status == '未开始' ? 16 : 8,
+                      14,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,

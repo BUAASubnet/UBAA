@@ -154,6 +154,23 @@ extension _Timeline on _AiChatPageState {
   Future<void> _openMailComposeFromApproval(AiMailDraftProposal draft) async {
     final access = widget.device?.call()?.mailAccess;
     if (access == null || !mounted) return;
+    final req = draft.request;
+    final initialFrom = req.from?.trim().isNotEmpty == true
+        ? req.from!.trim()
+        : (draft.sender.trim().isNotEmpty ? draft.sender.trim() : null);
+    final initialRequest = initialFrom == req.from
+        ? req
+        : MailComposeRequest(
+            from: initialFrom,
+            fromName: req.fromName,
+            to: req.to,
+            cc: req.cc,
+            subject: req.subject,
+            body: req.body,
+            replyToTarget: req.replyToTarget,
+            replyAll: req.replyAll,
+            attachments: req.attachments,
+          );
     await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => UiScopeBoundary(
@@ -161,7 +178,8 @@ extension _Timeline on _AiChatPageState {
           child: MailComposePage(
             access: access,
             bindingEpoch: draft.bindingEpoch,
-            initialRequest: draft.request,
+            initialFrom: initialFrom,
+            initialRequest: initialRequest,
             title: draft.send ? '修改并发送邮件' : '修改邮件草稿',
           ),
         ),

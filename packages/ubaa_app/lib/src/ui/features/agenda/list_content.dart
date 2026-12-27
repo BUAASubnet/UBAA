@@ -31,6 +31,10 @@ typedef AgendaListOptions = ({
   /// 正在搜索时，空结果提示没找到并提供清除搜索，而不是引导新建。
   String search,
   VoidCallback? onClearSearch,
+
+  /// 已启用筛选条件导致空结果时，提供一键重置筛选。
+  bool filtered,
+  VoidCallback? onResetFilters,
 });
 
 List<Widget> agendaListSlivers({
@@ -47,6 +51,8 @@ List<Widget> agendaListSlivers({
     compactEmpty: null,
     search: '',
     onClearSearch: null,
+    filtered: false,
+    onResetFilters: null,
   ),
 }) {
   final (
@@ -56,13 +62,16 @@ List<Widget> agendaListSlivers({
     :compactEmpty,
     :search,
     :onClearSearch,
+    :filtered,
+    :onResetFilters,
   ) = options;
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
+  final gutter = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
   if (entries.isEmpty && compactEmpty != null) {
     return [
       SliverPadding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+        padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 8),
         sliver: SliverToBoxAdapter(
           child: Text(
             compactEmpty,
@@ -82,18 +91,25 @@ List<Widget> agendaListSlivers({
         child: Padding(
           padding: const EdgeInsets.only(bottom: 64),
           child: searching
-              ? UiStatePanel(
-                  icon: Icons.search_off_rounded,
+              ? UiStatePanel.noMatches(
                   title: '没有找到「${search.trim()}」',
                   detail: '只搜索当前时间范围内的标题、备注和地点',
                   action: '清除搜索',
-                  actionIcon: Icons.close,
-                  onAction: onClearSearch,
+                  onReset: onClearSearch,
+                )
+              : filtered
+              ? UiStatePanel(
+                  icon: Icons.filter_alt_off_outlined,
+                  title: '没有符合筛选的事项',
+                  detail: '重置筛选条件可查看全部日程与待办',
+                  action: '重置筛选',
+                  actionIcon: Icons.restart_alt,
+                  onAction: onResetFilters,
                 )
               : UiStatePanel(
                   icon: Icons.wb_twilight_rounded,
                   title: '这段时间没有安排',
-                  detail: '没有符合筛选的事项，可新建日程或待办',
+                  detail: '可新建日程或待办',
                   action: '新建事项',
                   actionIcon: Icons.add,
                   onAction: onCreate,
@@ -154,6 +170,7 @@ List<Widget> agendaListSlivers({
     colors: colors,
     style: theme.textTheme.titleSmall!,
     headerHeight: headerHeight,
+    gutter: gutter,
     conflictIndex: conflictIndex,
   );
   final callbacks = (
@@ -175,6 +192,7 @@ typedef _AgendaDayStyle = ({
   ColorScheme colors,
   TextStyle style,
   double headerHeight,
+  double gutter,
   AgendaCourseConflictIndex conflictIndex,
 });
 
@@ -204,10 +222,11 @@ Widget _agendaDayGroup(
         colors: dayStyle.colors,
         style: dayStyle.style,
         height: dayStyle.headerHeight,
+        gutter: dayStyle.gutter,
       ),
     ),
     SliverPadding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      padding: EdgeInsets.fromLTRB(dayStyle.gutter, 0, dayStyle.gutter, 8),
       sliver: SliverList.builder(
         itemCount: rows.length,
         itemBuilder: (context, index) {
@@ -236,13 +255,14 @@ class _AgendaDayHeader extends SliverPersistentHeaderDelegate {
     required this.colors,
     required this.style,
     required this.height,
+    required this.gutter,
   });
   final String label;
   final int count;
   final bool overdue, today;
   final ColorScheme colors;
   final TextStyle style;
-  final double height;
+  final double height, gutter;
   @override
   double get minExtent => height;
   @override
@@ -262,7 +282,7 @@ class _AgendaDayHeader extends SliverPersistentHeaderDelegate {
       child: ColoredBox(
         color: colors.surface,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+          padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 4),
           child: Row(
             children: [
               if (today || overdue)
@@ -308,6 +328,7 @@ class _AgendaDayHeader extends SliverPersistentHeaderDelegate {
       today != oldDelegate.today ||
       colors != oldDelegate.colors ||
       height != oldDelegate.height ||
+      gutter != oldDelegate.gutter ||
       style != oldDelegate.style;
 }
 

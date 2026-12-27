@@ -192,7 +192,14 @@ void main() {
     expect(session.lastSuggestedFileName, '编译技术_第1讲_PPT');
     expect(find.text('已导出 2 页 PDF'), findsOneWidget);
 
-    // 全选可用页 -> 5 / 5
+    // 全选可用页 -> 5 / 5，且全选后智能筛选开关仍生效
+    await tester.ensureVisible(find.text('全选'));
+    await tapAndSettle(tester, find.text('全选'));
+    expect(find.text('已选 5 / 5 页'), findsOneWidget);
+    await tester.ensureVisible(find.text('排除签到页 (1)'));
+    await tapAndSettle(tester, find.text('排除签到页 (1)'));
+    expect(find.text('已选 4 / 5 页'), findsOneWidget);
+    await tester.ensureVisible(find.text('全选'));
     await tapAndSettle(tester, find.text('全选'));
     expect(find.text('已选 5 / 5 页'), findsOneWidget);
 
@@ -202,6 +209,7 @@ void main() {
     expect(find.text('已选 2 / 5 页'), findsOneWidget);
 
     // 恢复智能筛选 -> 回到默认 2 / 5
+    await tester.ensureVisible(find.text('恢复智能筛选'));
     await tapAndSettle(tester, find.text('恢复智能筛选'));
     expect(find.text('已选 2 / 5 页'), findsOneWidget);
 

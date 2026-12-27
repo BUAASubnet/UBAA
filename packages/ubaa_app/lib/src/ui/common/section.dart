@@ -200,10 +200,12 @@ class UiEntryList extends StatelessWidget {
     required this.children,
     this.minItemWidth = 400,
     this.maxColumns = 2,
+    this.dividerIndent = 72,
   });
   final List<Widget> children;
   final double minItemWidth;
   final int maxColumns;
+  final double dividerIndent;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -227,7 +229,7 @@ class UiEntryList extends StatelessWidget {
             children: [
               for (final (i, child) in children.indexed) ...[
                 // 分隔线从图标右侧开始，与文字左缘对齐。
-                if (i > 0) const Divider(height: 1, indent: 72),
+                if (i > 0) Divider(height: 1, indent: dividerIndent),
                 child,
               ],
             ],

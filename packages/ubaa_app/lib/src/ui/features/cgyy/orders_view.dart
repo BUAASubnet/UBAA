@@ -10,6 +10,7 @@ import '../../../store/resource_store.dart';
 import '../../common/paged_list.dart';
 import '../../common/resource_page_scaffold.dart';
 import '../../common/slot_visibility_scope.dart';
+import '../../common/state_panel.dart' show UiStatePanel;
 import '../../shared/infinite_scroll.dart';
 import '../../shared/refresh.dart' show RefreshViewport;
 import '../../theme.dart';
@@ -260,7 +261,9 @@ class CgyyOrdersViewState extends State<CgyyOrdersView> {
             child: KeyedSubtree(
               key: ValueKey((paging.generation, _filterGeneration)),
               child: visibleItems.isEmpty
-                  ? const RefreshViewport(child: Center(child: Text('没有匹配的详情')))
+                  ? const RefreshViewport(
+                      child: UiStatePanel.noMatches(title: '没有匹配的预约记录'),
+                    )
                   : ListView.separated(
                       controller: _scrollController,
                       padding: UbaaTheme.pageInsets(context, top: 8),

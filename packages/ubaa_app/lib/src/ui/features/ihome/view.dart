@@ -1,9 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import '../../shared/app_bar_slot.dart'
+    show UiUtilitySyncScope, UiUtilitySyncState;
 import '../../shared/dialogs/confirmation.dart' show uiConfirmIrreversible;
+import '../../shared/infinite_scroll.dart';
 import '../../shared/loading.dart';
 import '../../shared/refresh.dart';
+import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../../common/search_field.dart';
 import '../../common/chip_strip.dart';
 import '../../theme.dart';
@@ -36,6 +40,7 @@ class IhomeView extends StatefulWidget {
 }
 
 class _IhomeViewState extends State<IhomeView> {
+  static const _syncKey = 'ihome';
   final _search = TextEditingController();
   IhomeScope _scope = IhomeScope.public;
   IhomeFilter _filter = IhomeFilter.all;
@@ -47,6 +52,8 @@ class _IhomeViewState extends State<IhomeView> {
   List<IhomeNotice> _announcements = [];
   IhomeConfig? _config;
   UiError? _error, _configError;
+  String? _moreError;
+  bool _loadingMore = false;
   ConnectionMode? _route;
   int _epoch = 0;
   final _details = <int, ReadResult<IhomeAppeal>>{};
@@ -77,6 +84,8 @@ class _IhomeViewState extends State<IhomeView> {
       _revision++;
       _epoch++;
       _pendingRead = null;
+      _loading = _loadingMore = false;
+      _moreError = null;
       if (!sameAccount) {
         _details.clear();
         _expanded.clear();
@@ -90,12 +99,20 @@ class _IhomeViewState extends State<IhomeView> {
         _entries = [];
         _announcements = [];
         _config = null;
+        _hasMore = false;
+        _page = ihomeFirstPage;
       }
       if (!widget.connecting) {
         unawaited(_load());
         unawaited(_loadConfig());
       }
     }
+  }
+
+  @override
+  void deactivate() {
+    UiUtilitySyncScope.publish(context, _syncKey, null);
+    super.deactivate();
   }
 
   @override
@@ -140,6 +157,7 @@ class _IhomeViewState extends State<IhomeView> {
   }
 
   Future<void>? _pendingRead;
+  Future<void> _refresh() => _load();
   Future<void> _load({bool more = false, bool reset = false}) {
     if (!reset && _pendingRead != null) return _pendingRead!;
     late final Future<void> read;
@@ -166,12 +184,15 @@ class _IhomeViewState extends State<IhomeView> {
       return;
     }
     if (_busy.isNotEmpty) return;
-    final revision = ++_revision;
+    // 续页追加到同一列表，保留正在读取的详情。
+    final revision = more ? _revision : ++_revision;
     final requested = more ? _page + 1 : ihomeFirstPage;
     setState(() {
       _loading = true;
+      _loadingMore = more;
       _error = null;
-      _detailLoading.clear();
+      _moreError = null;
+      if (!more) _detailLoading.clear();
       if (reset) {
         _entries = [];
         _announcements = [];
@@ -234,28 +255,53 @@ class _IhomeViewState extends State<IhomeView> {
               result.data.page < result.data.lastPage;
           _route = result.resolvedRoute;
         });
-        for (final entry in _entries) {
-          if (_expanded.contains(_entryKey(entry)) &&
-              (!more || !_details.containsKey(entry.appeal.id))) {
-            unawaited(_readDetail(entry.appeal.id));
+        if (!more) {
+          for (final entry in _entries) {
+            if (_expanded.contains(_entryKey(entry))) {
+              unawaited(_readDetail(entry.appeal.id));
+            }
           }
         }
       }
     } on Object catch (error) {
-      if (mounted && revision == _revision)
-        setState(() => _error = _ihomeError(error, '读取失败，请稍后重试'));
+      if (mounted && revision == _revision) {
+        final issue = _ihomeError(error, '读取失败，请稍后重试');
+        setState(() {
+          if (more) {
+            _moreError = issue.message;
+          } else {
+            _error = issue;
+          }
+        });
+      }
     } finally {
-      if (mounted && revision == _revision) setState(() => _loading = false);
+      if (mounted && revision == _revision)
+        setState(() => _loading = _loadingMore = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.service == null)
+    final hasScope = UiUtilitySyncScope.hasScope(context);
+    if (widget.service == null) {
+      if (hasScope) UiUtilitySyncScope.publish(context, _syncKey, null);
       return const UiStatePanel(
         icon: Icons.block_outlined,
         title: '此版本暂不支持 iHome',
       );
+    }
+    if (hasScope) {
+      UiUtilitySyncScope.publish(
+        context,
+        _syncKey,
+        UiUtilitySyncState(
+          onRefresh: _refresh,
+          busy:
+              _loading || _loadingMore || widget.connecting || _busy.isNotEmpty,
+        ),
+      );
+    }
+    final showInlineRefresh = !uiIsTouchPlatform(context) && !hasScope;
     final empty = _notices ? _announcements.isEmpty : _entries.isEmpty;
     final headers = <Widget>[
       Row(
@@ -291,23 +337,17 @@ class _IhomeViewState extends State<IhomeView> {
               ],
             ),
           ),
-          if (Theme.of(context).platform
-              case TargetPlatform.macOS ||
-                  TargetPlatform.windows ||
-                  TargetPlatform.linux ||
-                  TargetPlatform.fuchsia)
+          if (showInlineRefresh)
             IconButton(
               tooltip: '刷新',
               onPressed: _loading || _busy.isNotEmpty ? null : () => _load(),
-              icon: _loading && !empty
-                  ? const LoadingGlyph()
-                  : const Icon(Icons.refresh),
+              icon: const Icon(Icons.refresh),
             ),
         ],
       ),
       if (!_notices) ..._filters() else const SizedBox(height: 12),
-      // 只有首次读取在页面内占位；刷新保留原内容。
-      if (_loading && empty) const LoadingPlaceholder(compact: true),
+      if (_loading && !_loadingMore && (empty || showInlineRefresh))
+        const LoadingPlaceholder(compact: true),
       if (_error case final error?)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
@@ -337,35 +377,34 @@ class _IhomeViewState extends State<IhomeView> {
           _notices ? '$_epoch:${_announcements[i].id}' : _entryKey(_entries[i]),
         ): headers.length + i,
     };
-    return PullToRefresh(
-      onRefresh: () => _load(),
-      child: ListView.builder(
-        padding: UbaaTheme.pageInsets(context, top: 8),
-        itemCount: headers.length + count + (_hasMore ? 1 : 0),
-        findChildIndexCallback: (key) => indices[key],
-        itemBuilder: (context, index) {
-          if (index < headers.length) return headers[index];
-          final item = index - headers.length;
-          if (item == count)
-            return Center(
-              child: OutlinedButton.icon(
-                onPressed: _loading ? null : () => _load(more: true),
-                icon: _loading
-                    ? const LoadingGlyph()
-                    : const Icon(Icons.expand_more),
-                label: const Text('加载更多'),
-              ),
-            );
-          if (_notices) {
-            final notice = _announcements[item];
-            return _IhomeNoticeCard(
-              key: ValueKey('$_epoch:${notice.id}'),
-              service: widget.service!,
-              notice: notice,
-            );
-          }
-          return _appealCard(context, _entries[item]);
-        },
+    return InfiniteScroll(
+      loading: _loading,
+      hasMore: _hasMore && _error == null && !_notices,
+      error: _moreError,
+      onLoadMore: widget.connecting || _busy.isNotEmpty
+          ? null
+          : () => _load(more: true),
+      child: PullToRefresh(
+        onRefresh: () => _load(),
+        child: ListView.builder(
+          padding: UbaaTheme.pageInsets(context, top: 8),
+          itemCount: headers.length + count + (_loadingMore ? 1 : 0),
+          findChildIndexCallback: (key) => indices[key],
+          itemBuilder: (context, index) {
+            if (index < headers.length) return headers[index];
+            final item = index - headers.length;
+            if (item == count) return const LoadingPlaceholder(compact: true);
+            if (_notices) {
+              final notice = _announcements[item];
+              return _IhomeNoticeCard(
+                key: ValueKey('$_epoch:${notice.id}'),
+                service: widget.service!,
+                notice: notice,
+              );
+            }
+            return _appealCard(context, _entries[item]);
+          },
+        ),
       ),
     );
   }

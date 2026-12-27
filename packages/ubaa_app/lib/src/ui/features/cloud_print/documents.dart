@@ -101,6 +101,12 @@ class _DocumentsState extends State<_Documents> {
   }
 
   @override
+  void deactivate() {
+    UiUtilitySyncScope.publish(context, _cloudPrintSyncKey, null);
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
     if (_busy) {
       final onBusy = widget.onBusy;
@@ -113,41 +119,33 @@ class _DocumentsState extends State<_Documents> {
   void _results(List<_Transfer> results) {
     if (!_current() || results.isEmpty) return;
     unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          scrollable: true,
-          title: Text(
-            '成功 ${results.where((entry) => entry.ok).length} / ${results.length}',
-          ),
-          content: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final entry in results)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(entry.name),
-                  subtitle: Text(entry.message),
-                  trailing: switch (uiErrorDetailsAction(
-                    context,
-                    entry.error,
-                  )) {
-                    final details? => IconButton(
-                      tooltip: '错误详情',
-                      onPressed: details,
-                      icon: const Icon(Icons.info_outline),
-                    ),
-                    _ => null,
-                  },
-                ),
-            ],
-          ),
+      showUiSheet<void>(
+        context,
+        builder: (context) => UiSheetBody(
+          title:
+              '成功 ${results.where((entry) => entry.ok).length} / ${results.length}',
+          children: [
+            for (final entry in results)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(entry.name),
+                subtitle: Text(entry.message),
+                trailing: switch (uiErrorDetailsAction(context, entry.error)) {
+                  final details? => IconButton(
+                    tooltip: '错误详情',
+                    onPressed: details,
+                    icon: const Icon(Icons.info_outline),
+                  ),
+                  _ => null,
+                },
+              ),
+          ],
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('关闭'),
-            ),
+            if (!uiInSheetDialog(context))
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('关闭'),
+              ),
           ],
         ),
       ),
@@ -287,10 +285,22 @@ class _DocumentsState extends State<_Documents> {
 
   @override
   Widget build(BuildContext context) {
+    final hasScope = UiUtilitySyncScope.hasScope(context);
+    if (hasScope) {
+      UiUtilitySyncScope.publish(
+        context,
+        _cloudPrintSyncKey,
+        UiUtilitySyncState(
+          onRefresh: _busy ? null : _refresh,
+          busy: _loading,
+          refreshTooltip: '刷新列表',
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!_selecting) _toolbar(context),
+        if (!_selecting) _toolbar(context, hasScope: hasScope),
         if (_activity?.isNotEmpty == true)
           Padding(
             padding: UbaaTheme.pageInsets(context, top: 4, bottom: 4),
@@ -298,8 +308,11 @@ class _DocumentsState extends State<_Documents> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(_activity!),
-                const SizedBox(height: 6),
-                LinearProgressIndicator(value: _progress),
+                if (_progress case final progress?) ...[
+                  const SizedBox(height: 6),
+                  LinearProgressIndicator(value: progress),
+                ] else
+                  const LoadingPlaceholder(compact: true),
               ],
             ),
           ),
@@ -320,7 +333,7 @@ class _DocumentsState extends State<_Documents> {
     );
   }
 
-  Widget _toolbar(BuildContext context) {
+  Widget _toolbar(BuildContext context, {required bool hasScope}) {
     final theme = Theme.of(context);
     final label = _loading
         ? (widget.scans ? '正在读取扫描文档…' : '正在读取待打印任务…')
@@ -362,11 +375,12 @@ class _DocumentsState extends State<_Documents> {
               ),
             ],
           ),
-          IconButton(
-            tooltip: '刷新列表',
-            onPressed: _busy || _loading ? null : _reload,
-            icon: const Icon(Icons.refresh),
-          ),
+          if (!uiIsTouchPlatform(context) && !hasScope)
+            IconButton(
+              tooltip: '刷新列表',
+              onPressed: _busy || _loading ? null : _reload,
+              icon: const Icon(Icons.refresh),
+            ),
         ],
       ),
     );
@@ -572,9 +586,12 @@ class _ScanCount extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
-    return ColoredBox(
-      color: dark ? Colors.white : Colors.black,
+    final colors = theme.colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.inverseSurface,
+        borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+      ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
         child: Center(
@@ -586,7 +603,7 @@ class _ScanCount extends StatelessWidget {
               '$count',
               semanticsLabel: '$count 份扫描件',
               style: theme.textTheme.labelSmall?.copyWith(
-                color: dark ? Colors.black : Colors.white,
+                color: colors.onInverseSurface,
                 fontWeight: FontWeight.w600,
                 height: 1,
               ),

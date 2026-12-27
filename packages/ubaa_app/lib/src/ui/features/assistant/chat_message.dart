@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../common/error_card.dart' show uiErrorDetailsAction;
-import 'chat_campus.dart';
 import '../../shared/file_list/file_tile.dart' show uiFileIcon;
+import '../../theme.dart' show UbaaTheme;
+import 'chat_campus.dart';
 import 'chat_markdown.dart';
 import 'chat_tools.dart';
 import 'tool_steps.dart';
@@ -47,7 +48,7 @@ class ChatNotice extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: error ? colors.errorContainer : colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -216,7 +217,9 @@ class AiChatPrompt extends StatelessWidget {
                             ),
                             decoration: BoxDecoration(
                               color: colors.surface.withValues(alpha: .55),
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(
+                                UbaaTheme.controlRadius,
+                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,

@@ -135,7 +135,7 @@ class _DocumentPreviewState extends State<_DocumentPreview> {
           top: false,
           child: Column(
             children: [
-              if (_busy) const LinearProgressIndicator(),
+              if (_busy) const LoadingPlaceholder(compact: true),
               if (widget.scans || pages > 1)
                 Wrap(
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -165,9 +165,10 @@ class _DocumentPreviewState extends State<_DocumentPreview> {
                     if (frame.openAsPdf) {
                       return Center(
                         child: widget.previewPdf == null
-                            ? const Padding(
-                                padding: EdgeInsets.all(24),
-                                child: Text('当前平台无法在应用内打开扫描 PDF，可以下载查看。'),
+                            ? const UiStatePanel(
+                                icon: Icons.picture_as_pdf_outlined,
+                                title: '当前平台无法在应用内打开扫描 PDF',
+                                detail: '可以下载后查看',
                               )
                             : FilledButton.icon(
                                 onPressed: _busy

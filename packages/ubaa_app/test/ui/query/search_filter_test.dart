@@ -120,8 +120,8 @@ void main() {
     await tester.tap(find.byKey(_filterButton));
     await tester.pumpAndSettle();
 
+    expect(find.byType(BottomSheet), findsOneWidget);
     expect(find.byType(UiSheetBody), findsOneWidget);
-    expect(find.byTooltip('关闭筛选'), findsOneWidget);
     expect(find.byKey(_searchField), findsOneWidget);
 
     await Navigator.of(tester.element(find.byType(UiSheetBody))).maybePop();

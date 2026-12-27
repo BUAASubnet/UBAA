@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../common/detail_fields.dart' show DetailField;
 
 class AcademicInfo extends StatelessWidget {
   const AcademicInfo({required this.icon, required this.text});
@@ -17,23 +16,4 @@ class AcademicInfo extends StatelessWidget {
       ],
     ),
   );
-}
-
-class AcademicMore extends StatelessWidget {
-  const AcademicMore({required this.fields});
-  final List<(String, String)> fields;
-  @override
-  Widget build(BuildContext context) => fields.isEmpty
-      ? const SizedBox.shrink()
-      : ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          title: const Text('更多信息'),
-          children: [
-            for (final (label, value) in fields)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: DetailField(label: label, value: value),
-              ),
-          ],
-        );
 }

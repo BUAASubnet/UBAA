@@ -4,6 +4,7 @@ import 'package:ubaa_app/domain.dart';
 import '../../shared/dialogs/form_page.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/feedback.dart';
+import '../../shared/layout/sub_page_scaffold.dart';
 import '../../shared/loading.dart';
 import '../../theme.dart';
 import 'settings_editor.dart';
@@ -135,7 +136,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                 !snapshot.hasError
             ? snapshot.requireData
             : null;
-        return Scaffold(
+        return UiSubPageScaffold(
           appBar: AppBar(
             toolbarHeight: UbaaTheme.appBarHeight(wide),
             titleSpacing: 4,
@@ -152,14 +153,8 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                 ),
             ],
           ),
-          body: SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 840),
-                child: _body(snapshot),
-              ),
-            ),
-          ),
+          maxWidth: UbaaTheme.narrowPageMaxWidth,
+          body: _body(snapshot),
         );
       },
     );
@@ -167,7 +162,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
 
   Widget _body(AsyncSnapshot<List<AiModelProfile>> snapshot) {
     if (snapshot.connectionState != ConnectionState.done) {
-      return const Center(child: LoadingPlaceholder());
+      return const LoadingPlaceholder();
     }
     if (snapshot.error case final error?) {
       return ListView(
@@ -245,7 +240,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     final colors = theme.colorScheme;
     final host = Uri.tryParse(item.baseUrl)?.host ?? '';
     final endpointText = host.isEmpty ? item.model : '${item.model} · $host';
-    return Card.outlined(
+    return Card(
       clipBehavior: Clip.antiAlias,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(

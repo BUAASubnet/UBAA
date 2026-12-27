@@ -79,7 +79,11 @@ class _MailFeatureViewState extends State<MailFeatureView> {
     } on Object {
       if (!mounted || rev != _revision) return;
       setState(() {
-        _binding = const MailBindingStatus(bound: false, bindingEpoch: 0);
+        _binding = const MailBindingStatus(
+          aliases: [],
+          bound: false,
+          bindingEpoch: 0,
+        );
         _loading = false;
       });
     }
@@ -93,7 +97,11 @@ class _MailFeatureViewState extends State<MailFeatureView> {
       await access.unbind();
       if (!mounted) return;
       setState(() {
-        _binding = const MailBindingStatus(bound: false, bindingEpoch: 0);
+        _binding = const MailBindingStatus(
+          aliases: [],
+          bound: false,
+          bindingEpoch: 0,
+        );
         _forceSetup = false;
         _setupNotice = '已解绑校园邮箱';
       });
@@ -129,6 +137,7 @@ class _MailFeatureViewState extends State<MailFeatureView> {
       access: access,
       binding: binding,
       connecting: widget.connecting,
+      onBindingUpdated: (status) => setState(() => _binding = status),
       onRebind: () => setState(() {
         _forceSetup = true;
         _setupNotice = null;

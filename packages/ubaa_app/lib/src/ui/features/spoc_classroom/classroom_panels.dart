@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/search_field.dart' show UiSearchField;
 import '../../common/state_panel.dart' show UiStatePanel;
 import '../../common/tag.dart' show UiTag;
 import '../../shared/loading.dart' show LoadingPlaceholder;
@@ -575,63 +576,65 @@ class _ClassroomTranscriptPanelState extends State<ClassroomTranscriptPanel>
     final colors = theme.colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-      child: TextField(
-        controller: _search,
-        textInputAction: TextInputAction.search,
-        decoration: InputDecoration(
-          isDense: true,
-          prefixIcon: const Icon(Icons.search, size: 20),
-          hintText: '搜索逐字稿',
-          suffixIcon: _query.isEmpty
-              ? null
-              : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      hits.isEmpty ? '无结果' : '${_hit + 1}/${hits.length}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 13,
-                        color: colors.onSurfaceVariant,
-                      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          UiSearchField(
+            controller: _search,
+            hintText: '搜索逐字稿',
+            clearTooltip: '清除',
+            onChanged: (value) {
+              setState(() {
+                _query = value.trim();
+                _hit = 0;
+              });
+              _ensureHits(_segments);
+              if (_cachedHits.isNotEmpty) _reveal(_cachedHits.first);
+            },
+            onSubmitted: (_) {
+              if (hits.isNotEmpty) _jumpHit(hits, 1);
+            },
+            onClear: () {
+              _search.clear();
+              setState(() {
+                _query = '';
+                _hit = 0;
+              });
+              if (_follow.value && _current.value != null) {
+                _reveal(_current.value!);
+              }
+            },
+          ),
+          if (_query.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                children: [
+                  const SizedBox(width: 4),
+                  Text(
+                    hits.isEmpty ? '无结果' : '${_hit + 1}/${hits.length}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 13,
+                      color: colors.onSurfaceVariant,
                     ),
-                    IconButton(
-                      tooltip: '上一个',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: hits.isEmpty ? null : () => _jumpHit(hits, -1),
-                      icon: const Icon(Icons.keyboard_arrow_up, size: 20),
-                    ),
-                    IconButton(
-                      tooltip: '下一个',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: hits.isEmpty ? null : () => _jumpHit(hits, 1),
-                      icon: const Icon(Icons.keyboard_arrow_down, size: 20),
-                    ),
-                    IconButton(
-                      tooltip: '清除',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () {
-                        _search.clear();
-                        setState(() {
-                          _query = '';
-                          _hit = 0;
-                        });
-                        if (_follow.value && _current.value != null) {
-                          _reveal(_current.value!);
-                        }
-                      },
-                      icon: const Icon(Icons.close, size: 18),
-                    ),
-                  ],
-                ),
-        ),
-        onChanged: (value) {
-          setState(() {
-            _query = value.trim();
-            _hit = 0;
-          });
-          _ensureHits(_segments);
-          if (_cachedHits.isNotEmpty) _reveal(_cachedHits.first);
-        },
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: '上一个',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: hits.isEmpty ? null : () => _jumpHit(hits, -1),
+                    icon: const Icon(Icons.keyboard_arrow_up, size: 20),
+                  ),
+                  IconButton(
+                    tooltip: '下一个',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: hits.isEmpty ? null : () => _jumpHit(hits, 1),
+                    icon: const Icon(Icons.keyboard_arrow_down, size: 20),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -770,18 +773,17 @@ class _SegmentRow extends StatelessWidget {
           : colors.onSurface.withValues(alpha: .82),
       fontWeight: active ? FontWeight.w500 : null,
     );
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: active
-              ? colors.primaryContainer.withValues(alpha: .45)
-              : focused
-              ? UbaaTheme.warning(colors).withValues(alpha: .12)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
+    return Material(
+      color: active
+          ? colors.primaryContainer.withValues(alpha: .45)
+          : focused
+          ? UbaaTheme.warning(colors).withValues(alpha: .12)
+          : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           child: Row(

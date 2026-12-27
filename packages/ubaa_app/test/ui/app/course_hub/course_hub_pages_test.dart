@@ -852,4 +852,57 @@ void main() {
       expect(find.text('已完成'), findsOneWidget);
     });
   });
+
+  testWidgets('全部作业已选课程从快照消失时自动回退全部课程，信息页全空显示空态', (tester) async {
+    final a = assignment('作业A', courseName: '课程A');
+    final b = assignment('作业B', courseName: '课程B');
+    await show(
+      tester,
+      CourseHubAssignmentsPage(
+        snapshot: snapshot([], all: [a, b]),
+        onOpenAssignment: (_) {},
+      ),
+    );
+    await tester.tap(find.widgetWithText(ChoiceChip, '课程B'));
+    await tester.pump();
+    expect(find.text('作业A'), findsNothing);
+    expect(find.text('作业B'), findsOneWidget);
+
+    // 课程B 的作业消失、仅剩课程A 时不得锁死空屏
+    await show(
+      tester,
+      CourseHubAssignmentsPage(
+        snapshot: snapshot([], all: [a]),
+        onOpenAssignment: (_) {},
+      ),
+    );
+    expect(find.text('作业A'), findsOneWidget);
+
+    const emptyCourse = CourseHubCourse(
+      key: 'empty',
+      name: '空信息课',
+      courseCode: null,
+      credit: null,
+      teachers: [],
+      slots: [],
+      nextClass: null,
+      spocCourses: [],
+      judgeLinks: [],
+      assignments: [],
+      exams: [],
+      grades: [],
+    );
+    await show(
+      tester,
+      CourseHubCoursePage(
+        snapshot: snapshot([emptyCourse]),
+        courseKey: 'empty',
+        onOpenAssignment: (_) {},
+        onOpenFeature: (_) {},
+      ),
+    );
+    await tester.tap(find.text('信息'));
+    await tester.pumpAndSettle();
+    expect(find.text('暂无更多课程信息'), findsOneWidget);
+  });
 }

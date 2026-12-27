@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/ui/app/profile.dart';
 import 'package:ubaa_app/src/ui/features/agenda/view.dart';
+import 'package:ubaa_app/src/ui/shared/loading.dart' show LoadingGlyph;
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart'
@@ -44,7 +45,23 @@ void main() {
     await tester.pump();
     expect(find.text('连接模式'), findsNothing);
     expect(find.text('自动'), findsNothing);
+    // 已接受隐私协议时仅保留“记住密码 / 自动登录”两个复选框，不渲染蓝色死复选框，但保留隐私政策入口。
+    expect(find.byType(Checkbox), findsNWidgets(2));
+    expect(find.text('已阅读并同意'), findsOneWidget);
+    expect(find.text('《隐私政策》'), findsOneWidget);
+    final fieldRect = tester.getRect(find.byType(TextField).first);
+    final rememberBoxRect = tester.getRect(find.byType(Checkbox).first);
+    final autoLoginTextRect = tester.getRect(find.text('自动登录'));
+    expect((rememberBoxRect.left - fieldRect.left).abs(), lessThanOrEqualTo(6));
+    expect(
+      (fieldRect.right - autoLoginTextRect.right).abs(),
+      lessThanOrEqualTo(6),
+    );
 
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
@@ -64,23 +81,41 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('连接模式'), findsNothing);
-    expect(find.text('诊断与排障'), findsOneWidget);
+    // 360px 窄屏整行上下排版后，6 个主题色块在同一行对齐，不再折成 5+1 孤儿圆点。
+    final swatchTops = {
+      for (final accent in UbaaAccent.values)
+        tester.getTopLeft(find.byKey(ValueKey('accent-${accent.name}'))).dy,
+    };
+    expect(swatchTops, hasLength(1));
 
     final resetFinder = find.byKey(
       const ValueKey('settings-reset-network-routing'),
     );
-    await tester.ensureVisible(resetFinder);
+    await tester.scrollUntilVisible(
+      resetFinder,
+      200,
+      scrollable: find.byType(Scrollable),
+    );
     await tester.pumpAndSettle();
+    expect(find.text('诊断与排障'), findsOneWidget);
     expect(find.text('重置网络连接与路由状态'), findsOneWidget);
 
     await tester.tap(resetFinder);
     await tester.pump();
+    expect(
+      find.descendant(of: resetFinder, matching: find.byType(LoadingGlyph)),
+      findsOneWidget,
+    );
     await tester.tap(resetFinder);
     await tester.pump();
     expect(resetCalls, 1);
 
     resetGate.complete();
     await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: resetFinder, matching: find.byType(LoadingGlyph)),
+      findsNothing,
+    );
   });
 
   testWidgets('AgendaView 在假期/未观测来源时不渲染虚假未完整提示', (tester) async {

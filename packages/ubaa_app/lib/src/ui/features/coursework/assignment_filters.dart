@@ -194,7 +194,7 @@ class AssignmentFilterControls extends StatelessWidget {
       ),
       if (filters.showExpired && onLoadHistory != null) ...[
         const SizedBox(height: 12),
-        TextButton.icon(
+        OutlinedButton.icon(
           onPressed: onLoadHistory,
           icon: const Icon(Icons.history),
           label: const Text('加载历史作业'),

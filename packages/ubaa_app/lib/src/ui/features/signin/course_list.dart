@@ -159,19 +159,18 @@ class _SigninCourseCard extends StatelessWidget {
           now: now,
         ) ??
         '时间未提供';
-    return Card.outlined(
+    return Card(
       margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
-        side: BorderSide(
-          color: phase == SigninPhase.open
-              ? scheme.primary
-              : scheme.outlineVariant,
-        ),
-      ),
+      shape: phase == SigninPhase.open
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
+              side: BorderSide(color: scheme.primary),
+            )
+          : null,
       clipBehavior: Clip.antiAlias,
-      child: Tooltip(
-        message: '课程详情',
+      child: Semantics(
+        button: true,
+        hint: '查看课程详情',
         child: InkWell(
           onTap: () => _showDetails(context),
           child: Padding(
@@ -233,8 +232,8 @@ class _SigninCourseCard extends StatelessWidget {
       _ => null,
     };
     final statusText = switch (course.signStatus) {
-      0 => '未上课',
-      1 => '已上课',
+      0 => '未签到',
+      1 => '已签到',
       _ => '状态未知',
     };
     return showUiSheet<void>(
@@ -249,7 +248,7 @@ class _SigninCourseCard extends StatelessWidget {
                 uiShortRange(course.classBeginTime, course.classEndTime) ??
                 '时间未提供',
           ),
-          UiInfoRow(icon: Icons.info_outline, text: statusText, label: '上课状态'),
+          UiInfoRow(icon: Icons.info_outline, text: statusText, label: '签到状态'),
         ],
       ),
     );

@@ -286,7 +286,7 @@ class _AboutViewState extends State<AboutView> {
             children: [
               _buildUpdateTile(context, updateControls),
               if (updateControls != null) ...[
-                const Divider(height: 1),
+                const Divider(height: 1, indent: 16),
                 ListTile(
                   key: const ValueKey('about-changelog'),
                   leading: const Icon(Icons.article_outlined),
@@ -296,7 +296,7 @@ class _AboutViewState extends State<AboutView> {
                     updateControls.onOpenExternalUrl(_changelogUrl),
                   ),
                 ),
-                const Divider(height: 1),
+                const Divider(height: 1, indent: 16),
                 ListTile(
                   key: const ValueKey('about-download-page'),
                   leading: const Icon(Icons.download_outlined),
@@ -311,18 +311,11 @@ class _AboutViewState extends State<AboutView> {
           ),
         ),
         const SizedBox(height: 16),
-        Text(
-          '本软件由学生开发者制作并维护，为第三方工具，与北京航空航天大学官方无任何利益关系',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 16),
         Card(
           child: Column(
             children: [
               for (final (i, link) in AppLink.aboutLinks.indexed) ...[
-                if (i > 0) const Divider(height: 1),
+                if (i > 0) const Divider(height: 1, indent: 16),
                 ListTile(
                   enabled: !opening,
                   leading: Icon(
@@ -335,7 +328,7 @@ class _AboutViewState extends State<AboutView> {
                   onTap: () => _open(link),
                 ),
               ],
-              const Divider(height: 1),
+              const Divider(height: 1, indent: 16),
               ListTile(
                 leading: const Icon(Icons.privacy_tip_outlined),
                 title: const Text('隐私政策'),
@@ -343,6 +336,17 @@ class _AboutViewState extends State<AboutView> {
                 onTap: () => uiShowPrivacyPolicy(context, bundledPrivacyPolicy),
               ),
             ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Text(
+            '本软件由学生开发者制作并维护，为第三方工具，与北京航空航天大学官方无任何利益关系',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            textAlign: TextAlign.center,
           ),
         ),
       ],

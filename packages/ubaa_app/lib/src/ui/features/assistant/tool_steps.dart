@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../shared/loading.dart' show LoadingGlyph;
+import '../../theme.dart' show UbaaTheme;
 import 'chat_message.dart';
 import 'chat_task.dart' show showReadCardsSheet;
 
@@ -271,7 +273,7 @@ class _ChatDisclosureState extends State<ChatDisclosure> {
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
         color: theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
         clipBehavior: Clip.antiAlias,
         child: DefaultTextStyle(
           style: theme.textTheme.bodySmall!.copyWith(color: muted),
@@ -533,13 +535,7 @@ class _ActivityTraceBarState extends State<ActivityTraceBar> {
     final showBottomCollapse = hasReasoning || steps.length >= 3;
 
     final Widget leading = busy
-        ? SizedBox.square(
-            dimension: 13,
-            child: CircularProgressIndicator(
-              strokeWidth: 1.8,
-              color: colors.primary,
-            ),
-          )
+        ? LoadingGlyph(dimension: 13, color: colors.primary)
         : Icon(
             failed > 0
                 ? Icons.error_outline

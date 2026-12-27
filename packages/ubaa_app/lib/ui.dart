@@ -8,6 +8,7 @@ export 'src/ui/features/bhpan/write_flow.dart'
 
 export 'src/ui/features/cloud_print/access.dart';
 export 'src/ui/features/mail/access.dart';
+export 'src/ui/features/mail/alias_dialog.dart';
 export 'src/ui/features/mail/compose_page.dart';
 export 'src/ui/features/mail/detail_page.dart';
 export 'src/ui/features/mail/inbox_page.dart';

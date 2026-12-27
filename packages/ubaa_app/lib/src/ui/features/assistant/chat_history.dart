@@ -149,7 +149,7 @@ class _ChatHistoryCardState extends State<ChatHistoryCard>
     final rows = card.rows;
     final loan = command == 'loans';
     final visible = rows.take(3);
-    return Card.outlined(
+    return Card(
       margin: const EdgeInsets.only(bottom: 12),
       color: colors.surfaceContainerLow,
       shape: RoundedRectangleBorder(

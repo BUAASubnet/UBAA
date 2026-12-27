@@ -36,7 +36,7 @@ class LedgerCard extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
         decoration: BoxDecoration(
           color: colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
           border: Border.all(
             color: colors.outlineVariant.withValues(alpha: .55),
           ),
@@ -114,7 +114,7 @@ class LedgerCard extends StatelessWidget {
         ),
       },
     };
-    return Card.outlined(
+    return Card(
       margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),

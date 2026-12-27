@@ -1,9 +1,13 @@
+import 'package:clock/clock.dart' show clock;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
-import '../../common/state_panel.dart' show UiStatePanel;
+import '../../common/state_panel.dart' show UiInlineRetry, UiStatePanel;
 import '../../common/tag.dart' show UiTag, UiTagTone;
 import '../../shared/loading.dart' show LoadingPlaceholder;
+import '../../shared/refresh.dart' show PullToRefresh;
+import '../../shared/scroll_gutters.dart' show ScrollGutters;
+import '../../shared/sync_status.dart' show UiSyncStatus;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../theme.dart' show UbaaTheme;
 import '../coursework/spoc_classroom_access.dart' show SpocClassroomAccess;
@@ -30,6 +34,7 @@ class ClassroomView extends StatefulWidget {
 class _ClassroomViewState extends State<ClassroomView> {
   ClassroomCatalog? _catalog;
   Object? _error;
+  DateTime? _updatedAt;
   var _loading = true;
   int _generation = 0;
 
@@ -50,6 +55,7 @@ class _ClassroomViewState extends State<ClassroomView> {
       if (!mounted || generation != _generation) return;
       setState(() {
         _catalog = read.data;
+        _updatedAt = clock.now();
         _loading = false;
       });
     } on Object catch (error) {
@@ -74,14 +80,13 @@ class _ClassroomViewState extends State<ClassroomView> {
         titleSpacing: 4,
         title: const Text('课堂'),
         actions: [
-          IconButton(
-            tooltip: '刷新',
-            onPressed: _loading ? null : _load,
-            icon: const Icon(Icons.refresh),
-          ),
+          UiSyncStatus(busy: _loading, updatedAt: _updatedAt, onRefresh: _load),
         ],
       ),
-      body: _body(theme),
+      body: ScrollGutters(
+        maxWidth: UbaaTheme.pageMaxWidth,
+        child: _body(theme),
+      ),
     );
   }
 
@@ -92,20 +97,23 @@ class _ClassroomViewState extends State<ClassroomView> {
     }
     if (_error != null && catalog == null) {
       final error = _error is UiError ? _error as UiError : null;
-      return ListView(
-        padding: UbaaTheme.pageInsets(context, top: 8, bottom: 24),
-        children: [
-          _CourseHeader(title: widget.courseName),
-          const SizedBox(height: 12),
-          UiStatePanel(
-            icon: Icons.smart_display_outlined,
-            title: '课堂读取失败',
-            detail: error?.message ?? '请稍后重试',
-            error: error,
-            action: '重试',
-            onAction: _load,
-          ),
-        ],
+      return PullToRefresh(
+        onRefresh: _load,
+        child: ListView(
+          padding: UbaaTheme.pageInsets(context, top: 8, bottom: 24),
+          children: [
+            _CourseHeader(title: widget.courseName),
+            const SizedBox(height: 12),
+            UiStatePanel(
+              icon: Icons.smart_display_outlined,
+              title: '课堂读取失败',
+              detail: error?.message ?? '请稍后重试',
+              error: error,
+              action: '重试',
+              onAction: _load,
+            ),
+          ],
+        ),
       );
     }
     if (catalog == null) return const SizedBox.shrink();
@@ -115,6 +123,7 @@ class _ClassroomViewState extends State<ClassroomView> {
       courseName: widget.courseName,
       onRefresh: _load,
       stale: _error != null,
+      error: _error is UiError ? _error as UiError : null,
       header: _CourseHeader(
         title: uiNonBlank(catalog.title) ?? widget.courseName,
         term: uiNonBlank(catalog.termName),
@@ -136,6 +145,7 @@ class ClassroomSessionList extends StatefulWidget {
     required this.onRefresh,
     this.header,
     this.stale = false,
+    this.error,
   });
   final SpocClassroomAccess access;
   final ClassroomCatalog catalog;
@@ -145,6 +155,7 @@ class ClassroomSessionList extends StatefulWidget {
 
   /// 刷新失败、显示的是上次读到的目录。
   final bool stale;
+  final UiError? error;
 
   @override
   State<ClassroomSessionList> createState() => _ClassroomSessionListState();
@@ -173,6 +184,7 @@ class _ClassroomSessionListState extends State<ClassroomSessionList> {
     super.didUpdateWidget(old);
     if (old.catalog != widget.catalog ||
         old.stale != widget.stale ||
+        old.error != widget.error ||
         old.header != widget.header ||
         old.courseName != widget.courseName) {
       _rebuildEntries();
@@ -210,7 +222,7 @@ class _ClassroomSessionListState extends State<ClassroomSessionList> {
       if (widget.header case final header?) (_) => header,
       if (widget.stale) ...[
         (_) => const SizedBox(height: 12),
-        (_) => _StaleBanner(onRetry: widget.onRefresh),
+        (_) => _StaleBanner(onRetry: widget.onRefresh, error: widget.error),
       ],
       for (final session in live) ...[
         (_) => const SizedBox(height: 12),
@@ -247,11 +259,10 @@ class _ClassroomSessionListState extends State<ClassroomSessionList> {
   }
 
   @override
-  Widget build(BuildContext context) => RefreshIndicator(
+  Widget build(BuildContext context) => PullToRefresh(
     onRefresh: widget.onRefresh,
     child: ListView.builder(
       key: const ValueKey('spoc-classroom-sessions'),
-      physics: const AlwaysScrollableScrollPhysics(),
       padding: UbaaTheme.pageInsets(context, top: 8, bottom: 24),
       itemCount: _entries.length,
       itemBuilder: (context, index) => _entries[index](context),
@@ -298,8 +309,9 @@ class _CourseHeader extends StatelessWidget {
 }
 
 class _StaleBanner extends StatelessWidget {
-  const _StaleBanner({required this.onRetry});
+  const _StaleBanner({required this.onRetry, this.error});
   final VoidCallback onRetry;
+  final UiError? error;
 
   @override
   Widget build(BuildContext context) {
@@ -310,13 +322,10 @@ class _StaleBanner extends StatelessWidget {
         color: colors.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
       ),
-      child: Row(
-        children: [
-          Icon(Icons.info_outline, size: 18, color: colors.onSurfaceVariant),
-          const SizedBox(width: 8),
-          const Expanded(child: Text('刷新失败，显示的是上次读取的内容')),
-          TextButton(onPressed: onRetry, child: const Text('重试')),
-        ],
+      child: UiInlineRetry(
+        message: '刷新失败，显示的是上次读取的内容',
+        error: error,
+        onRetry: onRetry,
       ),
     );
   }
@@ -340,13 +349,11 @@ class _LiveCard extends StatelessWidget {
       ?uiNonBlank(session.room),
       ?uiNonBlank(session.lecturer),
     ];
-    return Card.outlined(
-      margin: EdgeInsets.zero,
+    return Card(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
         side: BorderSide(color: colors.error.withValues(alpha: .45)),
       ),
-      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onOpen,
         child: Padding(

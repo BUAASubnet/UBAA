@@ -223,7 +223,7 @@ void main() {
       if (!next.readGate!.isCompleted) next.readGate!.complete([]);
       await tester.pump();
     }
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   for (final (changeAccount, replaceService, label) in [
     (false, false, '恢复连接后继续显示打印设置'),

@@ -9,6 +9,8 @@ import '../../common/chip_strip.dart';
 import '../../common/detail_fields.dart';
 import '../../common/state_panel.dart';
 import '../../common/tag.dart';
+import '../../shared/app_bar_slot.dart'
+    show UiUtilitySyncScope, UiUtilitySyncState;
 import '../../shared/create_button.dart';
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/date_range.dart';
@@ -19,6 +21,7 @@ import '../../shared/feedback.dart';
 import '../../shared/image_viewer.dart' show UiZoomableImage;
 import '../../shared/loading.dart';
 import '../../shared/refresh.dart';
+import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../../shared/when.dart';
 import '../../theme.dart';
 import 'access.dart';
@@ -62,6 +65,7 @@ class RepairView extends StatefulWidget {
 }
 
 class _RepairViewState extends State<RepairView> {
+  static const _syncKey = 'repair';
   late DateTime _repairStart;
   late DateTime _repairEnd;
   late DateTime _requestStart;
@@ -120,6 +124,12 @@ class _RepairViewState extends State<RepairView> {
   }
 
   @override
+  void deactivate() {
+    UiUtilitySyncScope.publish(context, _syncKey, null);
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
     _revision++;
     _scope.value++;
@@ -165,6 +175,8 @@ class _RepairViewState extends State<RepairView> {
     _kind = kind;
     unawaited(_load(reset: true));
   }
+
+  Future<void> _refresh() => _load();
 
   Future<bool> _load({bool reset = false}) async {
     final access = widget.access;
@@ -407,14 +419,24 @@ class _RepairViewState extends State<RepairView> {
 
   @override
   Widget build(BuildContext context) {
+    final hasScope = UiUtilitySyncScope.hasScope(context);
     final access = widget.access;
     if (access == null) {
+      if (hasScope) UiUtilitySyncScope.publish(context, _syncKey, null);
       return widget.connecting
           ? const LoadingPlaceholder()
           : const UiStatePanel(icon: Icons.block_outlined, title: '此版本暂不支持随手拍');
     }
     final empty = _records.isEmpty;
     final busy = _loading || widget.connecting;
+    if (hasScope) {
+      UiUtilitySyncScope.publish(
+        context,
+        _syncKey,
+        UiUtilitySyncState(onRefresh: _refresh, busy: busy),
+      );
+    }
+    final showInlineRefresh = !uiIsTouchPlatform(context) && !hasScope;
     final headers = <Widget>[
       Row(
         children: [
@@ -445,17 +467,11 @@ class _RepairViewState extends State<RepairView> {
               ],
             ),
           ),
-          if (Theme.of(context).platform
-              case TargetPlatform.macOS ||
-                  TargetPlatform.windows ||
-                  TargetPlatform.linux ||
-                  TargetPlatform.fuchsia)
+          if (showInlineRefresh)
             IconButton(
               tooltip: '刷新',
               onPressed: busy ? null : () => _load(),
-              icon: _loading && !empty
-                  ? const LoadingGlyph()
-                  : const Icon(Icons.refresh),
+              icon: const Icon(Icons.refresh),
             ),
         ],
       ),
@@ -468,11 +484,8 @@ class _RepairViewState extends State<RepairView> {
             onRetry: busy ? null : () => _load(),
           ),
         )
-      else if (empty && busy)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 12),
-          child: LoadingPlaceholder(compact: true),
-        )
+      else if (busy && (empty || showInlineRefresh))
+        const LoadingPlaceholder(compact: true)
       else if (empty)
         const UiStatePanel(
           compact: true,

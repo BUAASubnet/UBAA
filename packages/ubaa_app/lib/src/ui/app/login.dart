@@ -271,6 +271,7 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
                           ),
                           const SizedBox(height: 8),
                           _PrivacyAgreementRow(
+                            accepted: widget.privacyAccepted,
                             checked: widget.privacyAccepted || _privacyChecked,
                             onChanged:
                                 widget.privacyAccepted ||
@@ -453,40 +454,52 @@ class _LoginOption extends StatelessWidget {
     child: InkWell(
       onTap: enabled ? () => onChanged(!value) : null,
       borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(end: 12),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            // 整行统一处理鼠标和键盘，复选框只呈现勾选及禁用状态。
-            ExcludeFocus(
-              child: IgnorePointer(
-                child: Checkbox(
-                  value: value,
-                  onChanged: enabled
-                      ? (value) => onChanged(value ?? false)
-                      : null,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 40),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              // 整行统一处理鼠标和键盘，收紧复选框内置空白使左右视觉边缘与输入框对齐。
+              ExcludeFocus(
+                child: IgnorePointer(
+                  child: SizedBox.square(
+                    dimension: 20,
+                    child: Checkbox(
+                      value: value,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: const VisualDensity(
+                        horizontal: -4,
+                        vertical: -4,
+                      ),
+                      onChanged: enabled
+                          ? (value) => onChanged(value ?? false)
+                          : null,
+                    ),
+                  ),
                 ),
               ),
-            ),
-            Text(label),
-          ],
+              const SizedBox(width: 8),
+              Text(label),
+            ],
+          ),
         ),
       ),
     ),
   );
 }
 
-/// 登录按钮下方的隐私政策勾选行：复选框、说明文字和政策链接排成一句。
-///
-/// 点说明文字等同于点复选框；已接受当前版本时保持勾选外观但不可取消。
+/// 登录按钮下方的隐私政策行：未同意当前版本时展示复选框，已同意后转为静态说明与链接，避免假激活死复选框。
 class _PrivacyAgreementRow extends StatelessWidget {
   const _PrivacyAgreementRow({
+    required this.accepted,
     required this.checked,
     required this.onChanged,
     required this.onOpenPolicy,
   });
 
+  final bool accepted;
   final bool checked;
   final ValueChanged<bool>? onChanged;
   final VoidCallback onOpenPolicy;
@@ -497,6 +510,29 @@ class _PrivacyAgreementRow extends StatelessWidget {
     final style = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
+    final policyLink = Semantics(
+      link: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+        onTap: onOpenPolicy,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            '《隐私政策》',
+            style: style?.copyWith(color: theme.colorScheme.primary),
+          ),
+        ),
+      ),
+    );
+    if (accepted) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(child: Text('已阅读并同意', style: style)),
+          policyLink,
+        ],
+      );
+    }
     final toggle = onChanged == null ? null : () => onChanged!(!checked);
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -505,10 +541,7 @@ class _PrivacyAgreementRow extends StatelessWidget {
           dimension: 32,
           child: Checkbox(
             value: checked,
-            // 已接受时仍显示为正常勾选，只是不响应点击。
-            onChanged: onChanged == null
-                ? (_) {}
-                : (v) => onChanged!(v ?? false),
+            onChanged: onChanged == null ? null : (v) => onChanged!(v ?? false),
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             visualDensity: VisualDensity.compact,
             semanticLabel: '我已阅读并同意《隐私政策》',
@@ -521,20 +554,7 @@ class _PrivacyAgreementRow extends StatelessWidget {
             child: ExcludeSemantics(child: Text('我已阅读并同意', style: style)),
           ),
         ),
-        Semantics(
-          link: true,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
-            onTap: onOpenPolicy,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                '《隐私政策》',
-                style: style?.copyWith(color: theme.colorScheme.primary),
-              ),
-            ),
-          ),
-        ),
+        policyLink,
       ],
     );
   }

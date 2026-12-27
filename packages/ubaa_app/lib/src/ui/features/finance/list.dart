@@ -387,7 +387,7 @@ class _FinanceMonth extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
               child: Text(note, style: theme.textTheme.bodySmall),
             ),
-          Card.outlined(
+          Card(
             margin: EdgeInsets.zero,
             clipBehavior: Clip.antiAlias,
             child: Column(

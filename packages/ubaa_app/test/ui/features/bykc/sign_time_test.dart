@@ -200,7 +200,7 @@ void main() {
           await tester.pump();
           expect(find.text('退选'), detail ? findsOneWidget : findsNothing);
           final button = find.widgetWithText(
-            detail ? OutlinedButton : FilledButton,
+            FilledButton,
             detail ? '博雅$label' : label,
           );
           await tester.ensureVisible(button);

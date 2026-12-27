@@ -219,10 +219,8 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
 
   Future<void> _editAgendaItem(int index, AiAgendaProposal base) async {
     final current = _effectiveAgenda(index, base);
-    final result = await showModalBottomSheet<AiApprovalEdit>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
+    final result = await showUiSheet<AiApprovalEdit>(
+      context,
       builder: (_) => _AgendaEditSheet(index: index, proposal: current),
     );
     if (result != null && mounted) {
@@ -602,7 +600,7 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
               color: colors.errorContainer.withValues(alpha: .75),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -628,7 +626,7 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
         ],
         const SizedBox(height: 8),
         Text(
-          '发件人：${mail.sender}',
+          '发件人：${req.from?.trim().isNotEmpty == true ? req.from!.trim() : mail.sender}',
           style: theme.textTheme.bodySmall?.copyWith(
             color: colors.onSurfaceVariant,
           ),
@@ -663,7 +661,7 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
               color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
               border: Border.all(
                 color: colors.outlineVariant.withValues(alpha: .5),
               ),
@@ -832,7 +830,7 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
               color: colors.errorContainer.withValues(alpha: .75),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -978,18 +976,12 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
         border: Border.all(color: colors.outlineVariant.withValues(alpha: .5)),
       ),
       child: Row(
         children: [
-          SizedBox.square(
-            dimension: 15,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: colors.primary,
-            ),
-          ),
+          LoadingGlyph(dimension: 15, color: colors.primary),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -1086,7 +1078,7 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
       padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
         border: Border.all(
           color: (undone ? colors.outlineVariant : colors.primary).withValues(
             alpha: .28,
@@ -1165,7 +1157,7 @@ Widget _pill(
   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
   decoration: BoxDecoration(
     color: background,
-    borderRadius: BorderRadius.circular(10),
+    borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
   ),
   child: Text(
     text,
@@ -1282,99 +1274,80 @@ class _AgendaEditSheetState extends State<_AgendaEditSheet> {
   @override
   Widget build(BuildContext context) {
     final isTask = widget.proposal.isTask;
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
     final course = _clearCourse ? null : widget.proposal.courseName;
     final validRange = isTask || (_end != null && _end!.isAfter(_start));
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + bottom),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                isTask ? '修改待办' : '修改日程',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _title,
-                decoration: const InputDecoration(
-                  labelText: '标题',
-                  border: OutlineInputBorder(),
-                ),
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 12),
-              if (!isTask)
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('全天'),
-                  value: _allDay,
-                  onChanged: (value) => setState(() {
-                    _allDay = value;
-                    if (value) {
-                      _start = DateTime(_start.year, _start.month, _start.day);
-                      _end = _start.add(const Duration(days: 1));
-                    }
-                  }),
-                ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(isTask ? '截止时间' : '开始时间'),
-                subtitle: Text(
-                  '${_formatDateLabel(_start)} ${_allDay && !isTask ? '00:00' : uiClock(_start)}',
-                ),
-                trailing: const Icon(Icons.schedule_outlined),
-                onTap: () => _pickDateTime(isEnd: false),
-              ),
-              if (!isTask)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('结束时间'),
-                  subtitle: Text(
-                    _end == null
-                        ? '未设置'
-                        : '${_formatDateLabel(_end!)} ${_allDay ? '00:00' : uiClock(_end!)}',
-                  ),
-                  trailing: const Icon(Icons.schedule_outlined),
-                  onTap: () => _pickDateTime(isEnd: true),
-                ),
-              if (course != null && course.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
-                    children: [
-                      const Text('关联课程：'),
-                      InputChip(
-                        label: Text(course),
-                        onDeleted: () => setState(() => _clearCourse = true),
-                      ),
-                    ],
-                  ),
-                ),
-              TextField(
-                controller: _note,
-                decoration: const InputDecoration(
-                  labelText: '备注（可选）',
-                  border: OutlineInputBorder(),
-                ),
-                maxLines: 2,
-              ),
-              const SizedBox(height: 14),
-              FilledButton(
-                onPressed: _title.text.trim().isEmpty || !validRange
-                    ? null
-                    : _save,
-                child: const Text('应用修改'),
-              ),
-            ],
-          ),
-        ),
+    return UiSheetBody(
+      title: isTask ? '修改待办' : '修改日程',
+      primaryAction: FilledButton(
+        onPressed: _title.text.trim().isEmpty || !validRange ? null : _save,
+        child: const Text('应用修改'),
       ),
+      children: [
+        TextField(
+          controller: _title,
+          decoration: const InputDecoration(labelText: '标题'),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 12),
+        if (!isTask)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('全天'),
+            value: _allDay,
+            onChanged: (value) => setState(() {
+              _allDay = value;
+              if (value) {
+                _start = DateTime(_start.year, _start.month, _start.day);
+                _end = _start.add(const Duration(days: 1));
+              }
+            }),
+          ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(isTask ? '截止时间' : '开始时间'),
+          subtitle: Text(
+            '${_formatDateLabel(_start)} ${_allDay && !isTask ? '00:00' : uiClock(_start)}',
+          ),
+          trailing: const Icon(Icons.schedule_outlined),
+          onTap: () => _pickDateTime(isEnd: false),
+        ),
+        if (!isTask)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('结束时间'),
+            subtitle: Text(
+              _end == null
+                  ? '未设置'
+                  : '${_formatDateLabel(_end!)} ${_allDay ? '00:00' : uiClock(_end!)}',
+            ),
+            trailing: const Icon(Icons.schedule_outlined),
+            onTap: () => _pickDateTime(isEnd: true),
+          ),
+        if (course != null && course.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                const Text('关联课程：'),
+                Flexible(
+                  child: InputChip(
+                    label: Text(
+                      course,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onDeleted: () => setState(() => _clearCourse = true),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        TextField(
+          controller: _note,
+          decoration: const InputDecoration(labelText: '备注（可选）'),
+          maxLines: 2,
+        ),
+      ],
     );
   }
 }

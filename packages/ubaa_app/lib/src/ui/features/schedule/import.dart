@@ -2,6 +2,7 @@ import '../../shared/feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../common/state_panel.dart';
+import '../../theme.dart';
 
 /// 正常同步不占用课表空间，仅在失败时提供恢复入口。
 class ScheduleRefreshError extends StatelessWidget {
@@ -37,8 +38,12 @@ class ScheduleRefreshError extends StatelessWidget {
         ? '设备空间不足，请清理后重试'
         : '课表刷新失败，请重试';
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: UiInlineRetry(message: message, onRetry: () => _retry(context)),
+      padding: UbaaTheme.pageInsets(context, top: 4, bottom: 4),
+      child: UiInlineRetry(
+        message: message,
+        error: state?.error,
+        onRetry: () => _retry(context),
+      ),
     );
   }
 }

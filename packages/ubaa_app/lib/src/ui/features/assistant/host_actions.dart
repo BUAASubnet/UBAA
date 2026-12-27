@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../shared/dialogs/date_range.dart';
 import '../../shared/dialogs/scope_boundary.dart';
+import '../../shared/dialogs/sheet.dart';
 import '../spoc_classroom/classroom_format.dart';
 import '../spoc_classroom/player_page.dart';
 
@@ -80,18 +81,22 @@ class AssistantActions implements AssistantHostActions {
     if (items.length == 1) return items.single;
     if (!await current() || !context.mounted) return null;
     onInteraction?.call();
-    final answer = await showDialog<T>(
-      context: context,
+    final answer = await showUiSheet<T>(
+      context,
       builder: (context) => UiScopeBoundary(
         generation: generation,
-        child: SimpleDialog(
-          title: Text(title),
+        child: UiSheetBody(
+          title: title,
           children: [
-            for (final item in items)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, item),
-                child: Text(label(item)),
+            for (var index = 0; index < items.length; index++) ...[
+              if (index > 0) const Divider(height: 1),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(label(items[index])),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.pop(context, items[index]),
               ),
+            ],
           ],
         ),
       ),

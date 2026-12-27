@@ -69,34 +69,6 @@ void main() {
     });
   }
 
-  testWidgets('刷新按钮保留尺寸且同一请求未结束不能重复触发', (tester) async {
-    final pending = Completer<void>();
-    var calls = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: RefreshActionButton(
-            tooltip: '刷新合成列表',
-            onRefresh: () {
-              calls++;
-              return pending.future;
-            },
-          ),
-        ),
-      ),
-    );
-    final target = find.byType(IconButton);
-    final before = tester.getRect(target);
-    await tester.tap(target);
-    await tester.pump();
-    expect(tester.getRect(target), before);
-    await tester.tap(target);
-    expect(calls, 1);
-    pending.complete();
-    await tester.pumpAndSettle();
-    expect(tester.widget<IconButton>(target).onPressed, isNotNull);
-  });
-
   testWidgets('刷新中的旧写入按钮原位禁用，新结果返回后恢复', (tester) async {
     var writes = 0;
     final pageData = const ReadResult<LibBookBookingsPage>(

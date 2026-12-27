@@ -115,12 +115,18 @@ AppBar uiShellHeader(
             return const SizedBox.shrink();
           },
         ),
-      syncStatus,
-      if (trailingAction != null)
+      if (trailingAction == null)
+        Padding(
+          padding: EdgeInsets.only(right: pagePadding),
+          child: syncStatus,
+        )
+      else ...<Widget>[
+        syncStatus,
         Padding(
           padding: EdgeInsets.only(right: pagePadding),
           child: trailingAction,
         ),
+      ],
     ],
   );
 }

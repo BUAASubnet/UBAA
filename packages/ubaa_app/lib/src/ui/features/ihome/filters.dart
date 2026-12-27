@@ -35,44 +35,40 @@ extension _IhomeFilters on _IhomeViewState {
         ),
       ),
     if (_scope == IhomeScope.public || _scope == IhomeScope.mine)
-      Padding(
+      UiChipStrip(
         padding: const EdgeInsets.only(top: 8, bottom: 4),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            spacing: 8,
-            children: [
-              _IhomeMenuChip<IhomeFilter>(
-                tooltip: '排序与状态',
-                icon: Icons.sort,
-                value: _filter,
-                options: _sortOptions,
-                onSelected: _busy.isNotEmpty
-                    ? null
-                    : (v) {
-                        _setFilter(v);
-                        unawaited(_load(reset: true));
-                      },
-              ),
-              if (_scope == IhomeScope.public && _config != null)
-                _IhomeMenuChip<int>(
-                  tooltip: '分类',
-                  icon: Icons.category_outlined,
-                  value: _category ?? 0,
-                  options: [
-                    (0, '全部分类'),
-                    for (final c in _config!.categories) (c.id, c.name),
-                  ],
-                  onSelected: _busy.isNotEmpty
-                      ? null
-                      : (v) {
-                          _setCategory(v);
-                          unawaited(_load(reset: true));
-                        },
-                ),
-            ],
+        bleed: true,
+        spacing: 8,
+        children: [
+          _IhomeMenuChip<IhomeFilter>(
+            tooltip: '排序与状态',
+            icon: Icons.sort,
+            value: _filter,
+            options: _sortOptions,
+            onSelected: _busy.isNotEmpty
+                ? null
+                : (v) {
+                    _setFilter(v);
+                    unawaited(_load(reset: true));
+                  },
           ),
-        ),
+          if (_scope == IhomeScope.public && _config != null)
+            _IhomeMenuChip<int>(
+              tooltip: '分类',
+              icon: Icons.category_outlined,
+              value: _category ?? 0,
+              options: [
+                (0, '全部分类'),
+                for (final c in _config!.categories) (c.id, c.name),
+              ],
+              onSelected: _busy.isNotEmpty
+                  ? null
+                  : (v) {
+                      _setCategory(v);
+                      unawaited(_load(reset: true));
+                    },
+            ),
+        ],
       ),
   ];
 }

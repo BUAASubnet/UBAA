@@ -3,6 +3,7 @@ import 'package:ubaa_app/domain.dart';
 
 import '../../common/state_panel.dart' show UiInlineRetry, UiStatePanel;
 import '../../shared/loading.dart' show LoadingPlaceholder;
+import '../../shared/refresh.dart' show PullToRefresh, RefreshViewport;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../theme.dart' show UbaaTheme;
 import '../coursework/spoc_classroom_access.dart' show SpocClassroomAccess;
@@ -88,10 +89,10 @@ class _CourseClassroomTabState extends State<CourseClassroomTab>
     if (ok.isEmpty) {
       final error = failed.firstOrNull?.error ?? reads.first.error;
       final ui = error is UiError ? error : null;
-      return ListView(
-        padding: UbaaTheme.pageInsets(context, top: 12),
-        children: [
-          UiStatePanel(
+      return PullToRefresh(
+        onRefresh: _load,
+        child: RefreshViewport(
+          child: UiStatePanel(
             icon: Icons.smart_display_outlined,
             title: failed.isEmpty ? '暂无课堂' : '课堂读取失败',
             detail: ui?.message ?? '请稍后重试',
@@ -99,7 +100,7 @@ class _CourseClassroomTabState extends State<CourseClassroomTab>
             action: '重试',
             onAction: _loading ? null : _load,
           ),
-        ],
+        ),
       );
     }
     final index = _selected.clamp(0, ok.length - 1);

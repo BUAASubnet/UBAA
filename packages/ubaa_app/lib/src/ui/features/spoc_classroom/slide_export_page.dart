@@ -5,10 +5,12 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/chip_strip.dart' show UiChipStrip;
 import '../../common/error_card.dart' show FriendlyErrorCard;
 import '../../common/state_panel.dart' show UiStatePanel;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
 import '../../shared/image_viewer.dart' show showUiImageViewer;
+import '../../theme.dart' show UbaaTheme;
 import 'classroom_format.dart' show mediaClock;
 
 /// 课堂回放 PPT 智能清洗筛选与导出 PDF 页面。
@@ -42,7 +44,7 @@ class ClassroomSlideExportPage extends StatefulWidget {
 enum _SlideAction { excludeBefore, excludeAfter, inspect }
 
 class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
-  static const _cardRadius = 10.0;
+  static const _cardRadius = UbaaTheme.controlRadius;
   static const _cardBorderInset = 2.0;
 
   ClassroomSlideExportSession? _session;
@@ -158,13 +160,22 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
     });
   }
 
-  void _selectAllAvailable() {
+  void _clearOverridesWhere(bool Function(ClassroomSlideExportItem) test) {
     final items = _session?.items;
-    if (items == null || _exporting) return;
+    if (items == null) return;
+    for (final item in items) {
+      if (test(item)) _manualOverrides.remove(item.index);
+    }
+  }
+
+  void _selectAllAvailable() {
+    if (_session == null || _exporting) return;
     setState(() {
-      for (final item in items) {
-        if (item.isAvailable) _manualOverrides[item.index] = true;
-      }
+      _excludeSignin = false;
+      _foldDuplicates = false;
+      _excludeDarkBlank = false;
+      _excludeOtherQr = false;
+      _manualOverrides.clear();
     });
   }
 
@@ -269,20 +280,23 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
       final error = _error;
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: error is UiError
-              ? FriendlyErrorCard(
-                  error: error,
-                  allowManualRetry: true,
-                  onRetry: _load,
-                )
-              : UiStatePanel(
-                  icon: Icons.cloud_off,
-                  title: 'PPT 读取失败',
-                  detail: '请检查网络后重试',
-                  action: '重试',
-                  onAction: _load,
-                ),
+          padding: UbaaTheme.pageInsets(context),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: error is UiError
+                ? FriendlyErrorCard(
+                    error: error,
+                    allowManualRetry: true,
+                    onRetry: _load,
+                  )
+                : UiStatePanel(
+                    icon: Icons.cloud_off,
+                    title: 'PPT 读取失败',
+                    detail: '请检查网络后重试',
+                    action: '重试',
+                    onAction: _load,
+                  ),
+          ),
         ),
       );
     }
@@ -386,32 +400,41 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
     final dupCount = items.where((e) => e.duplicateOfNext).length;
     final darkCount = items.where((e) => e.isDarkBlank).length;
     final otherQrCount = items.where((e) => e.hasOtherQr).length;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-      child: Wrap(
+    return SizedBox(
+      width: double.infinity,
+      child: UiChipStrip(
         spacing: 8,
-        runSpacing: 6,
+        padding: UbaaTheme.pageInsets(context, top: 8, bottom: 8),
         children: [
           FilterChip(
             label: Text('排除签到页 ($signinCount)'),
             selected: _excludeSignin,
             onSelected: _exporting
                 ? null
-                : (v) => setState(() => _excludeSignin = v),
+                : (v) => setState(() {
+                    _excludeSignin = v;
+                    _clearOverridesWhere((e) => e.isIclassSignin);
+                  }),
           ),
           FilterChip(
             label: Text('折叠连续重复 ($dupCount)'),
             selected: _foldDuplicates,
             onSelected: _exporting
                 ? null
-                : (v) => setState(() => _foldDuplicates = v),
+                : (v) => setState(() {
+                    _foldDuplicates = v;
+                    _clearOverridesWhere((e) => e.duplicateOfNext);
+                  }),
           ),
           FilterChip(
             label: Text('排除黑屏/无信号 ($darkCount)'),
             selected: _excludeDarkBlank,
             onSelected: _exporting
                 ? null
-                : (v) => setState(() => _excludeDarkBlank = v),
+                : (v) => setState(() {
+                    _excludeDarkBlank = v;
+                    _clearOverridesWhere((e) => e.isDarkBlank);
+                  }),
           ),
           if (otherQrCount > 0)
             FilterChip(
@@ -419,12 +442,18 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
               selected: _excludeOtherQr,
               onSelected: _exporting
                   ? null
-                  : (v) => setState(() => _excludeOtherQr = v),
+                  : (v) => setState(() {
+                      _excludeOtherQr = v;
+                      _clearOverridesWhere((e) => e.hasOtherQr);
+                    }),
             ),
-          ActionChip(label: const Text('全选'), onPressed: _selectAllAvailable),
+          ActionChip(
+            label: const Text('全选'),
+            onPressed: _exporting ? null : _selectAllAvailable,
+          ),
           ActionChip(
             label: const Text('恢复智能筛选'),
-            onPressed: _resetSmartFilters,
+            onPressed: _exporting ? null : _resetSmartFilters,
           ),
         ],
       ),
@@ -434,7 +463,7 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
   Widget _partialWarning(BuildContext context, int failedCount) => Container(
     width: double.infinity,
     color: Theme.of(context).colorScheme.surfaceContainerHighest,
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+    padding: UbaaTheme.pageInsets(context, top: 6, bottom: 6),
     child: Text(
       '有 $failedCount 张 PPT 原图下载失败，已跳过并保留其余可用页面',
       style: Theme.of(context).textTheme.bodySmall,
@@ -443,6 +472,7 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
 
   Widget _grid(BuildContext context, ClassroomSlideExportSession session) {
     final items = session.items;
+    final gutter = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
     return LayoutBuilder(
       builder: (context, box) {
         final columns = box.maxWidth >= 900
@@ -452,13 +482,13 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
             : 2;
         final tileWidth = math.max(
           0.0,
-          (box.maxWidth - 24.0 - 10.0 * (columns - 1)) / columns,
+          (box.maxWidth - gutter * 2 - 10.0 * (columns - 1)) / columns,
         );
         final innerWidth = math.max(0.0, tileWidth - _cardBorderInset * 2);
         final textScale = MediaQuery.textScalerOf(context).scale(12) / 12;
         final footerHeight = math.max(36.0, 20.0 * textScale + 16.0);
         return GridView.builder(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+          padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 16),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
             crossAxisSpacing: 10,
@@ -700,7 +730,7 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
             if (_exporting)
               LinearProgressIndicator(value: exportFraction, minHeight: 3),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+              padding: UbaaTheme.pageInsets(context, top: 10, bottom: 10),
               child: Row(
                 children: [
                   Expanded(

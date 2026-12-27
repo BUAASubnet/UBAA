@@ -141,6 +141,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('课程资料'), findsOneWidget);
   });
+
+  testWidgets('校园与我的跨标签同时打开云盘时各自路由独立处理逐级返回不串台', (tester) async {
+    tester.view.physicalSize = const Size(1100, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: ShellFixture(
+          initialDestination: UiDestination.campus,
+          bhpanService: Files(),
+        ).build(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 在「校园」打开云盘并进入子目录「课程资料」。
+    await tester.tap(find.text('云盘'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('课程资料'));
+    await tester.pumpAndSettle();
+    expect(find.text('这个文件夹是空的'), findsOneWidget);
+
+    // 切到「我的」打开第二个云盘实例（停留在根目录），随后关闭它。
+    await tester.tap(find.text('synthetic'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('me-metric-cloud')));
+    await tester.pumpAndSettle();
+    expect(find.text('报告.txt'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('me-metric-cloud')), findsOneWidget);
+
+    // 切回「校园」：此前进入子目录的云盘实例返回应先退回云盘根目录，而不是直接退出云盘。
+    await tester.tap(find.widgetWithText(ListTile, '校园'));
+    await tester.pumpAndSettle();
+    expect(find.text('这个文件夹是空的'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('报告.txt'), findsOneWidget);
+  });
 }
 
 class _RecycleFiles extends Files {

@@ -146,48 +146,44 @@ class _AiChatComposerState extends State<AiChatComposer> {
         filePicker != null &&
         widget.files!.picking == false &&
         widget.files!.items.length < ChatFiles.maxCount;
-    return Focus(
-      canRequestFocus: false,
-      descendantsAreFocusable: false,
-      child: Container(
-        key: const ValueKey('ai-attach-tray'),
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: colors.outlineVariant.withValues(alpha: .45),
-            ),
+    return Container(
+      key: const ValueKey('ai-attach-tray'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: colors.outlineVariant.withValues(alpha: .45),
           ),
         ),
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _attachOption(
-              context,
-              icon: Icons.add_photo_alternate_outlined,
-              label: '添加图片',
-              onPressed: canPickImage
-                  ? () {
-                      _closeTray();
-                      widget.images.pick(context, imagePicker);
-                    }
-                  : null,
-            ),
-            _attachOption(
-              context,
-              icon: Icons.attach_file_rounded,
-              label: '添加文件',
-              onPressed: canPickFile
-                  ? () {
-                      _closeTray();
-                      widget.files!.pick(context, filePicker);
-                    }
-                  : null,
-            ),
-          ],
-        ),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          _attachOption(
+            context,
+            icon: Icons.add_photo_alternate_outlined,
+            label: '添加图片',
+            onPressed: canPickImage
+                ? () {
+                    _closeTray();
+                    widget.images.pick(context, imagePicker);
+                  }
+                : null,
+          ),
+          _attachOption(
+            context,
+            icon: Icons.attach_file_rounded,
+            label: '添加文件',
+            onPressed: canPickFile
+                ? () {
+                    _closeTray();
+                    widget.files!.pick(context, filePicker);
+                  }
+                : null,
+          ),
+        ],
       ),
     );
   }
@@ -231,49 +227,37 @@ class _AiChatComposerState extends State<AiChatComposer> {
         widget.files!.items.length < ChatFiles.maxCount;
 
     if (imagePicker != null && filePicker != null) {
-      return Focus(
-        canRequestFocus: false,
-        descendantsAreFocusable: false,
-        child: IconButton(
-          key: const ValueKey('ai-attach-menu'),
-          tooltip: _attachTrayOpen ? '收起附件选项' : '添加图片或文件',
-          isSelected: _attachTrayOpen,
-          onPressed: canPickImage || canPickFile
-              ? () => setState(() => _attachTrayOpen = !_attachTrayOpen)
-              : null,
-          icon: AnimatedRotation(
-            turns: _attachTrayOpen ? 0.125 : 0,
-            duration: const Duration(milliseconds: 160),
-            child: const Icon(Icons.add_rounded),
-          ),
+      return IconButton(
+        key: const ValueKey('ai-attach-menu'),
+        tooltip: _attachTrayOpen ? '收起附件选项' : '添加图片或文件',
+        isSelected: _attachTrayOpen,
+        onPressed: canPickImage || canPickFile
+            ? () => setState(() => _attachTrayOpen = !_attachTrayOpen)
+            : null,
+        icon: AnimatedRotation(
+          turns: _attachTrayOpen ? 0.125 : 0,
+          duration: const Duration(milliseconds: 160),
+          child: const Icon(Icons.add_rounded),
         ),
       );
     }
 
     if (imagePicker != null) {
-      return Focus(
-        canRequestFocus: false,
-        descendantsAreFocusable: false,
-        child: IconButton(
-          tooltip: '添加图片',
-          icon: const Icon(Icons.add_rounded),
-          onPressed: canPickImage
-              ? () => widget.images.pick(context, imagePicker)
-              : null,
-        ),
+      return IconButton(
+        tooltip: '添加图片',
+        icon: const Icon(Icons.add_rounded),
+        onPressed: canPickImage
+            ? () => widget.images.pick(context, imagePicker)
+            : null,
       );
     }
 
-    return Focus(
-      canRequestFocus: false,
-      descendantsAreFocusable: false,
-      child: IconButton(
-        tooltip: '添加文件',
-        icon: const Icon(Icons.add_rounded),
-        onPressed: canPickFile
-            ? () => widget.files!.pick(context, filePicker)
-            : null,
-      ),
+    return IconButton(
+      tooltip: '添加文件',
+      icon: const Icon(Icons.add_rounded),
+      onPressed: canPickFile
+          ? () => widget.files!.pick(context, filePicker)
+          : null,
     );
   }
 
@@ -294,7 +278,7 @@ class _AiChatComposerState extends State<AiChatComposer> {
           filled: false,
           isDense: true,
           contentPadding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
-          hintText: widget.waiting ? '发送新消息将取消当前步骤' : null,
+          hintText: widget.waiting ? '发送新消息将取消当前步骤' : '输入问题…',
         ),
       ),
     );
