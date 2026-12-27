@@ -14,9 +14,9 @@ import sys
 DS = {"type": "grafana-postgresql-datasource", "uid": "ubaa-postgres"}
 DIAGNOSTICS_DS = {"type": "grafana-postgresql-datasource", "uid": "ubaa-diagnostics"}
 
-# 分类色（暗/亮主题均清晰可辨）与语义状态色
-C = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9", "#e66767"]
-GOOD, WARN, CRIT, MUTED = "#0ca30c", "#fab219", "#d03b3b", "#6e6e6e"
+# 柔和协调的分类色（深浅主题均清晰可辨）与克制的语义状态色
+C = ["#4C9AFF", "#F59E0B", "#10B981", "#8B5CF6", "#06B6D4", "#EC4899", "#6366F1", "#EF4444"]
+GOOD, WARN, CRIT, MUTED = "#22C55E", "#F59E0B", "#F43F5E", "#64748B"
 
 # 时间范围统一使用 Grafana 后端展开的 Unix 秒宏，避免前端变量依赖。
 FROM_MS = "($__unixEpochFrom()::bigint*1000)"
@@ -125,6 +125,12 @@ ALL_EVT = lambda col="event": case(col, ALL_ERROR_EVENTS)
 ROUTE_DISPLAY = (
     lambda col="route": f"CASE {col} WHEN 'direct' THEN '直连' WHEN 'webvpn' THEN 'WebVPN' ELSE '—' END"
 )
+
+
+def short_source(expr):
+    """精简冗长公共包/crate 路径前缀，保留归属包与核心文件/行号以便表格一眼看全。"""
+    step1 = f"regexp_replace({expr}, '^package:ubaa_([a-z_]+)/src/', '\\1/')"
+    return f"regexp_replace({step1}, '^crates/ubaa_([a-z_]+)/src/', '\\1/')"
 
 
 def semver_order(col="app_version"):
@@ -277,9 +283,9 @@ def prop_override(name, *props):
     }
 
 
-def stat(title, pos, sql, cols, color=None, desc="", unit="none", thresholds=None,
+def stat(title, pos, sql, cols, color=None, desc="", unit="locale", thresholds=None,
          decimals=0, no_value="—", text_mode="value", orientation="auto",
-         overrides=None, ds=None, text_sizes=None):
+         overrides=None, ds=None, text_sizes=None, wide_layout=True):
     defaults = {
         "unit": unit,
         "decimals": decimals,
@@ -295,7 +301,7 @@ def stat(title, pos, sql, cols, color=None, desc="", unit="none", thresholds=Non
         "textMode": text_mode,
         "justifyMode": "center",
         "orientation": orientation,
-        "wideLayout": True,
+        "wideLayout": wide_layout,
         "showPercentChange": False,
     }
     if text_sizes:
@@ -313,7 +319,7 @@ def stat(title, pos, sql, cols, color=None, desc="", unit="none", thresholds=Non
     )
 
 
-def ts_defaults(unit="none", draw="line", stack=False, fill=16, smooth=False,
+def ts_defaults(unit="locale", draw="line", stack=False, fill=14, smooth=False,
                 show_points="never", span_nulls=False):
     return {
         "unit": unit,
@@ -323,14 +329,14 @@ def ts_defaults(unit="none", draw="line", stack=False, fill=16, smooth=False,
         "custom": {
             "drawStyle": draw,
             "lineWidth": 2,
-            "fillOpacity": fill if draw == "line" else 85,
+            "fillOpacity": fill if draw == "line" else 82,
             "gradientMode": "opacity" if draw == "line" else "none",
             "lineInterpolation": "smooth" if smooth else "linear",
             "showPoints": show_points,
-            "pointSize": 6,
+            "pointSize": 5,
             "spanNulls": span_nulls,
             "barAlignment": 0,
-            "barWidthFactor": 0.72,
+            "barWidthFactor": 0.68,
             "axisSoftMin": 0,
             "axisBorderShow": False,
             "stacking": {"mode": "normal" if stack else "none", "group": "A"},
@@ -358,14 +364,15 @@ def live_marker_override(name, color):
     )
 
 
-def pie(title, pos, sql, label, colors, desc="", value="设备", ds=None):
+def pie(title, pos, sql, label, colors, desc="", value="设备", ds=None,
+        legend_placement="right"):
     return panel(
         "piechart",
         title,
         pos,
         [target(sql, [("name", label, "string"), ("value", value, "number")], ds=ds)],
         desc,
-        {"unit": "none", "decimals": 0, "color": {"mode": "palette-classic"}},
+        {"unit": "locale", "decimals": 0, "color": {"mode": "palette-classic"}},
         [color_override(n, c) for n, c in colors.items()],
         {
             "pieType": "donut",
@@ -373,9 +380,9 @@ def pie(title, pos, sql, label, colors, desc="", value="设备", ds=None):
             "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": True},
             "legend": {
                 "displayMode": "list",
-                "placement": "bottom",
+                "placement": legend_placement,
                 "showLegend": True,
-                "values": [],
+                "values": ["percent"],
             },
             "tooltip": {"mode": "single", "sort": "none"},
         },
@@ -386,8 +393,8 @@ def pie(title, pos, sql, label, colors, desc="", value="设备", ds=None):
 HBAR = {
     "orientation": "horizontal",
     "stacking": "none",
-    "barWidth": 0.55,
-    "groupWidth": 0.72,
+    "barWidth": 0.62,
+    "groupWidth": 0.78,
     "showValue": "always",
     "xTickLabelRotation": 0,
     "fullHighlight": False,
@@ -416,11 +423,12 @@ def build():
     panels.append(row("概览", y))
     y += 1
 
-    pair_sizes = {"titleSize": 12, "valueSize": 22}
+    pair_sizes = {"titleSize": 12, "valueSize": 24}
+    kpi_sizes = {"valueSize": 28}
     panels += [
         stat(
             "昨日活跃",
-            (0, y, 4, 4),
+            (0, y, 4, 3),
             f"SELECT COUNT(DISTINCT NULLIF(user_key, '')) AS users, "
             f"COUNT(DISTINCT install_id) AS devices "
             f"FROM active_days WHERE day = {YESTERDAY} AND {FILT_BASE}",
@@ -428,13 +436,14 @@ def build():
             desc="昨日（北京时间完整自然日）去重活跃用户数与活跃设备数，不受顶部时间范围影响；7 天内迟到上传仍可能小幅修订。",
             no_value="0",
             text_mode="value_and_name",
-            orientation="horizontal",
+            orientation="vertical",
+            wide_layout=False,
             overrides=[color_override("用户", C[0]), color_override("设备", C[2])],
             text_sizes=pair_sizes,
         ),
         stat(
             "今日实时",
-            (4, y, 4, 4),
+            (4, y, 4, 3),
             f"SELECT COUNT(DISTINCT NULLIF(user_key, '')) AS users, "
             f"COUNT(DISTINCT install_id) AS devices "
             f"FROM active_days WHERE day = {TODAY} AND {FILT_BASE}",
@@ -442,13 +451,14 @@ def build():
             desc="今日实时累计，未满 24 小时（北京时间）。客户端约每 6 小时上报一次，盘中数据会持续增长，请勿与昨日完整日活直接对比。",
             no_value="0",
             text_mode="value_and_name",
-            orientation="horizontal",
+            orientation="vertical",
+            wide_layout=False,
             overrides=[color_override("用户", C[0]), color_override("设备", C[2])],
             text_sizes=pair_sizes,
         ),
         stat(
             "时段活跃",
-            (8, y, 4, 4),
+            (8, y, 4, 3),
             f"SELECT COUNT(DISTINCT NULLIF(user_key, '')) AS users, "
             f"COUNT(DISTINCT install_id) AS devices "
             f"FROM active_days WHERE {RANGE} AND {FILT_BASE}",
@@ -456,58 +466,69 @@ def build():
             desc="所选时间范围内去重的活跃用户数与活跃设备数（非每日之和）。",
             no_value="0",
             text_mode="value_and_name",
-            orientation="horizontal",
-            overrides=[color_override("用户", C[6]), color_override("设备", C[2])],
+            orientation="vertical",
+            wide_layout=False,
+            overrides=[color_override("用户", C[3]), color_override("设备", C[2])],
             text_sizes=pair_sizes,
         ),
         stat(
             "加载成功率",
-            (12, y, 4, 4),
+            (12, y, 4, 3),
             f"SELECT (SUM(count) FILTER (WHERE result <> 'failure'))::double precision "
             f"/ NULLIF(SUM(count), 0) AS rate "
             f"FROM counter_days WHERE event = 'feature_loaded' AND feature <> 'health_cloud' "
             f"AND {RANGE} AND {FILT_FEAT}",
             [("rate", "成功率", "number")],
-            desc="所选时段内功能加载非失败占比（空数据按成功计，不含健康云外链）。绿 ≥97%，黄 ≥92%，红 <92%。",
+            desc="所选时段内功能加载非失败占比（空数据按成功计，不含健康云外链）。绿 ≥95%，黄 ≥90%，红 <90%。",
+            unit="percentunit",
+            decimals=1,
+            no_value="—",
+            thresholds=[
+                {"color": CRIT, "value": None},
+                {"color": WARN, "value": 0.90},
+                {"color": GOOD, "value": 0.95},
+            ],
+            text_sizes=kpi_sizes,
+        ),
+        stat(
+            "无崩溃率",
+            (16, y, 4, 3),
+            f"WITH a AS (SELECT COUNT(DISTINCT install_id) AS n FROM active_days WHERE {RANGE} AND {FILT_BASE}), "
+            f"c AS (SELECT COUNT(DISTINCT install_id) AS n FROM error_days WHERE event = 'crash' AND {RANGE} AND {FILT_BASE}) "
+            f"SELECT CASE WHEN a.n = 0 THEN NULL "
+            f"ELSE GREATEST(0.0, LEAST(1.0, 1.0 - c.n::double precision / a.n)) END AS rate FROM a, c",
+            [("rate", "无崩溃率", "number")],
+            desc="所选时段内未上报过崩溃的活跃设备占比（1 − 崩溃设备数 ÷ 活跃设备数）。绿 ≥98%，黄 ≥92%，红 <92%。",
             unit="percentunit",
             decimals=1,
             no_value="—",
             thresholds=[
                 {"color": CRIT, "value": None},
                 {"color": WARN, "value": 0.92},
-                {"color": GOOD, "value": 0.97},
+                {"color": GOOD, "value": 0.98},
             ],
+            text_sizes=kpi_sizes,
         ),
         stat(
-            "无崩溃率",
-            (16, y, 4, 4),
-            f"WITH a AS (SELECT COUNT(DISTINCT install_id) AS n FROM active_days WHERE {RANGE} AND {FILT_BASE}), "
-            f"c AS (SELECT COUNT(DISTINCT install_id) AS n FROM error_days WHERE event = 'crash' AND {RANGE} AND {FILT_BASE}) "
-            f"SELECT CASE WHEN a.n = 0 THEN NULL "
-            f"ELSE GREATEST(0.0, LEAST(1.0, 1.0 - c.n::double precision / a.n)) END AS rate FROM a, c",
-            [("rate", "无崩溃率", "number")],
-            desc="所选时段内未上报过崩溃的活跃设备占比（1 − 崩溃设备数 ÷ 活跃设备数）。绿 ≥99%，黄 ≥97%，红 <97%。",
+            "登录成功率",
+            (20, y, 4, 3),
+            f"WITH ok AS (SELECT COALESCE(SUM(count), 0) AS n FROM counter_days WHERE event = 'auth_succeeded' AND {RANGE} AND {FILT_BASE}), "
+            f"fail AS (SELECT COALESCE(SUM(count), 0) AS n FROM error_days WHERE event = 'auth_failed' AND {RANGE} AND {FILT_BASE}) "
+            f"SELECT LEAST(1.0, ok.n::double precision / NULLIF(ok.n + fail.n, 0)) AS rate FROM ok, fail",
+            [("rate", "登录成功率", "number")],
+            desc="登录成功 ÷（登录成功 + 登录失败），排除用户中途取消，严格收敛在 [0%, 100%]。绿 ≥95%，黄 ≥85%，红 <85%。",
             unit="percentunit",
             decimals=1,
             no_value="—",
             thresholds=[
                 {"color": CRIT, "value": None},
-                {"color": WARN, "value": 0.97},
-                {"color": GOOD, "value": 0.99},
+                {"color": WARN, "value": 0.85},
+                {"color": GOOD, "value": 0.95},
             ],
-        ),
-        stat(
-            "最近上报",
-            (20, y, 4, 4),
-            "SELECT (extract(epoch FROM MAX(received_at)::timestamptz) * 1000)::bigint AS t FROM batches",
-            [("t", "最近上报", "number")],
-            color=C[0],
-            desc="服务端最近收到遥测批次的距今时间（不受筛选影响）。若长时间未更新，请检查客户端上报或应用服务状态。",
-            unit="dateTimeFromNow",
-            no_value="—",
+            text_sizes=kpi_sizes,
         ),
     ]
-    y += 4
+    y += 3
 
     # ───────── Row 2: 活跃与用户构成 ─────────
     panels.append(row("活跃与用户构成", y))
@@ -556,9 +577,9 @@ def build():
         "Android": C[2],
         "iOS": C[0],
         "HarmonyOS": C[1],
-        "Windows": C[3],
-        "macOS": C[6],
-        "Linux": C[4],
+        "Windows": C[4],
+        "macOS": C[3],
+        "Linux": C[5],
     }
     panels.append(pie(
         "平台分布",
@@ -568,6 +589,7 @@ def build():
         "平台",
         plat_colors,
         "所选时段内各平台的去重活跃设备数占比。",
+        legend_placement="right",
     ))
     y += 8
 
@@ -593,11 +615,11 @@ def build():
     panels.append(panel(
         "barchart",
         "版本分布",
-        (0, y, 8, 8),
+        (0, y, 8, 9),
         [target(version_sql, [("name", "版本", "string"), ("value", "设备", "number")])],
         "所选时段内最活跃的前 8 个版本（按 SemVer 语义版本号降序排列），其余版本合并为“其他”。",
         {
-            "unit": "none",
+            "unit": "locale",
             "decimals": 0,
             "min": 0,
             "color": {"mode": "fixed", "fixedColor": C[0]},
@@ -608,12 +630,13 @@ def build():
 
     panels.append(pie(
         "渠道分布",
-        (8, y, 8, 8),
+        (8, y, 8, 9),
         f"SELECT {CHAN()} AS name, COUNT(DISTINCT install_id) AS value "
         f"FROM active_days WHERE {RANGE} AND {FILT_BASE} GROUP BY channel ORDER BY value DESC",
         "渠道",
-        {"GitHub": C[6], "App Store": C[0], "华为应用市场": C[1]},
+        {"GitHub": C[3], "App Store": C[0], "华为应用市场": C[1]},
         "所选时段内各分发渠道的去重活跃设备数占比。",
+        legend_placement="bottom",
     ))
 
     cohort_label = (
@@ -649,19 +672,19 @@ def build():
     panels.append(panel(
         "barchart",
         "用户年级",
-        (16, y, 8, 8),
+        (16, y, 8, 9),
         [target(cohort_sql, [("name", "年级", "string"), ("value", "用户", "number")])],
         "按学号前缀与入学年份统计的去重用户分布（前 10 项 + 其他）。未识别身份归为“未知”。",
         {
-            "unit": "none",
+            "unit": "locale",
             "decimals": 0,
             "min": 0,
-            "color": {"mode": "fixed", "fixedColor": C[6]},
+            "color": {"mode": "fixed", "fixedColor": C[3]},
             "custom": {"fillOpacity": 85, "lineWidth": 0, "axisBorderShow": False},
         },
         options=HBAR,
     ))
-    y += 8
+    y += 9
 
     # ───────── Row 3: 功能使用与健康 ─────────
     panels.append(row("功能使用与健康", y))
@@ -736,13 +759,13 @@ def build():
         {
             "custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": False, "filterable": False},
             "decimals": 0,
-            "unit": "none",
+            "unit": "locale",
             "noValue": "—",
         },
         [
-            prop_override("功能", ("custom.align", "left"), ("custom.width", 92), ("custom.filterable", True)),
-            prop_override("打开次数", ("custom.width", 74)),
-            prop_override("使用设备", ("custom.width", 72)),
+            prop_override("功能", ("custom.align", "left"), ("custom.minWidth", 120), ("custom.filterable", True)),
+            prop_override("打开次数", ("custom.width", 106)),
+            prop_override("使用设备", ("custom.width", 96)),
             prop_override(
                 "加载成功率",
                 ("unit", "percentunit"),
@@ -751,22 +774,22 @@ def build():
                 ("mappings", [
                     {"type": "special", "options": {"match": "null", "result": {"text": "—", "color": "text"}}}
                 ]),
-                ("custom.width", 82),
+                ("custom.width", 104),
                 ("custom.cellOptions", {"type": "color-text"}),
                 ("color", {"mode": "thresholds"}),
                 ("thresholds", {
                     "mode": "absolute",
                     "steps": [
                         {"color": CRIT, "value": None},
-                        {"color": WARN, "value": 0.92},
-                        {"color": GOOD, "value": 0.97},
+                        {"color": WARN, "value": 0.90},
+                        {"color": GOOD, "value": 0.95},
                     ],
                 }),
             ),
             prop_override(
                 "失败次数",
                 ("noValue", "—"),
-                ("custom.width", 72),
+                ("custom.width", 94),
                 ("custom.cellOptions", {"type": "color-text"}),
                 ("color", {"mode": "thresholds"}),
                 ("thresholds", {
@@ -774,9 +797,9 @@ def build():
                     "steps": [{"color": "text", "value": None}, {"color": CRIT, "value": 1}],
                 }),
             ),
-            prop_override("P50", ("unit", "suffix: s"), ("decimals", 1), ("noValue", "—"), ("custom.width", 64)),
-            prop_override("2 秒内", ("unit", "percentunit"), ("decimals", 0), ("noValue", "—"), ("custom.width", 64)),
-            prop_override("经 WebVPN", ("unit", "percentunit"), ("decimals", 0), ("noValue", "—"), ("custom.width", 68)),
+            prop_override("P50", ("unit", "suffix: s"), ("decimals", 1), ("noValue", "—"), ("custom.width", 74)),
+            prop_override("2 秒内", ("unit", "percentunit"), ("decimals", 0), ("noValue", "—"), ("custom.width", 80)),
+            prop_override("经 WebVPN", ("unit", "percentunit"), ("decimals", 0), ("noValue", "—"), ("custom.width", 96)),
         ],
         {
             "showHeader": True,
@@ -786,17 +809,42 @@ def build():
         },
     ))
 
-    panels.append(pie(
+    route_sql = (
+        f"WITH r AS ("
+        f"SELECT CASE route WHEN 'direct' THEN '直连' WHEN 'webvpn' THEN 'WebVPN' ELSE route END AS name, "
+        f"SUM(count) AS cnt FROM counter_days "
+        f"WHERE event = 'route_resolved' AND route <> 'none' AND {RANGE} AND {FILT_FEAT} "
+        f"GROUP BY route"
+        f") "
+        f"SELECT name, cnt::double precision / NULLIF(SUM(cnt) OVER (), 0) AS ratio "
+        f"FROM r ORDER BY cnt DESC"
+    )
+    panels.append(panel(
+        "bargauge",
         "访问线路",
         (16, y, 8, 5),
-        f"SELECT CASE route WHEN 'direct' THEN '直连' WHEN 'webvpn' THEN 'WebVPN' ELSE route END AS name, "
-        f"SUM(count) AS value FROM counter_days "
-        f"WHERE event = 'route_resolved' AND route <> 'none' AND {RANGE} AND {FILT_FEAT} "
-        f"GROUP BY route ORDER BY value DESC",
-        "线路",
-        {"直连": C[0], "WebVPN": C[6]},
+        [target(route_sql, [("name", "线路", "string"), ("ratio", "占比", "number")])],
         "所选时段内有效线路解析（排除 none）的直连与 WebVPN 占比。",
-        value="次数",
+        {
+            "unit": "percentunit",
+            "decimals": 1,
+            "min": 0,
+            "max": 1,
+            "noValue": "—",
+            "color": {"mode": "fixed", "fixedColor": C[0]},
+        },
+        [color_override("直连", C[0]), color_override("WebVPN", C[3])],
+        {
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "valueMode": "color",
+            "namePlacement": "top",
+            "showUnfilled": True,
+            "sizing": "auto",
+            "minVizWidth": 8,
+            "minVizHeight": 16,
+            "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": True},
+        },
     ))
 
     starts_sql = (
@@ -825,7 +873,7 @@ def build():
         )],
         "每日应用冷启动次数。已完成自然日绘为实线，今日实时累计单独以点标记展示。",
         ts_defaults(smooth=True, show_points="auto", span_nulls=False),
-        [color_override("冷启动", C[1]), live_marker_override("今日实时", C[1])],
+        [color_override("冷启动", C[4]), live_marker_override("今日实时", C[4])],
         TS_OPTS,
     ))
     y += 11
@@ -837,19 +885,19 @@ def build():
         f"WHERE event = 'feature_opened' AND day BETWEEN {FROM} AND LEAST({TO}, {TODAY}) AND {FILT_FEAT} "
         f"GROUP BY day, feature"
         f"), "
-        f"top7 AS ("
-        f"SELECT feature FROM base GROUP BY feature ORDER BY SUM(n) DESC, feature ASC LIMIT 7"
+        f"top5 AS ("
+        f"SELECT feature FROM base GROUP BY feature ORDER BY SUM(n) DESC, feature ASC LIMIT 5"
         f"), "
         f"bucketed AS ("
-        f"SELECT day, CASE WHEN feature IN (SELECT feature FROM top7) THEN {FEAT('feature')} ELSE '其他' END AS metric, "
+        f"SELECT day, CASE WHEN feature IN (SELECT feature FROM top5) THEN {FEAT('feature')} ELSE '其他' END AS metric, "
         f"SUM(n) AS n FROM base GROUP BY 1, 2"
         f"), "
         f"metrics AS ("
         f"SELECT {FEAT('feature')} AS metric, 0 AS is_other, SUM(n) AS tot "
-        f"FROM base WHERE feature IN (SELECT feature FROM top7) GROUP BY feature "
+        f"FROM base WHERE feature IN (SELECT feature FROM top5) GROUP BY feature "
         f"UNION ALL "
         f"SELECT '其他' AS metric, 1 AS is_other, SUM(n) AS tot "
-        f"FROM base WHERE feature NOT IN (SELECT feature FROM top7) HAVING SUM(n) > 0"
+        f"FROM base WHERE feature NOT IN (SELECT feature FROM top5) HAVING SUM(n) > 0"
         f") "
         f"SELECT {TS}, m.metric, COALESCE(b.n, 0) AS value "
         f"FROM d CROSS JOIN metrics m "
@@ -869,7 +917,7 @@ def build():
             ],
             "timeseries",
         )],
-        "每日功能打开次数，动态选取所选时段内打开最多的前 7 项功能，其余合并为“其他”。",
+        "每日功能打开次数，动态选取所选时段内打开最多的前 5 项功能，其余合并为“其他”。",
         ts_defaults(draw="bars", stack=True),
         [color_override("其他", MUTED)],
         TS_OPTS,
@@ -1007,8 +1055,8 @@ def build():
         f"GROUP BY wd.w ORDER BY (wd.w + 6) % 7"
     )
     heatmap_overrides = [
-        prop_override("星期", ("custom.cellOptions", {"type": "auto"}), ("custom.width", 44)),
-    ] + [prop_override(f"{i:02d}", ("custom.width", 41)) for i in range(24)]
+        prop_override("星期", ("custom.cellOptions", {"type": "auto"}), ("custom.width", 56)),
+    ]
     panels.append(panel(
         "table",
         "一周使用热力（日均功能打开）",
@@ -1023,10 +1071,9 @@ def build():
                 "align": "center",
                 "cellOptions": {"type": "color-background", "mode": "basic"},
                 "inspect": False,
-                "minWidth": 38,
-                "width": 41,
+                "minWidth": 46,
             },
-            "unit": "none",
+            "unit": "locale",
             "decimals": 0,
             "min": 0,
             "noValue": "0",
@@ -1079,13 +1126,13 @@ def build():
             "color": {"mode": "palette-classic"},
             "custom": {"fillOpacity": 85, "lineWidth": 0, "axisBorderShow": False},
         },
-        [color_override("冷启动", C[0]), color_override("首屏内容", C[2]), color_override("登录", C[6])],
+        [color_override("冷启动", C[0]), color_override("首屏内容", C[2]), color_override("登录", C[3])],
         {
             "orientation": "vertical",
             "stacking": "none",
-            "barWidth": 0.8,
-            "groupWidth": 0.75,
-            "showValue": "never",
+            "barWidth": 0.78,
+            "groupWidth": 0.76,
+            "showValue": "auto",
             "xTickLabelRotation": 0,
             "legend": {"displayMode": "list", "placement": "bottom", "showLegend": True},
             "tooltip": {"mode": "multi", "sort": "none"},
@@ -1114,24 +1161,24 @@ def build():
         f"FROM raw ORDER BY tot DESC, name ASC"
     )
     heat_cols = [
-        ("name", "功能", "string", 76),
-        ("n", "样本", "number", 56),
-        ("p50", "P50", "number", 50),
-        ("lt_500", "<0.5s", "number", 50),
-        ("lt_1000", "0.5–1s", "number", 52),
-        ("lt_2000", "1–2s", "number", 50),
-        ("lt_5000", "2–5s", "number", 50),
-        ("lt_10000", "5–10s", "number", 52),
-        ("ge_10000", "≥10s", "number", 50),
+        ("name", "功能", "string", None),
+        ("n", "样本", "number", 82),
+        ("p50", "P50", "number", 62),
+        ("lt_500", "<0.5s", "number", 62),
+        ("lt_1000", "0.5–1s", "number", 62),
+        ("lt_2000", "1–2s", "number", 62),
+        ("lt_5000", "2–5s", "number", 62),
+        ("lt_10000", "5–10s", "number", 62),
+        ("ge_10000", "≥10s", "number", 62),
     ]
     # 透明底 + 柔和蓝/琥珀透明色阶，确保深浅主题下均清晰可读。
     heat_thresholds = [
         {"color": "transparent", "value": None},
-        {"color": "rgba(57, 135, 229, 0.16)", "value": 0.01},
-        {"color": "rgba(57, 135, 229, 0.30)", "value": 0.15},
-        {"color": "rgba(57, 135, 229, 0.48)", "value": 0.30},
-        {"color": "rgba(250, 178, 25, 0.34)", "value": 0.50},
-        {"color": "rgba(250, 178, 25, 0.54)", "value": 0.70},
+        {"color": "rgba(76, 154, 255, 0.16)", "value": 0.01},
+        {"color": "rgba(76, 154, 255, 0.30)", "value": 0.15},
+        {"color": "rgba(76, 154, 255, 0.46)", "value": 0.30},
+        {"color": "rgba(245, 158, 11, 0.32)", "value": 0.50},
+        {"color": "rgba(245, 158, 11, 0.50)", "value": 0.70},
     ]
     panels.append(panel(
         "table",
@@ -1145,7 +1192,7 @@ def build():
                 "cellOptions": {"type": "color-background", "mode": "basic"},
                 "inspect": False,
                 "filterable": False,
-                "minWidth": 48,
+                "minWidth": 56,
             },
             "unit": "percentunit",
             "decimals": 0,
@@ -1156,9 +1203,9 @@ def build():
             "thresholds": {"mode": "absolute", "steps": heat_thresholds},
         },
         [
-            prop_override("功能", ("custom.cellOptions", {"type": "auto"}), ("custom.align", "left"), ("custom.width", 76)),
-            prop_override("样本", ("custom.cellOptions", {"type": "auto"}), ("unit", "none"), ("custom.width", 56)),
-            prop_override("P50", ("custom.cellOptions", {"type": "auto"}), ("unit", "suffix: s"), ("decimals", 1), ("noValue", "—"), ("custom.width", 50)),
+            prop_override("功能", ("custom.cellOptions", {"type": "auto"}), ("custom.align", "left"), ("custom.minWidth", 104)),
+            prop_override("样本", ("custom.cellOptions", {"type": "auto"}), ("unit", "locale"), ("custom.width", 82)),
+            prop_override("P50", ("custom.cellOptions", {"type": "auto"}), ("unit", "suffix: s"), ("decimals", 1), ("noValue", "—"), ("custom.width", 62)),
         ] + [prop_override(label, ("custom.width", width)) for _, label, _, width in heat_cols[3:]],
         {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
     ))
@@ -1167,81 +1214,6 @@ def build():
     # ───────── Row 6: 稳定性 ─────────
     panels.append(row("稳定性", y))
     y += 1
-
-    panels += [
-        stat(
-            "功能故障率",
-            (0, y, 6, 4),
-            f"SELECT (SUM(count) FILTER (WHERE result = 'failure'))::double precision "
-            f"/ NULLIF(SUM(count), 0) AS rate "
-            f"FROM counter_days WHERE event = 'feature_loaded' AND feature <> 'health_cloud' "
-            f"AND {RANGE} AND {FILT_FEAT}",
-            [("rate", "功能故障率", "number")],
-            desc="所选时段内功能加载失败占比（不含健康云外链）。绿 <2%，黄 <5%，红 ≥5%。",
-            unit="percentunit",
-            decimals=1,
-            no_value="—",
-            thresholds=[
-                {"color": GOOD, "value": None},
-                {"color": WARN, "value": 0.02},
-                {"color": CRIT, "value": 0.05},
-            ],
-        ),
-        stat(
-            "无错误设备率",
-            (6, y, 6, 4),
-            f"WITH a AS (SELECT COUNT(DISTINCT install_id) AS n FROM active_days WHERE {RANGE} AND {FILT_BASE}), "
-            f"e AS (SELECT COUNT(DISTINCT install_id) AS n FROM error_days WHERE {RANGE} AND {FILT_BASE} AND {FAILURES}) "
-            f"SELECT CASE WHEN a.n = 0 THEN NULL "
-            f"ELSE GREATEST(0.0, LEAST(1.0, 1.0 - e.n::double precision / a.n)) END AS rate FROM a, e",
-            [("rate", "无错误设备率", "number")],
-            desc="所选时段内未上报过核心错误（登录/功能/写入失败与崩溃，不含界面提示）的活跃设备占比。绿 ≥92%，黄 ≥80%，红 <80%。",
-            unit="percentunit",
-            decimals=1,
-            no_value="—",
-            thresholds=[
-                {"color": CRIT, "value": None},
-                {"color": WARN, "value": 0.80},
-                {"color": GOOD, "value": 0.92},
-            ],
-        ),
-        stat(
-            "崩溃设备占比",
-            (12, y, 6, 4),
-            f"WITH a AS (SELECT COUNT(DISTINCT install_id) AS n FROM active_days WHERE {RANGE} AND {FILT_BASE}), "
-            f"c AS (SELECT COUNT(DISTINCT install_id) AS n FROM error_days WHERE event = 'crash' AND {RANGE} AND {FILT_BASE}) "
-            f"SELECT CASE WHEN a.n = 0 THEN NULL "
-            f"ELSE LEAST(1.0, c.n::double precision / a.n) END AS rate FROM a, c",
-            [("rate", "崩溃设备占比", "number")],
-            desc="所选时段内至少上报过一次崩溃的活跃设备占比。绿 <1%，黄 <3%，红 ≥3%。",
-            unit="percentunit",
-            decimals=2,
-            no_value="—",
-            thresholds=[
-                {"color": GOOD, "value": None},
-                {"color": WARN, "value": 0.01},
-                {"color": CRIT, "value": 0.03},
-            ],
-        ),
-        stat(
-            "登录成功率",
-            (18, y, 6, 4),
-            f"WITH ok AS (SELECT COALESCE(SUM(count), 0) AS n FROM counter_days WHERE event = 'auth_succeeded' AND {RANGE} AND {FILT_BASE}), "
-            f"fail AS (SELECT COALESCE(SUM(count), 0) AS n FROM error_days WHERE event = 'auth_failed' AND {RANGE} AND {FILT_BASE}) "
-            f"SELECT LEAST(1.0, ok.n::double precision / NULLIF(ok.n + fail.n, 0)) AS rate FROM ok, fail",
-            [("rate", "登录成功率", "number")],
-            desc="登录成功 ÷（登录成功 + 登录失败），排除用户中途取消，严格收敛在 [0%, 100%]。绿 ≥95%，黄 ≥85%，红 <85%。",
-            unit="percentunit",
-            decimals=1,
-            no_value="—",
-            thresholds=[
-                {"color": CRIT, "value": None},
-                {"color": WARN, "value": 0.85},
-                {"color": GOOD, "value": 0.95},
-            ],
-        ),
-    ]
-    y += 4
 
     kcols = ", ".join(
         f"COALESCE(SUM(CASE WHEN e.error_kind = '{k}' THEN e.count END), 0) AS {k}" for k, _ in KIND
@@ -1281,15 +1253,15 @@ def build():
             ],
         )],
         "所选时段内按事件、功能、线路与错误码汇总的高频错误 Top 50（不含界面提示）。详细版本归并与安全诊断样本请查看维护者诊断看板。",
-        {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": False, "filterable": True},
-         "decimals": 0, "unit": "none", "noValue": "—"},
+        {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": True, "filterable": True},
+         "decimals": 0, "unit": "locale", "noValue": "—"},
         [
-            prop_override("事件", ("custom.width", 68)),
-            prop_override("功能", ("custom.width", 72)),
-            prop_override("线路", ("custom.width", 56), ("custom.filterable", False)),
-            prop_override("错误码", ("custom.width", 156)),
-            prop_override("次数", ("custom.width", 66), ("custom.filterable", False)),
-            prop_override("设备", ("custom.width", 56), ("custom.filterable", False)),
+            prop_override("事件", ("custom.width", 86)),
+            prop_override("功能", ("custom.width", 96)),
+            prop_override("线路", ("custom.width", 78), ("custom.filterable", False)),
+            prop_override("错误码", ("custom.minWidth", 195)),
+            prop_override("次数", ("custom.width", 84), ("custom.filterable", False)),
+            prop_override("设备", ("custom.width", 74), ("custom.filterable", False)),
         ],
         {
             "showHeader": True,
@@ -1446,30 +1418,33 @@ def build_maintenance():
     panels.append(row("诊断概览", y))
     y += 1
 
+    diag_kpi_sizes = {"valueSize": 26}
     panels += [
         stat(
             "错误总数",
-            (0, y, 4, 4),
+            (0, y, 4, 3),
             f"SELECT COALESCE(SUM(count), 0) AS n FROM error_days WHERE {RANGE} AND {D_ERR}",
             [("n", "错误总数", "number")],
             color=C[1],
             desc="当前筛选条件下的错误计数总和（事件为 All 时默认不含界面提示，可在顶部单独勾选查看）。",
             no_value="0",
             ds=DIAGNOSTICS_DS,
+            text_sizes=diag_kpi_sizes,
         ),
         stat(
             "受影响设备",
-            (4, y, 5, 4),
+            (4, y, 5, 3),
             f"SELECT COUNT(DISTINCT install_id) AS n FROM error_days WHERE {RANGE} AND {D_ERR}",
             [("n", "受影响设备", "number")],
             color=C[1],
             desc="当前筛选条件下至少上报过一次错误的去重设备数。",
             no_value="0",
             ds=DIAGNOSTICS_DS,
+            text_sizes=diag_kpi_sizes,
         ),
         stat(
             "设备故障率",
-            (9, y, 5, 4),
+            (9, y, 5, 3),
             f"WITH a AS (SELECT COUNT(DISTINCT install_id) AS n FROM active_days WHERE {RANGE} AND {D_DEV}), "
             f"e AS (SELECT COUNT(DISTINCT install_id) AS n FROM error_days WHERE {RANGE} AND {D_ERR}) "
             f"SELECT CASE WHEN a.n = 0 THEN NULL ELSE LEAST(1.0, e.n::double precision / a.n) END AS rate FROM a, e",
@@ -1484,10 +1459,11 @@ def build_maintenance():
                 {"color": CRIT, "value": 0.15},
             ],
             ds=DIAGNOSTICS_DS,
+            text_sizes=diag_kpi_sizes,
         ),
         stat(
             "写入成功率",
-            (14, y, 5, 4),
+            (14, y, 5, 3),
             f"SELECT (SUM(count) FILTER (WHERE result = 'success'))::double precision "
             f"/ NULLIF(SUM(count), 0) AS rate "
             f"FROM counter_days WHERE event = 'write_completed' AND {RANGE} AND {D_WRITE}",
@@ -1502,19 +1478,21 @@ def build_maintenance():
                 {"color": GOOD, "value": 0.97},
             ],
             ds=DIAGNOSTICS_DS,
+            text_sizes=diag_kpi_sizes,
         ),
         stat(
             "诊断样本数",
-            (19, y, 5, 4),
+            (19, y, 5, 3),
             f"SELECT COUNT(*) AS n FROM error_samples WHERE {RANGE} AND {D_ERR}",
             [("n", "诊断样本数", "number")],
             color=C[0],
             desc="当前筛选条件命中的安全诊断样本记录条数（保留 14 天）。",
             no_value="0",
             ds=DIAGNOSTICS_DS,
+            text_sizes=diag_kpi_sizes,
         ),
     ]
-    y += 4
+    y += 3
 
     # ───────── Row 2: 趋势与版本健康对比 ─────────
     panels.append(row("趋势与版本健康对比", y))
@@ -1526,7 +1504,7 @@ def build_maintenance():
     panels.append(panel(
         "timeseries",
         "每日错误趋势（按类型）",
-        (0, y, 12, 8),
+        (0, y, 10, 8),
         [target(
             f"{DAYS} SELECT {TS}, {kcols} FROM d LEFT JOIN error_days e "
             f"ON e.day = d.day AND {d_err('e.')} GROUP BY d.day ORDER BY d.day",
@@ -1575,7 +1553,7 @@ def build_maintenance():
     panels.append(panel(
         "table",
         "各版本健康度对比",
-        (12, y, 12, 8),
+        (10, y, 14, 8),
         [target(
             ver_health_sql,
             [
@@ -1591,18 +1569,18 @@ def build_maintenance():
         )],
         "按 SemVer 降序对比各版本的活跃规模、错误率与无崩溃率，用于快速判断新版本回归。",
         {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": False, "filterable": False},
-         "decimals": 0, "unit": "none", "noValue": "—"},
+         "decimals": 0, "unit": "locale", "noValue": "—"},
         [
-            prop_override("版本", ("custom.align", "left"), ("custom.width", 92), ("custom.filterable", True)),
-            prop_override("活跃设备", ("custom.width", 66)),
-            prop_override("错误次数", ("custom.width", 66)),
-            prop_override("受影响设备", ("custom.width", 72)),
+            prop_override("版本", ("custom.align", "left"), ("custom.minWidth", 118), ("custom.filterable", True)),
+            prop_override("活跃设备", ("custom.width", 92)),
+            prop_override("错误次数", ("custom.width", 92)),
+            prop_override("受影响设备", ("custom.width", 106)),
             prop_override(
                 "设备错误率",
                 ("unit", "percentunit"),
                 ("decimals", 1),
                 ("noValue", "—"),
-                ("custom.width", 72),
+                ("custom.width", 102),
                 ("custom.cellOptions", {"type": "color-text"}),
                 ("color", {"mode": "thresholds"}),
                 ("thresholds", {
@@ -1616,7 +1594,7 @@ def build_maintenance():
             ),
             prop_override(
                 "崩溃次数",
-                ("custom.width", 66),
+                ("custom.width", 92),
                 ("custom.cellOptions", {"type": "color-text"}),
                 ("color", {"mode": "thresholds"}),
                 ("thresholds", {
@@ -1629,7 +1607,7 @@ def build_maintenance():
                 ("unit", "percentunit"),
                 ("decimals", 1),
                 ("noValue", "—"),
-                ("custom.width", 66),
+                ("custom.width", 92),
                 ("custom.cellOptions", {"type": "color-text"}),
                 ("color", {"mode": "thresholds"}),
                 ("thresholds", {
@@ -1647,14 +1625,16 @@ def build_maintenance():
     ))
     y += 8
 
-    # ───────── Row 3: 崩溃与写入排查 ─────────
-    panels.append(row("崩溃与写入排查", y))
+    # ───────── Row 3: 崩溃与 Panic 排行 ─────────
+    panels.append(row("崩溃与 Panic 排行", y))
     y += 1
 
+    crash_file_expr = short_source("regexp_replace(source, ':[0-9]+$', '')")
+    crash_top_expr = short_source("(ARRAY_AGG(source ORDER BY count DESC, day DESC))[1]")
     crash_sql = (
         f"SELECT app_version, {PLAT()} AS platform, error_code, "
-        f"COALESCE(NULLIF(regexp_replace(source, ':[0-9]+$', ''), ''), '—') AS source_file, "
-        f"COALESCE(NULLIF((ARRAY_AGG(source ORDER BY count DESC, day DESC))[1], ''), '—') AS top_source, "
+        f"COALESCE(NULLIF({crash_file_expr}, ''), '—') AS source_file, "
+        f"COALESCE(NULLIF({crash_top_expr}, ''), '—') AS top_source, "
         f"SUM(count) AS n, COUNT(DISTINCT install_id) AS devices, MAX(day) AS last_day "
         f"FROM error_days WHERE event = 'crash' AND {RANGE} AND {D_CRASH} "
         f"GROUP BY app_version, platform, error_code, regexp_replace(source, ':[0-9]+$', '') "
@@ -1663,7 +1643,7 @@ def build_maintenance():
     panels.append(panel(
         "table",
         "崩溃与 Panic 排行（按文件归并）",
-        (0, y, 12, 9),
+        (0, y, 24, 9),
         [target(
             crash_sql,
             [
@@ -1678,87 +1658,18 @@ def build_maintenance():
             ],
             ds=DIAGNOSTICS_DS,
         )],
-        "仅统计 event='crash'，去除行号按源码文件归并，同时保留最高频的具体报错行号作为代表位置。",
-        {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": False, "filterable": True},
-         "decimals": 0, "unit": "none", "noValue": "—"},
+        "仅统计 event='crash'，去除行号按源码文件归并，同时保留最高频的具体报错行号作为代表位置（已精简公共路径前缀，点击单元格可查看完整文本）。",
+        {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": True, "filterable": True},
+         "decimals": 0, "unit": "locale", "noValue": "—"},
         [
-            prop_override("版本", ("custom.width", 94)),
-            prop_override("平台", ("custom.width", 72)),
-            prop_override("异常码", ("custom.width", 118)),
-            prop_override("归并文件", ("custom.width", 170)),
-            prop_override("代表位置", ("custom.width", 175)),
-            prop_override("次数", ("custom.width", 56)),
-            prop_override("设备", ("custom.width", 54)),
-            prop_override("最近日期", ("custom.width", 90)),
-        ],
-        {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
-        ds=DIAGNOSTICS_DS,
-    ))
-
-    write_sql = (
-        f"SELECT app_version, {FEAT()} AS feature, {ROUTE_DISPLAY()} AS route, "
-        f"COALESCE(SUM(count) FILTER (WHERE result = 'success'), 0) AS ok, "
-        f"COALESCE(SUM(count) FILTER (WHERE result = 'failure'), 0) AS fail, "
-        f"(SUM(count) FILTER (WHERE result = 'success'))::double precision / NULLIF(SUM(count), 0) AS rate, "
-        f"COUNT(DISTINCT install_id) AS devices "
-        f"FROM counter_days WHERE event = 'write_completed' AND {RANGE} AND {D_WRITE} "
-        f"GROUP BY app_version, feature, route ORDER BY COALESCE(SUM(count), 0) DESC, fail DESC LIMIT 100"
-    )
-    panels.append(panel(
-        "table",
-        "功能写入结果与成功率",
-        (12, y, 12, 9),
-        [target(
-            write_sql,
-            [
-                ("app_version", "版本", "string"),
-                ("feature", "功能", "string"),
-                ("route", "线路", "string"),
-                ("ok", "成功", "number"),
-                ("fail", "失败", "number"),
-                ("rate", "成功率", "number"),
-                ("devices", "设备", "number"),
-            ],
-            ds=DIAGNOSTICS_DS,
-        )],
-        "统计 write_completed 写操作成功与失败次数（含资格校验失败）；错误码与事件筛选不影响本表分母。",
-        {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": False, "filterable": True},
-         "decimals": 0, "unit": "none", "noValue": "—"},
-        [
-            prop_override("版本", ("custom.width", 88)),
-            prop_override("功能", ("custom.width", 76)),
-            prop_override("线路", ("custom.width", 58)),
-            prop_override("成功", ("custom.width", 58), ("custom.filterable", False)),
-            prop_override(
-                "失败",
-                ("custom.width", 58),
-                ("custom.filterable", False),
-                ("custom.cellOptions", {"type": "color-text"}),
-                ("color", {"mode": "thresholds"}),
-                ("thresholds", {
-                    "mode": "absolute",
-                    "steps": [{"color": "text", "value": None}, {"color": CRIT, "value": 1}],
-                }),
-            ),
-            prop_override(
-                "成功率",
-                ("unit", "percentunit"),
-                ("decimals", 1),
-                ("noValue", "—"),
-                ("custom.width", 66),
-                ("custom.filterable", False),
-                ("custom.cellOptions", {"type": "color-text"}),
-                ("color", {"mode": "thresholds"}),
-                ("thresholds", {
-                    "mode": "absolute",
-                    "steps": [
-                        {"color": CRIT, "value": None},
-                        {"color": WARN, "value": 0.90},
-                        {"color": GOOD, "value": 0.97},
-                    ],
-                }),
-            ),
-            prop_override("设备", ("custom.width", 52), ("custom.filterable", False)),
+            prop_override("版本", ("custom.width", 108)),
+            prop_override("平台", ("custom.width", 82)),
+            prop_override("异常码", ("custom.width", 170)),
+            prop_override("归并文件", ("custom.minWidth", 240)),
+            prop_override("代表位置", ("custom.minWidth", 270)),
+            prop_override("次数", ("custom.width", 82), ("custom.filterable", False)),
+            prop_override("设备", ("custom.width", 72), ("custom.filterable", False)),
+            prop_override("最近日期", ("custom.width", 106), ("custom.filterable", False)),
         ],
         {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
         ds=DIAGNOSTICS_DS,
@@ -1773,10 +1684,9 @@ def build_maintenance():
         f"SELECT app_version, {PLAT()} AS platform, {ALL_EVT()} AS event, {FEAT()} AS feature, "
         f"{ROUTE_DISPLAY()} AS route, {case('error_kind', KIND)} AS kind, error_code, "
         f"CASE WHEN retryable = 1 THEN '是' ELSE '否' END AS retry, "
-        f"COALESCE(NULLIF(regexp_replace(source, ':[0-9]+$', ''), ''), '—') AS source_file, "
-        f"COALESCE(NULLIF((ARRAY_AGG(source ORDER BY count DESC, day DESC))[1], ''), '—') AS top_source, "
+        f"COALESCE(NULLIF({short_source('(ARRAY_AGG(source ORDER BY count DESC, day DESC))[1]')}, ''), '—') AS top_source, "
         f"SUM(count) AS n, COUNT(DISTINCT install_id) AS devices, "
-        f"MIN(day) AS first_day, MAX(day) AS last_day "
+        f"MAX(day) AS last_day "
         f"FROM error_days WHERE {RANGE} AND {D_ERR} "
         f"GROUP BY app_version, platform, event, feature, route, error_kind, error_code, retryable, "
         f"regexp_replace(source, ':[0-9]+$', '') "
@@ -1797,33 +1707,29 @@ def build_maintenance():
                 ("kind", "类型", "string"),
                 ("error_code", "错误码", "string"),
                 ("retry", "可重试", "string"),
-                ("source_file", "报错文件", "string"),
                 ("top_source", "代表位置", "string"),
                 ("n", "次数", "number"),
                 ("devices", "设备", "number"),
-                ("first_day", "首次日期", "string"),
                 ("last_day", "最近日期", "string"),
             ],
             ds=DIAGNOSTICS_DS,
         )],
-        "按版本、平台、事件、功能、线路、错误类型、错误码、可重试标记与去行号后的报错文件聚合归并，最多 200 行。样本缺失时此处计数仍完整展示。",
-        {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": False, "filterable": True},
-         "decimals": 0, "unit": "none", "noValue": "—"},
+        "按版本、平台、事件、功能、线路、错误类型、错误码、可重试标记与去行号后的报错文件聚合归并，展示最高频代表位置（最多 200 行）。",
+        {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": True, "filterable": True},
+         "decimals": 0, "unit": "locale", "noValue": "—"},
         [
-            prop_override("版本", ("custom.width", 92)),
-            prop_override("平台", ("custom.width", 72)),
-            prop_override("事件", ("custom.width", 74)),
-            prop_override("功能", ("custom.width", 78)),
-            prop_override("线路", ("custom.width", 62)),
-            prop_override("类型", ("custom.width", 56)),
-            prop_override("错误码", ("custom.width", 155)),
-            prop_override("可重试", ("custom.width", 56)),
-            prop_override("报错文件", ("custom.width", 170)),
-            prop_override("代表位置", ("custom.width", 175)),
-            prop_override("次数", ("custom.width", 62)),
-            prop_override("设备", ("custom.width", 56)),
-            prop_override("首次日期", ("custom.width", 88)),
-            prop_override("最近日期", ("custom.width", 88)),
+            prop_override("版本", ("custom.width", 106)),
+            prop_override("平台", ("custom.width", 80)),
+            prop_override("事件", ("custom.width", 88)),
+            prop_override("功能", ("custom.width", 94)),
+            prop_override("线路", ("custom.width", 74), ("custom.filterable", False)),
+            prop_override("类型", ("custom.width", 68)),
+            prop_override("错误码", ("custom.width", 196)),
+            prop_override("可重试", ("custom.width", 66), ("custom.filterable", False)),
+            prop_override("代表位置", ("custom.minWidth", 240)),
+            prop_override("次数", ("custom.width", 86), ("custom.filterable", False)),
+            prop_override("设备", ("custom.width", 72), ("custom.filterable", False)),
+            prop_override("最近日期", ("custom.width", 102), ("custom.filterable", False)),
         ],
         {
             "showHeader": True,
@@ -1835,23 +1741,131 @@ def build_maintenance():
     ))
     y += 10
 
-    # ───────── Row 5: 诊断样本 ─────────
+    # ───────── Row 5: 写入排查 ─────────
+    panels.append(row("写入排查", y))
+    y += 1
+
+    daily_write_sql = (
+        f"{DAYS}, "
+        f"agg AS ("
+        f"SELECT day, "
+        f"COALESCE(SUM(count) FILTER (WHERE result = 'success'), 0) AS ok, "
+        f"COALESCE(SUM(count) FILTER (WHERE result = 'failure'), 0) AS fail "
+        f"FROM counter_days WHERE event = 'write_completed' "
+        f"AND day BETWEEN {FROM} AND LEAST({TO}, {TODAY}) AND {D_WRITE} GROUP BY day"
+        f") "
+        f"SELECT {TS}, COALESCE(agg.ok, 0) AS ok, COALESCE(agg.fail, 0) AS fail "
+        f"FROM d LEFT JOIN agg ON agg.day = d.day ORDER BY d.day"
+    )
+    panels.append(panel(
+        "timeseries",
+        "每日写入结果趋势",
+        (0, y, 10, 8),
+        [target(
+            daily_write_sql,
+            [
+                ("time", "时间", "timestamp_epoch"),
+                ("ok", "成功", "number"),
+                ("fail", "失败", "number"),
+            ],
+            "timeseries",
+            ds=DIAGNOSTICS_DS,
+        )],
+        "按自然日堆叠展示写操作（write_completed）成功与失败次数，不受错误码与事件筛选影响。",
+        ts_defaults(draw="bars", stack=True),
+        [color_override("成功", GOOD), color_override("失败", CRIT)],
+        TS_OPTS,
+        ds=DIAGNOSTICS_DS,
+    ))
+
+    write_sql = (
+        f"SELECT app_version, {FEAT()} AS feature, {ROUTE_DISPLAY()} AS route, "
+        f"COALESCE(SUM(count) FILTER (WHERE result = 'success'), 0) AS ok, "
+        f"COALESCE(SUM(count) FILTER (WHERE result = 'failure'), 0) AS fail, "
+        f"(SUM(count) FILTER (WHERE result = 'success'))::double precision / NULLIF(SUM(count), 0) AS rate, "
+        f"COUNT(DISTINCT install_id) AS devices "
+        f"FROM counter_days WHERE event = 'write_completed' AND {RANGE} AND {D_WRITE} "
+        f"GROUP BY app_version, feature, route ORDER BY COALESCE(SUM(count), 0) DESC, fail DESC LIMIT 100"
+    )
+    panels.append(panel(
+        "table",
+        "功能写入结果与成功率",
+        (10, y, 14, 8),
+        [target(
+            write_sql,
+            [
+                ("app_version", "版本", "string"),
+                ("feature", "功能", "string"),
+                ("route", "线路", "string"),
+                ("ok", "成功", "number"),
+                ("fail", "失败", "number"),
+                ("rate", "成功率", "number"),
+                ("devices", "设备", "number"),
+            ],
+            ds=DIAGNOSTICS_DS,
+        )],
+        "统计 write_completed 写操作成功与失败次数（含资格校验失败）；错误码与事件筛选不影响本表分母。",
+        {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": False, "filterable": True},
+         "decimals": 0, "unit": "locale", "noValue": "—"},
+        [
+            prop_override("版本", ("custom.minWidth", 118)),
+            prop_override("功能", ("custom.width", 110)),
+            prop_override("线路", ("custom.width", 88)),
+            prop_override("成功", ("custom.width", 84), ("custom.filterable", False)),
+            prop_override(
+                "失败",
+                ("custom.width", 84),
+                ("custom.filterable", False),
+                ("custom.cellOptions", {"type": "color-text"}),
+                ("color", {"mode": "thresholds"}),
+                ("thresholds", {
+                    "mode": "absolute",
+                    "steps": [{"color": "text", "value": None}, {"color": CRIT, "value": 1}],
+                }),
+            ),
+            prop_override(
+                "成功率",
+                ("unit", "percentunit"),
+                ("decimals", 1),
+                ("noValue", "—"),
+                ("custom.width", 92),
+                ("custom.filterable", False),
+                ("custom.cellOptions", {"type": "color-text"}),
+                ("color", {"mode": "thresholds"}),
+                ("thresholds", {
+                    "mode": "absolute",
+                    "steps": [
+                        {"color": CRIT, "value": None},
+                        {"color": WARN, "value": 0.90},
+                        {"color": GOOD, "value": 0.97},
+                    ],
+                }),
+            ),
+            prop_override("设备", ("custom.width", 76), ("custom.filterable", False)),
+        ],
+        {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
+        ds=DIAGNOSTICS_DS,
+    ))
+    y += 8
+
+    # ───────── Row 6: 诊断样本 ─────────
     panels.append(row("诊断样本", y))
     y += 1
 
+    sample_source_expr = short_source("COALESCE(diagnostic->>'source', NULLIF(source, ''))")
     samples_sql = (
         f"SELECT day, app_version, "
         f"CASE WHEN platform = '' THEN '—' ELSE {PLAT()} END AS platform, "
         f"{ALL_EVT()} AS event, {FEAT()} AS feature, {ROUTE_DISPLAY()} AS route, error_code, "
         f"SUM(sample_count) AS n, COUNT(DISTINCT install_id) AS devices, "
-        f"COALESCE(diagnostic->>'source', NULLIF(source, '')) AS source, "
+        f"{sample_source_expr} AS source, "
         f"diagnostic->>'stage' AS stage, "
         f"diagnostic->>'reason' AS reason, "
         f"diagnostic->>'status' AS status, "
+        f"diagnostic->>'upstream_message' AS upstream_message, "
+        f"diagnostic->>'upstream_code' AS upstream_code, "
         f"diagnostic->>'response_kind' AS response_kind, "
         f"NULLIF(diagnostic->>'response_bytes', '')::bigint AS response_bytes, "
-        f"diagnostic->>'upstream_code' AS upstream_code, "
-        f"diagnostic->>'upstream_message' AS upstream_message, "
         f"CASE WHEN diagnostic->>'json_line' IS NOT NULL OR diagnostic->>'json_column' IS NOT NULL "
         f"THEN COALESCE(diagnostic->>'json_line', '?') || ':' || COALESCE(diagnostic->>'json_column', '?') END AS json_pos, "
         f"(diagnostic->'json_types')::text AS json_types, "
@@ -1880,40 +1894,40 @@ def build_maintenance():
                 ("stage", "阶段", "string"),
                 ("reason", "原因", "string"),
                 ("status", "HTTP状态", "string"),
+                ("upstream_message", "业务提示", "string"),
+                ("upstream_code", "业务码", "string"),
                 ("response_kind", "响应类型", "string"),
                 ("response_bytes", "字节", "number"),
-                ("upstream_code", "业务码", "string"),
-                ("upstream_message", "业务提示", "string"),
                 ("json_pos", "JSON定位", "string"),
                 ("json_types", "JSON类型", "string"),
                 ("updated_at", "最近更新", "string"),
             ],
             ds=DIAGNOSTICS_DS,
         )],
-        "展示 error_samples 跨设备聚合后的全部 11 项白名单诊断字段（保留 14 天，不输出 install_id，最多 200 行）。",
-        {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": False, "filterable": True},
-         "decimals": 0, "unit": "none", "noValue": "—"},
+        "展示 error_samples 跨设备聚合后的全部 11 项白名单诊断字段（保留 14 天，不输出 install_id，点击单元格可展开查看完整文本，最多 200 行）。",
+        {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": True, "filterable": True},
+         "decimals": 0, "unit": "locale", "noValue": "—"},
         [
-            prop_override("日期", ("custom.width", 90)),
-            prop_override("版本", ("custom.width", 92)),
-            prop_override("平台", ("custom.width", 72)),
-            prop_override("事件", ("custom.width", 74)),
-            prop_override("功能", ("custom.width", 78)),
-            prop_override("线路", ("custom.width", 62)),
-            prop_override("错误码", ("custom.width", 145)),
-            prop_override("次数", ("custom.width", 56)),
-            prop_override("设备", ("custom.width", 54)),
-            prop_override("报错位置", ("custom.width", 185)),
-            prop_override("阶段", ("custom.width", 88)),
-            prop_override("原因", ("custom.width", 130)),
-            prop_override("HTTP状态", ("custom.width", 78)),
-            prop_override("响应类型", ("custom.width", 108)),
-            prop_override("字节", ("custom.width", 70)),
-            prop_override("业务码", ("custom.width", 74)),
-            prop_override("业务提示", ("custom.width", 160)),
-            prop_override("JSON定位", ("custom.width", 82)),
-            prop_override("JSON类型", ("custom.width", 190)),
-            prop_override("最近更新", ("custom.width", 150)),
+            prop_override("日期", ("custom.width", 100), ("custom.filterable", False)),
+            prop_override("版本", ("custom.width", 104)),
+            prop_override("平台", ("custom.width", 80)),
+            prop_override("事件", ("custom.width", 88)),
+            prop_override("功能", ("custom.width", 94)),
+            prop_override("线路", ("custom.width", 74), ("custom.filterable", False)),
+            prop_override("错误码", ("custom.width", 180)),
+            prop_override("次数", ("custom.width", 72), ("custom.filterable", False)),
+            prop_override("设备", ("custom.width", 68), ("custom.filterable", False)),
+            prop_override("报错位置", ("custom.width", 230)),
+            prop_override("阶段", ("custom.width", 96)),
+            prop_override("原因", ("custom.width", 150)),
+            prop_override("HTTP状态", ("custom.width", 90), ("custom.filterable", False)),
+            prop_override("业务提示", ("custom.width", 180)),
+            prop_override("业务码", ("custom.width", 86)),
+            prop_override("响应类型", ("custom.width", 120)),
+            prop_override("字节", ("custom.width", 82), ("custom.filterable", False)),
+            prop_override("JSON定位", ("custom.width", 92), ("custom.filterable", False)),
+            prop_override("JSON类型", ("custom.width", 200)),
+            prop_override("最近更新", ("custom.width", 170), ("custom.filterable", False)),
         ],
         {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
         ds=DIAGNOSTICS_DS,

@@ -464,9 +464,8 @@ it("维护看板支持 $__all/单值/多值筛选、文件归并及全部 11 项
   );
   expect(countsUi.rows.reduce((n, row) => n + Number(row["次数"]), 0)).toBe(7);
 
-  // 同一源文件不同行号按文件归并，保留最高频行号作为代表位置。
+  // 同一源文件不同行号按文件归并，保留最高频行号作为精简代表位置。
   const repairDetail = await pool.query<{
-    报错文件: string;
     代表位置: string;
     次数: string;
     设备: string;
@@ -485,8 +484,7 @@ it("维护看板支持 $__all/单值/多值筛选、文件归并及全部 11 项
   );
   expect(repairDetail.rows).toHaveLength(1);
   expect(repairDetail.rows[0]).toMatchObject({
-    报错文件: "crates/ubaa_core/src/features/repair.rs",
-    代表位置: "crates/ubaa_core/src/features/repair.rs:12",
+    代表位置: "core/features/repair.rs:12",
   });
   expect(Number(repairDetail.rows[0]["次数"])).toBe(7);
   expect(Number(repairDetail.rows[0]["设备"])).toBe(2);
@@ -499,8 +497,8 @@ it("维护看板支持 $__all/单值/多值筛选、文件归并及全部 11 项
   }>(panelSql(diagnosticsPanels, "崩溃与 Panic 排行（按文件归并）"));
   expect(crashes.rows).toHaveLength(1);
   expect(crashes.rows[0]).toMatchObject({
-    归并文件: "package:ubaa_app/src/ui/home.dart",
-    代表位置: "package:ubaa_app/src/ui/home.dart:88",
+    归并文件: "app/ui/home.dart",
+    代表位置: "app/ui/home.dart:88",
   });
   expect(Number(crashes.rows[0]["次数"])).toBe(6);
   expect(Number(crashes.rows[0]["设备"])).toBe(2);
@@ -535,7 +533,7 @@ it("维护看板支持 $__all/单值/多值筛选、文件归并及全部 11 项
     事件: "功能失败",
     功能: "场馆预约",
     线路: "WebVPN",
-    报错位置: "crates/ubaa_core/src/features/cgyy.rs:10",
+    报错位置: "core/features/cgyy.rs:10",
     阶段: "response",
     原因: "business_rejected",
     HTTP状态: "200",
