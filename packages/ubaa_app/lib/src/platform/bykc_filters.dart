@@ -1,10 +1,9 @@
 import 'infrastructure/preferences.dart';
 import 'package:ubaa_app/domain.dart';
 
-abstract interface class BykcCourseFilterStore {
+abstract interface class BykcCourseFilterStore implements AccountScopedStore {
   Future<BykcCourseFilters?> read(String account);
   Future<void> write(String account, BykcCourseFilters value);
-  Future<void> clearAccount(String account);
 }
 
 enum BykcCourseFilterStoreError { invalidData, storageFailure }

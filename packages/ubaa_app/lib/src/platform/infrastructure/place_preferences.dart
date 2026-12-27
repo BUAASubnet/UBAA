@@ -2,7 +2,8 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'preferences.dart';
 
 /// 按账号隔离地点编号，白名单由 UI 组合根提供；首页快捷入口独立键存储。
-final class PlacePreferenceStore implements AccountPreferenceMigration {
+final class PlacePreferenceStore
+    implements AccountScopedStore, AccountPreferenceMigration {
   PlacePreferenceStore({
     required String scope,
     required Set<String> allowedKeys,
@@ -124,6 +125,7 @@ final class PlacePreferenceStore implements AccountPreferenceMigration {
     }
   }
 
+  @override
   Future<void> clearAccount(String account) async {
     await _store.clear(account);
     await _shortcuts.clear(account);

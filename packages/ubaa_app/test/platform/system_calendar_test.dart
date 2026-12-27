@@ -45,7 +45,7 @@ void main() {
     expect(await store.migrateAccount('a1', 'a1-canonical'), isTrue);
     expect(await store.read('a1-canonical'), saved);
 
-    await store.clear('a1-canonical');
+    await store.clearAccount('a1-canonical');
     expect(
       await store.read('a1-canonical'),
       const SystemCalendarSyncSettings(),

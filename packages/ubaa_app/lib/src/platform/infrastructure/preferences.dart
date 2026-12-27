@@ -30,6 +30,11 @@ final class MemoryPreferenceValues implements PreferenceValues {
   }
 }
 
+/// 按账号隔离的本机数据存储，退出并清除本机数据时按账号键统一清理。
+abstract interface class AccountScopedStore {
+  Future<void> clearAccount(String account);
+}
+
 /// 将旧学号键中的普通偏好移到本机账号的稳定键。
 abstract interface class AccountPreferenceMigration {
   Future<bool> migrateAccount(String previous, String current);

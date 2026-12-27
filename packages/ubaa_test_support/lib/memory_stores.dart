@@ -82,7 +82,7 @@ final class MemoryYgdkReminderStore implements YgdkReminderStore {
   }
 
   @override
-  Future<void> clear(String key) async {
+  Future<void> clearAccount(String key) async {
     _values.remove(key);
   }
 }

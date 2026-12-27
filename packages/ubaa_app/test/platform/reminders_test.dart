@@ -67,7 +67,7 @@ void main() {
     expect((await store().read('synthetic-a')).enabled, isFalse);
     expect((await store().read('synthetic-b')).weekDoneKey, 'term:12');
     expect((await store('b').read('synthetic-a')).enabled, isTrue);
-    await store().clear('synthetic-a');
+    await store().clearAccount('synthetic-a');
     expect((await store().read('synthetic-a')).weekDoneKey, isNull);
     expect((await store().read('synthetic-b')).weekDoneKey, 'term:12');
   });
@@ -84,7 +84,7 @@ void main() {
     );
     expect(values.values[key], '{无效');
     await store.write('b', const YgdkReminderSettings(enabled: false));
-    await store.clear('a');
+    await store.clearAccount('a');
     expect(values.values.containsKey(key), isFalse);
     expect((await store.read('a')).enabled, isTrue);
     expect((await store.read('b')).enabled, isFalse);
@@ -94,6 +94,6 @@ void main() {
     );
     values.failure = StateError('合成失败');
     await expectLater(store.read('b'), throwsStateError);
-    await expectLater(store.clear('b'), throwsStateError);
+    await expectLater(store.clearAccount('b'), throwsStateError);
   });
 }

@@ -3,10 +3,10 @@ import 'package:ubaa_app/domain.dart';
 import 'preferences.dart';
 
 /// 研讨室预约表单的上一次填写内容，按账号隔离。
-abstract interface class CgyyReservationDefaultsStore {
+abstract interface class CgyyReservationDefaultsStore
+    implements AccountScopedStore {
   Future<CgyyReservationDefaults?> read(String account);
   Future<void> write(String account, CgyyReservationDefaults value);
-  Future<void> clearAccount(String account);
 }
 
 /// 固定错误不保留账号、联系电话或系统异常。

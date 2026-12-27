@@ -368,7 +368,7 @@ void main() {
     });
   }
 
-  test('核心退出失败仍清理七个偏好库并撤销小组件', () async {
+  test('核心退出失败仍清理八个偏好库并撤销小组件', () async {
     const account = LocalAccount(id: 'fixture-id', username: 'fixture-user');
     final accounts = MemoryLocalAccountStore(initialAccount: account);
     final client = _FailingLogoutClient();
@@ -384,6 +384,10 @@ void main() {
     final places = memoryPlacePreferenceStore(allowedKeys: {'fixture-key'});
     final grades = _Grades();
     final reminders = _Reminders();
+    final systemCalendar = PreferencesSystemCalendarSyncStore(
+      scope: 'test',
+      values: MemoryPreferenceValues(),
+    );
     final recents = MemoryRecentFeatureStore();
     final defaults = MemoryCgyyReservationDefaultsStore();
     const username = 'fixture-user';
@@ -391,6 +395,10 @@ void main() {
     await campus.write(username, CampusPreference.hangzhou);
     await places.write(username, {'fixture-key': 'fixture-place'});
     await reminders.write(username, _settings);
+    await systemCalendar.write(
+      username,
+      const SystemCalendarSyncSettings(enabled: true, calendarId: 'cal-1'),
+    );
     await recents.write(username, [FeatureId.exam]);
     await defaults.write(
       username,
@@ -405,6 +413,7 @@ void main() {
         recentFeatureStore: recents,
         bykcFilterStore: bykc,
         reminderStore: reminders,
+        systemCalendarStore: systemCalendar,
         cgyyDefaultsStore: defaults,
         gradeScoreStore: grades,
         gateway: _Widgets(() => revoked = true),
@@ -421,6 +430,10 @@ void main() {
     );
     expect(grades.cleared, [username]);
     expect((await reminders.read(username)).weekDoneKey, isNull);
+    expect(
+      await systemCalendar.read(username),
+      const SystemCalendarSyncSettings(),
+    );
     expect(await recents.read(username), isEmpty);
     expect(await defaults.read(username), isNull);
     expect(await campus.read(username), CampusPreference.auto);
@@ -428,6 +441,138 @@ void main() {
     expect(await places.read(username), isEmpty);
     expect(revoked, isTrue);
     expect(session.phase.value, AppPhase.login);
+  });
+
+  test('migratePreferences 覆盖全部可迁移偏好库并保留地点恢复与校区 auto 语义', () async {
+    const account = LocalAccount(id: 'fixture-id', username: 'fixture-user');
+    final accounts = MemoryLocalAccountStore(initialAccount: account);
+    final session = AppSession(
+      configDir: '/tmp/ubaa-host-migrate',
+      localAccountStore: accounts,
+      bridge: FakeBridgeAdapter(),
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+
+    final values = MemoryPreferenceValues();
+    final campus = PreferencesCampusPreferenceStore(
+      scope: 'test',
+      values: values,
+    );
+    final places = PlacePreferenceStore(
+      scope: 'test',
+      allowedKeys: {'fixture-key'},
+      values: values,
+    );
+    final recents = PreferencesRecentFeatureStore(
+      scope: 'test',
+      values: values,
+    );
+    final bykc = PreferencesBykcCourseFilterStore(
+      scope: 'test',
+      values: values,
+    );
+    final reminders = PreferencesYgdkReminderStore(
+      scope: 'test',
+      values: values,
+    );
+    final systemCalendar = PreferencesSystemCalendarSyncStore(
+      scope: 'test',
+      values: values,
+    );
+    final defaults = PreferencesCgyyReservationDefaultsStore(
+      scope: 'test',
+      values: values,
+    );
+    final grades = _Grades();
+
+    const alias = 'legacy-school';
+    const calendarSettings = SystemCalendarSyncSettings(
+      enabled: true,
+      sources: {SystemCalendarSource.schedule},
+      includeCompleted: true,
+      calendarId: 'cal-legacy',
+    );
+    final bykcFilters = BykcCourseFilters(categories: ['美育']);
+    await campus.write(alias, CampusPreference.hangzhou);
+    await places.write(alias, {'fixture-key': 'fixture-place'});
+    await recents.write(alias, [FeatureId.exam]);
+    await bykc.write(alias, bykcFilters);
+    await reminders.write(alias, _settings);
+    await systemCalendar.write(alias, calendarSettings);
+    await defaults.write(alias, const CgyyReservationDefaults(theme: '合成主题'));
+
+    var restorePlacesCalls = 0;
+    var preferencesChangedCalls = 0;
+    final stores = HostLocalDataStores(
+      campusPreferenceStore: campus,
+      placeStore: places,
+      recentFeatureStore: recents,
+      bykcFilterStore: bykc,
+      reminderStore: reminders,
+      systemCalendarStore: systemCalendar,
+      cgyyDefaultsStore: defaults,
+      gradeScoreStore: grades,
+    );
+    final local = HostLocalData(
+      session: session,
+      stores: stores,
+      isMounted: () => true,
+      restorePlaces: (_) async {
+        restorePlacesCalls++;
+      },
+      preferencesChanged: () {
+        preferencesChangedCalls++;
+      },
+    );
+
+    final canonical = local.owner.accountKey;
+    expect(local.migratePreferences([alias]), isTrue);
+    await local.preferenceMigration;
+
+    expect(restorePlacesCalls, 1);
+    expect(preferencesChangedCalls, 1);
+    expect(await campus.read(canonical), CampusPreference.hangzhou);
+    expect(await campus.read(alias), CampusPreference.auto);
+    expect(await places.read(canonical), {'fixture-key': 'fixture-place'});
+    expect(await places.read(alias), isEmpty);
+    expect(await recents.read(canonical), [FeatureId.exam]);
+    expect(await recents.read(alias), isEmpty);
+    expect((await bykc.read(canonical))?.categories, {'美育'});
+    expect(await bykc.read(alias), isNull);
+    expect((await reminders.read(canonical)).weekDoneKey, 'synthetic-week');
+    expect((await reminders.read(alias)).weekDoneKey, isNull);
+    expect(await systemCalendar.read(canonical), calendarSettings);
+    expect(
+      await systemCalendar.read(alias),
+      const SystemCalendarSyncSettings(),
+    );
+    expect((await defaults.read(canonical))?.theme, '合成主题');
+    expect(await defaults.read(alias), isNull);
+
+    // 用户显式选择 auto 后，后续别名应被清除而不是覆盖为旧校区。
+    await local.campusPreferenceChanged(CampusPreference.auto);
+    await campus.write('legacy-auto', CampusPreference.beijing);
+    expect(local.migratePreferences(['legacy-auto']), isTrue);
+    await local.preferenceMigration;
+    expect(await campus.read(canonical), CampusPreference.auto);
+    expect(await campus.read('legacy-auto'), CampusPreference.auto);
+
+    // clearSwitchedAccount 通过同一声明源清理全部八个账号级存储。
+    await stores.clearSwitchedAccount(
+      LocalAccount(id: canonical, username: alias),
+    );
+    expect(grades.cleared, containsAll([canonical, alias]));
+    expect(await places.read(canonical), isEmpty);
+    expect(await recents.read(canonical), isEmpty);
+    expect(await bykc.read(canonical), isNull);
+    expect((await reminders.read(canonical)).weekDoneKey, isNull);
+    expect(
+      await systemCalendar.read(canonical),
+      const SystemCalendarSyncSettings(),
+    );
+    expect(await defaults.read(canonical), isNull);
+    expect(await campus.read(canonical), CampusPreference.auto);
   });
 
   testWidgets('普通退出保留提醒，但旧保存和清除回调均失效', (tester) async {
@@ -640,9 +785,9 @@ class _Reminders implements YgdkReminderStore {
   Future<void> write(String key, YgdkReminderSettings value) =>
       store.write(key, value);
   @override
-  Future<void> clear(String key) async {
+  Future<void> clearAccount(String key) async {
     if (failClear) throw StateError('合成提醒清理失败');
-    await store.clear(key);
+    await store.clearAccount(key);
   }
 }
 

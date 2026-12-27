@@ -2,10 +2,9 @@ import 'package:ubaa_app/domain.dart';
 import 'preferences.dart';
 
 /// 只保存功能标识的本机导航偏好，不保存页面内容或查询参数。
-abstract interface class RecentFeatureStore {
+abstract interface class RecentFeatureStore implements AccountScopedStore {
   Future<List<FeatureId>> read(String account);
   Future<void> write(String account, List<FeatureId> features);
-  Future<void> clearAccount(String account);
 }
 
 final class PreferencesRecentFeatureStore

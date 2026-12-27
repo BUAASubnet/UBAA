@@ -2,10 +2,9 @@ import 'package:ubaa_app/domain.dart';
 
 import 'infrastructure/preferences.dart';
 
-abstract interface class SystemCalendarSyncStore {
+abstract interface class SystemCalendarSyncStore implements AccountScopedStore {
   Future<SystemCalendarSyncSettings> read(String accountKey);
   Future<void> write(String accountKey, SystemCalendarSyncSettings settings);
-  Future<void> clear(String accountKey);
 }
 
 /// 按账号持久化移动端系统日历单向同步设置与专属日历标识。
@@ -68,5 +67,5 @@ final class PreferencesSystemCalendarSyncStore
       _store.write(accountKey, value);
 
   @override
-  Future<void> clear(String accountKey) => _store.clear(accountKey);
+  Future<void> clearAccount(String accountKey) => _store.clear(accountKey);
 }

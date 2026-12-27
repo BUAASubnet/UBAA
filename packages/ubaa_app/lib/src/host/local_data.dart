@@ -32,6 +32,29 @@ class HostLocalDataStores {
   final ScheduleWidgetGateway? gateway;
   final SystemCalendarGateway? systemCalendarGateway;
 
+  /// 所有按账号隔离的本机存储清单；清理与常规迁移共用同一声明源。
+  List<AccountScopedStore> get _accountStores => [
+    ?gradeScoreStore,
+    reminderStore,
+    ?systemCalendarStore,
+    bykcFilterStore,
+    cgyyDefaultsStore,
+    recentFeatureStore,
+    placeStore,
+    campusPreferenceStore,
+  ];
+
+  /// 除 `placeStore`（迁移后需触发恢复）和 `campusPreferenceStore`（`auto` 时需清除别名）
+  /// 外，所有参与常规迁移的账号级存储。
+  Iterable<AccountPreferenceMigration> get _standardMigratableStores =>
+      _accountStores
+          .where(
+            (store) =>
+                !identical(store, placeStore) &&
+                !identical(store, campusPreferenceStore),
+          )
+          .whereType<AccountPreferenceMigration>();
+
   Future<void> clearPlatformState() async {
     await Future.wait([
       if (gateway != null) gateway!.begin(null).then<void>((_) {}),
@@ -63,18 +86,9 @@ class HostLocalDataStores {
   Future<void> _clearPreferences(Set<String> identities) async {
     (Object, StackTrace)? failure;
     for (final identity in identities) {
-      for (final clear in [
-        ?gradeScoreStore?.clearAccount,
-        reminderStore.clear,
-        ?systemCalendarStore?.clear,
-        bykcFilterStore.clearAccount,
-        cgyyDefaultsStore.clearAccount,
-        recentFeatureStore.clearAccount,
-        placeStore.clearAccount,
-        campusPreferenceStore.clearAccount,
-      ]) {
+      for (final store in _accountStores) {
         try {
-          await clear(identity);
+          await store.clearAccount(identity);
         } on LocalAccountConflict {
           rethrow;
         } on Object catch (error, stack) {
@@ -197,19 +211,10 @@ class HostLocalData {
             owner.checkCurrent();
             if (_isMounted()) await _restorePlaces(owner);
           }
-          for (final store in <Object>[
-            _stores.recentFeatureStore,
-            _stores.bykcFilterStore,
-            _stores.reminderStore,
-            ?_stores.systemCalendarStore,
-            _stores.cgyyDefaultsStore,
-          ]) {
+          for (final store in _stores._standardMigratableStores) {
             owner.checkCurrent();
-            if (store is AccountPreferenceMigration) {
-              changed =
-                  await store.migrateAccount(alias, owner.accountKey) ||
-                  changed;
-            }
+            changed =
+                await store.migrateAccount(alias, owner.accountKey) || changed;
           }
           owner.checkCurrent();
           if (_isMounted() && changed) _preferencesChanged();
@@ -221,11 +226,9 @@ class HostLocalData {
           final campusStore = _stores.campusPreferenceStore;
           if (_savedCampusChoice == CampusPreference.auto) {
             await campusStore.clearAccount(alias);
-          } else if (campusStore is AccountPreferenceMigration) {
-            await (campusStore as AccountPreferenceMigration).migrateAccount(
-              alias,
-              owner.accountKey,
-            );
+          } else if (campusStore
+              case final AccountPreferenceMigration migration) {
+            await migration.migrateAccount(alias, owner.accountKey);
           }
         } on Object {
           retry = true;

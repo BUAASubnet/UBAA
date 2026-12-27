@@ -63,7 +63,7 @@ void main() {
         PreferencesYgdkReminderStore(scope: scope);
     final filters = PreferencesBykcCourseFilterStore(scope: scope);
     addTearDown(() async {
-      await reminders().clear('fixture');
+      await reminders().clearAccount('fixture');
       await filters.clearAccount('fixture');
     });
     await Future.wait([
@@ -81,7 +81,7 @@ void main() {
       {'美育'},
     );
     expect((await reminders().read('other-fixture')).enabled, isTrue);
-    await reminders().clear('fixture');
+    await reminders().clearAccount('fixture');
     await filters.clearAccount('fixture');
     expect((await reminders().read('fixture')).weekDoneKey, isNull);
     expect(await filters.read('fixture'), isNull);

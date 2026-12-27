@@ -3,10 +3,9 @@ import 'package:ubaa_app/domain.dart';
 
 export 'package:ubaa_app/domain.dart' show YgdkReminderSettings;
 
-abstract interface class YgdkReminderStore {
+abstract interface class YgdkReminderStore implements AccountScopedStore {
   Future<YgdkReminderSettings> read(String accountKey);
   Future<void> write(String accountKey, YgdkReminderSettings settings);
-  Future<void> clear(String accountKey);
 }
 
 /// 只持久保存提醒偏好，不承担系统通知调度。
@@ -60,5 +59,5 @@ final class PreferencesYgdkReminderStore
   Future<void> write(String account, YgdkReminderSettings value) =>
       _store.write(account, value);
   @override
-  Future<void> clear(String account) => _store.clear(account);
+  Future<void> clearAccount(String account) => _store.clear(account);
 }

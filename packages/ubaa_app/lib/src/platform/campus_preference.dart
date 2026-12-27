@@ -2,10 +2,9 @@ import 'package:ubaa_app/domain.dart';
 
 import 'infrastructure/preferences.dart';
 
-abstract interface class CampusPreferenceStore {
+abstract interface class CampusPreferenceStore implements AccountScopedStore {
   Future<CampusPreference> read(String account);
   Future<void> write(String account, CampusPreference value);
-  Future<void> clearAccount(String account);
 }
 
 final class PreferencesCampusPreferenceStore
