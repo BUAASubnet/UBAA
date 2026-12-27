@@ -5,12 +5,13 @@ use crate::{
         bhpan::{BhpanTransferPhase as Phase, transfer::BhpanTransfer},
     },
     error::{ErrorCode, Result, UbaaError},
+    features::multipart::Multipart,
     features::spoc::{SpocCredential, auth::with_spoc_auth_retry, files::file_response},
-    ports::{HttpFileRange, HttpRequest, HttpResponse},
+    ports::{HttpRequest, HttpResponse},
     runtime::ClientRuntime,
 };
 use serde_json::Value;
-use std::{fmt::Write as _, path::Path};
+use std::path::Path;
 use tokio::fs::File;
 
 const UPLOAD: &str = "https://spoc.buaa.edu.cn/inco-filesystem/fileManagerSystem/uploadFile";
@@ -101,7 +102,16 @@ pub(super) async fn upload(
             continue;
         }
         let url = runtime.url(UPLOAD)?;
-        let (request, range) = multipart(url.clone(), source, file, number).await?;
+        let (request, range) = Multipart {
+            before: &fields(source, number),
+            name: "file",
+            filename: &source.name,
+            mime: mime(&source.name),
+            after: &[],
+        }
+        .file_part(url.clone(), file, (number - 1) * CHUNK, length)
+        .await
+        .map_err(|_| unreadable())?;
         let request = request.with_header("Token", credential.token_header());
         progress.ensure_active()?;
         let response = runtime
@@ -168,64 +178,26 @@ fn file_id(value: &Value) -> Result<String> {
         .ok_or_else(invalid)
 }
 
-async fn multipart(
-    url: String,
-    source: &Source,
-    file: &mut File,
-    number: u64,
-) -> Result<(HttpRequest, HttpFileRange)> {
-    let boundary = format!("ubaa-{}", uuid::Uuid::new_v4().simple());
-    let mut head = String::new();
-    for (key, value) in fields(source, number) {
-        write!(
-            head,
-            "--{boundary}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n{value}\r\n"
-        )
-        .expect("写入字符串");
-    }
-    let name = source.name.replace('"', "%22");
-    let kind = mime(&source.name);
-    write!(head,"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: {kind}\r\n\r\n").expect("写入字符串");
-    let range = HttpFileRange {
-        file: file
-            .try_clone()
-            .await
-            .map_err(|_| unreadable())?
-            .into_std()
-            .await,
-        offset: (number - 1) * CHUNK,
-        length: chunk_len(source.size, number),
-        framing: Some((
-            head.into_bytes(),
-            format!("\r\n--{boundary}--\r\n").into_bytes(),
-        )),
-    };
-    Ok((
-        HttpRequest::post(url, vec![]).with_header(
-            "Content-Type",
-            format!("multipart/form-data; boundary={boundary}"),
-        ),
-        range,
-    ))
-}
 fn mime(name: &str) -> &'static str {
-    match Path::new(name)
+    let ext = Path::new(name)
         .extension()
         .and_then(|ext| ext.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "pdf" => "application/pdf",
-        "zip" => "application/zip",
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match ext.as_str() {
         "rar" => "application/vnd.rar",
-        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "doc" => "application/msword",
-        "ppt" => "application/vnd.ms-powerpoint",
-        "txt" => "text/plain",
-        "jpg" | "jpeg" => "image/jpeg",
-        "png" => "image/png",
+        "pdf" | "zip" | "docx" | "pptx" | "doc" | "ppt" | "txt" | "jpg" | "jpeg" | "png" => {
+            mime_guess::from_ext(&ext)
+                .first_raw()
+                .expect("已登记的作业格式")
+        }
         _ => "application/octet-stream",
     }
+}
+
+#[test]
+fn 作业分片保留压缩包类型和未知类型回退() {
+    assert_eq!(mime("文件.RAR"), "application/vnd.rar");
+    assert_eq!(mime("文件.zip"), "application/zip");
+    assert_eq!(mime("文件.xlsx"), "application/octet-stream");
 }

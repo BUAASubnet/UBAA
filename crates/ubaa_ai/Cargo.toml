@@ -16,6 +16,7 @@ encoding_rs.workspace = true
 futures-util.workspace = true
 htmd.workspace = true
 lopdf.workspace = true
+mime_guess.workspace = true
 office_oxide.workspace = true
 percent-encoding.workspace = true
 reqwest.workspace = true

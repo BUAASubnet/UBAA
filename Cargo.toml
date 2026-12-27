@@ -46,6 +46,7 @@ jsonschema = { version = "0.64.1", default-features = false }
 log = "0.4.35"
 lopdf = { version = "0.48.0", default-features = false }
 md-5 = "0.11.0"
+mime_guess = "2.0.5"
 percent-encoding = "2.3.2"
 prost = { version = "0.14.6", default-features = false }
 rand = "0.10.4"

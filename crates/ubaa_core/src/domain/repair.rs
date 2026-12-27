@@ -508,9 +508,9 @@ impl RepairPhotoUpload {
 }
 
 fn mime_for_extension(extension: &str) -> Option<&'static str> {
-    match extension.trim().to_ascii_lowercase().as_str() {
-        "jpeg" | "jpg" => Some("image/jpeg"),
-        "png" => Some("image/png"),
+    let ext = extension.trim().to_ascii_lowercase();
+    match ext.as_str() {
+        "jpeg" | "jpg" | "png" => mime_guess::from_ext(&ext).first_raw(),
         _ => None,
     }
 }

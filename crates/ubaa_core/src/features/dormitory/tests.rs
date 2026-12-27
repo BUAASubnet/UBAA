@@ -529,6 +529,13 @@ fn scaled_decimal_handles_multi_decimal_trailing_zeros_and_rejects_invalid() {
     assert!(scaled_decimal(&json!(-0.1), 2, "t").is_err());
     assert!(scaled_decimal(&json!("0.48"), 2, "t").is_err());
     assert!(scaled_decimal(&json!(1e25), 3, "t").is_err());
+    let number = |s| serde_json::from_str(s).unwrap();
+    assert_eq!(
+        scaled_decimal(&number("92233720368547758.074"), 2, "t").unwrap(),
+        i64::MAX
+    );
+    assert!(scaled_decimal(&number("92233720368547758.075"), 2, "t").is_err());
+    assert!(scaled_decimal(&number("1e-2147483648"), 2, "t").is_err());
 }
 
 #[test]

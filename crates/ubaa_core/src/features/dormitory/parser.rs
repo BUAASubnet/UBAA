@@ -3,6 +3,7 @@
 use crate::cache::{CachedDormitoryMeter, CachedMeterSource};
 use crate::domain::{DormitoryInfo, ElectricityMeter, MeterKind};
 use crate::error::{Result, UbaaError};
+use crate::features::decimal::{DecimalError, Scale, scaled};
 use serde_json::Value;
 
 pub(super) const XUEYUANLU_CAMPUS: &str = "学院路校区";
@@ -105,75 +106,19 @@ fn nonnegative_number(
 }
 
 /// 将非负 JSON 十进制数字按指定小数位数 `decimals` 缩放并四舍五入为整数。
-pub(super) fn scaled_decimal(value: &Value, decimals: u32, stage: &'static str) -> Result<i64> {
-    let text = value
+pub(super) fn scaled_decimal(value: &Value, decimals: u8, stage: &'static str) -> Result<i64> {
+    let number = value
         .as_number()
-        .ok_or_else(|| failure(stage, "number_required"))?
-        .to_string();
-    if text.starts_with('-') || text.starts_with('+') {
-        return Err(failure(stage, "number_format_invalid"));
-    }
-    let (mantissa, exponent) = match text.split_once(['e', 'E']) {
-        Some((mantissa, exp)) => (
-            mantissa,
-            exp.parse::<i32>()
-                .ok()
-                .filter(|value| value.abs() <= 30)
-                .ok_or_else(|| failure(stage, "number_out_of_range"))?,
-        ),
-        None => (text.as_str(), 0),
-    };
-    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    if whole.is_empty()
-        || !whole.bytes().all(|byte| byte.is_ascii_digit())
-        || !fraction.bytes().all(|byte| byte.is_ascii_digit())
-    {
-        return Err(failure(stage, "number_format_invalid"));
-    }
-    let frac_len =
-        i32::try_from(fraction.len()).map_err(|_| failure(stage, "number_out_of_range"))?;
-    let target_decimals =
-        i32::try_from(decimals).map_err(|_| failure(stage, "number_out_of_range"))?;
-    let shift = exponent
-        .checked_sub(frac_len)
-        .and_then(|value| value.checked_add(target_decimals))
-        .ok_or_else(|| failure(stage, "number_out_of_range"))?;
-
-    let combined = format!("{whole}{fraction}");
-    let digits = combined.trim_start_matches('0');
-    if digits.is_empty() {
-        return Ok(0);
-    }
-
-    let scaled: u128 = if shift >= 0 {
-        let power = u32::try_from(shift).map_err(|_| failure(stage, "number_out_of_range"))?;
-        let base = digits
-            .parse::<u128>()
-            .map_err(|_| failure(stage, "number_out_of_range"))?;
-        let factor = 10_u128
-            .checked_pow(power)
-            .ok_or_else(|| failure(stage, "number_out_of_range"))?;
-        base.checked_mul(factor)
-            .ok_or_else(|| failure(stage, "number_out_of_range"))?
-    } else {
-        let drop_digits =
-            usize::try_from(-shift).map_err(|_| failure(stage, "number_out_of_range"))?;
-        match drop_digits.cmp(&digits.len()) {
-            std::cmp::Ordering::Greater => 0,
-            std::cmp::Ordering::Equal => u128::from(digits.as_bytes()[0] >= b'5'),
-            std::cmp::Ordering::Less => {
-                let split = digits.len() - drop_digits;
-                let int_part = digits[..split]
-                    .parse::<u128>()
-                    .map_err(|_| failure(stage, "number_out_of_range"))?;
-                let round_up = u128::from(digits.as_bytes()[split] >= b'5');
-                int_part
-                    .checked_add(round_up)
-                    .ok_or_else(|| failure(stage, "number_out_of_range"))?
-            }
-        }
-    };
-    i64::try_from(scaled).map_err(|_| failure(stage, "number_out_of_range"))
+        .ok_or_else(|| failure(stage, "number_required"))?;
+    scaled(number.as_str(), Scale::Round(decimals)).map_err(|error| {
+        failure(
+            stage,
+            match error {
+                DecimalError::Format => "number_format_invalid",
+                DecimalError::OutOfRange => "number_out_of_range",
+            },
+        )
+    })
 }
 
 pub(super) fn dormitory_response(bytes: &[u8]) -> Result<DormitoryResponse> {

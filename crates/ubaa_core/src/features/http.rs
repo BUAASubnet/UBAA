@@ -75,6 +75,57 @@ pub(crate) fn check_primary_auth(
     Ok(())
 }
 
+/// 只读取当前业务需要的 Cookie，不将网关快照写入会话。
+pub(super) async fn webvpn_cookie(
+    runtime: &mut ClientRuntime,
+    host: &str,
+    path: &str,
+    name: &str,
+    referer: Option<String>,
+    invalid: fn() -> UbaaError,
+) -> Result<Option<String>> {
+    let timestamp = runtime
+        .now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| invalid())?
+        .as_millis()
+        .to_string();
+    let mut url = Url::parse("https://d.buaa.edu.cn/wengine-vpn/cookie").expect("固定网关地址");
+    url.query_pairs_mut().extend_pairs([
+        ("method", "get"),
+        ("host", host),
+        ("scheme", "https"),
+        ("path", path),
+        ("vpn_timestamp", &timestamp),
+    ]);
+    let mut request = HttpRequest::get(url.as_str());
+    if let Some(referer) = referer {
+        request = request.with_header("Referer", referer);
+    }
+    let response = runtime.request(request).await?;
+    check_primary_auth(runtime, &response, url.as_str())?;
+    if response.status != 200 || response.final_url != url.as_str() {
+        return Err(invalid());
+    }
+    let body = std::str::from_utf8(&response.body).map_err(|_| invalid())?;
+    Ok(snapshot_cookie(body, name).map(str::to_owned))
+}
+
+fn snapshot_cookie<'a>(body: &'a str, name: &str) -> Option<&'a str> {
+    body.split(';').find_map(|part| {
+        let (key, value) = part.split_once('=')?;
+        let value = value.trim();
+        (key.trim() == name && !value.is_empty()).then_some(value)
+    })
+}
+
+#[test]
+fn 网关快照按完整名称取值并保留等号() {
+    let body = "other_id=1; flag; id = abc== ; extra=2";
+    assert_eq!(snapshot_cookie(body, "id"), Some("abc=="));
+    assert_eq!(snapshot_cookie("id= ; flag", "id"), None);
+}
+
 pub(crate) fn require_session(runtime: &ClientRuntime) -> Result<()> {
     if runtime.has_local_session() {
         Ok(())

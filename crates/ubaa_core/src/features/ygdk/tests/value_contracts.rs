@@ -165,11 +165,15 @@ fn 阳光打卡上传正文匹配冻结_multipart_字段() {
         mime_type: "image/jpeg".into(),
         bytes: b"PNG".to_vec(),
     };
-    let body = String::from_utf8(build_upload_body(&credential, &photo, "b").unwrap()).unwrap();
+    let request = upload_request(&credential, &photo, String::new()).unwrap();
+    let boundary = request.headers["Content-Type"]
+        .strip_prefix("multipart/form-data; boundary=")
+        .unwrap();
+    let body = String::from_utf8(request.body).unwrap();
     assert!(body.contains("name=\"uid\"\r\n\r\n7"));
     assert!(body.contains("name=\"token\"\r\n\r\ntok"));
     assert!(body.contains("name=\"file\"; filename=\"p.jpg\""));
-    assert!(body.ends_with("\r\n--b--\r\n"));
+    assert!(body.ends_with(&format!("\r\n--{boundary}--\r\n")));
 }
 
 #[test]

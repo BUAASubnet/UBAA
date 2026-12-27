@@ -1,5 +1,6 @@
 use crate::domain::{FinanceIncome, FinancePrivateReimbursement, FinanceReimbursementStatus};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::features::decimal::{DecimalError, Scale, scaled};
 use serde_json::Value;
 
 #[track_caller]
@@ -45,37 +46,14 @@ fn amount(value: &Value, field: &'static str, stage: &'static str) -> Result<Opt
     let number = value
         .as_number()
         .ok_or_else(|| failure(stage, amount_reason(field, "type_invalid")))?
-        .to_string();
-    let (negative, text) = number
-        .strip_prefix('-')
-        .map_or((false, number.as_str()), |s| (true, s));
-    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
-    if fraction.len() > 2
-        || !whole.bytes().all(|b| b.is_ascii_digit())
-        || !fraction.bytes().all(|b| b.is_ascii_digit())
-    {
-        return Err(failure(stage, amount_reason(field, "format_invalid")));
-    }
-    let whole = whole
-        .parse::<i64>()
-        .map_err(|_| failure(stage, amount_reason(field, "out_of_range")))?;
-    let fraction = match fraction.len() {
-        0 => 0,
-        1 => {
-            fraction
-                .parse::<i64>()
-                .map_err(|_| failure(stage, amount_reason(field, "format_invalid")))?
-                * 10
-        }
-        _ => fraction
-            .parse::<i64>()
-            .map_err(|_| failure(stage, amount_reason(field, "format_invalid")))?,
-    };
-    let value = whole
-        .checked_mul(100)
-        .and_then(|v| v.checked_add(fraction))
-        .ok_or_else(|| failure(stage, amount_reason(field, "out_of_range")))?;
-    Ok(Some(if negative { -value } else { value }))
+        .as_str();
+    scaled(number, Scale::Cents).map(Some).map_err(|error| {
+        let reason = match error {
+            DecimalError::Format => "format_invalid",
+            DecimalError::OutOfRange => "out_of_range",
+        };
+        failure(stage, amount_reason(field, reason))
+    })
 }
 
 fn amount_reason(field: &'static str, suffix: &'static str) -> &'static str {

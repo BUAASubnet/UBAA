@@ -386,7 +386,7 @@ fn 上传元数据拒绝_multipart_头注入与非图片_mime() {
             file_name: file_name.into(),
             mime_type: mime_type.into(),
         };
-        let error = build_upload_body(&credential, &photo, "b")
+        let error = upload_request(&credential, &photo, String::new())
             .expect_err("危险 multipart 元数据必须失败关闭");
         assert_eq!(error.code, crate::error::ErrorCode::InvalidInput);
     }

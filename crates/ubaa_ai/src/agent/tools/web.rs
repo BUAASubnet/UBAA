@@ -434,6 +434,7 @@ impl RawPage {
     }
 
     fn binary_format(&self) -> Option<&'static str> {
+        const OFFICE: [&str; 6] = ["docx", "xlsx", "pptx", "doc", "xls", "ppt"];
         let mime = self
             .content_type
             .as_deref()
@@ -452,36 +453,33 @@ impl RawPage {
                 .split(['?', '#'])
                 .next()?
                 .to_ascii_lowercase();
-            if let Some(ext) = ["docx", "xlsx", "pptx", "doc", "xls", "ppt"]
+            if let Some(ext) = OFFICE
                 .into_iter()
                 .find(|ext| path.ends_with(&format!(".{ext}")))
             {
                 return Some(ext);
             }
         }
-        match mime.as_str() {
-            "application/msword" => Some("doc"),
-            "application/vnd.ms-excel" => Some("xls"),
-            "application/vnd.ms-powerpoint" => Some("ppt"),
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => {
-                Some("docx")
-            }
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation" => {
-                Some("pptx")
-            }
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => Some("xlsx"),
-            _ if body.contains(&0) => Some("binary"),
-            _ if mime.is_empty()
-                || mime.starts_with("text/")
-                || mime == "application/json"
-                || mime == "application/xml"
-                || mime.ends_with("+json")
-                || mime.ends_with("+xml")
-                || looks_like_html(body) =>
-            {
-                None
-            }
-            _ => Some("binary"),
+        if let Some(ext) = OFFICE
+            .into_iter()
+            .find(|ext| mime_guess::from_ext(ext).first_raw() == Some(mime.as_str()))
+        {
+            return Some(ext);
+        }
+        if body.contains(&0) {
+            return Some("binary");
+        }
+        if mime.is_empty()
+            || mime.starts_with("text/")
+            || mime == "application/json"
+            || mime == "application/xml"
+            || mime.ends_with("+json")
+            || mime.ends_with("+xml")
+            || looks_like_html(body)
+        {
+            None
+        } else {
+            Some("binary")
         }
     }
 }
@@ -1013,6 +1011,22 @@ mod tests {
             let ip: IpAddr = raw.parse().unwrap();
             assert!(!is_blocked_ip(ip), "{raw} should be allowed");
         }
+    }
+
+    #[test]
+    fn 网页附件只识别支持的办公格式且文件签名与后缀优先() {
+        let mut page = RawPage {
+            remaining: None,
+            final_url: "https://example.org/a.xlsx?download=1".into(),
+            status: 200,
+            content_type: Some("Application/MSWord; charset=utf-8".into()),
+            body: vec![],
+        };
+        assert_eq!(page.binary_format(), Some("doc"));
+        page.content_type = Some("application/zip".into());
+        assert_eq!(page.binary_format(), Some("binary"));
+        page.body = b"PK\x03\x04".to_vec();
+        assert_eq!(page.binary_format(), Some("xlsx"));
     }
 
     #[test]

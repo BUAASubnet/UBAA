@@ -17,7 +17,7 @@ use super::auth::{code_from_url, ensure_login, percent_decode, validate_oauth_ta
 use super::http::{post, post_non_idempotent, post_with_query};
 use super::parser::{parse_envelope, parse_items, parse_overview, parse_records};
 use super::read::get_records;
-use super::upload::{build_upload_body, upload_photo};
+use super::upload::{upload_photo, upload_request};
 use super::write::{normalize_submit_request, parse_submit_result, submit_clockin};
 use crate::connection::to_webvpn_url;
 

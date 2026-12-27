@@ -9,6 +9,25 @@ fn finance_金额零值小数与缺失分别保留() {
     assert_eq!(parser::cents(&json!(-0.05)).unwrap(), Some(-5));
     assert_eq!(parser::cents(&json!(null)).unwrap(), None);
     assert!(parser::cents(&json!(0.001)).is_err());
+    let number = |s| serde_json::from_str(s).unwrap();
+    assert_eq!(
+        parser::cents(&number("-92233720368547758.07")).unwrap(),
+        Some(-i64::MAX)
+    );
+    for (raw, reason) in [
+        ("-92233720368547758.08", "amount_out_of_range"),
+        ("1.000", "amount_format_invalid"),
+        ("1e2", "amount_format_invalid"),
+    ] {
+        assert_eq!(
+            parser::cents(&number(raw))
+                .unwrap_err()
+                .diagnostic()
+                .reason
+                .as_deref(),
+            Some(reason)
+        );
+    }
 }
 #[test]
 fn finance_分页结构与空结果可区分() {

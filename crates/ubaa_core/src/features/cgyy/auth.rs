@@ -7,7 +7,7 @@ use serde_json::Value;
 use tracing::{debug, info, warn};
 
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
-use crate::ports::{HttpMethod, HttpRequest};
+use crate::ports::HttpMethod;
 use crate::runtime::ClientRuntime;
 use crate::session::business_cache::{BusinessMaterial, BusinessScope, HzCgyyToken};
 
@@ -16,12 +16,10 @@ use super::http::{
     safe_parameter_summary, safe_url, signed_request_at,
 };
 use super::parser::{check_code, data, object, response_code, string};
-use super::sign::timestamp_millis;
 use super::site::CgyySite;
 
 const LOGIN_URL: &str = "https://cgyy.buaa.edu.cn/venue-zhjs-server/sso/manageLogin";
 const SSO_COOKIE: &str = "sso_buaa_zhjs_token";
-const WEBVPN_COOKIE_URL: &str = "https://d.buaa.edu.cn/wengine-vpn/cookie";
 const WEBVPN_COOKIE_PATH: &str = "/venue-zhjs";
 /// 杭州 hzsm 前端配置 `ssoLoginUrl`：hzsso 的 `IDaaS` JWT 插件入口。
 const HZ_SP_START: &str =
@@ -448,20 +446,6 @@ async fn get_sso_token(runtime: &mut ClientRuntime) -> Result<Option<String>> {
     if runtime.mode() != crate::domain::ConnectionMode::WebVpn {
         return Ok(None);
     }
-    let timestamp = timestamp_millis()?;
-    let mut url = url::Url::parse(WEBVPN_COOKIE_URL)
-        .map_err(|_| authentication_error("WebVPN Cookie 同步地址无效"))?;
-    url.query_pairs_mut()
-        .append_pair("method", "get")
-        .append_pair("host", "cgyy.buaa.edu.cn")
-        .append_pair("scheme", "https")
-        .append_pair("path", WEBVPN_COOKIE_PATH)
-        .append_pair("vpn_timestamp", &timestamp.to_string());
-    let mut request = HttpRequest::get(url.to_string());
-    request.headers.insert(
-        "Referer".into(),
-        runtime.url("https://cgyy.buaa.edu.cn/venue-zhjs")?,
-    );
     debug!(
         target: "ubaa::cgyy",
         operation = "business_login.webvpn_cookie",
@@ -470,22 +454,15 @@ async fn get_sso_token(runtime: &mut ClientRuntime) -> Result<Option<String>> {
         path = WEBVPN_COOKIE_PATH,
         "读取 WebVPN Cgyy Cookie 快照"
     );
-    let response = runtime.request(request).await?;
-    crate::features::http::check_primary_auth(runtime, &response, url.as_str())?;
-    if response.status != 200 {
-        return Err(authentication_error("WebVPN Cookie 同步失败"));
-    }
-    let body = String::from_utf8_lossy(&response.body);
-    Ok(parse_cookie_snapshot(&body, SSO_COOKIE))
-}
-
-fn parse_cookie_snapshot(body: &str, name: &str) -> Option<String> {
-    body.split(';').find_map(|part| {
-        let (key, value) = part.trim().split_once('=')?;
-        (key.trim() == name)
-            .then(|| value.trim().to_owned())
-            .filter(|value| !value.is_empty())
-    })
+    crate::features::http::webvpn_cookie(
+        runtime,
+        "cgyy.buaa.edu.cn",
+        WEBVPN_COOKIE_PATH,
+        SSO_COOKIE,
+        Some(runtime.url("https://cgyy.buaa.edu.cn/venue-zhjs")?),
+        || authentication_error("WebVPN Cookie 同步失败"),
+    )
+    .await
 }
 
 #[track_caller]
