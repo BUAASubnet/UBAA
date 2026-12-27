@@ -12,10 +12,12 @@ class HostLocalDataStores {
     required this.recentFeatureStore,
     required this.bykcFilterStore,
     required this.reminderStore,
+    this.systemCalendarStore,
     required this.cgyyDefaultsStore,
     this.gradeScoreStore,
     this.receipt,
     this.gateway,
+    this.systemCalendarGateway,
   });
 
   final CampusPreferenceStore campusPreferenceStore;
@@ -23,14 +25,20 @@ class HostLocalDataStores {
   final RecentFeatureStore recentFeatureStore;
   final BykcCourseFilterStore bykcFilterStore;
   final YgdkReminderStore reminderStore;
+  final SystemCalendarSyncStore? systemCalendarStore;
   final CgyyReservationDefaultsStore cgyyDefaultsStore;
   final GradeScoreStore? gradeScoreStore;
   final AccountPreferences<String>? receipt;
   final ScheduleWidgetGateway? gateway;
+  final SystemCalendarGateway? systemCalendarGateway;
 
   Future<void> clearPlatformState() async {
     await Future.wait([
       if (gateway != null) gateway!.begin(null).then<void>((_) {}),
+      if (systemCalendarGateway != null)
+        SystemCalendarSyncEngine(
+          systemCalendarGateway!,
+        ).clearManagedCalendars(),
     ]);
   }
 
@@ -58,6 +66,7 @@ class HostLocalDataStores {
       for (final clear in [
         ?gradeScoreStore?.clearAccount,
         reminderStore.clear,
+        ?systemCalendarStore?.clear,
         bykcFilterStore.clearAccount,
         cgyyDefaultsStore.clearAccount,
         recentFeatureStore.clearAccount,
@@ -192,6 +201,7 @@ class HostLocalData {
             _stores.recentFeatureStore,
             _stores.bykcFilterStore,
             _stores.reminderStore,
+            ?_stores.systemCalendarStore,
             _stores.cgyyDefaultsStore,
           ]) {
             owner.checkCurrent();

@@ -12,7 +12,12 @@ import '../session_bindings.dart';
 
 /// 管理当前账号的离线日程服务、打开状态和页面接线。
 final class HostAgendaAccess {
-  HostAgendaAccess(this._session, this._bindings, this._fileSaver) {
+  HostAgendaAccess(
+    this._session,
+    this._bindings,
+    this._fileSaver, {
+    SystemCalendarSyncAccess? Function()? systemCalendar,
+  }) : _systemCalendar = systemCalendar {
     final service = _session.agenda;
     if (service == null) return;
     service.onFailure = (error, stack) {
@@ -35,6 +40,7 @@ final class HostAgendaAccess {
   final AuthenticatedSession _session;
   final HostSessionBindings _bindings;
   final AgendaFileSaver Function() _fileSaver;
+  final SystemCalendarSyncAccess? Function()? _systemCalendar;
   bool get _active => !_disposed && _session.isActive;
   final ValueNotifier<
     ({AgendaService? service, AgendaFailure? failure, int revision})
@@ -63,6 +69,7 @@ final class HostAgendaAccess {
         },
       );
 
+  ValueListenable<AgendaLiveState> get liveState => _agendaLiveState;
   int get agendaEpoch => _agendaState.value.revision;
   bool _disposed = false;
 
@@ -109,6 +116,7 @@ final class HostAgendaAccess {
     },
     ensureSchedule: _bindings.ensureAgendaSchedule,
     saver: _fileSaver(),
+    systemCalendar: _systemCalendar?.call(),
   );
 
   Future<void>? reopenIfFailed() {
@@ -125,6 +133,7 @@ AgendaAccess agendaAccess({
   required AgendaSyncPrepare prepareSync,
   required Future<void> Function()? ensureSchedule,
   required AgendaFileSaver saver,
+  SystemCalendarSyncAccess? systemCalendar,
 }) => AgendaAccess(
   service: liveState.value.service,
   failure: liveState.value.failure,
@@ -134,4 +143,5 @@ AgendaAccess agendaAccess({
   prepareSync: prepareSync,
   ensureSchedule: ensureSchedule,
   saveFile: (result, name, current) => saver.save(result.ics, name, current),
+  systemCalendar: systemCalendar,
 );

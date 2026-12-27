@@ -6,6 +6,8 @@ import 'package:ubaa_app/domain.dart';
 import '../../../shared/dialogs/sheet.dart' show UiSheetBody, UiInfoRow;
 import '../../../shared/loading.dart';
 import '../cache_status.dart';
+import '../format.dart' show SystemCalendarSyncAccess;
+import 'system_calendar_card.dart';
 
 /// 显示当前日程读取和同步状态，刷新由日程页发起。
 class AgendaDataSheet extends StatelessWidget {
@@ -18,6 +20,7 @@ class AgendaDataSheet extends StatelessWidget {
     required this.onRefreshSchool,
     required this.onImportSchedule,
     this.syncStatus,
+    this.systemCalendar,
   });
 
   final AgendaQueryResult? data;
@@ -27,6 +30,7 @@ class AgendaDataSheet extends StatelessWidget {
   final Future<void> Function() onRefreshSchool;
   final VoidCallback onImportSchedule;
   final Widget? syncStatus;
+  final SystemCalendarSyncAccess? systemCalendar;
 
   @override
   Widget build(BuildContext context) {
@@ -48,6 +52,10 @@ class AgendaDataSheet extends StatelessWidget {
       title: '数据与同步',
       children: [
         if (syncStatus case final card?) ...[section('云端同步'), card],
+        if (systemCalendar case final cal?) ...[
+          section('系统日历'),
+          AgendaSystemCalendarCard(access: cal),
+        ],
         if (data != null &&
             data.sources.every((s) => s.observations.isEmpty)) ...[
           section('学校数据'),

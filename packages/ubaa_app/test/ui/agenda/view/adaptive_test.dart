@@ -56,7 +56,8 @@ void main() {
       find.descendant(of: pane, matching: find.text('已缓存')),
       findsOneWidget,
     );
-    await selectAgendaMenu(tester, '重新加载');
+    await tester.pumpWidget(app(service, projectionKey: 2));
+    await tester.pumpAndSettle();
     expect(
       find.descendant(of: pane, matching: find.text('已缓存')),
       findsOneWidget,

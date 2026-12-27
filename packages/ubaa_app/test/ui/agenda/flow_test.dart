@@ -16,9 +16,10 @@ Future<AgendaService> opened(MemoryAgenda backend) async {
 Widget app(
   AgendaService service, {
   Object scope = 1,
+  Object? projectionKey,
   String term = 'synthetic',
   TextScaler? textScaler,
-  AgendaSaveFile? saveFile,
+  SystemCalendarSyncAccess? systemCalendar,
 }) => MaterialApp(
   theme: UbaaTheme.light(),
   localizationsDelegates: UbaaTheme.localizationsDelegates,
@@ -34,10 +35,11 @@ Widget app(
     body: AgendaView(
       service: service,
       scopeKey: scope,
+      projectionKey: projectionKey,
       route: ConnectionMode.direct,
       term: term,
       display: AgendaDisplayOptions(now: DateTime(2026, 11, 5, 9)),
-      onSaveFile: saveFile,
+      systemCalendar: systemCalendar,
       onOpenSchool: (_) {},
     ),
   ),

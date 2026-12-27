@@ -28,4 +28,5 @@ export 'common/error_card.dart'
         uiErrorDetailsAction;
 export 'features/cgyy/lock_display.dart' show UbaaCgyyLockDisplayView;
 
-export 'features/agenda/format.dart' show AgendaAccess, AgendaLiveState;
+export 'features/agenda/format.dart'
+    show AgendaAccess, AgendaLiveState, SystemCalendarSyncAccess;

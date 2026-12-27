@@ -104,6 +104,25 @@ final class AgendaLiveState {
   int get hashCode => Object.hash(service, failure, term, revision);
 }
 
+/// 移动端系统日历单向同步界面入口；桌面端为 null。
+final class SystemCalendarSyncAccess {
+  const SystemCalendarSyncAccess({
+    required this.state,
+    required this.setEnabled,
+    required this.updateSources,
+    required this.setIncludeCompleted,
+    required this.syncNow,
+    required this.openAppSettings,
+  });
+
+  final ValueListenable<SystemCalendarSyncState> state;
+  final Future<void> Function(bool enabled) setEnabled;
+  final Future<void> Function(Set<SystemCalendarSource> sources) updateSources;
+  final Future<void> Function(bool includeCompleted) setIncludeCompleted;
+  final Future<void> Function() syncNow;
+  final Future<void> Function() openAppSettings;
+}
+
 /// 本机日程入口所需的服务与状态由宿主一起投影。
 final class AgendaAccess {
   const AgendaAccess({
@@ -115,6 +134,7 @@ final class AgendaAccess {
     this.prepareSync,
     this.ensureSchedule,
     this.saveFile,
+    this.systemCalendar,
   });
   final AgendaService? service;
   final AgendaFailure? failure;
@@ -124,6 +144,7 @@ final class AgendaAccess {
   final AgendaSyncPrepare? prepareSync;
   final Future<void> Function()? ensureSchedule;
   final AgendaSaveFile? saveFile;
+  final SystemCalendarSyncAccess? systemCalendar;
 }
 
 final _weeksBracketPattern = RegExp(r'^(.*?)(?:\[([^\]]+)\])?$');

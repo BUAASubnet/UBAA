@@ -53,35 +53,30 @@ extension _AgendaToolbar on AgendaViewState {
               tooltip: '更多日程操作',
               icon: const Icon(Icons.more_vert),
               onSelected: _selectAction,
-              itemBuilder: (_) => [
-                _menuItem(
-                  'data',
-                  Icons.storage_outlined,
-                  '数据与同步',
-                  enabled: available,
-                  key: const ValueKey('agenda-data-menu'),
-                ),
-                _menuItem(
-                  'export',
-                  Icons.ios_share,
-                  '导出日历',
-                  enabled: available && !busy,
-                ),
-                const PopupMenuDivider(),
-                _menuItem(
-                  'school',
-                  Icons.cloud_download_outlined,
-                  '刷新学校日程',
-                  enabled: available,
-                ),
-                _menuItem(
-                  'import',
-                  Icons.calendar_month_outlined,
-                  '刷新课表',
-                  enabled: available,
-                ),
-                _menuItem('refresh', Icons.refresh, '重新加载', enabled: !loading),
-              ],
+              itemBuilder: (menuContext) {
+                final cal = widget.systemCalendar;
+                final calState = cal?.state.value;
+                final calEnabled = calState?.settings.enabled ?? false;
+                final calBusy = calState?.busy ?? false;
+                return [
+                  _menuItem(
+                    'data',
+                    Icons.storage_outlined,
+                    '数据与同步',
+                    enabled: available,
+                    key: const ValueKey('agenda-data-menu'),
+                  ),
+                  if (cal != null)
+                    _radioMenuItem(
+                      menuContext,
+                      'system-calendar',
+                      '同步到系统日历',
+                      selected: calEnabled,
+                      enabled: available && !calBusy,
+                      key: const ValueKey('agenda-system-calendar-menu'),
+                    ),
+                ];
+              },
             ),
           ],
         ),
@@ -91,16 +86,13 @@ extension _AgendaToolbar on AgendaViewState {
 
   void _selectAction(String value) {
     switch (value) {
-      case 'export':
-        unawaited(export());
-      case 'refresh':
-        unawaited(load());
-      case 'school':
-        unawaited(refreshSchool());
-      case 'import':
-        importSchedule();
       case 'data':
         unawaited(dataSheet());
+      case 'system-calendar':
+        final cal = widget.systemCalendar;
+        if (cal != null) {
+          unawaited(cal.setEnabled(!cal.state.value.settings.enabled));
+        }
     }
   }
 
@@ -157,6 +149,38 @@ extension _AgendaToolbar on AgendaViewState {
       children: [Icon(icon, size: 20), const SizedBox(width: 12), Text(label)],
     ),
   );
+
+  PopupMenuItem<String> _radioMenuItem(
+    BuildContext menuContext,
+    String value,
+    String label, {
+    required bool selected,
+    required bool enabled,
+    Key? key,
+  }) {
+    final colors = Theme.of(menuContext).colorScheme;
+    return PopupMenuItem(
+      key: key,
+      value: value,
+      enabled: enabled,
+      child: Semantics(
+        checked: selected,
+        child: Row(
+          children: [
+            Icon(
+              selected
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked,
+              size: 20,
+              color: selected ? colors.primary : null,
+            ),
+            const SizedBox(width: 12),
+            Text(label),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _buildViewControls() {
     final theme = Theme.of(context);

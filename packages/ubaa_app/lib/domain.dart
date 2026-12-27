@@ -33,6 +33,7 @@ export 'src/domain/agenda/presentation.dart';
 export 'src/domain/agenda/widget_tables.dart';
 export 'src/domain/agenda/widget_links.dart';
 export 'src/domain/agenda/sync.dart';
+export 'src/domain/agenda/system_calendar.dart';
 
 export 'src/domain/agenda/export.dart';
 

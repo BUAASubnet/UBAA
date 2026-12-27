@@ -47,6 +47,10 @@
     {
       "name": "home_card_week_desc",
       "value": "本周课程表，高亮今天"
+    },
+    {
+      "name": "calendar_permission_reason",
+      "value": "用于将 UBAA 日程单向同步到专属系统日历"
     }
   ]
 }

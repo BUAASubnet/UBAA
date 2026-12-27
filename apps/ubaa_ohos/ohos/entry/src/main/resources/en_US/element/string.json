@@ -11,6 +11,10 @@
     {
       "name": "EntryAbility_label",
       "value": "UBAA"
+    },
+    {
+      "name": "calendar_permission_reason",
+      "value": "Used for one-way sync of UBAA agenda items to a dedicated system calendar"
     }
   ]
 }

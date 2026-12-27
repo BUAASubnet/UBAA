@@ -8,6 +8,7 @@ final class HostStores {
     required this.place,
     required this.campus,
     required this.reminder,
+    required this.systemCalendar,
     required this.bykcFilter,
     required this.cgyyDefaults,
     required this.recentFeature,
@@ -18,6 +19,7 @@ final class HostStores {
     required bool usePreferenceValues,
     required bool synthetic,
     YgdkReminderStore? reminder,
+    SystemCalendarSyncStore? systemCalendar,
     BykcCourseFilterStore? bykcFilter,
     CgyyReservationDefaultsStore? cgyyDefaults,
     RecentFeatureStore? recentFeature,
@@ -48,6 +50,9 @@ final class HostStores {
       reminder:
           reminder ??
           PreferencesYgdkReminderStore(scope: scope, values: storeValues),
+      systemCalendar:
+          systemCalendar ??
+          PreferencesSystemCalendarSyncStore(scope: scope, values: storeValues),
       bykcFilter:
           bykcFilter ??
           PreferencesBykcCourseFilterStore(scope: scope, values: storeValues),
@@ -67,6 +72,7 @@ final class HostStores {
   final PlacePreferenceStore place;
   final CampusPreferenceStore campus;
   final YgdkReminderStore reminder;
+  final SystemCalendarSyncStore systemCalendar;
   final BykcCourseFilterStore bykcFilter;
   final CgyyReservationDefaultsStore cgyyDefaults;
   final RecentFeatureStore recentFeature;

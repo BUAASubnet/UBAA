@@ -19,6 +19,7 @@ export 'src/services/grade_terms.dart' show loadUndergraduateGradeTerms;
 export 'src/services/classroom_notes_export.dart';
 export 'src/services/classroom_slide_export.dart';
 export 'src/services/spoc_files.dart';
+export 'src/services/system_calendar_sync.dart';
 export 'src/services/ygdk_reminders.dart';
 export 'src/session/authenticated_session.dart';
 export 'src/session/app_session.dart';

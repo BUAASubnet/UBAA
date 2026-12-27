@@ -134,6 +134,7 @@ class _AuthenticatedHostState extends State<AuthenticatedHost> {
       inputs: () => widget.inputs,
       localData: () => _localData,
       stores: () => _stores,
+      systemCalendarGateway: widget.localStores.systemCalendarGateway,
     );
     _widgets = ScheduleWidgetCoordinator(
       session: _session,
@@ -209,6 +210,7 @@ class _AuthenticatedHostState extends State<AuthenticatedHost> {
   void _onAppResumed() {
     if (_disposed || !_auth.isActive) return;
     _widgets?.onResumed();
+    _features.onAppResumed();
   }
 
   @override

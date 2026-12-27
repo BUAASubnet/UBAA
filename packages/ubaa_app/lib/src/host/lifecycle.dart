@@ -156,6 +156,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       usePreferenceValues: widget.preferenceValues != null,
       synthetic: _usesSyntheticBackend,
       reminder: widget.reminderStore,
+      systemCalendar: widget.systemCalendarStore,
       bykcFilter: widget.bykcFilterStore,
       cgyyDefaults: widget.cgyyDefaultsStore,
       recentFeature: widget.recentFeatureStore,
@@ -198,11 +199,15 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       gateway:
           widget.scheduleWidgetGateway ??
           (_usesSyntheticBackend ? null : platformScheduleWidgetGateway()),
+      systemCalendarGateway:
+          widget.systemCalendarGateway ??
+          (_usesSyntheticBackend ? null : platformSystemCalendarGateway()),
       campusPreferenceStore: _stores.campus,
       placeStore: _stores.place,
       recentFeatureStore: _stores.recentFeature,
       bykcFilterStore: _stores.bykcFilter,
       reminderStore: _stores.reminder,
+      systemCalendarStore: _stores.systemCalendar,
       cgyyDefaultsStore: _stores.cgyyDefaults,
       gradeScoreStore: widget.gradeScoreStore,
     );

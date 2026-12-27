@@ -5,6 +5,7 @@ import AppUpdatePlugin from '../platform/AppUpdatePlugin';
 import AgendaFilePlugin from '../platform/AgendaFilePlugin';
 import GalleryImagePlugin from '../platform/GalleryImagePlugin';
 import QrScanPlugin from '../platform/QrScanPlugin';
+import SystemCalendarPlugin from '../platform/SystemCalendarPlugin';
 import HomeCardPlugin from '../homecard/HomeCardPlugin';
 import { captureLaunch } from '../homecard/HomeCardLaunch';
 
@@ -26,6 +27,7 @@ export default class EntryAbility extends FlutterAbility {
     flutterEngine.getPlugins()?.add(new AgendaFilePlugin(this.context));
     flutterEngine.getPlugins()?.add(new GalleryImagePlugin(this.context));
     flutterEngine.getPlugins()?.add(new QrScanPlugin(this.context));
+    flutterEngine.getPlugins()?.add(new SystemCalendarPlugin(this.context));
     flutterEngine.getPlugins()?.add(new HomeCardPlugin(this.context));
   }
 }

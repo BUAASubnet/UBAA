@@ -27,6 +27,8 @@ export 'src/platform/infrastructure/appearance.dart';
 export 'src/platform/secure_material.dart';
 export 'src/platform/account_state.dart';
 export 'src/platform/schedule_widgets.dart';
+export 'src/platform/system_calendar.dart';
+export 'src/platform/system_calendar_store.dart';
 export 'src/platform/infrastructure/preferences.dart';
 export 'src/platform/infrastructure/network_monitor.dart';
 export 'src/platform/infrastructure/place_preferences.dart';

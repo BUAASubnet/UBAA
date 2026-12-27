@@ -25,6 +25,7 @@ import 'agenda_access_coordinator.dart';
 import 'grades_access_coordinator.dart';
 import 'host_stores.dart';
 import 'schedule_imports.dart';
+import 'system_calendar.dart';
 
 /// 宿主当前 widget 提供的外部能力与配置快照。
 final class HostFeatureInputs {
@@ -58,13 +59,20 @@ final class HostFeatureAccess {
     required HostFeatureInputs Function() inputs,
     required HostLocalData Function() localData,
     required HostStores Function() stores,
+    SystemCalendarGateway? systemCalendarGateway,
   }) : _session = session,
        _bindings = bindings,
        _auth = session.current,
        _inputs = inputs,
        _localData = localData,
        _stores = stores,
-       _grades = HostGradesAccess(session.current);
+       _systemCalendarGateway = systemCalendarGateway,
+       _grades = HostGradesAccess(session.current) {
+    if (_systemCalendarGateway != null) {
+      // 立即挂载监听，确保在首页刷新课表时也能触发后台自动同步。
+      _systemCalendar;
+    }
+  }
 
   final AppSession _session;
   final HostSessionBindings _bindings;
@@ -73,12 +81,24 @@ final class HostFeatureAccess {
   final HostFeatureInputs Function() _inputs;
   final HostLocalData Function() _localData;
   final HostStores Function() _stores;
+  final SystemCalendarGateway? _systemCalendarGateway;
   final HostGradesAccess _grades;
+  bool _disposed = false;
   late final HostAgendaAccess _agenda = HostAgendaAccess(
     _auth,
     _bindings,
     () => _inputs().agendaFileSaver,
+    systemCalendar: () => _systemCalendar.access,
   );
+  late final SystemCalendarSyncCoordinator _systemCalendar =
+      SystemCalendarSyncCoordinator(
+        session: _session,
+        gateway: _systemCalendarGateway,
+        store: _stores().systemCalendar,
+        agendaLiveState: _agenda.liveState,
+        reminder: widgetReminder,
+        isDisposed: () => _disposed,
+      );
 
   late final FinanceService finance = _SessionFinanceService(_auth);
   final widgetReminder =
@@ -88,7 +108,13 @@ final class HostFeatureAccess {
       ));
   late final scheduleImports = HostScheduleImports(_auth);
 
+  void onAppResumed() {
+    unawaited(_systemCalendar.onAppResumed());
+  }
+
   void dispose() {
+    _disposed = true;
+    _systemCalendar.dispose();
     _agenda.dispose();
     widgetReminder.dispose();
     scheduleImports.dispose();

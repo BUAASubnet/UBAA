@@ -163,6 +163,7 @@ class UbaaAppHost extends StatefulWidget {
     this.nativeThemeSync,
     this.telemetry,
     this.reminderStore,
+    this.systemCalendarStore,
     this.gradeScoreStore,
     this.bykcFilterStore,
     this.cgyyDefaultsStore,
@@ -175,6 +176,7 @@ class UbaaAppHost extends StatefulWidget {
     this.materialRecovery,
     this.onGradeCheckComplete,
     this.scheduleWidgetGateway,
+    this.systemCalendarGateway,
     this.widgetLaunchChannel,
     this.urlOpener,
     this.navigatorKey,
@@ -199,6 +201,7 @@ class UbaaAppHost extends StatefulWidget {
   final NativeThemeSync? nativeThemeSync;
   final TelemetryClient? telemetry;
   final YgdkReminderStore? reminderStore;
+  final SystemCalendarSyncStore? systemCalendarStore;
   final GradeScoreStore? gradeScoreStore;
   final BykcCourseFilterStore? bykcFilterStore;
   final CgyyReservationDefaultsStore? cgyyDefaultsStore;
@@ -211,6 +214,7 @@ class UbaaAppHost extends StatefulWidget {
   final MaterialTransactionRecovery? materialRecovery;
   final void Function(bool persisted)? onGradeCheckComplete;
   final ScheduleWidgetGateway? scheduleWidgetGateway;
+  final SystemCalendarGateway? systemCalendarGateway;
   final WidgetLaunchChannel? widgetLaunchChannel;
   final GlobalKey<NavigatorState>? navigatorKey;
   final Future<bool> Function(Uri url)? urlOpener;
