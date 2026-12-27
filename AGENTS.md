@@ -51,6 +51,7 @@
 - **本地 Release 测试包加速**：本地构建非正式发布的 Release 测试包（如装真机验证）时，默认用环境变量覆盖 `CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`（Android 单架构可再加 `ANDROID_TARGET=android-arm64 ANDROID_ABI=arm64-v8a`），避免触发 Fat LTO + 单核代码生成；不要为此修改 `Cargo.toml`，正式发版与体积评估不使用该覆盖。
 - **批量诊断、同域清零**：多文件改动时先不短路跑完受影响静态检查与测试，集中修复同类问题再统一终验。
 - **跨层重构全链核对**：涉及 Core、Bridge、Store、Host、UI 跨层改动或替换数据链路时，合并前覆盖受影响层级测试并核对核心业务入口接线。
+- **新增功能接线**：新增独立校园功能域或新上游协议时，按[新增功能指南](docs/development/adding-a-feature.md)核对适用的诊断、遥测与多端触点；已有功能的小幅扩展优先复用原有枚举、通用脱敏与数据管道，未纳入需求的多端入口（助手、CLI/MCP、官网文档）默认不顺手改动。
 
 ## 协议门禁
 

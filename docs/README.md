@@ -16,7 +16,7 @@
 
 - 准备环境、运行 App 并查阅全部命令、CI 范围与目录规范。[环境与命令](development/setup-and-commands.md)
 - 查阅工程边界、并发失效防护、文档与提交约定、测试策略及术语表。[工程规范与测试](development/engineering-and-testing.md)
-- 按最小路径新增校园功能（Core → Mirror → Codegen → 单包 UI → 测试）。[新增功能指南](development/adding-a-feature.md)
+- 按全链路工作流新增或扩展校园功能（Core → 诊断与遥测 → Bridge → UI → 助手/CLI → 测试）。[新增功能指南](development/adding-a-feature.md)
 - 了解反馈、日常开发和提交 PR 的要求。[贡献指南](../CONTRIBUTING.md)
 - 了解分层和请求流转，并定位代码。[架构概览](architecture/overview.md) · [架构决策记录](adr/README.md)
 - 核对助手的工具、权限和数据流。[内置助手架构](architecture/assistant.md) · [用户场景与测试](development/engineering-and-testing.md#助手与共享账号)

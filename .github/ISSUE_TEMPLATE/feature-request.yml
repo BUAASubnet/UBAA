@@ -19,3 +19,11 @@ body:
       description: 请说明希望 UBAA 如何帮助你完成这件事。
     validations:
       required: true
+  - type: checkboxes
+    id: surfaces
+    attributes:
+      label: 希望在哪些入口使用（可选）
+      options:
+        - label: App 界面（手机 / 桌面）
+        - label: 内置校园助手（Agent）
+        - label: 桌面命令行（ubaa-cli）或只读 MCP
