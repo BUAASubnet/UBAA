@@ -1,32 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:path/path.dart' as p;
 import 'package:ubaa_app/domain.dart';
 
 import '../../shared/feedback.dart' show UbaaFeedback;
-
-IconData aiFileIcon(String name, {bool isFolder = false}) {
-  if (isFolder) return Icons.folder_outlined;
-  final rawExt = p.extension(name).toLowerCase();
-  final ext = rawExt.isEmpty ? '' : rawExt.substring(1);
-  return switch (ext) {
-    'pdf' => Icons.picture_as_pdf_outlined,
-    'doc' || 'docx' => Icons.description_outlined,
-    'ppt' || 'pptx' => Icons.slideshow_outlined,
-    'xls' || 'xlsx' || 'csv' => Icons.table_chart_outlined,
-    'png' || 'jpg' || 'jpeg' || 'webp' || 'gif' => Icons.image_outlined,
-    'zip' || 'tar' || 'gz' || '7z' || 'rar' => Icons.folder_zip_outlined,
-    'srt' => Icons.subtitles_outlined,
-    'md' ||
-    'txt' ||
-    'json' ||
-    'xml' ||
-    'yaml' ||
-    'yml' => Icons.article_outlined,
-    _ => Icons.insert_drive_file_outlined,
-  };
-}
+import '../../shared/file_list/file_tile.dart' show uiFileIcon;
 
 String? aiFileSizeLabel(int? sizeBytes, String? sizeText) {
   if (sizeBytes != null && sizeBytes >= 0) return formatByteSize(sizeBytes);
@@ -140,7 +118,7 @@ class ChatFileStrip extends StatelessWidget {
               padding: const EdgeInsets.only(right: 8),
               child: InputChip(
                 avatar: Icon(
-                  aiFileIcon(file.name),
+                  uiFileIcon(file.name),
                   size: 16,
                   color: colors.primary,
                 ),

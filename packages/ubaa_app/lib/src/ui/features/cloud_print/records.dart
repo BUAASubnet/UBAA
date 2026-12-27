@@ -116,8 +116,8 @@ class _RecordsState extends State<_Records> {
   });
 
   Future<void> _chooseDates() async {
-    final range = await showDateRangePicker(
-      context: context,
+    final range = await uiShowDateRangePicker(
+      context,
       firstDate: DateTime(2000),
       lastDate: _initialRange().end,
       initialDateRange: _range,

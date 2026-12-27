@@ -8,6 +8,7 @@ import 'package:ubaa_app/domain.dart';
 import '../../common/error_card.dart' show FriendlyErrorCard;
 import '../../common/state_panel.dart' show UiStatePanel;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
+import '../../shared/image_viewer.dart' show showUiImageViewer;
 import 'classroom_format.dart' show mediaClock;
 
 /// 课堂回放 PPT 智能清洗筛选与导出 PDF 页面。
@@ -239,38 +240,16 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
   Future<void> _inspectSlide(
     ClassroomSlideExportSession session,
     ClassroomSlideExportItem item,
-  ) async {
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => Dialog.fullscreen(
-        backgroundColor: Colors.black,
-        child: Stack(
-          children: [
-            Center(
-              child: InteractiveViewer(
-                child: _SlidePreviewImage(
-                  future: _previewFor(session, item.index),
-                  thumbUrl: item.thumbUrl,
-                  cacheWidth: null,
-                ),
-              ),
-            ),
-            SafeArea(
-              child: Align(
-                alignment: Alignment.topRight,
-                child: IconButton(
-                  tooltip: '关闭大图',
-                  color: Colors.white,
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  ) => showUiImageViewer(
+    context,
+    backgroundColor: Colors.black,
+    closeTooltip: '关闭大图',
+    child: _SlidePreviewImage(
+      future: _previewFor(session, item.index),
+      thumbUrl: item.thumbUrl,
+      cacheWidth: null,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {

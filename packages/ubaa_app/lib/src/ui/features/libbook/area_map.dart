@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../shared/dialogs/sheet.dart' show showUiSheet, uiInSheetDialog;
+import '../../shared/image_viewer.dart' show UiZoomController, UiZoomableImage;
 
 // 冻结LibBookReserveScreen的资源白名单；不以相似编号推断另一张地图。
 const _libraryMapIds = {
@@ -88,27 +89,12 @@ class _LibraryAreaMap extends StatefulWidget {
 }
 
 class _LibraryAreaMapState extends State<_LibraryAreaMap> {
-  final _transform = TransformationController();
-  Size _viewport = Size.zero;
+  final _zoom = UiZoomController();
+
   @override
   void dispose() {
-    _transform.dispose();
+    _zoom.dispose();
     super.dispose();
-  }
-
-  void _reset() => _transform.value = Matrix4.identity();
-  void _zoom(double factor) {
-    final scale = (_transform.value.getMaxScaleOnAxis() * factor).clamp(
-      1.0,
-      5.0,
-    );
-    if (scale <= 1) {
-      _reset();
-      return;
-    }
-    _transform.value = Matrix4.diagonal3Values(scale, scale, 1)
-      ..setEntry(0, 3, _viewport.width * (1 - scale) / 2)
-      ..setEntry(1, 3, _viewport.height * (1 - scale) / 2);
   }
 
   @override
@@ -138,15 +124,15 @@ class _LibraryAreaMapState extends State<_LibraryAreaMap> {
               ),
               IconButton(
                 tooltip: '缩小',
-                onPressed: () => _zoom(0.5),
+                onPressed: () => _zoom.zoomBy(0.5),
                 icon: const Icon(Icons.zoom_out),
               ),
               IconButton(
                 tooltip: '放大',
-                onPressed: () => _zoom(2),
+                onPressed: () => _zoom.zoomBy(2),
                 icon: const Icon(Icons.zoom_in),
               ),
-              TextButton(onPressed: _reset, child: const Text('重置')),
+              TextButton(onPressed: _zoom.reset, child: const Text('重置')),
               // 对话框形式补上关闭，与其他对话框一致。
               if (uiInSheetDialog(context))
                 IconButton(
@@ -164,33 +150,17 @@ class _LibraryAreaMapState extends State<_LibraryAreaMap> {
           ),
           const SizedBox(height: 10),
           Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                _viewport = constraints.biggest;
-                return ColoredBox(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  child: InteractiveViewer(
-                    transformationController: _transform,
-                    minScale: 1,
-                    maxScale: 5,
-                    trackpadScrollCausesScale: true,
-                    onInteractionEnd: (_) {
-                      if (_transform.value.getMaxScaleOnAxis() <= 1.001)
-                        _reset();
-                    },
-                    child: SizedBox(
-                      width: constraints.maxWidth,
-                      height: constraints.maxHeight,
-                      child: Image.asset(
-                        'assets/libbook_maps/area_${widget.areaId}.webp',
-                        package: 'ubaa_app',
-                        fit: BoxFit.contain,
-                        semanticLabel: '静态座位分布图',
-                      ),
-                    ),
-                  ),
-                );
-              },
+            child: UiZoomableImage(
+              controller: _zoom,
+              maxScale: 5,
+              fillViewport: true,
+              backgroundColor: theme.colorScheme.surfaceContainerHighest,
+              child: Image.asset(
+                'assets/libbook_maps/area_${widget.areaId}.webp',
+                package: 'ubaa_app',
+                fit: BoxFit.contain,
+                semanticLabel: '静态座位分布图',
+              ),
             ),
           ),
         ],

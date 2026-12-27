@@ -6,6 +6,7 @@ import 'package:ubaa_app/domain.dart';
 
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/form_page.dart';
+import '../../shared/feedback.dart' show UbaaFeedback;
 import 'consent.dart';
 import 'settings_models.dart';
 
@@ -178,9 +179,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     if (!mounted || !_current || _writing) return;
     final text = data?.text?.trim() ?? '';
     if (text.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('剪贴板没有可粘贴的文本')));
+      UbaaFeedback.show(context, '剪贴板没有可粘贴的文本');
       return;
     }
     setState(() {

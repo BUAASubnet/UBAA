@@ -6,20 +6,18 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../common/agenda_colors.dart' show uiAgendaSourceColor;
-import '../../shared/dialogs/confirmation.dart' show uiDangerButtonStyle;
-import '../../shared/dialogs/form_page.dart' show showUiPage;
-import '../../shared/dialogs/scope_boundary.dart' show UiScopeBoundary;
-import '../../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/when.dart'
     show uiCampusNow, uiClock, uiDay, uiDeadlineHint, uiDisplayDeadline;
 import '../../theme.dart' show UbaaTheme, UiDisplayPreferencesScope;
-import '../agenda/calendar_values.dart' show agendaContentConflicts;
-import '../agenda/detail_content.dart' show AgendaDetailContent;
-import '../agenda/editor.dart' show AgendaEditor;
-import '../agenda/format.dart'
-    show AgendaAccess, agendaCachedValue, recurrenceAt;
+import '../agenda/entry_actions.dart'
+    show
+        agendaCompleteLocal,
+        agendaDeleteLocalEntry,
+        agendaEditLocalEntry,
+        agendaShowLocalDetailSheet;
+import '../agenda/format.dart' show AgendaAccess, agendaCachedValue;
 
 /// 课程作业区展示的自建待办卡片，支持直接勾选完成与打开详情。
 class CourseHubLocalTodoCard extends StatelessWidget {
@@ -227,25 +225,15 @@ final class CourseHubLocalTodoInteractor {
       agendaAccess?.service == service &&
       service.accountId == accountId;
 
-  Widget _bound(Widget child) =>
-      UiScopeBoundary(generation: scopeGeneration, child: child);
-
-  Future<void> toggleComplete(AgendaEntry entry) async {
-    final service = agendaAccess?.service;
-    final local = entry.local;
-    final accountId = service?.accountId;
-    if (isBusy() || service == null || local == null || accountId == null) {
-      return;
-    }
-    final token = scopeGeneration.value;
+  Future<void> _runChange(
+    int token,
+    AgendaService service,
+    String accountId,
+    Future<void> Function() action,
+  ) async {
     setBusy(true);
     try {
-      await service.complete(
-        local.itemId,
-        recurrenceAt(local),
-        !entry.completed,
-        agendaTime(campusDate(clock.now())),
-      );
+      await action();
       if (!_current(token, service, accountId)) return;
       agendaAccess?.onChanged?.call();
     } on Object {
@@ -257,6 +245,22 @@ final class CourseHubLocalTodoInteractor {
     }
   }
 
+  Future<void> toggleComplete(AgendaEntry entry) async {
+    final service = agendaAccess?.service;
+    final local = entry.local;
+    final accountId = service?.accountId;
+    if (isBusy() || service == null || local == null || accountId == null) {
+      return;
+    }
+    final token = scopeGeneration.value;
+    await _runChange(
+      token,
+      service,
+      accountId,
+      () => agendaCompleteLocal(service, local, !entry.completed),
+    );
+  }
+
   Future<void> openDetail(
     AgendaEntry entry, {
     VoidCallback? onOpenCourse,
@@ -266,79 +270,18 @@ final class CourseHubLocalTodoInteractor {
     final accountId = service?.accountId;
     if (local == null) return;
     final token = scopeGeneration.value;
-    await showUiSheet<void>(
+    await agendaShowLocalDetailSheet(
       context(),
-      builder: (sheet) {
-        void action(VoidCallback run) {
-          if (!isMounted() || token != scopeGeneration.value) return;
-          Navigator.pop(sheet);
-          run();
-        }
-
-        return _bound(
-          AgendaDetailContent(
-            entry: entry,
-            conflicts: const [],
-            busy: isBusy() || service == null || accountId == null,
-            modal: true,
-            onClose: () => Navigator.pop(sheet),
-            onComplete: () => action(() => unawaited(toggleComplete(entry))),
-            onEdit: () => action(() => unawaited(_edit(entry))),
-            onDelete: () => action(() => unawaited(_delete(entry))),
-            onSaveNote: (_) {},
-            onHide: () {},
-            onOpenSchool: () {},
-            onOpenCourse: onOpenCourse == null
-                ? null
-                : () => action(onOpenCourse),
-          ),
-        );
-      },
+      entry: entry,
+      generation: scopeGeneration,
+      isCurrent: () => isMounted() && token == scopeGeneration.value,
+      busy: isBusy() || service == null || accountId == null,
+      onComplete: () => unawaited(toggleComplete(entry)),
+      onEdit: () => unawaited(_edit(entry)),
+      onDelete: () => unawaited(_delete(entry)),
+      onOpenCourse: onOpenCourse,
     );
   }
-
-  Future<AgendaItem?> _loadItem(
-    String id,
-    int token,
-    AgendaService service,
-    String accountId,
-  ) async {
-    try {
-      final item = await service.get(id);
-      return _current(token, service, accountId) ? item : null;
-    } on Object {
-      if (_current(token, service, accountId)) {
-        UbaaFeedback.show(
-          context(),
-          '事项读取失败，请重试',
-          kind: UbaaFeedbackKind.error,
-        );
-      }
-      return null;
-    }
-  }
-
-  Future<AgendaEditScope?> _chooseScope() => showUiSheet<AgendaEditScope>(
-    context(),
-    builder: (sheet) => _bound(
-      UiSheetBody(
-        title: '处理重复事项',
-        children: [
-          for (final (scope, label, icon) in [
-            (AgendaEditScope.thisOccurrence, '仅此次', Icons.event_outlined),
-            (AgendaEditScope.thisAndFuture, '此次及以后', Icons.redo),
-            (AgendaEditScope.all, '全部', Icons.event_repeat_outlined),
-          ])
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(icon),
-              title: Text(label),
-              onTap: () => Navigator.pop(sheet, scope),
-            ),
-        ],
-      ),
-    ),
-  );
 
   Future<void> _edit(AgendaEntry entry) async {
     final service = agendaAccess?.service;
@@ -348,55 +291,27 @@ final class CourseHubLocalTodoInteractor {
       return;
     }
     final token = scopeGeneration.value;
-    final item = await _loadItem(local.itemId, token, service, accountId);
-    if (item == null || !_current(token, service, accountId)) return;
-    final scope = item.rrule == null
-        ? AgendaEditScope.all
-        : await _chooseScope();
-    if (scope == null || !_current(token, service, accountId)) return;
-    final now = uiCampusNow();
-    final done = await showUiPage<bool>(
+    final done = await agendaEditLocalEntry(
       context(),
-      builder: (_) => _bound(
-        AgendaEditor(
-          service: service,
-          boundary: _bound,
-          isCurrent: () => _current(token, service, accountId),
-          item: item,
-          occurrence: local,
-          scope: scope,
-          now: now,
-          courseHub: courseHub,
-          findConflicts: (content) async {
-            final start = agendaCachedValue(content.start),
-                end = agendaCachedValue(content.end);
-            if (start == null || end == null) return [];
-            try {
-              final value = await service.query(
-                AgendaQuery(
-                  route: ConnectionMode.direct,
-                  term: agendaAccess?.term ?? '',
-                  from: agendaDate(agendaDay(start)),
-                  to: agendaDate(agendaDay(end).add(const Duration(days: 1))),
-                  now: agendaTime(campusDate(clock.now())),
-                  includeHidden: true,
-                  ygdkEnabled: false,
-                  ygdkWeekDone: false,
-                  ygdkTermDone: false,
-                ),
-              );
-              if (_current(token, service, accountId)) {
-                return agendaContentConflicts(content, value.entries);
-              }
-            } on Object {
-              if (_current(token, service, accountId)) rethrow;
-            }
-            return null;
-          },
-        ),
+      entry: entry,
+      service: () => service,
+      generation: scopeGeneration,
+      isCurrent: () => _current(token, service, accountId),
+      now: uiCampusNow(),
+      courseHub: courseHub,
+      buildConflictQuery: (start, end) => AgendaQuery(
+        route: ConnectionMode.direct,
+        term: agendaAccess?.term ?? '',
+        from: agendaDate(start),
+        to: agendaDate(end),
+        now: agendaTime(campusDate(clock.now())),
+        includeHidden: true,
+        ygdkEnabled: false,
+        ygdkWeekDone: false,
+        ygdkTermDone: false,
       ),
     );
-    if (done == true && _current(token, service, accountId)) {
+    if (done && _current(token, service, accountId)) {
       agendaAccess?.onChanged?.call();
     }
   }
@@ -409,47 +324,13 @@ final class CourseHubLocalTodoInteractor {
       return;
     }
     final token = scopeGeneration.value;
-    final item = await _loadItem(local.itemId, token, service, accountId);
-    if (item == null || !_current(token, service, accountId)) return;
-    final scope = item.rrule != null
-        ? await _chooseScope()
-        : await showDialog<AgendaEditScope>(
-            context: context(),
-            builder: (dialog) => _bound(
-              AlertDialog(
-                title: const Text('删除事项？'),
-                content: Text(item.content.title),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialog),
-                    child: const Text('取消'),
-                  ),
-                  FilledButton(
-                    style: uiDangerButtonStyle(dialog),
-                    onPressed: () => Navigator.pop(dialog, AgendaEditScope.all),
-                    child: const Text('删除'),
-                  ),
-                ],
-              ),
-            ),
-          );
-    if (scope == null || !_current(token, service, accountId)) return;
-    setBusy(true);
-    try {
-      await service.delete(
-        item.id,
-        scope,
-        recurrenceAt(local),
-        agendaTime(campusDate(clock.now())),
-      );
-      if (!_current(token, service, accountId)) return;
-      agendaAccess?.onChanged?.call();
-    } on Object {
-      if (_current(token, service, accountId)) {
-        UbaaFeedback.show(context(), '操作失败，请重试', kind: UbaaFeedbackKind.error);
-      }
-    } finally {
-      if (isMounted()) setBusy(false);
-    }
+    await agendaDeleteLocalEntry(
+      context(),
+      entry: entry,
+      service: service,
+      generation: scopeGeneration,
+      isCurrent: () => _current(token, service, accountId),
+      runChange: (action) => _runChange(token, service, accountId, action),
+    );
   }
 }

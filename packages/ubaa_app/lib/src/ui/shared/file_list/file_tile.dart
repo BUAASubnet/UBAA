@@ -7,7 +7,7 @@ import '../../theme.dart';
 (IconData, Color) _fileTypeVisual(
   String fileName,
   bool isFolder,
-  ColorScheme colors,
+  ColorScheme? colors,
 ) {
   if (isFolder) return (Icons.folder_rounded, const Color(0xFFF2B53A));
   final rawExt = p.extension(fileName).toLowerCase();
@@ -48,7 +48,11 @@ import '../../theme.dart';
     'flac' ||
     'm4a' ||
     'aac' => (Icons.audiotrack_rounded, const Color(0xFF0F9D9A)),
-    'txt' || 'md' => (Icons.article_rounded, colors.onSurfaceVariant),
+    'srt' => (Icons.subtitles_rounded, const Color(0xFF0F9D9A)),
+    'txt' || 'md' => (
+      Icons.article_rounded,
+      colors?.onSurfaceVariant ?? const Color(0xFF5F6368),
+    ),
     'c' ||
     'cpp' ||
     'h' ||
@@ -60,10 +64,20 @@ import '../../theme.dart';
     'ts' ||
     'go' ||
     'html' ||
-    'json' => (Icons.code_rounded, const Color(0xFF5B6FCB)),
-    _ => (Icons.insert_drive_file_rounded, colors.outline),
+    'json' ||
+    'xml' ||
+    'yaml' ||
+    'yml' => (Icons.code_rounded, const Color(0xFF5B6FCB)),
+    _ => (
+      Icons.insert_drive_file_rounded,
+      colors?.outline ?? const Color(0xFF747775),
+    ),
   };
 }
+
+/// 按文件名（或扩展名）返回共享文件类型图标，供紧凑列表/芯片/附件行复用。
+IconData uiFileIcon(String name, {bool isFolder = false}) =>
+    _fileTypeVisual(name, isFolder, null).$1;
 
 class UiFileTypeIcon extends StatelessWidget {
   const UiFileTypeIcon({

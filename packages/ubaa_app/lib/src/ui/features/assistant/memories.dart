@@ -77,44 +77,17 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
 
   bool get _current => mounted && ModalRoute.isCurrentOf(context) == true;
 
-  Future<bool> _confirm(
-    String title,
-    String message,
-    String action, {
-    bool danger = false,
-  }) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => UiScopeBoundary(
-          generation: widget.generation,
-          child: AlertDialog(
-            scrollable: true,
-            title: Text(title),
-            content: Text(message),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                style: danger ? uiDangerButtonStyle(context) : null,
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(action),
-              ),
-            ],
-          ),
-        ),
-      ) ==
-      true;
-
   Future<void> _delete([AiMemory? item]) async {
-    final confirmed = await _confirm(
-      item == null ? '清空个人记忆？' : '删除这条记忆？',
-      item == null
+    final confirmed = await uiConfirmIrreversible(
+      context,
+      title: item == null ? '清空个人记忆？' : '删除这条记忆？',
+      message: item == null
           ? '将清空当前账号的全部个人记忆。此操作不删除历史对话，清空后无法恢复。'
           : '立即删除这条记忆，不影响其他记忆和对话。在本页可撤销最近一次删除，离开后无法恢复。',
-      item == null ? '确认清空' : '确认删除',
+      action: item == null ? '确认清空' : '确认删除',
       danger: true,
+      scrollable: true,
+      generation: widget.generation,
     );
     if (!confirmed || !_current) return;
     await _reload(() async {

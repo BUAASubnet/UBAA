@@ -7,50 +7,21 @@ extension _BhpanTransfers on _BhpanViewState {
     required String label,
     required bool upload,
   }) {
-    _transfer = transfer;
-    _progressHide?.cancel();
-    _update(() {
-      _progressLabel = label;
-      _progressUpload = upload;
-      _progress = const BhpanTransferProgress(
-        phase: BhpanTransferPhase.queued,
-        bytes: 0,
-        total: 0,
-      );
-    });
-    Future<void> update() async {
-      try {
-        final progress = await transfer.progress();
-        if (mounted && identical(_transfer, transfer))
-          _update(() => _progress = progress);
-      } on Object catch (error) {
-        transfer.cancel();
-        if (mounted && identical(_transfer, transfer)) _notifyError(error);
-      }
-    }
-
-    _progressTimer?.cancel();
-    _progressTimer = Timer.periodic(
-      const Duration(milliseconds: 150),
-      (_) => unawaited(update()),
+    _transfer.start(
+      transfer,
+      label: label,
+      upload: upload,
+      cancelOnPollError: true,
+      onPollError: (error) {
+        if (mounted) _notifyError(error);
+      },
     );
-    return update;
+    return () => _transfer.poll(transfer);
   }
 
   /// 传输结束后停止轮询；完成或取消的卡片稍后自动收起，失败与待核对保留。
-  void _finishTrack(BhpanTransferTask? task) {
-    if (!identical(_transfer, task)) return;
-    _progressTimer?.cancel();
-    _progressTimer = null;
-    final phase = _progress?.phase;
-    if (phase == BhpanTransferPhase.completed ||
-        phase == BhpanTransferPhase.cancelled) {
-      _progressHide?.cancel();
-      _progressHide = Timer(const Duration(seconds: 3), () {
-        if (identical(_transfer, task)) _update(() => _progress = null);
-      });
-    }
-  }
+  void _finishTrack(BhpanTransferTask? task) =>
+      _transfer.finish(task, autoHideAfter: const Duration(seconds: 3));
 
   /// 上传文件：个人文档库先试秒传；云端没有相同文件时再准备普通上传，
   /// 普通上传的确认框就是「要不要完整上传」的询问。
@@ -134,9 +105,9 @@ extension _BhpanTransfers on _BhpanViewState {
       }
       task?.cancel();
       await refresh?.call();
-      if (identical(_transfer, task) &&
-          _progress?.phase == BhpanTransferPhase.awaitingConfirmation)
-        _update(() => _progress = null);
+      if (_transfer.isTracking(task) &&
+          _transfer.progress?.phase == BhpanTransferPhase.awaitingConfirmation)
+        _transfer.dismiss();
       _finishTrack(task);
       task?.dispose();
     }
@@ -200,12 +171,13 @@ extension _BhpanTransfers on _BhpanViewState {
             '已保存 $suggested（${formatByteSize(receipt.bytes)}）',
             UbaaFeedbackKind.success,
           );
-        _update(
-          () => _progress = BhpanTransferProgress(
+        _transfer.complete(
+          BhpanTransferProgress(
             phase: BhpanTransferPhase.completed,
             bytes: receipt.bytes,
             total: receipt.bytes,
           ),
+          expected: task,
         );
       }
     } on Object catch (error, stackTrace) {
@@ -221,8 +193,8 @@ extension _BhpanTransfers on _BhpanViewState {
       }
     } finally {
       task?.cancel();
-      if (identical(_transfer, task) &&
-          _progress?.phase != BhpanTransferPhase.completed)
+      if (_transfer.isTracking(task) &&
+          _transfer.progress?.phase != BhpanTransferPhase.completed)
         await refresh?.call();
       _finishTrack(task);
       task?.dispose();

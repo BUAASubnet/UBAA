@@ -3,7 +3,7 @@ import 'package:ubaa_app/domain.dart';
 
 import '../../common/error_card.dart' show uiErrorDetailsAction;
 import 'chat_campus.dart';
-import 'chat_files.dart' show aiFileIcon;
+import '../../shared/file_list/file_tile.dart' show uiFileIcon;
 import 'chat_markdown.dart';
 import 'chat_tools.dart';
 import 'tool_steps.dart';
@@ -222,7 +222,7 @@ class AiChatPrompt extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  aiFileIcon(name),
+                                  uiFileIcon(name),
                                   size: 15,
                                   color: colors.onPrimaryContainer,
                                 ),

@@ -22,14 +22,16 @@ Future<bool> uiConfirmIrreversible(
   required String message,
   required String action,
   bool danger = false,
+  bool scrollable = false,
   String dismiss = '取消',
   ValueListenable<int>? generation,
+  Widget Function(Widget)? boundary,
 }) async =>
     await showDialog<bool>(
       context: context,
-      builder: (context) => UiScopeBoundary.wrap(
-        generation,
-        AlertDialog(
+      builder: (context) {
+        final dialog = AlertDialog(
+          scrollable: scrollable,
           title: Text(title),
           content: Text(message),
           actions: [
@@ -43,8 +45,10 @@ Future<bool> uiConfirmIrreversible(
               child: Text(action),
             ),
           ],
-        ),
-      ),
+        );
+        final wrapped = UiScopeBoundary.wrap(generation, dialog);
+        return boundary == null ? wrapped : boundary(wrapped);
+      },
     ) ==
     true;
 

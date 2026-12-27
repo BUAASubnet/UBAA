@@ -15,7 +15,6 @@ import 'selection.dart';
 import 'share_form.dart';
 import 'shares_page.dart';
 import 'sheets.dart';
-import 'transfer_view.dart';
 import 'write_flow.dart';
 import 'create_menu.dart';
 import '../../shared/dialogs/scope_boundary.dart';
@@ -24,6 +23,7 @@ import '../../shared/feedback.dart';
 import '../../shared/layout/page_transition.dart' show UiPageTransition;
 import '../../shared/refresh.dart';
 import '../../shared/sync_status.dart';
+import '../../shared/transfer_progress.dart';
 import '../../common/state_panel.dart';
 
 part 'view_transfer.dart';
@@ -140,11 +140,7 @@ class _BhpanViewState extends State<BhpanView> {
   Object? _mutationActivity;
   final _selected = <String>{};
   List<(String, BhpanBatchStatus)>? _batchResults;
-  BhpanTransferTask? _transfer;
-  BhpanTransferProgress? _progress;
-  String? _progressLabel;
-  bool _progressUpload = true;
-  Timer? _progressTimer, _progressHide;
+  final _transfer = TransferProgressTracker();
   BhpanService? get _service => widget.access.service;
   bool get _writable =>
       widget.access.runWrite != null &&
@@ -188,10 +184,7 @@ class _BhpanViewState extends State<BhpanView> {
       _scope.value++;
       _mutationActivity = null;
       _working = false;
-      _transfer?.cancel();
-      _progressTimer?.cancel();
-      _transfer = null;
-      _progress = null;
+      _transfer.reset();
       _batchResults = null;
       _generation++;
       _selected.clear();
@@ -220,9 +213,7 @@ class _BhpanViewState extends State<BhpanView> {
     _search.dispose();
     _keys.dispose();
     _searchFocus.dispose();
-    _transfer?.cancel();
-    _progressTimer?.cancel();
-    _progressHide?.cancel();
+    _transfer.dispose();
     _generation++;
     super.dispose();
   }

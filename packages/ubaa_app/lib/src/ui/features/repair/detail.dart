@@ -273,22 +273,6 @@ class _RepairPhotoViewState extends State<_RepairPhotoView> {
     unawaited(_load());
   }
 
-  @override
-  void dispose() {
-    final image = _image;
-    _image = null;
-    if (image != null) _evictImage(image);
-    super.dispose();
-  }
-
-  void _evictImage(RepairImage image) {
-    unawaited(
-      MemoryImage(
-        image.bytes,
-      ).evict(cache: PaintingBinding.instance.imageCache),
-    );
-  }
-
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -302,14 +286,10 @@ class _RepairPhotoViewState extends State<_RepairPhotoView> {
         fileId: widget.photo.fileId,
       );
       if (!mounted) return;
-      final previous = _image;
       setState(() {
         _image = result.data;
         _loading = false;
       });
-      if (previous != null && !identical(previous.bytes, result.data.bytes)) {
-        _evictImage(previous);
-      }
     } on Object catch (error) {
       if (!mounted) return;
       setState(() {
@@ -336,20 +316,11 @@ class _RepairPhotoViewState extends State<_RepairPhotoView> {
         else if (_image case final image?)
           ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 520),
-            child: InteractiveViewer(
-              minScale: 1,
+            child: UiZoomableImage.memory(
+              bytes: image.bytes,
               maxScale: 4,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.memory(
-                  image.bytes,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: Text('照片无法显示')),
-                  ),
-                ),
-              ),
+              borderRadius: BorderRadius.circular(12),
+              errorText: '照片无法显示',
             ),
           ),
       ],

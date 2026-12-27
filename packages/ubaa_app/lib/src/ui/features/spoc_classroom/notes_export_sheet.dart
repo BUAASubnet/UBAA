@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../common/error_card.dart' show uiErrorDetailsAction;
+import '../../shared/dialogs/sheet.dart' show showUiSheet, uiInSheetDialog;
 import 'classroom_panels.dart' show ClassroomLoad;
 
 /// 打开课堂摘要、章节与逐字稿导出弹窗（窄屏用底部面板，宽屏用居中弹窗）。
@@ -11,35 +12,16 @@ Future<ClassroomNotesExportReceipt?> showClassroomNotesExportSheet(
   required ClassroomLoad<ClassroomSummary> summaryLoad,
   required ClassroomLoad<ClassroomTranscript> transcriptLoad,
   required ClassroomNotesExporter exportNotes,
-}) {
-  final wide = MediaQuery.sizeOf(context).width >= 600;
-  Widget content() => _ClassroomNotesExportContent(
+}) => showUiSheet<ClassroomNotesExportReceipt>(
+  context,
+  dialogWidth: 460,
+  builder: (_) => _ClassroomNotesExportContent(
     metadata: metadata,
     summaryLoad: summaryLoad,
     transcriptLoad: transcriptLoad,
     exportNotes: exportNotes,
-    dialog: wide,
-  );
-  if (wide) {
-    return showDialog<ClassroomNotesExportReceipt>(
-      context: context,
-      builder: (_) => Dialog(
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: content(),
-        ),
-      ),
-    );
-  }
-  return showModalBottomSheet<ClassroomNotesExportReceipt>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
-    builder: (_) => content(),
-  );
-}
+  ),
+);
 
 class _ClassroomNotesExportContent extends StatefulWidget {
   const _ClassroomNotesExportContent({
@@ -47,14 +29,12 @@ class _ClassroomNotesExportContent extends StatefulWidget {
     required this.summaryLoad,
     required this.transcriptLoad,
     required this.exportNotes,
-    required this.dialog,
   });
 
   final ClassroomNotesMetadata metadata;
   final ClassroomLoad<ClassroomSummary> summaryLoad;
   final ClassroomLoad<ClassroomTranscript> transcriptLoad;
   final ClassroomNotesExporter exportNotes;
-  final bool dialog;
 
   @override
   State<_ClassroomNotesExportContent> createState() =>
@@ -206,10 +186,11 @@ class _ClassroomNotesExportContentState
 
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
+        final dialog = uiInSheetDialog(context);
         return SafeArea(
           top: false,
           child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(20, widget.dialog ? 20 : 4, 20, 20),
+            padding: EdgeInsets.fromLTRB(20, dialog ? 20 : 4, 20, 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -224,7 +205,7 @@ class _ClassroomNotesExportContentState
                         ),
                       ),
                     ),
-                    if (widget.dialog)
+                    if (dialog)
                       IconButton(
                         tooltip: '关闭',
                         visualDensity: VisualDensity.compact,

@@ -16,6 +16,7 @@ import '../../shared/dialogs/form_page.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/dialogs/sheet.dart';
 import '../../shared/feedback.dart';
+import '../../shared/image_viewer.dart' show UiZoomableImage;
 import '../../shared/loading.dart';
 import '../../shared/refresh.dart';
 import '../../shared/when.dart';

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import '../../shared/dialogs/confirmation.dart' show uiConfirmIrreversible;
 import '../../shared/feedback.dart';
 import '../../theme.dart' show UbaaTheme;
 
@@ -32,26 +33,14 @@ class AgendaSyncStatusCard extends StatelessWidget {
       return;
     }
     if (action == AgendaSyncAction.createConfirmed) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => boundary(
-          AlertDialog(
-            title: Text(service.syncEnabled ? '创建云端日程' : '启用云端同步'),
-            content: const Text('把你添加的日程、备注和完成状态保存到云盘，换设备也能看到。之后会自动同步。'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(service.syncEnabled ? '确认创建' : '确认启用'),
-              ),
-            ],
-          ),
-        ),
+      final confirmed = await uiConfirmIrreversible(
+        context,
+        title: service.syncEnabled ? '创建云端日程' : '启用云端同步',
+        message: '把你添加的日程、备注和完成状态保存到云盘，换设备也能看到。之后会自动同步。',
+        action: service.syncEnabled ? '确认创建' : '确认启用',
+        boundary: boundary,
       );
-      if (confirmed != true || !context.mounted || !isCurrent()) return;
+      if (!confirmed || !context.mounted || !isCurrent()) return;
     }
     try {
       await job();

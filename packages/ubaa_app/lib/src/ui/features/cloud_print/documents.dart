@@ -242,27 +242,15 @@ class _DocumentsState extends State<_Documents> {
 
   Future<void> _delete(List<PrintDocument> targets) => _run('', () async {
     if (targets.length > 20) throw _tooMany;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: Text(
-          '删除 ${targets.length} 份${widget.scans ? '扫描文档' : '待打印任务'}？',
-        ),
-        content: Text(targets.map((doc) => doc.name).join('\n')),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final confirmed = await uiConfirmIrreversible(
+      context,
+      title: '删除 ${targets.length} 份${widget.scans ? '扫描文档' : '待打印任务'}？',
+      message: targets.map((doc) => doc.name).join('\n'),
+      action: '删除',
+      danger: true,
+      scrollable: true,
     );
-    if (confirmed != true || !_current()) return;
+    if (!confirmed || !_current()) return;
     setState(() => _activity = '正在删除');
     final results = await widget.service.delete([
       for (final doc in targets) doc.id,

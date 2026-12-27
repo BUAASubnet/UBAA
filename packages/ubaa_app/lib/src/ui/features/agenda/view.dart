@@ -1,6 +1,5 @@
 import 'package:clock/clock.dart' show Clock, clock;
 import '../../shared/dialogs/sheet.dart' show showUiSheet, UiSheetBody;
-import '../../shared/dialogs/confirmation.dart' show uiDangerButtonStyle;
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
@@ -8,11 +7,10 @@ import 'package:flutter/material.dart';
 import '../../common/search_field.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../shared/feedback.dart';
-import 'editor.dart';
+import 'entry_actions.dart';
 import 'format.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/dialogs/date_range.dart';
-import '../../shared/dialogs/form_page.dart' show showUiPage;
 import 'page/data_sheet.dart';
 import 'page/layout.dart';
 import 'calendar_values.dart';
@@ -518,47 +516,23 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
         token == editorGeneration.value &&
         available &&
         widget.service?.accountId == _contentAccount;
-    Widget editor() => UiScopeBoundary(
-      generation: editorGeneration,
-      child: ValueListenableBuilder<int>(
-        valueListenable: sheetTick,
-        builder: (_, _, _) => AgendaEditor(
-          service: widget.service ?? initialService,
-          boundary: bound,
-          isCurrent: editingCurrent,
-          item: item,
-          occurrence: occurrence,
-          scope: scope,
-          now: now,
-          courseHub: entries?.source,
-          findConflicts: (content) async {
-            final start = agendaCachedValue(content.start),
-                end = agendaCachedValue(content.end);
-            if (start == null || end == null) return [];
-            final queryToken = generation.value;
-            try {
-              final value = await service.query(
-                query(
-                  start: agendaDay(start),
-                  end: agendaDay(end).add(const Duration(days: 1)),
-                  hidden: true,
-                ),
-              );
-              if (current(queryToken)) {
-                return agendaContentConflicts(content, value.entries);
-              }
-            } on Object {
-              if (current(queryToken)) rethrow;
-            }
-            // 已确认查询作用域变化，保留草稿并结束本次保存。
-            return null;
-          },
-        ),
-      ),
+    final done = await agendaOpenEditor(
+      context,
+      service: () => widget.service ?? initialService,
+      editorGeneration: editorGeneration,
+      dialogGeneration: generation,
+      isCurrent: editingCurrent,
+      isConflictCurrent: current,
+      now: now,
+      buildConflictQuery: (start, end) =>
+          query(start: start, end: end, hidden: true),
+      item: item,
+      occurrence: occurrence,
+      scope: scope,
+      courseHub: entries?.source,
+      tick: sheetTick,
     );
-    // 宽窗口为居中对话框，窄窗口整页。
-    final done = await showUiPage<bool>(context, builder: (_) => editor());
-    if (editingCurrent() && done == true) {
+    if (editingCurrent() && done) {
       widget.onChanged?.call();
       await load();
     }

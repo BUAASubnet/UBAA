@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
@@ -27,6 +29,173 @@ String bhpanPhaseText(BhpanTransferPhase phase) => switch (phase) {
   BhpanTransferPhase.outcomeUnknown => '结果未确认，请刷新查看后再决定是否重试',
   BhpanTransferPhase.blocked => '云端没有相同文件，改为普通上传',
 };
+
+/// 跨云盘、课程文件与助手交付共用的传输进度轮询与取消生命周期管理。
+final class TransferProgressTracker extends ChangeNotifier {
+  static const pollInterval = Duration(milliseconds: 150);
+
+  BhpanTransferTask? _task;
+  BhpanTransferProgress? _progress;
+  String? _label;
+  bool _upload = false;
+  bool _pollFailed = false;
+  bool _cancelled = false;
+  bool _disposed = false;
+  Timer? _pollTimer;
+  Timer? _hideTimer;
+  void Function(Object error)? _onPollError;
+  bool _cancelOnPollError = false;
+
+  BhpanTransferTask? get task => _task;
+  BhpanTransferProgress? get progress => _progress;
+  String? get label => _label;
+  bool get upload => _upload;
+  bool get pollFailed => _pollFailed;
+  bool get cancelled => _cancelled;
+
+  bool isTracking(BhpanTransferTask? task) =>
+      task != null && identical(_task, task);
+
+  /// 开始以 150ms 间隔轮询 [task] 的传输进度。
+  void start(
+    BhpanTransferTask task, {
+    required String label,
+    bool upload = false,
+    BhpanTransferProgress initial = const BhpanTransferProgress(
+      phase: BhpanTransferPhase.queued,
+      bytes: 0,
+      total: 0,
+    ),
+    void Function(Object error)? onPollError,
+    bool cancelOnPollError = false,
+  }) {
+    if (_disposed) return;
+    _pollTimer?.cancel();
+    _hideTimer?.cancel();
+    _task = task;
+    _label = label;
+    _upload = upload;
+    _progress = initial;
+    _pollFailed = false;
+    _cancelled = false;
+    _onPollError = onPollError;
+    _cancelOnPollError = cancelOnPollError;
+    notifyListeners();
+    _pollTimer = Timer.periodic(pollInterval, (_) => unawaited(poll(task)));
+  }
+
+  /// 主动拉取一次当前任务进度（或校验仍是 [expected] 后再更新）。
+  Future<void> poll([BhpanTransferTask? expected]) async {
+    final target = expected ?? _task;
+    if (_disposed || target == null || !identical(_task, target)) return;
+    try {
+      final next = await target.progress();
+      if (_disposed || !identical(_task, target)) return;
+      if (_progress != next || _pollFailed) {
+        _progress = next;
+        _pollFailed = false;
+        notifyListeners();
+      }
+    } on Object catch (error) {
+      if (_cancelOnPollError) target.cancel();
+      if (_disposed || !identical(_task, target)) return;
+      if (!_pollFailed) {
+        _pollFailed = true;
+        notifyListeners();
+      }
+      _onPollError?.call(error);
+    }
+  }
+
+  /// 在任务完成时直接写入终态进度（如文件落盘交付后）。
+  void complete(
+    BhpanTransferProgress finalProgress, {
+    BhpanTransferTask? expected,
+  }) {
+    if (_disposed) return;
+    if (expected != null && !identical(_task, expected)) return;
+    _progress = finalProgress;
+    _pollFailed = false;
+    notifyListeners();
+  }
+
+  /// 停止指定任务的轮询；若已切换为新任务则不干扰新任务。
+  void finish(
+    BhpanTransferTask? task, {
+    Duration? autoHideAfter,
+    bool clear = false,
+  }) {
+    if (_disposed || !identical(_task, task)) return;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    if (clear) {
+      _hideTimer?.cancel();
+      _hideTimer = null;
+      _task = null;
+      _progress = null;
+      _label = null;
+      _pollFailed = false;
+      _cancelled = false;
+      notifyListeners();
+      return;
+    }
+    final phase = _progress?.phase;
+    if (autoHideAfter != null &&
+        (phase == BhpanTransferPhase.completed ||
+            phase == BhpanTransferPhase.cancelled)) {
+      _hideTimer?.cancel();
+      _hideTimer = Timer(autoHideAfter, () {
+        if (!_disposed && identical(_task, task)) {
+          _progress = null;
+          notifyListeners();
+        }
+      });
+    }
+  }
+
+  void cancel() {
+    if (_disposed) return;
+    _cancelled = true;
+    _task?.cancel();
+    notifyListeners();
+  }
+
+  void dismiss() {
+    if (_disposed) return;
+    _hideTimer?.cancel();
+    _hideTimer = null;
+    _progress = null;
+    notifyListeners();
+  }
+
+  /// 清空当前跟踪状态（如账号切换或页面重载），默认取消在途任务。
+  void reset({bool cancelTask = true}) {
+    if (_disposed) return;
+    if (cancelTask) _task?.cancel();
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _hideTimer?.cancel();
+    _hideTimer = null;
+    _task = null;
+    _progress = null;
+    _label = null;
+    _pollFailed = false;
+    _cancelled = false;
+    _onPollError = null;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _task?.cancel();
+    _pollTimer?.cancel();
+    _hideTimer?.cancel();
+    _task = null;
+    _onPollError = null;
+    super.dispose();
+  }
+}
 
 /// 列表上方的传输卡片：文件名、阶段、进度；进行中可取消，结束后可关闭。
 class BhpanProgressTile extends StatelessWidget {

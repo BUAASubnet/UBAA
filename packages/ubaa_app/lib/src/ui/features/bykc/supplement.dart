@@ -11,6 +11,7 @@ import 'package:ubaa_app/platform.dart'
     show GalleryImageSaveException, GalleryImageSaveFailure;
 
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
+import '../../shared/image_viewer.dart' show showUiImageViewer;
 import '../../theme.dart';
 import 'display.dart' show BykcInfoLine, uiBykcDate;
 import 'section.dart' show BykcSection;
@@ -274,15 +275,15 @@ class _BykcHtmlDescriptionState extends State<_BykcHtmlDescription> {
     }
     if (provider == null) return;
     unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (dialogContext) => _BykcImagePreviewDialog(
-          provider: provider!,
-          alt: alt,
-          onSave: widget.onSaveImage == null
-              ? null
-              : () => _saveUrl(dialogContext, url),
-        ),
+      showUiImageViewer(
+        context,
+        image: provider,
+        semanticLabel: alt ?? '课程简介图片',
+        errorText: '图片无法显示',
+        saveButtonKey: const ValueKey('bykc-preview-save'),
+        onSave: widget.onSaveImage == null
+            ? null
+            : (dialogContext) => _saveUrl(dialogContext, url),
       ),
     );
   }
@@ -472,101 +473,6 @@ class _ImageCardFrame extends StatelessWidget {
               canSave ? '点击图片查看大图或保存' : '点击图片查看大图',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _BykcImagePreviewDialog extends StatefulWidget {
-  const _BykcImagePreviewDialog({
-    required this.provider,
-    this.alt,
-    this.onSave,
-  });
-
-  final ImageProvider provider;
-  final String? alt;
-  final Future<void> Function()? onSave;
-
-  @override
-  State<_BykcImagePreviewDialog> createState() =>
-      _BykcImagePreviewDialogState();
-}
-
-class _BykcImagePreviewDialogState extends State<_BykcImagePreviewDialog> {
-  bool _saving = false;
-
-  Future<void> _handleSave() async {
-    final save = widget.onSave;
-    if (save == null || _saving) return;
-    setState(() => _saving = true);
-    try {
-      await save();
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Dialog.fullscreen(
-      backgroundColor: Colors.black.withValues(alpha: .92),
-      child: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: '关闭',
-                    color: Colors.white,
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close),
-                  ),
-                  const Spacer(),
-                  if (widget.onSave != null)
-                    FilledButton.tonalIcon(
-                      key: const ValueKey('bykc-preview-save'),
-                      onPressed: _saving
-                          ? null
-                          : () => unawaited(_handleSave()),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: scheme.surfaceContainerHigh,
-                        foregroundColor: scheme.onSurface,
-                      ),
-                      icon: _saving
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.download_outlined, size: 18),
-                      label: Text(_saving ? '保存中…' : '保存图片'),
-                    ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: Center(
-                child: InteractiveViewer(
-                  minScale: 1,
-                  maxScale: 5,
-                  child: Image(
-                    image: widget.provider,
-                    fit: BoxFit.contain,
-                    semanticLabel: widget.alt ?? '课程简介图片',
-                    errorBuilder: (_, _, _) => const Text(
-                      '图片无法显示',
-                      style: TextStyle(color: Colors.white),
-                    ),
-                  ),
-                ),
               ),
             ),
           ],

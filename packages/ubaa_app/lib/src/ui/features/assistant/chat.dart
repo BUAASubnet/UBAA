@@ -482,9 +482,7 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
     final message = _active?.task?.inFlight == true
         ? '正在提交操作，请稍候'
         : '请先处理当前确认步骤';
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    UbaaFeedback.show(_feedbackContext, message);
   }
 
   @override

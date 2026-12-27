@@ -1,35 +1,17 @@
 part of 'view.dart';
 
 extension AgendaDetails on AgendaViewState {
-  Future<AgendaEditScope?> chooseScope() => showUiSheet<AgendaEditScope>(
-    context,
-    builder: (sheet) => bound(
-      UiSheetBody(
-        title: '处理重复事项',
-        children: [
-          for (final (scope, label, icon) in [
-            (AgendaEditScope.thisOccurrence, '仅此次', Icons.event_outlined),
-            (AgendaEditScope.thisAndFuture, '此次及以后', Icons.redo),
-            (AgendaEditScope.all, '全部', Icons.event_repeat_outlined),
-          ])
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(icon),
-              title: Text(label),
-              onTap: () => Navigator.pop(sheet, scope),
-            ),
-        ],
-      ),
-    ),
-  );
+  Future<AgendaEditScope?> chooseScope() =>
+      agendaChooseEditScope(context, generation: generation);
+
   Future<void> complete(AgendaEntry entry, bool value) {
     final token = generation.value;
     return change(() async {
       final local = entry.local;
-      final time = agendaTime(campusDate(clock.now()));
       if (local != null) {
-        await service.complete(local.itemId, recurrenceAt(local), value, time);
+        await agendaCompleteLocal(service, local, value);
       } else {
+        final time = agendaTime(campusDate(clock.now()));
         final old = await service.overlay(entry.school!.key);
         if (!current(token)) return;
         await service.setOverlay(
@@ -46,16 +28,8 @@ extension AgendaDetails on AgendaViewState {
     });
   }
 
-  Future<AgendaItem?> detailItem(String id, int token) async {
-    try {
-      final item = await service.get(id);
-      return current(token) ? item : null;
-    } on Object {
-      if (current(token))
-        UbaaFeedback.show(context, '事项读取失败，请重试', kind: UbaaFeedbackKind.error);
-      return null;
-    }
-  }
+  Future<AgendaItem?> detailItem(String id, int token) =>
+      agendaLoadItem(context, service, id, isCurrent: () => current(token));
 
   Future<void> editEntry(AgendaEntry entry) async {
     final token = generation.value;
@@ -64,45 +38,21 @@ extension AgendaDetails on AgendaViewState {
     final scope = item.rrule == null
         ? AgendaEditScope.all
         : await chooseScope();
-    if (scope != null && current(token))
+    if (scope != null && current(token)) {
       await edit(item: item, occurrence: entry.local, scope: scope);
+    }
   }
 
-  Future<void> deleteEntry(AgendaEntry entry) async {
+  Future<void> deleteEntry(AgendaEntry entry) {
     final token = generation.value;
-    final item = await detailItem(entry.local!.itemId, token);
-    if (!current(token) || item == null) return;
-    final scope = item.rrule != null
-        ? await chooseScope()
-        : await showDialog<AgendaEditScope>(
-            context: context,
-            builder: (dialog) => bound(
-              AlertDialog(
-                title: const Text('删除事项？'),
-                content: Text(item.content.title),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialog),
-                    child: const Text('取消'),
-                  ),
-                  FilledButton(
-                    style: uiDangerButtonStyle(dialog),
-                    onPressed: () => Navigator.pop(dialog, AgendaEditScope.all),
-                    child: const Text('删除'),
-                  ),
-                ],
-              ),
-            ),
-          );
-    if (scope != null && current(token))
-      await change(
-        () => service.delete(
-          item.id,
-          scope,
-          recurrenceAt(entry.local!),
-          agendaTime(campusDate(clock.now())),
-        ),
-      );
+    return agendaDeleteLocalEntry(
+      context,
+      entry: entry,
+      service: service,
+      generation: generation,
+      isCurrent: () => current(token),
+      runChange: change,
+    );
   }
 
   Future<void> saveNote(AgendaEntry entry, String note) async {

@@ -240,14 +240,19 @@ extension _BhpanContent on _BhpanViewState {
             onChanged: (v) => _update(() => _filter = v),
           ),
         ),
-      if (_progress case final progress?)
-        BhpanProgressTile(
-          progress: progress,
-          label: _progressLabel,
-          upload: _progressUpload,
-          onCancel: _transfer?.cancel,
-          onClose: () => _update(() => _progress = null),
-        ),
+      ListenableBuilder(
+        listenable: _transfer,
+        builder: (_, _) => switch (_transfer.progress) {
+          final progress? => BhpanProgressTile(
+            progress: progress,
+            label: _transfer.label,
+            upload: _transfer.upload,
+            onCancel: _transfer.cancel,
+            onClose: _transfer.dismiss,
+          ),
+          null => const SizedBox.shrink(),
+        },
+      ),
       if (_batchResults case final results?)
         BhpanBatchResults(
           results: results,

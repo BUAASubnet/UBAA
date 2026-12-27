@@ -651,7 +651,7 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
                   children: [
                     Icon(
                       picked != null
-                          ? aiFileIcon(picked.name)
+                          ? uiFileIcon(picked.name)
                           : Icons.upload_file_outlined,
                       size: 18,
                       color: picked != null
@@ -687,7 +687,7 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
               : Row(
                   children: [
                     Icon(
-                      aiFileIcon(fw.sourceName ?? fw.resolvedName ?? ''),
+                      uiFileIcon(fw.sourceName ?? fw.resolvedName ?? ''),
                       size: 18,
                       color: colors.primary,
                     ),

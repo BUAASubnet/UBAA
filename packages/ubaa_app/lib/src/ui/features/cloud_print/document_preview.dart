@@ -183,10 +183,14 @@ class _DocumentPreviewState extends State<_DocumentPreview> {
                               ),
                       );
                     }
-                    return _PreviewImage(
+                    return UiZoomableImage.memory(
                       key: ValueKey(_page),
                       bytes: frame.bytes,
-                      label: '${widget.title} 第 $_page 页',
+                      semanticLabel: '${widget.title} 第 $_page 页',
+                      maxScale: 6,
+                      fillViewport: true,
+                      padding: const EdgeInsets.all(12),
+                      errorText: '此文件无法预览，可以下载后查看。',
                     );
                   },
                 ),

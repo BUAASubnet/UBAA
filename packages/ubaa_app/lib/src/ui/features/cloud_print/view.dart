@@ -9,7 +9,10 @@ import '../../common/error_card.dart' show uiErrorDetailsAction;
 import '../../shared/refresh.dart' show PullToRefresh, RefreshViewport;
 import '../../common/state_panel.dart' show UiStatePanel;
 import '../../shared/create_button.dart';
+import '../../shared/dialogs/confirmation.dart' show uiConfirmIrreversible;
+import '../../shared/dialogs/date_range.dart' show uiShowDateRangePicker;
 import '../../shared/feedback.dart';
+import '../../shared/image_viewer.dart' show UiZoomableImage;
 import '../../shared/loading.dart' show LoadingPlaceholder;
 import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../../shared/file_list/file_action_sheet.dart';
@@ -232,40 +235,5 @@ class _Help extends StatelessWidget {
         subtitle: Text('可查看各打印点的设备状态，或按日期和类型查询打印、复印、扫描记录。'),
       ),
     ],
-  );
-}
-
-/// Private previews live only as long as the displayed page.
-class _PreviewImage extends StatefulWidget {
-  const _PreviewImage({super.key, required this.bytes, required this.label});
-  final Uint8List bytes;
-  final String label;
-
-  @override
-  State<_PreviewImage> createState() => _PreviewImageState();
-}
-
-class _PreviewImageState extends State<_PreviewImage> {
-  @override
-  void dispose() {
-    unawaited(MemoryImage(widget.bytes).evict());
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(12),
-    child: InteractiveViewer(
-      maxScale: 6,
-      child: SizedBox.expand(
-        child: Image.memory(
-          widget.bytes,
-          fit: BoxFit.contain,
-          semanticLabel: widget.label,
-          errorBuilder: (_, _, _) =>
-              const Center(child: Text('此文件无法预览，可以下载后查看。')),
-        ),
-      ),
-    ),
   );
 }

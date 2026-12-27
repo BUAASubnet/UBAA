@@ -1,11 +1,11 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:ubaa_app/domain.dart';
 
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
-import 'chat_files.dart' show aiFileIcon, aiFileSizeLabel;
+import '../../shared/file_list/file_tile.dart' show uiFileIcon;
+import '../../shared/transfer_progress.dart' show TransferProgressTracker;
+import 'chat_files.dart' show aiFileSizeLabel;
 
 /// 对话流中的非阻塞文件交付卡：宿主异步执行保存/预览与进度取消，不阻塞 AI 对话。
 class ChatFileDeliveryCard extends StatefulWidget {
@@ -26,9 +26,7 @@ class ChatFileDeliveryCard extends StatefulWidget {
 
 class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
   late Set<String> _selected;
-  BhpanTransferTask? _transfer;
-  Timer? _pollTimer;
-  BhpanTransferProgress? _progress;
+  final _transfer = TransferProgressTracker();
   String? _activeLabel;
   String? _statusMessage;
   bool _statusError = false;
@@ -44,9 +42,9 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
   @override
   void dispose() {
     _runId++;
-    _pollTimer?.cancel();
-    _transfer?.cancel();
-    _transfer?.dispose();
+    final activeTask = _transfer.task;
+    _transfer.dispose();
+    activeTask?.dispose();
     super.dispose();
   }
 
@@ -59,37 +57,21 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
         : base;
   }
 
-  void _startPolling(BhpanTransferTask task, int runId, String label) {
-    _transfer = task;
+  void _startPolling(BhpanTransferTask task, String label) {
     _activeLabel = label;
-    _progress = const BhpanTransferProgress(
-      phase: BhpanTransferPhase.downloading,
-      bytes: 0,
-      total: 0,
+    _transfer.start(
+      task,
+      label: label,
+      initial: const BhpanTransferProgress(
+        phase: BhpanTransferPhase.downloading,
+        bytes: 0,
+        total: 0,
+      ),
     );
-    _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 150), (_) async {
-      try {
-        final next = await task.progress();
-        if (_current(runId) && identical(_transfer, task)) {
-          setState(() => _progress = next);
-        }
-      } on Object {
-        // 进度轮询失败不影响主下载结果处理。
-      }
-    });
   }
 
-  void _stopPolling(BhpanTransferTask? task) {
-    if (!identical(_transfer, task)) return;
-    _pollTimer?.cancel();
-    _pollTimer = null;
-    _transfer = null;
-  }
-
-  void _cancelActive() {
-    _transfer?.cancel();
-  }
+  void _stopPolling(BhpanTransferTask? task) =>
+      _transfer.finish(task, clear: true);
 
   Future<void> _downloadSingle(
     AiFileDeliveryItem item, {
@@ -106,7 +88,6 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
       _statusMessage = null;
       _statusError = false;
       _activeLabel = preview ? '正在打开 $suggested' : '正在保存 $suggested';
-      _progress = null;
     });
     try {
       destination = await picker(suggested, () => _current(runId));
@@ -114,11 +95,7 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
       task = widget.card.createTransfer();
       if (_current(runId)) {
         setState(() {
-          _startPolling(
-            task!,
-            runId,
-            preview ? '正在打开 $suggested' : '正在保存 $suggested',
-          );
+          _startPolling(task!, preview ? '正在打开 $suggested' : '正在保存 $suggested');
         });
       }
       final receipt = await widget.card.download(
@@ -164,7 +141,6 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
         setState(() {
           _busy = false;
           _activeLabel = null;
-          _progress = null;
         });
       }
     }
@@ -206,10 +182,7 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
         BhpanTransferTask? task;
         try {
           if (_current(runId)) {
-            setState(() {
-              _activeLabel = stepLabel;
-              _progress = null;
-            });
+            setState(() => _activeLabel = stepLabel);
           }
           destination = await picker(suggested, () => _current(runId));
           if (destination == null || !_current(runId)) {
@@ -217,7 +190,7 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
           }
           task = widget.card.createTransfer();
           if (_current(runId)) {
-            setState(() => _startPolling(task!, runId, stepLabel));
+            setState(() => _startPolling(task!, stepLabel));
           }
           final receipt = await widget.card.download(
             item.deliveryId,
@@ -269,7 +242,6 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
         setState(() {
           _busy = false;
           _activeLabel = null;
-          _progress = null;
         });
       }
     }
@@ -287,16 +259,13 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
       _statusMessage = null;
       _statusError = false;
       _activeLabel = '正在打包保存 ${chosen.length} 项…';
-      _progress = null;
     });
     try {
       destination = await picker(zipName, () => _current(runId));
       if (destination == null || !_current(runId)) return;
       task = widget.card.createTransfer();
       if (_current(runId)) {
-        setState(
-          () => _startPolling(task!, runId, '正在打包下载 ${chosen.length} 项'),
-        );
+        setState(() => _startPolling(task!, '正在打包下载 ${chosen.length} 项'));
       }
       final receipt = await widget.card.downloadBhpanZip(
         [for (final item in chosen) item.deliveryId],
@@ -340,7 +309,6 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
         setState(() {
           _busy = false;
           _activeLabel = null;
-          _progress = null;
         });
       }
     }
@@ -523,7 +491,7 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
                   }),
           ),
         Icon(
-          aiFileIcon(item.name, isFolder: item.isFolder),
+          uiFileIcon(item.name, isFolder: item.isFolder),
           size: 20,
           color: colors.primary,
         ),
@@ -572,49 +540,54 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
   Widget _progressBar(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final progress = _progress;
-    final ratio = progress != null && progress.total > 0
-        ? (progress.bytes / progress.total).clamp(0.0, 1.0)
-        : null;
-    final bytesText = progress != null && progress.bytes > 0
-        ? (progress.total > 0
-              ? '${formatByteSize(progress.bytes)} / ${formatByteSize(progress.total)}'
-              : formatByteSize(progress.bytes))
-        : null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
+    return ListenableBuilder(
+      listenable: _transfer,
+      builder: (context, _) {
+        final progress = _transfer.progress;
+        final ratio = progress != null && progress.total > 0
+            ? (progress.bytes / progress.total).clamp(0.0, 1.0)
+            : null;
+        final bytesText = progress != null && progress.bytes > 0
+            ? (progress.total > 0
+                  ? '${formatByteSize(progress.bytes)} / ${formatByteSize(progress.total)}'
+                  : formatByteSize(progress.bytes))
+            : null;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: Text(
-                bytesText == null
-                    ? _activeLabel!
-                    : '$_activeLabel · $bytesText',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: colors.onSurfaceVariant,
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    bytesText == null
+                        ? _activeLabel!
+                        : '$_activeLabel · $bytesText',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
                 ),
-              ),
+                if (_transfer.task != null)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: _transfer.cancel,
+                    child: const Text('取消'),
+                  ),
+              ],
             ),
-            if (_transfer != null)
-              TextButton(
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-                onPressed: _cancelActive,
-                child: const Text('取消'),
-              ),
+            const SizedBox(height: 4),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(value: ratio, minHeight: 4),
+            ),
           ],
-        ),
-        const SizedBox(height: 4),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(4),
-          child: LinearProgressIndicator(value: ratio, minHeight: 4),
-        ),
-      ],
+        );
+      },
     );
   }
 }

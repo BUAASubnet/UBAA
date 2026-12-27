@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../shared/feedback.dart' show UbaaFeedback;
+import '../../shared/file_list/file_tile.dart' show uiFileIcon;
 import '../../shared/when.dart'
     show
         uiClock,
@@ -13,7 +14,6 @@ import '../../shared/when.dart'
         uiWeekdayLabel;
 import '../spoc_classroom/classroom_format.dart' show mediaClock;
 import 'chat_file_delivery.dart';
-import 'chat_files.dart' show aiFileIcon;
 import 'chat_markdown.dart';
 import 'chat_message.dart';
 

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
+import '../../shared/file_list/file_tile.dart' show uiFileIcon;
 import '../../shared/text.dart' show uiNonBlank;
-import 'course_files_view.dart' show uiCourseFileIcon;
 import 'spoc_files_access.dart';
 
 /// 作业附件与本人已提交文件：只读取与下载，不发起任何提交。
@@ -109,6 +109,10 @@ class _FileRowState extends State<_FileRow> {
     final name = uiNonBlank(widget.file.fileName) ?? '未命名的文件';
     final canDownload = widget.access?.downloadFile != null;
     final meta = widget.meta;
+    final iconTarget = switch (uiNonBlank(widget.fileExtension)) {
+      final ext? => '.${ext.replaceFirst('.', '')}',
+      null => name,
+    };
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: canDownload && !_busy ? _download : null,
@@ -117,7 +121,7 @@ class _FileRowState extends State<_FileRow> {
         child: Row(
           children: [
             Icon(
-              uiCourseFileIcon(widget.fileExtension),
+              uiFileIcon(iconTarget),
               size: 22,
               color: colors.onSurfaceVariant,
             ),

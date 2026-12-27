@@ -9,7 +9,8 @@ import '../../shared/file_list/file_tile.dart';
 import '../../shared/file_list/selection_bar.dart';
 import '../../shared/loading.dart' show LoadingPlaceholder;
 import '../../shared/text.dart' show uiNonBlank;
-import '../bhpan/transfer_view.dart' show BhpanProgressTile;
+import '../../shared/transfer_progress.dart'
+    show BhpanProgressTile, TransferProgressTracker;
 import 'spoc_files_access.dart';
 
 class CourseFilesView extends StatefulWidget {
@@ -46,14 +47,12 @@ class _CourseFilesViewState extends State<CourseFilesView> {
   String? _downloadingId;
   Set<String>? _selection;
   bool _zipping = false;
-  bool _cancelled = false;
-  BhpanTransferTask? _transfer;
-  Stream<BhpanTransferProgress>? _progress;
+  final _transfer = TransferProgressTracker();
   int _generation = 0;
 
   @override
   void dispose() {
-    _transfer?.cancel();
+    _transfer.dispose();
     super.dispose();
   }
 
@@ -164,25 +163,22 @@ class _CourseFilesViewState extends State<CourseFilesView> {
     final generation = _generation;
     final route = ModalRoute.of(context);
     bool current() =>
-        _current(generation) && !_cancelled && route?.isActive != false;
-    setState(() {
-      _zipping = true;
-      _cancelled = false;
-    });
+        _current(generation) &&
+        !_transfer.cancelled &&
+        route?.isActive != false;
+    _transfer.reset(cancelTask: false);
+    setState(() => _zipping = true);
     try {
       final receipt = await download(items, current, (task) {
         if (!current()) {
           task?.cancel();
           return;
         }
-        setState(() {
-          _transfer = task;
-          _progress = task == null
-              ? null
-              : Stream<void>.periodic(
-                  const Duration(milliseconds: 150),
-                ).asyncMap((_) => task.progress()).distinct();
-        });
+        if (task == null) {
+          _transfer.reset(cancelTask: false);
+        } else {
+          _transfer.start(task, label: '课程文件.zip', upload: false);
+        }
       });
       if (!current() || receipt == null) return;
       setState(() => _selection = null);
@@ -212,11 +208,8 @@ class _CourseFilesViewState extends State<CourseFilesView> {
       );
     } finally {
       if (mounted) {
-        setState(() {
-          _zipping = false;
-          _transfer = null;
-          _progress = null;
-        });
+        _transfer.reset(cancelTask: false);
+        setState(() => _zipping = false);
       }
     }
   }
@@ -381,24 +374,21 @@ class _CourseFilesViewState extends State<CourseFilesView> {
 
   Widget _zipProgress() => SafeArea(
     top: false,
-    child: StreamBuilder<BhpanTransferProgress>(
-      stream: _progress,
-      builder: (context, snapshot) => BhpanProgressTile(
-        label: snapshot.hasError ? '课程文件.zip · 进度暂不可用' : '课程文件.zip',
+    child: ListenableBuilder(
+      listenable: _transfer,
+      builder: (context, _) => BhpanProgressTile(
+        label: _transfer.pollFailed ? '课程文件.zip · 进度暂不可用' : '课程文件.zip',
         upload: false,
         progress:
-            snapshot.data ??
+            _transfer.progress ??
             const BhpanTransferProgress(
               phase: BhpanTransferPhase.queued,
               bytes: 0,
               total: 0,
             ),
-        onCancel: _transfer == null || _cancelled
+        onCancel: _transfer.task == null || _transfer.cancelled
             ? null
-            : () {
-                setState(() => _cancelled = true);
-                _transfer?.cancel();
-              },
+            : _transfer.cancel,
       ),
     ),
   );
@@ -697,15 +687,3 @@ class _CourseRow extends StatelessWidget {
     );
   }
 }
-
-/// 课件图标按扩展名区分，未知类型统一用文件图标。
-IconData uiCourseFileIcon(String? extension) =>
-    switch (extension?.toLowerCase().replaceFirst('.', '')) {
-      'pdf' => Icons.picture_as_pdf_outlined,
-      'zip' || 'rar' || '7z' => Icons.folder_zip_outlined,
-      'ppt' || 'pptx' => Icons.slideshow_outlined,
-      'doc' || 'docx' => Icons.description_outlined,
-      'xls' || 'xlsx' => Icons.table_chart_outlined,
-      'mp4' || 'mov' => Icons.movie_outlined,
-      _ => Icons.insert_drive_file_outlined,
-    };
