@@ -233,4 +233,23 @@ void main() {
     ]);
     expect(find.text('多选'), findsOneWidget);
   });
+
+  testWidgets('批量下载失败携带 issueId 时弹窗展示错误详情入口', (tester) async {
+    await _mount(tester, (items, current, onTransfer) async {
+      throw const UiError(
+        code: UbaaErrorCode.upstreamUnavailable,
+        title: '批量下载失败',
+        message: '打包服务暂时不可用',
+        issueId: 'spoc-zip-001',
+      );
+    });
+    await _tap(tester, '多选');
+    await _tap(tester, '全选');
+    await _tap(tester, '下载 ZIP');
+    expect(find.text('课件压缩包未能保存'), findsOneWidget);
+    expect(find.text('打包服务暂时不可用'), findsOneWidget);
+    expect(find.text('错误详情'), findsOneWidget);
+    await _tap(tester, '错误详情');
+    expect(find.textContaining('spoc-zip-001'), findsOneWidget);
+  });
 }

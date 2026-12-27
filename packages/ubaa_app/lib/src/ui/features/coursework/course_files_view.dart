@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/theme.dart';
+import '../../common/error_card.dart' show uiErrorDetailsAction;
 import '../../common/state_panel.dart' show UiStatePanel;
 import '../../shared/dialogs/sheet.dart' show showUiSheet, UiSheetBody;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
@@ -188,11 +189,21 @@ class _CourseFilesViewState extends State<CourseFilesView> {
       _saved(receipt);
     } on Object catch (error) {
       if (!mounted || !current()) return;
+      final uiError = error is UiError ? error : null;
+      final details = uiErrorDetailsAction(context, uiError);
       showUiSheet<void>(
         context,
         builder: (_) => UiSheetBody(
           title: '课件压缩包未能保存',
-          subtitle: error is UiError ? error.message : '请检查网络或保存位置后重试',
+          subtitle: uiError?.message ?? '请检查网络或保存位置后重试',
+          actions: [
+            if (details != null)
+              OutlinedButton.icon(
+                onPressed: details,
+                icon: const Icon(Icons.info_outline, size: 18),
+                label: const Text('错误详情'),
+              ),
+          ],
           children: [
             Text('本次选择了 ${items.length} 项，可调整选择后重试。'),
             for (final item in items) Text(item.name),
@@ -231,11 +242,10 @@ class _CourseFilesViewState extends State<CourseFilesView> {
       if (receipt != null) _saved(receipt);
     } on Object catch (error) {
       if (!mounted) return;
-      UbaaFeedback.show(
+      UbaaFeedback.showError(
         context,
         error is UiError ? error.message : '下载失败，请稍后重试',
-        error: error is UiError ? error : null,
-        kind: UbaaFeedbackKind.error,
+        error,
       );
     } finally {
       if (mounted) setState(() => _downloadingId = null);
