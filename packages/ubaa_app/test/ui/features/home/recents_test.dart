@@ -4,8 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/store/resource_store.dart';
 import 'package:ubaa_app/src/ui/app/home.dart';
+import 'package:ubaa_app/src/ui/app/navigation/shell_utility.dart'
+    show ShellUtility;
 import 'package:ubaa_app/src/ui/common/resource_page_scaffold.dart';
 import 'package:ubaa_app/src/ui/features/exam/page.dart';
+import 'package:ubaa_app/src/ui/features/home/shortcuts.dart'
+    show buildHomeShortcutOptions;
 import 'package:ubaa_app/src/ui/shared/refresh.dart';
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -300,5 +304,123 @@ void main() {
     expect(saved.last, (UiPlaceKeys.homeShortcuts, ''));
     expect(find.byKey(const ValueKey('recent-schedule')), findsOneWidget);
     expect(find.byKey(const ValueKey('recent-bykc')), findsOneWidget);
+  });
+
+  testWidgets('ShellUtility 校园服务元数据与学段过滤在校园页与首页快捷入口保持一致', (tester) async {
+    const allServices = (
+      cloudPrint: true,
+      dormitory: true,
+      finance: true,
+      healthCloud: true,
+      repair: true,
+    );
+    const undergrad = AccountScope(
+      academic: StudentKind.undergraduate,
+      campusPreference: CampusPreference.auto,
+    );
+    const grad = AccountScope(
+      academic: StudentKind.graduate,
+      campusPreference: CampusPreference.auto,
+    );
+
+    final undergradShortcuts = buildHomeShortcutOptions(
+      scope: undergrad,
+      onFeatureTap: (_) {},
+      onOpenUtility: (_) {},
+      hasCloudPrint: allServices.cloudPrint,
+      hasDormitory: allServices.dormitory,
+      hasFinance: allServices.finance,
+      hasHealthCloud: allServices.healthCloud,
+      hasRepair: allServices.repair,
+    );
+    final gradShortcuts = buildHomeShortcutOptions(
+      scope: grad,
+      onFeatureTap: (_) {},
+      onOpenUtility: (_) {},
+      hasCloudPrint: allServices.cloudPrint,
+      hasDormitory: allServices.dormitory,
+      hasFinance: allServices.finance,
+      hasHealthCloud: allServices.healthCloud,
+      hasRepair: allServices.repair,
+    );
+
+    for (final utility in ShellUtility.campusServices) {
+      final entry = utility.campusEntry;
+      expect(entry, isNotNull, reason: utility.name);
+      expect(utility.wireName, isNotNull, reason: utility.name);
+      final shortcut = undergradShortcuts.singleWhere(
+        (item) => item.id == utility.wireName,
+      );
+      expect(shortcut.title, utility.title);
+      expect(shortcut.shortTitle, utility.shortTitle);
+      expect(shortcut.icon, entry!.icon);
+    }
+    expect(
+      gradShortcuts.any((item) => item.id == ShellUtility.healthCloud.wireName),
+      isFalse,
+    );
+    expect(
+      gradShortcuts
+          .where(
+            (item) => ShellUtility.campusServices.any(
+              (utility) => utility.wireName == item.id,
+            ),
+          )
+          .map((item) => item.id)
+          .toList(),
+      const ['ihome', 'repair', 'bhpan', 'cloud_print', 'dormitory', 'finance'],
+    );
+
+    ShellUtility? opened;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: Scaffold(
+          body: uiBuildCampusTab(
+            scope: undergrad,
+            homeState: null,
+            onFeatureTap: (_) {},
+            onOpenUtility: (utility) => opened = utility,
+            services: allServices,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final utility in ShellUtility.campusServices) {
+      expect(find.text(utility.title), findsOneWidget, reason: utility.name);
+      expect(
+        find.text(utility.campusEntry!.description),
+        findsOneWidget,
+        reason: utility.name,
+      );
+    }
+    await tester.ensureVisible(find.text(ShellUtility.healthCloud.title));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(ShellUtility.healthCloud.title));
+    await tester.pump();
+    expect(opened, ShellUtility.healthCloud);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: Scaffold(
+          body: uiBuildCampusTab(
+            scope: grad,
+            homeState: null,
+            onFeatureTap: (_) {},
+            onOpenUtility: (_) {},
+            services: allServices,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(ShellUtility.healthCloud.title), findsNothing);
+    for (final utility in ShellUtility.campusServices.where(
+      (u) => u != ShellUtility.healthCloud,
+    )) {
+      expect(find.text(utility.title), findsOneWidget, reason: utility.name);
+    }
   });
 }

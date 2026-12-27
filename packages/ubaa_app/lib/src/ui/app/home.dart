@@ -635,24 +635,15 @@ Widget uiBuildCampusTab({
   })
   services,
 }) => FeatureGridView(
-  onOpenCloudPrint: services.cloudPrint
-      ? () => onOpenUtility(ShellUtility.cloudPrint)
-      : null,
-  onOpenBhpan: () => onOpenUtility(ShellUtility.bhpan),
-  onOpenIhome: () => onOpenUtility(ShellUtility.ihome),
-  onOpenRepair: services.repair
-      ? () => onOpenUtility(ShellUtility.repair)
-      : null,
-  onOpenHealthCloud:
-      !services.healthCloud || scope.academic == StudentKind.graduate
-      ? null
-      : () => onOpenUtility(ShellUtility.healthCloud),
-  onOpenDormitory: services.dormitory
-      ? () => onOpenUtility(ShellUtility.dormitory)
-      : null,
-  onOpenFinance: services.finance
-      ? () => onOpenUtility(ShellUtility.finance)
-      : null,
+  utilities: ShellUtility.visibleCampusServices(
+    scope: scope,
+    cloudPrint: services.cloudPrint,
+    dormitory: services.dormitory,
+    finance: services.finance,
+    healthCloud: services.healthCloud,
+    repair: services.repair,
+  ),
+  onOpenUtility: onOpenUtility,
   features: UiDestination.campus.features
       .where((feature) => featureAudience(feature).matches(scope))
       .toList(growable: false),
@@ -665,26 +656,16 @@ class FeatureGridView extends StatelessWidget {
     required this.onFeatureTap,
     required this.features,
     this.homeState,
-    this.onOpenIhome,
-    this.onOpenRepair,
-    this.onOpenHealthCloud,
-    this.onOpenBhpan,
-    this.onOpenDormitory,
-    this.onOpenFinance,
-    this.onOpenCloudPrint,
+    this.utilities = const [],
+    this.onOpenUtility,
   });
   final ValueChanged<FeatureId> onFeatureTap;
   final List<FeatureId> features;
 
   /// 首页已读到的课表与待办；有内容时入口副标题显示实时摘要，否则显示功能说明。
   final HomeState? homeState;
-  final VoidCallback? onOpenIhome;
-  final VoidCallback? onOpenRepair;
-  final VoidCallback? onOpenHealthCloud;
-  final VoidCallback? onOpenBhpan;
-  final VoidCallback? onOpenDormitory;
-  final VoidCallback? onOpenFinance;
-  final VoidCallback? onOpenCloudPrint;
+  final List<ShellUtility> utilities;
+  final ValueChanged<ShellUtility>? onOpenUtility;
 
   @override
   Widget build(BuildContext context) => CustomScrollView(
@@ -742,67 +723,41 @@ class FeatureGridView extends StatelessWidget {
     ),
   );
 
-  Widget _grid() => UiEntryList(
-    children: [
-      if (onOpenIhome != null)
-        _entryItem(
-          title: 'iHome',
-          icon: Icons.forum_outlined,
-          subtitle: '校园诉求、回复与公告',
-          onTap: onOpenIhome!,
-        ),
-      if (onOpenRepair != null)
-        _entryItem(
-          title: '随手拍',
-          icon: Icons.build_outlined,
-          subtitle: '报修、咨询诉求与评价',
-          onTap: onOpenRepair!,
-        ),
-      if (onOpenBhpan != null)
-        _entryItem(
-          title: '云盘',
-          icon: Icons.cloud_outlined,
-          subtitle: '文档库、文件管理、分享与回收站',
-          onTap: onOpenBhpan!,
-        ),
-      if (onOpenCloudPrint != null)
-        _entryItem(
-          title: '图书馆云打印',
-          icon: Icons.print_outlined,
-          subtitle: '上传待打印文件、下载已扫描文档',
-          onTap: onOpenCloudPrint!,
-        ),
-      if (onOpenDormitory != null)
-        _entryItem(
-          title: '宿舍查询',
-          icon: Icons.home_outlined,
-          subtitle: '宿舍位置、空调和照明剩余电量',
-          onTap: onOpenDormitory!,
-        ),
-      if (onOpenFinance != null)
-        _entryItem(
-          title: '财务查询',
-          icon: Icons.account_balance_wallet_outlined,
-          subtitle: '酬金、助学金等收入发放记录',
-          onTap: onOpenFinance!,
-        ),
-      for (final feature in features) ...[
-        _entryItem(
-          title: feature.title,
-          icon: uiFeatureIcon(feature),
-          subtitle: _live(feature) ?? feature.description,
-          onTap: () => onFeatureTap(feature),
-        ),
-        if (feature == FeatureId.ygdk && onOpenHealthCloud != null)
+  Widget _grid() {
+    final openUtility = onOpenUtility;
+    return UiEntryList(
+      children: [
+        if (openUtility != null)
+          for (final utility in utilities)
+            if (utility.campusEntry case final entry?
+                when entry.campusAfterFeature == null)
+              _entryItem(
+                title: utility.title,
+                icon: entry.icon,
+                subtitle: entry.description,
+                onTap: () => openUtility(utility),
+              ),
+        for (final feature in features) ...[
           _entryItem(
-            title: '健康云',
-            subtitle: '查看体测成绩',
-            icon: Icons.monitor_heart_outlined,
-            onTap: onOpenHealthCloud!,
+            title: feature.title,
+            icon: uiFeatureIcon(feature),
+            subtitle: _live(feature) ?? feature.description,
+            onTap: () => onFeatureTap(feature),
           ),
+          if (openUtility != null)
+            for (final utility in utilities)
+              if (utility.campusEntry case final entry?
+                  when entry.campusAfterFeature == feature)
+                _entryItem(
+                  title: utility.title,
+                  icon: entry.icon,
+                  subtitle: entry.description,
+                  onTap: () => openUtility(utility),
+                ),
+        ],
       ],
-    ],
-  );
+    );
+  }
 }
 
 /// 快捷入口：今日课表与待办之间的一行固定入口，支持用户按偏好自定义。

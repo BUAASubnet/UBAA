@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/app/home.dart' show FeatureGridView;
+import 'package:ubaa_app/src/ui/app/navigation/shell_utility.dart'
+    show ShellUtility;
 import 'package:ubaa_app/src/ui/features/agenda/view.dart';
 import '../support/write_harness.dart';
 import 'package:ubaa_test_support/navigation.dart';
@@ -201,8 +203,8 @@ void _registerLayoutMatrix() {
             body: FeatureGridView(
               features: const [FeatureId.ygdk],
               onFeatureTap: (_) {},
-              onOpenIhome: () {},
-              onOpenHealthCloud: () {},
+              utilities: const [ShellUtility.ihome, ShellUtility.healthCloud],
+              onOpenUtility: (_) {},
             ),
           ),
         ),

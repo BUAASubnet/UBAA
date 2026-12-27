@@ -15,26 +15,137 @@ import '../../write_callbacks.dart' show LibraryLoanRenewStarter;
 import '../about.dart';
 import '../app_service/update_controls.dart' show AppUpdateControls;
 
+/// 校园页与首页快捷入口共享的校园服务展示元数据。
+final class ShellUtilityEntry {
+  const ShellUtilityEntry({
+    required this.icon,
+    required this.description,
+    this.shortTitle,
+    this.audience = FeatureAudience.all,
+    this.campusAfterFeature,
+  });
+
+  final IconData icon;
+  final String description;
+  final String? shortTitle;
+  final FeatureAudience audience;
+  final FeatureId? campusAfterFeature;
+}
+
 /// 主壳内可打开的工具与校园服务二级页类型。
 enum ShellUtility {
   settings('设置'),
   dataPrivacy('数据与隐私'),
   about('关于'),
-  bhpan('云盘', wireName: 'bhpan'),
-  cloudPrint('图书馆云打印', wireName: 'cloud_print'),
-  ihome('iHome', wireName: 'ihome'),
-  repair('随手拍', wireName: 'repair'),
-  finance('财务查询', wireName: 'finance'),
-  dormitory('宿舍查询', wireName: 'dormitory'),
+  bhpan(
+    '云盘',
+    wireName: 'bhpan',
+    campusEntry: ShellUtilityEntry(
+      icon: Icons.cloud_outlined,
+      description: '文档库、文件管理、分享与回收站',
+    ),
+  ),
+  cloudPrint(
+    '图书馆云打印',
+    wireName: 'cloud_print',
+    campusEntry: ShellUtilityEntry(
+      shortTitle: '云打印',
+      icon: Icons.print_outlined,
+      description: '上传待打印文件、下载已扫描文档',
+    ),
+  ),
+  ihome(
+    'iHome',
+    wireName: 'ihome',
+    campusEntry: ShellUtilityEntry(
+      icon: Icons.forum_outlined,
+      description: '校园诉求、回复与公告',
+    ),
+  ),
+  repair(
+    '随手拍',
+    wireName: 'repair',
+    campusEntry: ShellUtilityEntry(
+      icon: Icons.build_outlined,
+      description: '报修、咨询诉求与评价',
+    ),
+  ),
+  finance(
+    '财务查询',
+    wireName: 'finance',
+    campusEntry: ShellUtilityEntry(
+      shortTitle: '财务',
+      icon: Icons.account_balance_wallet_outlined,
+      description: '酬金、助学金等收入发放记录',
+    ),
+  ),
+  dormitory(
+    '宿舍查询',
+    wireName: 'dormitory',
+    campusEntry: ShellUtilityEntry(
+      shortTitle: '宿舍',
+      icon: Icons.home_outlined,
+      description: '宿舍位置、空调和照明剩余电量',
+    ),
+  ),
   libraryLoans('当前借阅', wireName: 'library_loans'),
-  healthCloud(healthCloudTitle, wireName: 'health_cloud');
+  healthCloud(
+    healthCloudTitle,
+    wireName: 'health_cloud',
+    campusEntry: ShellUtilityEntry(
+      icon: Icons.monitor_heart_outlined,
+      description: '查看体测成绩',
+      audience: FeatureAudience.undergraduate,
+      campusAfterFeature: FeatureId.ygdk,
+    ),
+  );
 
-  const ShellUtility(this.title, {this.wireName});
+  const ShellUtility(this.title, {this.wireName, this.campusEntry});
 
   final String title;
   final String? wireName;
+  final ShellUtilityEntry? campusEntry;
+
+  String get shortTitle => campusEntry?.shortTitle ?? title;
+
+  FeatureAudience get audience => campusEntry?.audience ?? FeatureAudience.all;
 
   bool get isProfileSubpage => this == settings || this == dataPrivacy;
+
+  /// 校园页与首页快捷入口共享的校园服务顺序。
+  static const campusServices = <ShellUtility>[
+    ihome,
+    repair,
+    bhpan,
+    cloudPrint,
+    dormitory,
+    finance,
+    healthCloud,
+  ];
+
+  /// 当前账号作用域与可用服务开关下，返回有序的校园服务入口列表。
+  static List<ShellUtility> visibleCampusServices({
+    required AccountScope scope,
+    bool cloudPrint = false,
+    bool dormitory = false,
+    bool finance = false,
+    bool healthCloud = false,
+    bool repair = false,
+  }) {
+    bool enabled(ShellUtility utility) => switch (utility) {
+      ShellUtility.cloudPrint => cloudPrint,
+      ShellUtility.dormitory => dormitory,
+      ShellUtility.finance => finance,
+      ShellUtility.healthCloud => healthCloud,
+      ShellUtility.repair => repair,
+      ShellUtility.ihome || ShellUtility.bhpan => true,
+      _ => false,
+    };
+    return [
+      for (final utility in campusServices)
+        if (enabled(utility) && utility.audience.matches(scope)) utility,
+    ];
+  }
 }
 
 class UiLibraryLoansConfig {

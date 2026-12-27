@@ -5,7 +5,6 @@ import 'package:ubaa_app/domain.dart';
 import '../../app/navigation/shell_utility.dart' show ShellUtility;
 import '../../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import '../../shared/feature_catalog.dart' show uiFeatureIcon;
-import '../health_cloud/view.dart' show healthCloudTitle;
 
 /// 未传入注入态时构建默认的首页快照载体。
 HomeState uiDefaultHomeState(Clock? homeClock) {
@@ -82,60 +81,22 @@ List<HomeShortcutItem> buildHomeShortcutOptions({
         icon: uiFeatureIcon(feature),
         onTap: () => onFeatureTap(feature),
       ),
-  HomeShortcutItem(
-    id: 'ihome',
-    title: 'iHome',
-    shortTitle: 'iHome',
-    icon: Icons.forum_outlined,
-    onTap: () => onOpenUtility(ShellUtility.ihome),
-  ),
-  if (hasRepair)
-    HomeShortcutItem(
-      id: 'repair',
-      title: '随手拍',
-      shortTitle: '随手拍',
-      icon: Icons.build_outlined,
-      onTap: () => onOpenUtility(ShellUtility.repair),
-    ),
-  HomeShortcutItem(
-    id: 'bhpan',
-    title: '云盘',
-    shortTitle: '云盘',
-    icon: Icons.cloud_outlined,
-    onTap: () => onOpenUtility(ShellUtility.bhpan),
-  ),
-  if (hasCloudPrint)
-    HomeShortcutItem(
-      id: 'cloud_print',
-      title: '图书馆云打印',
-      shortTitle: '云打印',
-      icon: Icons.print_outlined,
-      onTap: () => onOpenUtility(ShellUtility.cloudPrint),
-    ),
-  if (hasDormitory)
-    HomeShortcutItem(
-      id: 'dormitory',
-      title: '宿舍查询',
-      shortTitle: '宿舍',
-      icon: Icons.home_outlined,
-      onTap: () => onOpenUtility(ShellUtility.dormitory),
-    ),
-  if (hasFinance)
-    HomeShortcutItem(
-      id: 'finance',
-      title: '财务查询',
-      shortTitle: '财务',
-      icon: Icons.account_balance_wallet_outlined,
-      onTap: () => onOpenUtility(ShellUtility.finance),
-    ),
-  if (hasHealthCloud && scope.academic != StudentKind.graduate)
-    HomeShortcutItem(
-      id: 'health_cloud',
-      title: healthCloudTitle,
-      shortTitle: healthCloudTitle,
-      icon: Icons.monitor_heart_outlined,
-      onTap: () => onOpenUtility(ShellUtility.healthCloud),
-    ),
+  for (final utility in ShellUtility.visibleCampusServices(
+    scope: scope,
+    cloudPrint: hasCloudPrint,
+    dormitory: hasDormitory,
+    finance: hasFinance,
+    healthCloud: hasHealthCloud,
+    repair: hasRepair,
+  ))
+    if (utility.campusEntry case final entry?)
+      HomeShortcutItem(
+        id: utility.wireName!,
+        title: utility.title,
+        shortTitle: utility.shortTitle,
+        icon: entry.icon,
+        onTap: () => onOpenUtility(utility),
+      ),
 ];
 
 /// 解析当前可见的首页快捷入口列表（最多 4 项）；未配置或全部被过滤时回落默认。
