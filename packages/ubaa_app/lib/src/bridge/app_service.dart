@@ -108,21 +108,40 @@ Feature telemetryFeatureFromId(FeatureId id) => switch (id) {
   FeatureId.evaluation => Feature.evaluation,
 };
 
-final _featureByWire = <String, Feature>{
-  for (final id in FeatureId.values) id.wireName: telemetryFeatureFromId(id),
-  'app': Feature.app,
-  'auth': Feature.auth,
-  'cloud_print': Feature.cloudPrint,
-  'bhpan': Feature.bhpan,
-  'ihome': Feature.ihome,
-  'repair': Feature.repair,
-  'portal': Feature.portal,
-  'network': Feature.network,
-  'finance': Feature.finance,
-  'dormitory': Feature.dormitory,
-  'health_cloud': Feature.healthCloud,
-  'library_loans': Feature.libraryLoans,
+String telemetryFeatureWireName(Feature feature) => switch (feature) {
+  Feature.app => 'app',
+  Feature.auth => 'auth',
+  Feature.schedule => 'schedule',
+  Feature.exam => 'exam',
+  Feature.grades => 'grades',
+  Feature.bykc => 'bykc',
+  Feature.classroom => 'classroom',
+  Feature.spoc => 'spoc',
+  Feature.judge => 'judge',
+  Feature.libbook => 'libbook',
+  Feature.signin => 'signin',
+  Feature.cgyy => 'cgyy',
+  Feature.hangzhouCgyy => 'hangzhou_cgyy',
+  Feature.ygdk => 'ygdk',
+  Feature.evaluation => 'evaluation',
+  Feature.cloudPrint => 'cloud_print',
+  Feature.bhpan => 'bhpan',
+  Feature.ihome => 'ihome',
+  Feature.portal => 'portal',
+  Feature.network => 'network',
+  Feature.finance => 'finance',
+  Feature.healthCloud => 'health_cloud',
+  Feature.libraryLoans => 'library_loans',
+  Feature.dormitory => 'dormitory',
+  Feature.repair => 'repair',
 };
+
+final _featureByWire = <String, Feature>{
+  for (final feature in Feature.values)
+    telemetryFeatureWireName(feature): feature,
+};
+
+Feature? telemetryFeatureFromWire(Object? wireName) => _featureByWire[wireName];
 
 CounterEvent? _counterEvent(String name) => switch (name) {
   TelemetryEvents.appStarted => CounterEvent.appStarted,
@@ -192,7 +211,7 @@ Future<void> bridgeRecordAppService(
   TelemetryRecord record,
 ) async {
   final fields = record.properties;
-  final feature = _featureByWire[fields['feature'] ?? 'app'];
+  final feature = telemetryFeatureFromWire(fields['feature'] ?? 'app');
   final route = _route(fields['route'] ?? 'none');
   if (feature == null ||
       route == null ||
