@@ -37,6 +37,7 @@ final class _FilesClient extends Fake implements BridgeClient {
         name: '目录',
         isFolder: true,
         downloadAllowed: true,
+        batchDownloadAllowed: true,
       ),
       SpocCourseFile(
         id: 'locked',
@@ -44,6 +45,7 @@ final class _FilesClient extends Fake implements BridgeClient {
         extension_: 'pdf',
         isFolder: false,
         downloadAllowed: false,
+        batchDownloadAllowed: false,
       ),
     ],
     BridgeReadMeta(
