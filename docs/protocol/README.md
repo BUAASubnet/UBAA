@@ -52,6 +52,7 @@
 | iHome | [ihome.md](parity/ihome.md) | 补充旧版来源、逐操作协议、界面调整 |
 | 健康云 | [health-cloud.md](parity/health-cloud.md) | 认证跳转、体测年份和成绩 |
 | 北航云盘 | [bhpan.md](parity/bhpan.md) | 认证、读取、写入、分享、传输、日程固定文件版本条件 |
+| 校园邮箱 | [mail.md](parity/mail.md) | IMAP/SMTP 直连、Webmail 专用密码、读取、标记、回收站、草稿与发信 |
 | 应用服务 | [app-service.md](parity/app-service.md) | 遥测、更新、公告与统计开关（非学校协议） |
 
 ## 来源记录与决策记录
