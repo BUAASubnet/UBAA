@@ -15,6 +15,8 @@ class BykcCourseDetailContent extends StatelessWidget {
     this.pendingCourseId,
     this.onOpenChosen,
     this.onWrite,
+    this.onLoadImage,
+    this.onSaveImage,
     super.key,
   });
 
@@ -23,6 +25,8 @@ class BykcCourseDetailContent extends StatelessWidget {
   final int? pendingCourseId;
   final VoidCallback? onOpenChosen;
   final BykcCourseWrite? onWrite;
+  final BykcCourseImageLoader? onLoadImage;
+  final BykcCourseImageSaver? onSaveImage;
 
   @override
   Widget build(BuildContext context) {
@@ -91,7 +95,11 @@ class BykcCourseDetailContent extends StatelessWidget {
                 : uiBykcDate(course.courseCancelEndDate!),
           ),
         ]),
-        ...uiBykcSupplementSections(detail),
+        ...uiBykcSupplementSections(
+          detail,
+          onLoadImage: onLoadImage,
+          onSaveImage: onSaveImage,
+        ),
         if (detail.signConfig != null || detail.attendance != null) ...[
           const SizedBox(height: 12),
           BykcSection('上课信息', [
@@ -182,6 +190,8 @@ class BykcChosenDetailContent extends StatelessWidget {
     this.pendingCourseId,
     this.onWrite,
     this.onSign,
+    this.onLoadImage,
+    this.onSaveImage,
     super.key,
   });
 
@@ -191,6 +201,8 @@ class BykcChosenDetailContent extends StatelessWidget {
   final int? pendingCourseId;
   final BykcCourseWrite? onWrite;
   final BykcSignStarter? onSign;
+  final BykcCourseImageLoader? onLoadImage;
+  final BykcCourseImageSaver? onSaveImage;
 
   @override
   Widget build(BuildContext context) {
@@ -242,7 +254,12 @@ class BykcChosenDetailContent extends StatelessWidget {
                 : uiBykcDate(course.courseCancelEndDate!),
           ),
         ]),
-        if (fullDetail case final detail?) ...uiBykcSupplementSections(detail),
+        if (fullDetail case final detail?)
+          ...uiBykcSupplementSections(
+            detail,
+            onLoadImage: onLoadImage,
+            onSaveImage: onSaveImage,
+          ),
         const SizedBox(height: 12),
         BykcSection('上课信息', [
           BykcInfoLine('考勤', uiBykcCheckinLabel(course.checkin)),

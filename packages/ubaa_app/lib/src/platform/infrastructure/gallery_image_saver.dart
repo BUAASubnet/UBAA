@@ -107,10 +107,8 @@ final class MobileGalleryImageSaver implements GalleryImageSaver {
       );
     }
     try {
-      // Gal 从 PNG 字节判断格式并添加扩展名。
-      final stem = name.toLowerCase().endsWith('.png')
-          ? name.substring(0, name.length - 4)
-          : name;
+      // Gal 从图片字节判断格式并添加扩展名；去掉常见后缀避免重复拼接。
+      final stem = _stripImageExtension(name);
       await Gal.putImageBytes(png, name: stem);
       return GalleryImageSaveResult.saved;
     } on Object {
@@ -133,22 +131,17 @@ final class DesktopGalleryImageSaver implements GalleryImageSaver {
     required String name,
   }) async {
     try {
+      final format = _desktopImageFormat(name);
       final target = selectLocation == null
           ? (await selector.getSaveLocation(
               suggestedName: name,
-              acceptedTypeGroups: const [
-                selector.XTypeGroup(
-                  label: 'PNG 图片',
-                  extensions: ['png'],
-                  uniformTypeIdentifiers: ['public.png'],
-                ),
-              ],
+              acceptedTypeGroups: [format.group],
             ))?.path
           : await selectLocation!(name);
       if (target == null) return GalleryImageSaveResult.cancelled;
       await selector.XFile.fromData(
         png,
-        mimeType: 'image/png',
+        mimeType: format.mimeType,
         name: name,
       ).saveTo(target);
       return GalleryImageSaveResult.saved;
@@ -156,4 +149,58 @@ final class DesktopGalleryImageSaver implements GalleryImageSaver {
       throw const GalleryImageSaveException(GalleryImageSaveFailure.saveFailed);
     }
   }
+}
+
+const _knownImageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+
+String _stripImageExtension(String name) {
+  final lower = name.toLowerCase();
+  for (final ext in _knownImageExtensions) {
+    if (lower.endsWith(ext)) return name.substring(0, name.length - ext.length);
+  }
+  return name;
+}
+
+({String mimeType, selector.XTypeGroup group}) _desktopImageFormat(
+  String name,
+) {
+  final lower = name.toLowerCase();
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
+    return (
+      mimeType: 'image/jpeg',
+      group: const selector.XTypeGroup(
+        label: 'JPEG 图片',
+        extensions: ['jpg', 'jpeg'],
+        uniformTypeIdentifiers: ['public.jpeg'],
+      ),
+    );
+  }
+  if (lower.endsWith('.webp')) {
+    return (
+      mimeType: 'image/webp',
+      group: const selector.XTypeGroup(
+        label: 'WebP 图片',
+        extensions: ['webp'],
+        uniformTypeIdentifiers: ['org.webmproject.webp'],
+      ),
+    );
+  }
+  if (lower.endsWith('.gif')) {
+    return (
+      mimeType: 'image/gif',
+      group: const selector.XTypeGroup(
+        label: 'GIF 图片',
+        extensions: ['gif'],
+        uniformTypeIdentifiers: ['com.compuserve.gif'],
+      ),
+    );
+  }
+  return (
+    mimeType: 'image/png',
+    group: const selector.XTypeGroup(
+      label: 'PNG 图片',
+      extensions: ['png'],
+      uniformTypeIdentifiers: ['public.png'],
+    ),
+  );
 }

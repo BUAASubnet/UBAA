@@ -73,6 +73,19 @@ void main() {
     );
     expect(await saver.save(png, name: name), GalleryImageSaveResult.saved);
     expect(await file.readAsBytes(), png);
+    final jpgBytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0]);
+    final jpgFile = File('${scratch.path}/poster.jpg');
+    final jpgSaver = DesktopGalleryImageSaver(
+      selectLocation: (suggested) async {
+        expect(suggested, 'poster.jpg');
+        return jpgFile.path;
+      },
+    );
+    expect(
+      await jpgSaver.save(jpgBytes, name: 'poster.jpg'),
+      GalleryImageSaveResult.saved,
+    );
+    expect(await jpgFile.readAsBytes(), jpgBytes);
     final failing = DesktopGalleryImageSaver(
       selectLocation: (_) async {
         throw FileSystemException('合成异常', file.path);

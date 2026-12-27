@@ -21,6 +21,8 @@ enum DiagnosticOperation {
   signinQr('signin'),
   signinScan('signin'),
   signinSave('signin'),
+  bykcImage('bykc'),
+  bykcImageSave('bykc'),
   cgyyLock('cgyy'),
   cgyyCaptcha('hangzhou_cgyy'),
   cgyyPurposes('cgyy'),
@@ -145,6 +147,8 @@ enum DiagnosticOperation {
     DiagnosticOperation.signinQr ||
     DiagnosticOperation.signinScan ||
     DiagnosticOperation.signinSave => '扫码签到',
+    DiagnosticOperation.bykcImage ||
+    DiagnosticOperation.bykcImageSave => '博雅课程',
     DiagnosticOperation.cgyyCaptcha ||
     DiagnosticOperation.cgyyLock ||
     DiagnosticOperation.cgyyPurposes => '空间预约',

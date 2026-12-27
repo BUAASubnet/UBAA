@@ -540,6 +540,21 @@ final class HostFeatureAccess {
 
   Future<ActionResult> bykcSign(BykcSignAction action) =>
       _auth.guard(() => _auth.bykcSignCourse(action));
+
+  Future<BykcCourseImage> loadBykcCourseImage(String src) => _auth.guard(
+    () => _auth.fetchBykcCourseImage(src),
+    operation: DiagnosticOperation.bykcImage,
+    background: true,
+  );
+
+  BykcCourseImageSaver? get saveBykcCourseImage {
+    final saver = _inputs().media.galleryImageSaver;
+    if (!saver.isAvailable) return null;
+    return (bytes, name) => _auth.guard(() async {
+      final result = await saver.save(bytes, name: name);
+      return result == GalleryImageSaveResult.saved;
+    }, operation: DiagnosticOperation.bykcImageSave);
+  }
 }
 
 final class _SessionFinanceService implements FinanceService {

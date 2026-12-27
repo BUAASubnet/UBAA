@@ -18,6 +18,7 @@ import 'catalog_view.dart' show BykcCourseWriteRunner;
 import 'detail_cards.dart';
 import 'display.dart';
 import 'section.dart';
+import 'supplement.dart' show BykcCourseImageLoader, BykcCourseImageSaver;
 
 /// 博雅单门课程详情页：直接订阅 `BykcCourseDetailKey(courseId, full: true)`。
 class BykcCourseDetailPage extends StatefulWidget {
@@ -33,6 +34,8 @@ class BykcCourseDetailPage extends StatefulWidget {
     this.writeBusy = false,
     this.onOpenChosenList,
     this.onWrite,
+    this.onLoadImage,
+    this.onSaveImage,
     this.onRegisterRefresh,
     this.onSyncSlotChanged,
   });
@@ -47,6 +50,8 @@ class BykcCourseDetailPage extends StatefulWidget {
   final bool writeBusy;
   final VoidCallback? onOpenChosenList;
   final BykcCourseWriteRunner? onWrite;
+  final BykcCourseImageLoader? onLoadImage;
+  final BykcCourseImageSaver? onSaveImage;
   final ValueChanged<Future<void> Function()?>? onRegisterRefresh;
   final ValueChanged<ResourceSlot<dynamic>?>? onSyncSlotChanged;
 
@@ -191,6 +196,8 @@ class _BykcCourseDetailPageState extends State<BykcCourseDetailPage> {
                 pendingCourseId: widget.pendingCourseId,
                 onOpenChosen: widget.onOpenChosenList,
                 onWrite: guardedWrite,
+                onLoadImage: widget.onLoadImage,
+                onSaveImage: widget.onSaveImage,
               ),
             ],
           ),
@@ -212,6 +219,8 @@ class BykcChosenDetailPage extends StatefulWidget {
     this.writeBusy = false,
     this.onWrite,
     this.onSign,
+    this.onLoadImage,
+    this.onSaveImage,
     this.onRegisterRefresh,
     this.onSyncSlotChanged,
   });
@@ -224,6 +233,8 @@ class BykcChosenDetailPage extends StatefulWidget {
   final bool writeBusy;
   final BykcCourseWriteRunner? onWrite;
   final BykcSignStarter? onSign;
+  final BykcCourseImageLoader? onLoadImage;
+  final BykcCourseImageSaver? onSaveImage;
   final ValueChanged<Future<void> Function()?>? onRegisterRefresh;
   final ValueChanged<ResourceSlot<dynamic>?>? onSyncSlotChanged;
 
@@ -436,6 +447,8 @@ class _BykcChosenDetailPageState extends State<BykcChosenDetailPage> {
                         refreshAfterWrite: _refreshAfterWrite,
                       ),
                 onSign: widget.onSign == null ? null : _handleSign,
+                onLoadImage: widget.onLoadImage,
+                onSaveImage: widget.onSaveImage,
               ),
             ],
           );

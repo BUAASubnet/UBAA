@@ -189,6 +189,9 @@ mixin AppSessionWrites {
         offsetMs: offset.inMilliseconds,
       );
 
+  Future<BykcCourseImage> fetchBykcCourseImage(String src) =>
+      requireActiveWriteClient().bykcCourseImage(src);
+
   Future<bool> checkSigninSigned(String courseId) async {
     await writeStore.refreshCoreSlot(
       CoreSlotId.signinToday,

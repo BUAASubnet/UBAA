@@ -337,6 +337,10 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
       inner.signinQr(courseId, offsetMs: offsetMs);
 
   @override
+  Future<BykcCourseImage> bykcCourseImage(String src) =>
+      inner.bykcCourseImage(src);
+
+  @override
   Future<ReadResult<CgyyPurposeTypes>> cgyyPurposeTypes({
     bool forceRefresh = false,
   }) => inner.cgyyPurposeTypes(forceRefresh: forceRefresh);

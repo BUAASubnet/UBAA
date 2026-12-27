@@ -488,6 +488,10 @@ final class _FixtureShellHost implements UbaaShellHost {
       _f.onBykcCourseAction;
   @override
   BykcSignExecutor? get bykcSign => _f.onBykcSign;
+  @override
+  BykcCourseImageLoader? get loadBykcCourseImage => null;
+  @override
+  BykcCourseImageSaver? get saveBykcCourseImage => null;
 }
 
 /// 共享首页投影与分钟刷新控制器，供 [HomeShellHarness] 与 `HomeHarness` 复用。

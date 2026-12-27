@@ -12,6 +12,8 @@ export 'src/ui/theme.dart';
 export 'src/ui/features/assistant/controls.dart' show AssistantControls;
 export 'src/ui/features/assistant/entry.dart' show AssistantEntry;
 export 'src/ui/shared/feedback.dart';
+export 'src/ui/features/bykc/supplement.dart'
+    show BykcCourseImageLoader, BykcCourseImageSaver;
 export 'src/ui/write_callbacks.dart';
 export 'src/ui/features/course_hub/pages.dart';
 export 'src/ui/features/coursework/spoc_classroom_access.dart';

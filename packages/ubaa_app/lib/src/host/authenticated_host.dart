@@ -611,4 +611,10 @@ final class _HostShellAdapter implements UbaaShellHost {
       _features.bykcCourseAction;
   @override
   BykcSignExecutor? get bykcSign => _features.bykcSign;
+  @override
+  BykcCourseImageLoader? get loadBykcCourseImage =>
+      _features.loadBykcCourseImage;
+  @override
+  BykcCourseImageSaver? get saveBykcCourseImage =>
+      _features.saveBykcCourseImage;
 }

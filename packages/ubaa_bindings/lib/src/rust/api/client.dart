@@ -144,6 +144,10 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required PlatformInt64 id,
   });
 
+  Future<(BykcCourseImage, BridgeReadMeta)> bykcCourseImage({
+    required String src,
+  });
+
   Future<BridgeActionResult> bykcDeselectCourse({
     required BridgeBykcCourseRequest request,
   });

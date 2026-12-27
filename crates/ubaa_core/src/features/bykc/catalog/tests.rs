@@ -2,6 +2,7 @@ use chrono::NaiveDateTime;
 use serde_json::{Value, json};
 
 use crate::domain::{BykcCourseCategory, BykcCourseSubCategory};
+use crate::features::bykc::catalog::validate_bykc_routed_image_url;
 use crate::features::bykc::tests::response::{
     parse_catalog_at, parse_course_detail, parse_full_detail,
 };
@@ -160,6 +161,7 @@ fn 完整详情空值不虚构并独立拒绝响应课程身份不符() {
     let detail = parse_full_detail(&body, 71).unwrap();
     assert!(detail.course_contact.is_none() && detail.course_contact_mobile.is_none());
     assert!(detail.organizer_college_name.is_none() && detail.description_plain_text.is_none());
+    assert!(detail.description_html.is_none());
     assert!(detail.sign_config.is_none() && detail.attendance.is_none());
     assert_eq!(detail.audience_colleges.len(), 0);
     assert_eq!(detail.audience_terms.len(), 0);
@@ -169,6 +171,46 @@ fn 完整详情空值不虚构并独立拒绝响应课程身份不符() {
         "新接口不得把其他课程作为完整成功返回"
     );
     assert!(parse_course_detail(&body).is_ok(), "旧接口合同不变");
+}
+
+#[test]
+fn 纯图课程简介保留html并校验站内图片地址白名单() {
+    let html =
+        r#"<p><img src="/sscv/viewImage?file=/fileupload/img/20261124/demo.png" alt="qr"></p>"#;
+    let body = wrapped(&json!({"id":88,"courseName":"纯图课程","courseDesc":html}));
+    let detail = parse_full_detail(&body, 88).unwrap();
+    assert!(detail.description_plain_text.is_none());
+    assert_eq!(detail.description_html.as_deref(), Some(html));
+
+    assert_eq!(
+        validate_bykc_routed_image_url("/sscv/viewImage?file=/fileupload/img/20261124/demo.png")
+            .unwrap()
+            .as_str(),
+        "https://bykc.buaa.edu.cn/sscv/viewImage?file=/fileupload/img/20261124/demo.png"
+    );
+    assert_eq!(
+        validate_bykc_routed_image_url(
+            "https://bykc.buaa.edu.cn/sscv/viewImage?file=/fileupload/img/20261125/demo.jpg"
+        )
+        .unwrap()
+        .as_str(),
+        "https://bykc.buaa.edu.cn/sscv/viewImage?file=/fileupload/img/20261125/demo.jpg"
+    );
+    for invalid in [
+        "",
+        "https://example.com/sscv/viewImage?file=/a.png",
+        "https://bykc.buaa.edu.cn/sscv/other?file=/a.png",
+        "https://bykc.buaa.edu.cn/sscv/viewImage",
+        "https://bykc.buaa.edu.cn/sscv/viewImage?file=../secret.png",
+        "https://user:pass@bykc.buaa.edu.cn/sscv/viewImage?file=/a.png",
+        "https://bykc.buaa.edu.cn:8443/sscv/viewImage?file=/a.png",
+        "//bykc.buaa.edu.cn/sscv/viewImage?file=/a.png",
+    ] {
+        assert!(
+            validate_bykc_routed_image_url(invalid).is_err(),
+            "应拒绝非法博雅图片地址: {invalid}"
+        );
+    }
 }
 
 #[test]

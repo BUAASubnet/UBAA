@@ -1,9 +1,9 @@
 use super::{BridgeReadMeta, BridgeReadMode};
 use crate::api::client::{BridgeClient, BridgeError};
 use crate::api::mirrors::{
-    BykcChosenCourse, BykcCourse, BykcCourseCatalogPage, BykcCourseFullDetail, BykcStatistics,
-    BykcUserProfile, CampusArea, CgyyDayInfo, CgyyOrder, CgyyOrdersPage, CgyyPurposeTypes,
-    CgyyVenueSite, ConnectionMode, ExamArrangement, GradeData, GradeOverview,
+    BykcChosenCourse, BykcCourse, BykcCourseCatalogPage, BykcCourseFullDetail, BykcCourseImage,
+    BykcStatistics, BykcUserProfile, CampusArea, CgyyDayInfo, CgyyOrder, CgyyOrdersPage,
+    CgyyPurposeTypes, CgyyVenueSite, ConnectionMode, ExamArrangement, GradeData, GradeOverview,
     JudgeAssignmentDetail, JudgeAssignmentKey, LibBookArea, LibBookAreaSchedule,
     LibBookBookingsPage, LibBookLibrary, LibBookSeat, LibraryLoans, SigninClass, SigninQr,
     SpocAssignmentDetail, Term, UserProfile, Week, WeeklySchedule, YgdkOverview, YgdkRecordsPage,
@@ -435,6 +435,18 @@ impl BridgeClient {
         BridgeReadMode::Auto
             .read(&client, Some(RecoveryTarget::Bykc), || {
                 client.bykc_course_full_detail(id)
+            })
+            .await
+    }
+
+    pub async fn bykc_course_image(
+        &self,
+        src: String,
+    ) -> Result<(BykcCourseImage, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::Bykc), || {
+                client.bykc_course_image(&src)
             })
             .await
     }

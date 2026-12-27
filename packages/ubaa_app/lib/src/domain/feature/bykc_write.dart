@@ -20,6 +20,7 @@ export 'package:ubaa_bindings/ubaa_bindings.dart'
         BykcCourseCatalogPage,
         BykcCourseCategory,
         BykcCourseFullDetail,
+        BykcCourseImage,
         BykcCourseStatus,
         BykcCourseSubCategory,
         BykcSignConfig,

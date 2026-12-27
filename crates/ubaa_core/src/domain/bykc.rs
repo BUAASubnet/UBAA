@@ -97,6 +97,14 @@ pub struct BykcCourseCatalogPage {
     pub number: i32,
 }
 
+/// 博雅课程简介图片字节与识别出的 MIME 类型。
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BykcCourseImage {
+    pub bytes: Vec<u8>,
+    pub content_type: String,
+}
+
 /// 完整只读详情。显示配置和补查考勤不参与写前资格校验。
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -106,6 +114,7 @@ pub struct BykcCourseFullDetail {
     pub course_contact_mobile: Option<String>,
     pub organizer_college_name: Option<String>,
     pub description_plain_text: Option<String>,
+    pub description_html: Option<String>,
     pub audience_colleges: Vec<String>,
     pub audience_terms: Vec<String>,
     pub audience_groups: Vec<String>,

@@ -18,6 +18,8 @@ import '../features/bhpan/write_flow.dart';
 import '../features/bykc/agenda_conflicts.dart';
 import '../features/bykc/page.dart'
     show BykcChosenDetailPage, BykcCourseDetailPage, BykcPage, BykcTab;
+import '../features/bykc/supplement.dart'
+    show BykcCourseImageLoader, BykcCourseImageSaver;
 import '../features/bykc/write_coordinator.dart';
 import '../features/cgyy/lock_display.dart' show UbaaCgyyLockDisplayView;
 import '../features/cgyy/page.dart' show CgyyOrderDetailPage, CgyyPage, CgyyTab;
@@ -200,6 +202,8 @@ abstract interface class UbaaShellHost {
   SpocSubmitFilePicker? get pickSpocFile;
   Future<ActionResult> Function(WriteOperation, int)? get bykcCourseAction;
   BykcSignExecutor? get bykcSign;
+  BykcCourseImageLoader? get loadBykcCourseImage;
+  BykcCourseImageSaver? get saveBykcCourseImage;
 }
 
 /// 主界面容器：窄屏使用底部导航，桌面宽屏使用侧边导航，各标签页持有独立嵌套导航栈。

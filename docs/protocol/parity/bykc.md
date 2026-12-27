@@ -34,6 +34,21 @@ Bykc 已选课程解析修复：冻结 `LocalBykcApi` 的 `queryChosenCourse` �
 
 ## 专项记录
 
+### 课程简介富文本与图片读取（2026-12-27）
+
+2026-12-27 通过已登录博雅页面内置加密接口抽样 170 门本学期课程，确认 20 门课程的 `queryCourseById.data.courseDesc` 包含 `<img>` 标签，存在三种真实形态：
+1. 博雅站内绝对地址：`https://bykc.buaa.edu.cn/sscv/viewImage?file=/fileupload/img/YYYYMMDD/<id>.png|jpg`；
+2. 博雅站内根相对地址：`/sscv/viewImage?file=/fileupload/img/YYYYMMDD/<id>.png|jpg`；
+3. 第三方公开 HTTPS 外链（如富文本粘贴的 `https://img.xiumi.us/...`）。
+
+| 操作 | URL 与参数 | 会话与路线 | 响应与校验 | 错误语义 |
+| --- | --- | --- | --- | --- |
+| 博雅站内简介图片读取（`bykc_course_image`） | `GET https://bykc.buaa.edu.cn/sscv/viewImage?file=<path>`（仅允许 `bykc.buaa.edu.cn` 默认端口、`/sscv/viewImage`、非空且不含 `..`/`\\` 的 `file` 查询参数） | 复用 `ReadonlyFeature::Bykc` 路线解析，经 `runtime.url` 兼容 Direct 与 WebVPN；Direct 实测无 Cookie 返回 HTTP 200，WebVPN 沿用网关 Cookie | 上游响应头不含 `Content-Type`，按字节魔数校验 PNG/JPEG/GIF/WebP 且大小 `1..=16 MiB` | 非 200、网关登录页/401 或非图片载荷分别映射为认证错误或上游结构错误，不阻塞课程文字与选课 |
+
+`BykcCourseFullDetail` 新增可选字段 `description_html`（仅在存在有效文本或 `<img>` 标签时填充），保留原有 `description_plain_text` 以维持旧消费方兼容。UI 层使用纯 Dart 包 `flutter_widget_from_html_core` 渲染简介，并拦截博雅站内图经 Core 路由读取，禁止上游 HTML 访问 `file:`/`asset:` 或明文外链 `http:`。
+
+验证说明：Direct 路线下已实测无 Cookie `GET https://bykc.buaa.edu.cn/sscv/viewImage?file=...` 返回 HTTP 200 与 PNG 字节；WebVPN 路线未在本次实测（需校外或显式 WebVPN 真实验证授权后复测），已由 Core 路由单元测试覆盖。
+
 ### 签到空值与时间更新（2026-11-16）
 
 重新对照冻结旧版 `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` 的 `LocalBykcApi.kt:226–266、647–735`、`BykcCourseDetailScreen.kt:77–110`，以及 buaa-api `a63712fa2ae0a6c8066197063ddee98e3a6b5b81` 的 `src/api/boya/{opt,data}.rs`。旧版读取与提交前均允许空考核继续判断，空考勤按未签到处理；示例丢弃已选记录外层考勤、考核字段，没有对应资格规则，本项不适用。采用旧版产品语义，取代本文早期关于空考勤、空考核必须为 unknown 的决定。

@@ -23,13 +23,13 @@ pub use ubaa_core::facade::{
     BhpanPage, BhpanPermission, BhpanRootKind, BhpanScope, BhpanShare, BhpanShareDelivery,
     BhpanSize, BhpanTransferPhase, BhpanTransferProgress, BhpanWriteReceipt, BykcChosenCourse,
     BykcCourse, BykcCourseAttendanceDisplay, BykcCourseCatalogItem, BykcCourseCatalogPage,
-    BykcCourseCategory, BykcCourseFullDetail, BykcCourseStatus, BykcCourseSubCategory,
-    BykcSignConfig, BykcSignPoint, BykcSignRequest, BykcStatistic, BykcStatistics, BykcUserProfile,
-    CacheCompleteness, CacheError, CachedGradeScoreBaseline, CachedGradeScoreEntry,
-    CachedTodaySchedule, CachedWeekSchedule, CampusAmount, CampusArea, CampusPreference,
-    CaptchaFrame, CgyyCancelOrderRequest, CgyyCancelOrderTarget, CgyyDayInfo, CgyyOrder,
-    CgyyOrderState, CgyyOrdersPage, CgyyPurposeSource, CgyyPurposeType, CgyyPurposeTypes,
-    CgyyReservationPreflight, CgyyReservationReceipt, CgyyReservationSelection,
+    BykcCourseCategory, BykcCourseFullDetail, BykcCourseImage, BykcCourseStatus,
+    BykcCourseSubCategory, BykcSignConfig, BykcSignPoint, BykcSignRequest, BykcStatistic,
+    BykcStatistics, BykcUserProfile, CacheCompleteness, CacheError, CachedGradeScoreBaseline,
+    CachedGradeScoreEntry, CachedTodaySchedule, CachedWeekSchedule, CampusAmount, CampusArea,
+    CampusPreference, CaptchaFrame, CgyyCancelOrderRequest, CgyyCancelOrderTarget, CgyyDayInfo,
+    CgyyOrder, CgyyOrderState, CgyyOrdersPage, CgyyPurposeSource, CgyyPurposeType,
+    CgyyPurposeTypes, CgyyReservationPreflight, CgyyReservationReceipt, CgyyReservationSelection,
     CgyyReservationTarget, CgyySlotStatus, CgyySpaceAvailability, CgyyTimeSlot, CgyyVenueSite,
     ClassChapter, ClassQuestion, ClassSlide, ClassSummary, ClassroomInfo,
     ClassroomNotesExportOptions, ClassroomNotesFormat, ClassroomNotesMetadata,
@@ -1165,6 +1165,12 @@ pub struct _BykcSignConfig {
     pub sign_points: Vec<BykcSignPoint>,
 }
 
+#[frb(mirror(BykcCourseImage))]
+pub struct _BykcCourseImage {
+    pub bytes: Vec<u8>,
+    pub content_type: String,
+}
+
 #[frb(mirror(BykcCourseFullDetail))]
 pub struct _BykcCourseFullDetail {
     pub course: BykcCourseCatalogItem,
@@ -1172,6 +1178,7 @@ pub struct _BykcCourseFullDetail {
     pub course_contact_mobile: Option<String>,
     pub organizer_college_name: Option<String>,
     pub description_plain_text: Option<String>,
+    pub description_html: Option<String>,
     pub audience_colleges: Vec<String>,
     pub audience_terms: Vec<String>,
     pub audience_groups: Vec<String>,

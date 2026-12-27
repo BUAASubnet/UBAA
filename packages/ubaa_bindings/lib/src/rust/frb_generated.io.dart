@@ -1571,6 +1571,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BykcCourseFullDetail dco_decode_bykc_course_full_detail(dynamic raw);
 
   @protected
+  BykcCourseImage dco_decode_bykc_course_image(dynamic raw);
+
+  @protected
   BykcCourseStatus dco_decode_bykc_course_status(dynamic raw);
 
   @protected
@@ -2994,6 +2997,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (BykcCourseFullDetail, BridgeReadMeta)
   dco_decode_record_bykc_course_full_detail_bridge_read_meta(dynamic raw);
+
+  @protected
+  (BykcCourseImage, BridgeReadMeta)
+  dco_decode_record_bykc_course_image_bridge_read_meta(dynamic raw);
 
   @protected
   (BykcStatistics, BridgeReadMeta)
@@ -5274,6 +5281,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BykcCourseImage sse_decode_bykc_course_image(SseDeserializer deserializer);
+
+  @protected
   BykcCourseStatus sse_decode_bykc_course_status(SseDeserializer deserializer);
 
   @protected
@@ -7041,6 +7051,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (BykcCourseFullDetail, BridgeReadMeta)
   sse_decode_record_bykc_course_full_detail_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BykcCourseImage, BridgeReadMeta)
+  sse_decode_record_bykc_course_image_bridge_read_meta(
     SseDeserializer deserializer,
   );
 
@@ -9882,6 +9898,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bykc_course_image(
+    BykcCourseImage self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bykc_course_status(
     BykcCourseStatus self,
     SseSerializer serializer,
@@ -12049,6 +12071,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_record_bykc_course_full_detail_bridge_read_meta(
     (BykcCourseFullDetail, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_bykc_course_image_bridge_read_meta(
+    (BykcCourseImage, BridgeReadMeta) self,
     SseSerializer serializer,
   );
 

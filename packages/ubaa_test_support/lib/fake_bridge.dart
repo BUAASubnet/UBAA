@@ -1210,6 +1210,21 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       'signin:$courseId:$offsetMs';
 
   @override
+  Future<BykcCourseImage> bykcCourseImage(String src) async => BykcCourseImage(
+    bytes: Uint8List.fromList(const <int>[
+      0x89,
+      0x50,
+      0x4E,
+      0x47,
+      0x0D,
+      0x0A,
+      0x1A,
+      0x0A,
+    ]),
+    contentType: 'image/png',
+  );
+
+  @override
   Future<ReadResult<CgyyPurposeTypes>> cgyyPurposeTypes({
     bool forceRefresh = false,
   }) async => const ReadResult<CgyyPurposeTypes>(

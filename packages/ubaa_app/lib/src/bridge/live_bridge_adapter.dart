@@ -574,6 +574,16 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   }
 
   @override
+  Future<BykcCourseImage> bykcCourseImage(String src) async {
+    try {
+      final (data, _) = await _client.bykcCourseImage(src: src);
+      return data;
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
+
+  @override
   Future<ReadResult<CgyyPurposeTypes>> cgyyPurposeTypes({
     bool forceRefresh = false,
   }) async {

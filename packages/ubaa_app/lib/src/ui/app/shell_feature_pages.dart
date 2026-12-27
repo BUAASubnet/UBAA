@@ -252,6 +252,8 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
         onWrite: !shell._hasWriteCommands || host.bykcCourseAction == null
             ? null
             : shell._startBykcWrite,
+        onLoadImage: host.loadBykcCourseImage,
+        onSaveImage: host.saveBykcCourseImage,
         onRegisterRefresh: _registerRefresh,
         onSyncSlotChanged: _setSyncSlot,
       );
@@ -270,6 +272,8 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
         onSign: !shell._hasWriteCommands || host.bykcSign == null
             ? null
             : shell._startBykcSignWrite,
+        onLoadImage: host.loadBykcCourseImage,
+        onSaveImage: host.saveBykcCourseImage,
         onRegisterRefresh: _registerRefresh,
         onSyncSlotChanged: _setSyncSlot,
       );

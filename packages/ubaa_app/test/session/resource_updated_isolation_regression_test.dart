@@ -240,6 +240,9 @@ final class _PausedLocalClient implements BridgeSessionClient {
   void declineL0bCredentialTransient(String requestId) =>
       inner.declineL0bCredentialTransient(requestId);
   @override
+  Future<BykcCourseImage> bykcCourseImage(String src) =>
+      inner.bykcCourseImage(src);
+  @override
   void prepareManualRetry() => inner.prepareManualRetry();
   @override
   Future<BridgeLoginOutcome> login(String username, String password) =>

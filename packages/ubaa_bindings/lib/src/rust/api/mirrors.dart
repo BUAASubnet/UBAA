@@ -716,6 +716,7 @@ class BykcCourseFullDetail {
   final String? courseContactMobile;
   final String? organizerCollegeName;
   final String? descriptionPlainText;
+  final String? descriptionHtml;
   final List<String> audienceColleges;
   final List<String> audienceTerms;
   final List<String> audienceGroups;
@@ -728,6 +729,7 @@ class BykcCourseFullDetail {
     this.courseContactMobile,
     this.organizerCollegeName,
     this.descriptionPlainText,
+    this.descriptionHtml,
     required this.audienceColleges,
     required this.audienceTerms,
     required this.audienceGroups,
@@ -742,6 +744,7 @@ class BykcCourseFullDetail {
       courseContactMobile.hashCode ^
       organizerCollegeName.hashCode ^
       descriptionPlainText.hashCode ^
+      descriptionHtml.hashCode ^
       audienceColleges.hashCode ^
       audienceTerms.hashCode ^
       audienceGroups.hashCode ^
@@ -758,11 +761,30 @@ class BykcCourseFullDetail {
           courseContactMobile == other.courseContactMobile &&
           organizerCollegeName == other.organizerCollegeName &&
           descriptionPlainText == other.descriptionPlainText &&
+          descriptionHtml == other.descriptionHtml &&
           audienceColleges == other.audienceColleges &&
           audienceTerms == other.audienceTerms &&
           audienceGroups == other.audienceGroups &&
           signConfig == other.signConfig &&
           attendance == other.attendance;
+}
+
+class BykcCourseImage {
+  final Uint8List bytes;
+  final String contentType;
+
+  const BykcCourseImage({required this.bytes, required this.contentType});
+
+  @override
+  int get hashCode => bytes.hashCode ^ contentType.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BykcCourseImage &&
+          runtimeType == other.runtimeType &&
+          bytes == other.bytes &&
+          contentType == other.contentType;
 }
 
 enum BykcCourseStatus { expired, selected, preview, ended, full, available }
