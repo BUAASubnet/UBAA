@@ -65,7 +65,7 @@ void main() {
   testWidgets('详情选课后返回原课程列表', (tester) async {
     final backend = await _open(tester, chosen: false);
     await tapVisible(tester, find.widgetWithText(Card, '合成课程 1'));
-    await tapVisible(tester, find.widgetWithText(OutlinedButton, '选课'));
+    await tapVisible(tester, find.widgetWithText(FilledButton, '选课'));
     expect(backend.commitCalls, 1);
     await tapVisible(tester, find.byTooltip('返回'));
     expect(find.widgetWithText(AppBar, FeatureId.bykc.title), findsOneWidget);

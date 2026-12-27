@@ -33,19 +33,12 @@ void main() {
         )
         .first;
     await tester.scrollUntilVisible(
-      find.text('加载更多'),
-      300,
-      scrollable: scroll,
-      maxScrolls: 40,
-    );
-    await tapVisible(tester, find.text('加载更多'));
-    expect(queries.last.page, 2);
-    await tester.scrollUntilVisible(
       find.text('合成运动记录 40'),
       300,
       scrollable: scroll,
-      maxScrolls: 40,
+      maxScrolls: 60,
     );
+    expect(queries.map((query) => query.page), contains(2));
     expect(find.text('合成运动记录 40'), findsOneWidget);
     await tester.drag(scroll, const Offset(0, 30000));
     await tester.pumpAndSettle();

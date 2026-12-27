@@ -41,13 +41,13 @@ void main() {
     expect(find.text('合成1'), findsOneWidget);
     expect(find.text('合成null'), findsOneWidget);
 
-    await tester.tap(find.text('未上课'));
+    await tester.tap(find.text('未签到'));
     await tester.pumpAndSettle();
     expect(find.text('合成0'), findsOneWidget);
     expect(find.text('合成1'), findsNothing);
     expect(find.text('合成null'), findsNothing);
 
-    await tester.tap(find.text('已上课'));
+    await tester.tap(find.text('已签到'));
     await tester.pumpAndSettle();
     expect(find.text('合成0'), findsNothing);
     expect(find.text('合成1'), findsOneWidget);

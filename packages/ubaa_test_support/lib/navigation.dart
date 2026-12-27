@@ -148,6 +148,12 @@ Future<void> closeQueryPanel(WidgetTester tester) async {
   if (close.evaluate().isNotEmpty) {
     await tester.tap(close);
     await tester.pumpAndSettle();
+    return;
+  }
+  final sheet = find.byType(BottomSheet);
+  if (sheet.evaluate().isNotEmpty) {
+    Navigator.of(tester.element(sheet.first)).pop();
+    await tester.pumpAndSettle();
   }
 }
 

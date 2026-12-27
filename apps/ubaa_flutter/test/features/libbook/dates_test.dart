@@ -94,7 +94,7 @@ void main() {
   testWidgets('刷新后座位不可预约时清除原选择且展示可用座位为空', (tester) async {
     final backend = await _open(tester);
     await tapVisible(tester, find.widgetWithText(Card, 'A1'));
-    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.text('已选座位：A1'), findsOneWidget);
     await _dismissSeatSheet(tester);
     backend.noAvailableSeats = true;
     await tapVisible(tester, find.byTooltip('刷新当前查询'));
@@ -166,7 +166,7 @@ void main() {
       ],
     );
     await tapVisible(tester, find.widgetWithText(Card, 'A1'));
-    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.text('已选座位：A1'), findsOneWidget);
     await _dismissSeatSheet(tester);
     await tapVisible(tester, _choice('时段', '次日时段 14:00–16:00'));
     expect(
@@ -183,7 +183,7 @@ void main() {
     testWidgets('切换$parent 自动加载新分区座位且清除旧选择', (tester) async {
       final backend = await _open(tester, width: 402);
       await tapVisible(tester, find.widgetWithText(Card, 'A1'));
-      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.text('已选座位：A1'), findsOneWidget);
       await _dismissSeatSheet(tester);
       if (parent == '楼馆') await tapVisible(tester, find.byTooltip('切换楼馆'));
       await tapVisible(tester, switch (parent) {
@@ -207,7 +207,7 @@ void main() {
   testWidgets('切换日期挂起时旧座位失效，返回后迟到结果不扩展读取链', (tester) async {
     final backend = await _open(tester);
     await tapVisible(tester, find.widgetWithText(Card, 'A1'));
-    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.text('已选座位：A1'), findsOneWidget);
     await _dismissSeatSheet(tester);
     await tester.ensureVisible(_choice('日期', '9月5日'));
     await tester.pumpAndSettle();
