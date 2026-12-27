@@ -211,6 +211,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       systemCalendarStore: _stores.systemCalendar,
       cgyyDefaultsStore: _stores.cgyyDefaults,
       gradeScoreStore: widget.gradeScoreStore,
+      webView: widget.media.webView,
     );
     _readySession?.phase.removeListener(_onPhase);
     if (_readySession case final prior?) unawaited(prior.dispose());

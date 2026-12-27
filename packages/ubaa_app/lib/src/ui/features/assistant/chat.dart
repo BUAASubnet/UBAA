@@ -11,6 +11,7 @@ import '../../shared/loading.dart';
 import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../../theme.dart';
 import '../../write_callbacks.dart' show YgdkPhotoPicker;
+import '../mail/compose_page.dart' show MailComposePage;
 import 'recording_link.dart';
 import 'chat_business.dart';
 import 'chat_composer.dart';
@@ -399,9 +400,9 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
         : null,
   );
 
-  void _consume(AiChatTurn turn, AiTaskEvent step, VoidCallback respond) {
-    if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
-    _session.consumePending(turn, step, respond);
+  bool _consume(AiChatTurn turn, AiTaskEvent step, VoidCallback respond) {
+    if (!mounted || ModalRoute.isCurrentOf(context) != true) return false;
+    return _session.consumePending(turn, step, respond);
   }
 
   void _login(AiChatTurn turn, AiTaskAuthentication event) {

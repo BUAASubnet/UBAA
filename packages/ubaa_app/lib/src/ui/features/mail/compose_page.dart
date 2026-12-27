@@ -1,0 +1,559 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:ubaa_app/domain.dart';
+
+import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
+import '../../shared/file_list/file_tile.dart' show uiFileIcon;
+import '../../theme.dart';
+import 'access.dart';
+import 'format.dart';
+
+/// 校园邮箱写信、回复、转发、草稿续编与助手跳转修改页。
+class MailComposePage extends StatefulWidget {
+  const MailComposePage({
+    super.key,
+    required this.access,
+    required this.bindingEpoch,
+    this.initialRequest,
+    this.isEditingDraft = false,
+    this.tempDirToCleanup,
+    this.title = '写邮件',
+    this.onBindingRevoked,
+  });
+
+  final MailAccess access;
+  final int bindingEpoch;
+  final MailComposeRequest? initialRequest;
+  final bool isEditingDraft;
+  final Directory? tempDirToCleanup;
+  final String title;
+  final VoidCallback? onBindingRevoked;
+
+  @override
+  State<MailComposePage> createState() => _MailComposePageState();
+}
+
+final class _ComposeAttachment {
+  const _ComposeAttachment({
+    required this.attachment,
+    this.sizeBytes,
+    this.ownedFile,
+  });
+
+  final MailComposeAttachment attachment;
+  final int? sizeBytes;
+  final BhpanLocalFile? ownedFile;
+}
+
+class _MailComposePageState extends State<MailComposePage> {
+  late final TextEditingController _to;
+  late final TextEditingController _cc;
+  late final TextEditingController _subject;
+  late final TextEditingController _body;
+  late bool _showCc;
+  final List<_ComposeAttachment> _attachments = [];
+  bool _submitting = false;
+  bool _pickingAttachment = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialRequest;
+    _to = TextEditingController(text: initial?.to.join(', ') ?? '');
+    _cc = TextEditingController(text: initial?.cc.join(', ') ?? '');
+    _subject = TextEditingController(text: initial?.subject ?? '');
+    _body = TextEditingController(text: initial?.body ?? '');
+    _showCc = initial != null && initial.cc.isNotEmpty;
+    if (initial != null) {
+      for (final item in initial.attachments) {
+        _attachments.add(
+          _ComposeAttachment(
+            attachment: item,
+            sizeBytes: _safeFileLength(item.path),
+          ),
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _to.dispose();
+    _cc.dispose();
+    _subject.dispose();
+    _body.dispose();
+    for (final item in _attachments) {
+      if (item.ownedFile case final owned?) {
+        unawaited(_safeRelease(owned));
+      }
+    }
+    if (widget.tempDirToCleanup case final dir?) {
+      unawaited(_safeDeleteDir(dir));
+    }
+    super.dispose();
+  }
+
+  static int? _safeFileLength(String path) {
+    try {
+      final file = File(path);
+      return file.existsSync() ? file.lengthSync() : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  static Future<void> _safeRelease(BhpanLocalFile file) async {
+    try {
+      await file.release();
+    } on Object {
+      // 忽略临时文件句柄释放失败。
+    }
+  }
+
+  static Future<void> _safeDeleteDir(Directory dir) async {
+    try {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } on Object {
+      // 忽略临时目录清理失败。
+    }
+  }
+
+  int get _totalRawBytes {
+    var total = 0;
+    for (final item in _attachments) {
+      total += item.sizeBytes ?? 0;
+    }
+    return total;
+  }
+
+  MailComposeRequest _buildRequest() => MailComposeRequest(
+    to: parseMailRecipients(_to.text),
+    cc: _showCc ? parseMailRecipients(_cc.text) : const [],
+    subject: _subject.text.trim(),
+    body: _body.text,
+    replyToTarget: widget.initialRequest?.replyToTarget,
+    replyAll: widget.initialRequest?.replyAll ?? false,
+    attachments: [for (final item in _attachments) item.attachment],
+  );
+
+  Future<void> _pickAttachment() async {
+    final picker = widget.access.pickAttachmentFile;
+    if (picker == null || _pickingAttachment || _submitting) return;
+    setState(() => _pickingAttachment = true);
+    try {
+      final picked = await picker();
+      if (picked == null) return;
+      if (!mounted) {
+        unawaited(_safeRelease(picked));
+        return;
+      }
+      setState(() {
+        _attachments.add(
+          _ComposeAttachment(
+            attachment: MailComposeAttachment(
+              filename: picked.name,
+              path: picked.path,
+            ),
+            sizeBytes: _safeFileLength(picked.path),
+            ownedFile: picked,
+          ),
+        );
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      final issue = mailUiError(error, '无法选择附件文件');
+      UbaaFeedback.showError(context, issue.message, issue);
+    } finally {
+      if (mounted) setState(() => _pickingAttachment = false);
+    }
+  }
+
+  void _removeAttachment(int index) {
+    if (_submitting || index < 0 || index >= _attachments.length) return;
+    final removed = _attachments.removeAt(index);
+    if (removed.ownedFile case final owned?) {
+      unawaited(_safeRelease(owned));
+    }
+    setState(() {});
+  }
+
+  Future<void> _handlePotentialAuthFailure(Object error) async {
+    if (!isMailAuthFailure(error)) return;
+    try {
+      await widget.access.clearStoredCredential?.call();
+    } on Object {
+      // 失效凭据本地清理失败不阻断提示重新绑定。
+    }
+    if (mounted) widget.onBindingRevoked?.call();
+  }
+
+  Future<void> _saveDraft() async {
+    if (_submitting) return;
+    final request = _buildRequest();
+    setState(() => _submitting = true);
+    try {
+      final saved = await widget.access.service.saveDraft(
+        bindingEpoch: widget.bindingEpoch,
+        request: request,
+      );
+      if (!mounted) return;
+      widget.access.onMailboxMutated?.call();
+      UbaaFeedback.show(
+        context,
+        '草稿已保存至 ${saved.folder}',
+        kind: UbaaFeedbackKind.success,
+      );
+    } on Object catch (error) {
+      await _handlePotentialAuthFailure(error);
+      if (!mounted) return;
+      final issue = mailUiError(error, '保存草稿失败，请稍后重试');
+      UbaaFeedback.showError(context, issue.message, issue);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _confirmAndSend() async {
+    if (_submitting) return;
+    final request = _buildRequest();
+    if (request.to.isEmpty) {
+      UbaaFeedback.show(context, '请至少填写一位收件人', kind: UbaaFeedbackKind.error);
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        final colors = theme.colorScheme;
+        return AlertDialog(
+          title: const Text('确认发送邮件'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('收件人：${request.to.join('、')}'),
+                if (request.cc.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text('抄送：${request.cc.join('、')}'),
+                ],
+                const SizedBox(height: 4),
+                Text('主题：${mailSubjectDisplay(request.subject)}'),
+                if (request.attachments.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text('附件：${request.attachments.length} 个'),
+                ],
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.errorContainer.withValues(alpha: .75),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 18,
+                        color: colors.onErrorContainer,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '发送后不可撤回，请核对收件人与正文内容。',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onErrorContainer,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('确认发送'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _submitting = true);
+    try {
+      final outcome = await widget.access.service.send(
+        bindingEpoch: widget.bindingEpoch,
+        request: request,
+      );
+      if (!mounted) return;
+      widget.access.onMailboxMutated?.call();
+      final copy = mailSendStatusCopy(outcome.status);
+      if (outcome.status == MailSendStatus.sent) {
+        UbaaFeedback.show(context, copy.label, kind: UbaaFeedbackKind.success);
+        Navigator.of(context).pop(true);
+        return;
+      }
+      setState(() => _submitting = false);
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: !copy.isUnknown,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(copy.label),
+          content: Text(copy.detail),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } on Object catch (error) {
+      await _handlePotentialAuthFailure(error);
+      if (!mounted) return;
+      final issue = mailUiError(error, '发送邮件失败，请检查后重试');
+      UbaaFeedback.showError(context, issue.message, issue);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final totalBytes = _totalRawBytes;
+    final overWarn = totalBytes > mailRawAttachmentWarnBytes;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.title),
+        actions: [
+          TextButton(
+            key: const ValueKey('mail-save-draft'),
+            onPressed: _submitting ? null : _saveDraft,
+            child: const Text('存草稿'),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilledButton.icon(
+              key: const ValueKey('mail-send'),
+              onPressed: _submitting ? null : _confirmAndSend,
+              icon: _submitting
+                  ? SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: colors.onPrimary,
+                      ),
+                    )
+                  : const Icon(Icons.send_rounded, size: 16),
+              label: const Text('发送'),
+            ),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: UbaaTheme.pageMaxWidth),
+            child: ListView(
+              padding: UbaaTheme.pageInsets(context, top: 12),
+              children: [
+                if (widget.isEditingDraft)
+                  Container(
+                    key: const ValueKey('mail-draft-continue-notice'),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.secondaryContainer.withValues(alpha: .65),
+                      borderRadius: BorderRadius.circular(
+                        UbaaTheme.controlRadius,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.drafts_outlined,
+                          size: 18,
+                          color: colors.onSecondaryContainer,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '继续编辑草稿：保存时将另存为新草稿，原草稿将保留。',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSecondaryContainer,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                TextField(
+                  key: const ValueKey('mail-compose-to'),
+                  controller: _to,
+                  enabled: !_submitting,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: InputDecoration(
+                    labelText: '收件人',
+                    hintText: '多个地址可用逗号或分号分隔',
+                    border: const OutlineInputBorder(),
+                    suffixIcon: _showCc
+                        ? null
+                        : TextButton(
+                            key: const ValueKey('mail-toggle-cc'),
+                            onPressed: _submitting
+                                ? null
+                                : () => setState(() => _showCc = true),
+                            child: const Text('抄送'),
+                          ),
+                  ),
+                ),
+                if (_showCc) ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const ValueKey('mail-compose-cc'),
+                    controller: _cc,
+                    enabled: !_submitting,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: '抄送（可选）',
+                      hintText: '多个地址可用逗号或分号分隔',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                TextField(
+                  key: const ValueKey('mail-compose-subject'),
+                  controller: _subject,
+                  enabled: !_submitting,
+                  decoration: const InputDecoration(
+                    labelText: '主题',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const ValueKey('mail-compose-body'),
+                  controller: _body,
+                  enabled: !_submitting,
+                  minLines: 8,
+                  maxLines: null,
+                  keyboardType: TextInputType.multiline,
+                  decoration: const InputDecoration(
+                    labelText: '正文',
+                    alignLabelWithHint: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Text(
+                      '附件（${_attachments.length}）',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (totalBytes > 0) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        '原始总大小约 ${formatByteSize(totalBytes)}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: overWarn
+                              ? UbaaTheme.warning(colors)
+                              : colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                    const Spacer(),
+                    if (widget.access.pickAttachmentFile != null)
+                      OutlinedButton.icon(
+                        key: const ValueKey('mail-add-attachment'),
+                        onPressed: _submitting || _pickingAttachment
+                            ? null
+                            : _pickAttachment,
+                        icon: const Icon(Icons.attach_file, size: 16),
+                        label: Text(_pickingAttachment ? '选择中…' : '添加附件'),
+                      ),
+                  ],
+                ),
+                if (overWarn) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    key: const ValueKey('mail-attachment-size-warning'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.errorContainer.withValues(alpha: .55),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '附件原始体积已超过 14 MiB，MIME 编码后可能超出北航邮箱 19 MiB 限制，发送时由核心最终校验。',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onErrorContainer,
+                      ),
+                    ),
+                  ),
+                ],
+                if (_attachments.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  for (final (index, item) in _attachments.indexed)
+                    Card.outlined(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ListTile(
+                        dense: true,
+                        leading: Icon(
+                          uiFileIcon(item.attachment.filename),
+                          color: colors.primary,
+                        ),
+                        title: Text(
+                          item.attachment.filename,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: item.sizeBytes != null
+                            ? Text(formatByteSize(item.sizeBytes!))
+                            : null,
+                        trailing: IconButton(
+                          key: ValueKey('mail-remove-attachment-$index'),
+                          tooltip: '移除附件',
+                          onPressed: _submitting
+                              ? null
+                              : () => _removeAttachment(index),
+                          icon: const Icon(Icons.close, size: 18),
+                        ),
+                      ),
+                    ),
+                ],
+                const SizedBox(height: 24),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -110,6 +110,7 @@ final _openedFeatures = {
   'dormitory',
   'health_cloud',
   'library_loans',
+  'mail',
 };
 const _results = {'success', 'empty', 'failure'};
 const _errorKinds = {

@@ -1,6 +1,7 @@
 use super::super::{BridgeAiFailure, probe::BridgeAiProviderOptions};
 use crate::api::mirrors::{
-    Academic, Campus, ConfirmationAgenda, DataScope, FileWriteKind, Space, ToolStepState,
+    Academic, Campus, ConfirmationAgenda, DataScope, FileWriteKind, MailComposeRequest,
+    MailSendStatus, Space, ToolStepState,
 };
 
 pub enum BridgeAgentTurnKind {
@@ -113,6 +114,7 @@ pub enum BridgeAgentWriteState {
     Uncertain,
 }
 pub struct BridgeAgentReceiptView {
+    pub mail_status: Option<MailSendStatus>,
     pub action_label: String,
     pub tool: String,
     pub operation: i64,
@@ -143,7 +145,14 @@ pub struct BridgeAgentConfirmationFileWrite {
     pub course_name: Option<String>,
     pub assignment_title: Option<String>,
 }
+pub struct BridgeAgentMailDraft {
+    pub sender: String,
+    pub binding_epoch: i64,
+    pub send: bool,
+    pub request: MailComposeRequest,
+}
 pub struct BridgeAgentConfirmation {
+    pub mail: Option<BridgeAgentMailDraft>,
     pub file_write: Option<BridgeAgentConfirmationFileWrite>,
     pub target: String,
     pub conflicts: Vec<String>,

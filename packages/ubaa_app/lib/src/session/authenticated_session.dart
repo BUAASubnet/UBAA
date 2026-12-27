@@ -111,12 +111,15 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   bool get isDisposed => _disposed;
 
   AiProfileStore? _profiles;
+  MailCredentialStore? _mailCredentials;
+  Future<MailBindingStatus?>? _mailRestore;
   bool? _enabled;
   bool _explicitlyDisabled = false;
   int _switchRevision = 0;
   Future<void> _switchWrites = Future<void>.value();
   AiProfileStore get profiles =>
       _profiles ?? (throw const SecureMaterialException());
+  MailCredentialStore? get mailCredentials => _mailCredentials;
   bool get canManageAssistant => isActive && _profiles != null;
   bool get assistantExplicitlyDisabled => _explicitlyDisabled;
 
@@ -124,13 +127,48 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     AccountStateStore? accounts,
     LocalAccountSnapshot? snapshot,
   ) {
-    _profiles =
+    final bound =
         accounts != null &&
-            accounts.isAvailable &&
-            snapshot != null &&
-            snapshot.state.account?.id == account.id
-        ? AiProfileStore.fromSnapshot(accounts, snapshot)
+        accounts.isAvailable &&
+        snapshot != null &&
+        snapshot.state.account?.id == account.id;
+    _profiles = bound ? AiProfileStore.fromSnapshot(accounts, snapshot) : null;
+    _mailCredentials = bound
+        ? MailCredentialStore.fromSnapshot(accounts, snapshot)
         : null;
+  }
+
+  /// 会话初始化/账号恢复时按需将安全存储中的专用密码恢复到 Core 内存（冷启动不清离线快照）。
+  Future<MailBindingStatus?> restoreMailCredential() {
+    final pending = _mailRestore;
+    if (pending != null) return pending;
+    final task = _restoreMailCredentialInner();
+    _mailRestore = task;
+    return task.whenComplete(() {
+      if (identical(_mailRestore, task)) _mailRestore = null;
+    });
+  }
+
+  Future<MailBindingStatus?> _restoreMailCredentialInner() async {
+    final store = _mailCredentials;
+    final mailService = client.mail;
+    if (store == null || mailService == null || !isActive) return null;
+    try {
+      final current = await mailService.bindingStatus();
+      if (!isActive) return null;
+      if (current.bound) return current;
+      final saved = await store.read();
+      if (saved == null || !isActive || !identical(store, _mailCredentials)) {
+        return current;
+      }
+      return await mailService.setCredential(
+        email: saved.email,
+        password: saved.password,
+      );
+    } on Object {
+      // 邮箱凭据读取或恢复失败不影响校园登录与离线基线。
+      return null;
+    }
   }
 
   /// 安全存储恢复后仍可补建。助手偏好读取失败不影响校园登录。

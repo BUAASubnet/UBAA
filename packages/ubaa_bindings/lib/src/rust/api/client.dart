@@ -477,6 +477,78 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 客户端已销毁或 Core 注销失败时返回安全错误。
   Future<void> logout();
 
+  Future<MailBindingStatus> mailBindingStatus();
+
+  Future<MailBindingStatus> mailClearCredential();
+
+  Future<MailDetail> mailDetail({
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required bool allowLarge,
+  });
+
+  Future<void> mailDownloadAttachment({
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required int index,
+    required String path,
+  });
+
+  Future<(List<MailFolder>, BridgeReadMeta)?> mailFolders({
+    required PlatformInt64 bindingEpoch,
+    required BridgeReadMode mode,
+  });
+
+  Future<(MailInboxSnapshot, BridgeReadMeta)?> mailList({
+    required PlatformInt64 bindingEpoch,
+    required MailQuery query,
+    required BridgeReadMode mode,
+  });
+
+  Future<MailTrashOutcome> mailMoveToTrash({
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+  });
+
+  Future<MailReplyTemplate> mailReplyTemplate({
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required bool replyAll,
+  });
+
+  Future<MailDraftSaved> mailSaveDraft({
+    required PlatformInt64 bindingEpoch,
+    required MailComposeRequest request,
+  });
+
+  Future<MailSendOutcome> mailSend({
+    required PlatformInt64 bindingEpoch,
+    required MailComposeRequest request,
+  });
+
+  /// 恢复当前账号安全存储中的专用密码，不发起网络请求。
+  Future<MailBindingStatus> mailSetCredential({
+    required String email,
+    required String password,
+  });
+
+  Future<void> mailSetFlagged({
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required bool value,
+  });
+
+  Future<void> mailSetSeen({
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required bool value,
+  });
+
+  Future<MailBindingStatus> mailVerifyAndBind({
+    required String email,
+    required String password,
+  });
+
   Future<(NetworkUsage, BridgeReadMeta)?> networkUsage({
     required BridgeReadMode mode,
   });

@@ -9,6 +9,8 @@ import '../../features/finance/view.dart';
 import '../../features/health_cloud/view.dart';
 import '../../features/ihome/view.dart';
 import '../../features/library_loans/view.dart';
+import '../../features/mail/access.dart';
+import '../../features/mail/view.dart';
 import '../../features/repair/access.dart';
 import '../../features/repair/view.dart';
 import '../../write_callbacks.dart' show LibraryLoanRenewStarter;
@@ -43,6 +45,15 @@ enum ShellUtility {
     campusEntry: ShellUtilityEntry(
       icon: Icons.cloud_outlined,
       description: '文档库、文件管理、分享与回收站',
+    ),
+  ),
+  mail(
+    '校园邮箱',
+    wireName: 'mail',
+    campusEntry: ShellUtilityEntry(
+      shortTitle: '邮箱',
+      icon: Icons.mail_outline,
+      description: '查收、搜索、回复与撰写北航校园邮件',
     ),
   ),
   cloudPrint(
@@ -114,6 +125,7 @@ enum ShellUtility {
 
   /// 校园页与首页快捷入口共享的校园服务顺序。
   static const campusServices = <ShellUtility>[
+    mail,
     ihome,
     repair,
     bhpan,
@@ -138,7 +150,7 @@ enum ShellUtility {
       ShellUtility.finance => finance,
       ShellUtility.healthCloud => healthCloud,
       ShellUtility.repair => repair,
-      ShellUtility.ihome || ShellUtility.bhpan => true,
+      ShellUtility.mail || ShellUtility.ihome || ShellUtility.bhpan => true,
       _ => false,
     };
     return [
@@ -170,6 +182,7 @@ class UiShellUtilityBody extends StatelessWidget {
     required this.bhpanAccess,
     required this.cloudPrintAccess,
     required this.ihomeService,
+    this.mailAccess,
     required this.repairAccess,
     required this.writesEnabled,
     required this.healthCloudRead,
@@ -189,6 +202,7 @@ class UiShellUtilityBody extends StatelessWidget {
   final BhpanAccess bhpanAccess;
   final CloudPrintAccess? cloudPrintAccess;
   final IhomeService? ihomeService;
+  final MailAccess? mailAccess;
   final RepairAccess? repairAccess;
   final bool writesEnabled;
   final ReadHealthCloud? healthCloudRead;
@@ -218,6 +232,12 @@ class UiShellUtilityBody extends StatelessWidget {
       scopeKey: scopeKey,
       connecting: connecting,
       service: ihomeService,
+    ),
+    ShellUtility.mail => MailFeatureView(
+      key: ValueKey(scopeKey),
+      scopeKey: scopeKey,
+      connecting: connecting,
+      access: mailAccess,
     ),
     ShellUtility.repair => RepairView(
       key: ValueKey(scopeKey),

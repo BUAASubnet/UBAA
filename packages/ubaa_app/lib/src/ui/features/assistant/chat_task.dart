@@ -12,6 +12,8 @@ import '../../shared/when.dart'
         uiFormatIsoDateTime,
         uiFormatShortDateTime,
         uiWeekdayLabel;
+import '../../theme.dart' show UbaaTheme;
+import '../mail/format.dart' show mailSendStatusCopy, mailSubjectDisplay;
 import '../spoc_classroom/classroom_format.dart' show mediaClock;
 import 'chat_file_delivery.dart';
 import 'chat_markdown.dart';
@@ -36,6 +38,7 @@ class ChatTaskPanel extends StatelessWidget {
     this.pickDownload,
     this.previewFile,
     this.onRetainLocalFile,
+    this.onOpenMailCompose,
   });
 
   final AiChatTurn turn;
@@ -48,6 +51,7 @@ class ChatTaskPanel extends StatelessWidget {
   final AiFileDownloadPicker? pickDownload;
   final AiFileDownloadPicker? previewFile;
   final ValueChanged<BhpanLocalFile>? onRetainLocalFile;
+  final ValueChanged<AiMailDraftProposal>? onOpenMailCompose;
 
   @override
   Widget build(BuildContext context) {
@@ -83,14 +87,17 @@ class ChatTaskPanel extends StatelessWidget {
             onUndoAgenda: onUndoAgenda,
             pickFile: pickFile,
             onRetainLocalFile: onRetainLocalFile,
-            onDecide: (approval, decision, edits) => onAnswer(approval, () {
-              task.settleApproval(
-                approval,
-                approved: decision.approved,
-                edits: edits,
-              );
-              approval.respondDecision(decision);
-            }),
+            onOpenMailCompose: onOpenMailCompose,
+            onDecide: (approval, decision, edits, {VoidCallback? onConsumed}) =>
+                onAnswer(approval, () {
+                  task.settleApproval(
+                    approval,
+                    approved: decision.approved,
+                    edits: edits,
+                  );
+                  approval.respondDecision(decision);
+                  onConsumed?.call();
+                }),
           ),
         if (task.loginError case final message?)
           ChatNotice(message, error: true),

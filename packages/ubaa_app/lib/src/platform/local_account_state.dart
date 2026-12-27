@@ -12,6 +12,9 @@ final class LocalAccountStateStore extends AccountStateStore {
 
   static String aiEnabledKey(String accountId) => 'ai-enabled.v1.$accountId';
 
+  static String mailCredentialKey(String accountId) =>
+      'mail-credential.v1.$accountId';
+
   Future<MaterialTransactionRecovery?> reconcileForStartup() =>
       materials.coordinate(() async {
         final raw = await materials.read(_stateKey);
@@ -104,6 +107,12 @@ final class LocalAccountStateStore extends AccountStateStore {
             ? state.revision != 0
             : !await validate(snapshot, requireRestore: false)) {
           throw const LocalAccountConflict();
+        }
+        if (state.owner case final owner?) {
+          final mailKey = mailCredentialKey(owner.id);
+          if (await materials.read(mailKey) != null) {
+            await materials.delete(mailKey);
+          }
         }
         state.advance();
         await _save(state);
@@ -248,6 +257,7 @@ final class LocalAccountStateStore extends AccountStateStore {
       for (final key in [
         aiProfilesKey(id),
         aiEnabledKey(id),
+        mailCredentialKey(id),
         'credentials.com.buaa.ubaa.credentials.v1',
       ]) {
         await materials.delete(key);

@@ -10,7 +10,8 @@ pub(super) fn backend() -> CampusBackend {
                 }
                 CampusWrite::Renew(loan) => loan.title.clone(),
                 CampusWrite::Booking(change) => change.space.title.clone(),
-                CampusWrite::Scan(_)
+                CampusWrite::Mail(_)
+                | CampusWrite::Scan(_)
                 | CampusWrite::Exercise(_)
                 | CampusWrite::ExerciseAuto(_)
                 | CampusWrite::Appeal(_)
@@ -43,6 +44,22 @@ pub(super) fn backend() -> CampusBackend {
             Box::pin(std::future::ready(Ok(read(query))))
         }),
     })
+}
+fn loans() -> CampusFacts {
+    CampusFacts::Loans {
+        items: (1..=3)
+            .map(|index| Loan {
+                id: format!("本机编号{index}"),
+                title: format!("书{index}"),
+                loan_date: None,
+                due_date: Some("2026-12-20 23:59:00".into()),
+                renew_times: Some(0),
+                remaining: Some(1),
+                overdue: Some(false),
+                route: "direct".into(),
+            })
+            .collect(),
+    }
 }
 fn read(query: ReadQuery) -> CampusFacts {
     match query {
@@ -77,20 +94,7 @@ fn read(query: ReadQuery) -> CampusFacts {
             items: vec![row],
             ..Default::default()
         }),
-        ReadQuery::Loans => CampusFacts::Loans {
-            items: (1..=3)
-                .map(|index| Loan {
-                    id: format!("本机编号{index}"),
-                    title: format!("书{index}"),
-                    loan_date: None,
-                    due_date: Some("2026-12-20 23:59:00".into()),
-                    renew_times: Some(0),
-                    remaining: Some(1),
-                    overdue: Some(false),
-                    route: "direct".into(),
-                })
-                .collect(),
-        },
+        ReadQuery::Loans => loans(),
         ReadQuery::Academic(_) => CampusFacts::Academic(Box::new(AcademicPage {
             graduate: None,
             courses: None,
@@ -143,6 +147,11 @@ fn read(query: ReadQuery) -> CampusFacts {
         | ReadQuery::Files(_)
         | ReadQuery::MaterializeFile { .. }
         | ReadQuery::FileDetail(_)
+        | ReadQuery::MailFolders
+        | ReadQuery::MailList(_)
+        | ReadQuery::MailDetail { .. }
+        | ReadQuery::MailReplyTemplate { .. }
+        | ReadQuery::MaterializeMailAttachment { .. }
         | ReadQuery::Booking(_) => panic!(),
     }
 }

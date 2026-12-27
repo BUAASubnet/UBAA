@@ -272,18 +272,19 @@ final class AssistantChatSession extends ChangeNotifier {
     }
   }
 
-  void consumePending(AiChatTurn turn, AiTaskEvent step, VoidCallback respond) {
+  bool consumePending(AiChatTurn turn, AiTaskEvent step, VoidCallback respond) {
     final task = turn.task;
     if (_disposed ||
         active != turn ||
         task == null ||
         !identical(task.pending, step)) {
-      return;
+      return false;
     }
     task.pending = null;
     task.phase = AiTaskPhase.running;
     notifyListeners();
     respond();
+    return true;
   }
 
   void _onTask(

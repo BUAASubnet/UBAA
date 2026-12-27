@@ -628,6 +628,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_box_autoadd_bridge_agent_confirmation_file_write(dynamic raw);
 
   @protected
+  BridgeAgentMailDraft dco_decode_box_autoadd_bridge_agent_mail_draft(
+    dynamic raw,
+  );
+
+  @protected
   BridgeAgentNeed dco_decode_box_autoadd_bridge_agent_need(dynamic raw);
 
   @protected
@@ -906,6 +911,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MailComposeRequest dco_decode_box_autoadd_mail_compose_request(dynamic raw);
+
+  @protected
+  MailQuery dco_decode_box_autoadd_mail_query(dynamic raw);
+
+  @protected
+  MailSendStatus dco_decode_box_autoadd_mail_send_status(dynamic raw);
+
+  @protected
+  MailTarget dco_decode_box_autoadd_mail_target(dynamic raw);
+
+  @protected
   PortalProfile dco_decode_box_autoadd_portal_profile(dynamic raw);
 
   @protected
@@ -987,6 +1004,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  (List<MailFolder>, BridgeReadMeta)
+  dco_decode_box_autoadd_record_list_mail_folder_bridge_read_meta(dynamic raw);
+
+  @protected
   (List<SigninClass>, BridgeReadMeta)
   dco_decode_box_autoadd_record_list_signin_class_bridge_read_meta(dynamic raw);
 
@@ -997,6 +1018,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (List<Week>, BridgeReadMeta)
   dco_decode_box_autoadd_record_list_week_bridge_read_meta(dynamic raw);
+
+  @protected
+  (MailInboxSnapshot, BridgeReadMeta)
+  dco_decode_box_autoadd_record_mail_inbox_snapshot_bridge_read_meta(
+    dynamic raw,
+  );
 
   @protected
   (NetworkUsage, BridgeReadMeta)
@@ -1211,6 +1238,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAgentEventKind dco_decode_bridge_agent_event_kind(dynamic raw);
+
+  @protected
+  BridgeAgentMailDraft dco_decode_bridge_agent_mail_draft(dynamic raw);
 
   @protected
   BridgeAgentNeed dco_decode_bridge_agent_need(dynamic raw);
@@ -2291,6 +2321,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Uint8List> dco_decode_list_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<MailAddress> dco_decode_list_mail_address(dynamic raw);
+
+  @protected
+  List<MailAttachmentMeta> dco_decode_list_mail_attachment_meta(dynamic raw);
+
+  @protected
+  List<MailComposeAttachment> dco_decode_list_mail_compose_attachment(
+    dynamic raw,
+  );
+
+  @protected
+  List<MailEnvelope> dco_decode_list_mail_envelope(dynamic raw);
+
+  @protected
+  List<MailFolder> dco_decode_list_mail_folder(dynamic raw);
+
+  @protected
+  List<MailInlineAsset> dco_decode_list_mail_inline_asset(dynamic raw);
+
+  @protected
   List<NetworkProductUsage> dco_decode_list_network_product_usage(dynamic raw);
 
   @protected
@@ -2382,6 +2432,63 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LoginReadiness dco_decode_login_readiness(dynamic raw);
+
+  @protected
+  MailAddress dco_decode_mail_address(dynamic raw);
+
+  @protected
+  MailAttachmentMeta dco_decode_mail_attachment_meta(dynamic raw);
+
+  @protected
+  MailBindingStatus dco_decode_mail_binding_status(dynamic raw);
+
+  @protected
+  MailComposeAttachment dco_decode_mail_compose_attachment(dynamic raw);
+
+  @protected
+  MailComposeRequest dco_decode_mail_compose_request(dynamic raw);
+
+  @protected
+  MailDetail dco_decode_mail_detail(dynamic raw);
+
+  @protected
+  MailDraftSaved dco_decode_mail_draft_saved(dynamic raw);
+
+  @protected
+  MailEnvelope dco_decode_mail_envelope(dynamic raw);
+
+  @protected
+  MailFolder dco_decode_mail_folder(dynamic raw);
+
+  @protected
+  MailFolderKind dco_decode_mail_folder_kind(dynamic raw);
+
+  @protected
+  MailInboxSnapshot dco_decode_mail_inbox_snapshot(dynamic raw);
+
+  @protected
+  MailInlineAsset dco_decode_mail_inline_asset(dynamic raw);
+
+  @protected
+  MailQuery dco_decode_mail_query(dynamic raw);
+
+  @protected
+  MailReplyTemplate dco_decode_mail_reply_template(dynamic raw);
+
+  @protected
+  MailSendOutcome dco_decode_mail_send_outcome(dynamic raw);
+
+  @protected
+  MailSendStatus dco_decode_mail_send_status(dynamic raw);
+
+  @protected
+  MailTarget dco_decode_mail_target(dynamic raw);
+
+  @protected
+  MailTrashOutcome dco_decode_mail_trash_outcome(dynamic raw);
+
+  @protected
+  MailTrashStatus dco_decode_mail_trash_status(dynamic raw);
 
   @protected
   MeterKind dco_decode_meter_kind(dynamic raw);
@@ -2480,6 +2587,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeAgentConfirmationFileWrite?
   dco_decode_opt_box_autoadd_bridge_agent_confirmation_file_write(dynamic raw);
+
+  @protected
+  BridgeAgentMailDraft? dco_decode_opt_box_autoadd_bridge_agent_mail_draft(
+    dynamic raw,
+  );
 
   @protected
   BridgeAgentNeed? dco_decode_opt_box_autoadd_bridge_agent_need(dynamic raw);
@@ -2682,6 +2794,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   IhomeEvaluation? dco_decode_opt_box_autoadd_ihome_evaluation(dynamic raw);
 
   @protected
+  MailSendStatus? dco_decode_opt_box_autoadd_mail_send_status(dynamic raw);
+
+  @protected
+  MailTarget? dco_decode_opt_box_autoadd_mail_target(dynamic raw);
+
+  @protected
   PortalProfile? dco_decode_opt_box_autoadd_portal_profile(dynamic raw);
 
   @protected
@@ -2769,6 +2887,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  (List<MailFolder>, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_list_mail_folder_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
   (List<SigninClass>, BridgeReadMeta)?
   dco_decode_opt_box_autoadd_record_list_signin_class_bridge_read_meta(
     dynamic raw,
@@ -2781,6 +2905,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (List<Week>, BridgeReadMeta)?
   dco_decode_opt_box_autoadd_record_list_week_bridge_read_meta(dynamic raw);
+
+  @protected
+  (MailInboxSnapshot, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_mail_inbox_snapshot_bridge_read_meta(
+    dynamic raw,
+  );
 
   @protected
   (NetworkUsage, BridgeReadMeta)?
@@ -3140,6 +3270,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_record_list_lib_book_seat_bridge_read_meta(dynamic raw);
 
   @protected
+  (List<MailFolder>, BridgeReadMeta)
+  dco_decode_record_list_mail_folder_bridge_read_meta(dynamic raw);
+
+  @protected
   (List<RepairOption>, BridgeReadMeta)
   dco_decode_record_list_repair_option_bridge_read_meta(dynamic raw);
 
@@ -3164,6 +3298,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   (List<Week>, BridgeReadMeta) dco_decode_record_list_week_bridge_read_meta(
     dynamic raw,
   );
+
+  @protected
+  (MailInboxSnapshot, BridgeReadMeta)
+  dco_decode_record_mail_inbox_snapshot_bridge_read_meta(dynamic raw);
 
   @protected
   (NetworkUsage, BridgeReadMeta)
@@ -4018,6 +4156,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeAgentMailDraft sse_decode_box_autoadd_bridge_agent_mail_draft(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeAgentNeed sse_decode_box_autoadd_bridge_agent_need(
     SseDeserializer deserializer,
   );
@@ -4368,6 +4511,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MailComposeRequest sse_decode_box_autoadd_mail_compose_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MailQuery sse_decode_box_autoadd_mail_query(SseDeserializer deserializer);
+
+  @protected
+  MailSendStatus sse_decode_box_autoadd_mail_send_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MailTarget sse_decode_box_autoadd_mail_target(SseDeserializer deserializer);
+
+  @protected
   PortalProfile sse_decode_box_autoadd_portal_profile(
     SseDeserializer deserializer,
   );
@@ -4467,6 +4626,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  (List<MailFolder>, BridgeReadMeta)
+  sse_decode_box_autoadd_record_list_mail_folder_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   (List<SigninClass>, BridgeReadMeta)
   sse_decode_box_autoadd_record_list_signin_class_bridge_read_meta(
     SseDeserializer deserializer,
@@ -4481,6 +4646,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (List<Week>, BridgeReadMeta)
   sse_decode_box_autoadd_record_list_week_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (MailInboxSnapshot, BridgeReadMeta)
+  sse_decode_box_autoadd_record_mail_inbox_snapshot_bridge_read_meta(
     SseDeserializer deserializer,
   );
 
@@ -4791,6 +4962,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAgentEventKind sse_decode_bridge_agent_event_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAgentMailDraft sse_decode_bridge_agent_mail_draft(
     SseDeserializer deserializer,
   );
 
@@ -6181,6 +6357,32 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<MailAddress> sse_decode_list_mail_address(SseDeserializer deserializer);
+
+  @protected
+  List<MailAttachmentMeta> sse_decode_list_mail_attachment_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<MailComposeAttachment> sse_decode_list_mail_compose_attachment(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<MailEnvelope> sse_decode_list_mail_envelope(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<MailFolder> sse_decode_list_mail_folder(SseDeserializer deserializer);
+
+  @protected
+  List<MailInlineAsset> sse_decode_list_mail_inline_asset(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<NetworkProductUsage> sse_decode_list_network_product_usage(
     SseDeserializer deserializer,
   );
@@ -6300,6 +6502,75 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LoginReadiness sse_decode_login_readiness(SseDeserializer deserializer);
 
   @protected
+  MailAddress sse_decode_mail_address(SseDeserializer deserializer);
+
+  @protected
+  MailAttachmentMeta sse_decode_mail_attachment_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MailBindingStatus sse_decode_mail_binding_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MailComposeAttachment sse_decode_mail_compose_attachment(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MailComposeRequest sse_decode_mail_compose_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MailDetail sse_decode_mail_detail(SseDeserializer deserializer);
+
+  @protected
+  MailDraftSaved sse_decode_mail_draft_saved(SseDeserializer deserializer);
+
+  @protected
+  MailEnvelope sse_decode_mail_envelope(SseDeserializer deserializer);
+
+  @protected
+  MailFolder sse_decode_mail_folder(SseDeserializer deserializer);
+
+  @protected
+  MailFolderKind sse_decode_mail_folder_kind(SseDeserializer deserializer);
+
+  @protected
+  MailInboxSnapshot sse_decode_mail_inbox_snapshot(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MailInlineAsset sse_decode_mail_inline_asset(SseDeserializer deserializer);
+
+  @protected
+  MailQuery sse_decode_mail_query(SseDeserializer deserializer);
+
+  @protected
+  MailReplyTemplate sse_decode_mail_reply_template(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MailSendOutcome sse_decode_mail_send_outcome(SseDeserializer deserializer);
+
+  @protected
+  MailSendStatus sse_decode_mail_send_status(SseDeserializer deserializer);
+
+  @protected
+  MailTarget sse_decode_mail_target(SseDeserializer deserializer);
+
+  @protected
+  MailTrashOutcome sse_decode_mail_trash_outcome(SseDeserializer deserializer);
+
+  @protected
+  MailTrashStatus sse_decode_mail_trash_status(SseDeserializer deserializer);
+
+  @protected
   MeterKind sse_decode_meter_kind(SseDeserializer deserializer);
 
   @protected
@@ -6416,6 +6687,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeAgentConfirmationFileWrite?
   sse_decode_opt_box_autoadd_bridge_agent_confirmation_file_write(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAgentMailDraft? sse_decode_opt_box_autoadd_bridge_agent_mail_draft(
     SseDeserializer deserializer,
   );
 
@@ -6674,6 +6950,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MailSendStatus? sse_decode_opt_box_autoadd_mail_send_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MailTarget? sse_decode_opt_box_autoadd_mail_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PortalProfile? sse_decode_opt_box_autoadd_portal_profile(
     SseDeserializer deserializer,
   );
@@ -6773,6 +7059,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  (List<MailFolder>, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_list_mail_folder_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   (List<SigninClass>, BridgeReadMeta)?
   sse_decode_opt_box_autoadd_record_list_signin_class_bridge_read_meta(
     SseDeserializer deserializer,
@@ -6787,6 +7079,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (List<Week>, BridgeReadMeta)?
   sse_decode_opt_box_autoadd_record_list_week_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (MailInboxSnapshot, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_mail_inbox_snapshot_bridge_read_meta(
     SseDeserializer deserializer,
   );
 
@@ -7246,6 +7544,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  (List<MailFolder>, BridgeReadMeta)
+  sse_decode_record_list_mail_folder_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   (List<RepairOption>, BridgeReadMeta)
   sse_decode_record_list_repair_option_bridge_read_meta(
     SseDeserializer deserializer,
@@ -7276,6 +7580,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   (List<Week>, BridgeReadMeta) sse_decode_record_list_week_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (MailInboxSnapshot, BridgeReadMeta)
+  sse_decode_record_mail_inbox_snapshot_bridge_read_meta(
     SseDeserializer deserializer,
   );
 
@@ -8317,6 +8627,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_agent_mail_draft(
+    BridgeAgentMailDraft self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_bridge_agent_need(
     BridgeAgentNeed self,
     SseSerializer serializer,
@@ -8743,6 +9059,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_mail_compose_request(
+    MailComposeRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_mail_query(
+    MailQuery self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_mail_send_status(
+    MailSendStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_mail_target(
+    MailTarget self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_portal_profile(
     PortalProfile self,
     SseSerializer serializer,
@@ -8848,6 +9188,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_record_list_mail_folder_bridge_read_meta(
+    (List<MailFolder>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_record_list_signin_class_bridge_read_meta(
     (List<SigninClass>, BridgeReadMeta) self,
     SseSerializer serializer,
@@ -8862,6 +9208,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_record_list_week_bridge_read_meta(
     (List<Week>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_mail_inbox_snapshot_bridge_read_meta(
+    (MailInboxSnapshot, BridgeReadMeta) self,
     SseSerializer serializer,
   );
 
@@ -9240,6 +9592,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_agent_event_kind(
     BridgeAgentEventKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_agent_mail_draft(
+    BridgeAgentMailDraft self,
     SseSerializer serializer,
   );
 
@@ -11050,6 +11408,42 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_mail_address(
+    List<MailAddress> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_mail_attachment_meta(
+    List<MailAttachmentMeta> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_mail_compose_attachment(
+    List<MailComposeAttachment> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_mail_envelope(
+    List<MailEnvelope> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_mail_folder(
+    List<MailFolder> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_mail_inline_asset(
+    List<MailInlineAsset> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_network_product_usage(
     List<NetworkProductUsage> self,
     SseSerializer serializer,
@@ -11218,6 +11612,102 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_mail_address(MailAddress self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mail_attachment_meta(
+    MailAttachmentMeta self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mail_binding_status(
+    MailBindingStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mail_compose_attachment(
+    MailComposeAttachment self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mail_compose_request(
+    MailComposeRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mail_detail(MailDetail self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mail_draft_saved(
+    MailDraftSaved self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mail_envelope(MailEnvelope self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mail_folder(MailFolder self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mail_folder_kind(
+    MailFolderKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mail_inbox_snapshot(
+    MailInboxSnapshot self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mail_inline_asset(
+    MailInlineAsset self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mail_query(MailQuery self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mail_reply_template(
+    MailReplyTemplate self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mail_send_outcome(
+    MailSendOutcome self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mail_send_status(
+    MailSendStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mail_target(MailTarget self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mail_trash_outcome(
+    MailTrashOutcome self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mail_trash_status(
+    MailTrashStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_meter_kind(MeterKind self, SseSerializer serializer);
 
   @protected
@@ -11354,6 +11844,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_agent_confirmation_file_write(
     BridgeAgentConfirmationFileWrite? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_agent_mail_draft(
+    BridgeAgentMailDraft? self,
     SseSerializer serializer,
   );
 
@@ -11652,6 +12148,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_mail_send_status(
+    MailSendStatus? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_mail_target(
+    MailTarget? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_portal_profile(
     PortalProfile? self,
     SseSerializer serializer,
@@ -11759,6 +12267,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_record_list_mail_folder_bridge_read_meta(
+    (List<MailFolder>, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_record_list_signin_class_bridge_read_meta(
     (List<SigninClass>, BridgeReadMeta)? self,
     SseSerializer serializer,
@@ -11773,6 +12287,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_record_list_week_bridge_read_meta(
     (List<Week>, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_mail_inbox_snapshot_bridge_read_meta(
+    (MailInboxSnapshot, BridgeReadMeta)? self,
     SseSerializer serializer,
   );
 
@@ -12273,6 +12793,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_record_list_mail_folder_bridge_read_meta(
+    (List<MailFolder>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_record_list_repair_option_bridge_read_meta(
     (List<RepairOption>, BridgeReadMeta) self,
     SseSerializer serializer,
@@ -12305,6 +12831,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_record_list_week_bridge_read_meta(
     (List<Week>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_mail_inbox_snapshot_bridge_read_meta(
+    (MailInboxSnapshot, BridgeReadMeta) self,
     SseSerializer serializer,
   );
 

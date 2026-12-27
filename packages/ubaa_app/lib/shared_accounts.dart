@@ -2,6 +2,7 @@
 library;
 
 export 'src/platform/ai_profiles.dart';
+export 'src/platform/mail_credentials.dart';
 export 'src/platform/credentials.dart';
 export 'src/platform/material/secure_material_core.dart';
 export 'src/platform/material/material_credentials.dart';

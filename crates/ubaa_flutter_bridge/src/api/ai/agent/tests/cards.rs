@@ -108,6 +108,7 @@ fn 失败回执的操作名称与原因进入历史卡片() {
     let session = HistorySession::saved(&db, &alias, &id, "A", &AccountFence::new(1)).unwrap();
     let turn = BridgeAgentHistoryTurn(std::sync::Mutex::new(Some(session.begin().unwrap())));
     let card = UiCard::Receipt(ReceiptView {
+        mail_status: None,
         tool: "files_manage_share".into(),
         operation: 1,
         target: "作业".into(),
@@ -157,4 +158,98 @@ fn 失败回执的操作名称与原因进入历史卡片() {
     );
     assert_eq!(cards[1].rows[0].title, "已拒绝办理 · 文件");
     assert_eq!(cards[1].rows[0].subtitle, None);
+}
+
+#[test]
+fn 邮件确认卡保留写信预填及发送和草稿回执() {
+    use ubaa_ai::agent::runtime::{
+        AgentNeed, Confirmation, InteractionTicket, MailComposeDraft, ReceiptView, WriteState,
+    };
+    use ubaa_core::facade::{MailComposeRequest, MailSendStatus::*};
+    let request = MailComposeRequest {
+        to: vec!["fixture@buaa.edu.cn".into()],
+        subject: "通知".into(),
+        body: "正文".into(),
+        ..Default::default()
+    };
+    let confirm = Confirmation {
+        tool: "mail_compose".into(),
+        target: "校园邮箱".into(),
+        action_label: "确认发送".into(),
+        consequence: "发送后不可撤回".into(),
+        conflicts: vec![],
+        agenda: None,
+        file_write: None,
+        is_local: false,
+        mail: Some(Box::new(MailComposeDraft {
+            sender: "sender@buaa.edu.cn".into(),
+            binding_epoch: 7,
+            send: true,
+            request: request.clone(),
+        })),
+    };
+    let ticket = InteractionTicket {
+        turn_id: 1,
+        ticket_id: 1,
+        auth_generation: 1,
+    };
+    let need = convert::event(
+        1,
+        AgentEvent::Need(ticket, AgentNeed::Confirm(vec![confirm])),
+    )
+    .unwrap()
+    .need
+    .unwrap();
+    let draft = need.confirmations[0].mail.as_ref().unwrap();
+    assert!(draft.send && draft.binding_epoch == 7);
+    assert_eq!(draft.request, request);
+    for status in [
+        Some(Sent),
+        Some(SentWithoutSavedCopy),
+        Some(SentCopyUncertain),
+        Some(OutcomeUnknown),
+        None,
+    ] {
+        let unknown = status == Some(OutcomeUnknown);
+        let card = UiCard::Receipt(ReceiptView {
+            tool: "mail_compose".into(),
+            operation: 1,
+            target: "校园邮箱".into(),
+            action_label: if status.is_none() {
+                "已保存至草稿箱"
+            } else {
+                "发送"
+            }
+            .into(),
+            consequence: String::new(),
+            state: if unknown {
+                WriteState::Uncertain {
+                    hint: "请核对".into(),
+                }
+            } else {
+                WriteState::Succeeded {
+                    receipt_ref: "receipt_1".to_owned().try_into().unwrap(),
+                }
+            },
+            mail_status: status,
+            agenda_id: None,
+            created_ref: None,
+            share_link: None,
+            extract_code: None,
+        });
+        let receipt = convert::event(1, AgentEvent::Card(card))
+            .unwrap()
+            .card
+            .unwrap()
+            .receipt
+            .unwrap();
+        assert_eq!(receipt.mail_status, status);
+        assert_eq!(
+            matches!(receipt.state, BridgeAgentWriteState::Uncertain),
+            unknown
+        );
+        if status.is_none() {
+            assert_eq!(receipt.action_label, "已保存至草稿箱");
+        }
+    }
 }

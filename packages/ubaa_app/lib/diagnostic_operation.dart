@@ -61,6 +61,14 @@ enum DiagnosticOperation {
   ihomeNotices('ihome'),
   ihomeNotice('ihome'),
   ihomeReaction('ihome'),
+  mailBind('mail'),
+  mailFolders('mail'),
+  mailList('mail'),
+  mailDetail('mail'),
+  mailAttachment('mail'),
+  mailAction('mail'),
+  mailSend('mail'),
+  mailDraft('mail'),
   repairList('repair'),
   repairDetail('repair'),
   repairPhoto('repair'),
@@ -125,6 +133,14 @@ enum DiagnosticOperation {
     DiagnosticOperation.ihomeNotice ||
     DiagnosticOperation.ihomeNotices ||
     DiagnosticOperation.ihomeReaction => 'iHome',
+    DiagnosticOperation.mailAction ||
+    DiagnosticOperation.mailAttachment ||
+    DiagnosticOperation.mailBind ||
+    DiagnosticOperation.mailDetail ||
+    DiagnosticOperation.mailDraft ||
+    DiagnosticOperation.mailFolders ||
+    DiagnosticOperation.mailList ||
+    DiagnosticOperation.mailSend => '校园邮箱',
     DiagnosticOperation.repairBuildings ||
     DiagnosticOperation.repairCampuses ||
     DiagnosticOperation.repairCommunities ||

@@ -5,6 +5,7 @@ export 'campus_guide.dart';
 import 'agenda/models.dart';
 import 'assistant_business.dart';
 import 'bhpan/models.dart';
+import 'feature/mail.dart' show MailComposeRequest, MailSendStatus;
 
 import 'assistant_profile.dart';
 export 'assistant_profile.dart';

@@ -4,6 +4,7 @@ import 'package:ubaa_app/domain.dart';
 
 import '../agenda/format.dart' show AgendaAccess;
 import '../coursework/spoc_classroom_access.dart' show SpocClassroomAccess;
+import '../mail/access.dart' show MailAccess;
 import '../../app/account/account_scope.dart';
 import '../../app/app_service/settings.dart' show AppServiceControls;
 import '../../app/navigation/shell_utility.dart' show ShellUtility;
@@ -51,6 +52,8 @@ final class AssistantShell {
     this.onClearBusinessCache,
     this.hasBhpan = false,
     this.hasCloudPrint = false,
+    this.hasMail = false,
+    this.mailAccess,
     this.hasRepair = false,
     this.hasFinance = false,
     this.hasDormitory = false,
@@ -77,6 +80,8 @@ final class AssistantShell {
   final Future<CacheClearOutcome> Function(String)? onClearBusinessCache;
   final bool hasBhpan;
   final bool hasCloudPrint;
+  final bool hasMail;
+  final MailAccess? mailAccess;
   final bool hasRepair;
   final bool hasFinance;
   final bool hasDormitory;
@@ -151,6 +156,7 @@ final class AssistantShell {
       final pages = {
         'settings': ShellUtility.settings,
         'about': ShellUtility.about,
+        if (hasMail || mailAccess != null) 'mail': ShellUtility.mail,
         if (hasBhpan) 'drive': ShellUtility.bhpan,
         if (hasCloudPrint) 'printing': ShellUtility.cloudPrint,
         if (hasRepair) 'repair': ShellUtility.repair,

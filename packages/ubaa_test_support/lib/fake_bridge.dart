@@ -221,6 +221,8 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   IhomeService? get ihome => null;
   @override
+  MailService? get mail => fakeMailService;
+  @override
   RepairService? get repair => null;
   @override
   BhpanService? get bhpan => null;
@@ -229,6 +231,7 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   AgendaBackend? get agendaBackend => fakeAgendaBackend;
 
+  MailService? fakeMailService;
   AgendaBackend? fakeAgendaBackend;
 
   final StreamController<AppBridgeEvent> _events =

@@ -151,6 +151,24 @@ extension _Timeline on _AiChatPageState {
     }
   }
 
+  Future<void> _openMailComposeFromApproval(AiMailDraftProposal draft) async {
+    final access = widget.device?.call()?.mailAccess;
+    if (access == null || !mounted) return;
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => UiScopeBoundary(
+          generation: _scope,
+          child: MailComposePage(
+            access: access,
+            bindingEpoch: draft.bindingEpoch,
+            initialRequest: draft.request,
+            title: draft.send ? '修改并发送邮件' : '修改邮件草稿',
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _line(AiChatTurn turn) {
     final live = _active == turn;
     final task = turn.task;
@@ -201,6 +219,9 @@ extension _Timeline on _AiChatPageState {
             pickDownload: widget.pickDownload,
             previewFile: widget.previewFile,
             onRetainLocalFile: (file) => _session.retainLocalFiles([file]),
+            onOpenMailCompose: widget.device?.call()?.mailAccess == null
+                ? null
+                : (draft) => unawaited(_openMailComposeFromApproval(draft)),
           ),
         if (!_busy && _profile != null) ...[
           ?_nextPage(turn),
@@ -220,6 +241,7 @@ extension _Timeline on _AiChatPageState {
         'files_manage_drive' || 'files_manage_share' => const ['drive'],
         'files_manage_print' => const ['printing'],
         'files_submit_assignment' => const ['spoc'],
+        'mail_compose' => const ['mail'],
         'academic_action' => const ['boya', 'evaluation'],
         _ => const [],
       };

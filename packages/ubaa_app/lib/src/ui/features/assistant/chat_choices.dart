@@ -53,6 +53,7 @@ class _StatefulActionCard extends StatefulWidget {
     this.onUndoAgenda,
     this.pickFile,
     this.onRetainLocalFile,
+    this.onOpenMailCompose,
     super.key,
   });
 
@@ -62,13 +63,15 @@ class _StatefulActionCard extends StatefulWidget {
   final void Function(
     AiTaskApproval approval,
     AiApprovalDecision decision,
-    Map<int, AiApprovalEdit> edits,
-  )
+    Map<int, AiApprovalEdit> edits, {
+    VoidCallback? onConsumed,
+  })
   onDecide;
   final VoidCallback? Function(String) openOriginal;
   final Future<bool> Function(String agendaId)? onUndoAgenda;
   final AiFilePicker? pickFile;
   final ValueChanged<BhpanLocalFile>? onRetainLocalFile;
+  final ValueChanged<AiMailDraftProposal>? onOpenMailCompose;
 
   @override
   State<_StatefulActionCard> createState() => _StatefulActionCardState();
@@ -79,6 +82,7 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
   final _edits = <int, AiApprovalEdit>{};
   final _pickedFiles = <int, BhpanLocalFile>{};
   final _undoing = <String>{};
+  final _expandedMailBodies = <int>{};
   bool _pickingFile = false;
 
   @override
@@ -314,6 +318,7 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
     final multi = items.length > 1;
     final singleEditable =
         items.length == 1 && items.single.agenda?.editable == true;
+    final singleMail = items.length == 1 ? items.single.mail : null;
     final selectedList = _selected.toList()..sort();
     final primaryLabel = multi
         ? '${approval.accept}（${selectedList.length}）'
@@ -324,7 +329,9 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
         ? selectedList
         : [for (var i = 0; i < items.length; i++) i];
     final fileBlocked = _fileSelectionBlocked(items, chosenIndices);
-    final headerIcon = allFileWrite
+    final headerIcon = singleMail != null
+        ? (singleMail.send ? Icons.send_outlined : Icons.drafts_outlined)
+        : allFileWrite
         ? (items.every((e) => e.fileWrite?.kind == AiFileWriteKind.submitSpoc)
               ? Icons.assignment_turned_in_outlined
               : items.every(
@@ -364,6 +371,20 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
             icon: const Icon(Icons.check_rounded, size: 18),
             label: Text(primaryLabel),
           ),
+          if (singleMail != null && widget.onOpenMailCompose != null)
+            OutlinedButton.icon(
+              key: const ValueKey('assistant-mail-edit-in-compose'),
+              onPressed: () {
+                widget.onDecide(
+                  approval,
+                  const AiApprovalDecision(approved: false),
+                  const {},
+                  onConsumed: () => widget.onOpenMailCompose!(singleMail),
+                );
+              },
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: const Text('去写信页修改'),
+            ),
           if (singleEditable)
             OutlinedButton.icon(
               onPressed: () => _editAgendaItem(0, items.single.agenda!),
@@ -393,10 +414,13 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
     final colors = theme.colorScheme;
     final agenda = item.agenda;
     final fileWrite = item.fileWrite;
+    final mail = item.mail;
     final checked = _selected.contains(index);
 
     Widget body;
-    if (fileWrite != null) {
+    if (mail != null) {
+      body = _mailDraftBody(context, index, item, mail);
+    } else if (fileWrite != null) {
       body = _fileWriteBody(context, index, item, fileWrite);
     } else if (agenda != null) {
       final view = _effectiveAgenda(index, agenda);
@@ -532,6 +556,204 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
             }
           }),
         ),
+      ],
+    );
+  }
+
+  Widget _mailDraftBody(
+    BuildContext context,
+    int index,
+    AiApprovalItem item,
+    AiMailDraftProposal mail,
+  ) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final req = mail.request;
+    final bodyText = req.body.trim();
+    final longBody = bodyText.length > 140 || bodyText.split('\n').length > 4;
+    final expanded = _expandedMailBodies.contains(index);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            _pill(
+              context,
+              mail.send ? '发送邮件' : '保存草稿',
+              mail.send ? colors.primaryContainer : colors.secondaryContainer,
+              mail.send
+                  ? colors.onPrimaryContainer
+                  : colors.onSecondaryContainer,
+            ),
+            if (req.attachments.isNotEmpty)
+              _pill(
+                context,
+                '${req.attachments.length} 个附件',
+                colors.surfaceContainerHighest,
+                colors.onSurfaceVariant,
+              ),
+          ],
+        ),
+        if (mail.send) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: colors.errorContainer.withValues(alpha: .75),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.warning_amber_rounded,
+                  size: 16,
+                  color: colors.onErrorContainer,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    '发送后不可撤回，请仔细核对收件人与正文内容。',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onErrorContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        Text(
+          '发件人：${mail.sender}',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          '收件人：${req.to.isEmpty ? '（未填写）' : req.to.join('、')}',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        if (req.cc.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            '抄送：${req.cc.join('、')}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ],
+        const SizedBox(height: 4),
+        Text(
+          '主题：${mailSubjectDisplay(req.subject)}',
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        if (bodyText.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: colors.outlineVariant.withValues(alpha: .5),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  bodyText,
+                  maxLines: longBody && !expanded ? 4 : null,
+                  overflow: longBody && !expanded
+                      ? TextOverflow.ellipsis
+                      : null,
+                  style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
+                ),
+                if (longBody) ...[
+                  const SizedBox(height: 4),
+                  TextButton(
+                    key: const ValueKey('assistant-mail-toggle-body'),
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(0, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => setState(() {
+                      if (expanded) {
+                        _expandedMailBodies.remove(index);
+                      } else {
+                        _expandedMailBodies.add(index);
+                      }
+                    }),
+                    child: Text(expanded ? '收起正文' : '展开全文'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+        if (req.attachments.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final att in req.attachments)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: colors.outlineVariant.withValues(alpha: .5),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        uiFileIcon(att.filename),
+                        size: 14,
+                        color: colors.primary,
+                      ),
+                      const SizedBox(width: 4),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 180),
+                        child: Text(
+                          att.filename,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
+        for (final conflict in item.conflicts)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              '冲突：$conflict',
+              style: theme.textTheme.labelSmall?.copyWith(color: colors.error),
+            ),
+          ),
       ],
     );
   }
@@ -815,9 +1037,11 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
     if (receipts.isEmpty) {
       return _buildCompactCancelled(context, group.approval);
     }
-    // 任意项结果未知或失败或多项混合时，保持完整逐项回执确保安全可见
+    // 任意项结果未知、发信副本异常、失败或多项混合时，保持完整逐项回执确保安全可见
     final allSucceeded = receipts.every(
-      (r) => r.state == AiLedgerState.succeeded,
+      (r) =>
+          r.state == AiLedgerState.succeeded &&
+          (r.mailStatus == null || r.mailStatus == MailSendStatus.sent),
     );
     if (allSucceeded && receipts.length == 1) {
       final item = receipts.single;
@@ -883,7 +1107,14 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  undone ? '已撤销' : _receiptHeader('已核实生效', item.actionLabel),
+                  undone
+                      ? '已撤销'
+                      : _receiptHeader(
+                          item.mailStatus != null
+                              ? mailSendStatusCopy(item.mailStatus!).label
+                              : '已核实生效',
+                          item.actionLabel,
+                        ),
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: undone ? colors.onSurfaceVariant : colors.primary,
                     fontWeight: FontWeight.w600,

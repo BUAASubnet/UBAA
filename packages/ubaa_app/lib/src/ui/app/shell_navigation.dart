@@ -396,6 +396,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           ),
           cloudPrintAccess: _host.cloudPrintService,
           ihomeService: _host.ihomeService,
+          mailAccess: _host.mailAccess,
           repairAccess: _repairAccess,
           writesEnabled: _host.writesEnabled,
           healthCloudRead: _host.healthCloudRead,
@@ -524,6 +525,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           onOpenLibraryLoans: _host.readLibraryLoans == null
               ? null
               : () => _openUtility(ShellUtility.libraryLoans),
+          onOpenMail: () => _openUtility(ShellUtility.mail),
           user: _host.user,
           overview: overview,
           showShortcuts: MediaQuery.sizeOf(context).width < 600,

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_flutter/flutter_web_view.dart';
 import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_flutter/media_kit_playback.dart';
 import 'package:ubaa_app/platform.dart';
@@ -13,6 +14,7 @@ void main() {
       permissionGateway: MemoryPermissionGateway(),
       locationProvider: const UnavailableLocationProvider(),
       videoPlayback: createMediaKitVideoPlaybackCapability(initialize: () {}),
+      webView: createFlutterWebViewCapability(operatingSystem: 'macos'),
     );
     Widget? launchedApp;
 
@@ -52,6 +54,8 @@ void main() {
     expect(host.media.locationProvider, same(capabilities.locationProvider));
     expect(host.media.videoPlayback, same(capabilities.videoPlayback));
     expect(host.media.videoPlayback, isA<MediaKitVideoPlaybackCapability>());
+    expect(host.media.webView, same(capabilities.webView));
+    expect(host.media.webView, isA<FlutterWebViewCapability>());
   });
 
   test('安全材料不可用时不把本地账号仓库接入宿主', () async {

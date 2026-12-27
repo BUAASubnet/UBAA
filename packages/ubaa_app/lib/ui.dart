@@ -7,6 +7,13 @@ export 'src/ui/features/bhpan/write_flow.dart'
     show BhpanWriteStyle, BhpanWriteRunner;
 
 export 'src/ui/features/cloud_print/access.dart';
+export 'src/ui/features/mail/access.dart';
+export 'src/ui/features/mail/compose_page.dart';
+export 'src/ui/features/mail/detail_page.dart';
+export 'src/ui/features/mail/inbox_page.dart';
+export 'src/ui/features/mail/setup_page.dart';
+export 'src/ui/features/mail/view.dart';
+export 'src/ui/features/mail/webview_auth_page.dart';
 export 'src/ui/features/repair/access.dart';
 export 'src/ui/theme.dart';
 export 'src/ui/features/assistant/controls.dart' show AssistantControls;

@@ -3,10 +3,10 @@ use super::{
     interaction,
     types::{
         BridgeAgentCard, BridgeAgentCardKind, BridgeAgentConfirmation,
-        BridgeAgentConfirmationFileWrite, BridgeAgentEvent, BridgeAgentEventKind, BridgeAgentNeed,
-        BridgeAgentNeedKind, BridgeAgentReceiptView, BridgeAgentTicket, BridgeAgentToolStep,
-        BridgeAgentUsage, BridgeAgentWriteState, BridgeFileDeliveryCard, BridgeFileDeliveryItem,
-        BridgeFileDownloadReceipt,
+        BridgeAgentConfirmationFileWrite, BridgeAgentEvent, BridgeAgentEventKind,
+        BridgeAgentMailDraft, BridgeAgentNeed, BridgeAgentNeedKind, BridgeAgentReceiptView,
+        BridgeAgentTicket, BridgeAgentToolStep, BridgeAgentUsage, BridgeAgentWriteState,
+        BridgeFileDeliveryCard, BridgeFileDeliveryItem, BridgeFileDownloadReceipt,
     },
 };
 use ubaa_ai::agent::{
@@ -78,6 +78,12 @@ fn need(ticket: InteractionTicket, request: AgentNeed) -> Option<BridgeAgentNeed
             data.confirmations = items
                 .into_iter()
                 .map(|item| BridgeAgentConfirmation {
+                    mail: item.mail.map(|draft| BridgeAgentMailDraft {
+                        sender: draft.sender,
+                        binding_epoch: draft.binding_epoch,
+                        send: draft.send,
+                        request: draft.request,
+                    }),
                     file_write: item
                         .file_write
                         .map(|file| BridgeAgentConfirmationFileWrite {
@@ -130,6 +136,7 @@ fn receipt(view: ReceiptView) -> BridgeAgentReceiptView {
         WriteState::Succeeded { receipt_ref } => (State::Succeeded, Some(receipt_ref), None),
     };
     BridgeAgentReceiptView {
+        mail_status: view.mail_status,
         action_label: view.action_label,
         tool: view.tool,
         operation: i64::try_from(view.operation).unwrap_or(i64::MAX),

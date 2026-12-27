@@ -53,7 +53,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 869240425;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1577085998;
 
 // Section: executor
 
@@ -9949,6 +9949,859 @@ fn wire__crate__api__client__BridgeClient_logout_impl(
         },
     )
 }
+fn wire__crate__api__client__BridgeClient_mail_binding_status_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_mail_binding_status",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::client::BridgeError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        crate::api::client::BridgeClient::mail_binding_status(&*api_that_guard)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_mail_clear_credential_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_mail_clear_credential",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::client::BridgeError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        crate::api::client::BridgeClient::mail_clear_credential(&*api_that_guard)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_mail_detail_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_mail_detail",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_binding_epoch = <i64>::sse_decode(&mut deserializer);
+            let api_target = <crate::api::mirrors::MailTarget>::sse_decode(&mut deserializer);
+            let api_allow_large = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::client::BridgeError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::client::BridgeClient::mail_detail(
+                            &*api_that_guard,
+                            api_binding_epoch,
+                            api_target,
+                            api_allow_large,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_mail_download_attachment_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_mail_download_attachment",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_binding_epoch = <i64>::sse_decode(&mut deserializer);
+            let api_target = <crate::api::mirrors::MailTarget>::sse_decode(&mut deserializer);
+            let api_index = <u32>::sse_decode(&mut deserializer);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::client::BridgeError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::client::BridgeClient::mail_download_attachment(
+                            &*api_that_guard,
+                            api_binding_epoch,
+                            api_target,
+                            api_index,
+                            api_path,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_mail_folders_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_mail_folders",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_binding_epoch = <i64>::sse_decode(&mut deserializer);
+            let api_mode = <crate::api::read::BridgeReadMode>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::client::BridgeError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::client::BridgeClient::mail_folders(
+                            &*api_that_guard,
+                            api_binding_epoch,
+                            api_mode,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_mail_list_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_mail_list",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_binding_epoch = <i64>::sse_decode(&mut deserializer);
+            let api_query = <crate::api::mirrors::MailQuery>::sse_decode(&mut deserializer);
+            let api_mode = <crate::api::read::BridgeReadMode>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::client::BridgeError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::client::BridgeClient::mail_list(
+                            &*api_that_guard,
+                            api_binding_epoch,
+                            api_query,
+                            api_mode,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_mail_move_to_trash_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_mail_move_to_trash",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_binding_epoch = <i64>::sse_decode(&mut deserializer);
+            let api_target = <crate::api::mirrors::MailTarget>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::client::BridgeError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::client::BridgeClient::mail_move_to_trash(
+                            &*api_that_guard,
+                            api_binding_epoch,
+                            api_target,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_mail_reply_template_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_mail_reply_template",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_binding_epoch = <i64>::sse_decode(&mut deserializer);
+            let api_target = <crate::api::mirrors::MailTarget>::sse_decode(&mut deserializer);
+            let api_reply_all = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::client::BridgeError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::client::BridgeClient::mail_reply_template(
+                            &*api_that_guard,
+                            api_binding_epoch,
+                            api_target,
+                            api_reply_all,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_mail_save_draft_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_mail_save_draft",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_binding_epoch = <i64>::sse_decode(&mut deserializer);
+            let api_request =
+                <crate::api::mirrors::MailComposeRequest>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::client::BridgeError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::client::BridgeClient::mail_save_draft(
+                            &*api_that_guard,
+                            api_binding_epoch,
+                            api_request,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_mail_send_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_mail_send",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_binding_epoch = <i64>::sse_decode(&mut deserializer);
+            let api_request =
+                <crate::api::mirrors::MailComposeRequest>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::client::BridgeError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::client::BridgeClient::mail_send(
+                            &*api_that_guard,
+                            api_binding_epoch,
+                            api_request,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_mail_set_credential_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_mail_set_credential",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_email = <String>::sse_decode(&mut deserializer);
+            let api_password = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::client::BridgeError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::client::BridgeClient::mail_set_credential(
+                        &*api_that_guard,
+                        api_email,
+                        api_password,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_mail_set_flagged_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_mail_set_flagged",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_binding_epoch = <i64>::sse_decode(&mut deserializer);
+            let api_target = <crate::api::mirrors::MailTarget>::sse_decode(&mut deserializer);
+            let api_value = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::client::BridgeError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::client::BridgeClient::mail_set_flagged(
+                            &*api_that_guard,
+                            api_binding_epoch,
+                            api_target,
+                            api_value,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_mail_set_seen_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_mail_set_seen",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_binding_epoch = <i64>::sse_decode(&mut deserializer);
+            let api_target = <crate::api::mirrors::MailTarget>::sse_decode(&mut deserializer);
+            let api_value = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::client::BridgeError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::client::BridgeClient::mail_set_seen(
+                            &*api_that_guard,
+                            api_binding_epoch,
+                            api_target,
+                            api_value,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_mail_verify_and_bind_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_mail_verify_and_bind",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_email = <String>::sse_decode(&mut deserializer);
+            let api_password = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::client::BridgeError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::client::BridgeClient::mail_verify_and_bind(
+                            &*api_that_guard,
+                            api_email,
+                            api_password,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__client__BridgeClient_network_usage_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -15458,6 +16311,126 @@ const _: fn() = || {
         let _: u32 = LibraryLoans.total;
     }
     {
+        let MailAddress = None::<crate::api::mirrors::MailAddress>.unwrap();
+        let _: Option<String> = MailAddress.name;
+        let _: String = MailAddress.address;
+    }
+    {
+        let MailAttachmentMeta = None::<crate::api::mirrors::MailAttachmentMeta>.unwrap();
+        let _: u32 = MailAttachmentMeta.index;
+        let _: String = MailAttachmentMeta.filename;
+        let _: String = MailAttachmentMeta.content_type;
+        let _: u32 = MailAttachmentMeta.size_bytes;
+        let _: Option<String> = MailAttachmentMeta.content_id;
+        let _: bool = MailAttachmentMeta.is_inline;
+    }
+    {
+        let MailBindingStatus = None::<crate::api::mirrors::MailBindingStatus>.unwrap();
+        let _: bool = MailBindingStatus.bound;
+        let _: Option<String> = MailBindingStatus.email;
+        let _: i64 = MailBindingStatus.binding_epoch;
+    }
+    {
+        let MailComposeAttachment = None::<crate::api::mirrors::MailComposeAttachment>.unwrap();
+        let _: String = MailComposeAttachment.filename;
+        let _: Option<String> = MailComposeAttachment.content_type;
+        let _: String = MailComposeAttachment.path;
+    }
+    {
+        let MailComposeRequest = None::<crate::api::mirrors::MailComposeRequest>.unwrap();
+        let _: Vec<String> = MailComposeRequest.to;
+        let _: Vec<String> = MailComposeRequest.cc;
+        let _: String = MailComposeRequest.subject;
+        let _: String = MailComposeRequest.body;
+        let _: Option<crate::api::mirrors::MailTarget> = MailComposeRequest.reply_to_target;
+        let _: bool = MailComposeRequest.reply_all;
+        let _: Vec<crate::api::mirrors::MailComposeAttachment> = MailComposeRequest.attachments;
+    }
+    {
+        let MailDetail = None::<crate::api::mirrors::MailDetail>.unwrap();
+        let _: crate::api::mirrors::MailEnvelope = MailDetail.envelope;
+        let _: Vec<crate::api::mirrors::MailAddress> = MailDetail.cc;
+        let _: Vec<crate::api::mirrors::MailAddress> = MailDetail.reply_to;
+        let _: String = MailDetail.plain_text;
+        let _: Option<String> = MailDetail.text_body;
+        let _: Option<String> = MailDetail.html_body;
+        let _: Vec<crate::api::mirrors::MailInlineAsset> = MailDetail.inline_assets;
+        let _: Vec<crate::api::mirrors::MailAttachmentMeta> = MailDetail.attachments;
+        let _: bool = MailDetail.truncated_due_to_size;
+        let _: u32 = MailDetail.raw_size_bytes;
+    }
+    {
+        let MailDraftSaved = None::<crate::api::mirrors::MailDraftSaved>.unwrap();
+        let _: String = MailDraftSaved.folder;
+    }
+    {
+        let MailEnvelope = None::<crate::api::mirrors::MailEnvelope>.unwrap();
+        let _: crate::api::mirrors::MailTarget = MailEnvelope.target;
+        let _: Option<String> = MailEnvelope.message_id;
+        let _: String = MailEnvelope.subject;
+        let _: Vec<crate::api::mirrors::MailAddress> = MailEnvelope.from;
+        let _: Vec<crate::api::mirrors::MailAddress> = MailEnvelope.to;
+        let _: Option<i64> = MailEnvelope.date_unix_secs;
+        let _: bool = MailEnvelope.seen;
+        let _: bool = MailEnvelope.flagged;
+        let _: bool = MailEnvelope.has_attachments;
+        let _: u32 = MailEnvelope.size_bytes;
+    }
+    {
+        let MailFolder = None::<crate::api::mirrors::MailFolder>.unwrap();
+        let _: String = MailFolder.name;
+        let _: String = MailFolder.display_name;
+        let _: crate::api::mirrors::MailFolderKind = MailFolder.kind;
+        let _: u32 = MailFolder.unread_count;
+        let _: u32 = MailFolder.total_count;
+    }
+    {
+        let MailInboxSnapshot = None::<crate::api::mirrors::MailInboxSnapshot>.unwrap();
+        let _: String = MailInboxSnapshot.folder;
+        let _: u32 = MailInboxSnapshot.uid_validity;
+        let _: u32 = MailInboxSnapshot.total_count;
+        let _: u32 = MailInboxSnapshot.unread_count;
+        let _: Vec<crate::api::mirrors::MailEnvelope> = MailInboxSnapshot.items;
+        let _: Option<u32> = MailInboxSnapshot.next_before_uid;
+    }
+    {
+        let MailInlineAsset = None::<crate::api::mirrors::MailInlineAsset>.unwrap();
+        let _: String = MailInlineAsset.content_id;
+        let _: String = MailInlineAsset.content_type;
+        let _: Vec<u8> = MailInlineAsset.bytes;
+    }
+    {
+        let MailQuery = None::<crate::api::mirrors::MailQuery>.unwrap();
+        let _: String = MailQuery.folder;
+        let _: Option<u32> = MailQuery.before_uid;
+        let _: u32 = MailQuery.limit;
+        let _: Option<String> = MailQuery.keyword;
+    }
+    {
+        let MailReplyTemplate = None::<crate::api::mirrors::MailReplyTemplate>.unwrap();
+        let _: Vec<String> = MailReplyTemplate.to;
+        let _: Vec<String> = MailReplyTemplate.cc;
+        let _: String = MailReplyTemplate.subject;
+        let _: Option<String> = MailReplyTemplate.in_reply_to;
+        let _: Vec<String> = MailReplyTemplate.references;
+        let _: String = MailReplyTemplate.quoted_header;
+    }
+    {
+        let MailSendOutcome = None::<crate::api::mirrors::MailSendOutcome>.unwrap();
+        let _: crate::api::mirrors::MailSendStatus = MailSendOutcome.status;
+        let _: String = MailSendOutcome.message_id;
+    }
+    {
+        let MailTarget = None::<crate::api::mirrors::MailTarget>.unwrap();
+        let _: String = MailTarget.folder;
+        let _: u32 = MailTarget.uid_validity;
+        let _: u32 = MailTarget.uid;
+    }
+    {
+        let MailTrashOutcome = None::<crate::api::mirrors::MailTrashOutcome>.unwrap();
+        let _: crate::api::mirrors::MailTrashStatus = MailTrashOutcome.status;
+    }
+    {
         let NetworkProductUsage = None::<crate::api::mirrors::NetworkProductUsage>.unwrap();
         let _: String = NetworkProductUsage.product_name;
         let _: crate::api::mirrors::CampusAmount = NetworkProductUsage.used;
@@ -17566,6 +18539,8 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentConfig {
 impl SseDecode for crate::api::ai::agent::types::BridgeAgentConfirmation {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_mail =
+            <Option<crate::api::ai::agent::types::BridgeAgentMailDraft>>::sse_decode(deserializer);
         let mut var_fileWrite = <Option<
             crate::api::ai::agent::types::BridgeAgentConfirmationFileWrite,
         >>::sse_decode(deserializer);
@@ -17577,6 +18552,7 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentConfirmation {
         let mut var_agenda =
             <Option<crate::api::mirrors::ConfirmationAgenda>>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeAgentConfirmation {
+            mail: var_mail,
             file_write: var_fileWrite,
             target: var_target,
             conflicts: var_conflicts,
@@ -17702,6 +18678,22 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentEventKind {
     }
 }
 
+impl SseDecode for crate::api::ai::agent::types::BridgeAgentMailDraft {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_sender = <String>::sse_decode(deserializer);
+        let mut var_bindingEpoch = <i64>::sse_decode(deserializer);
+        let mut var_send = <bool>::sse_decode(deserializer);
+        let mut var_request = <crate::api::mirrors::MailComposeRequest>::sse_decode(deserializer);
+        return crate::api::ai::agent::types::BridgeAgentMailDraft {
+            sender: var_sender,
+            binding_epoch: var_bindingEpoch,
+            send: var_send,
+            request: var_request,
+        };
+    }
+}
+
 impl SseDecode for crate::api::ai::agent::types::BridgeAgentNeed {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -17761,6 +18753,8 @@ impl SseDecode for crate::api::ai::history::BridgeAgentOutcome {
 impl SseDecode for crate::api::ai::agent::types::BridgeAgentReceiptView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_mailStatus =
+            <Option<crate::api::mirrors::MailSendStatus>>::sse_decode(deserializer);
         let mut var_actionLabel = <String>::sse_decode(deserializer);
         let mut var_tool = <String>::sse_decode(deserializer);
         let mut var_operation = <i64>::sse_decode(deserializer);
@@ -17771,6 +18765,7 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentReceiptView {
         let mut var_reason = <Option<String>>::sse_decode(deserializer);
         let mut var_agendaId = <Option<String>>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeAgentReceiptView {
+            mail_status: var_mailStatus,
             action_label: var_actionLabel,
             tool: var_tool,
             operation: var_operation,
@@ -21158,6 +22153,7 @@ impl SseDecode for crate::api::mirrors::Feature {
             22 => crate::api::mirrors::Feature::LibraryLoans,
             23 => crate::api::mirrors::Feature::Dormitory,
             24 => crate::api::mirrors::Feature::Repair,
+            25 => crate::api::mirrors::Feature::Mail,
             _ => unreachable!("Invalid variant for Feature: {}", inner),
         };
     }
@@ -23361,6 +24357,86 @@ impl SseDecode for Vec<Vec<u8>> {
     }
 }
 
+impl SseDecode for Vec<crate::api::mirrors::MailAddress> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::mirrors::MailAddress>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::mirrors::MailAttachmentMeta> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::mirrors::MailAttachmentMeta>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::mirrors::MailComposeAttachment> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::mirrors::MailComposeAttachment>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::mirrors::MailEnvelope> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::mirrors::MailEnvelope>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::mirrors::MailFolder> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::mirrors::MailFolder>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::mirrors::MailInlineAsset> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::mirrors::MailInlineAsset>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::mirrors::NetworkProductUsage> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -23740,6 +24816,321 @@ impl SseDecode for crate::api::mirrors::LoginReadiness {
     }
 }
 
+impl SseDecode for crate::api::mirrors::MailAddress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <Option<String>>::sse_decode(deserializer);
+        let mut var_address = <String>::sse_decode(deserializer);
+        return crate::api::mirrors::MailAddress {
+            name: var_name,
+            address: var_address,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailAttachmentMeta {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_index = <u32>::sse_decode(deserializer);
+        let mut var_filename = <String>::sse_decode(deserializer);
+        let mut var_contentType = <String>::sse_decode(deserializer);
+        let mut var_sizeBytes = <u32>::sse_decode(deserializer);
+        let mut var_contentId = <Option<String>>::sse_decode(deserializer);
+        let mut var_isInline = <bool>::sse_decode(deserializer);
+        return crate::api::mirrors::MailAttachmentMeta {
+            index: var_index,
+            filename: var_filename,
+            content_type: var_contentType,
+            size_bytes: var_sizeBytes,
+            content_id: var_contentId,
+            is_inline: var_isInline,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailBindingStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_bound = <bool>::sse_decode(deserializer);
+        let mut var_email = <Option<String>>::sse_decode(deserializer);
+        let mut var_bindingEpoch = <i64>::sse_decode(deserializer);
+        return crate::api::mirrors::MailBindingStatus {
+            bound: var_bound,
+            email: var_email,
+            binding_epoch: var_bindingEpoch,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailComposeAttachment {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_filename = <String>::sse_decode(deserializer);
+        let mut var_contentType = <Option<String>>::sse_decode(deserializer);
+        let mut var_path = <String>::sse_decode(deserializer);
+        return crate::api::mirrors::MailComposeAttachment {
+            filename: var_filename,
+            content_type: var_contentType,
+            path: var_path,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailComposeRequest {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_to = <Vec<String>>::sse_decode(deserializer);
+        let mut var_cc = <Vec<String>>::sse_decode(deserializer);
+        let mut var_subject = <String>::sse_decode(deserializer);
+        let mut var_body = <String>::sse_decode(deserializer);
+        let mut var_replyToTarget =
+            <Option<crate::api::mirrors::MailTarget>>::sse_decode(deserializer);
+        let mut var_replyAll = <bool>::sse_decode(deserializer);
+        let mut var_attachments =
+            <Vec<crate::api::mirrors::MailComposeAttachment>>::sse_decode(deserializer);
+        return crate::api::mirrors::MailComposeRequest {
+            to: var_to,
+            cc: var_cc,
+            subject: var_subject,
+            body: var_body,
+            reply_to_target: var_replyToTarget,
+            reply_all: var_replyAll,
+            attachments: var_attachments,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailDetail {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_envelope = <crate::api::mirrors::MailEnvelope>::sse_decode(deserializer);
+        let mut var_cc = <Vec<crate::api::mirrors::MailAddress>>::sse_decode(deserializer);
+        let mut var_replyTo = <Vec<crate::api::mirrors::MailAddress>>::sse_decode(deserializer);
+        let mut var_plainText = <String>::sse_decode(deserializer);
+        let mut var_textBody = <Option<String>>::sse_decode(deserializer);
+        let mut var_htmlBody = <Option<String>>::sse_decode(deserializer);
+        let mut var_inlineAssets =
+            <Vec<crate::api::mirrors::MailInlineAsset>>::sse_decode(deserializer);
+        let mut var_attachments =
+            <Vec<crate::api::mirrors::MailAttachmentMeta>>::sse_decode(deserializer);
+        let mut var_truncatedDueToSize = <bool>::sse_decode(deserializer);
+        let mut var_rawSizeBytes = <u32>::sse_decode(deserializer);
+        return crate::api::mirrors::MailDetail {
+            envelope: var_envelope,
+            cc: var_cc,
+            reply_to: var_replyTo,
+            plain_text: var_plainText,
+            text_body: var_textBody,
+            html_body: var_htmlBody,
+            inline_assets: var_inlineAssets,
+            attachments: var_attachments,
+            truncated_due_to_size: var_truncatedDueToSize,
+            raw_size_bytes: var_rawSizeBytes,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailDraftSaved {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_folder = <String>::sse_decode(deserializer);
+        return crate::api::mirrors::MailDraftSaved { folder: var_folder };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailEnvelope {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_target = <crate::api::mirrors::MailTarget>::sse_decode(deserializer);
+        let mut var_messageId = <Option<String>>::sse_decode(deserializer);
+        let mut var_subject = <String>::sse_decode(deserializer);
+        let mut var_from = <Vec<crate::api::mirrors::MailAddress>>::sse_decode(deserializer);
+        let mut var_to = <Vec<crate::api::mirrors::MailAddress>>::sse_decode(deserializer);
+        let mut var_dateUnixSecs = <Option<i64>>::sse_decode(deserializer);
+        let mut var_seen = <bool>::sse_decode(deserializer);
+        let mut var_flagged = <bool>::sse_decode(deserializer);
+        let mut var_hasAttachments = <bool>::sse_decode(deserializer);
+        let mut var_sizeBytes = <u32>::sse_decode(deserializer);
+        return crate::api::mirrors::MailEnvelope {
+            target: var_target,
+            message_id: var_messageId,
+            subject: var_subject,
+            from: var_from,
+            to: var_to,
+            date_unix_secs: var_dateUnixSecs,
+            seen: var_seen,
+            flagged: var_flagged,
+            has_attachments: var_hasAttachments,
+            size_bytes: var_sizeBytes,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailFolder {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_displayName = <String>::sse_decode(deserializer);
+        let mut var_kind = <crate::api::mirrors::MailFolderKind>::sse_decode(deserializer);
+        let mut var_unreadCount = <u32>::sse_decode(deserializer);
+        let mut var_totalCount = <u32>::sse_decode(deserializer);
+        return crate::api::mirrors::MailFolder {
+            name: var_name,
+            display_name: var_displayName,
+            kind: var_kind,
+            unread_count: var_unreadCount,
+            total_count: var_totalCount,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailFolderKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::mirrors::MailFolderKind::Inbox,
+            1 => crate::api::mirrors::MailFolderKind::Sent,
+            2 => crate::api::mirrors::MailFolderKind::Drafts,
+            3 => crate::api::mirrors::MailFolderKind::Trash,
+            4 => crate::api::mirrors::MailFolderKind::Junk,
+            5 => crate::api::mirrors::MailFolderKind::Custom,
+            _ => unreachable!("Invalid variant for MailFolderKind: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailInboxSnapshot {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_folder = <String>::sse_decode(deserializer);
+        let mut var_uidValidity = <u32>::sse_decode(deserializer);
+        let mut var_totalCount = <u32>::sse_decode(deserializer);
+        let mut var_unreadCount = <u32>::sse_decode(deserializer);
+        let mut var_items = <Vec<crate::api::mirrors::MailEnvelope>>::sse_decode(deserializer);
+        let mut var_nextBeforeUid = <Option<u32>>::sse_decode(deserializer);
+        return crate::api::mirrors::MailInboxSnapshot {
+            folder: var_folder,
+            uid_validity: var_uidValidity,
+            total_count: var_totalCount,
+            unread_count: var_unreadCount,
+            items: var_items,
+            next_before_uid: var_nextBeforeUid,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailInlineAsset {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_contentId = <String>::sse_decode(deserializer);
+        let mut var_contentType = <String>::sse_decode(deserializer);
+        let mut var_bytes = <Vec<u8>>::sse_decode(deserializer);
+        return crate::api::mirrors::MailInlineAsset {
+            content_id: var_contentId,
+            content_type: var_contentType,
+            bytes: var_bytes,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailQuery {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_folder = <String>::sse_decode(deserializer);
+        let mut var_beforeUid = <Option<u32>>::sse_decode(deserializer);
+        let mut var_limit = <u32>::sse_decode(deserializer);
+        let mut var_keyword = <Option<String>>::sse_decode(deserializer);
+        return crate::api::mirrors::MailQuery {
+            folder: var_folder,
+            before_uid: var_beforeUid,
+            limit: var_limit,
+            keyword: var_keyword,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailReplyTemplate {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_to = <Vec<String>>::sse_decode(deserializer);
+        let mut var_cc = <Vec<String>>::sse_decode(deserializer);
+        let mut var_subject = <String>::sse_decode(deserializer);
+        let mut var_inReplyTo = <Option<String>>::sse_decode(deserializer);
+        let mut var_references = <Vec<String>>::sse_decode(deserializer);
+        let mut var_quotedHeader = <String>::sse_decode(deserializer);
+        return crate::api::mirrors::MailReplyTemplate {
+            to: var_to,
+            cc: var_cc,
+            subject: var_subject,
+            in_reply_to: var_inReplyTo,
+            references: var_references,
+            quoted_header: var_quotedHeader,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailSendOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_status = <crate::api::mirrors::MailSendStatus>::sse_decode(deserializer);
+        let mut var_messageId = <String>::sse_decode(deserializer);
+        return crate::api::mirrors::MailSendOutcome {
+            status: var_status,
+            message_id: var_messageId,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailSendStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::mirrors::MailSendStatus::Sent,
+            1 => crate::api::mirrors::MailSendStatus::SentWithoutSavedCopy,
+            2 => crate::api::mirrors::MailSendStatus::SentCopyUncertain,
+            3 => crate::api::mirrors::MailSendStatus::OutcomeUnknown,
+            _ => unreachable!("Invalid variant for MailSendStatus: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailTarget {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_folder = <String>::sse_decode(deserializer);
+        let mut var_uidValidity = <u32>::sse_decode(deserializer);
+        let mut var_uid = <u32>::sse_decode(deserializer);
+        return crate::api::mirrors::MailTarget {
+            folder: var_folder,
+            uid_validity: var_uidValidity,
+            uid: var_uid,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailTrashOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_status = <crate::api::mirrors::MailTrashStatus>::sse_decode(deserializer);
+        return crate::api::mirrors::MailTrashOutcome { status: var_status };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::MailTrashStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::mirrors::MailTrashStatus::Moved,
+            1 => crate::api::mirrors::MailTrashStatus::FailedBeforeCopy,
+            2 => crate::api::mirrors::MailTrashStatus::PartialOrUnknown,
+            _ => unreachable!("Invalid variant for MailTrashStatus: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::mirrors::MeterKind {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -24052,6 +25443,19 @@ impl SseDecode for Option<crate::api::ai::agent::types::BridgeAgentConfirmationF
                 <crate::api::ai::agent::types::BridgeAgentConfirmationFileWrite>::sse_decode(
                     deserializer,
                 ),
+            );
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::ai::agent::types::BridgeAgentMailDraft> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <crate::api::ai::agent::types::BridgeAgentMailDraft>::sse_decode(deserializer),
             );
         } else {
             return None;
@@ -24693,6 +26097,30 @@ impl SseDecode for Option<crate::api::mirrors::IhomeEvaluation> {
     }
 }
 
+impl SseDecode for Option<crate::api::mirrors::MailSendStatus> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::mirrors::MailSendStatus>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::mirrors::MailTarget> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::mirrors::MailTarget>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::mirrors::PortalProfile> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -25000,6 +26428,25 @@ impl SseDecode
 
 impl SseDecode
     for Option<(
+        Vec<crate::api::mirrors::MailFolder>,
+        crate::api::read::BridgeReadMeta,
+    )>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<(
+                Vec<crate::api::mirrors::MailFolder>,
+                crate::api::read::BridgeReadMeta,
+            )>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode
+    for Option<(
         Vec<crate::api::mirrors::SigninClass>,
         crate::api::read::BridgeReadMeta,
     )>
@@ -25047,6 +26494,25 @@ impl SseDecode
         if (<bool>::sse_decode(deserializer)) {
             return Some(<(
                 Vec<crate::api::mirrors::Week>,
+                crate::api::read::BridgeReadMeta,
+            )>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode
+    for Option<(
+        crate::api::mirrors::MailInboxSnapshot,
+        crate::api::read::BridgeReadMeta,
+    )>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<(
+                crate::api::mirrors::MailInboxSnapshot,
                 crate::api::read::BridgeReadMeta,
             )>::sse_decode(deserializer));
         } else {
@@ -26319,6 +27785,20 @@ impl SseDecode
 
 impl SseDecode
     for (
+        Vec<crate::api::mirrors::MailFolder>,
+        crate::api::read::BridgeReadMeta,
+    )
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <Vec<crate::api::mirrors::MailFolder>>::sse_decode(deserializer);
+        let mut var_field1 = <crate::api::read::BridgeReadMeta>::sse_decode(deserializer);
+        return (var_field0, var_field1);
+    }
+}
+
+impl SseDecode
+    for (
         Vec<crate::api::mirrors::RepairOption>,
         crate::api::read::BridgeReadMeta,
     )
@@ -26396,6 +27876,20 @@ impl SseDecode
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_field0 = <Vec<crate::api::mirrors::Week>>::sse_decode(deserializer);
+        let mut var_field1 = <crate::api::read::BridgeReadMeta>::sse_decode(deserializer);
+        return (var_field0, var_field1);
+    }
+}
+
+impl SseDecode
+    for (
+        crate::api::mirrors::MailInboxSnapshot,
+        crate::api::read::BridgeReadMeta,
+    )
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <crate::api::mirrors::MailInboxSnapshot>::sse_decode(deserializer);
         let mut var_field1 = <crate::api::read::BridgeReadMeta>::sse_decode(deserializer);
         return (var_field0, var_field1);
     }
@@ -28019,63 +29513,77 @@ fn pde_ffi_dispatcher_primary_impl(
 166 => wire__crate__api__client__BridgeClient_library_loans_impl(port, ptr, rust_vec_len, data_len),
 167 => wire__crate__api__client__BridgeClient_login_impl(port, ptr, rust_vec_len, data_len),
 168 => wire__crate__api__client__BridgeClient_logout_impl(port, ptr, rust_vec_len, data_len),
-169 => wire__crate__api__client__BridgeClient_network_usage_impl(port, ptr, rust_vec_len, data_len),
-172 => wire__crate__api__client__BridgeClient_open_impl(port, ptr, rust_vec_len, data_len),
-174 => wire__crate__api__client__BridgeClient_open_cgyy_lock_display_impl(port, ptr, rust_vec_len, data_len),
-176 => wire__crate__api__client__BridgeClient_portal_profile_impl(port, ptr, rust_vec_len, data_len),
-177 => wire__crate__api__client__BridgeClient_preflight_cgyy_reservation_impl(port, ptr, rust_vec_len, data_len),
-178 => wire__crate__api__client__BridgeClient_preflight_library_loan_renew_impl(port, ptr, rust_vec_len, data_len),
-179 => wire__crate__api__client__BridgeClient_prepare_classroom_slide_export_with_progress_impl(port, ptr, rust_vec_len, data_len),
-181 => wire__crate__api__client__BridgeClient_prepare_signin_scan_impl(port, ptr, rust_vec_len, data_len),
-183 => wire__crate__api__client__BridgeClient_read_cgyy_lock_display_impl(port, ptr, rust_vec_len, data_len),
-184 => wire__crate__api__client__BridgeClient_read_course_hub_schedule_cached_impl(port, ptr, rust_vec_len, data_len),
-185 => wire__crate__api__client__BridgeClient_read_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
-186 => wire__crate__api__client__BridgeClient_read_judge_overrides_impl(port, ptr, rust_vec_len, data_len),
-187 => wire__crate__api__client__BridgeClient_reauthenticate_ibuaa_impl(port, ptr, rust_vec_len, data_len),
-188 => wire__crate__api__client__BridgeClient_refresh_interactive_captcha_impl(port, ptr, rust_vec_len, data_len),
-189 => wire__crate__api__client__BridgeClient_repair_buildings_impl(port, ptr, rust_vec_len, data_len),
-190 => wire__crate__api__client__BridgeClient_repair_campuses_impl(port, ptr, rust_vec_len, data_len),
-191 => wire__crate__api__client__BridgeClient_repair_communities_impl(port, ptr, rust_vec_len, data_len),
-192 => wire__crate__api__client__BridgeClient_repair_create_impl(port, ptr, rust_vec_len, data_len),
-193 => wire__crate__api__client__BridgeClient_repair_detail_impl(port, ptr, rust_vec_len, data_len),
-194 => wire__crate__api__client__BridgeClient_repair_list_impl(port, ptr, rust_vec_len, data_len),
-195 => wire__crate__api__client__BridgeClient_repair_photo_impl(port, ptr, rust_vec_len, data_len),
-196 => wire__crate__api__client__BridgeClient_repair_repair_form_impl(port, ptr, rust_vec_len, data_len),
-197 => wire__crate__api__client__BridgeClient_repair_request_form_impl(port, ptr, rust_vec_len, data_len),
-198 => wire__crate__api__client__BridgeClient_repair_review_impl(port, ptr, rust_vec_len, data_len),
-199 => wire__crate__api__client__BridgeClient_repair_review_submit_impl(port, ptr, rust_vec_len, data_len),
-200 => wire__crate__api__client__BridgeClient_reset_network_routing_impl(port, ptr, rust_vec_len, data_len),
-203 => wire__crate__api__client__BridgeClient_scan_schedule_import_impl(port, ptr, rust_vec_len, data_len),
-204 => wire__crate__api__client__BridgeClient_schedule_today_impl(port, ptr, rust_vec_len, data_len),
-205 => wire__crate__api__client__BridgeClient_schedule_week_impl(port, ptr, rust_vec_len, data_len),
-206 => wire__crate__api__client__BridgeClient_schedule_weeks_impl(port, ptr, rust_vec_len, data_len),
-207 => wire__crate__api__client__BridgeClient_set_campus_preference_impl(port, ptr, rust_vec_len, data_len),
-208 => wire__crate__api__client__BridgeClient_set_judge_link_impl(port, ptr, rust_vec_len, data_len),
-210 => wire__crate__api__client__BridgeClient_signin_qr_impl(port, ptr, rust_vec_len, data_len),
-211 => wire__crate__api__client__BridgeClient_signin_today_impl(port, ptr, rust_vec_len, data_len),
-212 => wire__crate__api__client__BridgeClient_spoc_assignment_impl(port, ptr, rust_vec_len, data_len),
-213 => wire__crate__api__client__BridgeClient_spoc_assignments_impl(port, ptr, rust_vec_len, data_len),
-214 => wire__crate__api__client__BridgeClient_spoc_classroom_catalog_impl(port, ptr, rust_vec_len, data_len),
-215 => wire__crate__api__client__BridgeClient_spoc_classroom_session_impl(port, ptr, rust_vec_len, data_len),
-216 => wire__crate__api__client__BridgeClient_spoc_classroom_slides_impl(port, ptr, rust_vec_len, data_len),
-217 => wire__crate__api__client__BridgeClient_spoc_classroom_summary_impl(port, ptr, rust_vec_len, data_len),
-218 => wire__crate__api__client__BridgeClient_spoc_classroom_transcript_impl(port, ptr, rust_vec_len, data_len),
-219 => wire__crate__api__client__BridgeClient_spoc_course_files_impl(port, ptr, rust_vec_len, data_len),
-220 => wire__crate__api__client__BridgeClient_spoc_courses_impl(port, ptr, rust_vec_len, data_len),
-221 => wire__crate__api__client__BridgeClient_spoc_download_impl(port, ptr, rust_vec_len, data_len),
-222 => wire__crate__api__client__BridgeClient_spoc_download_course_zip_impl(port, ptr, rust_vec_len, data_len),
-223 => wire__crate__api__client__BridgeClient_spoc_submit_assignment_impl(port, ptr, rust_vec_len, data_len),
-224 => wire__crate__api__client__BridgeClient_submit_interactive_login_impl(port, ptr, rust_vec_len, data_len),
-225 => wire__crate__api__client__BridgeClient_subscribe_events_impl(port, ptr, rust_vec_len, data_len),
-226 => wire__crate__api__client__BridgeClient_sync_agenda_impl(port, ptr, rust_vec_len, data_len),
-227 => wire__crate__api__client__BridgeClient_update_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
-228 => wire__crate__api__client__BridgeClient_user_profile_impl(port, ptr, rust_vec_len, data_len),
-229 => wire__crate__api__client__BridgeClient_ygdk_overview_impl(port, ptr, rust_vec_len, data_len),
-230 => wire__crate__api__client__BridgeClient_ygdk_records_impl(port, ptr, rust_vec_len, data_len),
-231 => wire__crate__api__client__BridgeClient_ygdk_submit_impl(port, ptr, rust_vec_len, data_len),
-242 => wire__crate__api__agenda__agenda_teaching_week_rule_impl(port, ptr, rust_vec_len, data_len),
-243 => wire__crate__api__ai__probe__bridge_ai_reasoning_effort_default_impl(port, ptr, rust_vec_len, data_len),
-248 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+169 => wire__crate__api__client__BridgeClient_mail_binding_status_impl(port, ptr, rust_vec_len, data_len),
+170 => wire__crate__api__client__BridgeClient_mail_clear_credential_impl(port, ptr, rust_vec_len, data_len),
+171 => wire__crate__api__client__BridgeClient_mail_detail_impl(port, ptr, rust_vec_len, data_len),
+172 => wire__crate__api__client__BridgeClient_mail_download_attachment_impl(port, ptr, rust_vec_len, data_len),
+173 => wire__crate__api__client__BridgeClient_mail_folders_impl(port, ptr, rust_vec_len, data_len),
+174 => wire__crate__api__client__BridgeClient_mail_list_impl(port, ptr, rust_vec_len, data_len),
+175 => wire__crate__api__client__BridgeClient_mail_move_to_trash_impl(port, ptr, rust_vec_len, data_len),
+176 => wire__crate__api__client__BridgeClient_mail_reply_template_impl(port, ptr, rust_vec_len, data_len),
+177 => wire__crate__api__client__BridgeClient_mail_save_draft_impl(port, ptr, rust_vec_len, data_len),
+178 => wire__crate__api__client__BridgeClient_mail_send_impl(port, ptr, rust_vec_len, data_len),
+179 => wire__crate__api__client__BridgeClient_mail_set_credential_impl(port, ptr, rust_vec_len, data_len),
+180 => wire__crate__api__client__BridgeClient_mail_set_flagged_impl(port, ptr, rust_vec_len, data_len),
+181 => wire__crate__api__client__BridgeClient_mail_set_seen_impl(port, ptr, rust_vec_len, data_len),
+182 => wire__crate__api__client__BridgeClient_mail_verify_and_bind_impl(port, ptr, rust_vec_len, data_len),
+183 => wire__crate__api__client__BridgeClient_network_usage_impl(port, ptr, rust_vec_len, data_len),
+186 => wire__crate__api__client__BridgeClient_open_impl(port, ptr, rust_vec_len, data_len),
+188 => wire__crate__api__client__BridgeClient_open_cgyy_lock_display_impl(port, ptr, rust_vec_len, data_len),
+190 => wire__crate__api__client__BridgeClient_portal_profile_impl(port, ptr, rust_vec_len, data_len),
+191 => wire__crate__api__client__BridgeClient_preflight_cgyy_reservation_impl(port, ptr, rust_vec_len, data_len),
+192 => wire__crate__api__client__BridgeClient_preflight_library_loan_renew_impl(port, ptr, rust_vec_len, data_len),
+193 => wire__crate__api__client__BridgeClient_prepare_classroom_slide_export_with_progress_impl(port, ptr, rust_vec_len, data_len),
+195 => wire__crate__api__client__BridgeClient_prepare_signin_scan_impl(port, ptr, rust_vec_len, data_len),
+197 => wire__crate__api__client__BridgeClient_read_cgyy_lock_display_impl(port, ptr, rust_vec_len, data_len),
+198 => wire__crate__api__client__BridgeClient_read_course_hub_schedule_cached_impl(port, ptr, rust_vec_len, data_len),
+199 => wire__crate__api__client__BridgeClient_read_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
+200 => wire__crate__api__client__BridgeClient_read_judge_overrides_impl(port, ptr, rust_vec_len, data_len),
+201 => wire__crate__api__client__BridgeClient_reauthenticate_ibuaa_impl(port, ptr, rust_vec_len, data_len),
+202 => wire__crate__api__client__BridgeClient_refresh_interactive_captcha_impl(port, ptr, rust_vec_len, data_len),
+203 => wire__crate__api__client__BridgeClient_repair_buildings_impl(port, ptr, rust_vec_len, data_len),
+204 => wire__crate__api__client__BridgeClient_repair_campuses_impl(port, ptr, rust_vec_len, data_len),
+205 => wire__crate__api__client__BridgeClient_repair_communities_impl(port, ptr, rust_vec_len, data_len),
+206 => wire__crate__api__client__BridgeClient_repair_create_impl(port, ptr, rust_vec_len, data_len),
+207 => wire__crate__api__client__BridgeClient_repair_detail_impl(port, ptr, rust_vec_len, data_len),
+208 => wire__crate__api__client__BridgeClient_repair_list_impl(port, ptr, rust_vec_len, data_len),
+209 => wire__crate__api__client__BridgeClient_repair_photo_impl(port, ptr, rust_vec_len, data_len),
+210 => wire__crate__api__client__BridgeClient_repair_repair_form_impl(port, ptr, rust_vec_len, data_len),
+211 => wire__crate__api__client__BridgeClient_repair_request_form_impl(port, ptr, rust_vec_len, data_len),
+212 => wire__crate__api__client__BridgeClient_repair_review_impl(port, ptr, rust_vec_len, data_len),
+213 => wire__crate__api__client__BridgeClient_repair_review_submit_impl(port, ptr, rust_vec_len, data_len),
+214 => wire__crate__api__client__BridgeClient_reset_network_routing_impl(port, ptr, rust_vec_len, data_len),
+217 => wire__crate__api__client__BridgeClient_scan_schedule_import_impl(port, ptr, rust_vec_len, data_len),
+218 => wire__crate__api__client__BridgeClient_schedule_today_impl(port, ptr, rust_vec_len, data_len),
+219 => wire__crate__api__client__BridgeClient_schedule_week_impl(port, ptr, rust_vec_len, data_len),
+220 => wire__crate__api__client__BridgeClient_schedule_weeks_impl(port, ptr, rust_vec_len, data_len),
+221 => wire__crate__api__client__BridgeClient_set_campus_preference_impl(port, ptr, rust_vec_len, data_len),
+222 => wire__crate__api__client__BridgeClient_set_judge_link_impl(port, ptr, rust_vec_len, data_len),
+224 => wire__crate__api__client__BridgeClient_signin_qr_impl(port, ptr, rust_vec_len, data_len),
+225 => wire__crate__api__client__BridgeClient_signin_today_impl(port, ptr, rust_vec_len, data_len),
+226 => wire__crate__api__client__BridgeClient_spoc_assignment_impl(port, ptr, rust_vec_len, data_len),
+227 => wire__crate__api__client__BridgeClient_spoc_assignments_impl(port, ptr, rust_vec_len, data_len),
+228 => wire__crate__api__client__BridgeClient_spoc_classroom_catalog_impl(port, ptr, rust_vec_len, data_len),
+229 => wire__crate__api__client__BridgeClient_spoc_classroom_session_impl(port, ptr, rust_vec_len, data_len),
+230 => wire__crate__api__client__BridgeClient_spoc_classroom_slides_impl(port, ptr, rust_vec_len, data_len),
+231 => wire__crate__api__client__BridgeClient_spoc_classroom_summary_impl(port, ptr, rust_vec_len, data_len),
+232 => wire__crate__api__client__BridgeClient_spoc_classroom_transcript_impl(port, ptr, rust_vec_len, data_len),
+233 => wire__crate__api__client__BridgeClient_spoc_course_files_impl(port, ptr, rust_vec_len, data_len),
+234 => wire__crate__api__client__BridgeClient_spoc_courses_impl(port, ptr, rust_vec_len, data_len),
+235 => wire__crate__api__client__BridgeClient_spoc_download_impl(port, ptr, rust_vec_len, data_len),
+236 => wire__crate__api__client__BridgeClient_spoc_download_course_zip_impl(port, ptr, rust_vec_len, data_len),
+237 => wire__crate__api__client__BridgeClient_spoc_submit_assignment_impl(port, ptr, rust_vec_len, data_len),
+238 => wire__crate__api__client__BridgeClient_submit_interactive_login_impl(port, ptr, rust_vec_len, data_len),
+239 => wire__crate__api__client__BridgeClient_subscribe_events_impl(port, ptr, rust_vec_len, data_len),
+240 => wire__crate__api__client__BridgeClient_sync_agenda_impl(port, ptr, rust_vec_len, data_len),
+241 => wire__crate__api__client__BridgeClient_update_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
+242 => wire__crate__api__client__BridgeClient_user_profile_impl(port, ptr, rust_vec_len, data_len),
+243 => wire__crate__api__client__BridgeClient_ygdk_overview_impl(port, ptr, rust_vec_len, data_len),
+244 => wire__crate__api__client__BridgeClient_ygdk_records_impl(port, ptr, rust_vec_len, data_len),
+245 => wire__crate__api__client__BridgeClient_ygdk_submit_impl(port, ptr, rust_vec_len, data_len),
+256 => wire__crate__api__agenda__agenda_teaching_week_rule_impl(port, ptr, rust_vec_len, data_len),
+257 => wire__crate__api__ai__probe__bridge_ai_reasoning_effort_default_impl(port, ptr, rust_vec_len, data_len),
+262 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -28108,29 +29616,29 @@ fn pde_ffi_dispatcher_sync_impl(
 111 => wire__crate__api__client__BridgeClient_capture_agenda_sync_scope_impl(ptr, rust_vec_len, data_len),
 131 => wire__crate__api__client__BridgeClient_decline_l0b_credential_transient_impl(ptr, rust_vec_len, data_len),
 143 => wire__crate__api__client__BridgeClient_format_classroom_notes_impl(ptr, rust_vec_len, data_len),
-170 => wire__crate__api__client__BridgeClient_on_foreground_resumed_impl(ptr, rust_vec_len, data_len),
-171 => wire__crate__api__client__BridgeClient_on_network_changed_impl(ptr, rust_vec_len, data_len),
-173 => wire__crate__api__client__BridgeClient_open_account_impl(ptr, rust_vec_len, data_len),
-175 => wire__crate__api__client__BridgeClient_parse_signin_scan_qr_impl(ptr, rust_vec_len, data_len),
-180 => wire__crate__api__client__BridgeClient_prepare_manual_retry_impl(ptr, rust_vec_len, data_len),
-182 => wire__crate__api__client__BridgeClient_raw_diagnostics_enabled_impl(ptr, rust_vec_len, data_len),
-201 => wire__crate__api__client__BridgeClient_respond_l0b_credential_impl(ptr, rust_vec_len, data_len),
-202 => wire__crate__api__client__BridgeClient_revoke_account_generation_impl(ptr, rust_vec_len, data_len),
-209 => wire__crate__api__client__BridgeClient_set_raw_diagnostics_enabled_impl(ptr, rust_vec_len, data_len),
-232 => wire__crate__api__write__signin__BridgeSigninScanPreparation_cancel_impl(ptr, rust_vec_len, data_len),
-233 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_can_fallback_mirror_impl(ptr, rust_vec_len, data_len),
-234 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_code_impl(ptr, rust_vec_len, data_len),
-235 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_downloaded_bytes_impl(ptr, rust_vec_len, data_len),
-236 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_file_path_impl(ptr, rust_vec_len, data_len),
-237 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_kind_impl(ptr, rust_vec_len, data_len),
-238 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_message_impl(ptr, rust_vec_len, data_len),
-239 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_source_impl(ptr, rust_vec_len, data_len),
-240 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_speed_bytes_per_sec_impl(ptr, rust_vec_len, data_len),
-241 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_total_bytes_impl(ptr, rust_vec_len, data_len),
-244 => wire__crate__api__simple__bridge_hello_impl(ptr, rust_vec_len, data_len),
-245 => wire__crate__api__read__cgyy_order_state_impl(ptr, rust_vec_len, data_len),
-246 => wire__crate__api__read__combine_graduate_grade_statistics_impl(ptr, rust_vec_len, data_len),
-247 => wire__crate__api__read__combine_undergraduate_grade_statistics_impl(ptr, rust_vec_len, data_len),
+184 => wire__crate__api__client__BridgeClient_on_foreground_resumed_impl(ptr, rust_vec_len, data_len),
+185 => wire__crate__api__client__BridgeClient_on_network_changed_impl(ptr, rust_vec_len, data_len),
+187 => wire__crate__api__client__BridgeClient_open_account_impl(ptr, rust_vec_len, data_len),
+189 => wire__crate__api__client__BridgeClient_parse_signin_scan_qr_impl(ptr, rust_vec_len, data_len),
+194 => wire__crate__api__client__BridgeClient_prepare_manual_retry_impl(ptr, rust_vec_len, data_len),
+196 => wire__crate__api__client__BridgeClient_raw_diagnostics_enabled_impl(ptr, rust_vec_len, data_len),
+215 => wire__crate__api__client__BridgeClient_respond_l0b_credential_impl(ptr, rust_vec_len, data_len),
+216 => wire__crate__api__client__BridgeClient_revoke_account_generation_impl(ptr, rust_vec_len, data_len),
+223 => wire__crate__api__client__BridgeClient_set_raw_diagnostics_enabled_impl(ptr, rust_vec_len, data_len),
+246 => wire__crate__api__write__signin__BridgeSigninScanPreparation_cancel_impl(ptr, rust_vec_len, data_len),
+247 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_can_fallback_mirror_impl(ptr, rust_vec_len, data_len),
+248 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_code_impl(ptr, rust_vec_len, data_len),
+249 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_downloaded_bytes_impl(ptr, rust_vec_len, data_len),
+250 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_file_path_impl(ptr, rust_vec_len, data_len),
+251 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_kind_impl(ptr, rust_vec_len, data_len),
+252 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_message_impl(ptr, rust_vec_len, data_len),
+253 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_source_impl(ptr, rust_vec_len, data_len),
+254 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_speed_bytes_per_sec_impl(ptr, rust_vec_len, data_len),
+255 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_total_bytes_impl(ptr, rust_vec_len, data_len),
+258 => wire__crate__api__simple__bridge_hello_impl(ptr, rust_vec_len, data_len),
+259 => wire__crate__api__read__cgyy_order_state_impl(ptr, rust_vec_len, data_len),
+260 => wire__crate__api__read__combine_graduate_grade_statistics_impl(ptr, rust_vec_len, data_len),
+261 => wire__crate__api__read__combine_undergraduate_grade_statistics_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -29892,6 +31400,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentConfirmation {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.mail.into_into_dart().into_dart(),
             self.file_write.into_into_dart().into_dart(),
             self.target.into_into_dart().into_dart(),
             self.conflicts.into_into_dart().into_dart(),
@@ -30036,6 +31545,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentMailDraft {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.sender.into_into_dart().into_dart(),
+            self.binding_epoch.into_into_dart().into_dart(),
+            self.send.into_into_dart().into_dart(),
+            self.request.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ai::agent::types::BridgeAgentMailDraft
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgentMailDraft>
+    for crate::api::ai::agent::types::BridgeAgentMailDraft
+{
+    fn into_into_dart(self) -> crate::api::ai::agent::types::BridgeAgentMailDraft {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentNeed {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -30109,6 +31641,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::history::BridgeAgentOutco
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentReceiptView {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.mail_status.into_into_dart().into_dart(),
             self.action_label.into_into_dart().into_dart(),
             self.tool.into_into_dart().into_dart(),
             self.operation.into_into_dart().into_dart(),
@@ -34546,6 +36079,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::Feature> 
             crate::api::mirrors::Feature::LibraryLoans => 22.into_dart(),
             crate::api::mirrors::Feature::Dormitory => 23.into_dart(),
             crate::api::mirrors::Feature::Repair => 24.into_dart(),
+            crate::api::mirrors::Feature::Mail => 25.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -35968,6 +37502,446 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::LoginRead
     for crate::api::mirrors::LoginReadiness
 {
     fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::LoginReadiness> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailAddress> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.name.into_into_dart().into_dart(),
+            self.0.address.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailAddress>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailAddress>>
+    for crate::api::mirrors::MailAddress
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailAddress> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailAttachmentMeta> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.index.into_into_dart().into_dart(),
+            self.0.filename.into_into_dart().into_dart(),
+            self.0.content_type.into_into_dart().into_dart(),
+            self.0.size_bytes.into_into_dart().into_dart(),
+            self.0.content_id.into_into_dart().into_dart(),
+            self.0.is_inline.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailAttachmentMeta>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailAttachmentMeta>>
+    for crate::api::mirrors::MailAttachmentMeta
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailAttachmentMeta> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailBindingStatus> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.bound.into_into_dart().into_dart(),
+            self.0.email.into_into_dart().into_dart(),
+            self.0.binding_epoch.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailBindingStatus>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailBindingStatus>>
+    for crate::api::mirrors::MailBindingStatus
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailBindingStatus> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailComposeAttachment> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.filename.into_into_dart().into_dart(),
+            self.0.content_type.into_into_dart().into_dart(),
+            self.0.path.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailComposeAttachment>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailComposeAttachment>>
+    for crate::api::mirrors::MailComposeAttachment
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailComposeAttachment> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailComposeRequest> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.to.into_into_dart().into_dart(),
+            self.0.cc.into_into_dart().into_dart(),
+            self.0.subject.into_into_dart().into_dart(),
+            self.0.body.into_into_dart().into_dart(),
+            self.0.reply_to_target.into_into_dart().into_dart(),
+            self.0.reply_all.into_into_dart().into_dart(),
+            self.0.attachments.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailComposeRequest>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailComposeRequest>>
+    for crate::api::mirrors::MailComposeRequest
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailComposeRequest> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailDetail> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.envelope.into_into_dart().into_dart(),
+            self.0.cc.into_into_dart().into_dart(),
+            self.0.reply_to.into_into_dart().into_dart(),
+            self.0.plain_text.into_into_dart().into_dart(),
+            self.0.text_body.into_into_dart().into_dart(),
+            self.0.html_body.into_into_dart().into_dart(),
+            self.0.inline_assets.into_into_dart().into_dart(),
+            self.0.attachments.into_into_dart().into_dart(),
+            self.0.truncated_due_to_size.into_into_dart().into_dart(),
+            self.0.raw_size_bytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailDetail>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailDetail>>
+    for crate::api::mirrors::MailDetail
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailDetail> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailDraftSaved> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [self.0.folder.into_into_dart().into_dart()].into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailDraftSaved>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailDraftSaved>>
+    for crate::api::mirrors::MailDraftSaved
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailDraftSaved> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailEnvelope> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.target.into_into_dart().into_dart(),
+            self.0.message_id.into_into_dart().into_dart(),
+            self.0.subject.into_into_dart().into_dart(),
+            self.0.from.into_into_dart().into_dart(),
+            self.0.to.into_into_dart().into_dart(),
+            self.0.date_unix_secs.into_into_dart().into_dart(),
+            self.0.seen.into_into_dart().into_dart(),
+            self.0.flagged.into_into_dart().into_dart(),
+            self.0.has_attachments.into_into_dart().into_dart(),
+            self.0.size_bytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailEnvelope>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailEnvelope>>
+    for crate::api::mirrors::MailEnvelope
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailEnvelope> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailFolder> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.name.into_into_dart().into_dart(),
+            self.0.display_name.into_into_dart().into_dart(),
+            self.0.kind.into_into_dart().into_dart(),
+            self.0.unread_count.into_into_dart().into_dart(),
+            self.0.total_count.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailFolder>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailFolder>>
+    for crate::api::mirrors::MailFolder
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailFolder> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailFolderKind> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            crate::api::mirrors::MailFolderKind::Inbox => 0.into_dart(),
+            crate::api::mirrors::MailFolderKind::Sent => 1.into_dart(),
+            crate::api::mirrors::MailFolderKind::Drafts => 2.into_dart(),
+            crate::api::mirrors::MailFolderKind::Trash => 3.into_dart(),
+            crate::api::mirrors::MailFolderKind::Junk => 4.into_dart(),
+            crate::api::mirrors::MailFolderKind::Custom => 5.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailFolderKind>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailFolderKind>>
+    for crate::api::mirrors::MailFolderKind
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailFolderKind> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailInboxSnapshot> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.folder.into_into_dart().into_dart(),
+            self.0.uid_validity.into_into_dart().into_dart(),
+            self.0.total_count.into_into_dart().into_dart(),
+            self.0.unread_count.into_into_dart().into_dart(),
+            self.0.items.into_into_dart().into_dart(),
+            self.0.next_before_uid.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailInboxSnapshot>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailInboxSnapshot>>
+    for crate::api::mirrors::MailInboxSnapshot
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailInboxSnapshot> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailInlineAsset> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.content_id.into_into_dart().into_dart(),
+            self.0.content_type.into_into_dart().into_dart(),
+            self.0.bytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailInlineAsset>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailInlineAsset>>
+    for crate::api::mirrors::MailInlineAsset
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailInlineAsset> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailQuery> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.folder.into_into_dart().into_dart(),
+            self.0.before_uid.into_into_dart().into_dart(),
+            self.0.limit.into_into_dart().into_dart(),
+            self.0.keyword.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailQuery>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailQuery>>
+    for crate::api::mirrors::MailQuery
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailQuery> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailReplyTemplate> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.to.into_into_dart().into_dart(),
+            self.0.cc.into_into_dart().into_dart(),
+            self.0.subject.into_into_dart().into_dart(),
+            self.0.in_reply_to.into_into_dart().into_dart(),
+            self.0.references.into_into_dart().into_dart(),
+            self.0.quoted_header.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailReplyTemplate>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailReplyTemplate>>
+    for crate::api::mirrors::MailReplyTemplate
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailReplyTemplate> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailSendOutcome> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.status.into_into_dart().into_dart(),
+            self.0.message_id.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailSendOutcome>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailSendOutcome>>
+    for crate::api::mirrors::MailSendOutcome
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailSendOutcome> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailSendStatus> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            crate::api::mirrors::MailSendStatus::Sent => 0.into_dart(),
+            crate::api::mirrors::MailSendStatus::SentWithoutSavedCopy => 1.into_dart(),
+            crate::api::mirrors::MailSendStatus::SentCopyUncertain => 2.into_dart(),
+            crate::api::mirrors::MailSendStatus::OutcomeUnknown => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailSendStatus>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailSendStatus>>
+    for crate::api::mirrors::MailSendStatus
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailSendStatus> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailTarget> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.folder.into_into_dart().into_dart(),
+            self.0.uid_validity.into_into_dart().into_dart(),
+            self.0.uid.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailTarget>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailTarget>>
+    for crate::api::mirrors::MailTarget
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailTarget> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailTrashOutcome> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [self.0.status.into_into_dart().into_dart()].into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailTrashOutcome>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailTrashOutcome>>
+    for crate::api::mirrors::MailTrashOutcome
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailTrashOutcome> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::MailTrashStatus> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            crate::api::mirrors::MailTrashStatus::Moved => 0.into_dart(),
+            crate::api::mirrors::MailTrashStatus::FailedBeforeCopy => 1.into_dart(),
+            crate::api::mirrors::MailTrashStatus::PartialOrUnknown => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::MailTrashStatus>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::MailTrashStatus>>
+    for crate::api::mirrors::MailTrashStatus
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::MailTrashStatus> {
         self.into()
     }
 }
@@ -39268,6 +41242,9 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentConfig {
 impl SseEncode for crate::api::ai::agent::types::BridgeAgentConfirmation {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<crate::api::ai::agent::types::BridgeAgentMailDraft>>::sse_encode(
+            self.mail, serializer,
+        );
         <Option<crate::api::ai::agent::types::BridgeAgentConfirmationFileWrite>>::sse_encode(
             self.file_write,
             serializer,
@@ -39359,6 +41336,16 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentEventKind {
     }
 }
 
+impl SseEncode for crate::api::ai::agent::types::BridgeAgentMailDraft {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.sender, serializer);
+        <i64>::sse_encode(self.binding_epoch, serializer);
+        <bool>::sse_encode(self.send, serializer);
+        <crate::api::mirrors::MailComposeRequest>::sse_encode(self.request, serializer);
+    }
+}
+
 impl SseEncode for crate::api::ai::agent::types::BridgeAgentNeed {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -39406,6 +41393,7 @@ impl SseEncode for crate::api::ai::history::BridgeAgentOutcome {
 impl SseEncode for crate::api::ai::agent::types::BridgeAgentReceiptView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<crate::api::mirrors::MailSendStatus>>::sse_encode(self.mail_status, serializer);
         <String>::sse_encode(self.action_label, serializer);
         <String>::sse_encode(self.tool, serializer);
         <i64>::sse_encode(self.operation, serializer);
@@ -41940,6 +43928,7 @@ impl SseEncode for crate::api::mirrors::Feature {
                 crate::api::mirrors::Feature::LibraryLoans => 22,
                 crate::api::mirrors::Feature::Dormitory => 23,
                 crate::api::mirrors::Feature::Repair => 24,
+                crate::api::mirrors::Feature::Mail => 25,
                 _ => {
                     unimplemented!("");
                 }
@@ -43565,6 +45554,66 @@ impl SseEncode for Vec<Vec<u8>> {
     }
 }
 
+impl SseEncode for Vec<crate::api::mirrors::MailAddress> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::mirrors::MailAddress>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::mirrors::MailAttachmentMeta> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::mirrors::MailAttachmentMeta>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::mirrors::MailComposeAttachment> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::mirrors::MailComposeAttachment>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::mirrors::MailEnvelope> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::mirrors::MailEnvelope>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::mirrors::MailFolder> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::mirrors::MailFolder>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::mirrors::MailInlineAsset> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::mirrors::MailInlineAsset>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::mirrors::NetworkProductUsage> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -43862,6 +45911,229 @@ impl SseEncode for crate::api::mirrors::LoginReadiness {
     }
 }
 
+impl SseEncode for crate::api::mirrors::MailAddress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.address, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailAttachmentMeta {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.index, serializer);
+        <String>::sse_encode(self.filename, serializer);
+        <String>::sse_encode(self.content_type, serializer);
+        <u32>::sse_encode(self.size_bytes, serializer);
+        <Option<String>>::sse_encode(self.content_id, serializer);
+        <bool>::sse_encode(self.is_inline, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailBindingStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.bound, serializer);
+        <Option<String>>::sse_encode(self.email, serializer);
+        <i64>::sse_encode(self.binding_epoch, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailComposeAttachment {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.filename, serializer);
+        <Option<String>>::sse_encode(self.content_type, serializer);
+        <String>::sse_encode(self.path, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailComposeRequest {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<String>>::sse_encode(self.to, serializer);
+        <Vec<String>>::sse_encode(self.cc, serializer);
+        <String>::sse_encode(self.subject, serializer);
+        <String>::sse_encode(self.body, serializer);
+        <Option<crate::api::mirrors::MailTarget>>::sse_encode(self.reply_to_target, serializer);
+        <bool>::sse_encode(self.reply_all, serializer);
+        <Vec<crate::api::mirrors::MailComposeAttachment>>::sse_encode(self.attachments, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailDetail {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::mirrors::MailEnvelope>::sse_encode(self.envelope, serializer);
+        <Vec<crate::api::mirrors::MailAddress>>::sse_encode(self.cc, serializer);
+        <Vec<crate::api::mirrors::MailAddress>>::sse_encode(self.reply_to, serializer);
+        <String>::sse_encode(self.plain_text, serializer);
+        <Option<String>>::sse_encode(self.text_body, serializer);
+        <Option<String>>::sse_encode(self.html_body, serializer);
+        <Vec<crate::api::mirrors::MailInlineAsset>>::sse_encode(self.inline_assets, serializer);
+        <Vec<crate::api::mirrors::MailAttachmentMeta>>::sse_encode(self.attachments, serializer);
+        <bool>::sse_encode(self.truncated_due_to_size, serializer);
+        <u32>::sse_encode(self.raw_size_bytes, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailDraftSaved {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.folder, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailEnvelope {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::mirrors::MailTarget>::sse_encode(self.target, serializer);
+        <Option<String>>::sse_encode(self.message_id, serializer);
+        <String>::sse_encode(self.subject, serializer);
+        <Vec<crate::api::mirrors::MailAddress>>::sse_encode(self.from, serializer);
+        <Vec<crate::api::mirrors::MailAddress>>::sse_encode(self.to, serializer);
+        <Option<i64>>::sse_encode(self.date_unix_secs, serializer);
+        <bool>::sse_encode(self.seen, serializer);
+        <bool>::sse_encode(self.flagged, serializer);
+        <bool>::sse_encode(self.has_attachments, serializer);
+        <u32>::sse_encode(self.size_bytes, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailFolder {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.display_name, serializer);
+        <crate::api::mirrors::MailFolderKind>::sse_encode(self.kind, serializer);
+        <u32>::sse_encode(self.unread_count, serializer);
+        <u32>::sse_encode(self.total_count, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailFolderKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::mirrors::MailFolderKind::Inbox => 0,
+                crate::api::mirrors::MailFolderKind::Sent => 1,
+                crate::api::mirrors::MailFolderKind::Drafts => 2,
+                crate::api::mirrors::MailFolderKind::Trash => 3,
+                crate::api::mirrors::MailFolderKind::Junk => 4,
+                crate::api::mirrors::MailFolderKind::Custom => 5,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailInboxSnapshot {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.folder, serializer);
+        <u32>::sse_encode(self.uid_validity, serializer);
+        <u32>::sse_encode(self.total_count, serializer);
+        <u32>::sse_encode(self.unread_count, serializer);
+        <Vec<crate::api::mirrors::MailEnvelope>>::sse_encode(self.items, serializer);
+        <Option<u32>>::sse_encode(self.next_before_uid, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailInlineAsset {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.content_id, serializer);
+        <String>::sse_encode(self.content_type, serializer);
+        <Vec<u8>>::sse_encode(self.bytes, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailQuery {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.folder, serializer);
+        <Option<u32>>::sse_encode(self.before_uid, serializer);
+        <u32>::sse_encode(self.limit, serializer);
+        <Option<String>>::sse_encode(self.keyword, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailReplyTemplate {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<String>>::sse_encode(self.to, serializer);
+        <Vec<String>>::sse_encode(self.cc, serializer);
+        <String>::sse_encode(self.subject, serializer);
+        <Option<String>>::sse_encode(self.in_reply_to, serializer);
+        <Vec<String>>::sse_encode(self.references, serializer);
+        <String>::sse_encode(self.quoted_header, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailSendOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::mirrors::MailSendStatus>::sse_encode(self.status, serializer);
+        <String>::sse_encode(self.message_id, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailSendStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::mirrors::MailSendStatus::Sent => 0,
+                crate::api::mirrors::MailSendStatus::SentWithoutSavedCopy => 1,
+                crate::api::mirrors::MailSendStatus::SentCopyUncertain => 2,
+                crate::api::mirrors::MailSendStatus::OutcomeUnknown => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailTarget {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.folder, serializer);
+        <u32>::sse_encode(self.uid_validity, serializer);
+        <u32>::sse_encode(self.uid, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailTrashOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::mirrors::MailTrashStatus>::sse_encode(self.status, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::MailTrashStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::mirrors::MailTrashStatus::Moved => 0,
+                crate::api::mirrors::MailTrashStatus::FailedBeforeCopy => 1,
+                crate::api::mirrors::MailTrashStatus::PartialOrUnknown => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::mirrors::MeterKind {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -44125,6 +46397,16 @@ impl SseEncode for Option<crate::api::ai::agent::types::BridgeAgentConfirmationF
             <crate::api::ai::agent::types::BridgeAgentConfirmationFileWrite>::sse_encode(
                 value, serializer,
             );
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::ai::agent::types::BridgeAgentMailDraft> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ai::agent::types::BridgeAgentMailDraft>::sse_encode(value, serializer);
         }
     }
 }
@@ -44631,6 +46913,26 @@ impl SseEncode for Option<crate::api::mirrors::IhomeEvaluation> {
     }
 }
 
+impl SseEncode for Option<crate::api::mirrors::MailSendStatus> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::mirrors::MailSendStatus>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::mirrors::MailTarget> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::mirrors::MailTarget>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::mirrors::PortalProfile> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -44915,6 +47217,24 @@ impl SseEncode
 
 impl SseEncode
     for Option<(
+        Vec<crate::api::mirrors::MailFolder>,
+        crate::api::read::BridgeReadMeta,
+    )>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <(
+                Vec<crate::api::mirrors::MailFolder>,
+                crate::api::read::BridgeReadMeta,
+            )>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode
+    for Option<(
         Vec<crate::api::mirrors::SigninClass>,
         crate::api::read::BridgeReadMeta,
     )>
@@ -44961,6 +47281,24 @@ impl SseEncode
         if let Some(value) = self {
             <(
                 Vec<crate::api::mirrors::Week>,
+                crate::api::read::BridgeReadMeta,
+            )>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode
+    for Option<(
+        crate::api::mirrors::MailInboxSnapshot,
+        crate::api::read::BridgeReadMeta,
+    )>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <(
+                crate::api::mirrors::MailInboxSnapshot,
                 crate::api::read::BridgeReadMeta,
             )>::sse_encode(value, serializer);
         }
@@ -46089,6 +48427,19 @@ impl SseEncode
 
 impl SseEncode
     for (
+        Vec<crate::api::mirrors::MailFolder>,
+        crate::api::read::BridgeReadMeta,
+    )
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::mirrors::MailFolder>>::sse_encode(self.0, serializer);
+        <crate::api::read::BridgeReadMeta>::sse_encode(self.1, serializer);
+    }
+}
+
+impl SseEncode
+    for (
         Vec<crate::api::mirrors::RepairOption>,
         crate::api::read::BridgeReadMeta,
     )
@@ -46161,6 +48512,19 @@ impl SseEncode
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<crate::api::mirrors::Week>>::sse_encode(self.0, serializer);
+        <crate::api::read::BridgeReadMeta>::sse_encode(self.1, serializer);
+    }
+}
+
+impl SseEncode
+    for (
+        crate::api::mirrors::MailInboxSnapshot,
+        crate::api::read::BridgeReadMeta,
+    )
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::mirrors::MailInboxSnapshot>::sse_encode(self.0, serializer);
         <crate::api::read::BridgeReadMeta>::sse_encode(self.1, serializer);
     }
 }

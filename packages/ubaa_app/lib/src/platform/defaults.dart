@@ -9,6 +9,7 @@ import 'location.dart';
 import 'media.dart';
 import 'paths.dart';
 import 'media/video_playback.dart';
+import 'web_view.dart';
 
 /// 生产宿主的默认平台能力组合。
 ///
@@ -26,6 +27,7 @@ final class PlatformCapabilities {
     this.galleryImageSaver = const UnavailableGalleryImageSaver(),
     this.videoPlayback = const UnavailableVideoPlayback(),
     this.qrScanner = const UnavailableQrScanner(),
+    this.webView = const UnavailableWebViewCapability(),
   });
 
   final CredentialVault credentialVault;
@@ -38,6 +40,7 @@ final class PlatformCapabilities {
   final GalleryImageSaver galleryImageSaver;
   final VideoPlaybackCapability videoPlayback;
   final PlatformQrScanner qrScanner;
+  final PlatformWebViewCapability webView;
 }
 
 /// 命令与 GUI 共用的最小账号能力，不初始化图片、位置或首页。
@@ -90,6 +93,7 @@ Future<PlatformCapabilities> createDefaultPlatformCapabilities({
   SessionPlatformCapabilities? sessionCapabilities,
   VideoPlaybackCapability videoPlayback = const UnavailableVideoPlayback(),
   PlatformQrScanner qrScanner = const UnavailableQrScanner(),
+  PlatformWebViewCapability webView = const UnavailableWebViewCapability(),
 }) async {
   final session =
       sessionCapabilities ??
@@ -112,6 +116,7 @@ Future<PlatformCapabilities> createDefaultPlatformCapabilities({
     galleryImageSaver: createDefaultGalleryImageSaver(),
     videoPlayback: videoPlayback,
     qrScanner: qrScanner,
+    webView: webView,
   );
 }
 

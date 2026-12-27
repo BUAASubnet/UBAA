@@ -369,6 +369,8 @@ final class _FixtureShellHost implements UbaaShellHost {
   @override
   IhomeService? get ihomeService => _f.ihomeService;
   @override
+  MailAccess? get mailAccess => null;
+  @override
   RepairAccess? get repairAccess => _f.repairAccess;
   @override
   ReadHealthCloud? get healthCloudRead => _f.healthCloudRead;

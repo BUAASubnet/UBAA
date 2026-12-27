@@ -519,6 +519,11 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
   (UbaaErrorCode.timeout, _)
       when kind == UiErrorKind.internal && diagnostic?.isCacheBusy == true =>
     (title: '本机缓存暂时繁忙', message: '本机缓存正在使用，请稍后重试', actionLabel: '重试'),
+  (UbaaErrorCode.businessRejected, 'mail_authentication_failed') => (
+    title: '邮箱专用密码无效或已失效',
+    message: '邮箱专用密码无效或已失效，请确认输入的是客户端专用密码并重新绑定',
+    actionLabel: null,
+  ),
   (UbaaErrorCode.businessRejected, 'ihome_not_activated') => (
     title: 'iHome 尚未激活',
     message: '请先使用浏览器访问i.buaa.edu.cn激活',

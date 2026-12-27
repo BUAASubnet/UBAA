@@ -98,7 +98,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 869240425;
+  int get rustContentHash => -1577085998;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -1061,6 +1061,95 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<void> crateApiClientBridgeClientLogout({required BridgeClient that});
+
+  Future<MailBindingStatus> crateApiClientBridgeClientMailBindingStatus({
+    required BridgeClient that,
+  });
+
+  Future<MailBindingStatus> crateApiClientBridgeClientMailClearCredential({
+    required BridgeClient that,
+  });
+
+  Future<MailDetail> crateApiClientBridgeClientMailDetail({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required bool allowLarge,
+  });
+
+  Future<void> crateApiClientBridgeClientMailDownloadAttachment({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required int index,
+    required String path,
+  });
+
+  Future<(List<MailFolder>, BridgeReadMeta)?>
+  crateApiClientBridgeClientMailFolders({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required BridgeReadMode mode,
+  });
+
+  Future<(MailInboxSnapshot, BridgeReadMeta)?>
+  crateApiClientBridgeClientMailList({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailQuery query,
+    required BridgeReadMode mode,
+  });
+
+  Future<MailTrashOutcome> crateApiClientBridgeClientMailMoveToTrash({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+  });
+
+  Future<MailReplyTemplate> crateApiClientBridgeClientMailReplyTemplate({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required bool replyAll,
+  });
+
+  Future<MailDraftSaved> crateApiClientBridgeClientMailSaveDraft({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailComposeRequest request,
+  });
+
+  Future<MailSendOutcome> crateApiClientBridgeClientMailSend({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailComposeRequest request,
+  });
+
+  Future<MailBindingStatus> crateApiClientBridgeClientMailSetCredential({
+    required BridgeClient that,
+    required String email,
+    required String password,
+  });
+
+  Future<void> crateApiClientBridgeClientMailSetFlagged({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required bool value,
+  });
+
+  Future<void> crateApiClientBridgeClientMailSetSeen({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required bool value,
+  });
+
+  Future<MailBindingStatus> crateApiClientBridgeClientMailVerifyAndBind({
+    required BridgeClient that,
+    required String email,
+    required String password,
+  });
 
   Future<(NetworkUsage, BridgeReadMeta)?>
   crateApiClientBridgeClientNetworkUsage({
@@ -8397,6 +8486,577 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "BridgeClient_logout", argNames: ["that"]);
 
   @override
+  Future<MailBindingStatus> crateApiClientBridgeClientMailBindingStatus({
+    required BridgeClient that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 169,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_mail_binding_status,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientMailBindingStatusConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientMailBindingStatusConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_mail_binding_status",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<MailBindingStatus> crateApiClientBridgeClientMailClearCredential({
+    required BridgeClient that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 170,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_mail_binding_status,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientMailClearCredentialConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientMailClearCredentialConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_mail_clear_credential",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<MailDetail> crateApiClientBridgeClientMailDetail({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required bool allowLarge,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(bindingEpoch, serializer);
+          sse_encode_box_autoadd_mail_target(target, serializer);
+          sse_encode_bool(allowLarge, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 171,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_mail_detail,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientMailDetailConstMeta,
+        argValues: [that, bindingEpoch, target, allowLarge],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientMailDetailConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_mail_detail",
+        argNames: ["that", "bindingEpoch", "target", "allowLarge"],
+      );
+
+  @override
+  Future<void> crateApiClientBridgeClientMailDownloadAttachment({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required int index,
+    required String path,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(bindingEpoch, serializer);
+          sse_encode_box_autoadd_mail_target(target, serializer);
+          sse_encode_u_32(index, serializer);
+          sse_encode_String(path, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 172,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientMailDownloadAttachmentConstMeta,
+        argValues: [that, bindingEpoch, target, index, path],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiClientBridgeClientMailDownloadAttachmentConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_mail_download_attachment",
+        argNames: ["that", "bindingEpoch", "target", "index", "path"],
+      );
+
+  @override
+  Future<(List<MailFolder>, BridgeReadMeta)?>
+  crateApiClientBridgeClientMailFolders({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required BridgeReadMode mode,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(bindingEpoch, serializer);
+          sse_encode_bridge_read_mode(mode, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 173,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_opt_box_autoadd_record_list_mail_folder_bridge_read_meta,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientMailFoldersConstMeta,
+        argValues: [that, bindingEpoch, mode],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientMailFoldersConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_mail_folders",
+        argNames: ["that", "bindingEpoch", "mode"],
+      );
+
+  @override
+  Future<(MailInboxSnapshot, BridgeReadMeta)?>
+  crateApiClientBridgeClientMailList({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailQuery query,
+    required BridgeReadMode mode,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(bindingEpoch, serializer);
+          sse_encode_box_autoadd_mail_query(query, serializer);
+          sse_encode_bridge_read_mode(mode, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 174,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_opt_box_autoadd_record_mail_inbox_snapshot_bridge_read_meta,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientMailListConstMeta,
+        argValues: [that, bindingEpoch, query, mode],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientMailListConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_mail_list",
+        argNames: ["that", "bindingEpoch", "query", "mode"],
+      );
+
+  @override
+  Future<MailTrashOutcome> crateApiClientBridgeClientMailMoveToTrash({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(bindingEpoch, serializer);
+          sse_encode_box_autoadd_mail_target(target, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 175,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_mail_trash_outcome,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientMailMoveToTrashConstMeta,
+        argValues: [that, bindingEpoch, target],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientMailMoveToTrashConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_mail_move_to_trash",
+        argNames: ["that", "bindingEpoch", "target"],
+      );
+
+  @override
+  Future<MailReplyTemplate> crateApiClientBridgeClientMailReplyTemplate({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required bool replyAll,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(bindingEpoch, serializer);
+          sse_encode_box_autoadd_mail_target(target, serializer);
+          sse_encode_bool(replyAll, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 176,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_mail_reply_template,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientMailReplyTemplateConstMeta,
+        argValues: [that, bindingEpoch, target, replyAll],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientMailReplyTemplateConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_mail_reply_template",
+        argNames: ["that", "bindingEpoch", "target", "replyAll"],
+      );
+
+  @override
+  Future<MailDraftSaved> crateApiClientBridgeClientMailSaveDraft({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailComposeRequest request,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(bindingEpoch, serializer);
+          sse_encode_box_autoadd_mail_compose_request(request, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 177,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_mail_draft_saved,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientMailSaveDraftConstMeta,
+        argValues: [that, bindingEpoch, request],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientMailSaveDraftConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_mail_save_draft",
+        argNames: ["that", "bindingEpoch", "request"],
+      );
+
+  @override
+  Future<MailSendOutcome> crateApiClientBridgeClientMailSend({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailComposeRequest request,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(bindingEpoch, serializer);
+          sse_encode_box_autoadd_mail_compose_request(request, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 178,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_mail_send_outcome,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientMailSendConstMeta,
+        argValues: [that, bindingEpoch, request],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientMailSendConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_mail_send",
+        argNames: ["that", "bindingEpoch", "request"],
+      );
+
+  @override
+  Future<MailBindingStatus> crateApiClientBridgeClientMailSetCredential({
+    required BridgeClient that,
+    required String email,
+    required String password,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_String(email, serializer);
+          sse_encode_String(password, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 179,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_mail_binding_status,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientMailSetCredentialConstMeta,
+        argValues: [that, email, password],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientMailSetCredentialConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_mail_set_credential",
+        argNames: ["that", "email", "password"],
+      );
+
+  @override
+  Future<void> crateApiClientBridgeClientMailSetFlagged({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required bool value,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(bindingEpoch, serializer);
+          sse_encode_box_autoadd_mail_target(target, serializer);
+          sse_encode_bool(value, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 180,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientMailSetFlaggedConstMeta,
+        argValues: [that, bindingEpoch, target, value],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientMailSetFlaggedConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_mail_set_flagged",
+        argNames: ["that", "bindingEpoch", "target", "value"],
+      );
+
+  @override
+  Future<void> crateApiClientBridgeClientMailSetSeen({
+    required BridgeClient that,
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required bool value,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(bindingEpoch, serializer);
+          sse_encode_box_autoadd_mail_target(target, serializer);
+          sse_encode_bool(value, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 181,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientMailSetSeenConstMeta,
+        argValues: [that, bindingEpoch, target, value],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientMailSetSeenConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_mail_set_seen",
+        argNames: ["that", "bindingEpoch", "target", "value"],
+      );
+
+  @override
+  Future<MailBindingStatus> crateApiClientBridgeClientMailVerifyAndBind({
+    required BridgeClient that,
+    required String email,
+    required String password,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_String(email, serializer);
+          sse_encode_String(password, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 182,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_mail_binding_status,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientMailVerifyAndBindConstMeta,
+        argValues: [that, email, password],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientMailVerifyAndBindConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_mail_verify_and_bind",
+        argNames: ["that", "email", "password"],
+      );
+
+  @override
   Future<(NetworkUsage, BridgeReadMeta)?>
   crateApiClientBridgeClientNetworkUsage({
     required BridgeClient that,
@@ -8414,7 +9074,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 169,
+            funcId: 183,
             port: port_,
           );
         },
@@ -8455,7 +9115,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 170,
+            funcId: 184,
           )!;
         },
         codec: SseCodec(
@@ -8492,7 +9152,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 171,
+            funcId: 185,
           )!;
         },
         codec: SseCodec(
@@ -8524,7 +9184,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 172,
+            funcId: 186,
             port: port_,
           );
         },
@@ -8565,7 +9225,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 173,
+            funcId: 187,
           )!;
         },
         codec: SseCodec(
@@ -8600,7 +9260,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 174,
+            funcId: 188,
             port: port_,
           );
         },
@@ -8634,7 +9294,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 175,
+            funcId: 189,
           )!;
         },
         codec: SseCodec(
@@ -8672,7 +9332,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 176,
+            funcId: 190,
             port: port_,
           );
         },
@@ -8715,7 +9375,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 177,
+            funcId: 191,
             port: port_,
           );
         },
@@ -8756,7 +9416,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 178,
+            funcId: 192,
             port: port_,
           );
         },
@@ -8799,7 +9459,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 179,
+            funcId: 193,
             port: port_,
           );
         },
@@ -8837,7 +9497,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 180,
+            funcId: 194,
           )!;
         },
         codec: SseCodec(
@@ -8871,7 +9531,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 181,
+            funcId: 195,
             port: port_,
           );
         },
@@ -8908,7 +9568,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 182,
+            funcId: 196,
           )!;
         },
         codec: SseCodec(
@@ -8948,7 +9608,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 183,
+            funcId: 197,
             port: port_,
           );
         },
@@ -8987,7 +9647,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 184,
+            funcId: 198,
             port: port_,
           );
         },
@@ -9030,7 +9690,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 185,
+            funcId: 199,
             port: port_,
           );
         },
@@ -9070,7 +9730,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 186,
+            funcId: 200,
             port: port_,
           );
         },
@@ -9110,7 +9770,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 187,
+            funcId: 201,
             port: port_,
           );
         },
@@ -9154,7 +9814,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 188,
+            funcId: 202,
             port: port_,
           );
         },
@@ -9197,7 +9857,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 189,
+            funcId: 203,
             port: port_,
           );
         },
@@ -9233,7 +9893,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 190,
+            funcId: 204,
             port: port_,
           );
         },
@@ -9273,7 +9933,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 191,
+            funcId: 205,
             port: port_,
           );
         },
@@ -9315,7 +9975,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 192,
+            funcId: 206,
             port: port_,
           );
         },
@@ -9358,7 +10018,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 193,
+            funcId: 207,
             port: port_,
           );
         },
@@ -9396,7 +10056,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 194,
+            funcId: 208,
             port: port_,
           );
         },
@@ -9440,7 +10100,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 195,
+            funcId: 209,
             port: port_,
           );
         },
@@ -9475,7 +10135,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 196,
+            funcId: 210,
             port: port_,
           );
         },
@@ -9511,7 +10171,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 197,
+            funcId: 211,
             port: port_,
           );
         },
@@ -9553,7 +10213,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 198,
+            funcId: 212,
             port: port_,
           );
         },
@@ -9597,7 +10257,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 199,
+            funcId: 213,
             port: port_,
           );
         },
@@ -9634,7 +10294,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 200,
+            funcId: 214,
             port: port_,
           );
         },
@@ -9674,7 +10334,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 201,
+            funcId: 215,
           )!;
         },
         codec: SseCodec(
@@ -9709,7 +10369,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 202,
+            funcId: 216,
           )!;
         },
         codec: SseCodec(
@@ -9748,7 +10408,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 203,
+            funcId: 217,
             port: port_,
           );
         },
@@ -9787,7 +10447,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 204,
+            funcId: 218,
             port: port_,
           );
         },
@@ -9831,7 +10491,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 205,
+            funcId: 219,
             port: port_,
           );
         },
@@ -9873,7 +10533,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 206,
+            funcId: 220,
             port: port_,
           );
         },
@@ -9912,7 +10572,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 207,
+            funcId: 221,
             port: port_,
           );
         },
@@ -9954,7 +10614,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 208,
+            funcId: 222,
             port: port_,
           );
         },
@@ -9992,7 +10652,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 209,
+            funcId: 223,
           )!;
         },
         codec: SseCodec(
@@ -10032,7 +10692,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 210,
+            funcId: 224,
             port: port_,
           );
         },
@@ -10071,7 +10731,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 211,
+            funcId: 225,
             port: port_,
           );
         },
@@ -10113,7 +10773,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 212,
+            funcId: 226,
             port: port_,
           );
         },
@@ -10155,7 +10815,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 213,
+            funcId: 227,
             port: port_,
           );
         },
@@ -10195,7 +10855,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 214,
+            funcId: 228,
             port: port_,
           );
         },
@@ -10237,7 +10897,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 215,
+            funcId: 229,
             port: port_,
           );
         },
@@ -10281,7 +10941,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 216,
+            funcId: 230,
             port: port_,
           );
         },
@@ -10322,7 +10982,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 217,
+            funcId: 231,
             port: port_,
           );
         },
@@ -10363,7 +11023,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 218,
+            funcId: 232,
             port: port_,
           );
         },
@@ -10405,7 +11065,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 219,
+            funcId: 233,
             port: port_,
           );
         },
@@ -10441,7 +11101,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 220,
+            funcId: 234,
             port: port_,
           );
         },
@@ -10487,7 +11147,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 221,
+            funcId: 235,
             port: port_,
           );
         },
@@ -10534,7 +11194,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 222,
+            funcId: 236,
             port: port_,
           );
         },
@@ -10582,7 +11242,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 223,
+            funcId: 237,
             port: port_,
           );
         },
@@ -10630,7 +11290,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 224,
+            funcId: 238,
             port: port_,
           );
         },
@@ -10670,7 +11330,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 225,
+              funcId: 239,
               port: port_,
             );
           },
@@ -10717,7 +11377,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 226,
+            funcId: 240,
             port: port_,
           );
         },
@@ -10761,7 +11421,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 227,
+            funcId: 241,
             port: port_,
           );
         },
@@ -10801,7 +11461,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 228,
+            funcId: 242,
             port: port_,
           );
         },
@@ -10845,7 +11505,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 229,
+            funcId: 243,
             port: port_,
           );
         },
@@ -10889,7 +11549,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 230,
+            funcId: 244,
             port: port_,
           );
         },
@@ -10932,7 +11592,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 231,
+            funcId: 245,
             port: port_,
           );
         },
@@ -10969,7 +11629,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 232,
+            funcId: 246,
           )!;
         },
         codec: SseCodec(
@@ -11006,7 +11666,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 233,
+            funcId: 247,
           )!;
         },
         codec: SseCodec(
@@ -11043,7 +11703,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 234,
+            funcId: 248,
           )!;
         },
         codec: SseCodec(
@@ -11080,7 +11740,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 235,
+            funcId: 249,
           )!;
         },
         codec: SseCodec(
@@ -11117,7 +11777,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 236,
+            funcId: 250,
           )!;
         },
         codec: SseCodec(
@@ -11155,7 +11815,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 237,
+            funcId: 251,
           )!;
         },
         codec: SseCodec(
@@ -11192,7 +11852,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 238,
+            funcId: 252,
           )!;
         },
         codec: SseCodec(
@@ -11229,7 +11889,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 239,
+            funcId: 253,
           )!;
         },
         codec: SseCodec(
@@ -11266,7 +11926,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 240,
+            funcId: 254,
           )!;
         },
         codec: SseCodec(
@@ -11303,7 +11963,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 241,
+            funcId: 255,
           )!;
         },
         codec: SseCodec(
@@ -11337,7 +11997,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 242,
+            funcId: 256,
             port: port_,
           );
         },
@@ -11368,7 +12028,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 243,
+            funcId: 257,
             port: port_,
           );
         },
@@ -11398,7 +12058,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 244,
+            funcId: 258,
           )!;
         },
         codec: SseCodec(
@@ -11429,7 +12089,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 245,
+            funcId: 259,
           )!;
         },
         codec: SseCodec(
@@ -11460,7 +12120,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 246,
+            funcId: 260,
           )!;
         },
         codec: SseCodec(
@@ -11492,7 +12152,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 247,
+            funcId: 261,
           )!;
         },
         codec: SseCodec(
@@ -11521,7 +12181,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 248,
+            funcId: 262,
             port: port_,
           );
         },
@@ -12667,6 +13327,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeAgentMailDraft dco_decode_box_autoadd_bridge_agent_mail_draft(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_agent_mail_draft(raw);
+  }
+
+  @protected
   BridgeAgentNeed dco_decode_box_autoadd_bridge_agent_need(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_bridge_agent_need(raw);
@@ -13167,6 +13835,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MailComposeRequest dco_decode_box_autoadd_mail_compose_request(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_mail_compose_request(raw);
+  }
+
+  @protected
+  MailQuery dco_decode_box_autoadd_mail_query(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_mail_query(raw);
+  }
+
+  @protected
+  MailSendStatus dco_decode_box_autoadd_mail_send_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_mail_send_status(raw);
+  }
+
+  @protected
+  MailTarget dco_decode_box_autoadd_mail_target(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_mail_target(raw);
+  }
+
+  @protected
   PortalProfile dco_decode_box_autoadd_portal_profile(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_portal_profile(raw);
@@ -13303,6 +13995,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  (List<MailFolder>, BridgeReadMeta)
+  dco_decode_box_autoadd_record_list_mail_folder_bridge_read_meta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_record_list_mail_folder_bridge_read_meta(raw);
+  }
+
+  @protected
   (List<SigninClass>, BridgeReadMeta)
   dco_decode_box_autoadd_record_list_signin_class_bridge_read_meta(
     dynamic raw,
@@ -13323,6 +14022,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   dco_decode_box_autoadd_record_list_week_bridge_read_meta(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_record_list_week_bridge_read_meta(raw);
+  }
+
+  @protected
+  (MailInboxSnapshot, BridgeReadMeta)
+  dco_decode_box_autoadd_record_mail_inbox_snapshot_bridge_read_meta(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_record_mail_inbox_snapshot_bridge_read_meta(raw);
   }
 
   @protected
@@ -13970,19 +14678,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAgentConfirmation dco_decode_bridge_agent_confirmation(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return BridgeAgentConfirmation(
+      mail: dco_decode_opt_box_autoadd_bridge_agent_mail_draft(arr[0]),
       fileWrite:
           dco_decode_opt_box_autoadd_bridge_agent_confirmation_file_write(
-            arr[0],
+            arr[1],
           ),
-      target: dco_decode_String(arr[1]),
-      conflicts: dco_decode_list_String(arr[2]),
-      consequence: dco_decode_String(arr[3]),
-      tool: dco_decode_String(arr[4]),
-      isLocal: dco_decode_bool(arr[5]),
-      agenda: dco_decode_opt_box_autoadd_confirmation_agenda(arr[6]),
+      target: dco_decode_String(arr[2]),
+      conflicts: dco_decode_list_String(arr[3]),
+      consequence: dco_decode_String(arr[4]),
+      tool: dco_decode_String(arr[5]),
+      isLocal: dco_decode_bool(arr[6]),
+      agenda: dco_decode_opt_box_autoadd_confirmation_agenda(arr[7]),
     );
   }
 
@@ -14058,6 +14767,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeAgentMailDraft dco_decode_bridge_agent_mail_draft(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return BridgeAgentMailDraft(
+      sender: dco_decode_String(arr[0]),
+      bindingEpoch: dco_decode_i_64(arr[1]),
+      send: dco_decode_bool(arr[2]),
+      request: dco_decode_mail_compose_request(arr[3]),
+    );
+  }
+
+  @protected
   BridgeAgentNeed dco_decode_bridge_agent_need(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -14096,17 +14819,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAgentReceiptView dco_decode_bridge_agent_receipt_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return BridgeAgentReceiptView(
-      actionLabel: dco_decode_String(arr[0]),
-      tool: dco_decode_String(arr[1]),
-      operation: dco_decode_i_64(arr[2]),
-      target: dco_decode_String(arr[3]),
-      state: dco_decode_bridge_agent_write_state(arr[4]),
-      receiptRef: dco_decode_opt_String(arr[5]),
-      reason: dco_decode_opt_String(arr[6]),
-      agendaId: dco_decode_opt_String(arr[7]),
+      mailStatus: dco_decode_opt_box_autoadd_mail_send_status(arr[0]),
+      actionLabel: dco_decode_String(arr[1]),
+      tool: dco_decode_String(arr[2]),
+      operation: dco_decode_i_64(arr[3]),
+      target: dco_decode_String(arr[4]),
+      state: dco_decode_bridge_agent_write_state(arr[5]),
+      receiptRef: dco_decode_opt_String(arr[6]),
+      reason: dco_decode_opt_String(arr[7]),
+      agendaId: dco_decode_opt_String(arr[8]),
     );
   }
 
@@ -17947,6 +18671,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<MailAddress> dco_decode_list_mail_address(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_mail_address).toList();
+  }
+
+  @protected
+  List<MailAttachmentMeta> dco_decode_list_mail_attachment_meta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_mail_attachment_meta).toList();
+  }
+
+  @protected
+  List<MailComposeAttachment> dco_decode_list_mail_compose_attachment(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_mail_compose_attachment)
+        .toList();
+  }
+
+  @protected
+  List<MailEnvelope> dco_decode_list_mail_envelope(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_mail_envelope).toList();
+  }
+
+  @protected
+  List<MailFolder> dco_decode_list_mail_folder(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_mail_folder).toList();
+  }
+
+  @protected
+  List<MailInlineAsset> dco_decode_list_mail_inline_asset(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_mail_inline_asset).toList();
+  }
+
+  @protected
   List<NetworkProductUsage> dco_decode_list_network_product_usage(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>)
@@ -18135,6 +18899,252 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LoginReadiness dco_decode_login_readiness(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return LoginReadiness.values[raw as int];
+  }
+
+  @protected
+  MailAddress dco_decode_mail_address(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return MailAddress(
+      name: dco_decode_opt_String(arr[0]),
+      address: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  MailAttachmentMeta dco_decode_mail_attachment_meta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return MailAttachmentMeta(
+      index: dco_decode_u_32(arr[0]),
+      filename: dco_decode_String(arr[1]),
+      contentType: dco_decode_String(arr[2]),
+      sizeBytes: dco_decode_u_32(arr[3]),
+      contentId: dco_decode_opt_String(arr[4]),
+      isInline: dco_decode_bool(arr[5]),
+    );
+  }
+
+  @protected
+  MailBindingStatus dco_decode_mail_binding_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return MailBindingStatus(
+      bound: dco_decode_bool(arr[0]),
+      email: dco_decode_opt_String(arr[1]),
+      bindingEpoch: dco_decode_i_64(arr[2]),
+    );
+  }
+
+  @protected
+  MailComposeAttachment dco_decode_mail_compose_attachment(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return MailComposeAttachment(
+      filename: dco_decode_String(arr[0]),
+      contentType: dco_decode_opt_String(arr[1]),
+      path: dco_decode_String(arr[2]),
+    );
+  }
+
+  @protected
+  MailComposeRequest dco_decode_mail_compose_request(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return MailComposeRequest(
+      to: dco_decode_list_String(arr[0]),
+      cc: dco_decode_list_String(arr[1]),
+      subject: dco_decode_String(arr[2]),
+      body: dco_decode_String(arr[3]),
+      replyToTarget: dco_decode_opt_box_autoadd_mail_target(arr[4]),
+      replyAll: dco_decode_bool(arr[5]),
+      attachments: dco_decode_list_mail_compose_attachment(arr[6]),
+    );
+  }
+
+  @protected
+  MailDetail dco_decode_mail_detail(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    return MailDetail(
+      envelope: dco_decode_mail_envelope(arr[0]),
+      cc: dco_decode_list_mail_address(arr[1]),
+      replyTo: dco_decode_list_mail_address(arr[2]),
+      plainText: dco_decode_String(arr[3]),
+      textBody: dco_decode_opt_String(arr[4]),
+      htmlBody: dco_decode_opt_String(arr[5]),
+      inlineAssets: dco_decode_list_mail_inline_asset(arr[6]),
+      attachments: dco_decode_list_mail_attachment_meta(arr[7]),
+      truncatedDueToSize: dco_decode_bool(arr[8]),
+      rawSizeBytes: dco_decode_u_32(arr[9]),
+    );
+  }
+
+  @protected
+  MailDraftSaved dco_decode_mail_draft_saved(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 1)
+      throw Exception('unexpected arr length: expect 1 but see ${arr.length}');
+    return MailDraftSaved(folder: dco_decode_String(arr[0]));
+  }
+
+  @protected
+  MailEnvelope dco_decode_mail_envelope(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    return MailEnvelope(
+      target: dco_decode_mail_target(arr[0]),
+      messageId: dco_decode_opt_String(arr[1]),
+      subject: dco_decode_String(arr[2]),
+      from: dco_decode_list_mail_address(arr[3]),
+      to: dco_decode_list_mail_address(arr[4]),
+      dateUnixSecs: dco_decode_opt_box_autoadd_i_64(arr[5]),
+      seen: dco_decode_bool(arr[6]),
+      flagged: dco_decode_bool(arr[7]),
+      hasAttachments: dco_decode_bool(arr[8]),
+      sizeBytes: dco_decode_u_32(arr[9]),
+    );
+  }
+
+  @protected
+  MailFolder dco_decode_mail_folder(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return MailFolder(
+      name: dco_decode_String(arr[0]),
+      displayName: dco_decode_String(arr[1]),
+      kind: dco_decode_mail_folder_kind(arr[2]),
+      unreadCount: dco_decode_u_32(arr[3]),
+      totalCount: dco_decode_u_32(arr[4]),
+    );
+  }
+
+  @protected
+  MailFolderKind dco_decode_mail_folder_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return MailFolderKind.values[raw as int];
+  }
+
+  @protected
+  MailInboxSnapshot dco_decode_mail_inbox_snapshot(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return MailInboxSnapshot(
+      folder: dco_decode_String(arr[0]),
+      uidValidity: dco_decode_u_32(arr[1]),
+      totalCount: dco_decode_u_32(arr[2]),
+      unreadCount: dco_decode_u_32(arr[3]),
+      items: dco_decode_list_mail_envelope(arr[4]),
+      nextBeforeUid: dco_decode_opt_box_autoadd_u_32(arr[5]),
+    );
+  }
+
+  @protected
+  MailInlineAsset dco_decode_mail_inline_asset(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return MailInlineAsset(
+      contentId: dco_decode_String(arr[0]),
+      contentType: dco_decode_String(arr[1]),
+      bytes: dco_decode_list_prim_u_8_strict(arr[2]),
+    );
+  }
+
+  @protected
+  MailQuery dco_decode_mail_query(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return MailQuery(
+      folder: dco_decode_String(arr[0]),
+      beforeUid: dco_decode_opt_box_autoadd_u_32(arr[1]),
+      limit: dco_decode_u_32(arr[2]),
+      keyword: dco_decode_opt_String(arr[3]),
+    );
+  }
+
+  @protected
+  MailReplyTemplate dco_decode_mail_reply_template(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return MailReplyTemplate(
+      to: dco_decode_list_String(arr[0]),
+      cc: dco_decode_list_String(arr[1]),
+      subject: dco_decode_String(arr[2]),
+      inReplyTo: dco_decode_opt_String(arr[3]),
+      references: dco_decode_list_String(arr[4]),
+      quotedHeader: dco_decode_String(arr[5]),
+    );
+  }
+
+  @protected
+  MailSendOutcome dco_decode_mail_send_outcome(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return MailSendOutcome(
+      status: dco_decode_mail_send_status(arr[0]),
+      messageId: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  MailSendStatus dco_decode_mail_send_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return MailSendStatus.values[raw as int];
+  }
+
+  @protected
+  MailTarget dco_decode_mail_target(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return MailTarget(
+      folder: dco_decode_String(arr[0]),
+      uidValidity: dco_decode_u_32(arr[1]),
+      uid: dco_decode_u_32(arr[2]),
+    );
+  }
+
+  @protected
+  MailTrashOutcome dco_decode_mail_trash_outcome(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 1)
+      throw Exception('unexpected arr length: expect 1 but see ${arr.length}');
+    return MailTrashOutcome(status: dco_decode_mail_trash_status(arr[0]));
+  }
+
+  @protected
+  MailTrashStatus dco_decode_mail_trash_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return MailTrashStatus.values[raw as int];
   }
 
   @protected
@@ -18353,6 +19363,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return raw == null
         ? null
         : dco_decode_box_autoadd_bridge_agent_confirmation_file_write(raw);
+  }
+
+  @protected
+  BridgeAgentMailDraft? dco_decode_opt_box_autoadd_bridge_agent_mail_draft(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_bridge_agent_mail_draft(raw);
   }
 
   @protected
@@ -18756,6 +19776,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MailSendStatus? dco_decode_opt_box_autoadd_mail_send_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_mail_send_status(raw);
+  }
+
+  @protected
+  MailTarget? dco_decode_opt_box_autoadd_mail_target(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_mail_target(raw);
+  }
+
+  @protected
   PortalProfile? dco_decode_opt_box_autoadd_portal_profile(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_portal_profile(raw);
@@ -18940,6 +19972,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  (List<MailFolder>, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_list_mail_folder_bridge_read_meta(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_record_list_mail_folder_bridge_read_meta(raw);
+  }
+
+  @protected
   (List<SigninClass>, BridgeReadMeta)?
   dco_decode_opt_box_autoadd_record_list_signin_class_bridge_read_meta(
     dynamic raw,
@@ -18966,6 +20009,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return raw == null
         ? null
         : dco_decode_box_autoadd_record_list_week_bridge_read_meta(raw);
+  }
+
+  @protected
+  (MailInboxSnapshot, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_mail_inbox_snapshot_bridge_read_meta(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_record_mail_inbox_snapshot_bridge_read_meta(
+            raw,
+          );
   }
 
   @protected
@@ -20005,6 +21061,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  (List<MailFolder>, BridgeReadMeta)
+  dco_decode_record_list_mail_folder_bridge_read_meta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_list_mail_folder(arr[0]),
+      dco_decode_bridge_read_meta(arr[1]),
+    );
+  }
+
+  @protected
   (List<RepairOption>, BridgeReadMeta)
   dco_decode_record_list_repair_option_bridge_read_meta(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -20082,6 +21152,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       throw Exception('Expected 2 elements, got ${arr.length}');
     }
     return (dco_decode_list_week(arr[0]), dco_decode_bridge_read_meta(arr[1]));
+  }
+
+  @protected
+  (MailInboxSnapshot, BridgeReadMeta)
+  dco_decode_record_mail_inbox_snapshot_bridge_read_meta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_mail_inbox_snapshot(arr[0]),
+      dco_decode_bridge_read_meta(arr[1]),
+    );
   }
 
   @protected
@@ -22441,6 +23525,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeAgentMailDraft sse_decode_box_autoadd_bridge_agent_mail_draft(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_agent_mail_draft(deserializer));
+  }
+
+  @protected
   BridgeAgentNeed sse_decode_box_autoadd_bridge_agent_need(
     SseDeserializer deserializer,
   ) {
@@ -23009,6 +24101,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MailComposeRequest sse_decode_box_autoadd_mail_compose_request(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_mail_compose_request(deserializer));
+  }
+
+  @protected
+  MailQuery sse_decode_box_autoadd_mail_query(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_mail_query(deserializer));
+  }
+
+  @protected
+  MailSendStatus sse_decode_box_autoadd_mail_send_status(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_mail_send_status(deserializer));
+  }
+
+  @protected
+  MailTarget sse_decode_box_autoadd_mail_target(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_mail_target(deserializer));
+  }
+
+  @protected
   PortalProfile sse_decode_box_autoadd_portal_profile(
     SseDeserializer deserializer,
   ) {
@@ -23175,6 +24295,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  (List<MailFolder>, BridgeReadMeta)
+  sse_decode_box_autoadd_record_list_mail_folder_bridge_read_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_record_list_mail_folder_bridge_read_meta(deserializer));
+  }
+
+  @protected
   (List<SigninClass>, BridgeReadMeta)
   sse_decode_box_autoadd_record_list_signin_class_bridge_read_meta(
     SseDeserializer deserializer,
@@ -23199,6 +24328,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_record_list_week_bridge_read_meta(deserializer));
+  }
+
+  @protected
+  (MailInboxSnapshot, BridgeReadMeta)
+  sse_decode_box_autoadd_record_mail_inbox_snapshot_bridge_read_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_record_mail_inbox_snapshot_bridge_read_meta(
+      deserializer,
+    ));
   }
 
   @protected
@@ -24054,6 +25194,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_mail = sse_decode_opt_box_autoadd_bridge_agent_mail_draft(
+      deserializer,
+    );
     var var_fileWrite =
         sse_decode_opt_box_autoadd_bridge_agent_confirmation_file_write(
           deserializer,
@@ -24067,6 +25210,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       deserializer,
     );
     return BridgeAgentConfirmation(
+      mail: var_mail,
       fileWrite: var_fileWrite,
       target: var_target,
       conflicts: var_conflicts,
@@ -24183,6 +25327,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeAgentMailDraft sse_decode_bridge_agent_mail_draft(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_sender = sse_decode_String(deserializer);
+    var var_bindingEpoch = sse_decode_i_64(deserializer);
+    var var_send = sse_decode_bool(deserializer);
+    var var_request = sse_decode_mail_compose_request(deserializer);
+    return BridgeAgentMailDraft(
+      sender: var_sender,
+      bindingEpoch: var_bindingEpoch,
+      send: var_send,
+      request: var_request,
+    );
+  }
+
+  @protected
   BridgeAgentNeed sse_decode_bridge_agent_need(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_ticket = sse_decode_bridge_agent_ticket(deserializer);
@@ -24234,6 +25395,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_mailStatus = sse_decode_opt_box_autoadd_mail_send_status(
+      deserializer,
+    );
     var var_actionLabel = sse_decode_String(deserializer);
     var var_tool = sse_decode_String(deserializer);
     var var_operation = sse_decode_i_64(deserializer);
@@ -24243,6 +25407,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_reason = sse_decode_opt_String(deserializer);
     var var_agendaId = sse_decode_opt_String(deserializer);
     return BridgeAgentReceiptView(
+      mailStatus: var_mailStatus,
       actionLabel: var_actionLabel,
       tool: var_tool,
       operation: var_operation,
@@ -29325,6 +30490,86 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<MailAddress> sse_decode_list_mail_address(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <MailAddress>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_mail_address(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<MailAttachmentMeta> sse_decode_list_mail_attachment_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <MailAttachmentMeta>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_mail_attachment_meta(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<MailComposeAttachment> sse_decode_list_mail_compose_attachment(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <MailComposeAttachment>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_mail_compose_attachment(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<MailEnvelope> sse_decode_list_mail_envelope(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <MailEnvelope>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_mail_envelope(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<MailFolder> sse_decode_list_mail_folder(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <MailFolder>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_mail_folder(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<MailInlineAsset> sse_decode_list_mail_inline_asset(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <MailInlineAsset>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_mail_inline_asset(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<NetworkProductUsage> sse_decode_list_network_product_usage(
     SseDeserializer deserializer,
   ) {
@@ -29694,6 +30939,287 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MailAddress sse_decode_mail_address(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_opt_String(deserializer);
+    var var_address = sse_decode_String(deserializer);
+    return MailAddress(name: var_name, address: var_address);
+  }
+
+  @protected
+  MailAttachmentMeta sse_decode_mail_attachment_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_index = sse_decode_u_32(deserializer);
+    var var_filename = sse_decode_String(deserializer);
+    var var_contentType = sse_decode_String(deserializer);
+    var var_sizeBytes = sse_decode_u_32(deserializer);
+    var var_contentId = sse_decode_opt_String(deserializer);
+    var var_isInline = sse_decode_bool(deserializer);
+    return MailAttachmentMeta(
+      index: var_index,
+      filename: var_filename,
+      contentType: var_contentType,
+      sizeBytes: var_sizeBytes,
+      contentId: var_contentId,
+      isInline: var_isInline,
+    );
+  }
+
+  @protected
+  MailBindingStatus sse_decode_mail_binding_status(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_bound = sse_decode_bool(deserializer);
+    var var_email = sse_decode_opt_String(deserializer);
+    var var_bindingEpoch = sse_decode_i_64(deserializer);
+    return MailBindingStatus(
+      bound: var_bound,
+      email: var_email,
+      bindingEpoch: var_bindingEpoch,
+    );
+  }
+
+  @protected
+  MailComposeAttachment sse_decode_mail_compose_attachment(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_filename = sse_decode_String(deserializer);
+    var var_contentType = sse_decode_opt_String(deserializer);
+    var var_path = sse_decode_String(deserializer);
+    return MailComposeAttachment(
+      filename: var_filename,
+      contentType: var_contentType,
+      path: var_path,
+    );
+  }
+
+  @protected
+  MailComposeRequest sse_decode_mail_compose_request(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_to = sse_decode_list_String(deserializer);
+    var var_cc = sse_decode_list_String(deserializer);
+    var var_subject = sse_decode_String(deserializer);
+    var var_body = sse_decode_String(deserializer);
+    var var_replyToTarget = sse_decode_opt_box_autoadd_mail_target(
+      deserializer,
+    );
+    var var_replyAll = sse_decode_bool(deserializer);
+    var var_attachments = sse_decode_list_mail_compose_attachment(deserializer);
+    return MailComposeRequest(
+      to: var_to,
+      cc: var_cc,
+      subject: var_subject,
+      body: var_body,
+      replyToTarget: var_replyToTarget,
+      replyAll: var_replyAll,
+      attachments: var_attachments,
+    );
+  }
+
+  @protected
+  MailDetail sse_decode_mail_detail(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_envelope = sse_decode_mail_envelope(deserializer);
+    var var_cc = sse_decode_list_mail_address(deserializer);
+    var var_replyTo = sse_decode_list_mail_address(deserializer);
+    var var_plainText = sse_decode_String(deserializer);
+    var var_textBody = sse_decode_opt_String(deserializer);
+    var var_htmlBody = sse_decode_opt_String(deserializer);
+    var var_inlineAssets = sse_decode_list_mail_inline_asset(deserializer);
+    var var_attachments = sse_decode_list_mail_attachment_meta(deserializer);
+    var var_truncatedDueToSize = sse_decode_bool(deserializer);
+    var var_rawSizeBytes = sse_decode_u_32(deserializer);
+    return MailDetail(
+      envelope: var_envelope,
+      cc: var_cc,
+      replyTo: var_replyTo,
+      plainText: var_plainText,
+      textBody: var_textBody,
+      htmlBody: var_htmlBody,
+      inlineAssets: var_inlineAssets,
+      attachments: var_attachments,
+      truncatedDueToSize: var_truncatedDueToSize,
+      rawSizeBytes: var_rawSizeBytes,
+    );
+  }
+
+  @protected
+  MailDraftSaved sse_decode_mail_draft_saved(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_folder = sse_decode_String(deserializer);
+    return MailDraftSaved(folder: var_folder);
+  }
+
+  @protected
+  MailEnvelope sse_decode_mail_envelope(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_target = sse_decode_mail_target(deserializer);
+    var var_messageId = sse_decode_opt_String(deserializer);
+    var var_subject = sse_decode_String(deserializer);
+    var var_from = sse_decode_list_mail_address(deserializer);
+    var var_to = sse_decode_list_mail_address(deserializer);
+    var var_dateUnixSecs = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_seen = sse_decode_bool(deserializer);
+    var var_flagged = sse_decode_bool(deserializer);
+    var var_hasAttachments = sse_decode_bool(deserializer);
+    var var_sizeBytes = sse_decode_u_32(deserializer);
+    return MailEnvelope(
+      target: var_target,
+      messageId: var_messageId,
+      subject: var_subject,
+      from: var_from,
+      to: var_to,
+      dateUnixSecs: var_dateUnixSecs,
+      seen: var_seen,
+      flagged: var_flagged,
+      hasAttachments: var_hasAttachments,
+      sizeBytes: var_sizeBytes,
+    );
+  }
+
+  @protected
+  MailFolder sse_decode_mail_folder(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_displayName = sse_decode_String(deserializer);
+    var var_kind = sse_decode_mail_folder_kind(deserializer);
+    var var_unreadCount = sse_decode_u_32(deserializer);
+    var var_totalCount = sse_decode_u_32(deserializer);
+    return MailFolder(
+      name: var_name,
+      displayName: var_displayName,
+      kind: var_kind,
+      unreadCount: var_unreadCount,
+      totalCount: var_totalCount,
+    );
+  }
+
+  @protected
+  MailFolderKind sse_decode_mail_folder_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return MailFolderKind.values[inner];
+  }
+
+  @protected
+  MailInboxSnapshot sse_decode_mail_inbox_snapshot(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_folder = sse_decode_String(deserializer);
+    var var_uidValidity = sse_decode_u_32(deserializer);
+    var var_totalCount = sse_decode_u_32(deserializer);
+    var var_unreadCount = sse_decode_u_32(deserializer);
+    var var_items = sse_decode_list_mail_envelope(deserializer);
+    var var_nextBeforeUid = sse_decode_opt_box_autoadd_u_32(deserializer);
+    return MailInboxSnapshot(
+      folder: var_folder,
+      uidValidity: var_uidValidity,
+      totalCount: var_totalCount,
+      unreadCount: var_unreadCount,
+      items: var_items,
+      nextBeforeUid: var_nextBeforeUid,
+    );
+  }
+
+  @protected
+  MailInlineAsset sse_decode_mail_inline_asset(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_contentId = sse_decode_String(deserializer);
+    var var_contentType = sse_decode_String(deserializer);
+    var var_bytes = sse_decode_list_prim_u_8_strict(deserializer);
+    return MailInlineAsset(
+      contentId: var_contentId,
+      contentType: var_contentType,
+      bytes: var_bytes,
+    );
+  }
+
+  @protected
+  MailQuery sse_decode_mail_query(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_folder = sse_decode_String(deserializer);
+    var var_beforeUid = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_limit = sse_decode_u_32(deserializer);
+    var var_keyword = sse_decode_opt_String(deserializer);
+    return MailQuery(
+      folder: var_folder,
+      beforeUid: var_beforeUid,
+      limit: var_limit,
+      keyword: var_keyword,
+    );
+  }
+
+  @protected
+  MailReplyTemplate sse_decode_mail_reply_template(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_to = sse_decode_list_String(deserializer);
+    var var_cc = sse_decode_list_String(deserializer);
+    var var_subject = sse_decode_String(deserializer);
+    var var_inReplyTo = sse_decode_opt_String(deserializer);
+    var var_references = sse_decode_list_String(deserializer);
+    var var_quotedHeader = sse_decode_String(deserializer);
+    return MailReplyTemplate(
+      to: var_to,
+      cc: var_cc,
+      subject: var_subject,
+      inReplyTo: var_inReplyTo,
+      references: var_references,
+      quotedHeader: var_quotedHeader,
+    );
+  }
+
+  @protected
+  MailSendOutcome sse_decode_mail_send_outcome(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_status = sse_decode_mail_send_status(deserializer);
+    var var_messageId = sse_decode_String(deserializer);
+    return MailSendOutcome(status: var_status, messageId: var_messageId);
+  }
+
+  @protected
+  MailSendStatus sse_decode_mail_send_status(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return MailSendStatus.values[inner];
+  }
+
+  @protected
+  MailTarget sse_decode_mail_target(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_folder = sse_decode_String(deserializer);
+    var var_uidValidity = sse_decode_u_32(deserializer);
+    var var_uid = sse_decode_u_32(deserializer);
+    return MailTarget(
+      folder: var_folder,
+      uidValidity: var_uidValidity,
+      uid: var_uid,
+    );
+  }
+
+  @protected
+  MailTrashOutcome sse_decode_mail_trash_outcome(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_status = sse_decode_mail_trash_status(deserializer);
+    return MailTrashOutcome(status: var_status);
+  }
+
+  @protected
+  MailTrashStatus sse_decode_mail_trash_status(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return MailTrashStatus.values[inner];
+  }
+
+  @protected
   MeterKind sse_decode_meter_kind(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
@@ -30022,6 +31548,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       return (sse_decode_box_autoadd_bridge_agent_confirmation_file_write(
         deserializer,
       ));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  BridgeAgentMailDraft? sse_decode_opt_box_autoadd_bridge_agent_mail_draft(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_agent_mail_draft(deserializer));
     } else {
       return null;
     }
@@ -30692,6 +32231,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MailSendStatus? sse_decode_opt_box_autoadd_mail_send_status(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_mail_send_status(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  MailTarget? sse_decode_opt_box_autoadd_mail_target(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_mail_target(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   PortalProfile? sse_decode_opt_box_autoadd_portal_profile(
     SseDeserializer deserializer,
   ) {
@@ -30955,6 +32520,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  (List<MailFolder>, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_list_mail_folder_bridge_read_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_record_list_mail_folder_bridge_read_meta(
+        deserializer,
+      ));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   (List<SigninClass>, BridgeReadMeta)?
   sse_decode_opt_box_autoadd_record_list_signin_class_bridge_read_meta(
     SseDeserializer deserializer,
@@ -30995,6 +32576,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_record_list_week_bridge_read_meta(
+        deserializer,
+      ));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  (MailInboxSnapshot, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_mail_inbox_snapshot_bridge_read_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_record_mail_inbox_snapshot_bridge_read_meta(
         deserializer,
       ));
     } else {
@@ -32065,6 +33662,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  (List<MailFolder>, BridgeReadMeta)
+  sse_decode_record_list_mail_folder_bridge_read_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_list_mail_folder(deserializer);
+    var var_field1 = sse_decode_bridge_read_meta(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
   (List<RepairOption>, BridgeReadMeta)
   sse_decode_record_list_repair_option_bridge_read_meta(
     SseDeserializer deserializer,
@@ -32124,6 +33732,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_field0 = sse_decode_list_week(deserializer);
+    var var_field1 = sse_decode_bridge_read_meta(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
+  (MailInboxSnapshot, BridgeReadMeta)
+  sse_decode_record_mail_inbox_snapshot_bridge_read_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_mail_inbox_snapshot(deserializer);
     var var_field1 = sse_decode_bridge_read_meta(deserializer);
     return (var_field0, var_field1);
   }
@@ -34607,6 +36226,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_bridge_agent_mail_draft(
+    BridgeAgentMailDraft self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_agent_mail_draft(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_bridge_agent_need(
     BridgeAgentNeed self,
     SseSerializer serializer,
@@ -35249,6 +36877,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_mail_compose_request(
+    MailComposeRequest self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_mail_compose_request(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_mail_query(
+    MailQuery self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_mail_query(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_mail_send_status(
+    MailSendStatus self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_mail_send_status(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_mail_target(
+    MailTarget self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_mail_target(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_portal_profile(
     PortalProfile self,
     SseSerializer serializer,
@@ -35420,6 +37084,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_record_list_mail_folder_bridge_read_meta(
+    (List<MailFolder>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_record_list_mail_folder_bridge_read_meta(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_record_list_signin_class_bridge_read_meta(
     (List<SigninClass>, BridgeReadMeta) self,
     SseSerializer serializer,
@@ -35444,6 +37117,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_record_list_week_bridge_read_meta(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_record_mail_inbox_snapshot_bridge_read_meta(
+    (MailInboxSnapshot, BridgeReadMeta) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_record_mail_inbox_snapshot_bridge_read_meta(self, serializer);
   }
 
   @protected
@@ -36125,6 +37807,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_bridge_agent_mail_draft(self.mail, serializer);
     sse_encode_opt_box_autoadd_bridge_agent_confirmation_file_write(
       self.fileWrite,
       serializer,
@@ -36206,6 +37889,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_bridge_agent_mail_draft(
+    BridgeAgentMailDraft self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.sender, serializer);
+    sse_encode_i_64(self.bindingEpoch, serializer);
+    sse_encode_bool(self.send, serializer);
+    sse_encode_mail_compose_request(self.request, serializer);
+  }
+
+  @protected
   void sse_encode_bridge_agent_need(
     BridgeAgentNeed self,
     SseSerializer serializer,
@@ -36248,6 +37943,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_mail_send_status(self.mailStatus, serializer);
     sse_encode_String(self.actionLabel, serializer);
     sse_encode_String(self.tool, serializer);
     sse_encode_i_64(self.operation, serializer);
@@ -40148,6 +41844,78 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_mail_address(
+    List<MailAddress> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_mail_address(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_mail_attachment_meta(
+    List<MailAttachmentMeta> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_mail_attachment_meta(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_mail_compose_attachment(
+    List<MailComposeAttachment> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_mail_compose_attachment(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_mail_envelope(
+    List<MailEnvelope> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_mail_envelope(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_mail_folder(
+    List<MailFolder> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_mail_folder(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_mail_inline_asset(
+    List<MailInlineAsset> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_mail_inline_asset(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_network_product_usage(
     List<NetworkProductUsage> self,
     SseSerializer serializer,
@@ -40495,6 +42263,215 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_mail_address(MailAddress self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.name, serializer);
+    sse_encode_String(self.address, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_attachment_meta(
+    MailAttachmentMeta self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.index, serializer);
+    sse_encode_String(self.filename, serializer);
+    sse_encode_String(self.contentType, serializer);
+    sse_encode_u_32(self.sizeBytes, serializer);
+    sse_encode_opt_String(self.contentId, serializer);
+    sse_encode_bool(self.isInline, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_binding_status(
+    MailBindingStatus self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.bound, serializer);
+    sse_encode_opt_String(self.email, serializer);
+    sse_encode_i_64(self.bindingEpoch, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_compose_attachment(
+    MailComposeAttachment self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.filename, serializer);
+    sse_encode_opt_String(self.contentType, serializer);
+    sse_encode_String(self.path, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_compose_request(
+    MailComposeRequest self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_String(self.to, serializer);
+    sse_encode_list_String(self.cc, serializer);
+    sse_encode_String(self.subject, serializer);
+    sse_encode_String(self.body, serializer);
+    sse_encode_opt_box_autoadd_mail_target(self.replyToTarget, serializer);
+    sse_encode_bool(self.replyAll, serializer);
+    sse_encode_list_mail_compose_attachment(self.attachments, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_detail(MailDetail self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_mail_envelope(self.envelope, serializer);
+    sse_encode_list_mail_address(self.cc, serializer);
+    sse_encode_list_mail_address(self.replyTo, serializer);
+    sse_encode_String(self.plainText, serializer);
+    sse_encode_opt_String(self.textBody, serializer);
+    sse_encode_opt_String(self.htmlBody, serializer);
+    sse_encode_list_mail_inline_asset(self.inlineAssets, serializer);
+    sse_encode_list_mail_attachment_meta(self.attachments, serializer);
+    sse_encode_bool(self.truncatedDueToSize, serializer);
+    sse_encode_u_32(self.rawSizeBytes, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_draft_saved(
+    MailDraftSaved self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.folder, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_envelope(MailEnvelope self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_mail_target(self.target, serializer);
+    sse_encode_opt_String(self.messageId, serializer);
+    sse_encode_String(self.subject, serializer);
+    sse_encode_list_mail_address(self.from, serializer);
+    sse_encode_list_mail_address(self.to, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.dateUnixSecs, serializer);
+    sse_encode_bool(self.seen, serializer);
+    sse_encode_bool(self.flagged, serializer);
+    sse_encode_bool(self.hasAttachments, serializer);
+    sse_encode_u_32(self.sizeBytes, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_folder(MailFolder self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.displayName, serializer);
+    sse_encode_mail_folder_kind(self.kind, serializer);
+    sse_encode_u_32(self.unreadCount, serializer);
+    sse_encode_u_32(self.totalCount, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_folder_kind(
+    MailFolderKind self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_inbox_snapshot(
+    MailInboxSnapshot self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.folder, serializer);
+    sse_encode_u_32(self.uidValidity, serializer);
+    sse_encode_u_32(self.totalCount, serializer);
+    sse_encode_u_32(self.unreadCount, serializer);
+    sse_encode_list_mail_envelope(self.items, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.nextBeforeUid, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_inline_asset(
+    MailInlineAsset self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.contentId, serializer);
+    sse_encode_String(self.contentType, serializer);
+    sse_encode_list_prim_u_8_strict(self.bytes, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_query(MailQuery self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.folder, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.beforeUid, serializer);
+    sse_encode_u_32(self.limit, serializer);
+    sse_encode_opt_String(self.keyword, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_reply_template(
+    MailReplyTemplate self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_String(self.to, serializer);
+    sse_encode_list_String(self.cc, serializer);
+    sse_encode_String(self.subject, serializer);
+    sse_encode_opt_String(self.inReplyTo, serializer);
+    sse_encode_list_String(self.references, serializer);
+    sse_encode_String(self.quotedHeader, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_send_outcome(
+    MailSendOutcome self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_mail_send_status(self.status, serializer);
+    sse_encode_String(self.messageId, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_send_status(
+    MailSendStatus self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_target(MailTarget self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.folder, serializer);
+    sse_encode_u_32(self.uidValidity, serializer);
+    sse_encode_u_32(self.uid, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_trash_outcome(
+    MailTrashOutcome self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_mail_trash_status(self.status, serializer);
+  }
+
+  @protected
+  void sse_encode_mail_trash_status(
+    MailTrashStatus self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_meter_kind(MeterKind self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
@@ -40816,6 +42793,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         self,
         serializer,
       );
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_agent_mail_draft(
+    BridgeAgentMailDraft? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_agent_mail_draft(self, serializer);
     }
   }
 
@@ -41470,6 +43460,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_mail_send_status(
+    MailSendStatus? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_mail_send_status(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_mail_target(
+    MailTarget? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_mail_target(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_portal_profile(
     PortalProfile? self,
     SseSerializer serializer,
@@ -41738,6 +43754,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_record_list_mail_folder_bridge_read_meta(
+    (List<MailFolder>, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_record_list_mail_folder_bridge_read_meta(
+        self,
+        serializer,
+      );
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_record_list_signin_class_bridge_read_meta(
     (List<SigninClass>, BridgeReadMeta)? self,
     SseSerializer serializer,
@@ -41779,6 +43811,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_record_list_week_bridge_read_meta(
+        self,
+        serializer,
+      );
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_mail_inbox_snapshot_bridge_read_meta(
+    (MailInboxSnapshot, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_record_mail_inbox_snapshot_bridge_read_meta(
         self,
         serializer,
       );
@@ -42763,6 +44811,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_record_list_mail_folder_bridge_read_meta(
+    (List<MailFolder>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_mail_folder(self.$1, serializer);
+    sse_encode_bridge_read_meta(self.$2, serializer);
+  }
+
+  @protected
   void sse_encode_record_list_repair_option_bridge_read_meta(
     (List<RepairOption>, BridgeReadMeta) self,
     SseSerializer serializer,
@@ -42819,6 +44877,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_week(self.$1, serializer);
+    sse_encode_bridge_read_meta(self.$2, serializer);
+  }
+
+  @protected
+  void sse_encode_record_mail_inbox_snapshot_bridge_read_meta(
+    (MailInboxSnapshot, BridgeReadMeta) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_mail_inbox_snapshot(self.$1, serializer);
     sse_encode_bridge_read_meta(self.$2, serializer);
   }
 
@@ -45463,6 +47531,135 @@ class BridgeClientImpl extends RustOpaque implements BridgeClient {
   /// 客户端已销毁或 Core 注销失败时返回安全错误。
   Future<void> logout() =>
       RustLib.instance.api.crateApiClientBridgeClientLogout(that: this);
+
+  Future<MailBindingStatus> mailBindingStatus() => RustLib.instance.api
+      .crateApiClientBridgeClientMailBindingStatus(that: this);
+
+  Future<MailBindingStatus> mailClearCredential() => RustLib.instance.api
+      .crateApiClientBridgeClientMailClearCredential(that: this);
+
+  Future<MailDetail> mailDetail({
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required bool allowLarge,
+  }) => RustLib.instance.api.crateApiClientBridgeClientMailDetail(
+    that: this,
+    bindingEpoch: bindingEpoch,
+    target: target,
+    allowLarge: allowLarge,
+  );
+
+  Future<void> mailDownloadAttachment({
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required int index,
+    required String path,
+  }) => RustLib.instance.api.crateApiClientBridgeClientMailDownloadAttachment(
+    that: this,
+    bindingEpoch: bindingEpoch,
+    target: target,
+    index: index,
+    path: path,
+  );
+
+  Future<(List<MailFolder>, BridgeReadMeta)?> mailFolders({
+    required PlatformInt64 bindingEpoch,
+    required BridgeReadMode mode,
+  }) => RustLib.instance.api.crateApiClientBridgeClientMailFolders(
+    that: this,
+    bindingEpoch: bindingEpoch,
+    mode: mode,
+  );
+
+  Future<(MailInboxSnapshot, BridgeReadMeta)?> mailList({
+    required PlatformInt64 bindingEpoch,
+    required MailQuery query,
+    required BridgeReadMode mode,
+  }) => RustLib.instance.api.crateApiClientBridgeClientMailList(
+    that: this,
+    bindingEpoch: bindingEpoch,
+    query: query,
+    mode: mode,
+  );
+
+  Future<MailTrashOutcome> mailMoveToTrash({
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+  }) => RustLib.instance.api.crateApiClientBridgeClientMailMoveToTrash(
+    that: this,
+    bindingEpoch: bindingEpoch,
+    target: target,
+  );
+
+  Future<MailReplyTemplate> mailReplyTemplate({
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required bool replyAll,
+  }) => RustLib.instance.api.crateApiClientBridgeClientMailReplyTemplate(
+    that: this,
+    bindingEpoch: bindingEpoch,
+    target: target,
+    replyAll: replyAll,
+  );
+
+  Future<MailDraftSaved> mailSaveDraft({
+    required PlatformInt64 bindingEpoch,
+    required MailComposeRequest request,
+  }) => RustLib.instance.api.crateApiClientBridgeClientMailSaveDraft(
+    that: this,
+    bindingEpoch: bindingEpoch,
+    request: request,
+  );
+
+  Future<MailSendOutcome> mailSend({
+    required PlatformInt64 bindingEpoch,
+    required MailComposeRequest request,
+  }) => RustLib.instance.api.crateApiClientBridgeClientMailSend(
+    that: this,
+    bindingEpoch: bindingEpoch,
+    request: request,
+  );
+
+  /// 恢复当前账号安全存储中的专用密码，不发起网络请求。
+  Future<MailBindingStatus> mailSetCredential({
+    required String email,
+    required String password,
+  }) => RustLib.instance.api.crateApiClientBridgeClientMailSetCredential(
+    that: this,
+    email: email,
+    password: password,
+  );
+
+  Future<void> mailSetFlagged({
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required bool value,
+  }) => RustLib.instance.api.crateApiClientBridgeClientMailSetFlagged(
+    that: this,
+    bindingEpoch: bindingEpoch,
+    target: target,
+    value: value,
+  );
+
+  Future<void> mailSetSeen({
+    required PlatformInt64 bindingEpoch,
+    required MailTarget target,
+    required bool value,
+  }) => RustLib.instance.api.crateApiClientBridgeClientMailSetSeen(
+    that: this,
+    bindingEpoch: bindingEpoch,
+    target: target,
+    value: value,
+  );
+
+  Future<MailBindingStatus> mailVerifyAndBind({
+    required String email,
+    required String password,
+  }) => RustLib.instance.api.crateApiClientBridgeClientMailVerifyAndBind(
+    that: this,
+    email: email,
+    password: password,
+  );
 
   Future<(NetworkUsage, BridgeReadMeta)?> networkUsage({
     required BridgeReadMode mode,

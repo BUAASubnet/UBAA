@@ -116,6 +116,7 @@ fn 提交作业确认保留限制并接收本地选取结果() {
         AgentNeed, AgentReply, Confirmation, ConfirmationFileWrite, InteractionTicket,
     };
     let confirm = Confirmation {
+        mail: None,
         action_label: "提交".into(),
         target: "物理 · 实验".into(),
         conflicts: vec![],

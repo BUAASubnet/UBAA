@@ -75,13 +75,17 @@ final class AiLedgerReceipt extends AiTaskEvent {
     this.reason, {
     this.actionLabel = '',
     this.agendaId,
+    this.mailStatus,
   });
   final int operation;
   final String tool, target, actionLabel;
   final AiLedgerState state;
   final String? reason;
   final String? agendaId;
-  bool get attention => state == AiLedgerState.uncertain;
+  final MailSendStatus? mailStatus;
+  bool get attention =>
+      state == AiLedgerState.uncertain ||
+      mailStatus == MailSendStatus.outcomeUnknown;
 }
 
 enum AiTaskPhase {
@@ -182,6 +186,20 @@ final class AiFileWriteProposal {
   final String? assignmentTitle;
 }
 
+final class AiMailDraftProposal {
+  const AiMailDraftProposal({
+    required this.sender,
+    required this.bindingEpoch,
+    required this.send,
+    required this.request,
+  });
+
+  final String sender;
+  final int bindingEpoch;
+  final bool send;
+  final MailComposeRequest request;
+}
+
 final class AiApprovalItem {
   const AiApprovalItem({
     required this.target,
@@ -191,6 +209,7 @@ final class AiApprovalItem {
     this.isLocal = false,
     this.agenda,
     this.fileWrite,
+    this.mail,
   });
   final String target;
   final String consequence;
@@ -199,6 +218,7 @@ final class AiApprovalItem {
   final bool isLocal;
   final AiAgendaProposal? agenda;
   final AiFileWriteProposal? fileWrite;
+  final AiMailDraftProposal? mail;
 }
 
 final class AiApprovalEdit {

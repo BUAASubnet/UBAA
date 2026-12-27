@@ -256,6 +256,8 @@ abstract interface class BridgeSessionClient {
 
   IhomeService? get ihome;
 
+  MailService? get mail;
+
   RepairService? get repair;
 
   BhpanService? get bhpan;

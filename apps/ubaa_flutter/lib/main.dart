@@ -4,6 +4,7 @@ import 'package:ubaa_app/host.dart';
 import 'package:ubaa_app/platform.dart';
 
 import 'flutter_qr_scanner.dart';
+import 'flutter_web_view.dart';
 import 'media_kit_playback.dart';
 
 export 'package:ubaa_app/host.dart' show UbaaHostMedia;
@@ -32,6 +33,7 @@ Future<void> bootstrapUbaaFlutterApp({
       createDefaultPlatformCapabilities(
         videoPlayback: createMediaKitVideoPlaybackCapability(),
         qrScanner: createFlutterQrScanner(navigatorKey),
+        webView: createFlutterWebViewCapability(),
       ),
   runApplication: runApplication ?? runApp,
 );

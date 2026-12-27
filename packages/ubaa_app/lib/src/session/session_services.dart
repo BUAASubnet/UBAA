@@ -29,6 +29,10 @@ final class SessionServices {
     final service? => _Ihome(this, service),
     null => null,
   };
+  late final mail = switch (client.mail) {
+    final service? => _Mail(this, service),
+    null => null,
+  };
   late final repair = switch (client.repair) {
     final service? => _Repair(this, service),
     null => null,
@@ -69,6 +73,40 @@ final class SessionServices {
         if (result is List<UiError?>) {
           for (final issue in result) {
             telemetry?.write(feature, error: issue);
+          }
+        } else if (result is MailSendOutcome) {
+          if (result.status == MailSendStatus.outcomeUnknown) {
+            telemetry?.write(
+              feature,
+              route: ConnectionMode.direct,
+              error: const UiError(
+                code: UbaaErrorCode.outcomeUnknown,
+                kind: UbaaErrorKind.upstream,
+                title: '发送结果未知',
+                message: '邮件发送结果未知',
+                resolvedRoute: ConnectionMode.direct,
+              ),
+            );
+          } else {
+            telemetry?.write(feature, route: ConnectionMode.direct);
+          }
+        } else if (result is MailTrashOutcome) {
+          if (result.status == MailTrashStatus.moved) {
+            telemetry?.write(feature, route: ConnectionMode.direct);
+          } else {
+            telemetry?.write(
+              feature,
+              route: ConnectionMode.direct,
+              error: UiError(
+                code: result.status == MailTrashStatus.partialOrUnknown
+                    ? UbaaErrorCode.outcomeUnknown
+                    : UbaaErrorCode.upstreamUnavailable,
+                kind: UbaaErrorKind.upstream,
+                title: '移至回收站未完成',
+                message: '移至回收站未完成',
+                resolvedRoute: ConnectionMode.direct,
+              ),
+            );
           }
         } else {
           telemetry?.write(
@@ -442,5 +480,168 @@ final class _Repair implements RepairService {
   ) => scope.write(
     DiagnosticOperation.repairReviewSubmit,
     () => service.reviewSubmit(query, input, expectedRoute),
+  );
+}
+
+final class _Mail implements MailService {
+  _Mail(this.scope, this.service);
+  final SessionServices scope;
+  final MailService service;
+
+  @override
+  Future<MailBindingStatus> bindingStatus() =>
+      scope.run(DiagnosticOperation.mailBind, service.bindingStatus);
+
+  @override
+  Future<MailBindingStatus> setCredential({
+    required String email,
+    required String password,
+  }) => scope.run(
+    DiagnosticOperation.mailBind,
+    () => service.setCredential(email: email, password: password),
+  );
+
+  @override
+  Future<MailBindingStatus> verifyAndBind({
+    required String email,
+    required String password,
+  }) => scope.write(
+    DiagnosticOperation.mailBind,
+    () => service.verifyAndBind(email: email, password: password),
+  );
+
+  @override
+  Future<MailBindingStatus> clearCredential() =>
+      scope.run(DiagnosticOperation.mailBind, service.clearCredential);
+
+  @override
+  Future<ReadResult<List<MailFolder>>?> cachedFolders(int bindingEpoch) =>
+      scope.run(
+        DiagnosticOperation.mailFolders,
+        () => service.cachedFolders(bindingEpoch),
+      );
+
+  @override
+  Future<ReadResult<List<MailFolder>>> fetchFolders(int bindingEpoch) =>
+      scope.run(
+        DiagnosticOperation.mailFolders,
+        () => service.fetchFolders(bindingEpoch),
+      );
+
+  @override
+  Future<ReadResult<MailInboxSnapshot>?> cachedList(
+    int bindingEpoch,
+    MailQuery query,
+  ) => scope.run(
+    DiagnosticOperation.mailList,
+    () => service.cachedList(bindingEpoch, query),
+  );
+
+  @override
+  Future<ReadResult<MailInboxSnapshot>> fetchList(
+    int bindingEpoch,
+    MailQuery query,
+  ) => scope.run(
+    DiagnosticOperation.mailList,
+    () => service.fetchList(bindingEpoch, query),
+  );
+
+  @override
+  Future<MailDetail> detail({
+    required int bindingEpoch,
+    required MailTarget target,
+    bool allowLarge = false,
+  }) => scope.run(
+    DiagnosticOperation.mailDetail,
+    () => service.detail(
+      bindingEpoch: bindingEpoch,
+      target: target,
+      allowLarge: allowLarge,
+    ),
+  );
+
+  @override
+  Future<MailReplyTemplate> replyTemplate({
+    required int bindingEpoch,
+    required MailTarget target,
+    bool replyAll = false,
+  }) => scope.run(
+    DiagnosticOperation.mailDetail,
+    () => service.replyTemplate(
+      bindingEpoch: bindingEpoch,
+      target: target,
+      replyAll: replyAll,
+    ),
+  );
+
+  @override
+  Future<void> downloadAttachment({
+    required int bindingEpoch,
+    required MailTarget target,
+    required int index,
+    required String path,
+  }) => scope.run(
+    DiagnosticOperation.mailAttachment,
+    () => service.downloadAttachment(
+      bindingEpoch: bindingEpoch,
+      target: target,
+      index: index,
+      path: path,
+    ),
+  );
+
+  @override
+  Future<void> setSeen({
+    required int bindingEpoch,
+    required MailTarget target,
+    required bool value,
+  }) => scope.write(
+    DiagnosticOperation.mailAction,
+    () => service.setSeen(
+      bindingEpoch: bindingEpoch,
+      target: target,
+      value: value,
+    ),
+  );
+
+  @override
+  Future<void> setFlagged({
+    required int bindingEpoch,
+    required MailTarget target,
+    required bool value,
+  }) => scope.write(
+    DiagnosticOperation.mailAction,
+    () => service.setFlagged(
+      bindingEpoch: bindingEpoch,
+      target: target,
+      value: value,
+    ),
+  );
+
+  @override
+  Future<MailTrashOutcome> moveToTrash({
+    required int bindingEpoch,
+    required MailTarget target,
+  }) => scope.write(
+    DiagnosticOperation.mailAction,
+    () => service.moveToTrash(bindingEpoch: bindingEpoch, target: target),
+  );
+
+  @override
+  Future<MailSendOutcome> send({
+    required int bindingEpoch,
+    required MailComposeRequest request,
+  }) => scope.write(
+    DiagnosticOperation.mailSend,
+    () => service.send(bindingEpoch: bindingEpoch, request: request),
+  );
+
+  @override
+  Future<MailDraftSaved> saveDraft({
+    required int bindingEpoch,
+    required MailComposeRequest request,
+  }) => scope.write(
+    DiagnosticOperation.mailDraft,
+    () => service.saveDraft(bindingEpoch: bindingEpoch, request: request),
   );
 }

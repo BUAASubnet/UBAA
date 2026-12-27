@@ -115,7 +115,7 @@ impl BridgeReadMeta {
         }
     }
 
-    fn pinned(route: ConnectionMode) -> Self {
+    pub(crate) fn pinned(route: ConnectionMode) -> Self {
         Self {
             origin: BridgeReadOrigin::Online,
             route,

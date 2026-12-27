@@ -368,7 +368,15 @@ void main() {
           )
           .map((item) => item.id)
           .toList(),
-      const ['ihome', 'repair', 'bhpan', 'cloud_print', 'dormitory', 'finance'],
+      const [
+        'mail',
+        'ihome',
+        'repair',
+        'bhpan',
+        'cloud_print',
+        'dormitory',
+        'finance',
+      ],
     );
 
     ShellUtility? opened;

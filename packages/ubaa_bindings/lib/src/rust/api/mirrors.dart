@@ -2626,6 +2626,7 @@ enum Feature {
   libraryLoans,
   dormitory,
   repair,
+  mail,
 }
 
 enum FileWriteKind { uploadBhpan, submitSpoc, cloudPrint }
@@ -4219,6 +4220,515 @@ class LibraryLoans {
 }
 
 enum LoginReadiness { allReady, partial, noneReady }
+
+class MailAddress {
+  final String? name;
+  final String address;
+
+  const MailAddress({this.name, required this.address});
+
+  @override
+  int get hashCode => name.hashCode ^ address.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MailAddress &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          address == other.address;
+}
+
+class MailAttachmentMeta {
+  final int index;
+  final String filename;
+  final String contentType;
+  final int sizeBytes;
+  final String? contentId;
+  final bool isInline;
+
+  const MailAttachmentMeta({
+    required this.index,
+    required this.filename,
+    required this.contentType,
+    required this.sizeBytes,
+    this.contentId,
+    required this.isInline,
+  });
+
+  @override
+  int get hashCode =>
+      index.hashCode ^
+      filename.hashCode ^
+      contentType.hashCode ^
+      sizeBytes.hashCode ^
+      contentId.hashCode ^
+      isInline.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MailAttachmentMeta &&
+          runtimeType == other.runtimeType &&
+          index == other.index &&
+          filename == other.filename &&
+          contentType == other.contentType &&
+          sizeBytes == other.sizeBytes &&
+          contentId == other.contentId &&
+          isInline == other.isInline;
+}
+
+class MailBindingStatus {
+  final bool bound;
+  final String? email;
+  final PlatformInt64 bindingEpoch;
+
+  const MailBindingStatus({
+    required this.bound,
+    this.email,
+    required this.bindingEpoch,
+  });
+
+  @override
+  int get hashCode => bound.hashCode ^ email.hashCode ^ bindingEpoch.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MailBindingStatus &&
+          runtimeType == other.runtimeType &&
+          bound == other.bound &&
+          email == other.email &&
+          bindingEpoch == other.bindingEpoch;
+}
+
+class MailComposeAttachment {
+  final String filename;
+  final String? contentType;
+  final String path;
+
+  const MailComposeAttachment({
+    required this.filename,
+    this.contentType,
+    required this.path,
+  });
+
+  @override
+  int get hashCode => filename.hashCode ^ contentType.hashCode ^ path.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MailComposeAttachment &&
+          runtimeType == other.runtimeType &&
+          filename == other.filename &&
+          contentType == other.contentType &&
+          path == other.path;
+}
+
+class MailComposeRequest {
+  final List<String> to;
+  final List<String> cc;
+  final String subject;
+  final String body;
+  final MailTarget? replyToTarget;
+  final bool replyAll;
+  final List<MailComposeAttachment> attachments;
+
+  const MailComposeRequest({
+    required this.to,
+    required this.cc,
+    required this.subject,
+    required this.body,
+    this.replyToTarget,
+    required this.replyAll,
+    required this.attachments,
+  });
+
+  @override
+  int get hashCode =>
+      to.hashCode ^
+      cc.hashCode ^
+      subject.hashCode ^
+      body.hashCode ^
+      replyToTarget.hashCode ^
+      replyAll.hashCode ^
+      attachments.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MailComposeRequest &&
+          runtimeType == other.runtimeType &&
+          to == other.to &&
+          cc == other.cc &&
+          subject == other.subject &&
+          body == other.body &&
+          replyToTarget == other.replyToTarget &&
+          replyAll == other.replyAll &&
+          attachments == other.attachments;
+}
+
+class MailDetail {
+  final MailEnvelope envelope;
+  final List<MailAddress> cc;
+  final List<MailAddress> replyTo;
+  final String plainText;
+  final String? textBody;
+  final String? htmlBody;
+  final List<MailInlineAsset> inlineAssets;
+  final List<MailAttachmentMeta> attachments;
+  final bool truncatedDueToSize;
+  final int rawSizeBytes;
+
+  const MailDetail({
+    required this.envelope,
+    required this.cc,
+    required this.replyTo,
+    required this.plainText,
+    this.textBody,
+    this.htmlBody,
+    required this.inlineAssets,
+    required this.attachments,
+    required this.truncatedDueToSize,
+    required this.rawSizeBytes,
+  });
+
+  @override
+  int get hashCode =>
+      envelope.hashCode ^
+      cc.hashCode ^
+      replyTo.hashCode ^
+      plainText.hashCode ^
+      textBody.hashCode ^
+      htmlBody.hashCode ^
+      inlineAssets.hashCode ^
+      attachments.hashCode ^
+      truncatedDueToSize.hashCode ^
+      rawSizeBytes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MailDetail &&
+          runtimeType == other.runtimeType &&
+          envelope == other.envelope &&
+          cc == other.cc &&
+          replyTo == other.replyTo &&
+          plainText == other.plainText &&
+          textBody == other.textBody &&
+          htmlBody == other.htmlBody &&
+          inlineAssets == other.inlineAssets &&
+          attachments == other.attachments &&
+          truncatedDueToSize == other.truncatedDueToSize &&
+          rawSizeBytes == other.rawSizeBytes;
+}
+
+class MailDraftSaved {
+  final String folder;
+
+  const MailDraftSaved({required this.folder});
+
+  @override
+  int get hashCode => folder.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MailDraftSaved &&
+          runtimeType == other.runtimeType &&
+          folder == other.folder;
+}
+
+class MailEnvelope {
+  final MailTarget target;
+  final String? messageId;
+  final String subject;
+  final List<MailAddress> from;
+  final List<MailAddress> to;
+  final PlatformInt64? dateUnixSecs;
+  final bool seen;
+  final bool flagged;
+  final bool hasAttachments;
+  final int sizeBytes;
+
+  const MailEnvelope({
+    required this.target,
+    this.messageId,
+    required this.subject,
+    required this.from,
+    required this.to,
+    this.dateUnixSecs,
+    required this.seen,
+    required this.flagged,
+    required this.hasAttachments,
+    required this.sizeBytes,
+  });
+
+  @override
+  int get hashCode =>
+      target.hashCode ^
+      messageId.hashCode ^
+      subject.hashCode ^
+      from.hashCode ^
+      to.hashCode ^
+      dateUnixSecs.hashCode ^
+      seen.hashCode ^
+      flagged.hashCode ^
+      hasAttachments.hashCode ^
+      sizeBytes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MailEnvelope &&
+          runtimeType == other.runtimeType &&
+          target == other.target &&
+          messageId == other.messageId &&
+          subject == other.subject &&
+          from == other.from &&
+          to == other.to &&
+          dateUnixSecs == other.dateUnixSecs &&
+          seen == other.seen &&
+          flagged == other.flagged &&
+          hasAttachments == other.hasAttachments &&
+          sizeBytes == other.sizeBytes;
+}
+
+class MailFolder {
+  final String name;
+  final String displayName;
+  final MailFolderKind kind;
+  final int unreadCount;
+  final int totalCount;
+
+  const MailFolder({
+    required this.name,
+    required this.displayName,
+    required this.kind,
+    required this.unreadCount,
+    required this.totalCount,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      displayName.hashCode ^
+      kind.hashCode ^
+      unreadCount.hashCode ^
+      totalCount.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MailFolder &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          displayName == other.displayName &&
+          kind == other.kind &&
+          unreadCount == other.unreadCount &&
+          totalCount == other.totalCount;
+}
+
+enum MailFolderKind { inbox, sent, drafts, trash, junk, custom }
+
+class MailInboxSnapshot {
+  final String folder;
+  final int uidValidity;
+  final int totalCount;
+  final int unreadCount;
+  final List<MailEnvelope> items;
+  final int? nextBeforeUid;
+
+  const MailInboxSnapshot({
+    required this.folder,
+    required this.uidValidity,
+    required this.totalCount,
+    required this.unreadCount,
+    required this.items,
+    this.nextBeforeUid,
+  });
+
+  @override
+  int get hashCode =>
+      folder.hashCode ^
+      uidValidity.hashCode ^
+      totalCount.hashCode ^
+      unreadCount.hashCode ^
+      items.hashCode ^
+      nextBeforeUid.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MailInboxSnapshot &&
+          runtimeType == other.runtimeType &&
+          folder == other.folder &&
+          uidValidity == other.uidValidity &&
+          totalCount == other.totalCount &&
+          unreadCount == other.unreadCount &&
+          items == other.items &&
+          nextBeforeUid == other.nextBeforeUid;
+}
+
+class MailInlineAsset {
+  final String contentId;
+  final String contentType;
+  final Uint8List bytes;
+
+  const MailInlineAsset({
+    required this.contentId,
+    required this.contentType,
+    required this.bytes,
+  });
+
+  @override
+  int get hashCode =>
+      contentId.hashCode ^ contentType.hashCode ^ bytes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MailInlineAsset &&
+          runtimeType == other.runtimeType &&
+          contentId == other.contentId &&
+          contentType == other.contentType &&
+          bytes == other.bytes;
+}
+
+class MailQuery {
+  final String folder;
+  final int? beforeUid;
+  final int limit;
+  final String? keyword;
+
+  const MailQuery({
+    required this.folder,
+    this.beforeUid,
+    required this.limit,
+    this.keyword,
+  });
+
+  @override
+  int get hashCode =>
+      folder.hashCode ^ beforeUid.hashCode ^ limit.hashCode ^ keyword.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MailQuery &&
+          runtimeType == other.runtimeType &&
+          folder == other.folder &&
+          beforeUid == other.beforeUid &&
+          limit == other.limit &&
+          keyword == other.keyword;
+}
+
+class MailReplyTemplate {
+  final List<String> to;
+  final List<String> cc;
+  final String subject;
+  final String? inReplyTo;
+  final List<String> references;
+  final String quotedHeader;
+
+  const MailReplyTemplate({
+    required this.to,
+    required this.cc,
+    required this.subject,
+    this.inReplyTo,
+    required this.references,
+    required this.quotedHeader,
+  });
+
+  @override
+  int get hashCode =>
+      to.hashCode ^
+      cc.hashCode ^
+      subject.hashCode ^
+      inReplyTo.hashCode ^
+      references.hashCode ^
+      quotedHeader.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MailReplyTemplate &&
+          runtimeType == other.runtimeType &&
+          to == other.to &&
+          cc == other.cc &&
+          subject == other.subject &&
+          inReplyTo == other.inReplyTo &&
+          references == other.references &&
+          quotedHeader == other.quotedHeader;
+}
+
+class MailSendOutcome {
+  final MailSendStatus status;
+  final String messageId;
+
+  const MailSendOutcome({required this.status, required this.messageId});
+
+  @override
+  int get hashCode => status.hashCode ^ messageId.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MailSendOutcome &&
+          runtimeType == other.runtimeType &&
+          status == other.status &&
+          messageId == other.messageId;
+}
+
+enum MailSendStatus {
+  sent,
+  sentWithoutSavedCopy,
+  sentCopyUncertain,
+  outcomeUnknown,
+}
+
+class MailTarget {
+  final String folder;
+  final int uidValidity;
+  final int uid;
+
+  const MailTarget({
+    required this.folder,
+    required this.uidValidity,
+    required this.uid,
+  });
+
+  @override
+  int get hashCode => folder.hashCode ^ uidValidity.hashCode ^ uid.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MailTarget &&
+          runtimeType == other.runtimeType &&
+          folder == other.folder &&
+          uidValidity == other.uidValidity &&
+          uid == other.uid;
+}
+
+class MailTrashOutcome {
+  final MailTrashStatus status;
+
+  const MailTrashOutcome({required this.status});
+
+  @override
+  int get hashCode => status.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MailTrashOutcome &&
+          runtimeType == other.runtimeType &&
+          status == other.status;
+}
+
+enum MailTrashStatus { moved, failedBeforeCopy, partialOrUnknown }
 
 enum MeterKind { airConditioning, lighting }
 

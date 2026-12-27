@@ -12,13 +12,22 @@ class LedgerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = switch (item.state) {
-      AiLedgerState.succeeded => '已核实生效',
-      AiLedgerState.failed => '办理失败',
-      AiLedgerState.declined => '已取消办理',
-      AiLedgerState.uncertain => '结果未知，请勿重复提交，可前往原页或通过查询确认',
-    };
+    final mailCopy = item.mailStatus == null
+        ? null
+        : mailSendStatusCopy(item.mailStatus!);
+    final label =
+        mailCopy?.label ??
+        switch (item.state) {
+          AiLedgerState.succeeded => '已核实生效',
+          AiLedgerState.failed => '办理失败',
+          AiLedgerState.declined => '已取消办理',
+          AiLedgerState.uncertain => '结果未知，请勿重复提交，可前往原页或通过查询确认',
+        };
     final heading = '执行回执 · ${_receiptHeader(label, item.actionLabel)}';
+    final detailReason = [
+      if (mailCopy != null && mailCopy.isWarning) mailCopy.detail,
+      if (item.reason case final reason? when reason.trim().isNotEmpty) reason,
+    ].join('\n');
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     if (softened && item.state == AiLedgerState.failed) {
@@ -78,17 +87,32 @@ class LedgerCard extends StatelessWidget {
         ),
       );
     }
-    final (icon, tint) = switch (item.state) {
-      AiLedgerState.succeeded => (Icons.check_circle_outline, colors.primary),
-      AiLedgerState.failed => (Icons.error_outline, colors.error),
-      AiLedgerState.declined => (
-        Icons.cancel_outlined,
-        colors.onSurfaceVariant,
+    final (icon, tint) = switch (item.mailStatus) {
+      MailSendStatus.sent => (Icons.check_circle_outline, colors.primary),
+      MailSendStatus.sentWithoutSavedCopy => (
+        Icons.info_outline,
+        UbaaTheme.warning(colors),
       ),
-      AiLedgerState.uncertain => (
+      MailSendStatus.sentCopyUncertain => (
+        Icons.warning_amber_rounded,
+        UbaaTheme.warning(colors),
+      ),
+      MailSendStatus.outcomeUnknown => (
         Icons.warning_amber_rounded,
         colors.onErrorContainer,
       ),
+      null => switch (item.state) {
+        AiLedgerState.succeeded => (Icons.check_circle_outline, colors.primary),
+        AiLedgerState.failed => (Icons.error_outline, colors.error),
+        AiLedgerState.declined => (
+          Icons.cancel_outlined,
+          colors.onSurfaceVariant,
+        ),
+        AiLedgerState.uncertain => (
+          Icons.warning_amber_rounded,
+          colors.onErrorContainer,
+        ),
+      },
     };
     return Card.outlined(
       margin: const EdgeInsets.only(bottom: 10),
@@ -132,11 +156,10 @@ class LedgerCard extends StatelessWidget {
                 height: 1.4,
               ),
             ),
-            if (item.reason case final reason?
-                when reason.trim().isNotEmpty) ...[
+            if (detailReason.isNotEmpty) ...[
               const SizedBox(height: 4),
               Text(
-                reason,
+                detailReason,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: item.attention
                       ? colors.onErrorContainer

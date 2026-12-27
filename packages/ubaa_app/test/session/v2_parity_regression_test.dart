@@ -114,6 +114,9 @@ final class _ParityClient implements BridgeSessionClient {
   AgendaBackend? get agendaBackend => _inner.agendaBackend;
 
   @override
+  MailService? get mail => _inner.mail;
+
+  @override
   Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,
   }) => _inner.projectHomeTodos(request: request);

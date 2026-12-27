@@ -271,6 +271,7 @@ fn typed_confirmation_and_batch() {
     };
     let items = [
         Confirmation {
+            mail: None,
             file_write: None,
             target: "交开源导论作业 · 2026-12-29 00:00 截止".into(),
             conflicts: vec![],
@@ -290,6 +291,7 @@ fn typed_confirmation_and_batch() {
             }),
         },
         Confirmation {
+            mail: None,
             file_write: None,
             target: "健身".into(),
             conflicts: vec![],

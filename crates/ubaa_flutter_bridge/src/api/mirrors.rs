@@ -63,6 +63,12 @@ pub use ubaa_core::facade::{
     YgdkClockinSubmitRequest, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage,
     YgdkSubmitTarget, YgdkTermSummary,
 };
+pub use ubaa_core::facade::{
+    MailAddress, MailAttachmentMeta, MailBindingStatus, MailComposeAttachment, MailComposeRequest,
+    MailDetail, MailDraftSaved, MailEnvelope, MailFolder, MailFolderKind, MailInboxSnapshot,
+    MailInlineAsset, MailQuery, MailReplyTemplate, MailSendOutcome, MailSendStatus, MailTarget,
+    MailTrashOutcome, MailTrashStatus,
+};
 pub use ubaa_tools::backend::Space;
 
 #[frb(mirror(CacheError))]
@@ -431,6 +437,7 @@ pub enum _Feature {
     LibraryLoans,
     Dormitory,
     Repair,
+    Mail,
 }
 
 #[frb(mirror(Route))]
@@ -2295,4 +2302,165 @@ pub struct _YgdkClockinSubmitRequest {
     pub place: Option<String>,
     pub share_to_square: bool,
     pub photo: YgdkPhotoUpload,
+}
+
+#[frb(mirror(MailFolderKind))]
+pub enum _MailFolderKind {
+    Inbox,
+    Sent,
+    Drafts,
+    Trash,
+    Junk,
+    Custom,
+}
+
+#[frb(mirror(MailFolder))]
+pub struct _MailFolder {
+    pub name: String,
+    pub display_name: String,
+    pub kind: MailFolderKind,
+    pub unread_count: u32,
+    pub total_count: u32,
+}
+
+#[frb(mirror(MailTarget))]
+pub struct _MailTarget {
+    pub folder: String,
+    pub uid_validity: u32,
+    pub uid: u32,
+}
+
+#[frb(mirror(MailAddress))]
+pub struct _MailAddress {
+    pub name: Option<String>,
+    pub address: String,
+}
+
+#[frb(mirror(MailEnvelope))]
+pub struct _MailEnvelope {
+    pub target: MailTarget,
+    pub message_id: Option<String>,
+    pub subject: String,
+    pub from: Vec<MailAddress>,
+    pub to: Vec<MailAddress>,
+    pub date_unix_secs: Option<i64>,
+    pub seen: bool,
+    pub flagged: bool,
+    pub has_attachments: bool,
+    pub size_bytes: u32,
+}
+
+#[frb(mirror(MailInboxSnapshot))]
+pub struct _MailInboxSnapshot {
+    pub folder: String,
+    pub uid_validity: u32,
+    pub total_count: u32,
+    pub unread_count: u32,
+    pub items: Vec<MailEnvelope>,
+    pub next_before_uid: Option<u32>,
+}
+
+#[frb(mirror(MailAttachmentMeta))]
+pub struct _MailAttachmentMeta {
+    pub index: u32,
+    pub filename: String,
+    pub content_type: String,
+    pub size_bytes: u32,
+    pub content_id: Option<String>,
+    pub is_inline: bool,
+}
+
+#[frb(mirror(MailInlineAsset))]
+pub struct _MailInlineAsset {
+    pub content_id: String,
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+}
+
+#[frb(mirror(MailDetail))]
+pub struct _MailDetail {
+    pub envelope: MailEnvelope,
+    pub cc: Vec<MailAddress>,
+    pub reply_to: Vec<MailAddress>,
+    pub plain_text: String,
+    pub text_body: Option<String>,
+    pub html_body: Option<String>,
+    pub inline_assets: Vec<MailInlineAsset>,
+    pub attachments: Vec<MailAttachmentMeta>,
+    pub truncated_due_to_size: bool,
+    pub raw_size_bytes: u32,
+}
+
+#[frb(mirror(MailQuery))]
+pub struct _MailQuery {
+    pub folder: String,
+    pub before_uid: Option<u32>,
+    pub limit: u32,
+    pub keyword: Option<String>,
+}
+
+#[frb(mirror(MailComposeAttachment))]
+pub struct _MailComposeAttachment {
+    pub filename: String,
+    pub content_type: Option<String>,
+    pub path: String,
+}
+
+#[frb(mirror(MailComposeRequest))]
+pub struct _MailComposeRequest {
+    pub to: Vec<String>,
+    pub cc: Vec<String>,
+    pub subject: String,
+    pub body: String,
+    pub reply_to_target: Option<MailTarget>,
+    pub reply_all: bool,
+    pub attachments: Vec<MailComposeAttachment>,
+}
+
+#[frb(mirror(MailReplyTemplate))]
+pub struct _MailReplyTemplate {
+    pub to: Vec<String>,
+    pub cc: Vec<String>,
+    pub subject: String,
+    pub in_reply_to: Option<String>,
+    pub references: Vec<String>,
+    pub quoted_header: String,
+}
+
+#[frb(mirror(MailSendStatus))]
+pub enum _MailSendStatus {
+    Sent,
+    SentWithoutSavedCopy,
+    SentCopyUncertain,
+    OutcomeUnknown,
+}
+
+#[frb(mirror(MailSendOutcome))]
+pub struct _MailSendOutcome {
+    pub status: MailSendStatus,
+    pub message_id: String,
+}
+
+#[frb(mirror(MailDraftSaved))]
+pub struct _MailDraftSaved {
+    pub folder: String,
+}
+
+#[frb(mirror(MailTrashStatus))]
+pub enum _MailTrashStatus {
+    Moved,
+    FailedBeforeCopy,
+    PartialOrUnknown,
+}
+
+#[frb(mirror(MailTrashOutcome))]
+pub struct _MailTrashOutcome {
+    pub status: MailTrashStatus,
+}
+
+#[frb(mirror(MailBindingStatus))]
+pub struct _MailBindingStatus {
+    pub bound: bool,
+    pub email: Option<String>,
+    pub binding_epoch: i64,
 }

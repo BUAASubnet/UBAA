@@ -138,6 +138,7 @@ UbaaHostMedia _platformMedia(PlatformCapabilities capabilities) =>
       galleryImageSaver: capabilities.galleryImageSaver,
       qrScanner: capabilities.qrScanner,
       videoPlayback: capabilities.videoPlayback,
+      webView: capabilities.webView,
     );
 
 /// Flutter 与 HarmonyOS 共用的应用组合根。

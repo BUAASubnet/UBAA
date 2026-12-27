@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_ohos/main.dart';
 import 'package:ubaa_ohos/ohos_video_playback.dart';
+import 'package:ubaa_ohos/ohos_web_view.dart';
 import 'package:ubaa_app/platform.dart';
 
 void main() {
@@ -13,6 +14,7 @@ void main() {
       permissionGateway: MemoryPermissionGateway(),
       locationProvider: const UnavailableLocationProvider(),
       videoPlayback: const OhosVideoPlaybackCapability(),
+      webView: const OhosWebViewCapability(),
       galleryImageSaver: createDefaultGalleryImageSaver(
         operatingSystem: 'ohos',
       ),
@@ -57,5 +59,7 @@ void main() {
     expect(host.media.galleryImageSaver.isAvailable, isTrue);
     expect(host.media.videoPlayback, same(capabilities.videoPlayback));
     expect(host.media.videoPlayback, isA<OhosVideoPlaybackCapability>());
+    expect(host.media.webView, same(capabilities.webView));
+    expect(host.media.webView, isA<OhosWebViewCapability>());
   });
 }

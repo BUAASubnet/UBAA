@@ -154,6 +154,9 @@ final class HostTelemetryRecorder {
       DiagnosticOperation.ihomeDetail ||
       DiagnosticOperation.ihomeNotices ||
       DiagnosticOperation.ihomeNotice ||
+      DiagnosticOperation.mailFolders ||
+      DiagnosticOperation.mailList ||
+      DiagnosticOperation.mailDetail ||
       DiagnosticOperation.repairList ||
       DiagnosticOperation.repairDetail ||
       DiagnosticOperation.cloudPrintDocuments ||

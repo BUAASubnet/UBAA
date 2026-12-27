@@ -53,6 +53,14 @@ extension _Interaction on _AssistantChat {
                       courseName: item.fileWrite!.courseName,
                       assignmentTitle: item.fileWrite!.assignmentTitle,
                     ),
+              mail: item.mail == null
+                  ? null
+                  : AiMailDraftProposal(
+                      sender: item.mail!.sender,
+                      bindingEpoch: item.mail!.bindingEpoch,
+                      send: item.mail!.send,
+                      request: item.mail!.request,
+                    ),
             ),
         ];
         final (operation, accept, reject) = _approvalLabels(items);
@@ -222,6 +230,7 @@ extension _Interaction on _AssistantChat {
     item.reason,
     actionLabel: item.actionLabel,
     agendaId: item.agendaId,
+    mailStatus: item.mailStatus,
   );
 }
 
@@ -248,6 +257,10 @@ extension _Interaction on _AssistantChat {
     return ('更新 $count 项日程', '确认更新', '取消');
   }
   if (count == 1) {
+    final mail = items.single.mail;
+    if (mail != null) {
+      return mail.send ? ('发送校园邮件', '确认发送', '取消') : ('保存邮件草稿', '确认存草稿', '取消');
+    }
     final fileWrite = items.single.fileWrite;
     if (fileWrite != null) {
       return switch (fileWrite.kind) {

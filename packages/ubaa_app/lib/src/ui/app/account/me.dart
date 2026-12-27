@@ -22,6 +22,7 @@ class MeView extends StatelessWidget {
     this.onLogout,
     this.onOpenBhpan,
     this.onOpenLibraryLoans,
+    this.onOpenMail,
   });
 
   final UserSummary? user;
@@ -31,7 +32,7 @@ class MeView extends StatelessWidget {
   final bool showShortcuts;
   final bool hasUpdateBadge;
   final VoidCallback? onOpenSettings, onOpenAbout, onLogout;
-  final VoidCallback? onOpenBhpan, onOpenLibraryLoans;
+  final VoidCallback? onOpenBhpan, onOpenLibraryLoans, onOpenMail;
 
   @override
   Widget build(BuildContext context) {
@@ -62,6 +63,7 @@ class MeView extends StatelessWidget {
           section: overview.metrics,
           onOpenBhpan: onOpenBhpan,
           onOpenLibraryLoans: onOpenLibraryLoans,
+          onOpenMail: onOpenMail,
         ),
         if (uiErrorDetailsAction(context, overview.metrics.issue)
             case final details?)
@@ -276,9 +278,10 @@ class _MetricsPanel extends StatelessWidget {
     required this.section,
     this.onOpenBhpan,
     this.onOpenLibraryLoans,
+    this.onOpenMail,
   });
   final CampusSection<CampusMetrics> section;
-  final VoidCallback? onOpenBhpan, onOpenLibraryLoans;
+  final VoidCallback? onOpenBhpan, onOpenLibraryLoans, onOpenMail;
 
   _TileValue _amount(CampusMetric<CampusAmount>? metric, {bool money = false}) {
     return switch (metric) {
@@ -345,6 +348,7 @@ class _MetricsPanel extends StatelessWidget {
         icon: Icons.mail_outline,
         label: '未读邮件',
         value: _count(metrics?.unreadMail, '封'),
+        onTap: onOpenMail,
       ),
       _MetricTile(
         key: const ValueKey('me-metric-books'),

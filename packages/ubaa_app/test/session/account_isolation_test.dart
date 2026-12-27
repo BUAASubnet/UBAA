@@ -402,6 +402,9 @@ final class _FrbSinkOrderClient implements BridgeSessionClient {
       _inner.bindIbuaaTicketKey(accountId: accountId, key: key);
 
   @override
+  MailService? get mail => _inner.mail;
+
+  @override
   Future<BridgeLoginOutcome> login(String username, String password) =>
       _inner.login(username, password);
 

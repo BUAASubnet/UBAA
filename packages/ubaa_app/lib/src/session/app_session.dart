@@ -387,7 +387,11 @@ final class AppSession {
       onError: (Object _) {},
     );
     _phase.value = AppPhase.home;
-    await Future.wait([refreshAccountScope(), scope.restoreAssistant()]);
+    await Future.wait([
+      refreshAccountScope(),
+      scope.restoreAssistant(),
+      scope.restoreMailCredential(),
+    ]);
     if (triggerStartupRevalidation && scope.isActive) {
       unawaited(resources.revalidateHomeOnStartup());
     }
@@ -614,6 +618,11 @@ final class AppSession {
               },
         logout: (revoked) async {
           binding = revoked;
+          try {
+            await scope.client.mail?.clearCredential();
+          } on Object {
+            // 邮箱内存清理失败不阻断学校账号注销。
+          }
           await scope.client.logout();
         },
       );

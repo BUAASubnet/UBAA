@@ -18,6 +18,7 @@ class HostLocalDataStores {
     this.receipt,
     this.gateway,
     this.systemCalendarGateway,
+    this.webView,
   });
 
   final CampusPreferenceStore campusPreferenceStore;
@@ -31,6 +32,7 @@ class HostLocalDataStores {
   final AccountPreferences<String>? receipt;
   final ScheduleWidgetGateway? gateway;
   final SystemCalendarGateway? systemCalendarGateway;
+  final PlatformWebViewCapability? webView;
 
   /// 所有按账号隔离的本机存储清单；清理与常规迁移共用同一声明源。
   List<AccountScopedStore> get _accountStores => [
@@ -62,6 +64,7 @@ class HostLocalDataStores {
         SystemCalendarSyncEngine(
           systemCalendarGateway!,
         ).clearManagedCalendars(),
+      if (webView != null) webView!.clearAllData(),
     ]);
   }
 

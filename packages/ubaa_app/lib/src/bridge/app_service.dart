@@ -134,6 +134,7 @@ String telemetryFeatureWireName(Feature feature) => switch (feature) {
   Feature.libraryLoans => 'library_loans',
   Feature.dormitory => 'dormitory',
   Feature.repair => 'repair',
+  Feature.mail => 'mail',
 };
 
 final _featureByWire = <String, Feature>{

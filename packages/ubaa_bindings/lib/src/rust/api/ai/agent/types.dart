@@ -147,6 +147,7 @@ class BridgeAgentConfig {
 }
 
 class BridgeAgentConfirmation {
+  final BridgeAgentMailDraft? mail;
   final BridgeAgentConfirmationFileWrite? fileWrite;
   final String target;
   final List<String> conflicts;
@@ -156,6 +157,7 @@ class BridgeAgentConfirmation {
   final ConfirmationAgenda? agenda;
 
   const BridgeAgentConfirmation({
+    this.mail,
     this.fileWrite,
     required this.target,
     required this.conflicts,
@@ -167,6 +169,7 @@ class BridgeAgentConfirmation {
 
   @override
   int get hashCode =>
+      mail.hashCode ^
       fileWrite.hashCode ^
       target.hashCode ^
       conflicts.hashCode ^
@@ -180,6 +183,7 @@ class BridgeAgentConfirmation {
       identical(this, other) ||
       other is BridgeAgentConfirmation &&
           runtimeType == other.runtimeType &&
+          mail == other.mail &&
           fileWrite == other.fileWrite &&
           target == other.target &&
           conflicts == other.conflicts &&
@@ -374,6 +378,37 @@ enum BridgeAgentEventKind {
   finished,
 }
 
+class BridgeAgentMailDraft {
+  final String sender;
+  final PlatformInt64 bindingEpoch;
+  final bool send;
+  final MailComposeRequest request;
+
+  const BridgeAgentMailDraft({
+    required this.sender,
+    required this.bindingEpoch,
+    required this.send,
+    required this.request,
+  });
+
+  @override
+  int get hashCode =>
+      sender.hashCode ^
+      bindingEpoch.hashCode ^
+      send.hashCode ^
+      request.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAgentMailDraft &&
+          runtimeType == other.runtimeType &&
+          sender == other.sender &&
+          bindingEpoch == other.bindingEpoch &&
+          send == other.send &&
+          request == other.request;
+}
+
 class BridgeAgentNeed {
   final BridgeAgentTicket ticket;
   final BridgeAgentNeedKind kind;
@@ -412,6 +447,7 @@ class BridgeAgentNeed {
 enum BridgeAgentNeedKind { confirm, interactiveInput, appAction, reauth }
 
 class BridgeAgentReceiptView {
+  final MailSendStatus? mailStatus;
   final String actionLabel;
   final String tool;
   final PlatformInt64 operation;
@@ -422,6 +458,7 @@ class BridgeAgentReceiptView {
   final String? agendaId;
 
   const BridgeAgentReceiptView({
+    this.mailStatus,
     required this.actionLabel,
     required this.tool,
     required this.operation,
@@ -434,6 +471,7 @@ class BridgeAgentReceiptView {
 
   @override
   int get hashCode =>
+      mailStatus.hashCode ^
       actionLabel.hashCode ^
       tool.hashCode ^
       operation.hashCode ^
@@ -448,6 +486,7 @@ class BridgeAgentReceiptView {
       identical(this, other) ||
       other is BridgeAgentReceiptView &&
           runtimeType == other.runtimeType &&
+          mailStatus == other.mailStatus &&
           actionLabel == other.actionLabel &&
           tool == other.tool &&
           operation == other.operation &&

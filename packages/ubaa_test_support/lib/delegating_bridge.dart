@@ -264,6 +264,9 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
   IhomeService? get ihome => inner.ihome;
 
   @override
+  MailService? get mail => inner.mail;
+
+  @override
   RepairService? get repair => inner.repair;
 
   @override

@@ -15,6 +15,8 @@ import '../../ui/features/coursework/spoc_classroom_access.dart'
     show SpocClassroomAccess;
 import '../../ui/features/coursework/spoc_files_access.dart'
     show SpocFilesAccess;
+import '../../ui/features/mail/access.dart'
+    show MailAccess, defaultMailAddressForUser;
 import '../../ui/features/repair/access.dart' show RepairAccess;
 import '../../ui/write_callbacks.dart';
 import '../host_config.dart';
@@ -455,6 +457,114 @@ final class HostFeatureAccess {
     final service = _auth.repair;
     if (service == null) return null;
     return RepairAccess(service: service, pickPhoto: photoPicker?.pickPhoto);
+  }
+
+  late final MailAccess? mailAccess = _buildMailAccess();
+  MailAccess? _buildMailAccess() {
+    final service = _auth.mail;
+    if (service == null) return null;
+    return MailAccess(
+      service: service,
+      ensureRestored: () async {
+        final restored = await _auth.restoreMailCredential();
+        if (restored != null) return restored;
+        return service.bindingStatus();
+      },
+      bind: (email, password) async {
+        _auth.checkCurrent();
+        final status = await service.verifyAndBind(
+          email: email,
+          password: password,
+        );
+        final credentials = _auth.mailCredentials;
+        if (credentials != null) {
+          try {
+            await credentials.save(
+              MailCredential(email: email, password: password),
+            );
+          } on Object catch (error, stack) {
+            try {
+              await service.clearCredential();
+            } on Object {
+              // 尽力撤回内存态，避免持久态与内存态不一致。
+            }
+            if (error is UiError) rethrow;
+            Error.throwWithStackTrace(
+              error is LocalAccountConflict
+                  ? const UiError(
+                      code: UbaaErrorCode.operationConflict,
+                      title: '账号状态已变化',
+                      message: '当前账号状态已变化，请刷新后重新绑定',
+                    )
+                  : const UiError(
+                      code: UbaaErrorCode.internalError,
+                      title: '保存邮箱专用密码失败',
+                      message: '验证已通过，但无法写入本机安全存储，请稍后重试',
+                    ),
+              stack,
+            );
+          }
+        }
+        return status;
+      },
+      unbind: () async {
+        _auth.checkCurrent();
+        final credentials = _auth.mailCredentials;
+        if (credentials != null) {
+          try {
+            await credentials.clear();
+          } on Object catch (error, stack) {
+            if (error is UiError) rethrow;
+            Error.throwWithStackTrace(
+              error is LocalAccountConflict
+                  ? const UiError(
+                      code: UbaaErrorCode.operationConflict,
+                      title: '账号状态已变化',
+                      message: '当前账号状态已变化，请刷新后重试解绑',
+                    )
+                  : const UiError(
+                      code: UbaaErrorCode.internalError,
+                      title: '解绑校园邮箱失败',
+                      message: '无法从本机安全存储清除邮箱专用密码，请稍后重试',
+                    ),
+              stack,
+            );
+          }
+        }
+        try {
+          await service.clearCredential();
+        } on Object {
+          // Core 内存凭据在 clear_mail_credential 中已清除，继续清理 WebView。
+        }
+        try {
+          await _inputs().media.webView.clearAllData();
+        } on Object {
+          // 忽略 WebView 清理异常。
+        }
+      },
+      clearStoredCredential: () async {
+        try {
+          await _auth.mailCredentials?.clear();
+        } on Object {
+          // 失效凭据本地清理尽力执行，避免下次进入自动复活旧密码。
+        }
+      },
+      openExternalUrl: (uri) {
+        final opener = _inputs().urlOpener;
+        return opener != null ? opener(uri) : _inputs().openExternalUrl(uri);
+      },
+      pickAttachmentFile: pickBhpanFile,
+      pickDownloadDestination: (name, isCurrent) => CourseFileSaver(
+        _inputs().bhpanFileSaver,
+        () => _auth.isActive,
+      ).select(name, isCurrent),
+      defaultEmail: defaultMailAddressForUser(_session.user.value),
+      onMailboxMutated: () {
+        if (_auth.isActive) {
+          _auth.store.campusMetrics.markStale();
+        }
+      },
+    );
   }
 
   Future<BhpanLocalFile?> pickBhpanFile() => _inputs().bhpanFilePicker.pick();
