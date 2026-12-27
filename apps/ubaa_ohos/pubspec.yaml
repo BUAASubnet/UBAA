@@ -1,7 +1,7 @@
 name: ubaa_ohos
 description: UBAA 的 HarmonyOS Flutter OH 薄宿主。
 publish_to: none
-version: 2.3.0+2300
+version: 2.3.0+2301
 
 environment:
   sdk: ^3.12.0
