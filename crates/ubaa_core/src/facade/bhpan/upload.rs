@@ -47,11 +47,7 @@ impl UbaaClient {
         let parent = self.lock_bhpan().item(parent)?;
         parent.personal()?;
         if parent.root_kind == BhpanRootKind::All {
-            let personal = self
-                .bhpan_call_read(None, |mut rt, token| async move {
-                    crate::features::bhpan::read::personal(&mut rt, &token).await
-                })
-                .await?;
+            let (personal, _) = self.bhpan_personal_bound().await?;
             if personal.id != parent.root_id {
                 return Err(UbaaError::invalid_input("秒传只支持个人文档库"));
             }

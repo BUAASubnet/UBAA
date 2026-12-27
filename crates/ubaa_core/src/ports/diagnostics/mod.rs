@@ -10,7 +10,7 @@ use super::{HttpFileRange, HttpRequest, HttpResponse, HttpTransferObserver, Http
 use crate::{
     domain::{ConnectionMode, UserProfile},
     error::Result,
-    facade::SharedAccountGuard,
+    facade::AccountFence,
 };
 use projection::AddressProjection;
 #[cfg(feature = "local-maintainer-diagnostics")]
@@ -20,23 +20,29 @@ mod projection;
 #[derive(Clone, Copy, Default)]
 enum CaptureMode {
     #[default]
-    Allowlisted,
+    Sanitized,
     #[cfg(feature = "local-maintainer-diagnostics")]
     LocalMaintainer,
 }
 
 impl CaptureMode {
-    fn url(self, raw: &str, address: AddressProjection) -> String {
+    fn url(self, raw: &str, address: AddressProjection, pii: &[String]) -> String {
         match self {
-            Self::Allowlisted => projection::url(raw, address),
+            Self::Sanitized => projection::url(raw, address, pii),
             #[cfg(feature = "local-maintainer-diagnostics")]
             Self::LocalMaintainer => raw.to_owned(),
         }
     }
 
-    fn response(self, raw: &HttpResponse, capture: &str, address: AddressProjection) -> Value {
+    fn response(
+        self,
+        raw: &HttpResponse,
+        capture: &str,
+        address: AddressProjection,
+        pii: &[String],
+    ) -> Value {
         match self {
-            Self::Allowlisted => projection::response(raw, capture, address),
+            Self::Sanitized => projection::response(raw, capture, address, pii),
             #[cfg(feature = "local-maintainer-diagnostics")]
             Self::LocalMaintainer => local::response(raw, capture),
         }
@@ -44,14 +50,14 @@ impl CaptureMode {
 
     const fn redaction(self) -> (bool, &'static str) {
         match self {
-            Self::Allowlisted => (true, "allowlisted_fields"),
+            Self::Sanitized => (true, "pii_and_credentials"),
             #[cfg(feature = "local-maintainer-diagnostics")]
             Self::LocalMaintainer => (false, "none_local_maintainer"),
         }
     }
 }
 
-const MAX_BYTES: usize = 32 * 1024 * 1024;
+const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_RECORDS: usize = 256;
 
 /// 请求诊断的本机内存缓冲。
@@ -65,8 +71,11 @@ struct Journal {
     awaiting_account_acceptance: bool,
     started_ms: u64,
     generation: u64,
+    capture_epoch: u64,
     binding: Option<Arc<SharedBinding>>,
     account: Option<VerifiedAccount>,
+    allow_failed_login: bool,
+    failed_login_pii: Vec<String>,
     attempt: u64,
     sequence: u64,
     dropped: u64,
@@ -86,14 +95,43 @@ enum SessionState {
 struct VerifiedAccount {
     school_id: String,
     username: Option<String>,
+    pii_values: Vec<String>,
 }
 
 struct SharedBinding {
-    guard: SharedAccountGuard,
+    guard: AccountFence,
     username: Option<String>,
 }
 
+fn remember_pii(values: &mut Vec<String>, value: &str) {
+    values.push(value.to_owned());
+    if !value.is_ascii() {
+        values.push(url::form_urlencoded::byte_serialize(value.as_bytes()).collect());
+    }
+}
+
 impl VerifiedAccount {
+    fn remember(&mut self, profile: &UserProfile) {
+        for value in [
+            &profile.school_id,
+            &profile.username,
+            &profile.name,
+            &profile.phone,
+            &profile.email,
+            &profile.id_card_number,
+        ]
+        .into_iter()
+        .flatten()
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        {
+            remember_pii(&mut self.pii_values, value);
+        }
+        self.pii_values
+            .sort_unstable_by(|left, right| right.len().cmp(&left.len()).then(left.cmp(right)));
+        self.pii_values.dedup();
+    }
+
     fn matches(&self, expected: &str) -> bool {
         self.school_id == expected || self.username.as_deref() == Some(expected)
     }
@@ -123,6 +161,7 @@ struct DeferredRecord {
 enum DeferredOutcome {
     Response {
         response: HttpResponse,
+        body_bytes: usize,
         capture: &'static str,
     },
     TransportError {
@@ -140,14 +179,28 @@ impl DeferredRecord {
     ) -> Self {
         let mut headers = std::collections::BTreeMap::new();
         for (name, values) in &raw.headers {
-            let strip = matches!(mode, CaptureMode::Allowlisted)
-                && (name.eq_ignore_ascii_case("cookie")
-                    || name.eq_ignore_ascii_case("set-cookie")
-                    || name.eq_ignore_ascii_case("authorization"));
+            let strip =
+                matches!(mode, CaptureMode::Sanitized) && projection::credential_header(name);
             if !strip {
                 headers.insert(name.clone(), values.clone());
             }
         }
+        let header_bytes: usize = headers
+            .iter()
+            .map(|(k, v)| k.len() + v.iter().map(String::len).sum::<usize>())
+            .sum();
+        let total = meta
+            .url
+            .len()
+            .saturating_add(raw.final_url.len())
+            .saturating_add(header_bytes)
+            .saturating_add(raw.body.len())
+            .saturating_add(128);
+        let (body, capture) = if total > MAX_BYTES {
+            (Vec::new(), "omitted_too_large")
+        } else {
+            (raw.body.clone(), capture)
+        };
         Self {
             meta,
             outcome: DeferredOutcome::Response {
@@ -155,8 +208,9 @@ impl DeferredRecord {
                     status: raw.status,
                     final_url: raw.final_url.clone(),
                     headers,
-                    body: raw.body.clone(),
+                    body,
                 },
+                body_bytes: raw.body.len(),
                 capture,
             },
         }
@@ -179,21 +233,31 @@ impl DeferredRecord {
         self.meta.url.len() + outcome_bytes + 128
     }
 
-    fn to_value(&self, mode: CaptureMode, request_id: u64) -> Value {
+    fn to_value(&self, mode: CaptureMode, request_id: u64, pii: &[String]) -> Value {
         let mut out = json!({
             "request_id": request_id,
             "route": self.meta.route,
             "method": self.meta.method,
-            "url": mode.url(&self.meta.url, self.meta.address),
+            "url": mode.url(&self.meta.url, self.meta.address, pii),
             "started_at_unix_ms": self.meta.started_at_unix_ms,
             "elapsed_ms": self.meta.elapsed_ms,
         });
         match &self.outcome {
-            DeferredOutcome::Response { response, capture } => {
-                out["response"] = mode.response(response, capture, self.meta.address);
+            DeferredOutcome::Response {
+                response,
+                capture,
+                body_bytes,
+            } => {
+                out["response"] = mode.response(response, capture, self.meta.address, pii);
+                if *body_bytes != response.body.len() {
+                    out["response"]["body_bytes"] = json!(body_bytes);
+                }
             }
             DeferredOutcome::TransportError { code, diagnostic } => {
                 out["transport_error"] = json!({"code": code, "diagnostic": diagnostic});
+                if matches!(mode, CaptureMode::Sanitized) {
+                    projection::sanitize_json(&mut out["transport_error"], "", pii);
+                }
             }
         }
         out
@@ -203,6 +267,7 @@ impl DeferredRecord {
 #[derive(Clone, Copy)]
 struct CaptureId {
     generation: u64,
+    capture_epoch: u64,
     attempt: Option<u64>,
     sequence: u64,
     mode: CaptureMode,
@@ -212,7 +277,7 @@ struct CaptureId {
 pub(crate) struct ConfirmedOwner(u64);
 
 #[derive(Clone)]
-struct CaptureScope {
+pub(crate) struct CaptureScope {
     diagnostics: RawDiagnostics,
     generation: u64,
     attempt: Option<u64>,
@@ -222,13 +287,31 @@ tokio::task_local! {
     static CAPTURE_SCOPE: CaptureScope;
 }
 
-/// 归属未核验的认证过程。Future 被取消或认证失败时随作用域丢弃。
-#[derive(Clone)]
+/// 唯一持有认证暂存记录的句柄，释放时清理未发布的请求。
 pub(crate) struct DiagnosticAttempt(CaptureScope);
 
 impl DiagnosticAttempt {
     pub(crate) async fn scope<T>(&self, future: impl Future<Output = T>) -> T {
-        CAPTURE_SCOPE.scope(self.0.clone(), future).await
+        self.capture_scope().scope(future).await
+    }
+
+    pub(crate) fn capture_scope(&self) -> CaptureScope {
+        self.0.clone()
+    }
+
+    pub(crate) fn fail_login(self, username: &str) {
+        let mut journal = self.0.diagnostics.lock();
+        if journal.accepts(self.0.generation)
+            && journal.allow_failed_login
+            && journal.awaiting_account_acceptance
+            && journal.binding.is_none()
+            && matches!(journal.mode, Some(CaptureMode::Sanitized))
+        {
+            if journal.failed_login_pii.is_empty() {
+                remember_pii(&mut journal.failed_login_pii, username);
+            }
+            self.0.publish(&mut journal);
+        }
     }
 
     pub(crate) fn confirm(
@@ -254,10 +337,14 @@ impl DiagnosticAttempt {
         {
             return None;
         }
-        journal.account.get_or_insert_with(|| VerifiedAccount {
-            school_id: school_id.to_owned(),
-            username: profile.username.clone(),
-        });
+        journal
+            .account
+            .get_or_insert_with(|| VerifiedAccount {
+                school_id: school_id.to_owned(),
+                username: profile.username.clone(),
+                pii_values: Vec::new(),
+            })
+            .remember(profile);
         self.0.publish(&mut journal);
         Some(ConfirmedOwner(self.0.generation))
     }
@@ -265,7 +352,7 @@ impl DiagnosticAttempt {
     pub(crate) fn confirm_profile(self, profile: &UserProfile) {
         let mut journal = self.0.diagnostics.lock();
         if journal.accepts(self.0.generation)
-            && journal.account.as_ref().is_some_and(|account| {
+            && let Some(account) = journal.account.as_mut().filter(|account| {
                 if let Some(id) = profile.school_id.as_deref() {
                     account.school_id == id.trim()
                 } else {
@@ -276,6 +363,7 @@ impl DiagnosticAttempt {
                 }
             })
         {
+            account.remember(profile);
             self.0.publish(&mut journal);
         }
     }
@@ -300,6 +388,10 @@ impl Drop for DiagnosticAttempt {
 }
 
 impl CaptureScope {
+    pub(crate) async fn scope<T>(self, future: impl Future<Output = T>) -> T {
+        CAPTURE_SCOPE.scope(self, future).await
+    }
+
     fn publish(&self, journal: &mut Journal) {
         for record in &mut journal.records {
             if self.owns(&record.id) {
@@ -314,6 +406,15 @@ impl CaptureScope {
 }
 
 impl Journal {
+    fn clear_failed_login(&mut self) {
+        if !self.failed_login_pii.is_empty() {
+            // 等待接纳时只有失败路线已经发布，成功路线仍由各自的句柄持有。
+            self.records.retain(|record| record.id.attempt.is_some());
+            self.bytes = self.records.iter().map(|record| record.bytes).sum();
+            self.failed_login_pii.clear();
+        }
+    }
+
     fn expected_account(&self) -> Option<&str> {
         self.binding.as_ref()?.username.as_deref()
     }
@@ -346,9 +447,33 @@ impl RawDiagnostics {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// 宿主装配时启用采集。不会发送请求或读取已有会话文件。
+    /// 宿主装配或用户开关启用采集。不会发送请求或读取已有会话文件。
     pub fn enable(&self) {
-        self.enable_mode(CaptureMode::Allowlisted);
+        self.enable_mode(CaptureMode::Sanitized);
+    }
+
+    /// 停用采集并立即释放已缓冲记录，隔离停用前的在途请求并重置采集计数，保留账号归属代次。
+    pub fn disable(&self) {
+        let cleared = {
+            let mut journal = self.lock();
+            journal.failed_login_pii.clear();
+            journal.mode = None;
+            journal.started_ms = 0;
+            journal.capture_epoch += 1;
+            journal.sequence = 0;
+            journal.completed = 0;
+            journal.bytes = 0;
+            journal.dropped = 0;
+            std::mem::take(&mut journal.records)
+        };
+        drop(cleared);
+    }
+
+    /// 当前客户端是否处于开启采集状态。
+    #[must_use]
+    pub fn is_enabled(&self) -> bool {
+        let journal = self.lock();
+        journal.mode.is_some() && journal.state == SessionState::Open
     }
 
     /// 首次启用时选用维护者本机的原文模式。导出仅用于本机排查。
@@ -369,16 +494,12 @@ impl RawDiagnostics {
     #[must_use]
     pub fn export_json(&self) -> String {
         let binding = self.lock().binding.clone();
-        // 锁内只核对绑定快照。材料事务繁忙时这次导出直接返回空记录。
-        let permit = binding
-            .as_ref()
-            .and_then(|binding| binding.guard.try_acquire_current().ok());
-        let (snapshot_items, enabled, started_ms, dropped, sequence, completed, mode) = {
+        let (snapshot_items, enabled, started_ms, dropped, sequence, completed, mode, pii) = {
             let journal = self.lock();
             let binding_confirmed = match (&binding, &journal.binding) {
                 (None, None) => true,
                 (Some(captured), Some(current)) => {
-                    permit.is_some()
+                    captured.guard.check().is_ok()
                         && Arc::ptr_eq(captured, current)
                         && journal.expected_account().is_some_and(|expected| {
                             journal
@@ -415,14 +536,17 @@ impl RawDiagnostics {
                 journal.sequence,
                 journal.completed,
                 journal.mode.unwrap_or_default(),
+                journal.account.as_ref().map_or_else(
+                    || journal.failed_login_pii.clone(),
+                    |account| account.pii_values.clone(),
+                ),
             )
         };
-        drop(permit);
         let records: Vec<Value> = snapshot_items
             .into_iter()
             .filter_map(|(sequence, item)| match item {
                 Ok(text) => serde_json::from_str(&text).ok(),
-                Err(deferred) => Some(deferred.to_value(mode, sequence)),
+                Err(deferred) => Some(deferred.to_value(mode, sequence, &pii)),
             })
             .collect();
         let (redacted, scope) = mode.redaction();
@@ -479,13 +603,16 @@ impl RawDiagnostics {
         if !journal.accepts(generation) || !journal.awaiting_account_acceptance || !current() {
             return false;
         }
+        journal.clear_failed_login();
         journal.awaiting_account_acceptance = false;
         true
     }
 
     /// 交互被撤销后恢复正常采集，暂存记录仍由调用方丢弃。
     pub(crate) fn discard_interactive(&self) {
-        self.lock().awaiting_account_acceptance = false;
+        let mut journal = self.lock();
+        journal.clear_failed_login();
+        journal.awaiting_account_acceptance = false;
     }
 
     fn advance(
@@ -500,6 +627,7 @@ impl RawDiagnostics {
         }
         let mut next = journal.next(state);
         next.awaiting_account_acceptance = defer;
+        next.allow_failed_login = defer && journal.binding.is_none() && journal.account.is_none();
         let generation = next.generation;
         let previous = std::mem::replace(&mut *journal, next);
         drop(journal);
@@ -507,15 +635,13 @@ impl RawDiagnostics {
         Some(generation)
     }
 
-    pub(crate) fn bind_shared_account(
-        &self,
-        guard: Option<SharedAccountGuard>,
-        username: Option<String>,
-    ) {
+    pub(crate) fn bind_account_fence(&self, guard: Option<AccountFence>, username: Option<String>) {
         let mut journal = self.lock();
         if journal.state == SessionState::Closed {
             return;
         }
+        journal.clear_failed_login();
+        journal.allow_failed_login = false;
         let binding = guard.map(|guard| {
             let username = username.or_else(|| {
                 let previous = journal.binding.as_ref()?;
@@ -597,6 +723,7 @@ impl RawDiagnostics {
                 journal.sequence += 1;
                 Some(CaptureId {
                     generation: scope.generation,
+                    capture_epoch: journal.capture_epoch,
                     attempt: scope.attempt,
                     sequence: journal.sequence,
                     mode,
@@ -634,19 +761,13 @@ impl RawDiagnostics {
         );
     }
 
-    fn record_dropped(&self, id: &CaptureId) {
-        let mut journal = self.lock();
-        if !journal.accepts(id.generation) {
-            return;
-        }
-        journal.completed += 1;
-        journal.dropped += 1;
-    }
-
     fn push_record(&self, id: &CaptureId, record: Record) {
         let len = record.bytes;
         let mut journal = self.lock();
-        if !journal.accepts(id.generation) {
+        if journal.mode.is_none()
+            || journal.capture_epoch != id.capture_epoch
+            || !journal.accepts(id.generation)
+        {
             return;
         }
         journal.completed += 1;
@@ -753,13 +874,8 @@ impl<T: HttpTransport> RecordingTransport<T> {
             };
             match &result {
                 Ok((response, capture)) => {
-                    if response.body.len() > MAX_BYTES {
-                        self.diagnostics.record_dropped(&id);
-                    } else {
-                        let deferred =
-                            DeferredRecord::from_response(meta, id.mode, response, capture);
-                        self.diagnostics.push_deferred(&id, deferred);
-                    }
+                    let deferred = DeferredRecord::from_response(meta, id.mode, response, capture);
+                    self.diagnostics.push_deferred(&id, deferred);
                 }
                 Err(error) => {
                     let deferred = DeferredRecord {

@@ -1,37 +1,18 @@
+use crate::facade::testing::{FnTransport, PanicTransport};
 use std::sync::{
     Arc,
     atomic::{AtomicU64, AtomicUsize, Ordering},
 };
 
-use async_trait::async_trait;
-
 use super::ClientRuntime;
 use crate::domain::ConnectionMode;
-use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::error::{ErrorCode, ErrorKind, UbaaError};
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
-use crate::session::{
-    FileSessionStore, SessionMutation, SessionSnapshot, SessionStore, StoredCookie,
-};
+use crate::session::{FileSessionStore, StoredCookie};
 
-#[derive(Clone, Default)]
-struct NoopTransport;
-
-#[async_trait]
-impl HttpTransport for NoopTransport {
-    async fn execute(&self, _request: HttpRequest) -> Result<HttpResponse> {
-        unreachable!("运行时所有权测试不应发出 HTTP 请求")
-    }
-}
-
-#[derive(Clone)]
-struct FailingTransport {
-    calls: Arc<AtomicU64>,
-}
-
-#[async_trait]
-impl HttpTransport for FailingTransport {
-    async fn execute(&self, _request: HttpRequest) -> Result<HttpResponse> {
-        self.calls.fetch_add(1, Ordering::Relaxed);
+fn failing_transport(calls: Arc<AtomicU64>) -> impl HttpTransport + Clone {
+    FnTransport(move |_request: HttpRequest| {
+        calls.fetch_add(1, Ordering::Relaxed);
         Err(UbaaError::new(
             ErrorCode::UpstreamChanged,
             ErrorKind::Upstream,
@@ -39,42 +20,29 @@ impl HttpTransport for FailingTransport {
             "fixture response collection failed",
         )
         .with_diagnostic("receive", "body_incomplete"))
-    }
+    })
 }
 
-#[derive(Clone)]
-struct InvalidCookieTransport {
-    calls: Arc<AtomicU64>,
-}
-
-#[derive(Clone)]
-struct OrderedTransport {
-    sequence: Arc<AtomicUsize>,
-}
-
-#[async_trait]
-impl HttpTransport for OrderedTransport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+fn ordered_transport(sequence: Arc<AtomicUsize>) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
         assert_eq!(
-            self.sequence
-                .compare_exchange(1, 2, Ordering::SeqCst, Ordering::SeqCst),
+            sequence.compare_exchange(1, 2, Ordering::SeqCst, Ordering::SeqCst),
             Ok(1),
             "pre-send guard 必须先于 transport 调用"
         );
         Ok(HttpResponse::new(200, request.url, b"{}".to_vec()))
-    }
+    })
 }
 
-#[async_trait]
-impl HttpTransport for InvalidCookieTransport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        self.calls.fetch_add(1, Ordering::Relaxed);
+fn invalid_cookie_transport(calls: Arc<AtomicU64>) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
+        calls.fetch_add(1, Ordering::Relaxed);
         let mut response = HttpResponse::new(200, request.url, b"{}".to_vec());
         response
             .headers
             .insert("Set-Cookie".to_owned(), vec!["invalid-cookie".to_owned()]);
         Ok(response)
-    }
+    })
 }
 
 #[test]
@@ -86,7 +54,7 @@ fn 非幂等请求越过传输边界后的失败保留真实错误并标记已�
     executor.block_on(async {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
-            "ubaa-runtime-write-boundary-{}-{}",
+            "ubaa-core-write-boundary-{}-{}",
             std::process::id(),
             NEXT_ID.fetch_add(1, Ordering::Relaxed)
         ));
@@ -96,9 +64,7 @@ fn 非幂等请求越过传输边界后的失败保留真实错误并标记已�
         let store = FileSessionStore::new(root.join("transport")).expect("创建传输测试存储");
         let mut runtime = ClientRuntime::new(
             ConnectionMode::Direct,
-            FailingTransport {
-                calls: Arc::clone(&transport_calls),
-            },
+            failing_transport(Arc::clone(&transport_calls)),
             store,
         )
         .expect("创建传输失败运行时");
@@ -131,9 +97,7 @@ fn 非幂等请求越过传输边界后的失败保留真实错误并标记已�
         let store = FileSessionStore::new(root.join("cookie")).expect("创建 Cookie 测试存储");
         let mut runtime = ClientRuntime::new(
             ConnectionMode::Direct,
-            InvalidCookieTransport {
-                calls: Arc::clone(&cookie_calls),
-            },
+            invalid_cookie_transport(Arc::clone(&cookie_calls)),
             store,
         )
         .expect("创建响应 Cookie 失败运行时");
@@ -159,7 +123,7 @@ fn 非幂等请求发送前失败保留原错误且不调用传输() {
     executor.block_on(async {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
-            "ubaa-runtime-write-before-send-{}-{}",
+            "ubaa-core-write-before-send-{}-{}",
             std::process::id(),
             NEXT_ID.fetch_add(1, Ordering::Relaxed)
         ));
@@ -168,9 +132,7 @@ fn 非幂等请求发送前失败保留原错误且不调用传输() {
         let store = FileSessionStore::new(&root).expect("创建发送前测试存储");
         let mut runtime = ClientRuntime::new(
             ConnectionMode::Direct,
-            FailingTransport {
-                calls: Arc::clone(&calls),
-            },
+            failing_transport(Arc::clone(&calls)),
             store,
         )
         .expect("创建发送前失败运行时");
@@ -189,28 +151,31 @@ fn 非幂等请求发送前失败保留原错误且不调用传输() {
         let revision_store = FileSessionStore::new(&revision_root).expect("创建修订冲突测试存储");
         let mut revision_runtime = ClientRuntime::new(
             ConnectionMode::Direct,
-            FailingTransport {
-                calls: Arc::clone(&calls),
-            },
+            failing_transport(Arc::clone(&calls)),
             revision_store.clone(),
         )
         .expect("创建修订冲突运行时");
         let revision = revision_store
-            .load_versioned()
+            .load_dual_versioned()
             .expect("读取外部更新前修订")
             .revision;
         let mutation = revision_store
-            .compare_exchange(
+            .compare_exchange_dual(
                 revision,
-                Some(&SessionSnapshot {
-                    mode: ConnectionMode::Direct,
-                    cookies: Vec::new(),
-                    authenticated_at: 1_000,
-                    last_activity: 1_001,
-                }),
+                Some(&crate::session::DualSessionSnapshot::new(
+                    Some(crate::session::RouteSessionSnapshot {
+                        cookies: Vec::new(),
+                        authenticated_at: 1_000,
+                        last_activity: 1_001,
+                    }),
+                    None,
+                )),
             )
             .expect("外部更新测试会话");
-        assert!(matches!(mutation, SessionMutation::Applied { .. }));
+        assert!(matches!(
+            mutation,
+            crate::session::DualSessionMutation::Applied { .. }
+        ));
         revision_runtime.begin_non_idempotent_operation();
 
         let revision_error = revision_runtime
@@ -237,7 +202,7 @@ fn 调用方_guard_在_transport_之前同步执行() {
     executor.block_on(async {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
-            "ubaa-runtime-pre-send-guard-{}-{}",
+            "ubaa-core-pre-send-guard-{}-{}",
             std::process::id(),
             NEXT_ID.fetch_add(1, Ordering::Relaxed)
         ));
@@ -246,9 +211,7 @@ fn 调用方_guard_在_transport_之前同步执行() {
         let sequence = Arc::new(AtomicUsize::new(0));
         let mut ordered_runtime = ClientRuntime::new(
             ConnectionMode::Direct,
-            OrderedTransport {
-                sequence: Arc::clone(&sequence),
-            },
+            ordered_transport(Arc::clone(&sequence)),
             FileSessionStore::new(root.join("ordered")).expect("创建顺序测试存储"),
         )
         .expect("创建顺序测试运行时");
@@ -277,7 +240,7 @@ fn 调用方_guard_失败时零传输且不跨越非幂等边界() {
     executor.block_on(async {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
-            "ubaa-runtime-pre-send-rejected-{}-{}",
+            "ubaa-core-pre-send-rejected-{}-{}",
             std::process::id(),
             NEXT_ID.fetch_add(1, Ordering::Relaxed)
         ));
@@ -286,9 +249,7 @@ fn 调用方_guard_失败时零传输且不跨越非幂等边界() {
         let calls = Arc::new(AtomicU64::new(0));
         let mut guarded_runtime = ClientRuntime::new(
             ConnectionMode::Direct,
-            FailingTransport {
-                calls: Arc::clone(&calls),
-            },
+            failing_transport(Arc::clone(&calls)),
             FileSessionStore::new(&root).expect("创建拒绝测试存储"),
         )
         .expect("创建拒绝测试运行时");
@@ -355,14 +316,14 @@ fn 调用方_guard_失败时零传输且不跨越非幂等边界() {
 fn fork_shares_immutable_handles_and_feature_state_but_isolates_cookies() {
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
     let root = std::env::temp_dir().join(format!(
-        "ubaa-runtime-fork-{}-{}",
+        "ubaa-core-fork-{}-{}",
         std::process::id(),
         NEXT_ID.fetch_add(1, Ordering::Relaxed)
     ));
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).expect("创建运行时测试存储");
     let mut parent =
-        ClientRuntime::new(ConnectionMode::WebVpn, NoopTransport, store).expect("创建父运行时");
+        ClientRuntime::new(ConnectionMode::WebVpn, PanicTransport, store).expect("创建父运行时");
     parent.with_jar_write(|jar| {
         jar.replace(vec![
             StoredCookie::fixture("KEEP", "keep-value"),
@@ -392,7 +353,6 @@ fn fork_shares_immutable_handles_and_feature_state_but_isolates_cookies() {
         "子任务不能继承选课记忆"
     );
     assert!(Arc::ptr_eq(&parent.transport(), &child.transport()));
-    assert!(Arc::ptr_eq(&parent.shared.store, &child.shared.store));
     assert!(Arc::ptr_eq(&parent.feature_state(), &child.feature_state()));
     assert_eq!(child.mode(), parent.mode());
     assert_eq!(
@@ -426,7 +386,7 @@ fn fork_shares_immutable_handles_and_feature_state_but_isolates_cookies() {
     );
 
     let other_store = FileSessionStore::new(&root).expect("创建独立运行时存储");
-    let other = ClientRuntime::new(ConnectionMode::Direct, NoopTransport, other_store)
+    let other = ClientRuntime::new(ConnectionMode::Direct, PanicTransport, other_store)
         .expect("创建独立运行时");
     assert!(!Arc::ptr_eq(
         &parent.feature_state(),

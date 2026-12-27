@@ -10,7 +10,7 @@ use crate::routing::domains::RouteTarget;
 use super::super::client::UbaaClient;
 use super::super::command_executor::WriteCommandSpec;
 use super::super::routing::invalid_input;
-use super::super::types::{Operation, RoutedResult};
+use super::super::types::{Operation, RoutedError, RoutedResult};
 
 impl UbaaClient {
     /// 查询杭州空间预约某场地某日的空间与时段。
@@ -27,14 +27,14 @@ impl UbaaClient {
         if venue_site_id <= 0 || date.trim().is_empty() {
             return Err(super::super::routing::routed_error(
                 invalid_input("场地和日期不能为空"),
-                resolution,
+                resolution.resolution,
             ));
         }
         let trimmed_date = date.trim().to_owned();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            Operation::HangzhouCgyy => crate::features::cgyy::get_hangzhou_day_info(
+            crate::features::cgyy::get_hangzhou_day_info(
                 &mut self.runtime_for(resolution.mode),
                 venue_site_id,
                 &trimmed_date,
@@ -55,7 +55,7 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            Operation::HangzhouCgyy => crate::features::cgyy::hangzhou_captcha(&mut self.runtime_for(resolution.mode)).await
+            crate::features::cgyy::hangzhou_captcha(&mut self.runtime_for(resolution.mode)).await
         );
         self.finish_routed(resolution, result)
     }
@@ -77,6 +77,7 @@ impl UbaaClient {
         request: HangzhouCgyyReservationRequest,
         expected_route: Option<ConnectionMode>,
     ) -> RoutedResult<HangzhouCgyyReservationReceipt> {
+        crate::features::cgyy::validate_request(&request).map_err(RoutedError::unresolved)?;
         let req = request.clone();
         self.execute_command_write_opt_route(
             WriteCommandSpec {
@@ -120,13 +121,15 @@ impl UbaaClient {
         &self,
         request: &HangzhouCgyyCancelRequest,
     ) -> RoutedResult<HangzhouCgyyCancelPreflight> {
+        crate::features::cgyy::validate_hangzhou_cancel(request)
+            .map_err(RoutedError::unresolved)?;
         self.guard_latest_routed()?;
         let resolution = self.resolve_operation(Operation::HangzhouCgyy).await?;
         Self::log_cgyy_route(resolution, "hangzhou.orders.cancel.preflight");
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            Operation::HangzhouCgyy => crate::features::cgyy::hangzhou_preflight_cancel(
+            crate::features::cgyy::hangzhou_preflight_cancel(
                 &mut self.runtime_for(resolution.mode),
                 request,
             )
@@ -151,6 +154,8 @@ impl UbaaClient {
         request: HangzhouCgyyCancelRequest,
         expected_route: Option<ConnectionMode>,
     ) -> RoutedResult<HangzhouCgyyCancelResult> {
+        crate::features::cgyy::validate_hangzhou_cancel(&request)
+            .map_err(RoutedError::unresolved)?;
         let req = request.clone();
         self.execute_command_write_opt_route(
             WriteCommandSpec {

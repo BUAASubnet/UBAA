@@ -1,10 +1,18 @@
+use crate::api::mirrors::{
+    CacheError, CachedTodaySchedule, CachedWeekSchedule, ConnectionMode, ErrorKind, LoginReadiness,
+    NetworkState, PortalProfile, RepairAppointmentForm, RepairCreateInput, RepairCreated,
+    RepairDetail, RepairImage, RepairListQuery, RepairOption, RepairPage, RepairRequestForm,
+    RepairReviewInput, RepairReviewTarget, RepairReviewView, RouteLoginState, UserProfile, Week,
+};
 use std::path::PathBuf;
 use std::sync::{
     Arc, RwLock,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
-use ubaa_core::facade::{CacheError, OfflineCache};
+use super::cache::cache_error;
+use super::read::{BridgeReadMeta, BridgeReadMode};
+use ubaa_core::facade::{self as core, AccountFence, OfflineCache};
 use zeroize::Zeroizing;
 
 #[flutter_rust_bridge::frb(ignore)]
@@ -15,14 +23,9 @@ pub(crate) mod mappers;
 mod tests;
 
 use events::EventPumpState;
-use mappers::map_preparation;
 pub(crate) use mappers::{
-    catch_panic, disposed_error, map_login_outcome, map_profile, map_route, map_safe_error,
-    panic_error,
+    disposed_error, map_login_outcome, map_route, map_safe_error, panic_error,
 };
-
-/// FRB 合同版本。
-pub const BRIDGE_CONTRACT_VERSION: u32 = 108;
 
 /// Core 与 bridge 共用的机器错误码。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -46,17 +49,7 @@ pub enum BridgeErrorCode {
     OperationConflict,
     Unsupported,
     UpdateRequired,
-}
-
-/// bridge 对外的安全错误类别。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeErrorKind {
-    Input,
-    Authentication,
-    Network,
-    Upstream,
-    Parse,
-    Internal,
+    OutcomeUnknown,
 }
 
 /// Dart 可捕获的 typed 安全错误。
@@ -68,35 +61,20 @@ pub struct BridgeError {
     /// Core 已筛选的诊断 JSON，不包含原始异常正文。
     pub diagnostic_json: Option<String>,
     pub code: BridgeErrorCode,
-    pub kind: BridgeErrorKind,
+    pub kind: ErrorKind,
     pub retryable: bool,
     pub message: String,
-    pub resolved_route: Option<BridgeConnectionMode>,
+    pub resolved_route: Option<ConnectionMode>,
     /// 与学校错误分列，不从message推断本地故障。
-    pub cache_failure: Option<super::cache::BridgeCacheFailure>,
-}
-
-/// 当前连接路线。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeConnectionMode {
-    Direct,
-    WebVpn,
-}
-
-/// 网关探测三态结果。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeNetworkState {
-    Campus,
-    OffCampus,
-    Unknown,
+    pub cache_failure: Option<CacheError>,
 }
 
 /// 一次 Core 路线决策的安全投影。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BridgeRouteDecision {
-    pub resolved_route: BridgeConnectionMode,
-    pub network: BridgeNetworkState,
-    pub initial_route: BridgeConnectionMode,
+    pub resolved_route: ConnectionMode,
+    pub network: NetworkState,
+    pub initial_route: ConnectionMode,
     pub used_fallback: bool,
 }
 
@@ -108,8 +86,8 @@ pub struct BridgeSafeError {
     pub auth_reason: Option<String>,
     /// Core 已筛选的诊断 JSON，不包含原始异常正文。
     pub diagnostic_json: Option<String>,
-    pub code: String,
-    pub kind: String,
+    pub code: BridgeErrorCode,
+    pub kind: ErrorKind,
     pub retryable: bool,
     pub message: String,
 }
@@ -117,104 +95,34 @@ pub struct BridgeSafeError {
 /// 单条路线登录结果。
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeRouteLoginResult {
-    pub route: BridgeConnectionMode,
-    pub state: BridgeRouteLoginState,
+    pub route: ConnectionMode,
+    pub state: RouteLoginState,
     pub error: Option<BridgeSafeError>,
-}
-
-/// 路线登录状态。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeRouteLoginState {
-    Ready,
-    Failed,
-}
-
-/// 两条路线登录准备结果。
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BridgeLoginPreparation {
-    pub routes: Vec<BridgeRouteLoginResult>,
-}
-
-/// 聚合登录状态。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeLoginReadiness {
-    AllReady,
-    Partial,
-    NoneReady,
-}
-
-/// 用户资料白名单。
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BridgeUserProfile {
-    pub username: Option<String>,
-    pub name: Option<String>,
-    pub school_id: Option<String>,
-    pub email: Option<String>,
-    pub phone: Option<String>,
-    pub id_card_type_name: Option<String>,
 }
 
 /// 聚合登录结果。
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeLoginOutcome {
-    pub readiness: BridgeLoginReadiness,
+    pub readiness: LoginReadiness,
     pub routes: Vec<BridgeRouteLoginResult>,
-    pub profile: Option<BridgeUserProfile>,
-}
-
-/// 带路线决策的用户资料。
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BridgeRoutedUserProfile {
-    pub data: BridgeUserProfile,
-    pub route: BridgeRouteDecision,
-}
-
-/// 请求日期对应的课表缓存记录。
-#[derive(Clone, Debug)]
-pub struct BridgeCachedTodaySchedule {
-    pub classes: Vec<super::read::BridgeTodayClass>,
-    pub date: String,
-    pub fetched_at: i64,
-    pub complete: bool,
-}
-
-/// 本周课表及缓存观察。
-#[derive(Clone, Debug)]
-pub struct BridgeBootstrapWeekSchedule {
-    pub schedule: super::read::BridgeWeeklySchedule,
-    pub fetched_at: i64,
-    pub complete: bool,
+    pub profile: Option<UserProfile>,
 }
 
 /// 启动同步加载的离线基线快照（零网络调用）。
 #[derive(Clone, Debug)]
 pub struct BridgeBootstrapSnapshot {
-    pub today_schedule: Option<BridgeCachedTodaySchedule>,
-    pub week_schedule: Option<BridgeBootstrapWeekSchedule>,
-    pub current_week: Option<super::read::BridgeWeek>,
+    pub today_schedule: Option<CachedTodaySchedule>,
+    pub week_schedule: Option<CachedWeekSchedule>,
+    pub current_week: Option<Week>,
     pub home_todos: Vec<super::agenda::school::BridgeAgendaEntry>,
     pub home_sources: Vec<super::agenda::school::BridgeAgendaSource>,
-    pub overlay_failure: Option<super::agenda::models::BridgeAgendaFailure>,
+    pub overlay_failure: Option<CacheError>,
     pub projected_at: Option<super::agenda::models::BridgeAgendaTime>,
-    pub masked_profile: Option<BridgeUserProfile>,
-    pub display_profile: Option<BridgeUserProfile>,
-    pub campus_profile: Option<super::campus::BridgePortalProfile>,
-    pub mutation_seq: u64,
-    pub agenda_change_fingerprint: u64,
-    pub account_epoch: u64,
-}
-
-/// 业务缓存与本地日程独立变更水位。
-#[derive(Debug)]
-pub struct BridgeStorageWatermark {
-    pub cache_mutation_seq: u64,
-    pub agenda_change_fingerprint: u64,
-}
-
-/// 账号启动结果，携带已绑定仓储的客户端与离线快照。
-pub struct BridgeOpenAccountResult {
-    pub client: BridgeClient,
-    pub snapshot: BridgeBootstrapSnapshot,
+    pub masked_profile: Option<UserProfile>,
+    pub display_profile: Option<UserProfile>,
+    pub campus_profile: Option<PortalProfile>,
+    pub mutation_seq: i64,
+    pub account_epoch: i64,
 }
 
 /// Core/Bridge 单向推送事件类型。
@@ -235,11 +143,11 @@ pub struct BridgeEvent {
     pub kind: BridgeEventKind,
     pub resource: Option<String>,
     pub scope_key: Option<String>,
-    pub mutation_seq: Option<u64>,
+    pub mutation_seq: Option<i64>,
     pub batch_final: Option<bool>,
     pub request_id: Option<String>,
     pub reason: Option<String>,
-    pub route: Option<BridgeConnectionMode>,
+    pub route: Option<ConnectionMode>,
     pub authenticated: Option<bool>,
     pub schedule_import: Option<BridgeScheduleImportProgress>,
 }
@@ -254,6 +162,8 @@ pub struct BridgeScheduleImportProgress {
 /// FRB opaque client。内部 Core、Session 和路线 runtime 不对 Dart 可见。
 #[derive(Clone)]
 pub struct BridgeClient {
+    fence_epoch: Arc<AtomicU64>,
+    fence: Arc<std::sync::Mutex<AccountFence>>,
     pub(super) raw_diagnostics: ubaa_core::facade::RawDiagnostics,
     pub(super) close_control: ubaa_core::facade::ClientCloseControl,
     pub(crate) config_dir: PathBuf,
@@ -268,36 +178,27 @@ pub struct BridgeClient {
         Arc<std::sync::Mutex<Vec<(u64, ubaa_core::facade::bhpan::BhpanTransfer)>>>,
 }
 
+fn parse_l0b_request_id(request_id: &str) -> Result<u64, BridgeError> {
+    request_id.trim().parse().map_err(|_| {
+        BridgeError::local(
+            BridgeErrorCode::InvalidInput,
+            ErrorKind::Input,
+            false,
+            "invalid l0b credential request id",
+        )
+    })
+}
+
 impl BridgeClient {
     /// 打开应用私有目录中的 Core client（适用于登录前与受限存储启动）。
     ///
     /// # Errors
     /// 配置、会话、资源忙或组件故障返回不含原始材料的初始化分类。
+    #[allow(clippy::needless_pass_by_value)]
     pub fn open(
         config_dir: String,
     ) -> Result<Self, super::initialization::BridgeInitializationError> {
-        Self::open_inner(config_dir, None)
-    }
-
-    /// 绑定同一宿主的安装状态后打开学校客户端。
-    ///
-    /// # Errors
-    /// 配置、会话或组件故障返回安全初始化错误。
-    pub fn open_with_app_service(
-        config_dir: String,
-        app_service: &super::app_service::BridgeAppService,
-    ) -> Result<Self, super::initialization::BridgeInitializationError> {
-        Self::open_inner(config_dir, Some(app_service))
-    }
-
-    fn open_inner(
-        config_dir: String,
-        app_service: Option<&super::app_service::BridgeAppService>,
-    ) -> Result<Self, super::initialization::BridgeInitializationError> {
         let client = super::initialization::open(&config_dir)?;
-        if let Some(service) = app_service {
-            client.bind_app_service(service.core());
-        }
         Ok(Self::from_core_at(PathBuf::from(config_dir), client))
     }
 
@@ -311,35 +212,25 @@ impl BridgeClient {
         account_id: String,
         expected_identity: String,
         cache_key: Vec<u8>,
-    ) -> Result<BridgeOpenAccountResult, super::initialization::BridgeInitializationError> {
-        Self::open_account_impl(
-            &config_dir,
-            None,
-            &account_id,
-            &expected_identity,
-            cache_key,
-        )
+    ) -> Result<
+        (BridgeClient, BridgeBootstrapSnapshot),
+        super::initialization::BridgeInitializationError,
+    > {
+        Self::open_account_impl(&config_dir, &account_id, &expected_identity, cache_key)
     }
 
-    /// 绑定应用服务后打开已登录账号的客户端并同步加载 SQLite v9 离线基线与本地日程预览。
+    /// 绑定应用服务门控与事件回调。
     ///
     /// # Errors
-    /// 密钥长度非法、账号未激活、存储损坏或配置非法时返回稳定初始化错误。
+    /// 客户端已销毁时返回 `ClientDisposed`。
     #[flutter_rust_bridge::frb(sync)]
-    pub fn open_account_with_app_service(
-        config_dir: String,
+    pub fn attach_app_service(
+        &self,
         app_service: &super::app_service::BridgeAppService,
-        account_id: String,
-        expected_identity: String,
-        cache_key: Vec<u8>,
-    ) -> Result<BridgeOpenAccountResult, super::initialization::BridgeInitializationError> {
-        Self::open_account_impl(
-            &config_dir,
-            Some(app_service),
-            &account_id,
-            &expected_identity,
-            cache_key,
-        )
+    ) -> Result<(), BridgeError> {
+        let client = self.current_client()?;
+        app_service.attach(&client);
+        Ok(())
     }
 
     /// 登录后激活或解锁当前客户端的加密账号库并加载离线基线快照。
@@ -356,31 +247,25 @@ impl BridgeClient {
             .await
     }
 
-    /// 将已激活账号的 SQLite v9 加密缓存挂载到当前客户端（不触发重新激活代次）。
-    ///
-    /// # Errors
-    /// 密钥非法、账号已失效/被替代、身份不一致或客户端已销毁时返回稳定错误。
-    pub async fn attach_account_cache(
-        &self,
-        account_id: String,
-        expected_identity: String,
-        cache_key: Vec<u8>,
-    ) -> Result<(), BridgeError> {
-        self.attach_account_cache_impl(account_id, expected_identity, cache_key)
-            .await
-    }
-
     pub(crate) fn from_core_at(config_dir: PathBuf, client: ubaa_core::facade::UbaaClient) -> Self {
+        let client = Arc::new(client);
         let raw_diagnostics = client.raw_diagnostics();
         raw_diagnostics.enable();
+        let fence = client.account_fence().unwrap_or_else(|| {
+            let fence = AccountFence::new(0);
+            fence.revoke();
+            fence
+        });
         Self {
             raw_diagnostics,
+            fence_epoch: Arc::new(AtomicU64::new(0)),
+            fence: Arc::new(std::sync::Mutex::new(fence)),
             close_control: client.close_control(),
             config_dir,
             auth_control: Arc::new(RwLock::new(client.interactive_login_cancellation())),
             is_disposed: Arc::new(AtomicBool::new(false)),
             bhpan_transfers: Arc::new(std::sync::Mutex::new(Vec::new())),
-            inner: Arc::new(RwLock::new(Some(Arc::new(client)))),
+            inner: Arc::new(RwLock::new(Some(client))),
             local_cache: Arc::new(RwLock::new(None)),
             expected_identity: Arc::new(RwLock::new(None)),
             event_pump: Arc::new(EventPumpState::default()),
@@ -392,14 +277,14 @@ impl BridgeClient {
         if self.is_disposed.load(Ordering::SeqCst) {
             return Err(disposed_error());
         }
-        let guard = self.current_client()?.shared_account_guard();
+        let guard = self.current_client()?.account_fence();
         let cache = self
             .local_cache
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         Ok(match (cache, guard) {
-            (Some(cache), Some(guard)) => Some(cache.with_shared_account(guard)),
+            (Some(cache), Some(guard)) => Some(cache.with_account_fence(guard)),
             (cache, _) => cache,
         })
     }
@@ -458,83 +343,52 @@ impl BridgeClient {
     /// # Errors
     /// 请求编号非法、密码为空或客户端已销毁时返回稳定错误。
     #[flutter_rust_bridge::frb(sync)]
-    pub fn supply_l0b_credential(
+    pub fn respond_l0b_credential(
         &self,
         request_id: String,
-        mut password: String,
+        password: Option<String>,
     ) -> Result<(), BridgeError> {
-        let parsed = request_id.trim().parse::<u64>();
-        let secret = Zeroizing::new(std::mem::take(&mut password));
-        let Ok(id) = parsed else {
-            drop(secret);
-            return Err(BridgeError::local(
-                BridgeErrorCode::InvalidInput,
-                BridgeErrorKind::Input,
-                false,
-                "invalid l0b credential request id",
-            ));
-        };
-        if secret.is_empty() {
-            drop(secret);
-            return Err(BridgeError::local(
-                BridgeErrorCode::InvalidInput,
-                BridgeErrorKind::Input,
-                false,
-                "password must not be empty",
-            ));
-        }
+        let secret = password.map(Zeroizing::new);
+        let id = parse_l0b_request_id(&request_id)?;
         let client = self.current_client()?;
-        let _ = client.supply_l0b_credential(id, secret);
+        match secret {
+            Some(password) if password.is_empty() => {
+                return Err(BridgeError::local(
+                    BridgeErrorCode::InvalidInput,
+                    ErrorKind::Input,
+                    false,
+                    "password must not be empty",
+                ));
+            }
+            Some(password) => {
+                let _ = client.supply_l0b_credential(id, password);
+            }
+            None => {
+                let _ = client.decline_l0b_credential(id);
+            }
+        }
         Ok(())
     }
 
-    /// 宿主拒绝或无法提供 L0b 凭据时立即唤醒等待中的认证分支。
+    /// 安全存储暂时不可用时结束本轮凭据请求，允许稍后重试。
     ///
     /// # Errors
     /// 请求编号非法或客户端已销毁时返回稳定错误。
     #[flutter_rust_bridge::frb(sync)]
-    pub fn decline_l0b_credential(&self, request_id: String) -> Result<(), BridgeError> {
-        let Ok(id) = request_id.trim().parse::<u64>() else {
-            return Err(BridgeError::local(
-                BridgeErrorCode::InvalidInput,
-                BridgeErrorKind::Input,
-                false,
-                "invalid l0b credential request id",
-            ));
-        };
-        let client = self.current_client()?;
-        let _ = client.decline_l0b_credential(id);
+    pub fn decline_l0b_credential_transient(&self, request_id: String) -> Result<(), BridgeError> {
+        let id = parse_l0b_request_id(&request_id)?;
+        let _ = self.current_client()?.decline_l0b_credential_transient(id);
         Ok(())
     }
 
-    /// 读取当前账号业务缓存与日程双水位，供前台切回时同步跨进程 CLI 写入。
+    /// 手动重试前回收旧连接并解除短期冷却，保留已有路线。
     ///
     /// # Errors
-    /// 客户端已销毁、未绑定仓储或账号已失效时返回稳定错误。
-    pub async fn check_storage_watermark(&self) -> Result<BridgeStorageWatermark, BridgeError> {
-        let client = self.current_client()?;
-        let event_pump = Arc::clone(&self.event_pump);
-        super::cache::local_task(move || match client.storage_watermark() {
-            Ok(watermark) => Ok(BridgeStorageWatermark {
-                cache_mutation_seq: watermark.cache_mutation_seq,
-                agenda_change_fingerprint: watermark.agenda_change_fingerprint,
-            }),
-            Err(error @ (CacheError::Inactive | CacheError::Superseded)) => {
-                event_pump.emit_local(BridgeEvent::account_invalidated(match error {
-                    CacheError::Inactive => "account_inactive".to_owned(),
-                    CacheError::Superseded => "account_superseded".to_owned(),
-                    CacheError::Unavailable
-                    | CacheError::InvalidInput
-                    | CacheError::Corrupt
-                    | CacheError::UnsupportedVersion
-                    | CacheError::Capacity
-                    | CacheError::Busy => "account_invalidated".to_owned(),
-                }));
-                Err(super::cache::cache_error(error))
-            }
-            Err(error) => Err(super::cache::cache_error(error)),
-        })
-        .await
+    /// 客户端已销毁时返回 `ClientDisposed`。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn prepare_manual_retry(&self) -> Result<(), BridgeError> {
+        self.current_client()?.prepare_manual_retry();
+        Ok(())
     }
 
     /// 显式重置网络路由并重新探测校园网关（用于诊断排障操作）。
@@ -543,11 +397,8 @@ impl BridgeClient {
     /// 客户端已销毁时返回 `ClientDisposed`。
     pub async fn reset_network_routing(&self) -> Result<(), BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            let _ = client.reset_network_routing().await;
-            Ok(())
-        })
-        .await
+        let _ = client.reset_network_routing().await;
+        Ok(())
     }
 
     /// 宿主网络变化通知；仅在恢复联网时失效旧连接池并触发后台探针，不取消健康在途请求。
@@ -563,6 +414,24 @@ impl BridgeClient {
         Ok(())
     }
 
+    /// 宿主前台恢复通知；按后台停留时长与网络变化决定是否重建连接池并触发路由探测。
+    ///
+    /// # Errors
+    /// 客户端已销毁时返回 `ClientDisposed`。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn on_foreground_resumed(
+        &self,
+        background_ms: u32,
+        network_changed: bool,
+    ) -> Result<(), BridgeError> {
+        let client = self.current_client()?;
+        client.on_foreground_resumed(
+            std::time::Duration::from_millis(u64::from(background_ms)),
+            network_changed,
+        );
+        Ok(())
+    }
+
     /// 用户主动分享完整诊断时读取默认遮蔽的 HTTP 记录，不用于遥测或普通错误展示。
     pub async fn export_raw_diagnostics(&self) -> String {
         let diagnostics = self.raw_diagnostics.clone();
@@ -571,22 +440,30 @@ impl BridgeClient {
             .unwrap_or_else(|_| r#"{"enabled":false,"records":[]}"#.to_owned())
     }
 
-    /// 宿主结束本机会话时立即停止原始诊断采集，无需取得客户端业务锁。
+    /// 开启或关闭本客户端会话期间的脱敏 HTTP 诊断采集（默认开启，仅内存缓冲、不落盘）。
     #[flutter_rust_bridge::frb(sync)]
-    pub fn end_local_session(&self) {
+    pub fn set_raw_diagnostics_enabled(&self, enabled: bool) {
+        if enabled {
+            self.raw_diagnostics.enable();
+        } else {
+            self.raw_diagnostics.disable();
+        }
+    }
+
+    /// 查询本客户端是否已开启脱敏 HTTP 诊断采集。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn raw_diagnostics_enabled(&self) -> bool {
+        self.raw_diagnostics.is_enabled()
+    }
+
+    /// 宿主结束本机会话时立即停止原始诊断采集，无需取得客户端业务锁。
+    pub(crate) fn end_local_session(&self) {
         self.hangzhou_challenges.clear();
         self.auth_control
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .cancel();
         self.raw_diagnostics.end_local_session();
-    }
-
-    /// 返回 bridge 合同版本。
-    #[flutter_rust_bridge::frb(sync)]
-    #[must_use]
-    pub const fn contract_version(&self) -> u32 {
-        BRIDGE_CONTRACT_VERSION
     }
 
     /// 幂等销毁 Core client。
@@ -597,58 +474,45 @@ impl BridgeClient {
     pub async fn dispose(&self) -> Result<(), BridgeError> {
         self.raw_diagnostics.close();
         self.is_disposed.store(true, Ordering::SeqCst);
+        self.revoke_account_generation();
         self.close_control.close();
         self.cancel_bhpan_transfers();
         self.cancel_interactive_login();
         self.event_pump.stop_and_wait().await;
-        catch_panic(async {
-            {
-                let mut guard = self
-                    .inner
-                    .write()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                *guard = None;
-            }
-            if let Some(cache) = self
-                .local_cache
+        {
+            let mut guard = self
+                .inner
                 .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
-            {
-                let _ = cache.close();
-            }
-            *self
-                .expected_identity
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-            self.hangzhou_challenges.clear();
-            Ok(())
-        })
-        .await
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *guard = None;
+        }
+        if let Some(cache) = self
+            .local_cache
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
+            let _ = cache.close();
+        }
+        *self
+            .expected_identity
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        self.hangzhou_challenges.clear();
+        Ok(())
     }
 
-    /// 准备两条路线的登录页状态。
-    ///
-    /// # Errors
-    ///
-    /// 客户端已销毁或 Core 无法准备路线时返回安全错误。
-    pub async fn prepare_login(&self) -> Result<BridgeLoginPreparation, BridgeError> {
-        self.cancel_bhpan_transfers();
-        self.cancel_interactive_login();
-        let client = self.current_client()?;
-        catch_panic(async move { Ok(map_preparation(client.prepare_login().await)) }).await
-    }
-
-    /// 提交双路线账号密码。
-    ///
-    /// # Errors
-    ///
-    /// 输入为空、客户端已销毁或 Core 登录失败时返回安全错误。
-    pub async fn login(
+    pub(super) async fn login_without_handle(
         &self,
         username: String,
         password: String,
-    ) -> Result<BridgeLoginOutcome, BridgeError> {
+    ) -> Result<
+        (
+            super::interactive_auth::BridgeInteractiveLogin,
+            BridgeLoginOutcome,
+        ),
+        BridgeError,
+    > {
         self.cancel_interactive_login();
         *self
             .expected_identity
@@ -658,82 +522,26 @@ impl BridgeClient {
             self.cancel_bhpan_transfers();
             return Err(BridgeError::local(
                 BridgeErrorCode::InvalidInput,
-                BridgeErrorKind::Input,
+                ErrorKind::Input,
                 false,
                 "username and password are required",
             ));
         }
         let login = self.begin_interactive_login(username.clone())?;
         let client = self.current_client()?;
-        catch_panic(async move {
-            let input = ubaa_core::facade::DualLoginInput {
-                username: username.trim().to_owned(),
-                password: ubaa_core::facade::SecretValue::new(password),
-            };
-            let result = client
-                .login_for(&login.inner, input)
-                .await
-                .map(map_login_outcome)
-                .map_err(|error| BridgeError::from_core(error, None));
-            if result.is_ok() {
-                self.hangzhou_challenges.clear();
-            }
-            result
-        })
-        .await
-    }
-
-    /// 查看是否存在可恢复的本机会话，不访问网络。
-    ///
-    /// # Errors
-    ///
-    /// 客户端已销毁时返回安全错误。
-    pub fn has_saved_session(&self) -> Result<bool, BridgeError> {
-        Ok(self.current_client()?.has_saved_session())
-    }
-
-    /// 校验本机持有的会话。
-    ///
-    /// # Errors
-    /// 认证状态无法读取时返回安全错误。
-    pub async fn auth_status(&self) -> Result<BridgeLoginOutcome, BridgeError> {
-        self.cancel_interactive_login();
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let result = client
-                .auth_status()
-                .await
-                .map(map_login_outcome)
-                .map_err(|error| BridgeError::from_core(error, None));
+        let input = ubaa_core::facade::DualLoginInput {
+            username: username.trim().to_owned(),
+            password: ubaa_core::facade::SecretValue::new(password),
+        };
+        let result = client
+            .login_for(&login.inner, input)
+            .await
+            .map(map_login_outcome)
+            .map_err(|error| BridgeError::from_core(error, None));
+        if result.is_ok() {
             self.hangzhou_challenges.clear();
-            result
-        })
-        .await
-    }
-
-    /// 获取必要的用户资料。
-    ///
-    /// # Errors
-    ///
-    /// 客户端已销毁、未认证或 Core 读取资料失败时返回安全错误。
-    pub async fn user_info(&self) -> Result<BridgeRoutedUserProfile, BridgeError> {
-        let client = self.current_client()?;
-        let expected = self.expected_identity();
-        catch_panic(async move {
-            let result = client
-                .get_user_info()
-                .await
-                .map_err(BridgeError::from_routed)?;
-            if let Some(expected) = expected.as_deref() {
-                super::cache::verify_profile_identity(expected, &result.data)?;
-            }
-            client.persist_business_session(result.resolution.mode);
-            Ok(BridgeRoutedUserProfile {
-                data: map_profile(result.data),
-                route: map_route(result.resolution),
-            })
-        })
-        .await
+        }
+        result.map(|outcome| (login, outcome))
     }
 
     /// 清理 Core Session 并执行尽力远端注销。
@@ -742,40 +550,82 @@ impl BridgeClient {
     ///
     /// 客户端已销毁或 Core 注销失败时返回安全错误。
     pub async fn logout(&self) -> Result<(), BridgeError> {
+        let client = self.current_client()?;
+        let (logout, cleanup, cache_result) = self.begin_logout(&client).await?;
+        logout
+            .finish(Some(&cleanup.fence))
+            .await
+            .map_err(|error| BridgeError::from_core(error, None))?;
+        cache_result
+    }
+
+    async fn begin_logout<'a>(
+        &'a self,
+        client: &'a core::UbaaClient,
+    ) -> Result<
+        (
+            core::PendingLogout<'a>,
+            LogoutFence<'a>,
+            Result<(), BridgeError>,
+        ),
+        BridgeError,
+    > {
         self.end_local_session();
         self.cancel_bhpan_transfers();
-        self.cancel_interactive_login();
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let result = client
-                .logout()
-                .await
-                .map_err(|error| BridgeError::from_core(error, None));
-            client.unbind_repository();
-            if let Some(cache) = self
+        let (logout, cleanup, cache) = {
+            let current = self
+                .fence
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let logout = client.prepare_logout();
+            let generation = self.invalidate_generation(&current);
+            let cleanup = AccountFence::from_epoch(self.fence_epoch.clone(), generation)
+                .with_session_retention(false);
+            let cache = self
                 .local_cache
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
-            {
+                .take();
+            (logout, cleanup, cache)
+        };
+        let cache_result = if let Some(cache) = cache {
+            let cache = cache.with_account_fence(cleanup.clone());
+            tokio::task::spawn_blocking(move || {
+                let result = cache.deactivate();
                 let _ = cache.close();
-            }
+                match result {
+                    Err(core::CacheError::Superseded) => Ok(()),
+                    result => result,
+                }
+            })
+            .await
+            .unwrap_or(Err(core::CacheError::Unavailable))
+        } else {
+            Ok(())
+        };
+        let guard = {
+            let _current = self
+                .fence
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            cleanup
+                .check()
+                .map_err(|error| BridgeError::from_core(error, None))?;
+            let previous = client.account_fence();
+            client.unbind_repository();
+            client.bind_account_fence(Some(cleanup.clone()));
             *self
                 .expected_identity
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-            self.hangzhou_challenges.clear();
-            result
-        })
-        .await
-    }
-
-    /// 清除设置中的业务会话缓存。
-    pub fn clear_business_session_cache(&self) {
-        if let Ok(client) = self.current_client() {
-            client.clear_business_session_cache();
-            self.hangzhou_challenges.clear();
-        }
+            LogoutFence {
+                owner: self,
+                client,
+                fence: cleanup,
+                previous,
+            }
+        };
+        Ok((logout, guard, cache_result.map_err(cache_error)))
     }
 }
 
@@ -796,7 +646,7 @@ impl BridgeError {
     #[track_caller]
     pub(crate) fn local(
         code: BridgeErrorCode,
-        kind: BridgeErrorKind,
+        kind: ErrorKind,
         retryable: bool,
         message: impl Into<String>,
     ) -> Self {
@@ -840,7 +690,7 @@ impl BridgeError {
 
     pub(crate) fn from_core(
         error: ubaa_core::facade::UbaaError,
-        resolved_route: Option<BridgeConnectionMode>,
+        resolved_route: Option<ConnectionMode>,
     ) -> Self {
         Self {
             code: if error.is_client_closed() {
@@ -855,7 +705,7 @@ impl BridgeError {
             } else {
                 error.code.into()
             },
-            kind: error.kind.into(),
+            kind: error.kind,
             retryable: error.retryable,
             auth_stage: error
                 .auth_diagnostic()
@@ -865,14 +715,364 @@ impl BridgeError {
                 .and_then(|value| value.reason)
                 .map(|value| value.wire_name().into()),
             diagnostic_json: error.diagnostic().to_json(),
+            cache_failure: error.cache_error(),
             message: error.message,
             resolved_route,
-            cache_failure: None,
         }
     }
 
     pub(crate) fn from_routed(error: ubaa_core::facade::RoutedError) -> Self {
-        let route = error.resolution().map(|resolution| resolution.mode.into());
+        let route = error.resolution().map(|resolution| resolution.mode);
         Self::from_core(error.error, route)
+    }
+}
+
+struct LogoutFence<'client> {
+    owner: &'client BridgeClient,
+    client: &'client core::UbaaClient,
+    fence: AccountFence,
+    previous: Option<AccountFence>,
+}
+
+impl Drop for LogoutFence<'_> {
+    fn drop(&mut self) {
+        let _current = self
+            .owner
+            .fence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.fence.revoke();
+        if self
+            .client
+            .account_fence()
+            .is_some_and(|current| current.same_scope(&self.fence))
+        {
+            self.client.bind_account_fence(self.previous.take());
+        }
+    }
+}
+
+impl BridgeClient {
+    pub(crate) fn account_fence(&self) -> AccountFence {
+        self.fence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// # Errors
+    /// 代次必须为正数，客户端必须可用。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn bind_account_generation(
+        &self,
+        generation: i64,
+        retain_session: bool,
+        expected_diagnostics_username: Option<String>,
+    ) -> Result<(), BridgeError> {
+        let generation = u64::try_from(generation)
+            .ok()
+            .filter(|value| *value > 0)
+            .ok_or_else(|| cache_error(core::CacheError::InvalidInput))?;
+        let mut current = self
+            .fence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let client = self.current_client()?;
+        current.revoke();
+        if self.expected_identity().is_some_and(|identity| {
+            expected_diagnostics_username.as_deref().map_or_else(
+                || client.account_fence().is_some(),
+                |next| !identity.eq_ignore_ascii_case(next.trim()),
+            )
+        }) {
+            client.unbind_repository();
+            self.local_cache
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            self.expected_identity
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+        }
+        self.fence_epoch.store(generation, Ordering::Release);
+        *current = AccountFence::from_epoch(self.fence_epoch.clone(), generation)
+            .with_session_retention(retain_session);
+        client
+            .activate_account_fence(&current, expected_diagnostics_username)
+            .map_err(|error| {
+                current.revoke();
+                BridgeError::from_core(error, None)
+            })?;
+        self.hangzhou_challenges.clear();
+        Ok(())
+    }
+
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn revoke_account_generation(&self) {
+        let current = self
+            .fence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.invalidate_generation(&current);
+    }
+
+    fn invalidate_generation(&self, current: &AccountFence) -> u64 {
+        const REVOKED_BIT: u64 = 1 << 63;
+        current.revoke();
+        let generation = self.fence_epoch.load(Ordering::Acquire).wrapping_add(1) | REVOKED_BIT;
+        self.fence_epoch.store(generation, Ordering::Release);
+        self.event_pump.emit_local(BridgeEvent::account_invalidated(
+            "account_superseded".into(),
+        ));
+        generation
+    }
+
+    /// 为当前账号绑定平台安全存储提供的密钥。两个参数均为空时解除绑定。
+    ///
+    /// # Errors
+    /// 账号与密钥未成对提供、账号为空、密钥长度非法、账号代次失效或客户端已关闭时拒绝。
+    #[expect(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "保留 FRB 异步调度，在轮询时检查账号代次并绑定密钥"
+    )]
+    pub async fn bind_ibuaa_ticket_key(
+        &self,
+        account_id: Option<String>,
+        key: Option<Vec<u8>>,
+    ) -> Result<(), BridgeError> {
+        use std::sync::atomic::Ordering::SeqCst;
+
+        let key = key
+            .map(|mut key| {
+                let bytes = <[u8; 32]>::try_from(key.as_slice());
+                key.fill(0);
+                bytes.map(core::CacheKey::new)
+            })
+            .transpose();
+        if self.is_disposed.load(SeqCst) {
+            return Err(disposed_error());
+        }
+        let invalid = || cache_error(core::CacheError::InvalidInput);
+        let key = key.map_err(|_| invalid())?;
+        if account_id.is_some() != key.is_some()
+            || account_id.as_ref().is_some_and(|id| id.trim().is_empty())
+        {
+            return Err(invalid());
+        }
+        let client = self.current_client()?;
+        client
+            .bind_ibuaa_ticket_key(account_id, key)
+            .map_err(|error| BridgeError::from_core(error, None))
+    }
+
+    /// 仅使用账号密码重建当前账号的 i 北航原生会话，不修改已有 CAS 会话。
+    ///
+    /// # Errors
+    /// 输入无效、客户端已销毁或原生重认证失败时返回稳定错误。
+    pub async fn reauthenticate_ibuaa(
+        &self,
+        username: String,
+        password: String,
+    ) -> Result<(), BridgeError> {
+        use std::sync::atomic::Ordering::SeqCst;
+
+        let password = core::SecretValue::new(password);
+        if username.trim().is_empty() || password.expose_secret().is_empty() {
+            return Err(BridgeError::local(
+                BridgeErrorCode::InvalidInput,
+                ErrorKind::Input,
+                false,
+                "用户名和密码不能为空",
+            ));
+        }
+        if self.is_disposed.load(SeqCst) {
+            return Err(disposed_error());
+        }
+        let client = self.current_client()?;
+        let result = client
+            .reauthenticate_ibuaa(core::LoginInput {
+                username: username.trim().into(),
+                password,
+            })
+            .await
+            .map_err(|error| BridgeError::from_core(error, None));
+        if self.is_disposed.load(SeqCst) {
+            return Err(disposed_error());
+        }
+        result
+    }
+
+    /// # Errors
+    /// 已关闭或已绑定的客户端拒绝开启候选登录。
+    pub fn begin_login_candidate(&self) -> Result<(), BridgeError> {
+        self.current_client()?
+            .begin_login_candidate()
+            .map_err(|error| BridgeError::from_core(error, None))
+    }
+}
+
+impl BridgeClient {
+    /// # Errors
+    /// 日期范围无效或随手拍列表读取失败时返回错误。
+    pub async fn repair_list(
+        &self,
+        query: RepairListQuery,
+    ) -> Result<(RepairPage, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_list(query.clone())
+            })
+            .await
+    }
+
+    /// # Errors
+    /// 目标不是当前列表中的唯一报修单或详情读取失败时返回错误。
+    pub async fn repair_detail(
+        &self,
+        query: RepairListQuery,
+        bill_id: String,
+        bill_no: String,
+    ) -> Result<(RepairDetail, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_detail(query.clone(), bill_id.clone(), bill_no.clone())
+            })
+            .await
+    }
+
+    /// # Errors
+    /// 照片不属于当前报修单或图片读取失败时返回错误。
+    pub async fn repair_photo(
+        &self,
+        query: RepairListQuery,
+        bill_id: String,
+        bill_no: String,
+        file_id: String,
+    ) -> Result<(RepairImage, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_photo(
+                    query.clone(),
+                    bill_id.clone(),
+                    bill_no.clone(),
+                    file_id.clone(),
+                )
+            })
+            .await
+    }
+
+    /// # Errors
+    /// 无法读取随手拍校区目录时返回错误。
+    pub async fn repair_campuses(
+        &self,
+    ) -> Result<(Vec<RepairOption>, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_campuses()
+            })
+            .await
+    }
+
+    /// # Errors
+    /// 校区标识无效或区域目录读取失败时返回错误。
+    pub async fn repair_communities(
+        &self,
+        org_id: String,
+    ) -> Result<(Vec<RepairOption>, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_communities(org_id.clone())
+            })
+            .await
+    }
+
+    /// # Errors
+    /// 校区或区域标识无效、楼栋目录读取失败时返回错误。
+    pub async fn repair_buildings(
+        &self,
+        org_id: String,
+        community_id: String,
+    ) -> Result<(Vec<RepairOption>, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_buildings(org_id.clone(), community_id.clone())
+            })
+            .await
+    }
+
+    /// # Errors
+    /// 无法读取诉求表单或类别目录时返回错误。
+    pub async fn repair_request_form(
+        &self,
+    ) -> Result<(RepairRequestForm, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_request_form()
+            })
+            .await
+    }
+
+    /// # Errors
+    /// 无法读取报修表单或确定预约日期范围时返回错误。
+    pub async fn repair_repair_form(
+        &self,
+    ) -> Result<(RepairAppointmentForm, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_repair_form()
+            })
+            .await
+    }
+
+    /// # Errors
+    /// 评价目标已变化或评价状态无法识别时返回错误。
+    pub async fn repair_review(
+        &self,
+        query: RepairListQuery,
+        target: RepairReviewTarget,
+    ) -> Result<(RepairReviewView, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_review(query.clone(), target.clone())
+            })
+            .await
+    }
+
+    /// # Errors
+    /// 表单或路线校验失败时拒绝创建；发送后无法确认时返回 `OutcomeUnknown`。
+    pub async fn repair_create(
+        &self,
+        input: RepairCreateInput,
+        expected_route: ConnectionMode,
+    ) -> Result<(RepairCreated, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .online(client.repair_create(input, expected_route))
+            .await
+    }
+
+    /// # Errors
+    /// 目标不可评价、评分或路线无效时拒绝提交；发送后无法确认时返回 `OutcomeUnknown`。
+    pub async fn repair_review_submit(
+        &self,
+        query: RepairListQuery,
+        input: RepairReviewInput,
+        expected_route: ConnectionMode,
+    ) -> Result<(RepairReviewView, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .online(client.repair_review_submit(query, input, expected_route))
+            .await
     }
 }

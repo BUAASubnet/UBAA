@@ -1,25 +1,16 @@
 use super::*;
-use crate::api::client::{BridgeConnectionMode, BridgeErrorCode};
+use crate::api::client::BridgeErrorCode;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
 };
-use std::time::Duration;
+use ubaa_core::facade::Result;
+use ubaa_core::facade::testing::{
+    DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
+    RouteSessionSnapshot, TestProbe,
+};
 use ubaa_core::facade::testing::{from_webvpn_url, to_webvpn_url};
-use ubaa_core::facade::{
-    ConnectionMode, ErrorCode, ErrorKind, NetworkState, RoutePolicy, UbaaClient,
-};
-use ubaa_test_support::{
-    DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-    Result, RouteConfig, RouteSessionSnapshot,
-};
-
-struct Probe;
-impl GatewayProbe for Probe {
-    fn probe(&self, _: Duration) -> NetworkState {
-        NetworkState::OffCampus
-    }
-}
+use ubaa_core::facade::{ConnectionMode, ErrorCode, ErrorKind, RoutePolicy, UbaaClient};
 
 #[derive(Clone)]
 struct Transport {
@@ -215,12 +206,21 @@ fn client(
             .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
             .unwrap();
     }
-    let mut config = RouteConfig::default();
-    config.default = policy;
+    let config = match policy {
+        ubaa_core::facade::RoutePolicy::Direct => Some(ubaa_core::facade::ConnectionMode::Direct),
+        ubaa_core::facade::RoutePolicy::WebVpn => Some(ubaa_core::facade::ConnectionMode::WebVpn),
+        ubaa_core::facade::RoutePolicy::Auto => None,
+    };
     (
         BridgeClient::from_core(
-            UbaaClient::with_routing(transport.clone(), transport.clone(), store, config, Probe)
-                .unwrap(),
+            UbaaClient::with_routing(
+                transport.clone(),
+                transport.clone(),
+                store,
+                config,
+                TestProbe::Fixed(ubaa_core::facade::NetworkState::OffCampus),
+            )
+            .unwrap(),
         ),
         root,
     )
@@ -240,8 +240,8 @@ fn options() -> BridgePrintOptions {
 #[tokio::test]
 async fn 各云打印接口缺会话时保留所需路线且不发请求() {
     for (policy, expected) in [
-        (RoutePolicy::Direct, BridgeConnectionMode::Direct),
-        (RoutePolicy::WebVpn, BridgeConnectionMode::WebVpn),
+        (RoutePolicy::Direct, ConnectionMode::Direct),
+        (RoutePolicy::WebVpn, ConnectionMode::WebVpn),
     ] {
         let transport = Transport {
             allow_sso: false,
@@ -255,9 +255,13 @@ async fn 各云打印接口缺会话时保留所需路线且不发请求() {
                 .await
                 .err()
                 .unwrap(),
-            bridge.cloud_print_scan("15".into()).await.err().unwrap(),
             bridge
-                .cloud_print_scan_pdf(vec!["15".into(), "16".into()])
+                .cloud_print_export_scan(vec!["15".into()], false, None)
+                .await
+                .err()
+                .unwrap(),
+            bridge
+                .cloud_print_export_scan(vec!["15".into(), "16".into()], true, None)
                 .await
                 .err()
                 .unwrap(),
@@ -309,7 +313,7 @@ async fn 自动回退后的失败标注网关且保留原错误分类() {
     let error = bridge.cloud_print_documents(false).await.err().unwrap();
     assert_eq!(error.code, BridgeErrorCode::UpstreamChanged);
     assert!(!error.retryable);
-    assert_eq!(error.resolved_route, Some(BridgeConnectionMode::WebVpn));
+    assert_eq!(error.resolved_route, Some(ConnectionMode::WebVpn));
     assert_eq!(
         *transport.visits.lock().unwrap(),
         [
@@ -326,9 +330,9 @@ async fn 自动回退后的失败标注网关且保留原错误分类() {
 #[tokio::test]
 async fn 上传删除逐项错误保留固定路线且发送后不重试() {
     for (policy, expected) in [
-        (RoutePolicy::Direct, BridgeConnectionMode::Direct),
-        (RoutePolicy::Auto, BridgeConnectionMode::Direct),
-        (RoutePolicy::WebVpn, BridgeConnectionMode::WebVpn),
+        (RoutePolicy::Direct, ConnectionMode::Direct),
+        (RoutePolicy::Auto, ConnectionMode::Direct),
+        (RoutePolicy::WebVpn, ConnectionMode::WebVpn),
     ] {
         let transport = Transport::default();
         let (bridge, root) = client(policy, true, &transport);
@@ -506,7 +510,7 @@ async fn 选路前的本地参数错误不伪造路线() {
             .err()
             .unwrap(),
         bridge
-            .cloud_print_scan_pdf(vec!["15".into()])
+            .cloud_print_export_scan(vec!["15".into()], true, None)
             .await
             .err()
             .unwrap(),

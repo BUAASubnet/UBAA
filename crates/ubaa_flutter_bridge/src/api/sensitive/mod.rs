@@ -1,5 +1,5 @@
 //! 门锁专用内存通路；不进入普通读取DTO或缓存。
-use super::client::{BridgeClient, BridgeError, catch_panic, disposed_error};
+use super::client::{BridgeClient, BridgeError, disposed_error};
 use std::fmt;
 use std::sync::atomic::Ordering;
 use ubaa_core::facade::CgyyLockDisplayLease;
@@ -41,14 +41,11 @@ impl BridgeClient {
     /// 已销毁、路线或会话无效时返回安全错误。
     pub async fn open_cgyy_lock_display(&self) -> Result<BridgeCgyyLockDisplayLease, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            client
-                .open_cgyy_lock_display_async()
-                .await
-                .map(|inner| BridgeCgyyLockDisplayLease { inner })
-                .map_err(|e| BridgeError::from_core(e, None))
-        })
-        .await
+        client
+            .open_cgyy_lock_display_async()
+            .await
+            .map(|inner| BridgeCgyyLockDisplayLease { inner })
+            .map_err(|e| BridgeError::from_core(e, None))
     }
     /// fresh读取密码/预约白名单，最长显示30秒；取消不会等待本方法。
     /// # Errors
@@ -58,32 +55,29 @@ impl BridgeClient {
         lease: &BridgeCgyyLockDisplayLease,
     ) -> Result<BridgeCgyyLockDisplay, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            let value = tokio::select! {
-                biased;
-                error = lease.inner.interrupted() => return Err(BridgeError::from_core(error, None)),
-                value = client.read_cgyy_lock_display(&lease.inner) => {
-                    value.map_err(|e| BridgeError::from_core(e, None))?
-                }
-            };
-            if self.is_disposed.load(Ordering::SeqCst) {
-                return Err(disposed_error());
+        let value = tokio::select! {
+            biased;
+            error = lease.inner.interrupted() => return Err(BridgeError::from_core(error, None)),
+            value = client.read_cgyy_lock_display(&lease.inner) => {
+                value.map_err(|e| BridgeError::from_core(e, None))?
             }
-            Ok(BridgeCgyyLockDisplay {
-                code: value.code,
-                due_date: value.due_date,
-                reservation_reference: value.reservation_reference,
-                venue_name: value.venue_name,
-                site_name: value.site_name,
-                space_name: value.space_name,
-                order_name: value.order_name,
-                reservation_date: value.reservation_date,
-                reservation_date_detail: value.reservation_date_detail,
-                reservation_start_date: value.reservation_start_date,
-                reservation_end_date: value.reservation_end_date,
-                valid_for_millis: 30_000,
-            })
+        };
+        if self.is_disposed.load(Ordering::SeqCst) {
+            return Err(disposed_error());
+        }
+        Ok(BridgeCgyyLockDisplay {
+            code: value.code,
+            due_date: value.due_date,
+            reservation_reference: value.reservation_reference,
+            venue_name: value.venue_name,
+            site_name: value.site_name,
+            space_name: value.space_name,
+            order_name: value.order_name,
+            reservation_date: value.reservation_date,
+            reservation_date_detail: value.reservation_date_detail,
+            reservation_start_date: value.reservation_start_date,
+            reservation_end_date: value.reservation_end_date,
+            valid_for_millis: 30_000,
         })
-        .await
     }
 }

@@ -10,7 +10,7 @@
 
 ### 当前借阅与续借
 
-旧版冻结参考的 `LocalLibBookApi.kt`、`LibBook.kt` 和 `LocalLibBookApiBackendTest.kt` 对应座位预约，固定 buaa-api 只提供通用 SSO，两者对借阅明细和续借的业务协议均不适用。门户的 `book.bookNum` 继续只作为数量指标。借阅明细沿用门户和财务功能的分层，由 Core 复用当前路线的 SSO 会话并建立图书馆业务会话，通过 facade 和 Bridge 交给 UBAA 的 Flutter 页面。图书馆使用独立的 `library` 路线键，生效策略为 Auto 或 Direct 时只连接 `space.lib.buaa.edu.cn` 原站；显式 WebVPN 在业务请求前返回不支持提示。
+旧版冻结参考的 `LocalLibBookApi.kt`、`LibBook.kt` 和 `LocalLibBookApiBackendTest.kt` 对应座位预约，固定 buaa-api 只提供通用 SSO，两者对借阅明细和续借的业务协议均不适用。门户的 `book.bookNum` 继续只作为数量指标。借阅明细沿用门户和财务功能的分层，由 Core 复用当前路线的 SSO 会话并建立图书馆业务会话，通过 facade 和 Bridge 交给 UBAA 的 Flutter 页面。图书馆使用独立的 `library` 路线键，Auto 或 Direct 只连接 `space.lib.buaa.edu.cn` 原站，不回退到 WebVPN。固定路线核对只接受 Direct。
 
 公开移动端脚本和 Direct 只读观察共同确定以下证据；原始材料和公开脚本副本只保存在忽略目录 `.ubaa_local/library_loans/`：
 
@@ -26,10 +26,12 @@
 | 借阅认证 | 入口为 `/meta-local/opac/cas/rosetta`；SSO 登录页的 `service` 必须恰好解码为该入口 | 入口 302 → SSO → 入口 `?ticket` → 入口 302 → 入口 200；只接受这四类落点 | 复用当前路线 SSO Cookie；图书馆 Cookie 只留在业务域 | 全部 GET，无正文 | 浏览器 HTML 导航；`Accept: text/html,*/*` | 无新增 | 入口路径 200 表示业务会话就绪；SSO 登录页 200 表示需要恢复 | 列表 401 时才引导一次；不跟随未知跳转；串行 | 认证缺失返回 `authentication_required`；其他落点为协议错误 |
 | 借阅列表 | 借阅认证 | 精确 `GET /meta-local/opac/users/loans?page=N&pageSize=20` | 图书馆业务 Cookie（`meta-opac.session` 等） | 从 1 开始，每页 20；无正文 | `X-Hw-Lang: chi`、`X-Hw-explorer: m`、空 `X-CSRF-TOKEN`，JSON Accept | 无 | `code=0`；分页 `currentPage/pageSize/total/totalPage/items`；条目读取 `loanId/title/author/loanDate/dueDate/renewTimes/item.barCode/location/loanStatus`；条码缺失时只保留可续借次数未知 | 完整分页成功才返回；`total` 最多 10000；重复标识、页大小或总数矛盾报错；无离线缓存 | 401/403 触发一次认证；5xx 为上游不可用；结构异常为 `upstream_changed` |
 | 续借条件 | 借阅认证 | 精确 `GET /meta-local/opac/users/loan_max_renew_times?page=N&pageSize=20` | 同列表 | 每页一次，无正文 | 同列表 | 无 | `code=0`、`data.items[]` 的 `barCode` 和非负整数 `maxRenewTimes`；可续借次数为 `maxRenewTimes - renewTimes`，负值按零 | 只在列表页有记录时读取；响应无有效条件数据或请求可重试超时时，在会话仍有效的情况下保留已读列表，可续借次数为未知 | 401/403 按认证失败；会话、取消、请求安全及来源校验错误终止读取；普通列表保留未知次数；准备和提交时，条件读取失败返回读取错误，次数未知或为零均不可续借 |
-| 续借提交 | 借阅认证 | 精确 `POST /meta-local/opac/users/batch_renew` | 同列表；Core 在已锁定的 Direct 路线上复核会话、列表和续借上限 | JSON `{loanIds:[loanId],source:1}`，只提交当前借阅记录中的一个标识 | `Content-Type: application/json`，其余头同列表 | 无 | `code=0` 且 `data=null` 或空对象为成功；`code=0` 且失败映射包含目标 `loanId`，或 `code` 为非零整数时业务拒绝；非 200、正文不可解析、`code` 缺失或类型异常、失败映射没有当前目标均为结果未知 | 单次发送，不自动重试；同记录未确认意图冲突；记录消失、资格未知或用尽、基线变化、读取失败或会话变化均不发送 | 成功、确定拒绝、结果未知分别返回；确定拒绝只显示应用定义的固定提示，见下方白名单 |
-| 续借核对 | 借阅认证 | 重新 `GET /meta-local/opac/users/loans?page=1&pageSize=20`，固定 intent 的 `resolvedRoute` | 同列表；不按当前 Auto 重新选路 | 同借阅列表 | 同列表 | 无 | 按同一 `loanId` 匹配，与 prepare 读到的记录比较；按 `YYYY-MM-DD` 或 `YYYY-MM-DD HH:MM:SS` 解析应还日期，只比较年月日。日期确实延后或 `renewTimes` 增加才确认已生效 | 成功和未知结果后自动核对一次；结果仍未知时拦截同一记录，只允许手动核对 | 日期延后或次数增加表示成功；两项均可比较且未变表示未生效。两种结论都解除拦截并关闭本次提示；其余情况保留待核对 |
+| 续借提交 | 借阅认证 | 精确 `POST /meta-local/opac/users/batch_renew` | 同列表；Core 在已锁定的 Direct 路线上复核会话、列表和续借上限 | JSON `{loanIds:[loanId],source:1}`，只提交当前借阅记录中的一个标识 | `Content-Type: application/json`，其余头同列表 | 无 | `code=0` 且 `data=null` 或空对象为成功；`code=0` 且失败映射包含目标 `loanId`，或 `code` 为非零整数时业务拒绝；非 200、正文不可解析、`code` 缺失或类型异常、失败映射没有当前目标均为结果未知 | 单次发送，不自动重试；记录消失、资格未知或用尽、基线变化、读取失败或会话变化均不发送 | 成功、确定拒绝、结果未知分别返回；确定拒绝只显示应用定义的固定提示，见下方白名单 |
+| 续借核对 | 借阅认证 | 原路线重新读取当前借阅全页及续借条件 | 同列表；只接受已认证的 Direct，不按 Auto 重新选路 | 同借阅列表及续借条件，只读 | 同列表 | 无 | 用提交前基线按 `loanId` 唯一匹配。应还日期只接受 `YYYY-MM-DD` 或 `YYYY-MM-DD HH:MM:SS`，只比较年月日 | 不用本机缓存，不重发续借 | 应还日延后或 `renewTimes` 增加表示已生效；两项均可比较且未变表示未生效；其余待核对 |
 
-Core 以 `current_library_loans()` 返回完整范围，以 `library_loans_on_route()` 在 intent 原路线执行写后核对，以 `preflight_library_loan_renew()` 只读复核目标，以 `library_loan_renew_if_route_matches()` 提交单本续借。Bridge 只投影公开记录标识、书名、作者、借还日期、续借次数、可续借次数、状态和馆藏地；续借写意图统一经过 prepare/commit、`outcome_unknown` 和原路线核对。Flutter 页面从「我的 → 待还图书」进入，复用 `library` 恢复目标，账号或路线变化后丢弃旧读取。图书馆明细不写本机业务缓存。
+Core 的 `current_library_loans()` 返回完整当前借阅。`preflight_library_loan_renew()` 只读复核原记录，
+`LibraryLoanRenewRequest::from(&loan)` 保留记录标识、应还原值、已续次数及剩余次数。
+`library_loan_renew_if_route_matches()` 在发送前检查路线，重新读取记录并核对三项基线。图书馆明细不写本机业务缓存。
 
 #### 2026-11-23 借阅路线验证
 
@@ -64,10 +66,10 @@ Core 对 `code=0` 的响应只读取目标
 `item.barCode`，顶层同名字段不构成资格证据，缺失时保持“次数未知”而不是 0。另一个回归用同一形状把
 `maxRenewTimes` 设为已续借次数，要求预检返回输入错误且不发送 `batch_renew`。
 
-同期将续借写后核对接回统一写入生命周期：Core 新增 `library_loans_on_route()`，Bridge 新增
-`current_library_loans_on_route`；App 在校验原账号、原会话作用域和原记录标识后，只按
-`WriteIntent.resolvedRoute` 读取并判断应还日期是否延后或续借次数是否增加。普通浏览和手动刷新仍走 `current_library_loans()`
-的 Direct 路线；核对失败、路线不一致或记录不唯一保留未知，不重发写请求。显式 WebVPN 和固定 WebVPN 核对都在发出请求前被拒绝。
+提交成功或结果未知后，调用方可用原账号和本次实际路线调用 Core `library_loans_on_route(route)`，
+再用 `LibraryLoanRenewRequest::verify_readback(&loans)` 比较同一记录。该方法只判断前后变化，不能凭剩余次数变化认定续借成功。
+读取失败、账号或路线不符、记录缺失或不唯一时保留待核对。固定 WebVPN 在发送前拒绝。
+当前 Bridge 的 `current_library_loans()` 是普通路由读取，未提供上述固定路线核对入口。
 
 续借预检和写后核对均使用同一借阅列表记录的 `dueDate` 和 `renewTimes`。旧版冻结参考的 `LibBookApi.kt`、`LibBook.kt`、
 `LocalLibBookApi.kt` 和 `LocalLibBookApiBackendTest.kt` 是座位预约协议。固定 buaa-api 的 `src/api/sso/auth.rs`、
@@ -95,7 +97,7 @@ Core 对 `code=0` 的响应只读取目标
 
 #### 两个冻结来源的适用性
 
-固定值以[冻结参考](../references.md)为准，本次为旧版 `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` 和示例 `a63712fa2ae0a6c8066197063ddee98e3a6b5b81`。
+固定值以[总则](general.md#当前规则与冻结版本)为准，本次为旧版 `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` 和示例 `a63712fa2ae0a6c8066197063ddee98e3a6b5b81`。
 
 旧版已读取最近的 `shared/src/commonMain/kotlin/cn/edu/ubaa/api/local/LocalConnectionAuth.kt` 与 `model/dto/UserInfo.kt`：按路线隔离 Cookie，校验主机、路径、Secure 与过期时间，保留 SSO 表单字段并识别登录失败。示例已读取 `src/api/sso/auth.rs`、`src/api/user/auth.rs`、`src/context.rs`、`src/store/cookies.rs`、`src/store/cred.rs`、`src/error.rs`：共享 HTTP/Cookie、六字段 SSO 表单、用户中心独立引导及错误分类。示例的简化 Cookie 与原文日志不作为本次实现方式，继续使用现有 Core 的严格处理。
 
@@ -161,7 +163,7 @@ Core 对 `code=0` 的响应只读取目标
 
 先运行失败 Fixture/请求测试，再实施最小修复。覆盖混合数字类型、零值、单项失败、校园卡回退、动态 ID、HTML 列重排和多产品、Cookie 隔离、嵌套跳转、登录 HTML、会话代次，以及 CLI JSON/人类输出与二进制入口。
 
-完成 Core/CLI 聚焦回归后，按[开发命令](../../development/commands.md#来源对照与真实验证)执行完整确定性检查与 Direct/WebVPN 真实只读验证，在[当前状态](../../project/status.md)记录实际结果。Python 成功不替代 Rust Core/CLI 成功，个人数据和原始响应不进入共享文档。
+完成 Core/CLI 聚焦回归后，按[环境与命令](../../development/setup-and-commands.md#来源对照与真实验证)执行完整确定性检查与 Direct/WebVPN 真实只读验证，在[当前状态](../../project/status.md)记录实际结果。Python 成功不替代 Rust Core/CLI 成功，个人数据和原始响应不进入共享文档。
 
 
 验收结果：初始解析测试有 4 项失败，CLI 命令测试因未注册 `portal` 失败；实现后新增 14 项 Core 专项测试、路线配置回读、CLI 数据/中文输出/Schema 反例及二进制缺会话测试通过。Direct 与 WebVPN 各完成三个公开查询，五项指标分别成功，网络业务会话重开后复用成功。完整检查的实际结果见当前状态，真实数值及认证材料均未写入本记录。
@@ -226,6 +228,18 @@ Core 对 `code=0` 的响应只读取目标
 - **错误与产品语义。** 新字段仅用于展示，缺失或类型不符不会导致收入行或整次读取失败。原有字段的校验、错误分类、退出语义和金额含义保持不变。收入记录不表示银行到账。
 - **其余对照项。** 实现仅追加收入行解析和公开投影。CAS 引导与 service、重定向与最终 URL、Cookie／Session／Token 作用域、HTTP 方法与参数、请求头与正文编码、加密与签名，以及缓存、并发与重试均沿用上表及 2026-11-12 记录。查询与分页调用链不变，完整读取后才替换缓存。两个冻结来源仍无财务业务接口。
 - **真实验证。** 字段依据为贡献者在 PR #151 提供的脱敏真实响应。维护者可用的测试账号没有财务系统权限，本次合入未做路线验证。获得有财务权限的账号授权后，可任选 Direct 或 WebVPN 路线读取财务收入，核对三个字段在响应中的路径与类型。
+
+### 报销款查询（2026-12-23）
+
+冻结旧版 `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` 与 buaa-api `a63712fa2ae0a6c8066197063ddee98e3a6b5b81` 均无报销款查询协议，九列均不适用。来源依据为学校查询页公开脚本 `bxkdscx.js`，并用授权的真实 Chromium 会话完成只读实证。原始脚本与浏览器材料仅保存在忽略目录 `.ubaa_local/finance-private-reimbursement/`；提交文档不含真实账号、姓名、完整凭证号或真实响应。
+
+| 业务 CAS/引导 URL 与 service | 重定向与最终 URL | Cookie、Session、Token 的作用域 | HTTP 方法与精确参数 | 请求头与正文编码 | 加密与签名常量 | DTO 与解析 | 缓存、并发、重试 | 错误、退出与产品语义 |
+|---|---|---|---|---|---|---|---|---|
+| 复用现有财务 CAS 引导与查询系统登录；业务入口为 `https://chaxun.icw.buaa.edu.cn/api-zhcx/bxkxx/getBxkdsList`，不新增认证 service。 | 业务请求复用 `auth::check_response`，要求最终 URL 与目标完全一致且不跟随业务重定向；WebVPN 网关登录落点继续按现有财务会话失效处理。 | 复用当前路线内存中的财务 Bearer；不把 Token、Cookie 或门户票据投影到公开结果、缓存或诊断。 | POST 查询当前账号的全历史完整结果；JSON 精确包含 `pageId="X122102"`、`moduleId="1"`、`groupId="1"`、`startDate=""`、`endDate=""`、`symbol=">="`、`je=0`、`jyzt=""`、`jyztmc=""`、`lkdw=""`、`currentPage`、`limit=100`。空起止日期与跨多年区间结果一致；省略 `limit` 时服务端忽略 `currentPage` 直接返回全表，故显式传 `limit=100` 按页拉取。 | `Content-Type: application/json`，`Authorization: Bearer <现有财务 Token>`；请求使用 UTF-8 JSON。 | 无新增签名或加密常量；只沿用现有财务 Bearer。 | 响应为 `code=200,data.bxkdsList,data.bxkdsSum`。非空列表总数取首行及同页各行一致的数值字段 `tableCount`；空列表为 0，`bxkdsSum.tableCount` 恒为 0 不可作为总数。每行 `rn` 为 `1..=tableCount` 的全局连续数字字符串。同一凭证 `pznm` 下可含多条分录 `flbh`（或同一批量发放批次 `fflsh`），持久记录 ID 采用 `lybh:pznm:flbh:fflsh` 四段键（多行碰撞时在组内按日期、时间 `tm`、金额、摘要、对方单位与银行、状态稳定排序后追加 `#1`、`#2` 消歧）。只投影 `rq`、`pzbh`、`flbh`、`bz`、`je`、`dfdw`、`dfyh`（可为 `null`）、`status`、`statustext`（`"6"="成功"`、`"5"="失败"`）；金额 `je` 以整数分保存（学校网页表头错配，将该报销金额列写为“余额”）；`dfzh`、`picid`、`bxr`、`cn`、`error`、`yth_*`、`dfarea`、`bfbank`、`tm`、认证材料和其他字段不进入 DTO。 | 使用独立的 `FinancePrivateReimbursements` 加密缓存，所有分页读取成功后才替换，失败保留旧值。学生收入与报销款共享当前路线的财务登录锁，分页可并行。同一客户端的同类查询依次执行至缓存提交完成。 | 同一路线的两类查询同时遇到财务 401 时共享一次重新登录，各自最多重读一次。旧响应不能清除新凭据。缺页、`rn` 非连续越序、页内或跨页 `tableCount` 不一致、分页超过 100 行或结构异常均不发布结果。记录表示凭证分录的报销金额，不表示实际到账；Core 按交易状态码和状态文本判定成功或失败。两者均缺失、取值未知或相互冲突时，状态为未知。报销合计只计入交易成功且金额已知的记录。 |
+
+学校网页列配置存在表头错配，将报销金额字段 `je` 显示为“余额”，实际语义为该笔凭证分录的报销金额。`getStudentSRCX` 无 `rn` 字段，以流水号 `lsh` 作为主键并控制跨页防重；`getBxkdsList` 为凭证分录视图，同凭证 `pznm` 下可含多条 `flbh` 分录，分页完整性由 `tableCount` 与连续行号 `rn`（`1..=tableCount`）独立控制。界面在同一时间流混排展示并支持按类别筛选，两套口径在汇总卡片与月度小计中各自独立统计、绝不相加。
+
+- **真实验证状态。** 上游请求参数、分页行为与字段结构已用授权的真实 Chromium 会话完成只读实证；Core 解析、分页校验、主键消歧、并发登录与缓存隔离由脱敏 Fixture 覆盖。
 
 ## GUI 按需恢复（2026-11-12）
 

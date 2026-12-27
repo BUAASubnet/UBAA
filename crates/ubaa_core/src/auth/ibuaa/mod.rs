@@ -79,6 +79,7 @@ impl<'a> Credential<'a> {
 
 #[derive(Default)]
 struct State {
+    candidate: bool,
     binding: Option<Binding>,
     account: Option<Account>,
     revision: u64,
@@ -146,7 +147,6 @@ impl IbuaaCoordinator {
         runtime: &ClientRuntime,
         authorization_url: &Url,
     ) -> Result<Url> {
-        runtime.ensure_primary_client()?;
         check_scope(runtime)?;
         let authentication_required = || {
             UbaaError::authentication_required("扫码签到需要 i 北航原生会话，请重新登录后重试")
@@ -193,6 +193,10 @@ impl IbuaaCoordinator {
         self.state.lock().unwrap().binding.is_some()
     }
 
+    pub(crate) fn set_candidate(&self, value: bool) {
+        self.state.lock().expect("i 北航会话锁").candidate = value;
+    }
+
     pub(crate) fn bind_ticket_key(&self, account: Option<String>, key: Option<CacheKey>) {
         let mut state = self.state.lock().expect("i 北航会话锁");
         state.binding = account
@@ -217,6 +221,9 @@ impl IbuaaCoordinator {
         let mut state = self.state.lock().expect("i 北航会话锁");
         state.binding = None;
         state.revision = state.revision.wrapping_add(1);
+        if state.candidate {
+            return Ok(());
+        }
         self.store.as_ref().map_or(Ok(()), TicketStore::delete)
     }
 
@@ -229,6 +236,9 @@ impl IbuaaCoordinator {
         state.binding = None;
         state.account = None;
         state.revision = state.revision.wrapping_add(1);
+        if state.candidate {
+            return Ok(());
+        }
         self.store.as_ref().map_or(Ok(()), TicketStore::delete)
     }
 
@@ -306,16 +316,7 @@ impl IbuaaCoordinator {
             (result, _) => result?,
         };
         check_scope(runtime).map_err(NativeError::Stopped)?;
-        let shared_account = runtime
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let _permit = shared_account
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()
+        crate::facade::AccountFence::check_delivery(runtime.account_fence.as_ref())
             .map_err(NativeError::Stopped)?;
         let session = Arc::new(session);
         let mut state = self.state.lock().expect("i 北航会话锁");
@@ -413,13 +414,10 @@ impl IbuaaCoordinator {
         auth: &mut AuthWorkflow,
     ) -> Result<Option<AuthStatus>> {
         let retains_session = runtime
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .account_fence
             .as_ref()
-            .is_some_and(crate::facade::SharedAccountGuard::retains_session);
-        if runtime.ensure_primary_client().is_err() || !retains_session {
+            .is_some_and(crate::facade::AccountFence::retains_session);
+        if !retains_session {
             return Ok(None);
         }
         let account = self
@@ -485,19 +483,11 @@ impl IbuaaCoordinator {
             if is_terminal(error) {
                 return Err(error.clone());
             }
-            let shared_account = runtime
-                .shared
-                .shared_account
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
+            let account_fence = runtime.account_fence.clone();
             if error.code == ErrorCode::InvalidCredentials
                 && runtime.isolated_login_username().is_none()
             {
-                let _permit = shared_account
-                    .as_ref()
-                    .map(crate::facade::SharedAccountGuard::acquire)
-                    .transpose()?;
+                crate::facade::AccountFence::check_delivery(account_fence.as_ref())?;
                 self.discard_wrong_password(&account);
             }
         }
@@ -518,7 +508,6 @@ async fn login_via_ibuaa(
     {
         return Ok(None);
     }
-    runtime.ensure_primary_client()?;
     check_scope(runtime)?;
     let session = if let Some(shared) = shared {
         shared
@@ -532,14 +521,7 @@ async fn login_via_ibuaa(
     check_scope(runtime)?;
     let attempt = match session {
         Ok(attempt) => attempt,
-        Err(NativeError::Stopped(error)) => return Err(error),
-        Err(error) => {
-            let error = error.into_error();
-            if is_terminal(&error) {
-                return Err(error);
-            }
-            return Ok(None);
-        }
+        Err(error) => return login_failure(credential, error),
     };
     let rollback = runtime.begin_auth_cookie_rollback();
     match sso_bridge::bridge(rollback.runtime, auth, ibuaa, credential, shared, &attempt).await {
@@ -552,11 +534,24 @@ async fn login_via_ibuaa(
         Err(error) => {
             drop(rollback);
             check_scope(runtime)?;
+            login_failure(credential, error)
+        }
+    }
+}
+
+// 只有已持有密码时才可在原生传输失败后改走普通 SSO。
+fn login_failure(credential: Credential<'_>, error: NativeError) -> Result<Option<AuthStatus>> {
+    match error {
+        NativeError::Stopped(error) => Err(error),
+        NativeError::Transport(error) if matches!(credential, Credential::Ticket(_)) => Err(error),
+        NativeError::Bridge(error) if error.is_transient_transport_error() => Err(error),
+        error => {
             let error = error.into_error();
             if is_terminal(&error) {
-                return Err(error);
+                Err(error)
+            } else {
+                Ok(None)
             }
-            Ok(None)
         }
     }
 }
@@ -574,5 +569,15 @@ fn is_terminal(error: &UbaaError) -> bool {
     ) || error.is_session_conflict()
         || error.is_shared_account_conflict()
         || error.is_client_closed()
-        || error.is_network_changed()
+}
+
+#[cfg(test)]
+#[test]
+fn 静默票据传输故障保留原错误且不请求密码() {
+    let error = UbaaError::network_error("合成原生传输故障");
+    let result = login_failure(
+        Credential::Ticket("fixture"),
+        NativeError::Transport(error.clone()),
+    );
+    assert_eq!(result.unwrap_err(), error);
 }

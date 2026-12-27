@@ -7,7 +7,7 @@ use crate::domain::agenda::{
     AgendaContent, AgendaEditScope, AgendaItem, AgendaOccurrence, AgendaTime, SchoolAgendaKey,
     SchoolAgendaOverlay,
 };
-use chrono::{Duration, NaiveDate};
+use chrono::NaiveDate;
 use uuid::Uuid;
 
 impl AgendaStore {
@@ -89,44 +89,7 @@ impl AgendaStore {
                     .collect::<std::collections::BTreeSet<_>>()
                     != item.exdates
             });
-            let mut successor = match scope {
-                AgendaEditScope::This => {
-                    let key = occurrence_key(item, at)?;
-                    if item.rrule.is_none() {
-                        let old_anchor = item.content.anchor();
-                        let new_anchor = content.anchor();
-                        item.content = content;
-                        item.rrule = rrule;
-                        super::split::remap_exceptions(item, old_anchor, new_anchor)?;
-                    } else {
-                        if !content.valid() {
-                            return Err(CacheError::InvalidInput);
-                        }
-                        item.overrides.insert(key, content);
-                    }
-                    None
-                }
-                AgendaEditScope::All => {
-                    let anchor = content.anchor();
-                    let old_anchor = item.content.anchor();
-                    let mut replacement_rule = rrule;
-                    if replacement_rule == item.rrule
-                        && let (Some(raw), Some(old), Some(new)) =
-                            (&mut replacement_rule, old_anchor, anchor)
-                    {
-                        *raw = super::split::shift_until(raw, new.datetime - old.datetime)?;
-                    }
-                    item.content = content;
-                    item.rrule = replacement_rule;
-                    super::split::remap_exceptions(item, old_anchor, anchor)?;
-                    None
-                }
-                AgendaEditScope::ThisAndFuture => {
-                    let at = at.ok_or(CacheError::InvalidInput)?;
-                    occurrence_key(item, Some(at))?;
-                    Some(super::split::split(item, at, content, rrule, now)?)
-                }
-            };
+            let mut successor = apply_edit(item, scope, at, content, rrule, now)?;
             if let Some(exdates) = exdates {
                 match scope {
                     AgendaEditScope::This if item.rrule.is_some() => {}
@@ -271,13 +234,14 @@ impl AgendaStore {
     ///
     /// # Errors
     /// 时间无效、账号关闭或事务失败时保留原数据。
+    #[cfg(test)]
     pub fn purge_tombstones(&self, now: AgendaTime) -> CacheResult<usize> {
         if !now.valid() {
             return Err(CacheError::InvalidInput);
         }
         let cutoff = now
             .datetime
-            .checked_sub_signed(Duration::days(180))
+            .checked_sub_signed(chrono::Duration::days(180))
             .ok_or(CacheError::InvalidInput)?;
         self.access(true, true, |d| Ok(purge_before(d, cutoff)))
     }
@@ -292,6 +256,77 @@ pub(super) fn overlay_key(key: &SchoolAgendaKey) -> CacheResult<String> {
     // 编码元组避免 source/upstream_id 中的分隔符碰撞。
     serde_json::to_string(&(key.source.as_str(), key.upstream_id.as_str()))
         .map_err(|_| CacheError::InvalidInput)
+}
+impl AgendaItem {
+    /// 在副本上按正式编辑的规则拆分系列、平移例外，供写前冲突预览。预览的 UUID 不能用于写入。
+    /// # Errors
+    /// 目标已删除、发生时间或修改后的系列无效。
+    pub fn preview_edit(
+        &self,
+        scope: AgendaEditScope,
+        at: Option<AgendaTime>,
+        content: AgendaContent,
+        rrule: Option<String>,
+    ) -> CacheResult<Self> {
+        let mut item = self.clone();
+        touch(&mut item, self.updated_at)?;
+        let next = apply_edit(&mut item, scope, at, content, rrule, self.updated_at)?;
+        validate_item(&item)?;
+        if let Some(next) = next {
+            validate_item(&next)?;
+            return Ok(next);
+        }
+        Ok(item)
+    }
+}
+
+fn apply_edit(
+    item: &mut AgendaItem,
+    scope: AgendaEditScope,
+    at: Option<AgendaTime>,
+    content: AgendaContent,
+    rrule: Option<String>,
+    now: AgendaTime,
+) -> CacheResult<Option<AgendaItem>> {
+    let successor = match scope {
+        AgendaEditScope::This => {
+            let key = occurrence_key(item, at)?;
+            if item.rrule.is_none() {
+                let old_anchor = item.content.anchor();
+                let new_anchor = content.anchor();
+                item.content = content;
+                item.rrule = rrule;
+                super::split::remap_exceptions(item, old_anchor, new_anchor)?;
+            } else {
+                if !content.valid() {
+                    return Err(CacheError::InvalidInput);
+                }
+                item.overrides.insert(key, content);
+            }
+            None
+        }
+        AgendaEditScope::All => {
+            let anchor = content.anchor();
+            let old_anchor = item.content.anchor();
+            let mut replacement_rule = rrule;
+            if replacement_rule == item.rrule
+                && let (Some(raw), Some(old), Some(new)) =
+                    (&mut replacement_rule, old_anchor, anchor)
+            {
+                *raw = super::split::shift_until(raw, new.datetime - old.datetime)?;
+            }
+            item.content = content;
+            item.rrule = replacement_rule;
+            super::split::remap_exceptions(item, old_anchor, anchor)?;
+            None
+        }
+        AgendaEditScope::ThisAndFuture => {
+            let at = at.ok_or(CacheError::InvalidInput)?;
+            occurrence_key(item, Some(at))?;
+            Some(super::split::split(item, at, content, rrule, now)?)
+        }
+    };
+    Ok(successor)
 }
 fn touch(item: &mut AgendaItem, now: AgendaTime) -> CacheResult<()> {
     if !now.valid() || now < item.updated_at || item.deleted_at.is_some() {

@@ -7,42 +7,79 @@ use crate::error::UbaaError;
 use crate::routing::is_campus_network_page;
 
 impl ClientRuntime {
+    pub(crate) async fn cancelled(&self) -> UbaaError {
+        let closed = self
+            .shared
+            .consumer_closed
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let account = async {
+            if let Some(fence) = &self.account_fence {
+                fence.revoked().await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        };
+        let login = async {
+            if let Some(login) = &self.interactive_login_scope {
+                login.cancelled().await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        };
+        tokio::select! {
+            biased;
+            () = closed.cancelled() => return UbaaError::client_closed(),
+            () = account => return UbaaError::shared_account_conflict(),
+            () = login => {},
+            () = self.ctx.cancellation.cancelled() => {},
+            () = self.authentication_revoked.cancelled() => return UbaaError::replaced_session(),
+        }
+        self.check_operation_controls().unwrap_err()
+    }
+
+    async fn check_read_dispatch(&self) -> Result<()> {
+        tokio::select! {
+            biased;
+            error = self.cancelled() => Err(error),
+            result = self.check_school_requests_async() => result,
+        }
+    }
+
+    pub(super) async fn receive_read<'a>(
+        &'a self,
+        pending: futures_util::future::BoxFuture<'a, Result<HttpResponse>>,
+    ) -> Result<HttpResponse> {
+        crate::ports::execute_cancellable_read(self.capture_transport(pending), self.cancelled())
+            .await
+    }
+
     pub(crate) async fn download_stream(
         &mut self,
         mut request: HttpRequest,
-        destination: &std::path::Path,
-        limit: u64,
+        mut sink: crate::ports::StreamSink,
         session_cookies: bool,
     ) -> Result<crate::ports::StreamDownload> {
-        let mut sink = crate::ports::StreamSink::new(destination, limit)?;
         let now = self.now();
         if session_cookies {
             self.prepare_request_cookie(&mut request, now)?;
         }
         self.check_authentication_scope()?;
-        let permit = self.ensure_session_revision_with_permit()?;
+        self.check_account_and_session()?;
         let url = request.url.clone();
-        self.check_school_requests_async().await?;
+        self.check_read_dispatch().await?;
         let transport = self.transport();
         let pending = transport.download_stream(request, &mut sink);
-        drop(permit);
-        let result = self.capture_transport(pending).await;
+        let result = self.receive_read(pending).await;
         let head = self.finish_request_response(result, &url, session_cookies.then_some(now))?;
-        if self.readonly_generation.is_none() {
-            self.ensure_session_revision_skipping_shared_account()?;
-        }
+        self.ensure_session_revision()?;
         let deliver = || {
-            self.ensure_readonly_generation()?;
             self.check_operation_controls()?;
             sink.deliver(head)
         };
-        let shared_account = self
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        if let Some(guard) = &shared_account {
+        let account_fence = self.account_fence.clone();
+        if let Some(guard) = &account_fence {
             guard.with_current(deliver)?
         } else {
             deliver()
@@ -66,21 +103,7 @@ impl ClientRuntime {
         request: HttpRequest,
     ) -> Result<futures_util::future::BoxFuture<'_, Result<HttpResponse>>> {
         self.check_authentication_scope()?;
-        let shared_account = self
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let permit = if self.readonly_generation.is_some() {
-            self.ensure_session_revision_with_permit()?
-        } else {
-            shared_account
-                .as_ref()
-                .map(crate::facade::SharedAccountGuard::acquire)
-                .transpose()?
-        };
-        self.check_school_requests_async().await?;
+        self.check_read_dispatch().await?;
         let use_fast =
             self.ctx.use_fast_connect || crate::facade::operation_control::fast_connect();
         let transport = self.transport();
@@ -91,8 +114,7 @@ impl ClientRuntime {
                 transport.execute(request).await
             }
         };
-        drop(permit);
-        Ok(self.capture_transport(Box::pin(pending)))
+        Ok(Box::pin(self.receive_read(Box::pin(pending))))
     }
 
     pub(super) fn finish_request_response(
@@ -121,17 +143,6 @@ impl ClientRuntime {
                 UbaaError::authentication_required("主会话已失效")
             });
         }
-        let shared_account = self
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        if self.readonly_generation.is_some() {
-            self.ensure_session_revision()?;
-        } else if let Some(scope) = &shared_account {
-            scope.check()?;
-        }
         self.check_authentication_scope()?;
         let response = self.check_campus_network_page(response, request_url)?;
         if let Some(domain) = request_domain(request_url) {
@@ -139,7 +150,7 @@ impl ClientRuntime {
             self.ctx.reached_domains.insert(domain);
         }
         if let Some(now) = cookie_time {
-            self.with_jar_write(|jar| jar.store_response(&response, request_url, now))?;
+            self.store_response_cookies(&response, request_url, now)?;
         }
         Ok(response)
     }

@@ -34,6 +34,7 @@ impl UbaaClient {
     /// # Errors
     /// 未认证、无选课资格、路线不可达或上游拒绝时返回错误。
     pub async fn bykc_select_course(&self, course_id: i64) -> RoutedResult<BykcActionResult> {
+        validate_bykc_course_id(course_id)?;
         self.execute_command_write(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Bykc),
@@ -62,6 +63,7 @@ impl UbaaClient {
         course_id: i64,
         expected_route: ConnectionMode,
     ) -> RoutedResult<BykcActionResult> {
+        validate_bykc_course_id(course_id)?;
         self.execute_command_write_if_route_matches(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Bykc),
@@ -87,6 +89,7 @@ impl UbaaClient {
     /// # Errors
     /// 未认证、无退选资格、路线不可达或上游拒绝时返回错误。
     pub async fn bykc_deselect_course(&self, course_id: i64) -> RoutedResult<BykcActionResult> {
+        validate_bykc_course_id(course_id)?;
         self.execute_command_write(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Bykc),
@@ -115,6 +118,7 @@ impl UbaaClient {
         course_id: i64,
         expected_route: ConnectionMode,
     ) -> RoutedResult<BykcActionResult> {
+        validate_bykc_course_id(course_id)?;
         self.execute_command_write_if_route_matches(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Bykc),
@@ -143,8 +147,9 @@ impl UbaaClient {
         &self,
         request: BykcSignRequest,
     ) -> RoutedResult<BykcActionResult> {
+        crate::features::bykc::validate_sign_request(&request).map_err(RoutedError::unresolved)?;
         let course_id = request.course_id;
-        let req = request.clone();
+        let req = request;
         self.execute_command_write(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Bykc),
@@ -174,8 +179,9 @@ impl UbaaClient {
         request: BykcSignRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<BykcActionResult> {
+        crate::features::bykc::validate_sign_request(&request).map_err(RoutedError::unresolved)?;
         let course_id = request.course_id;
-        let req = request.clone();
+        let req = request;
         self.execute_command_write_if_route_matches(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Bykc),
@@ -205,6 +211,7 @@ impl UbaaClient {
         &self,
         request: &BykcSignRequest,
     ) -> RoutedResult<crate::domain::BykcSignPreflight> {
+        crate::features::bykc::validate_sign_request(request).map_err(RoutedError::unresolved)?;
         self.guard_latest_routed()?;
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
@@ -223,29 +230,14 @@ impl UbaaClient {
     /// # Errors
     /// 当未登录、无权签到、网络不可达或响应不可解析时返回错误。
     pub async fn signin_perform(&self, course_id: &str) -> RoutedResult<SigninActionResult> {
-        self.signin_perform_impl(course_id, None).await
-    }
-
-    /// 仅在本次权威解析仍匹配确认路线时重新核对资格并提交一次。
-    ///
-    /// # Errors
-    /// 当路线已变化、未登录、无权签到或提交失败时返回错误。
-    pub async fn signin_perform_if_route_matches(
-        &self,
-        course_id: &str,
-        expected_route: ConnectionMode,
-    ) -> RoutedResult<SigninActionResult> {
-        self.signin_perform_impl(course_id, Some(expected_route))
-            .await
-    }
-
-    async fn signin_perform_impl(
-        &self,
-        course_id: &str,
-        expected_route: Option<ConnectionMode>,
-    ) -> RoutedResult<SigninActionResult> {
+        let course_id = course_id.trim();
+        if course_id.is_empty() {
+            return Err(RoutedError::unresolved(
+                crate::error::UbaaError::invalid_input("签到课程标识不能为空"),
+            ));
+        }
         let cid = course_id.to_owned();
-        self.execute_command_write_opt_route(
+        self.execute_command_write(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Signin),
                 subsystem: None,
@@ -254,7 +246,6 @@ impl UbaaClient {
                 singleflight_domains: &["signin"],
                 resource_name: "signin",
             },
-            expected_route,
             move |rt| {
                 let cid = cid.clone();
                 Box::pin(async move {
@@ -266,25 +257,6 @@ impl UbaaClient {
         .await
     }
 
-    /// 只读复核指定课堂签到目标的当前资格。
-    ///
-    /// # Errors
-    /// 未认证、目标课程不存在或不可签到时返回错误。
-    pub async fn preflight_signin_perform(
-        &self,
-        course_id: &str,
-    ) -> RoutedResult<crate::domain::SigninClass> {
-        self.guard_latest_routed()?;
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Signin))
-            .await?;
-        let (resolution, result) = read_with_fallback!(self, resolution, {
-            let mut runtime = self.runtime_for(resolution.mode);
-            crate::features::signin::preflight_signin(&mut runtime, course_id).await
-        });
-        self.finish_routed(resolution, result)
-    }
-
     /// 提交一条阳光打卡记录。
     ///
     /// # Errors
@@ -293,14 +265,14 @@ impl UbaaClient {
         &self,
         request: YgdkClockinSubmitRequest,
     ) -> RoutedResult<YgdkClockinSubmitResult> {
-        validate_ygdk_submit_pre_route(&request)?;
-        let req = request.clone();
+        Self::validate_ygdk_submit_request(&request).map_err(RoutedError::unresolved)?;
+        let req = request;
         self.execute_command_write(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Ygdk),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Ygdk),
                 impacts: vec![CacheInvalidation::Ygdk {
-                    classify_id: request.target.classify_id,
+                    classify_id: req.target.classify_id,
                 }],
                 extra_queries: Vec::new(),
                 singleflight_domains: &["ygdk"],
@@ -325,7 +297,7 @@ impl UbaaClient {
         &self,
         request: &YgdkClockinSubmitRequest,
     ) -> RoutedResult<YgdkSubmitPreflight> {
-        validate_ygdk_submit_pre_route(request)?;
+        Self::validate_ygdk_submit_request(request).map_err(RoutedError::unresolved)?;
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Ygdk))
             .await?;
@@ -345,14 +317,14 @@ impl UbaaClient {
         request: YgdkClockinSubmitRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<YgdkClockinSubmitResult> {
-        validate_ygdk_submit_pre_route(&request)?;
-        let req = request.clone();
+        Self::validate_ygdk_submit_request(&request).map_err(RoutedError::unresolved)?;
+        let req = request;
         self.execute_command_write_if_route_matches(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Ygdk),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Ygdk),
                 impacts: vec![CacheInvalidation::Ygdk {
-                    classify_id: request.target.classify_id,
+                    classify_id: req.target.classify_id,
                 }],
                 extra_queries: Vec::new(),
                 singleflight_domains: &["ygdk"],
@@ -369,13 +341,20 @@ impl UbaaClient {
         )
         .await
     }
+    /// # Errors
+    /// 打卡目标、时间或照片无效时返回输入错误。
+    pub fn validate_ygdk_submit_request(
+        request: &YgdkClockinSubmitRequest,
+    ) -> crate::error::Result<()> {
+        crate::features::ygdk::validate_submit_request(request)
+    }
 }
 
-fn validate_ygdk_submit_pre_route(
-    request: &YgdkClockinSubmitRequest,
-) -> std::result::Result<(), RoutedError> {
-    crate::features::ygdk::validate_submit_request(request).map_err(|error| RoutedError {
-        error,
-        resolution: None,
-    })
+fn validate_bykc_course_id(course_id: i64) -> std::result::Result<(), RoutedError> {
+    if course_id <= 0 {
+        return Err(RoutedError::unresolved(
+            crate::error::UbaaError::invalid_input("博雅课程标识必须为正数"),
+        ));
+    }
+    Ok(())
 }

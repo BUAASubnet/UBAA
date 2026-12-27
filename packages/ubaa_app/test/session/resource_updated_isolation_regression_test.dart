@@ -3,9 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide SpocSubmitAction;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -29,10 +27,28 @@ void main() {
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
     session.store.evaluation.seed(
-      const FeatureResult.success(summary: '旧课程'),
+      const ReadResult<EvaluationCoursesResponse>(
+        data: EvaluationCoursesResponse(
+          failedScopes: <String>[],
+          courses: <EvaluationCourse>[
+            EvaluationCourse(
+              id: 'old',
+              kcmc: '旧课程',
+              bpmc: '教师',
+              isEvaluated: false,
+              submitEligibility: ActionEligibility.unknown,
+            ),
+          ],
+          progress: EvaluationProgress(
+            totalCourses: 1,
+            evaluatedCourses: 0,
+            pendingCourses: 1,
+          ),
+        ),
+      ),
       updatedAt: DateTime.now(),
     );
-    final result = await session.evaluationSubmitCourses(const [
+    final result = await session.current.evaluationSubmitCourses(const [
       EvaluationSubmitTarget(rwid: 'r', wjid: 'w', kcdm: 'k'),
     ]);
     expect(result.success, isTrue);
@@ -46,7 +62,7 @@ void main() {
     expect(client.writeOperations, [WriteOperation.evaluationSubmitCourses]);
     pause.release();
     await Future<void>.delayed(Duration.zero);
-    expect(session.store.evaluation.value.data?.isEmpty, isTrue);
+    expect(session.store.evaluation.value.data?.data.courses, isEmpty);
   });
 
   test('写后失效失败先撤下旧课程操作，再只读核对一次', () async {
@@ -64,7 +80,25 @@ void main() {
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
     session.store.evaluation.seed(
-      const FeatureResult.success(summary: '旧课程'),
+      const ReadResult<EvaluationCoursesResponse>(
+        data: EvaluationCoursesResponse(
+          failedScopes: <String>[],
+          courses: <EvaluationCourse>[
+            EvaluationCourse(
+              id: 'old',
+              kcmc: '旧课程',
+              bpmc: '教师',
+              isEvaluated: false,
+              submitEligibility: ActionEligibility.unknown,
+            ),
+          ],
+          progress: EvaluationProgress(
+            totalCourses: 1,
+            evaluatedCourses: 0,
+            pendingCourses: 1,
+          ),
+        ),
+      ),
       updatedAt: DateTime.now(),
     );
     client.emitEvent(const ResourceNeedsRefreshEvent('evaluation'));
@@ -77,7 +111,7 @@ void main() {
     expect(client.writeOperations, isEmpty);
     pause.release();
     await Future<void>.delayed(Duration.zero);
-    expect(session.store.evaluation.value.data?.isEmpty, isTrue);
+    expect(session.store.evaluation.value.data?.data.courses, isEmpty);
   });
 
   test(
@@ -86,9 +120,20 @@ void main() {
       final localReadPause = AsyncPause();
       final innerA = FakeBridgeSessionClient(accountId: 'user-a')
         ..localCoreData[CoreSlotId.spocAssignments] =
-            const FeatureResult.success(
-              summary: '账号A作业',
-              details: <FeatureDetail>[FeatureDetail(title: '账号A私密SPOC作业')],
+            const ReadResult<SpocAssignments>(
+              data: SpocAssignments(
+                termCode: '2026-2027-1',
+                assignments: <SpocAssignmentSummary>[
+                  SpocAssignmentSummary(
+                    assignmentId: 'a-secret',
+                    courseId: 'c-secret',
+                    courseName: '账号A私密课程',
+                    title: '账号A私密SPOC作业',
+                    submissionStatus: SpocSubmissionStatus.unsubmitted,
+                    submissionStatusText: '未提交',
+                  ),
+                ],
+              ),
             );
       final clientA = _PausedLocalClient(
         innerA,
@@ -137,48 +182,6 @@ void main() {
       expect(session.store.spocAssignments.value.data, isNull);
     },
   );
-
-  test('AsyncPause 并发交错：换号期间旧账号迟到的 checkMutationSeq 不得污染新账号水位', () async {
-    final seqPause = AsyncPause();
-    final innerA = FakeBridgeSessionClient(accountId: 'user-a')
-      ..mutationSeq = 99;
-    final clientA = _PausedLocalClient(innerA, mutationSeqPause: seqPause);
-    final clientB = FakeBridgeSessionClient(accountId: 'user-b')
-      ..mutationSeq = 1;
-    final adapter = _SwitchingAdapter(
-      clientA: clientA,
-      clientB: clientB,
-      bootstrapByAccount: <String, BootstrapData>{
-        'user-a': sampleBootstrapData(accountId: 'user-a', mutationSeq: 50),
-        'user-b': sampleBootstrapData(accountId: 'user-b', mutationSeq: 1),
-      },
-    );
-    final accounts = MemoryLocalAccountStore(
-      initialAccount: const LocalAccount(id: 'id-a', username: 'user-a'),
-    );
-    final session = AppSession(
-      configDir: '/tmp/ubaa-seq-leak',
-      bridge: adapter,
-      localAccountStore: accounts,
-    );
-    addTearDown(session.dispose);
-
-    await session.bootstrap(triggerStartupRevalidation: false);
-    final resumed = session.onForegroundResumed();
-    await seqPause.reached;
-
-    await session.logout(clearAccount: true);
-    await session.login(
-      const LoginInput(username: 'user-b', password: 'pw-b'),
-      triggerStartupRevalidation: false,
-    );
-    expect(session.store.lastSeenMutationSeq, 1);
-
-    seqPause.release();
-    await resumed;
-
-    expect(session.store.lastSeenMutationSeq, 1);
-  });
 }
 
 final class _SwitchingAdapter implements BridgeAdapter {
@@ -212,11 +215,10 @@ final class _SwitchingAdapter implements BridgeAdapter {
 }
 
 final class _PausedLocalClient implements BridgeSessionClient {
-  _PausedLocalClient(this.inner, {this.localReadPause, this.mutationSeqPause});
+  _PausedLocalClient(this.inner, {this.localReadPause});
 
   final FakeBridgeSessionClient inner;
   final AsyncPause? localReadPause;
-  final AsyncPause? mutationSeqPause;
 
   @override
   Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) async {
@@ -227,16 +229,6 @@ final class _PausedLocalClient implements BridgeSessionClient {
   }
 
   @override
-  Future<StorageWatermark> checkStorageWatermark() async {
-    if (mutationSeqPause != null) {
-      await mutationSeqPause!.pause();
-    }
-    return inner.checkStorageWatermark();
-  }
-
-  @override
-  int get contractVersion => inner.contractVersion;
-  @override
   Stream<AppBridgeEvent> subscribeEvents() => inner.subscribeEvents();
   @override
   void supplyL0bCredential(String requestId, String password) =>
@@ -245,9 +237,13 @@ final class _PausedLocalClient implements BridgeSessionClient {
   void declineL0bCredential(String requestId) =>
       inner.declineL0bCredential(requestId);
   @override
-  Future<bool> hasSavedSession() => inner.hasSavedSession();
+  void declineL0bCredentialTransient(String requestId) =>
+      inner.declineL0bCredentialTransient(requestId);
   @override
-  Future<BridgeLoginPreparation> prepareLogin() => inner.prepareLogin();
+  Future<BykcCourseImage> bykcCourseImage(String src) =>
+      inner.bykcCourseImage(src);
+  @override
+  void prepareManualRetry() => inner.prepareManualRetry();
   @override
   Future<BridgeLoginOutcome> login(String username, String password) =>
       inner.login(username, password);
@@ -262,41 +258,47 @@ final class _PausedLocalClient implements BridgeSessionClient {
     cacheKey: cacheKey,
   );
   @override
-  Future<void> logout({BridgeSharedAccount? sharedScope}) =>
-      inner.logout(sharedScope: sharedScope);
+  Future<void> logout() => inner.logout();
   @override
   Future<void> dispose() => inner.dispose();
   @override
   void onNetworkChanged({required bool online}) =>
       inner.onNetworkChanged(online: online);
   @override
+  void onForegroundResumed({
+    required Duration backgroundDuration,
+    required bool networkChanged,
+  }) => inner.onForegroundResumed(
+    backgroundDuration: backgroundDuration,
+    networkChanged: networkChanged,
+  );
+  @override
   Future<void> resetNetworkRouting() => inner.resetNetworkRouting();
   @override
-  Future<void> bindSharedAccount(
-    BridgeSharedAccount scope, {
+  void bindAccountGeneration({
+    required int generation,
+    required bool retainSession,
     String? expectedUsername,
-  }) => inner.bindSharedAccount(scope, expectedUsername: expectedUsername);
+  }) => inner.bindAccountGeneration(
+    generation: generation,
+    retainSession: retainSession,
+    expectedUsername: expectedUsername,
+  );
+  @override
+  void revokeAccountGeneration() => inner.revokeAccountGeneration();
   @override
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) =>
       inner.bindIbuaaTicketKey(accountId: accountId, key: key);
-  @override
-  Future<void> releaseSharedAccountForLogin() =>
-      inner.releaseSharedAccountForLogin();
-  @override
-  Future<void> releaseRevokedSharedAccountForLogin(BridgeSharedAccount scope) =>
-      inner.releaseRevokedSharedAccountForLogin(scope);
-  @override
-  Future<void> clearIbuaaTicket() => inner.clearIbuaaTicket();
-
   @override
   Future<void> reauthenticateIbuaa(String username, String password) =>
       inner.reauthenticateIbuaa(username, password);
   @override
   Future<String> exportRawDiagnostics() => inner.exportRawDiagnostics();
   @override
-  void endLocalSession() => inner.endLocalSession();
+  bool rawDiagnosticsEnabled() => inner.rawDiagnosticsEnabled();
   @override
-  void clearBusinessSessionCache() => inner.clearBusinessSessionCache();
+  void setRawDiagnosticsEnabled(bool enabled) =>
+      inner.setRawDiagnosticsEnabled(enabled);
   @override
   Future<AccountScope> accountScope() => inner.accountScope();
   @override
@@ -309,13 +311,17 @@ final class _PausedLocalClient implements BridgeSessionClient {
   @override
   IhomeService? get ihome => inner.ihome;
   @override
+  MailService? get mail => inner.mail;
+  @override
+  RepairService? get repair => inner.repair;
+  @override
   BhpanService? get bhpan => inner.bhpan;
   @override
   CloudPrintService? get cloudPrint => inner.cloudPrint;
   @override
   AgendaBackend? get agendaBackend => inner.agendaBackend;
   @override
-  Future<CacheUsageSummary> cacheUsage() => inner.cacheUsage();
+  Future<BridgeCacheUsage> cacheUsage() => inner.cacheUsage();
   @override
   Future<CacheClearOutcome> clearBusinessCache() => inner.clearBusinessCache();
   @override
@@ -329,27 +335,31 @@ final class _PausedLocalClient implements BridgeSessionClient {
   @override
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
-    GradeScoreBaseline? legacy,
     StudentKind? degree,
-  }) => inner.updateGradeScoreBaseline(
-    latest: latest,
-    legacy: legacy,
-    degree: degree,
-  );
+  }) => inner.updateGradeScoreBaseline(latest: latest, degree: degree);
   @override
   Future<CampusAccountSnapshot> readCachedCampusAccount() =>
       inner.readCachedCampusAccount();
   @override
-  Future<PortalIdentity> fetchPortalIdentity() => inner.fetchPortalIdentity();
+  Future<ReadResult<FinanceIncomes>?> readCachedFinance() =>
+      inner.readCachedFinance();
   @override
-  Future<NetworkUsage> fetchNetworkUsage() => inner.fetchNetworkUsage();
+  Future<ReadResult<FinanceIncomes>> fetchFinanceIncomes() =>
+      inner.fetchFinanceIncomes();
   @override
-  Future<FinanceSnapshot?> readCachedFinance() => inner.readCachedFinance();
+  Future<ReadResult<FinancePrivateReimbursements>?>
+  readCachedFinancePrivateReimbursements() =>
+      inner.readCachedFinancePrivateReimbursements();
   @override
-  Future<FinanceSnapshot> fetchFinanceIncomes() => inner.fetchFinanceIncomes();
+  Future<ReadResult<FinancePrivateReimbursements>>
+  fetchFinancePrivateReimbursements() =>
+      inner.fetchFinancePrivateReimbursements();
   @override
-  Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
+  Future<ReadResult<HealthCloudPage>> fetchHealthCloudPage({String? year}) =>
       inner.fetchHealthCloudPage(year: year);
+  @override
+  Future<ReadResult<DormitorySnapshot>> fetchDormitorySnapshot() =>
+      inner.fetchDormitorySnapshot();
   @override
   Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,
@@ -405,14 +415,18 @@ final class _PausedLocalClient implements BridgeSessionClient {
   Future<ActionResult> libbookCancelBooking(LibbookCancelAction action) =>
       inner.libbookCancelBooking(action);
   @override
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) =>
-      inner.libraryLoanRenew(request);
+  Future<ActionResult> libraryLoanRenew(
+    LibraryLoanRenewRequest request, {
+    ConnectionMode? expectedRoute,
+  }) => inner.libraryLoanRenew(request, expectedRoute: expectedRoute);
   @override
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) =>
       inner.ygdkSubmit(input);
   @override
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) =>
-      inner.cgyySubmitReservation(input);
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  }) => inner.cgyySubmitReservation(input, expectedRoute: expectedRoute);
   @override
   Future<ActionResult> cgyyCancelOrder(int orderId) =>
       inner.cgyyCancelOrder(orderId);
@@ -443,7 +457,13 @@ final class _PausedLocalClient implements BridgeSessionClient {
     required int id,
     required IhomeReaction reaction,
     required bool enabled,
-  }) => inner.ihomeSetReaction(id: id, reaction: reaction, enabled: enabled);
+    required ConnectionMode expectedRoute,
+  }) => inner.ihomeSetReaction(
+    id: id,
+    reaction: reaction,
+    enabled: enabled,
+    expectedRoute: expectedRoute,
+  );
   @override
   Future<List<UiError?>> cloudPrintUpload({
     required List<PrintSource> files,
@@ -473,9 +493,17 @@ final class _PausedLocalClient implements BridgeSessionClient {
   Future<String> signinQr(String courseId, {int offsetMs = 0}) =>
       inner.signinQr(courseId, offsetMs: offsetMs);
   @override
-  Future<FeatureResult> cgyyPurposeTypes({bool forceRefresh = false}) =>
-      inner.cgyyPurposeTypes(forceRefresh: forceRefresh);
+  Future<ReadResult<CgyyPurposeTypes>> cgyyPurposeTypes({
+    bool forceRefresh = false,
+  }) => inner.cgyyPurposeTypes(forceRefresh: forceRefresh);
   @override
   Future<CgyyLockDisplaySession> openCgyyLockDisplay() =>
       inner.openCgyyLockDisplay();
+  @override
+  UndergraduateGradeStatistics combineUndergraduateStatistics(
+    List<UndergraduateGradeStatistics> terms,
+  ) => inner.combineUndergraduateStatistics(terms);
+  @override
+  GradeStatistics combineGraduateStatistics(List<GradeStatistics> terms) =>
+      inner.combineGraduateStatistics(terms);
 }

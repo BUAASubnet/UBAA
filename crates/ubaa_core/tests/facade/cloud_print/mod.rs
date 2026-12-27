@@ -1,19 +1,15 @@
 use super::*;
-use ubaa_core::facade::testing::{StoredCookie, from_webvpn_url};
+use ubaa_core::facade::testing::{FnTransport, StoredCookie, from_webvpn_url};
 
 const PDF: &[u8] = b"%PDF-1.7\n%%EOF\n";
 
-#[derive(Clone, Copy)]
-struct PrintTransport(ConnectionMode);
-
-#[async_trait]
-impl HttpTransport for PrintTransport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+fn print_transport(route: ConnectionMode) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
         let actual = url::Url::parse(&request.url).unwrap();
         let upstream = url::Url::parse(&from_webvpn_url(&request.url).unwrap()).unwrap();
         assert_eq!(upstream.host_str(), Some("print.lib.buaa.edu.cn"));
         let cookie = request.headers.get("Cookie").map_or("", String::as_str);
-        match self.0 {
+        match route {
             ConnectionMode::Direct => {
                 assert_eq!(actual, upstream);
                 assert_eq!(cookie, "");
@@ -43,7 +39,7 @@ impl HttpTransport for PrintTransport {
             other => panic!("未预期的云打印请求: {other}"),
         };
         Ok(HttpResponse::new(200, request.url, body))
-    }
+    })
 }
 
 #[tokio::test]
@@ -73,14 +69,21 @@ async fn cloud_print_uses_the_selected_route_and_its_existing_session() {
         .save_dual(&DualSessionSnapshot::new(Some(direct), Some(vpn)))
         .unwrap();
     for default in [RoutePolicy::WebVpn, RoutePolicy::Direct] {
-        let mut config = RouteConfig::default();
-        config.default = default;
+        let config = match default {
+            ubaa_core::facade::RoutePolicy::Direct => {
+                Some(ubaa_core::facade::ConnectionMode::Direct)
+            }
+            ubaa_core::facade::RoutePolicy::WebVpn => {
+                Some(ubaa_core::facade::ConnectionMode::WebVpn)
+            }
+            ubaa_core::facade::RoutePolicy::Auto => None,
+        };
         let client = UbaaClient::with_routing(
-            PrintTransport(ConnectionMode::Direct),
-            PrintTransport(ConnectionMode::WebVpn),
+            print_transport(ConnectionMode::Direct),
+            print_transport(ConnectionMode::WebVpn),
             store.clone(),
             config,
-            NeverProbe,
+            TestProbe::Never,
         )
         .unwrap();
         let result = client.cloud_print_scan("15").await.unwrap();

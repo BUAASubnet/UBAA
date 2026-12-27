@@ -32,7 +32,7 @@ async fn read(
             .with_header("X-Requested-With", "XMLHttpRequest");
         Box::pin(async move {
             let response = runtime.request(request).await?;
-            check_business_response(&response)
+            check_business_response(runtime, &response)
                 .map_err(|error| msa::diagnose_changed(error, STAGE, http_reason))?;
             let content = parse_optional_envelope(&crate::features::body(&response))
                 .map_err(|error| msa::diagnose_changed(error, STAGE, envelope_reason))?;

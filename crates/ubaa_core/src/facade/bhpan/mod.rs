@@ -8,17 +8,17 @@ mod versions;
 pub use crate::domain::bhpan::transfer::BhpanTransfer;
 pub use crate::features::bhpan::upload::BhpanUploadSource;
 pub(in crate::facade) mod state;
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(test)]
 mod tests;
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(test)]
 mod transfer_tests;
 mod write;
 use crate::auth::tree::SubsystemKind;
 use crate::domain::{
     ConnectionMode, SecretValue,
     bhpan::{
-        BhpanCapabilities, BhpanCapability, BhpanListRange, BhpanPage, BhpanRootKind, BhpanScope,
-        BhpanShare, BhpanSize,
+        BhpanCapabilities, BhpanCapability, BhpanItemKind, BhpanListRange, BhpanPage,
+        BhpanRootKind, BhpanScope, BhpanShare, BhpanShareDelivery, BhpanSize,
     },
 };
 use crate::error::{Result, UbaaError};
@@ -107,11 +107,9 @@ impl UbaaClient {
             ],
         }
     }
-    pub(in crate::facade) fn bhpan_scope(&self) -> Result<()> {
-        self.runtime_for(ConnectionMode::Direct)
-            .ensure_primary_client()?;
+    fn bhpan_route_ready(&self) -> Result<()> {
         let resolution = self
-            .resolve_operation_sync(crate::facade::types::Operation::Bhpan)
+            .resolve_operation_sync(Operation::Bhpan)
             .map_err(|failure| failure.error)?;
         if let Some(expected) = super::agenda_sync::confirmed_agenda_route()
             && resolution.mode != expected
@@ -121,6 +119,11 @@ impl UbaaClient {
         if resolution.mode != ConnectionMode::Direct {
             return Err(UbaaError::bhpan_route_unverified());
         }
+        super::AccountFence::check_delivery(self.account_fence().as_ref())?;
+        Ok(())
+    }
+    pub(in crate::facade) fn bhpan_scope(&self) -> Result<()> {
+        self.bhpan_route_ready()?;
         let binding = self.bhpan_binding();
         let mut bhpan = self.lock_bhpan();
         if bhpan.binding.as_ref() != Some(&binding) {
@@ -158,6 +161,10 @@ impl UbaaClient {
             }
             drop(bhpan);
             self.bhpan_token.clear_if_matches(token);
+            let _ = auth::clear_oauth_token_if_matches(
+                &mut self.runtime_for(ConnectionMode::Direct),
+                token,
+            );
         }
         result
     }
@@ -167,7 +174,7 @@ impl UbaaClient {
         share_token: Option<&SecretValue>,
         read: impl Fn(crate::runtime::ClientRuntime, SecretValue) -> Fut,
     ) -> Result<T> {
-        self.bhpan_call_bound_read(share_token, read)
+        self.bhpan_call_bound_read(share_token, |rt, token, _| read(rt, token))
             .await
             .map(|(data, _)| data)
     }
@@ -175,7 +182,7 @@ impl UbaaClient {
     async fn bhpan_call_bound_read<T, Fut: std::future::Future<Output = Result<T>>>(
         &self,
         share_token: Option<&SecretValue>,
-        read: impl Fn(crate::runtime::ClientRuntime, SecretValue) -> Fut,
+        read: impl Fn(crate::runtime::ClientRuntime, SecretValue, &state::Binding) -> Fut,
     ) -> Result<(T, state::Binding)> {
         let (token, binding) = match share_token {
             Some(token) => (token.clone(), self.bhpan_binding()),
@@ -183,14 +190,14 @@ impl UbaaClient {
         };
         self.guard_bhpan_read_binding(&binding)?;
         let runtime = self.runtime_for(ConnectionMode::Direct);
-        let first = read(runtime, token.clone()).await;
+        let first = read(runtime, token.clone(), &binding).await;
         let first = self.finish_bhpan_oauth_call(share_token.is_none().then_some(&token), first);
         self.guard_bhpan_read_binding(&binding)?;
         if share_token.is_none() && first.as_ref().is_err_and(is_bhpan_token_rejected) {
             let (token, binding) = self.bhpan_ready_bound(Some(&binding)).await?;
             self.guard_bhpan_read_binding(&binding)?;
             let runtime = self.runtime_for(ConnectionMode::Direct);
-            let second = read(runtime, token.clone()).await;
+            let second = read(runtime, token.clone(), &binding).await;
             let second = self.finish_bhpan_oauth_call(Some(&token), second);
             self.guard_bhpan_read_binding(&binding)?;
             return second.map(|data| (data, binding));
@@ -199,6 +206,7 @@ impl UbaaClient {
     }
 
     fn guard_bhpan_read_binding(&self, binding: &state::Binding) -> Result<()> {
+        super::AccountFence::check_delivery(self.account_fence().as_ref())?;
         self.guard_latest_session_ownership()?;
         self.check_bhpan_binding(binding)
     }
@@ -214,6 +222,16 @@ impl UbaaClient {
         self.bhpan_ready_bound_unlocked(None)
             .await
             .map(|(token, _)| token)
+    }
+
+    fn cached_bhpan_token(&self, binding: &state::Binding) -> Option<SecretValue> {
+        let bhpan = self.lock_bhpan();
+        if bhpan.binding.as_ref() != Some(binding) {
+            return None;
+        }
+        let token = bhpan.token.clone();
+        drop(bhpan);
+        token.or_else(|| self.bhpan_token.get(binding))
     }
 
     async fn bhpan_ready_bound_unlocked(
@@ -236,31 +254,32 @@ impl UbaaClient {
         }
         crate::features::require_session(&self.runtime_for(mode)).map_err(UbaaError::for_facade)?;
         self.guard_bhpan_read_binding(&binding)?;
-        if let Some(token) = self.lock_bhpan().token.clone() {
+        if let Some(token) = self.cached_bhpan_token(&binding) {
             return Ok((token, binding));
         }
-        if let Some(token) = self.bhpan_token.get(&binding) {
-            self.lock_bhpan().token = Some(token.clone());
-            return Ok((token, binding));
-        }
-        let observed_gen = self.auth_tree.l1_gate(mode).current_gen();
         let mut rt = self.runtime_for(mode);
-        let first = Box::pin(auth::login(&mut rt)).await;
-        let token = if first.as_ref().is_err_and(auth::requires_main_session)
-            && Box::pin(self.reauth_bhpan(&mut binding, observed_gen)).await?
-        {
-            let mut retry_rt = self.runtime_for(mode);
-            Box::pin(auth::login(&mut retry_rt)).await
+        let token = if let Some(token) = auth::cached_oauth_token(&rt)? {
+            token
         } else {
-            first
-        }
-        .map_err(UbaaError::for_facade)?;
+            let observed_gen = self.auth_tree.l1_gate(mode).current_gen();
+            let first = Box::pin(auth::login(&mut rt)).await;
+            if first.as_ref().is_err_and(auth::requires_main_session)
+                && Box::pin(self.reauth_bhpan(&mut binding, observed_gen)).await?
+            {
+                let mut retry_rt = self.runtime_for(mode);
+                Box::pin(auth::login(&mut retry_rt)).await
+            } else {
+                first
+            }
+            .map_err(UbaaError::for_facade)?
+        };
         self.guard_bhpan_read_binding(&binding)?;
         let mut bhpan = self.lock_bhpan();
         if bhpan.binding.as_ref() != Some(&binding) {
             return Err(bhpan_session_changed());
         }
         bhpan.token = Some(token.clone());
+        drop(bhpan);
         self.bhpan_token.set(binding.clone(), token.clone());
         Ok((token, binding))
     }
@@ -281,8 +300,10 @@ impl UbaaClient {
             .auth_tree
             .ensure_l1_reauth(&mut runtime, observed_gen)
             .await;
-        let Ok(outcome) = result else {
-            return Ok(false);
+        let outcome = match result {
+            Ok(outcome) => outcome,
+            Err(error) if error.permits_primary_reauth() => return Ok(false),
+            Err(error) => return Err(error),
         };
         self.guard_latest_session_ownership()?;
         let next = self.bhpan_binding();
@@ -305,15 +326,45 @@ impl UbaaClient {
             }
             bhpan.binding = Some(next.clone());
             bhpan.token = None;
+            bhpan.personal_root = None;
             *binding = next;
         }
         Ok(true)
+    }
+
+    fn try_bhpan_ready_fast(
+        &self,
+        expected: Option<&state::Binding>,
+    ) -> Option<(SecretValue, state::Binding)> {
+        self.bhpan_route_ready().ok()?;
+        if !self.direct_state.has_local_session() {
+            return None;
+        }
+        let binding = self.bhpan_binding();
+        binding.account.as_ref()?;
+        expected.is_none_or(|e| e == &binding).then_some(())?;
+        for owner in [
+            super::operation_control::command_route_owner(),
+            self.expected_route_owner(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if self.direct_state.verified_owner_matches(&owner) != Some(true) {
+                return None;
+            }
+        }
+        // 重认证可能正在迁移同账号的目录句柄，绑定不一致时交给持锁路径处理。
+        Some((self.cached_bhpan_token(&binding)?, binding))
     }
 
     async fn bhpan_ready_bound(
         &self,
         expected: Option<&state::Binding>,
     ) -> Result<(SecretValue, state::Binding)> {
+        if let Some(ready) = self.try_bhpan_ready_fast(expected) {
+            return Ok(ready);
+        }
         let _gate = self
             .auth_tree
             .subsystem_gate(SubsystemKind::Bhpan)
@@ -376,8 +427,18 @@ impl UbaaClient {
     /// # Errors
     /// 会话、路线或回调无效时返回安全错误。
     pub async fn bhpan_login(&self) -> Result<()> {
-        *self.lock_bhpan() = state::BhpanState::default();
-        self.bhpan_token.clear();
+        {
+            let _gate = self
+                .auth_tree
+                .subsystem_gate(SubsystemKind::Bhpan)
+                .lock()
+                .await;
+            self.bhpan_route_ready().map_err(UbaaError::for_facade)?;
+            *self.lock_bhpan() = state::BhpanState::default();
+            self.bhpan_token.clear();
+            let _ =
+                auth::clear_all_oauth_token_cookies(&mut self.runtime_for(ConnectionMode::Direct));
+        }
         self.bhpan_ready().await.map(|_| ())
     }
     /// 浏览个人、共享、部门或群组文档库。
@@ -385,21 +446,50 @@ impl UbaaClient {
     /// 认证、网络或必需字段无效时失败。
     pub async fn bhpan_roots(&self, kind: BhpanRootKind) -> Result<BhpanPage> {
         let items = self
-            .bhpan_call_bound_read(None, |mut rt, token| async move {
+            .bhpan_call_bound_read(None, |mut rt, token, _| async move {
                 read::roots(&mut rt, &token, kind).await
             })
             .await?;
         self.bhpan_page(items, BhpanScope::Personal, kind, None, None, "")
     }
+
+    async fn bhpan_personal_item(
+        &self,
+        rt: &mut crate::runtime::ClientRuntime,
+        token: &SecretValue,
+        binding: &state::Binding,
+    ) -> Result<parse::Item> {
+        {
+            let bhpan = self.lock_bhpan();
+            if bhpan.binding.as_ref() != Some(binding) {
+                return Err(bhpan_session_changed());
+            }
+            if let Some(root) = &bhpan.personal_root {
+                return Ok(root.clone());
+            }
+        }
+        let root = read::personal(rt, token).await?;
+        let mut bhpan = self.lock_bhpan();
+        if bhpan.binding.as_ref() != Some(binding) || &self.bhpan_binding() != binding {
+            return Err(bhpan_session_changed());
+        }
+        bhpan.personal_root = Some(root.clone());
+        Ok(root)
+    }
+
+    async fn bhpan_personal_bound(&self) -> Result<(parse::Item, state::Binding)> {
+        self.bhpan_call_bound_read(None, |mut rt, token, binding| {
+            let binding = binding.clone();
+            async move { self.bhpan_personal_item(&mut rt, &token, &binding).await }
+        })
+        .await
+    }
+
     /// 读取唯一的个人文档库。
     /// # Errors
     /// 返回数量不为一或认证失效时失败。
     pub async fn bhpan_personal_root(&self) -> Result<BhpanPage> {
-        let (root, binding) = self
-            .bhpan_call_bound_read(None, |mut rt, token| async move {
-                read::personal(&mut rt, &token).await
-            })
-            .await?;
+        let (root, binding) = self.bhpan_personal_bound().await?;
         self.bhpan_page(
             (vec![root], binding),
             BhpanScope::Personal,
@@ -430,7 +520,7 @@ impl UbaaClient {
         }
         let a = &a;
         let items = self
-            .bhpan_call_bound_read(a.token.as_ref(), |mut rt, token| async move {
+            .bhpan_call_bound_read(a.token.as_ref(), |mut rt, token, _| async move {
                 read::list(&mut rt, &token, &a.item.id, false).await
             })
             .await?;
@@ -504,9 +594,12 @@ impl UbaaClient {
     /// 个人文档库或回收站响应无效时失败。
     pub async fn bhpan_recycle(&self) -> Result<BhpanPage> {
         let items = self
-            .bhpan_call_bound_read(None, |mut rt, token| async move {
-                let root = read::personal(&mut rt, &token).await?;
-                read::list(&mut rt, &token, &root.id, true).await
+            .bhpan_call_bound_read(None, |mut rt, token, binding| {
+                let binding = binding.clone();
+                async move {
+                    let root = self.bhpan_personal_item(&mut rt, &token, &binding).await?;
+                    read::list(&mut rt, &token, &root.id, true).await
+                }
             })
             .await?;
         self.bhpan_page(
@@ -562,20 +655,38 @@ impl UbaaClient {
             })
             .await?;
         let records = parse::share_records(&bytes)?;
+        let fallback_kind = match a.item.kind {
+            BhpanItemKind::Folder => "folder",
+            BhpanItemKind::File => "file",
+        };
         self.guard_latest_session_ownership()?;
         let mut bhpan = self.lock_bhpan();
         Ok(records
             .into_iter()
-            .map(|s| bhpan.publish_share(s, false))
+            .map(|mut s| {
+                if s.item.kind.is_none() {
+                    s.item.kind = Some(fallback_kind.to_owned());
+                }
+                bhpan.publish_share(s, false)
+            })
             .collect())
+    }
+    /// 在显式分享交互中交付链接与可选提取码，不用于自动诊断。
+    /// # Errors
+    /// 当前会话或分享句柄失效时失败。
+    pub async fn bhpan_share_delivery(&self, handle: &str) -> Result<BhpanShareDelivery> {
+        self.bhpan_ready().await?;
+        let (s, _) = self.lock_bhpan().share(handle)?;
+        let link = format!("{}/link/{}", wire::ORIGIN, share::id(&s.id)?);
+        let code = s.password.expose_secret().trim();
+        let extract_code = (!code.is_empty()).then(|| code.to_owned());
+        Ok(BhpanShareDelivery { link, extract_code })
     }
     /// 在显式分享交互中交付链接，不用于自动诊断。
     /// # Errors
     /// 当前会话或分享句柄失效时失败。
     pub async fn bhpan_share_link(&self, handle: &str) -> Result<String> {
-        self.bhpan_ready().await?;
-        let (s, _) = self.lock_bhpan().share(handle)?;
-        Ok(format!("{}/link/{}", wire::ORIGIN, share::id(&s.id)?))
+        Ok(self.bhpan_share_delivery(handle).await?.link)
     }
     /// 打开接收分享，临时 Token 仅在 Core 内保存。
     /// # Errors

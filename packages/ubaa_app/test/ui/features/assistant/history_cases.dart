@@ -1,0 +1,253 @@
+part of 'chat_test.dart';
+
+void _historyTests() {
+  _firstRoundTests();
+  _persistenceTests();
+  _historyManagementTests();
+  _interruptionTests();
+}
+
+void _firstRoundTests() {
+  for (final exit in [true, false]) {
+    testWidgets('首轮收到片段后${exit ? '离开' : '停止'}，不留下空会话', (tester) async {
+      final service = _Service();
+      await _mount(tester, service);
+      await _ask(tester, '首轮');
+      service.output.add('片段');
+      await tester.pump();
+      if (exit) {
+        await tester.pumpWidget(const SizedBox.shrink());
+      } else {
+        await _press(tester, '停止生成');
+      }
+      await tester.pumpAndSettle();
+      expect(service.history, isEmpty);
+      expect(service.output.hasListener, isFalse);
+      if (!exit) {
+        await _ask(tester, '第二次尝试');
+        expect(service.ids.last, 'saved-2');
+      }
+    });
+  }
+
+  testWidgets('已完成首轮再遇失败或停止，保留原对话', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '保留标题');
+    await _reply(tester, service, '完整回答');
+    await _ask(tester, '失败');
+    service.output.addError(const AiException('限流'));
+    await tester.pumpAndSettle();
+    await _ask(tester, '取消');
+    await _press(tester, '停止生成');
+    expect(service.ids, ['saved-1', 'saved-1', 'saved-1']);
+    expect(service.history.single.title, '保留标题');
+    expect(service.deleted, isEmpty);
+  });
+}
+
+void _persistenceTests() {
+  testWidgets('首次提问按首句创建会话，多轮复用 ID，新会话等发送才创建', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '  ');
+    expect(service.created, isEmpty);
+    await _ask(tester, '  复习   高数。第二句不用作标题  ');
+    expect(service.created, ['复习 高数']);
+    expect(service.ids, ['saved-1']);
+    await _reply(tester, service, '复习提纲');
+    await _ask(tester, '再详细一点');
+    await _reply(tester, service, '详细说明');
+    expect(service.ids, ['saved-1', 'saved-1']);
+    await _press(tester, '新会话');
+    expect(service.created, hasLength(1));
+    expect(find.byType(MarkdownBody), findsNothing);
+    await _ask(tester, '长标题' * 25);
+    expect(service.created.last, '${'长标题' * 8}…');
+    expect(service.ids.last, 'saved-2');
+  });
+
+  testWidgets('从历史恢复消息顺序和格式，继续提问使用原会话', (tester) async {
+    final service = _Service()..history.add(_item('old', '旧会话'));
+    service.records['old'] = const [
+      AiMessage(text: '第一问', fromUser: true),
+      AiMessage(text: '**答案**', fromUser: false),
+      AiMessage(text: '未回答的问题', fromUser: true),
+    ];
+    await _mount(tester, service);
+    await _press(tester, '历史对话');
+    await _tapText(tester, '旧会话');
+    expect(find.text('第一问'), findsOneWidget);
+    expect(
+      tester.widget<MarkdownBody>(find.byType(MarkdownBody)).data,
+      '**答案**',
+    );
+    expect(find.text('未回答的问题'), findsOneWidget);
+    expect(service.prompts, isEmpty);
+    await _ask(tester, '追问');
+    expect(service.ids, ['old']);
+    expect(service.created, isEmpty);
+  });
+
+  testWidgets('未配置模型也能查看和清空本账号历史', (tester) async {
+    final service = _Service()
+      ..items.clear()
+      ..history.add(_item('old', '旧会话'));
+    service.records['old'] = const [AiMessage(text: '本机问题', fromUser: true)];
+    await _mount(tester, service);
+    await _press(tester, '历史对话');
+    await _tapText(tester, '旧会话');
+    expect(find.text('本机问题'), findsOneWidget);
+    expect(find.byTooltip('发送'), findsNothing);
+    await _press(tester, '历史对话');
+    await _press(tester, '清空历史');
+    expect(find.textContaining('当前账号的全部本机对话'), findsOneWidget);
+    await _tapText(tester, '确认清空');
+    expect(service.history, isEmpty);
+    expect(service.prompts, isEmpty);
+  });
+
+  testWidgets('切换服务后沿用本账号的对话，发送给当前显示的服务', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '原服务问题');
+    await _reply(tester, service, '原服务回答');
+    Future<void> switchTo(String name) async {
+      await _press(tester, '模型服务');
+      await _tapText(tester, name);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+
+    await switchTo('备用服务');
+    expect(find.text('model-b'), findsNothing);
+    await _ask(tester, '第二问');
+    await _reply(tester, service, '第二答');
+    await switchTo('常用服务');
+    await _ask(tester, '第三问');
+    expect(service.ids, ['saved-1', 'saved-1', 'saved-1']);
+    expect(service.recipients, [_one.id, _two.id, _one.id]);
+    await _reply(tester, service, '第三答');
+  });
+}
+
+void _historyManagementTests() {
+  testWidgets('删除尚未完成时不返回旧对话，成功后清除当前内容', (tester) async {
+    final service = _Service()..deleting = Completer<void>();
+    await _mount(tester, service);
+    await _ask(tester, '即将删除');
+    await _reply(tester, service, '旧内容');
+    await _press(tester, '历史对话');
+    await _press(tester, '会话操作');
+    await _tapText(tester, '删除');
+    await tester.tap(find.text('确认删除'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 500));
+    service.deleting!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('还没有历史对话'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(MarkdownBody), findsNothing);
+  });
+
+  testWidgets('重命名需提交，删除需确认，当前会话被删除后再次提问创建新会话', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '初始标题');
+    await _reply(tester, service, '旧内容');
+    await _press(tester, '历史对话');
+    await _press(tester, '会话操作');
+    await _tapText(tester, '重命名');
+    await tester.enterText(find.byType(TextField).last, '  复习安排  ');
+    expect(service.history.single.title, '初始标题');
+    await _tapText(tester, '保存');
+    expect(service.history.single.title, '复习安排');
+    expect(find.text('复习安排'), findsWidgets);
+    await _press(tester, '会话操作');
+    await _tapText(tester, '删除');
+    await _tapText(tester, '取消');
+    expect(service.deleted, isEmpty);
+    await _press(tester, '会话操作');
+    await _tapText(tester, '删除');
+    await _tapText(tester, '确认删除');
+    expect(service.deleted, ['saved-1']);
+    expect(find.text('还没有历史对话'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(MarkdownBody), findsNothing);
+    await _ask(tester, '重新开始');
+    expect(service.ids.last, 'saved-2');
+  });
+
+  testWidgets('清空只在确认后执行，清空后不能继续使用旧会话', (tester) async {
+    final service = _Service()..history.add(_item('other', '其他会话'));
+    await _mount(tester, service);
+    await _ask(tester, '当前问题');
+    await _reply(tester, service, '回答');
+    await _press(tester, '历史对话');
+    await _press(tester, '清空历史');
+    await _tapText(tester, '取消');
+    expect(service.clears, 0);
+    await _press(tester, '清空历史');
+    await _tapText(tester, '确认清空');
+    expect(service.clears, 1);
+    expect(service.history, isEmpty);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _ask(tester, '新问题');
+    expect(service.ids.last, 'saved-2');
+  });
+}
+
+void _interruptionTests() {
+  testWidgets('恢复失败后重试同一条历史记录，不发送模型请求', (tester) async {
+    final service = _Service()
+      ..history.add(_item('old', '旧会话'))
+      ..messagesError = const AiException('暂时无法恢复');
+    service.records['old'] = const [AiMessage(text: '已恢复', fromUser: true)];
+    await _mount(tester, service);
+    await _press(tester, '历史对话');
+    await _tapText(tester, '旧会话');
+    service.messagesError = null;
+    await _tapText(tester, '重试');
+    expect(find.text('已恢复'), findsOneWidget);
+    expect(service.prompts, isEmpty);
+  });
+
+  testWidgets('创建期间停止不发请求，旧结果不覆盖下一次提问', (tester) async {
+    final pending = Completer<String>();
+    final service = _Service()..creating = pending;
+    await _mount(tester, service);
+    await _ask(tester, '慢请求');
+    expect(service.prompts, isEmpty);
+    await _press(tester, '停止生成');
+    service.creating = null;
+    await _ask(tester, '新请求');
+    pending.complete('late');
+    await tester.pumpAndSettle();
+    expect(service.prompts, ['新请求']);
+    expect(service.ids, ['saved-2']);
+    await _reply(tester, service, '新回答');
+    expect(service.history.single.id, 'saved-2');
+  });
+
+  testWidgets('恢复中切换账号，旧记录不能显示或被带入新会话', (tester) async {
+    final first = _Service()
+      ..history.add(_item('old', '旧会话'))
+      ..restoring = Completer<List<AiMessage>>();
+    await _mount(tester, first);
+    await _press(tester, '历史对话');
+    await tester.tap(find.text('旧会话'));
+    await tester.pump();
+    final second = _Service();
+    await _mount(tester, second);
+    first.restoring!.complete(const [AiMessage(text: '旧消息', fromUser: true)]);
+    await tester.pumpAndSettle();
+    expect(find.text('旧消息'), findsNothing);
+    await _ask(tester, '当前问题');
+    expect(second.ids, ['saved-1']);
+  });
+}

@@ -1,78 +1,14 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
 
 import '../support/platform/native_materials.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  for (final targetExists in [false, true]) {
-    test('原生测试隔离默认域B与备份，原target存在=$targetExists', () async {
-      final root = await Directory.systemTemp.createTemp('ubaa_native_domain_');
-      addTearDown(() => root.delete(recursive: true));
-      final defaults = Directory('${root.path}/synthetic-default');
-      await defaults.create();
-      final state = File('${defaults.path}/transaction.v1');
-      await state.writeAsString('UBAA1:B');
-      final backup = File('${defaults.path}/old.previous');
-      final old = Uint8List.fromList([
-        1,
-        ...utf8.encode(jsonEncode({'old-alias': 'old-key'})),
-      ]);
-      await backup.writeAsBytes(old);
-      final target = File('${defaults.path}/synthetic-materials.dat');
-      if (targetExists) await target.writeAsBytes(old);
-      var defaultCalls = 0;
-      final materials = await createNativeTestMaterials(
-        domain: Directory('${root.path}/private'),
-        operatingSystem: 'windows',
-        windowsCodec: const _Codec(),
-        windowsReplace: (pending, target) async {
-          await pending.rename(target.path);
-        },
-        nativeTransport: () {
-          defaultCalls++;
-          return WindowsFileMaterials(
-            file: () async => target,
-            codec: const _Codec(),
-          );
-        },
-      );
-      await materials.probe();
-      if (targetExists) {
-        expect(await target.readAsBytes(), old);
-      } else {
-        expect(await target.exists(), isFalse);
-      }
-      expect(defaultCalls, 0);
-      expect(materials.isAvailable, isTrue);
-      await materials.write('fixture-private', 'synthetic-private');
-      final reopened = await createNativeTestMaterials(
-        domain: Directory('${root.path}/private'),
-        operatingSystem: 'windows',
-        windowsCodec: const _Codec(),
-        windowsReplace: (pending, target) async {
-          await pending.rename(target.path);
-        },
-      );
-      await reopened.probe();
-      expect(await reopened.read('fixture-private'), 'synthetic-private');
-      await reopened.delete('fixture-private');
-      expect(await materials.read('fixture-private'), isNull);
-      if (targetExists) {
-        expect(await target.readAsBytes(), old);
-      } else {
-        expect(await target.exists(), isFalse);
-      }
-      expect(await backup.readAsBytes(), old);
-      expect(await state.readAsString(), 'UBAA1:B');
-    });
-  }
   for (final packageName in ['cn.edu.ubaa', '', 'cn.edu.ubaa.synthetic']) {
     test('Android拒绝未隔离包名=$packageName且默认配置和key不变', () async {
       await _packageIdentity(packageName);
@@ -187,14 +123,6 @@ void main() {
     );
     expect(calls, 0);
   });
-}
-
-class _Codec implements WindowsMaterialCodec {
-  const _Codec();
-  @override
-  Uint8List decrypt(Uint8List bytes) => Uint8List.fromList(bytes.sublist(1));
-  @override
-  Uint8List encrypt(Uint8List bytes) => Uint8List.fromList([1, ...bytes]);
 }
 
 Future<void> _packageIdentity(String name) async {

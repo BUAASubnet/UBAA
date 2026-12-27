@@ -275,10 +275,7 @@ async fn 新学期扫描失败保留旧学期选择及其完整数据() {
     pages.pause.1.notify_one();
     assert!(scan.await.unwrap().is_err());
     assert_eq!(staged, (1, CacheCompleteness::Partial));
-    let saved = cache
-        .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
-        .unwrap()
-        .unwrap();
+    let saved = client.read_cached_spoc().unwrap().unwrap();
     assert_eq!(saved.completeness, CacheCompleteness::Complete);
     assert!(
         matches!(saved.payload, CachePayload::SpocAssignments(data) if data.term_code == PREVIOUS_TERM)
@@ -287,10 +284,7 @@ async fn 新学期扫描失败保留旧学期选择及其完整数据() {
     pages.page.store(0, Ordering::SeqCst);
     pages.flags.store(0, Ordering::SeqCst);
     client.scan_spoc(None).await.unwrap();
-    let saved = cache
-        .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
-        .unwrap()
-        .unwrap();
+    let saved = client.read_cached_spoc().unwrap().unwrap();
     assert_eq!(saved.completeness, CacheCompleteness::Complete);
     assert!(matches!(saved.payload, CachePayload::SpocAssignments(data) if data.term_code == TERM));
 }
@@ -303,13 +297,10 @@ async fn spoc单条详情只写入对应作业缓存() {
     client.bind_offline_cache(&cache).unwrap();
     let result = client.spoc_assignment("a1").await.unwrap();
     assert_eq!(result.resolution.mode, ConnectionMode::Direct);
-    let saved = cache
-        .read_home(
-            ConnectionMode::WebVpn,
-            &HomeQuery::SpocDetail {
-                assignment_id: "a1".into(),
-            },
-        )
+    let saved = client
+        .read_cached_query(CacheQuery::SpocDetail {
+            assignment_id: "a1".into(),
+        })
         .unwrap()
         .unwrap();
     assert_eq!(saved.scope.route, ConnectionMode::Direct);
@@ -321,12 +312,7 @@ async fn spoc单条详情只写入对应作业缓存() {
     assert!(detail.submit_action.is_none());
     assert!(detail.submit_unavailable_reason.is_none());
     assert_eq!(pages.page.load(Ordering::SeqCst), 3);
-    assert!(
-        cache
-            .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
-            .unwrap()
-            .is_none()
-    );
+    assert!(client.read_cached_spoc().unwrap().is_none());
 }
 
 #[tokio::test]
@@ -432,14 +418,21 @@ async fn 新学期部分扫描终态保留旧完整学期的选择() {
             },
         ),
     ] {
-        let ticket = repo
-            .begin_read(CacheScope {
-                route: ConnectionMode::Direct,
-                query,
-            })
-            .unwrap();
+        let fence = repo.begin_fence().unwrap();
         let _ = repo
-            .publish(&ticket, payload, 1, CacheCompleteness::Complete)
+            .commit_with_fence(
+                &fence,
+                &CacheScope {
+                    route: ConnectionMode::Direct,
+                    query,
+                },
+                payload,
+                ubaa_core::facade::CacheObservation {
+                    source_at: 1,
+                    attempted_at: 1,
+                },
+                ubaa_core::facade::CacheWriteMode::ReplaceComplete,
+            )
             .unwrap();
     }
     let result = client.scan_spoc_observed(None).await.unwrap().data;

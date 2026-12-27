@@ -5,14 +5,14 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 struct CampusClock {
-    root: crate::test_tmp::TestTempDir,
+    root: ubaa_test_support::TestTempDir,
     now: Arc<Mutex<DateTime<Utc>>>,
 }
 
 impl CampusClock {
     fn new() -> Self {
         Self {
-            root: crate::test_tmp::test_temp_dir("ubaa_core_app_service_minutes").unwrap(),
+            root: ubaa_test_support::test_temp_dir("ubaa_core_app_service_minutes").unwrap(),
             now: Arc::new(Mutex::new("2026-11-10T16:00:00Z".parse().unwrap())),
         }
     }

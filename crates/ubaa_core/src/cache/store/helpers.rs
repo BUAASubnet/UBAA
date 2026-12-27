@@ -1,10 +1,9 @@
 //! 仓库构建、合并策略、水位检查与记录写入辅助函数。
 use super::{
     CACHE_SCHEMA_VERSION, CacheCompleteness, CacheError, CacheLimits, CacheObservation,
-    CachePayload, CachePublication, CacheQuery, CacheReadTicket, CacheRecord, CacheResult,
-    CacheScope, Connection, Control, Crypto, Generation, HashMap, OpenFlags, Path,
-    TransactionBehavior, control_aad, load_current_control, management, migration, params,
-    require_active, retention, shared_read,
+    CachePayload, CachePublication, CacheQuery, CacheRecord, CacheResult, CacheScope, Connection,
+    Control, Crypto, Generation, HashMap, OpenFlags, Path, TransactionBehavior, control_aad,
+    management, params, retention,
 };
 use crate::cache::{CacheWriteMode, SubscopeFailure};
 use rusqlite::OptionalExtension;
@@ -57,35 +56,6 @@ pub(super) fn build_merged_record(
         },
         CachePublication::Stored,
     )
-}
-
-/// 旧读取票据的 BYKC 详情在补充字段缺失时保留已有补充信息。
-pub(super) fn build_ticket_record(
-    scope: &CacheScope,
-    payload: CachePayload,
-    observation: CacheObservation,
-    completeness: CacheCompleteness,
-    previous: Option<CacheRecord>,
-    revision: i64,
-) -> (CacheRecord, CachePublication) {
-    if let Some(mut saved) = previous
-        && (matches!(
-            (&payload, &saved.payload),
-            (CachePayload::BykcDetail(incoming), CachePayload::BykcDetail(detail))
-                if incoming.supplement.is_none() && detail.supplement.is_some()
-        ) || (completeness == CacheCompleteness::Partial
-            && !matches!(&payload, CachePayload::YgdkOverview(_))))
-    {
-        saved.last_attempt_at = observation.attempted_at;
-        saved.last_attempt_succeeded = completeness == CacheCompleteness::Complete;
-        saved.failed_subscopes.clear();
-        return (saved, CachePublication::Preserved);
-    }
-    let mode = match completeness {
-        CacheCompleteness::Complete => CacheWriteMode::ReplaceComplete,
-        CacheCompleteness::Partial => CacheWriteMode::PreservePreviousIfIncomplete,
-    };
-    build_merged_record(scope, payload, observation, mode, None, revision)
 }
 
 fn merge_subscope_payload(
@@ -201,9 +171,8 @@ pub(super) fn write_record(
     admission: &retention::Admission<'_>,
     key: &[u8],
     record: &CacheRecord,
-    stamp: shared_read::ReadStamp,
 ) -> CacheResult<()> {
-    let body = shared_read::seal_record(admission.crypto, key, record, stamp)?;
+    let body = admission.crypto.seal(record, key)?;
     if u64::try_from(body.len()).map_err(|_| CacheError::Capacity)? > admission.limits.hard_bytes {
         return Err(CacheError::Capacity);
     }
@@ -228,35 +197,6 @@ pub(super) fn write_record(
     Ok(())
 }
 
-pub(super) fn allocate_read(
-    db: &Connection,
-    crypto: &Crypto,
-    account: &str,
-    control: &mut Control,
-    _key: &[u8],
-    scope: CacheScope,
-    lineage: Option<i64>,
-) -> CacheResult<CacheReadTicket> {
-    control.revision = control
-        .revision
-        .checked_add(1)
-        .ok_or(CacheError::Capacity)?;
-    save_control(db, crypto, account, control)?;
-    let lineage = shared_read::needs_lineage(&scope.query)
-        .then(|| lineage.unwrap_or(i64::try_from(control.mutation_seq).unwrap_or(i64::MAX)));
-    Ok(CacheReadTicket {
-        account: account.to_owned(),
-        scope,
-        epoch: control.epoch,
-        database_id: control.database_id,
-        revision: control.revision,
-        started_seq: control.mutation_seq,
-        generation: control.generation,
-        lineage,
-        local: None,
-    })
-}
-
 pub(super) fn save_control(
     db: &Connection,
     crypto: &Crypto,
@@ -266,60 +206,6 @@ pub(super) fn save_control(
     let body = crypto.seal(control, &control_aad(account))?;
     db.execute("UPDATE control SET body=?1 WHERE id=1", [body])
         .map_err(CacheError::from)?;
-    Ok(())
-}
-
-pub(super) fn validate_tickets(
-    db: &Connection,
-    crypto: &Crypto,
-    account: &str,
-    ticket: &CacheReadTicket,
-    parent: Option<&CacheReadTicket>,
-    key: &[u8],
-    generation: Generation,
-) -> CacheResult<()> {
-    validate_ticket(db, crypto, account, ticket, key, generation)?;
-    if let Some(parent) = parent {
-        let parent_key = crypto.index(&(account, &parent.scope.query))?;
-        validate_ticket(db, crypto, account, parent, &parent_key, generation)?;
-    }
-    Ok(())
-}
-
-pub(super) fn validate_ticket(
-    db: &Connection,
-    crypto: &Crypto,
-    account: &str,
-    ticket: &CacheReadTicket,
-    key: &[u8],
-    generation: Generation,
-) -> CacheResult<()> {
-    let control = load_current_control(db, crypto, account, generation)?;
-    require_active(&control)?;
-    if ticket.account != account
-        || control.database_id != ticket.database_id
-        || control.epoch != ticket.epoch
-    {
-        return Err(CacheError::Superseded);
-    }
-    check_watermarks(
-        db,
-        crypto,
-        account,
-        key,
-        &ticket.scope.query,
-        ticket.started_seq,
-    )?;
-    if shared_read::has_newer_saved_or_imported(
-        db,
-        crypto,
-        account,
-        key,
-        &ticket.scope,
-        ticket.revision,
-    )? {
-        return Err(CacheError::Superseded);
-    }
     Ok(())
 }
 
@@ -356,7 +242,7 @@ pub(super) fn initialize_database(
     let version: u32 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .map_err(CacheError::from)?;
-    if !matches!(version, 0 | 8 | CACHE_SCHEMA_VERSION) {
+    if version > CACHE_SCHEMA_VERSION {
         return Err(CacheError::UnsupportedVersion);
     }
     db.execute_batch(
@@ -375,14 +261,22 @@ pub(super) fn initialize_database(
     let current_version: u32 = tx
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .map_err(CacheError::from)?;
-    if !matches!(current_version, 0 | 8 | CACHE_SCHEMA_VERSION) {
+    if current_version > CACHE_SCHEMA_VERSION {
         return Err(CacheError::UnsupportedVersion);
     }
-    if current_version == 8 {
-        let generation = migration::migrate_v8_to_v9_in_tx(&tx, crypto, account)?;
-        tx.commit().map_err(CacheError::from)?;
-        migration::post_migration_vacuum(db);
-        return Ok(generation);
+    if (1..CACHE_SCHEMA_VERSION).contains(&current_version) {
+        let tables = tx
+            .prepare(
+                "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'",
+            )?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for table in tables {
+            tx.execute(
+                &format!("DROP TABLE \"{}\"", table.replace('"', "\"\"")),
+                [],
+            )?;
+        }
     }
     tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS control(id INTEGER PRIMARY KEY CHECK(id=1), body BLOB NOT NULL);
@@ -391,7 +285,8 @@ pub(super) fn initialize_database(
          CREATE TABLE IF NOT EXISTS scope_watermarks(key BLOB PRIMARY KEY, invalidated_seq INTEGER NOT NULL);",
     )
     .map_err(CacheError::from)?;
-    let generation = management::prepare_control(&tx, crypto, account, current_version == 0)?;
+    let generation =
+        management::prepare_control(&tx, crypto, account, current_version < CACHE_SCHEMA_VERSION)?;
     tx.pragma_update(None, "user_version", CACHE_SCHEMA_VERSION)
         .map_err(CacheError::from)?;
     tx.commit().map_err(CacheError::from)?;

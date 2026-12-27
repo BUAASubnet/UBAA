@@ -68,6 +68,7 @@ case "$platform" in
     ;;
   macos)
     require_file "$artifact/Contents/MacOS/UBAA"
+    require_file "$artifact/Contents/MacOS/ubaa-cli"
     require_dir "$artifact/Contents/Frameworks/App.framework"
     require_file "$artifact/Contents/Frameworks/App.framework/Versions/A/Resources/flutter_assets/AssetManifest.bin"
     verify_macos_entitlements "$artifact" /usr/bin/codesign /usr/libexec/PlistBuddy

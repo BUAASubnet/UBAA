@@ -4,9 +4,11 @@ use super::UbaaClient;
 pub use crate::app_service::{
     APP_SERVICE_SCHEMA_VERSION, AppAnnouncement, AppAnnouncementLevel, AppBootstrapView,
     AppService, AppServiceConfig, AppServiceError, AppServiceResult, AppServiceState,
-    AppUpdateStatus, AppUpdateView, Channel, ConfirmedAccount, Consent, CounterDimensions,
-    CounterEvent, CounterResult, EraseAttempt, ErrorDimensions, ErrorEvent, Feature, Platform,
-    Route, Surface, TelemetryEvent, TimingBucket, TimingDimensions, TimingMetric, UploadAttempt,
+    AppUpdateCheckError, AppUpdateStatus, AppUpdateView, Channel, ConfirmedAccount, Consent,
+    CounterDimensions, CounterEvent, CounterResult, EraseAttempt, ErrorDimensions, ErrorEvent,
+    Feature, Platform, Route, Surface, TelemetryEvent, TimingBucket, TimingDimensions,
+    TimingMetric, UpdateActiveSource, UpdateAsset, UpdateBhpanSource, UpdateDownloadError,
+    UpdateDownloadEvent, UpdateDownloadSource, UpdateManifest, UploadAttempt,
 };
 use std::{path::Path, sync::Arc};
 
@@ -46,25 +48,8 @@ impl UbaaClient {
         self.runtime_for(crate::domain::ConnectionMode::Direct)
             .check_school_requests()
     }
-
-    /// 从本客户端的宿主配置目录打开应用服务数据库。
-    ///
-    /// # Errors
-    /// 客户端未绑定持久目录，或安装数据库无法打开时返回错误。
-    pub fn open_app_service(
-        &self,
-        config: AppServiceConfig,
-        surface: Surface,
-        policy_version: u32,
-    ) -> AppServiceResult<AppService> {
-        let directory = self
-            .config_dir
-            .as_deref()
-            .ok_or(AppServiceError::StorageUnavailable)?;
-        open_installation(directory, config, surface, policy_version)
-    }
 }
 
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(all(test, feature = "test-support"))]
 #[path = "update_gate_tests.rs"]
 mod update_gate_tests;

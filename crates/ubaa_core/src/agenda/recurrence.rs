@@ -42,6 +42,30 @@ pub(super) fn rule_set(item: &AgendaItem) -> CacheResult<Option<RRuleSet>> {
         .map_err(|_| CacheError::InvalidInput)?;
     Ok(Some(RRuleSet::new(start).rrule(rule)))
 }
+impl AgendaItem {
+    /// 预览截止日（不含）之前的系列，返回实际发生及是否还有未检查的日期。
+    /// # Errors
+    /// 非系列、日期范围非法或展开超限。
+    pub fn preview_series(&self, to: NaiveDate) -> CacheResult<(Vec<AgendaOccurrence>, bool)> {
+        let from = self
+            .content
+            .anchor()
+            .ok_or(CacheError::InvalidInput)?
+            .datetime
+            .date_naive();
+        let rows = expand_agenda(self, from, to)?;
+        let set = rule_set(self)?.ok_or(CacheError::InvalidInput)?;
+        let end = local_time(to, NaiveTime::MIN)?
+            .datetime
+            .with_timezone(&rrule::Tz::Tz(Shanghai));
+        let more = !set.after(end).all(1).dates.is_empty()
+            || self.overrides.values().any(|c| {
+                c.anchor()
+                    .is_some_and(|a| !(from..to).contains(&a.datetime.date_naive()))
+            });
+        Ok((rows, more))
+    }
+}
 pub(super) fn raw_dates(item: &AgendaItem, through: AgendaTime) -> CacheResult<Vec<AgendaTime>> {
     let Some(set) = rule_set(item)? else {
         return Ok(item.content.anchor().into_iter().collect());
@@ -151,6 +175,7 @@ pub fn expand_agenda(
 }
 fn occurrence(item: &AgendaItem, key: String, content: AgendaContent) -> AgendaOccurrence {
     AgendaOccurrence {
+        rrule: item.rrule.clone(),
         item_id: item.id,
         overridden: item.overrides.contains_key(&key),
         completed_at: item.completions.get(&key).copied().flatten(),

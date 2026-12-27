@@ -41,6 +41,10 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>用于扫描 iClass 上课二维码。</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>用于将 UBAA 日程单向同步到专属系统日历。</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>用于创建并更新 UBAA 专属系统日历中的课程与日程。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>用于将上课二维码保存到系统相册。</string>
 	<key>NSPhotoLibraryUsageDescription</key>

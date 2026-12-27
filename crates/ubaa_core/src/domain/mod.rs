@@ -1,7 +1,12 @@
 //! Core facade 与宿主绑定共享的稳定领域值。
 
+mod gpa;
+pub(crate) mod mail;
+pub use gpa::*;
 mod finance;
 pub use finance::*;
+mod dormitory;
+pub use dormitory::*;
 mod campus;
 pub use campus::*;
 
@@ -40,11 +45,8 @@ mod spoc;
 pub use spoc::*;
 mod judge;
 pub use judge::*;
+mod repair;
+pub use repair::*;
 
 pub mod agenda;
 pub mod bhpan;
-
-mod required_recovery;
-pub use required_recovery::{
-    RequiredRecoveryControl, RequiredRecoveryInterruption, RequiredRecoveryOperation,
-};

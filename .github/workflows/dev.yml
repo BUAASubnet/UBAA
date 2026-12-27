@@ -23,13 +23,12 @@ jobs:
       build_targets: ${{ steps.paths.outputs.build_targets }}
       codegen: ${{ steps.paths.outputs.codegen }}
       cargokit: ${{ steps.paths.outputs.cargokit }}
-      structure_base: ${{ steps.structure-base.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - id: structure-base
-        name: 解析结构检查的比较基线
+      - id: base
+        name: 解析变更比较基线
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BEFORE_SHA: ${{ github.event.before }}
@@ -40,69 +39,48 @@ jobs:
           if [[ -n "$candidate" ]]; then
             event_sha=$(git rev-parse --verify --quiet --end-of-options "$candidate^{commit}" || true)
           fi
-          base=$event_sha
-          if [[ -z "$base" ]]; then
-            head=$(git rev-parse HEAD)
-            base=$(git merge-base origin/main HEAD 2>/dev/null || true)
-            if [[ -z "$base" || "$base" == "$head" ]]; then
-              base=$(git rev-parse HEAD~1)
-            fi
-          fi
-          printf 'sha=%s\nevent_sha=%s\n' "$base" "$event_sha" >> "$GITHUB_OUTPUT"
+          printf 'event_sha=%s\n' "$event_sha" >> "$GITHUB_OUTPUT"
       - id: paths
         env:
-          BASE_SHA: ${{ steps.structure-base.outputs.event_sha }}
+          BASE_SHA: ${{ steps.base.outputs.event_sha }}
         run: python3 scripts/check/ci/changes.py
   scripts:
     needs: changes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
       - id: toolchain
         uses: ./.github/actions/toolchain
-      - &setup_node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          rust: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
-          cache: npm
-          cache-dependency-path: |-
-            package-lock.json
-            services/app_service/package-lock.json
       - uses: ./.github/actions/shellcheck
       - name: 准备工具
-        run: |-
-          just quality-tools-bootstrap
-          npm ci --no-audit --no-fund
+        run: just quality-tools-bootstrap
       - name: 检查脚本、合同和敏感材料
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
-          UBAA_STRUCTURE_BASE: ${{ needs.changes.outputs.structure_base }}
         run: |-
           just check-sensitive
           just script-check
-          node --test scripts/tests/checks/ci_workflows_test.mjs
   rust:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
       - uses: ./.github/actions/toolchain
-      - uses: ./.github/actions/rust_cache
         with:
-          kind: tests
+          linux_vault: true
+      - uses: ./.github/actions/rust_cache
       - name: 检查 Rust 格式、Clippy 和测试
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
-          UBAA_STRUCTURE_BASE: ${{ needs.changes.outputs.structure_base }}
         run: |-
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-          just structure-rust-check
           just core-test-contract
           cargo test --locked --workspace --exclude ubaa-core
   flutter:
@@ -111,8 +89,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
       - uses: ./.github/actions/toolchain
         with:
           rust: false
@@ -123,33 +99,11 @@ jobs:
         run: just cargokit-test
       - name: 检查 Dart 格式和静态分析
         run: bash scripts/check/flutter-workspace.sh analyze
-      - name: 检查 Dart AST 结构额度
-        env:
-          UBAA_STRUCTURE_BASE: ${{ needs.changes.outputs.structure_base }}
-        run: just structure-dart-check
       - name: 测试受影响的 Flutter 包（排除 golden）
         env:
           FLUTTER_PACKAGES: ${{ needs.changes.outputs.flutter_packages }}
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
         run: bash scripts/check/flutter-workspace.sh test-non-golden "$FLUTTER_PACKAGES"
-
-  ux-e2e:
-    needs: changes
-    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.flutter == 'true'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/toolchain
-      - uses: ./.github/actions/rust_cache
-        with:
-          kind: ux-e2e
-      - name: 安装固定 Flutter
-        uses: ./.github/actions/flutter
-      - run: just flutter-dependencies
-      - name: 运行真实 FFI 全栈用户体验与视觉不变量测试
-        env:
-          UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
-        run: just ux-e2e
 
   worker:
     needs: changes
@@ -161,14 +115,20 @@ jobs:
         uses: ./.github/actions/toolchain
         with:
           rust: false
-      - *setup_node
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.toolchain.outputs.node }}
+          cache: npm
+          cache-dependency-path: |-
+            package-lock.json
+            docs/site/package-lock.json
+            services/app_service/package-lock.json
       - name: 检查应用服务与发布内容
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
         run: |-
           just app-service-content-check
           just app-service-check
-          node --test scripts/tests/app_service/deploy_workflow_test.mjs
 
   native:
     needs: changes

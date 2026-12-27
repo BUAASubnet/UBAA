@@ -1,12 +1,15 @@
 use super::{
     SpocCredential,
     auth::{check_business_response, resolve_required_spoc_result, with_spoc_auth_retry},
-    parser::{parse_optional_envelope, spoc_auth_error},
+    parser::{parse_envelope, parse_optional_envelope, spoc_auth_error},
 };
 use crate::{
-    domain::{SpocDownloadReceipt, SpocDownloadTarget},
+    domain::{
+        SpocDownloadReceipt, SpocDownloadTarget,
+        bhpan::{BhpanTransferPhase, transfer::BhpanTransfer},
+    },
     error::{Result, UbaaError},
-    ports::{HttpRequest, HttpResponse, StreamDownload},
+    ports::{HttpRequest, HttpResponse, StreamDownload, StreamSink},
     runtime::ClientRuntime,
 };
 use serde::Deserialize;
@@ -15,6 +18,8 @@ use std::path::Path;
 const META: &str = "https://spoc.buaa.edu.cn/inco-filesystem/fileManagerSystem/queryFileById";
 const DOWNLOAD: &str = "https://spoc.buaa.edu.cn/inco-filesystem/fileManagerSystem/downLoadFile";
 const COURSE_DOWNLOAD: &str = "https://spoc.buaa.edu.cn/spocnewht/grwj1/downLoadFile";
+const ZIP_CHECK: &str = "https://spoc.buaa.edu.cn/spocnewht/grwj1/getWjids";
+const ZIP_DOWNLOAD: &str = "https://spoc.buaa.edu.cn/spocnewht/grwj1/downWjZip";
 const FILE_LIMIT: u64 = 512 * 1024 * 1024;
 
 pub(super) fn url(
@@ -37,20 +42,24 @@ pub(super) fn require_id(id: &str) -> Result<()> {
 }
 
 pub(super) fn business_post(url: String, credential: &SpocCredential) -> HttpRequest {
-    HttpRequest::post(url, vec![])
+    business_headers(HttpRequest::post(url, vec![]), credential)
+}
+
+fn business_headers(request: HttpRequest, credential: &SpocCredential) -> HttpRequest {
+    request
         .with_header("Token", credential.token_header())
         .with_header("RoleCode", &credential.role)
         .with_header("X-Requested-With", "XMLHttpRequest")
 }
 
-pub(super) fn file_response(response: &HttpResponse) -> Result<()> {
+pub(super) fn file_response(runtime: &ClientRuntime, response: &HttpResponse) -> Result<()> {
     if response.status == 403
         && serde_json::from_slice::<serde_json::Value>(&response.body)
             .is_ok_and(|json| json["code"].as_i64() == Some(0))
     {
         return Err(spoc_auth_error());
     }
-    check_business_response(response)
+    check_business_response(runtime, response)
 }
 
 #[derive(Deserialize)]
@@ -80,7 +89,7 @@ pub(super) async fn metadata(runtime: &mut ClientRuntime, id: &str) -> Option<Me
             } else {
                 runtime.request(request).await?
             };
-            file_response(&response)?;
+            file_response(runtime, &response)?;
             serde_json::from_slice(&response.body)
                 .map_err(|_| UbaaError::upstream_changed("SPOC 文件元数据无法解析"))
         })
@@ -105,10 +114,12 @@ pub(super) fn safe_name(value: &str) -> String {
 }
 
 fn decoded_name(value: &str) -> String {
-    let encoded = format!("name={}", value.replace('&', "%26"));
-    url::form_urlencoded::parse(encoded.as_bytes())
-        .next()
-        .map_or_else(String::new, |(_, name)| name.into_owned())
+    let decoded = percent_encoding::percent_decode_str(value);
+    decoded
+        .clone()
+        .decode_utf8()
+        .unwrap_or_else(|_| decoded.decode_utf8_lossy())
+        .into_owned()
 }
 
 pub(crate) async fn download(
@@ -143,46 +154,13 @@ pub(crate) async fn download(
         } else {
             business_post(url.clone(), credential)
         };
-        let path = destination.clone();
-        Box::pin(async move {
-            let session_cookies =
-                !file_service || runtime.mode() == crate::domain::ConnectionMode::WebVpn;
-            match runtime
-                .download_stream(request, &path, FILE_LIMIT, session_cookies)
-                .await?
-            {
-                StreamDownload::File {
-                    final_path,
-                    byte_len,
-                    content_disposition_filename,
-                } => {
-                    debug_assert_eq!(final_path, path);
-                    Ok((byte_len, content_disposition_filename))
-                }
-                StreamDownload::Body {
-                    response,
-                    truncated,
-                } => {
-                    if file_service {
-                        file_response(&response)?;
-                    } else {
-                        check_business_response(&response)?;
-                    }
-                    if !truncated
-                        && response
-                            .header_first("Content-Type")
-                            .is_some_and(|value| value.to_ascii_lowercase().contains("json"))
-                    {
-                        parse_optional_envelope::<serde_json::Value>(&crate::features::body(
-                            &response,
-                        ))
-                        .map_err(|err| err.with_http_status(response.status))?;
-                    }
-                    Err(UbaaError::upstream_changed("SPOC 未返回文件正文")
-                        .with_http_status(response.status))
-                }
-            }
-        })
+        Box::pin(receive(
+            runtime,
+            request,
+            destination.clone(),
+            file_service,
+            None,
+        ))
     })
     .await;
     let (byte_len, header) = resolve_required_spoc_result(runtime, result).await?;
@@ -191,6 +169,127 @@ pub(crate) async fn download(
         .map(|name| decoded_name(&name));
     Ok(SpocDownloadReceipt {
         file_name: safe_name(name.as_deref().unwrap_or(fallback)),
-        byte_len,
+        byte_len: i64::try_from(byte_len).unwrap_or(i64::MAX),
     })
+}
+
+#[derive(Deserialize)]
+struct ZipCheck {
+    flag: String,
+}
+
+pub(crate) async fn download_course_zip(
+    runtime: &mut ClientRuntime,
+    ids: &[String],
+    destination: &Path,
+    transfer: &BhpanTransfer,
+) -> Result<SpocDownloadReceipt> {
+    if ids.is_empty()
+        || ids
+            .iter()
+            .any(|id| id.trim().is_empty() || id.contains(','))
+    {
+        return Err(UbaaError::invalid_input("请选择有效的课程文件"));
+    }
+    let ids = ids
+        .iter()
+        .map(|id| url::form_urlencoded::byte_serialize(id.as_bytes()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join(",");
+    let check_url = format!("{}?ids={ids}", runtime.url(ZIP_CHECK)?);
+    let download_url = format!("{}?ids={ids}", runtime.url(ZIP_DOWNLOAD)?);
+    let result = with_spoc_auth_retry(runtime, |runtime, credential| {
+        let check = business_headers(HttpRequest::get(&check_url), credential)
+            .with_header("Accept", "application/json, text/plain, */*");
+        let download =
+            business_headers(HttpRequest::post(&download_url, b"{}".to_vec()), credential)
+                .with_header("Accept", "application/json, text/plain, */*")
+                .with_header("Content-Type", "application/json;charset=UTF-8");
+        let path = destination.to_owned();
+        let transfer = transfer.clone();
+        Box::pin(async move {
+            transfer.ensure_active()?;
+            let response = runtime.request(check).await?;
+            check_business_response(runtime, &response)?;
+            let body = crate::features::body(&response);
+            let check: ZipCheck =
+                parse_envelope(&body).map_err(|error| error.with_http_status(response.status))?;
+            match check.flag.as_str() {
+                "1" => (),
+                "0" => {
+                    return Err(UbaaError::business_rejected("SPOC 未允许打包所选课件")
+                        .with_diagnostic("preflight", "zip_not_allowed")
+                        .with_business_response(body.as_bytes(), Some(response.status), "code"));
+                }
+                _ => {
+                    return Err(UbaaError::upstream_changed("SPOC 课件打包检查结果无效")
+                        .with_diagnostic("preflight", "zip_check_flag_invalid")
+                        .with_business_response(body.as_bytes(), Some(response.status), "code"));
+                }
+            }
+            transfer.ensure_active()?;
+            transfer.set(BhpanTransferPhase::Downloading, 0, 0);
+            let (byte_len, _) = receive(runtime, download, path, false, Some(&transfer)).await?;
+            Ok(SpocDownloadReceipt {
+                file_name: "课程文件.zip".into(),
+                byte_len: i64::try_from(byte_len).unwrap_or(i64::MAX),
+            })
+        })
+    })
+    .await;
+    resolve_required_spoc_result(runtime, result).await
+}
+
+async fn receive(
+    runtime: &mut ClientRuntime,
+    request: HttpRequest,
+    path: std::path::PathBuf,
+    file_service: bool,
+    zip: Option<&BhpanTransfer>,
+) -> Result<(u64, Option<String>)> {
+    let session_cookies = !file_service || runtime.mode() == crate::domain::ConnectionMode::WebVpn;
+    let mut sink = StreamSink::new(&path, FILE_LIMIT)?;
+    if let Some(transfer) = zip {
+        sink.observer = Some(runtime.object_observer(transfer));
+        sink.expected_prefix = b"PK\x03\x04";
+    }
+    match runtime
+        .download_stream(request, sink, session_cookies)
+        .await?
+    {
+        StreamDownload::File {
+            final_path,
+            byte_len,
+            content_disposition_filename,
+        } => {
+            debug_assert_eq!(final_path, path);
+            Ok((byte_len, content_disposition_filename))
+        }
+        StreamDownload::Body {
+            response,
+            truncated,
+        } => {
+            if file_service {
+                file_response(runtime, &response)?;
+            } else {
+                check_business_response(runtime, &response)?;
+            }
+            if !truncated
+                && response
+                    .header_first("Content-Type")
+                    .is_some_and(|value| value.to_ascii_lowercase().contains("json"))
+            {
+                parse_optional_envelope::<serde_json::Value>(&crate::features::body(&response))
+                    .map_err(|err| err.with_http_status(response.status))?;
+            }
+            Err(UbaaError::upstream_changed("SPOC 未返回文件正文")
+                .with_diagnostic("download", "file_body_missing")
+                .with_response(&response.body, Some(response.status)))
+        }
+    }
+}
+
+#[test]
+fn 文件名保留加号并只解码一次() {
+    assert_eq!(decoded_name("C++%20A%2BB%2520.pdf"), "C++ A+B%20.pdf");
 }

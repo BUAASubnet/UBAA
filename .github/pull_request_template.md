@@ -6,12 +6,21 @@
 
 勾选适用且已完成的项目，注明检查范围、结果和未运行的原因。
 
-- [ ] 已在推送前运行 `just check-fast push`（含敏感扫描、格式、结构守卫、`flutter analyze` 与 `cargo clippy --locked`）；按需复现 CI 范围可运行 `just check-changed`。
+- [ ] 已在推送前运行 `just check-fast push`（含敏感扫描、格式、`flutter analyze` 与 `cargo clippy --locked`）；按需复现 CI 范围可运行 `just check-changed`。
 - [ ] 全量单测、多端构建与完整验收将由远端 CI 执行（或已附本地运行结果）。
-- [ ] 涉及协议变更时，已按[协议门禁](https://github.com/BUAASubnet/UBAA/blob/dev/AGENTS.md#协议门禁)记录来源对照，并注明各路线的验证结果或未验证原因。
+- [ ] 涉及协议变更时，已按[协议门禁](https://github.com/BUAASubnet/UBAA/blob/dev/AGENTS.md#协议门禁)记录脱敏证据与 Fixture 测试，并注明各路线的验证结果或未验证原因。
 - [ ] 已运行 `just check-sensitive`，确认未提交凭据、Cookie、Token、原始上游响应、完整个人数据、验证码图片或签名密钥。
 
 代码检查、设备验证、真实账号验证和远端 CI 的结果请分开填写。
+
+## 新功能接线（仅新增独立功能域填写，常规修复或小扩展可跳过）
+
+参照[新增功能指南](https://github.com/BUAASubnet/UBAA/blob/dev/docs/development/adding-a-feature.md)，写明状态（已接入 / 复用既有 / 不适用 / 后续单独跟进）：
+
+- 本地诊断与脱敏（`DiagnosticOperation`、错误详情入口；是否需补 `projection/` 特例及排障手册）：
+- 遥测与服务端合同（复用既有 `Feature`，或已同步 Schema / `types.rs` / 看板 / `app_service.dart`）：
+- 校园助手 / 桌面 CLI 与只读 MCP（本 PR 接入，或后续跟进 / 不适用）：
+- 文档与调试入口（`status.md`、`docs/site/`、`core_live`，按需）：
 
 ## 规则评审
 

@@ -2,24 +2,21 @@
 
 use std::collections::HashMap;
 use std::hash::Hash;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::domain::{Assignment, Course, JudgeAssignmentDetail};
+use crate::time::RealTimestamp;
 
 pub(super) struct TimedEntry<T> {
     pub(super) value: T,
-    pub(super) cached_at: Instant,
-}
-
-pub(super) fn is_fresh(cached_at: Instant, now: Instant, ttl: Duration) -> bool {
-    now.saturating_duration_since(cached_at) < ttl
+    pub(super) cached_at: RealTimestamp,
 }
 
 pub(super) fn insert_bounded<K, V>(
     map: &mut HashMap<K, TimedEntry<V>>,
     key: K,
     value: V,
-    now: Instant,
+    now: RealTimestamp,
     limit: usize,
 ) where
     K: Clone + Eq + Hash,
@@ -28,7 +25,10 @@ pub(super) fn insert_bounded<K, V>(
         && map.len() >= limit
         && let Some(oldest) = map
             .iter()
-            .min_by_key(|(_, entry)| entry.cached_at)
+            .max_by_key(|(_, entry)| {
+                now.real_elapsed_since(entry.cached_at)
+                    .unwrap_or(Duration::MAX)
+            })
             .map(|(key, _)| key.clone())
     {
         map.remove(&oldest);
@@ -81,7 +81,7 @@ impl JudgeState {
     pub(crate) fn courses(
         &self,
         generation: u64,
-        now: Instant,
+        now: RealTimestamp,
         ttl: Duration,
     ) -> Option<Vec<Course>> {
         let mut cache = self.cache();
@@ -91,7 +91,7 @@ impl JudgeState {
         if cache
             .courses
             .as_ref()
-            .is_some_and(|entry| !is_fresh(entry.cached_at, now, ttl))
+            .is_some_and(|entry| entry.cached_at.is_expired_at(now, ttl))
         {
             cache.courses = None;
         }
@@ -102,7 +102,7 @@ impl JudgeState {
         &self,
         generation: u64,
         courses: Vec<Course>,
-        now: Instant,
+        now: RealTimestamp,
     ) -> bool {
         let mut cache = self.cache();
         if self.generation() != generation {
@@ -119,7 +119,7 @@ impl JudgeState {
         &self,
         generation: u64,
         course_id: &str,
-        now: Instant,
+        now: RealTimestamp,
         ttl: Duration,
     ) -> Option<AssignmentList> {
         let mut cache = self.cache();
@@ -128,7 +128,7 @@ impl JudgeState {
         }
         cache
             .assignments
-            .retain(|_, entry| is_fresh(entry.cached_at, now, ttl));
+            .retain(|_, entry| !entry.cached_at.is_expired_at(now, ttl));
         cache
             .assignments
             .get(course_id)
@@ -140,7 +140,7 @@ impl JudgeState {
         generation: u64,
         course_id: &str,
         assignments: AssignmentList,
-        now: Instant,
+        now: RealTimestamp,
     ) -> bool {
         let mut cache = self.cache();
         if self.generation() != generation {
@@ -165,7 +165,7 @@ impl JudgeState {
         generation: u64,
         course_id: &str,
         assignment_id: &str,
-        now: Instant,
+        now: RealTimestamp,
         ttl: Duration,
     ) -> Option<JudgeAssignmentDetail> {
         let mut cache = self.cache();
@@ -174,7 +174,7 @@ impl JudgeState {
         }
         cache
             .details
-            .retain(|_, entry| is_fresh(entry.cached_at, now, ttl));
+            .retain(|_, entry| !entry.cached_at.is_expired_at(now, ttl));
         cache
             .details
             .get(&(course_id.to_string(), assignment_id.to_string()))
@@ -187,7 +187,7 @@ impl JudgeState {
         course_id: &str,
         assignment_id: &str,
         detail: JudgeAssignmentDetail,
-        now: Instant,
+        now: RealTimestamp,
     ) -> bool {
         let mut cache = self.cache();
         if self.generation() != generation {
@@ -242,55 +242,33 @@ impl std::fmt::Debug for JudgeState {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
-    use std::time::{Duration, Instant};
+    use std::time::{Duration, Instant, SystemTime};
 
-    use super::{TimedEntry, insert_bounded, is_fresh};
-
-    #[test]
-    fn ttl_boundary_is_strict_and_past_cached_time_is_safe() {
-        let cached_at = Instant::now();
-        let ttl = Duration::from_secs(5);
-        assert!(is_fresh(cached_at, cached_at, ttl));
-        assert!(is_fresh(
-            cached_at,
-            (cached_at + ttl)
-                .checked_sub(Duration::from_nanos(1))
-                .expect("测试时间应支持纳秒回退"),
-            ttl
-        ));
-        assert!(!is_fresh(cached_at, cached_at + ttl, ttl));
-        assert!(!is_fresh(
-            cached_at,
-            cached_at + ttl + Duration::from_nanos(1),
-            ttl
-        ));
-        assert!(is_fresh(
-            cached_at,
-            cached_at
-                .checked_sub(Duration::from_secs(1))
-                .expect("测试时间应支持一秒回退"),
-            ttl
-        ));
-        assert!(!is_fresh(cached_at, cached_at, Duration::ZERO));
-    }
+    use super::{RealTimestamp, insert_bounded};
 
     #[test]
     fn bounded_insert_evicts_only_the_unique_oldest_and_updates_existing_keys() {
-        let base = Instant::now();
+        let mono = Instant::now();
+        let wall = SystemTime::now();
+        let at = |seconds| {
+            let elapsed = Duration::from_secs(seconds);
+            RealTimestamp::from_parts(mono + elapsed, wall + elapsed)
+        };
         let mut map = HashMap::new();
-        insert_bounded(&mut map, "old", 1, base, 2);
-        insert_bounded(&mut map, "new", 2, base + Duration::from_secs(1), 2);
-        insert_bounded(&mut map, "new", 3, base + Duration::from_secs(2), 2);
+        insert_bounded(&mut map, "old", 1, at(0), 2);
+        insert_bounded(&mut map, "new", 2, at(1), 2);
+        insert_bounded(&mut map, "new", 3, at(2), 2);
         assert_eq!(map.len(), 2);
         assert!(map.contains_key("old"));
         assert_eq!(map["new"].value, 3);
 
-        insert_bounded(&mut map, "latest", 4, base + Duration::from_secs(3), 2);
+        insert_bounded(&mut map, "latest", 4, at(3), 2);
         assert_eq!(map.len(), 2);
         assert!(map.contains_key("new"));
         assert!(map.contains_key("latest"));
-
-        let entry: &TimedEntry<_> = &map["latest"];
-        assert_eq!(entry.cached_at, base + Duration::from_secs(3));
+        assert_eq!(
+            at(3).real_elapsed_since(map["latest"].cached_at),
+            Some(Duration::ZERO)
+        );
     }
 }

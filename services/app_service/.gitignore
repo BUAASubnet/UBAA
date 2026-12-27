@@ -1,6 +1,3 @@
 /node_modules/
 /.generated/
-/.wrangler/
 /.env
-/.dev.vars
-/.dev.vars.*

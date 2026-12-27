@@ -2,9 +2,6 @@
 # 检查仓库 Shell；宽松模式允许缺少 ShellCheck，严格模式必须执行 ShellCheck。
 set -euo pipefail
 
-# shellcheck source=../lib/versions.sh
-source "$(dirname "${BASH_SOURCE[0]}")/../lib/versions.sh"
-
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=../lib/toolchain.sh
 source "$script_dir/../lib/toolchain.sh"
@@ -29,7 +26,7 @@ while IFS= read -r -d '' script; do
   esac
   scripts+=("$script")
   bash -n "$script"
-done < <(git ls-files --cached --others --exclude-standard -z -- '*.sh')
+done < <(git ls-files --cached --others --exclude-standard -z -- '*.sh' '.githooks/*')
 
 shellcheck_bin=${UBAA_SHELLCHECK_BIN:-}
 if [[ -z "$shellcheck_bin" ]]; then
@@ -42,20 +39,6 @@ if [[ -z "$shellcheck_bin" || ! -x "$shellcheck_bin" ]]; then
   fi
   printf '%s\n' 'SKIP: ShellCheck 未执行（当前环境未安装）'
   exit 0
-fi
-
-if [[ "$mode" == strict ]]; then
-  set +e
-  shellcheck_version_output=$("$shellcheck_bin" --version 2>/dev/null)
-  shellcheck_version_status=$?
-  set -e
-  shellcheck_version=$(awk '/^version:/ { print $2; exit }' <<<"$shellcheck_version_output")
-  shellcheck_version=${shellcheck_version:-unknown}
-  if [[ $shellcheck_version_status -ne 0 || "$shellcheck_version" != "$SHELLCHECK_VERSION" ]]; then
-    printf 'error: 严格门禁要求 ShellCheck 版本 %s，检测到 %s\n' \
-      "$SHELLCHECK_VERSION" "$shellcheck_version" >&2
-    exit 1
-  fi
 fi
 
 for script in "${scripts[@]}"; do

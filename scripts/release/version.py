@@ -68,14 +68,10 @@ def lock_refreshes(version):
         tomllib.loads((ROOT / member / 'Cargo.toml').read_text(encoding='utf-8'))['package']['name']
         for member in cargo['workspace']['members']
     }
-    for relative in ('Cargo.lock', 'crates/ubaa_core/tests/compile/Cargo.lock'):
-        lock = tomllib.loads((ROOT / relative).read_text(encoding='utf-8'))
-        if any(package['name'] in rust_names and package.get('source') is None
-               and package['version'] != version for package in lock['package']):
-            command = ['cargo', 'update', '--offline', '--workspace']
-            if relative != 'Cargo.lock':
-                command += ['--manifest-path', str(Path(relative).with_name('Cargo.toml'))]
-            result.append((relative, ROOT, command))
+    lock = tomllib.loads((ROOT / 'Cargo.lock').read_text(encoding='utf-8'))
+    if any(package['name'] in rust_names and package.get('source') is None
+           and package['version'] != version for package in lock['package']):
+        result.append(('Cargo.lock', ROOT, ['cargo', 'update', '--offline', '--workspace']))
     for relative, project, sdk in (
         ('pubspec.lock', 'apps/ubaa_flutter', 'flutter'),
         ('apps/ubaa_ohos/pubspec.lock', 'apps/ubaa_ohos', 'flutter-ohos'),

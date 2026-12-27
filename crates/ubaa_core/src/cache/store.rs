@@ -1,8 +1,8 @@
 //! `SQLite` v9 四表存储与短事务；不持有或等待学校网络客户端。
 use super::{
     CACHE_SCHEMA_VERSION, CacheCompleteness, CacheError, CacheKey, CacheLimits, CacheObservation,
-    CachePayload, CachePublication, CacheQuery, CacheReadTicket, CacheRecord, CacheResult,
-    CacheScope, crypto::Crypto, files,
+    CachePayload, CachePublication, CacheQuery, CacheRecord, CacheResult, CacheScope,
+    crypto::Crypto, files,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -14,9 +14,8 @@ use std::{
 mod commit;
 mod helpers;
 use helpers::{
-    allocate_read, build_ticket_record, check_watermarks, flush_pending_accessed_in_tx,
-    initialize_database, open_connection, save_control, validate_limits, validate_ticket,
-    validate_tickets, write_record,
+    check_watermarks, flush_pending_accessed_in_tx, initialize_database, open_connection,
+    save_control, validate_limits, write_record,
 };
 
 #[derive(Serialize, Deserialize)]
@@ -53,17 +52,10 @@ pub struct OfflineRepository {
     path: PathBuf,
     limits: CacheLimits,
     generation: Generation,
-    shared_reads: shared_read::LocalReaders,
     pub(super) pending_accessed: HashMap<Vec<u8>, i64>,
-    memory_entries: MemoryEntries,
 }
 
 const MAX_PENDING_ACCESSED: usize = 256;
-
-mod memory;
-#[cfg(test)]
-use memory::MAX_MEMORY_ENTRIES;
-use memory::MemoryEntries;
 
 impl Drop for OfflineRepository {
     fn drop(&mut self) {
@@ -79,7 +71,6 @@ pub(crate) struct ReadBatch<'a> {
     account: &'a str,
     hits: Vec<(Vec<u8>, i64)>,
     corrupt_keys: Vec<Vec<u8>>,
-    memory_entries: &'a mut MemoryEntries,
 }
 
 impl ReadBatch<'_> {
@@ -91,7 +82,34 @@ impl ReadBatch<'_> {
         let Some(index) = self.read(scope, now)? else {
             return Ok(None);
         };
-        shared_read::project_shared_record(index, now, |scope| self.read(scope, now))
+        let query = match (&scope.query, index.payload) {
+            (CacheQuery::SpocSelection, CachePayload::SpocSelection { term }) => {
+                CacheQuery::SpocTerm { term }
+            }
+            (
+                CacheQuery::YgdkOverviewSelection { week_start },
+                CachePayload::YgdkOverviewSelection {
+                    classify_id,
+                    term_id,
+                },
+            ) => CacheQuery::YgdkOverviewPeriod {
+                classify_id,
+                term_id,
+                week_start: week_start.clone(),
+            },
+            _ => return Err(CacheError::InvalidInput),
+        };
+        let scope = CacheScope {
+            route: scope.route,
+            query,
+        };
+        let Some(mut child) = self.read(&scope, now)? else {
+            return Ok(None);
+        };
+        if let CachePayload::YgdkOverview(value) = &mut child.payload {
+            value.trim_to_source_date(child.fetched_at, now)?;
+        }
+        Ok(Some(child))
     }
 
     pub(crate) fn read(
@@ -101,27 +119,6 @@ impl ReadBatch<'_> {
     ) -> CacheResult<Option<CacheRecord>> {
         scope.validate()?;
         let key = self.crypto.index(&(self.account, &scope.query))?;
-        if crate::repository::BackingMode::for_cache_query(&scope.query)
-            == crate::repository::BackingMode::MemoryOnly
-        {
-            let Some((record, written_seq)) = self.memory_entries.get_for_read(&key, now) else {
-                return Ok(None);
-            };
-            if check_watermarks(
-                &self.tx,
-                self.crypto,
-                self.account,
-                &key,
-                &scope.query,
-                written_seq,
-            )
-            .is_err()
-            {
-                self.memory_entries.remove(&key);
-                return Ok(None);
-            }
-            return Ok(Some(record));
-        }
         let user_state = scope.query.is_user_state();
         let Some(body) = load_body_for(&self.tx, &key, user_state)? else {
             return Ok(None);
@@ -149,8 +146,11 @@ fn decrypt_and_validate_record(
     key: &[u8],
     scope: &CacheScope,
 ) -> CacheResult<CacheRecord> {
-    let record: CacheRecord = crypto.open(body, key)?;
+    let mut record: CacheRecord = crypto.open(body, key)?;
     if record.scope.query == scope.query && record.payload.matches(&scope.query) {
+        if let CachePayload::Grades(data) = &mut record.payload {
+            data.populate_undergraduate_statistics();
+        }
         Ok(record)
     } else {
         Err(CacheError::Corrupt)
@@ -186,9 +186,7 @@ impl OfflineRepository {
             path,
             limits,
             generation,
-            shared_reads: shared_read::LocalReaders::default(),
             pending_accessed: HashMap::new(),
-            memory_entries: MemoryEntries::default(),
         })
     }
 
@@ -196,139 +194,6 @@ impl OfflineRepository {
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
-    }
-
-    fn ensure_local_ticket(
-        &self,
-        key: &[u8],
-        ticket: &CacheReadTicket,
-        parent: Option<&CacheReadTicket>,
-    ) -> CacheResult<()> {
-        if !self.shared_reads.is_latest(key, ticket) {
-            return Err(CacheError::Superseded);
-        }
-        if let Some(parent) = parent {
-            let parent_key = self.crypto.index(&(&self.account, &parent.scope.query))?;
-            if !self.shared_reads.is_latest(&parent_key, parent) {
-                return Err(CacheError::Superseded);
-            }
-        }
-        Ok(())
-    }
-
-    /// 在短只读事务中核对在途读取资格，不写 `requests` 表。
-    ///
-    /// # Errors
-    /// 账号关闭、作用域已被写失效或存储故障时返回稳定错误。
-    pub fn validate_read(&mut self, ticket: &CacheReadTicket) -> CacheResult<()> {
-        let key = self.crypto.index(&(&self.account, &ticket.scope.query))?;
-        self.ensure_local_ticket(&key, ticket, None)?;
-        let tx = self.db.transaction().map_err(CacheError::from)?;
-        validate_ticket(
-            &tx,
-            &self.crypto,
-            &self.account,
-            ticket,
-            &key,
-            self.generation,
-        )?;
-        tx.commit().map_err(CacheError::from)
-    }
-
-    /// 原子续租仍有效的长扫描；推进票据修订并检查水位未超越。
-    ///
-    /// # Errors
-    /// 原票据失效、账号关闭或事务失败时保持原票据不变。
-    pub fn renew_read(&mut self, ticket: &mut CacheReadTicket) -> CacheResult<()> {
-        let key = self.crypto.index(&(&self.account, &ticket.scope.query))?;
-        self.ensure_local_ticket(&key, ticket, None)?;
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(CacheError::from)?;
-        validate_ticket(
-            &tx,
-            &self.crypto,
-            &self.account,
-            ticket,
-            &key,
-            self.generation,
-        )?;
-        let mut control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
-        control.revision = control
-            .revision
-            .checked_add(1)
-            .ok_or(CacheError::Capacity)?;
-        save_control(&tx, &self.crypto, &self.account, &control)?;
-        tx.commit().map_err(CacheError::from)?;
-        ticket.revision = control.revision;
-        self.shared_reads.register(key, ticket);
-        Ok(())
-    }
-
-    /// 分配一次读取凭据（递增 `control.revision` 并记录进程内读者顺序，不写入 `requests` 表）。
-    ///
-    /// # Errors
-    /// 账号已退出、查询非法或本地事务失败时返回错误。
-    pub fn begin_read(&mut self, scope: CacheScope) -> CacheResult<CacheReadTicket> {
-        self.begin_read_inner(scope, None)
-    }
-
-    /// 同事务核对父请求后分配子范围读取凭据。
-    ///
-    /// # Errors
-    /// 父请求失效、范围非法或本地存储错误保持原分类。
-    pub fn begin_read_guarded(
-        &mut self,
-        scope: CacheScope,
-        parent: &CacheReadTicket,
-    ) -> CacheResult<CacheReadTicket> {
-        self.begin_read_inner(scope, Some(parent))
-    }
-
-    fn begin_read_inner(
-        &mut self,
-        scope: CacheScope,
-        parent: Option<&CacheReadTicket>,
-    ) -> CacheResult<CacheReadTicket> {
-        scope.validate()?;
-        let key = self.crypto.index(&(&self.account, &scope.query))?;
-        if let Some(parent) = parent {
-            let parent_key = self.crypto.index(&(&self.account, &parent.scope.query))?;
-            if !self.shared_reads.is_latest(&parent_key, parent) {
-                return Err(CacheError::Superseded);
-            }
-        }
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(CacheError::from)?;
-        let mut control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
-        require_active(&control)?;
-        if let Some(parent) = parent {
-            let parent_key = self.crypto.index(&(&self.account, &parent.scope.query))?;
-            validate_ticket(
-                &tx,
-                &self.crypto,
-                &self.account,
-                parent,
-                &parent_key,
-                self.generation,
-            )?;
-        }
-        let lineage = shared_read::scope_lineage(&tx, &self.crypto, &key, &scope.query)?;
-        let mut ticket = allocate_read(
-            &tx,
-            &self.crypto,
-            &self.account,
-            &mut control,
-            &key,
-            scope,
-            lineage,
-        )?;
-        tx.commit().map_err(CacheError::from)?;
-        self.shared_reads.register(key, &mut ticket);
-        Ok(ticket)
     }
 
     /// 只读本地内容；单条损坏隔离该范围，其余范围保持可读。
@@ -349,28 +214,6 @@ impl OfflineRepository {
             &self.account,
             self.generation,
         )?)?;
-        if crate::repository::BackingMode::for_cache_query(&scope.query)
-            == crate::repository::BackingMode::MemoryOnly
-        {
-            let Some((record, written_seq)) = self.memory_entries.get_for_read(&key, now) else {
-                return Ok(None);
-            };
-            if check_watermarks(
-                &tx,
-                &self.crypto,
-                &self.account,
-                &key,
-                &scope.query,
-                written_seq,
-            )
-            .is_err()
-            {
-                drop(tx);
-                self.memory_entries.remove(&key);
-                return Ok(None);
-            }
-            return Ok(Some(record));
-        }
         let Some(body) = load_body_for(&tx, &key, user_state)? else {
             return Ok(None);
         };
@@ -420,7 +263,6 @@ impl OfflineRepository {
             account: &self.account,
             hits: Vec::new(),
             corrupt_keys: Vec::new(),
-            memory_entries: &mut self.memory_entries,
         };
         let outcome = f(&mut batch);
         let hits = std::mem::take(&mut batch.hits);
@@ -476,227 +318,6 @@ impl OfflineRepository {
         tx.commit().map_err(CacheError::from)
     }
 
-    /// 发布已校验的领域内容；较旧代次或写后迟到扫描永远不能落盘。
-    ///
-    /// # Errors
-    /// 载荷不匹配、账号/任务失效、水位超越、容量超限或存储失败时原事务回滚。
-    pub fn publish(
-        &mut self,
-        ticket: &CacheReadTicket,
-        payload: CachePayload,
-        now: i64,
-        completeness: CacheCompleteness,
-    ) -> CacheResult<CachePublication> {
-        self.publish_inner(
-            ticket,
-            None,
-            payload,
-            CacheObservation {
-                source_at: now,
-                attempted_at: now,
-            },
-            completeness,
-        )
-    }
-
-    /// 子条目与扫描父资格在同一事务内验证，防止退出或较新扫描后迟到落盘。
-    ///
-    /// # Errors
-    /// 任一票据失效或发布失败时不修改原内容。
-    pub fn publish_guarded(
-        &mut self,
-        ticket: &CacheReadTicket,
-        parent: &CacheReadTicket,
-        payload: CachePayload,
-        now: i64,
-        completeness: CacheCompleteness,
-    ) -> CacheResult<CachePublication> {
-        self.publish_inner(
-            ticket,
-            Some(parent),
-            payload,
-            CacheObservation {
-                source_at: now,
-                attempted_at: now,
-            },
-            completeness,
-        )
-    }
-
-    /// 复用内容保留原取得/校验时间，本次尝试单独计时。
-    ///
-    /// # Errors
-    /// 与普通发布相同；原票据失效时不能发布。
-    pub fn publish_observed(
-        &mut self,
-        ticket: &CacheReadTicket,
-        payload: CachePayload,
-        observation: CacheObservation,
-        completeness: CacheCompleteness,
-    ) -> CacheResult<CachePublication> {
-        self.publish_inner(ticket, None, payload, observation, completeness)
-    }
-
-    fn publish_inner(
-        &mut self,
-        ticket: &CacheReadTicket,
-        parent: Option<&CacheReadTicket>,
-        payload: CachePayload,
-        observation: CacheObservation,
-        completeness: CacheCompleteness,
-    ) -> CacheResult<CachePublication> {
-        let now = observation.attempted_at;
-        let key = self.crypto.index(&(&self.account, &ticket.scope.query))?;
-        self.ensure_local_ticket(&key, ticket, parent)?;
-        let memory_only = crate::repository::BackingMode::for_cache_query(&ticket.scope.query)
-            == crate::repository::BackingMode::MemoryOnly;
-        let behavior = if memory_only {
-            TransactionBehavior::Deferred
-        } else {
-            TransactionBehavior::Immediate
-        };
-        let tx = self
-            .db
-            .transaction_with_behavior(behavior)
-            .map_err(CacheError::from)?;
-        validate_tickets(
-            &tx,
-            &self.crypto,
-            &self.account,
-            ticket,
-            parent,
-            &key,
-            self.generation,
-        )?;
-        if !payload.matches(&ticket.scope.query) {
-            return Err(CacheError::InvalidInput);
-        }
-        if memory_only {
-            let control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
-            let previous = self.memory_entries.peek_record(&key, now);
-            let (mut record, outcome) = build_ticket_record(
-                &ticket.scope,
-                payload,
-                observation,
-                completeness,
-                previous,
-                ticket.revision,
-            );
-            record.revision = ticket.revision;
-            tx.commit().map_err(CacheError::from)?;
-            self.memory_entries
-                .insert(key, record, control.mutation_seq, now);
-            self.shared_reads.mark_consumed(ticket.revision);
-            return Ok(outcome);
-        }
-        let user_state = ticket.scope.query.is_user_state();
-        let previous = load_body_for(&tx, &key, user_state)?
-            .and_then(|body| self.crypto.open::<CacheRecord>(&body, &key).ok());
-        let (mut record, outcome) = build_ticket_record(
-            &ticket.scope,
-            payload,
-            observation,
-            completeness,
-            previous,
-            ticket.revision,
-        );
-        record.revision = ticket.revision;
-        write_record(
-            &retention::Admission {
-                db: &tx,
-                crypto: &self.crypto,
-                account: &self.account,
-                limits: self.limits,
-                now,
-                pending_accessed: &self.pending_accessed,
-            },
-            &key,
-            &record,
-            shared_read::ReadStamp::for_record(ticket, &record),
-        )?;
-        self.pending_accessed.remove(&key);
-        flush_pending_accessed_in_tx(&tx, &mut self.pending_accessed)?;
-        if ticket.scope.query.is_user_preference() {
-            commit::bump_mutation_control(&tx, &self.crypto, &self.account, self.generation)?;
-        }
-        tx.commit().map_err(CacheError::from)?;
-        self.shared_reads.mark_consumed(ticket.revision);
-        Ok(outcome)
-    }
-
-    /// 失败只推进尝试时间，不修改原结果取得时间和完整度。
-    ///
-    /// # Errors
-    /// 任务失效、账号已退出或存储故障时返回错误。
-    pub fn record_failure(&mut self, ticket: &CacheReadTicket, now: i64) -> CacheResult<()> {
-        self.record_failure_inner(ticket, None, now)
-    }
-
-    /// 失败元数据同样受扫描父资格保护，不能污染新任务的缓存状态。
-    ///
-    /// # Errors
-    /// 任一票据失效或本地事务失败时不修改原记录。
-    pub fn record_failure_guarded(
-        &mut self,
-        ticket: &CacheReadTicket,
-        parent: &CacheReadTicket,
-        now: i64,
-    ) -> CacheResult<()> {
-        self.record_failure_inner(ticket, Some(parent), now)
-    }
-
-    fn record_failure_inner(
-        &mut self,
-        ticket: &CacheReadTicket,
-        parent: Option<&CacheReadTicket>,
-        now: i64,
-    ) -> CacheResult<()> {
-        let key = self.crypto.index(&(&self.account, &ticket.scope.query))?;
-        self.ensure_local_ticket(&key, ticket, parent)?;
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(CacheError::from)?;
-        validate_tickets(
-            &tx,
-            &self.crypto,
-            &self.account,
-            ticket,
-            parent,
-            &key,
-            self.generation,
-        )?;
-        if crate::repository::BackingMode::for_cache_query(&ticket.scope.query)
-            == crate::repository::BackingMode::MemoryOnly
-        {
-            tx.commit().map_err(CacheError::from)?;
-            self.memory_entries.mark_failed(&key, now);
-            self.shared_reads.mark_consumed(ticket.revision);
-            return Ok(());
-        }
-        let user_state = ticket.scope.query.is_user_state();
-        if let Some(body) = load_body_for(&tx, &key, user_state)? {
-            let mut record: CacheRecord = self.crypto.open(&body, &key)?;
-            record.last_attempt_at = now;
-            record.last_attempt_succeeded = false;
-            let body = shared_read::seal_record(
-                &self.crypto,
-                &key,
-                &record,
-                shared_read::ReadStamp::for_record(ticket, &record),
-            )?;
-            let table = if user_state { "user_state" } else { "entries" };
-            tx.execute(
-                &format!("UPDATE {table} SET body=?1 WHERE key=?2"),
-                params![body, key],
-            )
-            .map_err(CacheError::from)?;
-        }
-        tx.commit().map_err(CacheError::from)?;
-        self.shared_reads.mark_consumed(ticket.revision);
-        Ok(())
-    }
-
     #[cfg(test)]
     pub(crate) fn decrypt_count(&self) -> usize {
         self.crypto.decrypt_count()
@@ -722,9 +343,7 @@ impl From<rusqlite::Error> for CacheError {
 mod management_tests;
 
 mod management;
-pub use management::{CacheClearReport, CacheUsage};
-
-mod migration;
+pub use management::CacheUsage;
 
 fn control_aad(account: &str) -> Vec<u8> {
     [b"ubaa.cache.control.v3\0".as_slice(), account.as_bytes()].concat()
@@ -746,15 +365,7 @@ fn load_current_control(
 #[cfg(test)]
 mod retention_tests;
 
-mod shared_read;
-pub(crate) use shared_read::SharedReadRecovery;
-
 mod retention;
-
-mod semester;
-
-#[cfg(test)]
-mod rebuild_tests;
 
 fn load_control(db: &Connection, crypto: &Crypto, account: &str) -> CacheResult<Control> {
     let body: Vec<u8> = db
@@ -789,11 +400,9 @@ fn require_active(control: &Control) -> CacheResult<()> {
     }
 }
 
-mod rebuild;
-pub use rebuild::CacheRecovery;
-
 mod invalidation;
+
+pub use invalidation::{CacheInvalidation, CacheInvalidationReport};
 
 #[cfg(test)]
 pub(super) use invalidation::invalidate_entry_decrypt_calls;
-pub use invalidation::{CacheInvalidation, CacheInvalidationReport};

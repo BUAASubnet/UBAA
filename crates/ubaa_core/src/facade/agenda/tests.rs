@@ -1,6 +1,7 @@
 use super::*;
 
 mod school_refresh;
+mod selected_sources;
 
 #[test]
 fn cached_export_uses_existing_projection_and_preserves_route_evidence() {
@@ -145,8 +146,8 @@ fn t(raw: &str) -> AgendaTime {
 fn d(raw: &str) -> NaiveDate {
     raw.parse().unwrap()
 }
-fn opened(account: &str) -> (crate::test_tmp::TestTempDir, OfflineCache, AgendaStore) {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_facade_agenda").unwrap();
+fn opened(account: &str) -> (ubaa_test_support::TestTempDir, OfflineCache, AgendaStore) {
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_facade_agenda").unwrap();
     let cache = OfflineCache::open(
         &root,
         account,
@@ -174,8 +175,17 @@ fn publish(cache: &OfflineCache, query: CacheQuery, payload: CachePayload, fetch
     };
     let _ = cache
         .repository(|r| {
-            let ticket = r.begin_read(scope)?;
-            r.publish(&ticket, payload, fetched_at, CacheCompleteness::Complete)
+            let fence = r.begin_fence()?;
+            r.commit_with_fence(
+                &fence,
+                &scope,
+                payload,
+                crate::cache::CacheObservation {
+                    source_at: fetched_at,
+                    attempted_at: fetched_at,
+                },
+                crate::cache::CacheWriteMode::ReplaceComplete,
+            )
         })
         .unwrap();
 }
@@ -455,6 +465,15 @@ fn imported_semester_projects_only_requested_dates_and_keeps_original_freshness(
         end_date: "2026-03-29".into(),
         ..Default::default()
     };
+    let class = |code: &str, name: &str, day, begin, end| CourseClass {
+        course_code: code.into(),
+        course_serial_no: Some("01".into()),
+        course_name: name.into(),
+        day_of_week: Some(day),
+        begin_section: Some(begin),
+        end_section: Some(end),
+        ..Default::default()
+    };
     let semester = CachedSemesterSchedule::new(
         q.term.clone(),
         vec![Term {
@@ -466,23 +485,9 @@ fn imported_semester_projects_only_requested_dates_and_keeps_original_freshness(
             11,
             WeeklySchedule {
                 arranged_list: vec![
-                    CourseClass {
-                        course_code: "synthetic-course".into(),
-                        course_serial_no: Some("01".into()),
-                        course_name: "周二课程".into(),
-                        day_of_week: Some(2),
-                        begin_section: Some(1),
-                        end_section: Some(2),
-                        ..Default::default()
-                    },
-                    CourseClass {
-                        course_code: "other-course".into(),
-                        course_name: "周一课程".into(),
-                        day_of_week: Some(1),
-                        begin_section: Some(3),
-                        end_section: Some(4),
-                        ..Default::default()
-                    },
+                    class("synthetic-course", "周二课程", 2, 1, 2),
+                    class("afternoon-course", "周二下午课程", 2, 6, 7),
+                    class("other-course", "周一课程", 1, 3, 4),
                 ],
                 ..Default::default()
             },
@@ -491,21 +496,26 @@ fn imported_semester_projects_only_requested_dates_and_keeps_original_freshness(
         100,
     )
     .unwrap();
-    let _ = cache
-        .repository(|r| {
-            let ticket = r.begin_read(CacheScope {
-                route: q.route,
-                query: CacheQuery::ImportedSchedules,
-            })?;
-            r.publish_imported_semester(&ticket, semester)
-        })
-        .unwrap();
+    publish(
+        &cache,
+        CacheQuery::ImportedSchedules,
+        CachePayload::ImportedSchedules(vec![semester]),
+        100,
+    );
     let mut q = q;
     q.from = d("2026-03-24");
     q.to = d("2026-03-25");
     let result = cache.query_agenda(&agenda, &q).unwrap();
     assert_eq!(result.entries.len(), 2);
     assert_eq!(result.entries[0].title(), "周二课程");
+    assert_eq!(
+        result.entries[0].timing(),
+        AgendaTiming::Period {
+            start: Some(t("2026-03-24T08:00:00+08:00")),
+            end: Some(t("2026-03-24T09:35:00+08:00")),
+        }
+    );
+    assert_eq!(result.entries[1].title(), "周二下午课程");
     let key = match &result.entries[0].item {
         AgendaEntryItem::School(v) => v.key.clone(),
         AgendaEntryItem::Local(_) => panic!("课程来源"),
@@ -696,7 +706,7 @@ fn query_uses_exam_midnight_sort_without_changing_unknown_start() {
     );
 }
 #[test]
-fn separate_sections_do_not_mask_an_unprojectable_course() {
+fn multi_section_class_does_not_mask_an_unprojectable_course() {
     let (_root, cache, agenda) = opened(ACCOUNT);
     fixture(&cache);
     let q = query();
@@ -735,7 +745,7 @@ fn separate_sections_do_not_mask_an_unprojectable_course() {
             .iter()
             .filter(|e| e.title() == "已知课程")
             .count(),
-        2
+        1
     );
     assert_eq!(
         result
@@ -852,15 +862,12 @@ fn query_agenda_decrypts_imported_schedules_at_most_once() {
         100,
     )
     .unwrap();
-    let _ = cache
-        .repository(|r| {
-            let ticket = r.begin_read(CacheScope {
-                route: q.route,
-                query: CacheQuery::ImportedSchedules,
-            })?;
-            r.publish_imported_semester(&ticket, semester)
-        })
-        .unwrap();
+    publish(
+        &cache,
+        CacheQuery::ImportedSchedules,
+        CachePayload::ImportedSchedules(vec![semester]),
+        100,
+    );
 
     let mut q = q;
     q.from = d("2026-03-02");

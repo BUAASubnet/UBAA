@@ -73,6 +73,24 @@ pub(crate) async fn get_week_for_import(
     }
     graduate::fetch(runtime, Some(term)).await?.weekly(week)
 }
+pub(crate) async fn fetch_graduate_semester_for_import(
+    runtime: &mut ClientRuntime,
+    term: &str,
+) -> Result<(
+    Vec<Term>,
+    Vec<Week>,
+    std::collections::BTreeMap<i32, WeeklySchedule>,
+)> {
+    check_term(term)?;
+    let fetched = graduate::fetch(runtime, Some(term)).await?;
+    let terms = fetched.terms();
+    let weeks = fetched.weeks(&crate::time::shanghai_date(std::time::SystemTime::now()))?;
+    let mut schedules = std::collections::BTreeMap::new();
+    for week in &weeks {
+        schedules.insert(week.serial_number, fetched.weekly(week.serial_number)?);
+    }
+    Ok((terms, weeks, schedules))
+}
 fn check_week(term: &str, week: i32) -> Result<()> {
     check_term(term)?;
     if week <= 0 {
@@ -92,7 +110,7 @@ pub(crate) async fn get_today(runtime: &mut ClientRuntime) -> Result<Vec<TodayCl
     )
     .await
 }
-pub(crate) async fn get_today_for_date(
+pub(super) async fn get_today_for_date(
     runtime: &mut ClientRuntime,
     date: &str,
 ) -> Result<Vec<TodayClass>> {

@@ -31,6 +31,18 @@ pub(crate) async fn with_task_observation<T>(
     (result, snapshot)
 }
 
+pub(crate) fn task_failure_domain() -> Option<String> {
+    TASK_OBSERVATION
+        .try_with(|obs| {
+            obs.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .failure_domain
+                .clone()
+        })
+        .ok()
+        .flatten()
+}
+
 pub(crate) fn record_task_failure_domain(domain: &str) {
     let _ = TASK_OBSERVATION.try_with(|obs| {
         obs.lock()
@@ -64,6 +76,10 @@ impl CancellationToken {
     #[must_use]
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn same_token(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
     }
 
     pub(crate) fn cancel(&self) {

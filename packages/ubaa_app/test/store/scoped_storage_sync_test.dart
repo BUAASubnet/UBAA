@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -9,10 +9,19 @@ void main() {
     var now = DateTime.utc(2026, 12, 7);
     const key = YgdkRecordsKey(classifyId: 42);
     final client = FakeBridgeSessionClient()
-      ..remoteDynamicData[key] = const FeatureResult.empty();
+      ..remoteDynamicData[key] = const ReadResult<YgdkRecordsPage>(
+        data: YgdkRecordsPage(
+          content: <YgdkRecord>[],
+          total: 0,
+          page: 1,
+          size: 20,
+          hasMore: false,
+        ),
+        resolvedRoute: ConnectionMode.direct,
+      );
     final store = ResourceStore(client: client, now: () => now);
     addTearDown(store.dispose);
-    final records = store.dynamicSlot<FeatureResult>(key);
+    final records = store.dynamicSlot<ReadResult<YgdkRecordsPage>>(key);
 
     await store.refreshCoreSlot(CoreSlotId.ygdk);
     final overviewTime = store.ygdk.value.updatedAt;
@@ -20,7 +29,7 @@ void main() {
     expect(records.value.updatedAt, isNull);
 
     now = now.add(const Duration(minutes: 10));
-    await store.refreshDynamicSlot<FeatureResult>(key);
+    await store.refreshDynamicSlot<ReadResult<YgdkRecordsPage>>(key);
     expect(client.fetchedDynamicSlots, [key]);
     expect(records.value.updatedAt, now);
     expect(store.ygdk.value.updatedAt, overviewTime);
@@ -31,20 +40,27 @@ void main() {
     expect(records.value.updatedAt, now.subtract(const Duration(minutes: 10)));
   });
 
-  test('日程水位变动只重算待办，业务水位重载缓存且保留资料时间', () async {
+  test('本地日程变更通知只重算待办，进程内全量重载保留资料时间并标脏动态槽位', () async {
     final now = DateTime.utc(2026, 12, 7);
     final cachedAt = now.subtract(const Duration(days: 1));
-    final client = FakeBridgeSessionClient()
-      ..mutationSeq = 7
-      ..agendaChangeFingerprint = 13;
+    final client = FakeBridgeSessionClient()..mutationSeq = 7;
     final store = ResourceStore(client: client, now: () => now);
     addTearDown(store.dispose);
-    store.seedFromBootstrap(
-      sampleBootstrapData(mutationSeq: 7, agendaChangeFingerprint: 13),
-    );
+    store.seedFromBootstrap(sampleBootstrapData(mutationSeq: 7));
     const key = YgdkRecordsKey(classifyId: 42);
-    final dynamicSlot = store.dynamicSlot<FeatureResult>(key);
-    dynamicSlot.seed(const FeatureResult.empty(), updatedAt: cachedAt);
+    final dynamicSlot = store.dynamicSlot<ReadResult<YgdkRecordsPage>>(key);
+    dynamicSlot.seed(
+      const ReadResult<YgdkRecordsPage>(
+        data: YgdkRecordsPage(
+          content: <YgdkRecord>[],
+          total: 0,
+          page: 1,
+          size: 20,
+          hasMore: false,
+        ),
+      ),
+      updatedAt: cachedAt,
+    );
     store.campusProfile.seed(
       const UserSummary(username: 'fixture-user'),
       updatedAt: cachedAt,
@@ -56,20 +72,12 @@ void main() {
     var agendaRevision = 0;
     store.onExternalAgendaChanged = () => agendaRevision++;
 
-    client.agendaChangeFingerprint = 12;
-    expect(await store.syncMutationSeq(), isTrue);
+    store.notifyAgendaChanged();
+    await Future<void>.delayed(Duration.zero);
     expect(agendaRevision, 1);
-    expect(client.localReadCoreSlots, [CoreSlotId.homeTodos]);
     expect(dynamicSlot.value.stale, isFalse);
 
-    client.localReadCoreSlots.clear();
-    await store.refreshCoreSlot(CoreSlotId.evaluation);
-    expect(await store.syncMutationSeq(), isFalse);
-    expect(client.localReadCoreSlots, isEmpty);
-    expect(agendaRevision, 1);
-
-    client.mutationSeq++;
-    expect(await store.syncMutationSeq(), isTrue);
+    await store.reloadAllLocalAndMarkDynamicStale();
     expect(dynamicSlot.value.stale, isTrue);
     expect(agendaRevision, 1);
     expect(store.campusProfile.value.data?.displayName, '缓存资料');
@@ -77,13 +85,54 @@ void main() {
   });
 
   test('导入 T2 时迟到的 T1 事件和当前学期回读不覆盖 T2', () async {
-    const first = [
-      CourseHubWeek(startDate: '2026-09-07', endDate: '2026-09-13', slots: []),
+    const first = <BridgeCourseHubWeek>[
+      BridgeCourseHubWeek(
+        week: Week(
+          startDate: '2026-09-07',
+          endDate: '2026-09-13',
+          term: 'T1',
+          curWeek: true,
+          serialNumber: 1,
+          name: '第1周',
+        ),
+        schedule: WeeklySchedule(
+          arrangedList: <CourseClass>[],
+          code: 'T1',
+          name: '',
+          sectionTimes: <SectionTime>[],
+        ),
+      ),
     ];
-    const second = [
-      CourseHubWeek(startDate: '2027-03-01', endDate: '2027-03-07', slots: []),
+    const second = <BridgeCourseHubWeek>[
+      BridgeCourseHubWeek(
+        week: Week(
+          startDate: '2027-03-01',
+          endDate: '2027-03-07',
+          term: 'T2',
+          curWeek: true,
+          serialNumber: 1,
+          name: '第1周',
+        ),
+        schedule: WeeklySchedule(
+          arrangedList: <CourseClass>[],
+          code: 'T2',
+          name: '',
+          sectionTimes: <SectionTime>[],
+        ),
+      ),
     ];
-    const current = FeatureResult.success(summary: '当前学期');
+    const currentWeek = ReadResult<WeeklySchedule>(
+      data: WeeklySchedule(
+        arrangedList: <CourseClass>[],
+        code: 'T1',
+        name: '当前学期',
+        sectionTimes: <SectionTime>[],
+      ),
+    );
+    const currentWeeks = ReadResult<List<Week>>(data: <Week>[]);
+    const currentGrades = ReadResult<GradeData>(
+      data: GradeData(termCode: 'T1', grades: <Grade>[]),
+    );
     final pause = AsyncPause();
     final client = FakeBridgeSessionClient()
       ..corePauseFor = ((id) =>
@@ -93,9 +142,9 @@ void main() {
       ..localImportedSchedules['T2'] = second;
     client.localCoreData.addAll({
       CoreSlotId.importedSchedule: first,
-      CoreSlotId.scheduleWeek: current,
-      CoreSlotId.scheduleWeeks: current,
-      CoreSlotId.grades: current,
+      CoreSlotId.scheduleWeek: currentWeek,
+      CoreSlotId.scheduleWeeks: currentWeeks,
+      CoreSlotId.grades: currentGrades,
     });
     final session = AppSession(
       configDir: '/tmp/ubaa-phase5-schedule',
@@ -111,7 +160,7 @@ void main() {
     await session.bootstrap(triggerStartupRevalidation: false);
     final store = session.store;
 
-    final importing = session.importScheduleTerm('T2');
+    final importing = session.current.importScheduleTerm('T2');
     await pause.reached;
     await Future.wait([
       store.onResourceUpdated(
@@ -127,9 +176,9 @@ void main() {
       ]),
     ]);
     expect(store.importedSchedule.value.data, second);
-    expect(store.scheduleWeek.value.data, current);
-    expect(store.scheduleWeeks.value.data, current);
-    expect(store.grades.value.data, current);
+    expect(store.scheduleWeek.value.data, currentWeek);
+    expect(store.scheduleWeeks.value.data, currentWeeks);
+    expect(store.grades.value.data, currentGrades);
 
     pause.release();
     await importing;
@@ -141,8 +190,7 @@ void main() {
       scopeKey: 'T1',
     );
     expect(store.importedSchedule.value.data, second);
-    client.mutationSeq = 3;
-    await store.syncMutationSeq();
+    await store.reloadAllLocalAndMarkDynamicStale();
     expect(store.importedSchedule.value.data, second);
   });
 }

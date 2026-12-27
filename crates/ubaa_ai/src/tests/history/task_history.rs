@@ -1,0 +1,138 @@
+use super::*;
+use crate::{HistoryCard, HistoryCardKey, HistoryCardKind, HistoryRow, HistorySession};
+use std::fs;
+use ubaa_core::facade::{
+    AccountFence, AgendaContent, AgendaEditScope, AgendaItem, AgendaKind, AgendaStore,
+};
+
+fn loan() -> HistoryCard {
+    HistoryCard::summary(
+        HistoryCardKind::Loans,
+        HistoryRow {
+            title: "数据结构\nhttps://example.invalid/doc 提取码：abcd".into(),
+            remaining: Some(1),
+            ..HistoryRow::default()
+        },
+        123,
+    )
+}
+#[test]
+fn saved_cards_are_local_and_refresh_requires_current_account_and_revision() {
+    let root = test_temp_dir("ai_card").unwrap();
+    let account = AccountFence::new(1);
+    let db = History::open(&root, ALIAS).unwrap();
+    let id = db.create("A", "借阅").unwrap();
+    assert!(HistorySession::saved(&db, OTHER, &id, "A", &account).is_err());
+    let session = HistorySession::saved(&db, ALIAS, &id, "A", &account).unwrap();
+    let first = session.begin().unwrap();
+    first.finish("查书", "已查部分", 1, vec![loan()]).unwrap();
+    let (revision, entries) = db.preview_cards(&id).unwrap();
+    let card = &entries[0].cards[0];
+    assert!(!card.linked);
+    assert_eq!(card.fetched_at_ms, 123);
+    assert_eq!(card.rows[0].remaining, Some(1));
+    assert_eq!(
+        card.rows[0].title,
+        "数据结构https://example.invalid/doc 提取码：abcd"
+    );
+    let next = session.begin().unwrap();
+    assert!(
+        !serde_json::to_string(&next.exchanges())
+            .unwrap()
+            .contains("数据结构")
+    );
+    let file = fs::read(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
+    let excluded = b"opaque-local-only";
+    assert!(!file.windows(excluded.len()).any(|bytes| bytes == excluded));
+    let other = HistorySession::saved(&db, ALIAS, &id, "B", &account).unwrap();
+    let concurrent = other.begin().unwrap();
+    assert_eq!(concurrent.revision(), revision);
+    assert!(concurrent.matches(ALIAS, &id));
+    assert!(!concurrent.matches(OTHER, &id));
+    assert!(!concurrent.matches(ALIAS, "不同会话"));
+    concurrent.finish("继续查书", "已查完", 1, vec![]).unwrap();
+    assert_eq!(db.list().unwrap()[0].service, "B");
+
+    assert!(next.finish("迟到", "回执", 1, vec![]).is_err());
+    let current = session.begin().unwrap();
+
+    account.revoke();
+    assert!(current.check().is_err());
+    assert!(current.finish("迟到", "回执", 1, vec![]).is_err());
+    assert_eq!(db.messages(&id).unwrap().len(), 4);
+}
+
+#[test]
+fn completed_todo_reopens_outside_window_and_same_second_edit_breaks_link() {
+    let root = test_temp_dir("ai_link").unwrap();
+    let account = AccountFence::new(1);
+    let db = History::open(&root, ALIAS).unwrap();
+    let id = db.create("A", "待办").unwrap();
+    let store = AgendaStore::open_shared(&root, ALIAS, account.clone()).unwrap();
+    let now = super::super::now();
+    let item = todo();
+    store.create(item.clone()).unwrap();
+    let version = store.get_versioned(ALIAS, item.id).unwrap().unwrap();
+    db.append(&id, "A", 0, "建立待办", "已创建", 1).unwrap();
+    let meta = serde_json::json!({"cards":[{"kind":"Todo","fetched_at_ms":2,"rows":[],"link":{
+        "id":item.id,"updated_at":item.updated_at,"device_id":version.device_id,"sequence":version.sequence,"scope":"All"
+    }}]});
+    Connection::open(root.join(format!("ai/{ALIAS}.sqlite")))
+        .unwrap()
+        .execute(
+            "UPDATE turns SET local_meta=?1 WHERE conversation=?2",
+            (meta.to_string(), &id),
+        )
+        .unwrap();
+    for n in 1..=11 {
+        db.append(&id, "A", n, "无关问题", "无关回答", 1).unwrap();
+    }
+    drop(db);
+    let db = History::open(&root, ALIAS).unwrap();
+    let task = HistorySession::saved(&db, ALIAS, &id, "B", &account)
+        .unwrap()
+        .begin()
+        .unwrap();
+    let key = HistoryCardKey {
+        revision: task.revision(),
+        turn: 0,
+        card: 0,
+    };
+    assert_eq!(task.recheck(key, &store).unwrap().id, item.id);
+    let bytes = fs::read(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
+    let note = "仅本机备注".as_bytes();
+    assert!(!bytes.windows(note.len()).any(|w| w == note));
+
+    let foreign = AgendaStore::open(&root, OTHER).unwrap();
+    foreign.create(item.clone()).unwrap();
+    assert!(task.recheck(key, &foreign).is_err());
+    let mut changed = item.content.clone();
+    changed.notes = None;
+    store
+        .edit(item.id, AgendaEditScope::All, None, changed, None, now)
+        .unwrap();
+    assert!(task.recheck(key, &store).is_err());
+    db.delete(&id).unwrap();
+    assert!(task.recheck(key, &store).is_err());
+    assert!(store.get(item.id).unwrap().is_some());
+}
+
+fn todo() -> AgendaItem {
+    let now = super::super::now();
+    AgendaItem::new(
+        AgendaContent {
+            kind: AgendaKind::Task,
+            title: "预习".into(),
+            location: None,
+            notes: Some("仅本机备注".into()),
+            color: None,
+            start: None,
+            end: None,
+            all_day: false,
+            due: Some(now),
+            course_key: None,
+            course_name: None,
+        },
+        now,
+    )
+}

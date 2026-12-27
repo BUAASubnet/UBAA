@@ -2,14 +2,15 @@
 
 use std::collections::BTreeMap;
 use std::sync::{
-    Arc, RwLock,
+    Arc, Mutex,
     atomic::{AtomicU64, Ordering},
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::time::RealTimestamp;
 
 use super::{HttpMethod, HttpRequest, HttpResponse, HttpTransport, is_single_use_signin_request};
 
@@ -31,8 +32,39 @@ mod object_tests;
 const MAX_RESPONSE_BODY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_JUDGE_DETAIL_BODY_BYTES: usize = 16 * 1024 * 1024;
 
+const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(25);
+const SLEEP_GAP_THRESHOLD: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct ClientProfile {
+    connect_timeout: Duration,
+    read_timeout: Duration,
+    timeout: Duration,
+    #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+    tcp_user_timeout: Duration,
+}
+
+impl ClientProfile {
+    const ORDINARY: Self = Self {
+        connect_timeout: Duration::from_secs(8),
+        read_timeout: Duration::from_secs(12),
+        timeout: Duration::from_secs(30),
+        #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+        tcp_user_timeout: Duration::from_secs(12),
+    };
+
+    const IBUAA: Self = Self {
+        connect_timeout: Duration::from_secs(3),
+        read_timeout: Duration::from_secs(5),
+        timeout: Duration::from_secs(8),
+        #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+        tcp_user_timeout: Duration::from_secs(8),
+    };
+}
+
 #[derive(Debug)]
 pub(in crate::ports) struct TransportClients {
+    profile: ClientProfile,
     client: tokio::sync::OnceCell<reqwest::Client>,
     fast_connect_client: tokio::sync::OnceCell<reqwest::Client>,
     fast_single_attempt_client: tokio::sync::OnceCell<reqwest::Client>,
@@ -45,26 +77,39 @@ pub(in crate::ports) struct TransportClients {
 #[derive(Clone, Copy)]
 enum ClientKind {
     Ordinary {
-        connect_timeout: std::time::Duration,
+        fast_connect: bool,
         single_attempt: bool,
     },
     Object,
 }
 
 impl ClientKind {
-    fn build(self) -> Result<reqwest::Client> {
+    fn build(self, profile: ClientProfile) -> Result<reqwest::Client> {
         match self {
             Self::Ordinary {
-                connect_timeout,
+                fast_connect,
                 single_attempt,
             } => {
                 let mut builder = reqwest::Client::builder()
                     .redirect(reqwest::redirect::Policy::none())
                     // 只协商响应压缩；正文上限继续由流式解压后的累计字节数检查。
                     .gzip(true)
-                    .connect_timeout(connect_timeout)
-                    .timeout(std::time::Duration::from_secs(30))
+                    .pool_idle_timeout(Some(POOL_IDLE_TIMEOUT))
+                    .connect_timeout(if fast_connect {
+                        Duration::from_millis(1500)
+                    } else {
+                        profile.connect_timeout
+                    })
+                    .read_timeout(profile.read_timeout)
+                    .timeout(profile.timeout)
+                    .http2_keep_alive_interval(Some(Duration::from_secs(15)))
+                    .http2_keep_alive_timeout(Duration::from_secs(5))
+                    .http2_keep_alive_while_idle(true)
                     .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0");
+                #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+                {
+                    builder = builder.tcp_user_timeout(Some(profile.tcp_user_timeout));
+                }
                 if single_attempt {
                     builder = builder.retry(reqwest::retry::never());
                 }
@@ -81,6 +126,7 @@ impl ClientKind {
                 .redirect(reqwest::redirect::Policy::none())
                 .retry(reqwest::retry::never())
                 .gzip(false)
+                .pool_idle_timeout(Some(POOL_IDLE_TIMEOUT))
                 .connect_timeout(std::time::Duration::from_secs(10))
                 .timeout(std::time::Duration::from_mins(10))
                 .build()
@@ -97,8 +143,9 @@ impl ClientKind {
 }
 
 impl TransportClients {
-    fn empty() -> Self {
+    fn empty(profile: ClientProfile) -> Self {
         Self {
+            profile,
             client: tokio::sync::OnceCell::new(),
             fast_connect_client: tokio::sync::OnceCell::new(),
             fast_single_attempt_client: tokio::sync::OnceCell::new(),
@@ -118,7 +165,8 @@ impl TransportClients {
             #[cfg(test)]
             self.builds
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            tokio::task::spawn_blocking(move || kind.build())
+            let profile = self.profile;
+            tokio::task::spawn_blocking(move || kind.build(profile))
                 .await
                 .map_err(|_| {
                     UbaaError::new(
@@ -136,7 +184,7 @@ impl TransportClients {
         self.slot(
             &self.client,
             ClientKind::Ordinary {
-                connect_timeout: std::time::Duration::from_secs(10),
+                fast_connect: false,
                 single_attempt: false,
             },
         )
@@ -147,7 +195,7 @@ impl TransportClients {
         self.slot(
             &self.fast_connect_client,
             ClientKind::Ordinary {
-                connect_timeout: std::time::Duration::from_millis(1500),
+                fast_connect: true,
                 single_attempt: false,
             },
         )
@@ -159,7 +207,7 @@ impl TransportClients {
             self.slot(
                 &self.fast_single_attempt_client,
                 ClientKind::Ordinary {
-                    connect_timeout: std::time::Duration::from_millis(1500),
+                    fast_connect: true,
                     single_attempt: true,
                 },
             )
@@ -173,7 +221,7 @@ impl TransportClients {
         self.slot(
             &self.signin_client,
             ClientKind::Ordinary {
-                connect_timeout: std::time::Duration::from_secs(10),
+                fast_connect: false,
                 single_attempt: true,
             },
         )
@@ -192,6 +240,7 @@ impl TransportClients {
 
 #[derive(Debug)]
 struct VersionedClients {
+    last_activity: Option<RealTimestamp>,
     generation: u64,
     clients: Arc<TransportClients>,
 }
@@ -200,19 +249,34 @@ struct VersionedClients {
 #[derive(Clone, Debug)]
 pub struct ReqwestTransport {
     desired_generation: Arc<AtomicU64>,
-    state: Arc<RwLock<VersionedClients>>,
+    state: Arc<Mutex<VersionedClients>>,
+    #[cfg(test)]
+    now: Option<RealTimestamp>,
 }
 
 impl ReqwestTransport {
     /// 使用已验证的浏览器 User-Agent 构造生产客户端。
     #[must_use]
     pub fn new() -> Self {
+        Self::with_clients(TransportClients::empty(ClientProfile::ORDINARY))
+    }
+
+    /// 为 ibuaa 快速认证使用独立的短超时连接池。
+    #[must_use]
+    pub fn for_ibuaa() -> Self {
+        Self::with_clients(TransportClients::empty(ClientProfile::IBUAA))
+    }
+
+    fn with_clients(clients: TransportClients) -> Self {
         Self {
             desired_generation: Arc::new(AtomicU64::new(0)),
-            state: Arc::new(RwLock::new(VersionedClients {
+            state: Arc::new(Mutex::new(VersionedClients {
                 generation: 0,
-                clients: Arc::new(TransportClients::empty()),
+                last_activity: None,
+                clients: Arc::new(clients),
             })),
+            #[cfg(test)]
+            now: None,
         }
     }
 
@@ -223,48 +287,81 @@ impl ReqwestTransport {
         signin_client: reqwest::Client,
         object_client: reqwest::Client,
     ) -> Self {
-        Self {
-            desired_generation: Arc::new(AtomicU64::new(0)),
-            state: Arc::new(RwLock::new(VersionedClients {
-                generation: 0,
-                clients: Arc::new(TransportClients {
-                    client: tokio::sync::OnceCell::new_with(Some(client)),
-                    fast_connect_client: tokio::sync::OnceCell::new_with(Some(fast_connect_client)),
-                    fast_single_attempt_client: tokio::sync::OnceCell::new(),
-                    signin_client: tokio::sync::OnceCell::new_with(Some(signin_client)),
-                    object_client: tokio::sync::OnceCell::new_with(Some(object_client)),
-                    builds: std::sync::atomic::AtomicUsize::new(0),
-                }),
-            })),
-        }
+        Self::with_clients(TransportClients {
+            client: tokio::sync::OnceCell::new_with(Some(client)),
+            fast_connect_client: tokio::sync::OnceCell::new_with(Some(fast_connect_client)),
+            signin_client: tokio::sync::OnceCell::new_with(Some(signin_client)),
+            object_client: tokio::sync::OnceCell::new_with(Some(object_client)),
+            ..TransportClients::empty(ClientProfile::ORDINARY)
+        })
     }
 
     pub(in crate::ports) fn current_clients(&self) -> Arc<TransportClients> {
-        let target = self.desired_generation.load(Ordering::Acquire);
-        {
-            let guard = self
-                .state
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if guard.generation == target {
-                return Arc::clone(&guard.clients);
-            }
-        }
-        let fresh = Arc::new(TransportClients::empty());
         let mut guard = self
             .state
-            .write()
+            .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if guard.generation < target {
+        #[cfg(test)]
+        let now = self.now.unwrap_or_else(RealTimestamp::now);
+        #[cfg(not(test))]
+        let now = RealTimestamp::now();
+        // 清醒状态下由 hyper 连接池按单调时钟淘汰超过 25s 的空闲连接，保留温 TLS 客户端；
+        // 仅当系统休眠导致单调时钟滞后于挂钟（或挂钟大幅回拨）时才轮换整个客户端池。
+        if let Some(last) = guard.last_activity.replace(now)
+            && (now
+                .sleep_gap_since(last)
+                .is_none_or(|gap| gap > SLEEP_GAP_THRESHOLD)
+                || (last.is_expired_at(now, POOL_IDLE_TIMEOUT)
+                    && now.mono_elapsed_since(last) <= POOL_IDLE_TIMEOUT))
+        {
+            self.reset_connections();
+        }
+        let target = self.desired_generation.load(Ordering::Acquire);
+        if guard.generation != target {
             guard.generation = target;
-            guard.clients = fresh;
+            guard.clients = Arc::new(TransportClients::empty(guard.clients.profile));
         }
         Arc::clone(&guard.clients)
     }
 
+    fn retire_if_current(&self, failed: &Arc<TransportClients>) {
+        let guard = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if Arc::ptr_eq(&guard.clients, failed) {
+            // 同一代已有重置请求时，交给 current_clients 按需重建。
+            let _ = self.desired_generation.compare_exchange(
+                guard.generation,
+                guard.generation.wrapping_add(1),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+        }
+    }
+
+    fn retire_on_fault(
+        &self,
+        clients: &Arc<TransportClients>,
+        connect: bool,
+        reason: diagnostic::FailureReason,
+    ) {
+        use diagnostic::FailureReason::{
+            BrokenPipe, ConnectionAborted, ConnectionReset, Timeout, UnexpectedEof,
+        };
+        if !connect
+            && matches!(
+                reason,
+                UnexpectedEof | ConnectionReset | ConnectionAborted | BrokenPipe | Timeout
+            )
+        {
+            self.retire_if_current(clients);
+        }
+    }
+
     async fn execute_school_request(
         &self,
-        clients: &TransportClients,
+        clients: &Arc<TransportClients>,
         use_fast_connect: bool,
         request: HttpRequest,
     ) -> Result<HttpResponse> {
@@ -276,7 +373,19 @@ impl ReqwestTransport {
             clients.client().await?
         };
         let body_limit = response_body_limit(request.method, &request.url);
-        execute_with_client(client, request, body_limit).await
+        execute_attempt(client, request, body_limit, Some((self, clients))).await
+    }
+}
+
+/// 读取取消时丢弃整个 HTTP Future，包括连接、发送和响应体读取。已交付的业务写入独立收尾。
+pub(crate) async fn execute_cancellable_read(
+    request: impl Future<Output = Result<HttpResponse>>,
+    cancelled: impl Future<Output = UbaaError>,
+) -> Result<HttpResponse> {
+    tokio::select! {
+        biased;
+        error = cancelled => Err(error),
+        response = request => response,
     }
 }
 
@@ -308,6 +417,7 @@ impl HttpTransport for ReqwestTransport {
             builder = builder.header(name, value);
         }
         let response = builder.body(request.body).send().await.map_err(|error| {
+            self.retire_on_fault(&clients, error.is_connect(), diagnostic::classify(&error));
             let err = transport_error(&error);
             if error.is_connect() {
                 err.with_zero_byte_connect_failure()
@@ -331,9 +441,10 @@ impl HttpTransport for ReqwestTransport {
         }
         sink.receive(
             head,
-            response
-                .bytes_stream()
-                .map_err(|error| transport_error(&error)),
+            response.bytes_stream().map_err(|error| {
+                self.retire_on_fault(&clients, error.is_connect(), diagnostic::classify(&error));
+                transport_error(&error)
+            }),
         )
         .await
     }
@@ -364,7 +475,7 @@ impl HttpTransport for ReqwestTransport {
     }
 
     async fn execute_write(&self, request: HttpRequest) -> Result<HttpResponse> {
-        self.execute_write_checked(request, &|| Ok(None)).await
+        self.execute_write_checked(request, &|| Ok(())).await
     }
 
     async fn execute_write_checked(
@@ -377,7 +488,8 @@ impl HttpTransport for ReqwestTransport {
             .single_attempt_client(crate::facade::operation_control::fast_connect())
             .await?;
         let body_limit = response_body_limit(request.method, &request.url);
-        super::start_checked_write(execute_with_client(client, request, body_limit), permit).await?
+        permit()?;
+        execute_attempt(client, request, body_limit, Some((self, &clients))).await
     }
 
     fn reset_connections(&self) {
@@ -390,6 +502,31 @@ pub(crate) async fn execute_with_client(
     client: &reqwest::Client,
     request: HttpRequest,
     body_limit: usize,
+) -> Result<HttpResponse> {
+    execute_attempt(client, request, body_limit, None).await
+}
+
+type AttemptPool<'a> = (&'a ReqwestTransport, &'a Arc<TransportClients>);
+
+fn attempt_error(
+    pool: Option<AttemptPool<'_>>,
+    stage: diagnostic::TransportStage,
+    error: &reqwest::Error,
+    elapsed: Duration,
+) -> UbaaError {
+    diagnostic::record_reqwest_failure(stage, error, elapsed);
+    let reason = diagnostic::classify(error);
+    if let Some((transport, clients)) = pool {
+        transport.retire_on_fault(clients, error.is_connect(), reason);
+    }
+    transport_error(error).with_diagnostic(stage.as_str(), reason.as_str())
+}
+
+async fn execute_attempt(
+    client: &reqwest::Client,
+    request: HttpRequest,
+    body_limit: usize,
+    pool: Option<AttemptPool<'_>>,
 ) -> Result<HttpResponse> {
     let started = Instant::now();
     let method = match request.method {
@@ -413,13 +550,12 @@ pub(crate) async fn execute_with_client(
             connect = error.is_connect(),
             "HTTP 请求发送失败"
         );
-        diagnostic::record_reqwest_failure(
+        let err = attempt_error(
+            pool,
             diagnostic::TransportStage::Send,
             &error,
             started.elapsed(),
         );
-        let err =
-            transport_error(&error).with_diagnostic("send", diagnostic::classify(&error).as_str());
         if error.is_connect() {
             err.with_zero_byte_connect_failure()
         } else {
@@ -437,7 +573,7 @@ pub(crate) async fn execute_with_client(
                 .push(value.to_string());
         }
     }
-    let body = collect_response_body(&mut response, started, body_limit).await?;
+    let body = collect_attempt_body(&mut response, started, body_limit, pool).await?;
     tracing::debug!(
         target: "ubaa::transport",
         status = status,
@@ -492,33 +628,42 @@ async fn collect_response_body(
     started: Instant,
     limit: usize,
 ) -> Result<Vec<u8>> {
-    if response
+    collect_attempt_body(response, started, limit, None).await
+}
+
+async fn collect_attempt_body(
+    response: &mut reqwest::Response,
+    started: Instant,
+    limit: usize,
+    pool: Option<AttemptPool<'_>>,
+) -> Result<Vec<u8>> {
+    let status = response.status().as_u16();
+    if let Some(length) = response
         .content_length()
-        .is_some_and(|length| length > limit as u64)
+        .filter(|&length| length > limit as u64)
     {
         diagnostic::record_known_failure(
             diagnostic::TransportStage::Receive,
             diagnostic::FailureReason::ResponseTooLarge,
             started.elapsed(),
         );
-        return Err(response_too_large());
+        return Err(response_too_large(status, length));
     }
 
     let mut body = Vec::new();
     loop {
         let chunk = response.chunk().await.map_err(|error| {
-            diagnostic::record_reqwest_failure(
+            attempt_error(
+                pool,
                 diagnostic::TransportStage::Receive,
                 &error,
                 started.elapsed(),
-            );
-            transport_error(&error)
-                .with_diagnostic("receive", diagnostic::classify(&error).as_str())
+            )
         })?;
         let Some(chunk) = chunk else {
             break;
         };
-        if let Err(error) = append_bounded(&mut body, &chunk, limit) {
+        if let Err(error) = append_bounded(&mut body, &chunk, limit, status) {
             diagnostic::record_known_failure(
                 diagnostic::TransportStage::Receive,
                 diagnostic::FailureReason::ResponseTooLarge,
@@ -530,26 +675,29 @@ async fn collect_response_body(
     Ok(body)
 }
 
-fn append_bounded(body: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<()> {
-    let new_len = body
-        .len()
-        .checked_add(chunk.len())
-        .ok_or_else(|| response_too_large())?;
-    if new_len > limit {
-        return Err(response_too_large());
+fn append_bounded(body: &mut Vec<u8>, chunk: &[u8], limit: usize, status: u16) -> Result<()> {
+    let new_len = body.len() as u64 + chunk.len() as u64;
+    if new_len > limit as u64 {
+        return Err(response_too_large(status, new_len));
     }
     body.extend_from_slice(chunk);
     Ok(())
 }
 
 #[track_caller]
-fn response_too_large() -> UbaaError {
+fn response_too_large(status: u16, bytes: u64) -> UbaaError {
     UbaaError::new(
         ErrorCode::UpstreamChanged,
         ErrorKind::Upstream,
         false,
         "上游响应体超过允许大小",
     )
+    .with_diagnostic(
+        "receive",
+        diagnostic::FailureReason::ResponseTooLarge.as_str(),
+    )
+    .with_http_status(status)
+    .with_response_bytes(bytes)
 }
 
 #[track_caller]
@@ -576,3 +724,68 @@ mod tests;
 
 #[path = "reqwest_object.rs"]
 mod object;
+
+#[cfg(test)]
+mod retirement_tests {
+    use super::diagnostic::FailureReason::*;
+    use super::*;
+
+    #[test]
+    fn only_active_connection_faults_retire_the_pool() {
+        for reason in [
+            UnexpectedEof,
+            ConnectionReset,
+            ConnectionAborted,
+            BrokenPipe,
+            Timeout,
+        ] {
+            let transport = ReqwestTransport::new();
+            let clients = transport.current_clients();
+            transport.retire_on_fault(&clients, true, reason);
+            assert_eq!(transport.desired_generation.load(Ordering::Acquire), 0);
+            transport.retire_on_fault(&clients, false, reason);
+            assert!(!Arc::ptr_eq(&clients, &transport.current_clients()));
+        }
+        let transport = ReqwestTransport::new();
+        let clients = transport.current_clients();
+        for reason in [ConnectionRefused, Connect, Status, ResponseTooLarge, Decode] {
+            transport.retire_on_fault(&clients, false, reason);
+        }
+        assert!(Arc::ptr_eq(&clients, &transport.current_clients()));
+    }
+
+    #[test]
+    fn concurrent_and_late_failures_retire_only_one_generation() {
+        let transport = ReqwestTransport::new();
+        let clients = transport.current_clients();
+        let barrier = std::sync::Barrier::new(10);
+        std::thread::scope(|scope| {
+            for _ in 0..10 {
+                scope.spawn(|| {
+                    barrier.wait();
+                    transport.retire_if_current(&clients);
+                });
+            }
+        });
+        assert_eq!(transport.desired_generation.load(Ordering::Acquire), 1);
+        let next = transport.current_clients();
+        assert!(!Arc::ptr_eq(&clients, &next));
+        transport.retire_if_current(&clients);
+        assert_eq!(transport.desired_generation.load(Ordering::Acquire), 1);
+        assert!(Arc::ptr_eq(&next, &transport.current_clients()));
+    }
+
+    #[tokio::test]
+    async fn connect_error_keeps_pool() {
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let transport =
+            ReqwestTransport::from_clients(client.clone(), client.clone(), client.clone(), client);
+        let clients = transport.current_clients();
+        let error = transport
+            .execute(HttpRequest::get("http://127.0.0.1:0/"))
+            .await
+            .unwrap_err();
+        assert!(error.is_zero_byte_connect_failure());
+        assert!(Arc::ptr_eq(&clients, &transport.current_clients()));
+    }
+}

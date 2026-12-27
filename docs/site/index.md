@@ -39,7 +39,7 @@ features:
     link: /tech/data-and-privacy
     linkText: 数据与隐私说明
   - title: 多平台与命令模式
-    details: 适配手机、平板和桌面，桌面命令与应用共用账号、缓存和日程。
+    details: 适配手机、平板和桌面，桌面安装包附带独立的 ubaa-cli 命令与本机 MCP 服务。
     link: /features/command
     linkText: 桌面命令模式
 ---

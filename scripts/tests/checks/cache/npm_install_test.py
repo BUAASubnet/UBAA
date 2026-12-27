@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""检查锁文件未变化时复用 npm 安装，并在 CI 重新安装。"""
+"""本地和 CI 在锁文件未变化时复用 npm 安装。"""
 import os
 from pathlib import Path
 import subprocess
@@ -49,10 +49,10 @@ class NpmInstallTest(unittest.TestCase):
         self.assertEqual(self.install().returncode, 0)
         self.assertEqual(len(self.calls()), 2)
 
-    def test_ci_always_runs_npm_ci_even_when_marker_is_current(self):
+    def test_ci_reuses_current_install(self):
         self.assertEqual(self.install().returncode, 0)
         self.assertEqual(self.install(ci=True).returncode, 0)
-        self.assertEqual(len(self.calls()), 2)
+        self.assertEqual(len(self.calls()), 1)
 
     def test_failed_install_does_not_mark_dependencies_current(self):
         self.npm.write_text('#!/bin/sh\nexit 9\n')

@@ -1,0 +1,245 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_test_support/privacy.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+
+import '../../support/host_harness.dart';
+
+const _accountHex = 'b1c2d3e4f5a678901234567890abcdef';
+
+final class _HostAgendaBackend implements AgendaBackend {
+  bool active = false;
+
+  @override
+  Future<void> openAccount(String accountId) async {
+    active = true;
+  }
+
+  @override
+  Future<void> deactivate() async {
+    active = false;
+  }
+
+  @override
+  Future<AgendaQueryResult> query(AgendaQuery query) async {
+    if (!active) throw const AgendaException(AgendaFailure.inactive);
+    return AgendaQueryResult(
+      entries: [
+        AgendaEntry(
+          school: SchoolAgendaItem(
+            key: SchoolAgendaKey(source: 'schedule', upstreamId: 'c-host-1'),
+            timing: AgendaTiming(
+              kind: AgendaTimingKind.period,
+              start: AgendaTime(
+                rfc3339: '2026-11-02T08:00:00+08:00',
+                timezone: 'Asia/Shanghai',
+              ),
+              end: AgendaTime(
+                rfc3339: '2026-11-02T09:35:00+08:00',
+                timezone: 'Asia/Shanghai',
+              ),
+            ),
+            title: '编译原理',
+            subtitle: '周一 1-2 节',
+            location: '主M301',
+            statusLabel: '',
+            upstreamStatus: AgendaUpstreamStatus(
+              feature: AgendaFeature.schedule,
+              completed: false,
+            ),
+            navigation: AgendaNavigation(feature: AgendaFeature.schedule),
+            homeTodo: false,
+          ),
+          timing: AgendaTiming(
+            kind: AgendaTimingKind.period,
+            start: AgendaTime(
+              rfc3339: '2026-11-02T08:00:00+08:00',
+              timezone: 'Asia/Shanghai',
+            ),
+            end: AgendaTime(
+              rfc3339: '2026-11-02T09:35:00+08:00',
+              timezone: 'Asia/Shanghai',
+            ),
+          ),
+          soon: false,
+          completed: false,
+          hidden: false,
+        ),
+      ],
+      sources: const [],
+    );
+  }
+
+  Future<bool> syncEnabled() async => false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _FakeGateway implements SystemCalendarGateway {
+  SystemCalendarPermissionStatus permission =
+      SystemCalendarPermissionStatus.notDetermined;
+  bool grantOnRequest = true;
+  final Map<String, SystemCalendarInfo> calendars = {
+    'personal': const SystemCalendarInfo(
+      id: 'personal',
+      name: '个人',
+      accountName: 'iCloud',
+    ),
+  };
+  final Map<String, Map<String, SystemCalendarExistingEvent>> events = {};
+  int _calSeq = 1;
+  int _evtSeq = 1;
+
+  @override
+  Future<SystemCalendarPermissionStatus> permissionStatus() async => permission;
+
+  @override
+  Future<SystemCalendarPermissionStatus> requestPermission() async {
+    permission = grantOnRequest
+        ? SystemCalendarPermissionStatus.granted
+        : SystemCalendarPermissionStatus.denied;
+    return permission;
+  }
+
+  @override
+  Future<void> openAppSettings() async {}
+
+  @override
+  Future<List<SystemCalendarInfo>> listCalendars() async =>
+      calendars.values.toList();
+
+  @override
+  Future<String> createCalendar({
+    required String name,
+    required String accountName,
+    String? colorHex,
+  }) async {
+    final id = 'ubaa-${_calSeq++}';
+    calendars[id] = SystemCalendarInfo(
+      id: id,
+      name: name,
+      accountName: accountName,
+    );
+    events[id] = {};
+    return id;
+  }
+
+  @override
+  Future<void> deleteCalendar(String calendarId) async {
+    calendars.remove(calendarId);
+    events.remove(calendarId);
+  }
+
+  @override
+  Future<List<SystemCalendarExistingEvent>> listEvents(
+    String calendarId,
+    DateTime start,
+    DateTime end,
+  ) async => (events[calendarId]?.values ?? const []).toList();
+
+  @override
+  Future<String> createEvent(
+    String calendarId,
+    SystemCalendarEventDraft event,
+  ) async {
+    final id = 'e-${_evtSeq++}';
+    events.putIfAbsent(calendarId, () => {})[id] = SystemCalendarExistingEvent(
+      eventId: id,
+      title: event.title,
+      start: event.start,
+      end: event.end,
+      isAllDay: event.isAllDay,
+      location: event.location,
+      description: event.description,
+    );
+    return id;
+  }
+
+  @override
+  Future<void> updateEvent(
+    String calendarId,
+    String eventId,
+    SystemCalendarEventDraft event,
+  ) async {
+    events[calendarId]![eventId] = SystemCalendarExistingEvent(
+      eventId: eventId,
+      title: event.title,
+      start: event.start,
+      end: event.end,
+      isAllDay: event.isAllDay,
+      location: event.location,
+      description: event.description,
+    );
+  }
+
+  @override
+  Future<void> deleteEvent(String calendarId, String eventId) async {
+    events[calendarId]?.remove(eventId);
+  }
+}
+
+void main() {
+  testWidgets('宿主开关系统日历单向同步：授权后写入专属日历，关闭时清理专属日历', (tester) async {
+    final gateway = _FakeGateway();
+    final store = PreferencesSystemCalendarSyncStore(
+      scope: 'host-test',
+      values: MemoryPreferenceValues(),
+    );
+    final client = FakeBridgeSessionClient(accountId: _accountHex)
+      ..savedSession = true
+      ..fakeAgendaBackend = _HostAgendaBackend()
+      ..localCoreData[CoreSlotId.scheduleTerms] = const ReadResult<List<Term>>(
+        data: [
+          Term(
+            itemCode: '2026-2027-1',
+            itemName: '2026年秋季',
+            selected: true,
+            itemIndex: 0,
+          ),
+        ],
+      );
+    final accounts = MemoryLocalAccountStore(
+      initialAccount: const LocalAccount(id: _accountHex, username: '22379999'),
+    );
+
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: FakeBridgeAdapter(
+          openClientFactory: () => client,
+          accountClientFactory: (_, _) => client,
+        ),
+        localAccountStore: accounts,
+        credentialVault: MemoryCredentialVault(),
+        preferenceValues: acceptedPrivacyPreferences(),
+        initialDestination: UiDestination.agenda,
+        systemCalendarGateway: gateway,
+        systemCalendarStore: store,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    final calAccess = shell.host.agenda.systemCalendar;
+    expect(calAccess, isNotNull);
+
+    await calAccess!.setEnabled(true);
+    await tester.pumpAndSettle();
+
+    expect(calAccess.state.value.settings.enabled, isTrue);
+    expect(calAccess.state.value.phase, SystemCalendarSyncPhase.synced);
+    expect(calAccess.state.value.syncedCount, 1);
+    final ubaaCalId = calAccess.state.value.settings.calendarId;
+    expect(ubaaCalId, isNotNull);
+    expect(gateway.events[ubaaCalId]!.values.single.title, '编译原理');
+
+    // 关闭开关应删除 UBAA 专属日历，同时保留用户自己的日历。
+    await calAccess.setEnabled(false);
+    await tester.pumpAndSettle();
+    expect(calAccess.state.value.settings.enabled, isFalse);
+    expect(gateway.calendars.keys, ['personal']);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+}

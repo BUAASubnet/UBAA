@@ -30,6 +30,7 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 网络、认证作用域冲突或准备交互页失败时返回错误。
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn prepare_interactive_login(
         &self,
         username: String,
@@ -65,16 +66,12 @@ impl UbaaClient {
             .verified_login
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        if self.is_readonly_fork {
-            return Err(UbaaError::invalid_input("只读派生实例不能发起交互登录"));
-        }
         self.check_school_requests()?;
         login.claim_preparation()?;
         let diagnostic_generation = self
             .raw_diagnostics
             .begin_interactive(previous_generation, || login.is_active());
         self.guard_latest_session_ownership()?;
-        self.invalidate_read_recovery_batch();
         self.reset_campus_preference_for_login(login.username());
         {
             let mut inner = self.interactive.inner.lock().await;
@@ -84,7 +81,7 @@ impl UbaaClient {
             inner.current_login = Some(login.clone());
         }
         let changing_account = self.login_changes_account(login.username());
-        let in_place = !changing_account && self.shared_account_guard().is_some();
+        let in_place = !changing_account && self.account_fence().is_some();
         if changing_account {
             self.clear_account_for_login().await?;
         } else if !in_place {
@@ -129,9 +126,6 @@ impl UbaaClient {
         answers: Vec<CaptchaAnswer>,
     ) -> Result<InteractiveLoginOutcome> {
         self.ensure_interactive(login).await?;
-        if self.is_readonly_fork {
-            return Err(UbaaError::invalid_input("只读派生实例不能发起交互登录"));
-        }
         self.check_school_requests()?;
         if input.username.trim() != login.username() || input.password.expose_secret().is_empty() {
             return Err(invalid_interaction());
@@ -145,7 +139,6 @@ impl UbaaClient {
             .context
             .take()
             .ok_or_else(invalid_interaction)?;
-        self.invalidate_read_recovery_batch();
         let mut frames = [None, None];
         for (index, frame) in frames.iter_mut().enumerate() {
             self.ensure_interactive_active(login)?;
@@ -204,7 +197,7 @@ impl UbaaClient {
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
         let mut runtime = self.interactive_route_runtime(route, &context.routes[index]);
-        let attempt = context.route_diagnostics(index, &mut runtime).clone();
+        let attempt = context.route_diagnostics(index, &mut runtime);
         runtime.set_interactive_login_scope(Some(login.clone()));
         let mut auth = self.auth_tree.l1_gate(route).workflow.lock().await;
         let result = attempt
@@ -228,7 +221,7 @@ impl UbaaClient {
                 Ok(None)
             }
             Ok(InteractiveSubmission::Rejected(page)) => {
-                context.routes[index].diagnostics = None;
+                context.fail_route_diagnostics(index, None);
                 let frame = self
                     .apply_interactive_preparation(
                         context,
@@ -245,7 +238,7 @@ impl UbaaClient {
                 Ok(frame)
             }
             Err(error) => {
-                context.routes[index].diagnostics = None;
+                context.fail_route_diagnostics(index, Some(&error));
                 context.routes[index].error = Some(safe_interactive_error(&error));
                 Ok(None)
             }
@@ -261,7 +254,7 @@ impl UbaaClient {
     ) -> Result<()> {
         let route = route_at(index);
         let mut runtime = self.interactive_route_runtime(route, &context.routes[index]);
-        let attempt = context.route_diagnostics(index, &mut runtime).clone();
+        let attempt = context.route_diagnostics(index, &mut runtime);
         runtime.set_interactive_login_scope(Some(login.clone()));
         let mut auth = self.auth_tree.l1_gate(route).workflow.lock().await;
         let result = attempt
@@ -278,7 +271,7 @@ impl UbaaClient {
                     .await?;
             }
             Err(error) => {
-                context.routes[index].diagnostics = None;
+                context.fail_route_diagnostics(index, Some(&error));
                 context.routes[index].state = InteractiveRouteState::Failed;
                 context.routes[index].error = Some(safe_interactive_error(&error));
             }
@@ -320,9 +313,6 @@ impl UbaaClient {
         route: ConnectionMode,
     ) -> Result<InteractiveLoginOutcome> {
         self.ensure_interactive(login).await?;
-        if self.is_readonly_fork {
-            return Err(UbaaError::invalid_input("只读派生实例不能发起交互登录"));
-        }
         self.check_school_requests()?;
         let index = route_index(route);
         let mut context = {
@@ -414,7 +404,8 @@ impl UbaaClient {
                 .await
                 .map_err(|failure| failure.error)?;
             if !pin_ready_route
-                && resolution.diagnostic.network == crate::connection::NetworkState::Campus
+                && resolution.resolution.diagnostic.network
+                    == crate::connection::NetworkState::Campus
                 && selected_route != ConnectionMode::Direct
             {
                 return Err(UbaaError::authentication_required(
@@ -471,6 +462,32 @@ impl UbaaClient {
             authenticated: true,
         });
         Ok(outcome)
+    }
+
+    /// 宿主激活账号后，仅接纳与该身份一致的登录记录。
+    pub async fn confirm_pending_login_diagnostics(&self, expected_identity: &str) {
+        let (login, matches) = {
+            let inner = self.interactive.inner.lock().await;
+            let (Some(login), Some(pending)) = (&inner.current_login, &inner.pending_diagnostics)
+            else {
+                return;
+            };
+            let matches = pending.routes.iter().flatten().any(|(profile, _)| {
+                super::verified_identity::login_identity(profile, expected_identity).is_some()
+            });
+            (login.clone(), matches)
+        };
+        self.finish_interactive_login_diagnostics(&login, matches)
+            .await;
+    }
+
+    /// 放弃宿主尚未接纳的交互登录记录。
+    pub async fn discard_pending_login_diagnostics(&self) {
+        let login = self.interactive.inner.lock().await.current_login.clone();
+        if let Some(login) = login {
+            self.finish_interactive_login_diagnostics(&login, false)
+                .await;
+        }
     }
 
     /// 只有仍有效的宿主登录句柄能确认对应的显式登录记录。
@@ -545,7 +562,7 @@ impl UbaaClient {
         let route = route_at(index);
         let login = context.login.clone();
         let mut runtime = self.interactive_route_runtime(route, &context.routes[index]);
-        let attempt = context.route_diagnostics(index, &mut runtime).clone();
+        let attempt = context.route_diagnostics(index, &mut runtime);
         runtime.set_interactive_login_scope(Some(login));
         let mut auth = self.auth_tree.l1_gate(route).workflow.lock().await;
         let result = attempt
@@ -562,7 +579,7 @@ impl UbaaClient {
                     .await
             }
             Err(error) => {
-                context.routes[index].diagnostics = None;
+                context.fail_route_diagnostics(index, Some(&error));
                 if context.routes[index].state != InteractiveRouteState::CaptchaRequired {
                     context.routes[index].state = InteractiveRouteState::Failed;
                 }
@@ -604,7 +621,7 @@ impl UbaaClient {
                 let login = context.login.clone();
                 let mut runtime =
                     self.interactive_route_runtime(route_at(index), &context.routes[index]);
-                let attempt = context.route_diagnostics(index, &mut runtime).clone();
+                let attempt = context.route_diagnostics(index, &mut runtime);
                 runtime.set_interactive_login_scope(Some(login));
                 let result = attempt
                     .scope(image::fetch_captcha_frame(&mut runtime, &page.id))
@@ -618,7 +635,7 @@ impl UbaaClient {
                         let now = self.interactive.now();
                         if let Err(error) = handle.ensure(&context.login, route_at(index), now) {
                             handle.consume();
-                            context.routes[index].diagnostics = None;
+                            context.fail_route_diagnostics(index, None);
                             context.routes[index].error = Some(safe_interactive_error(
                                 &error.with_auth_reason(crate::error::AuthReason::CaptchaExpired),
                             ));
@@ -629,7 +646,7 @@ impl UbaaClient {
                     }
                     Err(error) => {
                         handle.consume();
-                        context.routes[index].diagnostics = None;
+                        context.fail_route_diagnostics(index, None);
                         context.routes[index].error = Some(safe_interactive_error(&error));
                     }
                 }
@@ -745,10 +762,19 @@ impl UbaaClient {
 
     pub(super) async fn clear_interactive_context(&self) {
         self.interactive.cancellation.cancel();
+        self.auth_tree.cancel_l0b();
         self.clear_interactive_state().await;
     }
 
     pub(super) async fn clear_interactive_state(&self) {
+        if self.reset_interactive_state().await {
+            for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+                self.auth_tree.l1_gate(route).workflow.lock().await.clear();
+            }
+        }
+    }
+
+    pub(super) async fn reset_interactive_state(&self) -> bool {
         *self
             .verified_login
             .write()
@@ -761,10 +787,8 @@ impl UbaaClient {
         };
         if cleared {
             self.raw_diagnostics.discard_interactive();
-            for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-                self.auth_tree.l1_gate(route).workflow.lock().await.clear();
-            }
         }
+        cleared
     }
 
     /// 在空闲或异步返回后释放已经撤销的 Core 准备状态；不发网络请求。
@@ -798,7 +822,7 @@ impl UbaaClient {
     }
 
     /// 测试专用单调时钟注入，生产构造器始终使用 Instant。
-    #[cfg(feature = "test-contract")]
+    #[cfg(feature = "test-support")]
     #[doc(hidden)]
     pub fn set_interactive_clock(&self, clock: Arc<dyn Fn() -> std::time::Instant + Send + Sync>) {
         *self

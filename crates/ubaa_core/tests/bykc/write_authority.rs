@@ -1,13 +1,13 @@
 use std::sync::{Arc, Mutex};
+use ubaa_core::facade::testing::TestProbe;
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-    RouteConfig, RouteSessionSnapshot, SessionSnapshot, SessionStore,
+    DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
+    RouteSessionSnapshot,
 };
 use ubaa_core::facade::{
-    BykcActionResult, ConnectionMode, ErrorCode, ErrorKind, FeatureResult, NetworkState, Result,
-    RouteClient, UbaaClient, UbaaError,
+    BykcActionResult, ConnectionMode, ErrorCode, ErrorKind, Result, Routed, UbaaClient, UbaaError,
 };
 
 const SELECT_ALLOWED: &str = r#"{"status":"0","data":{"id":42,"courseName":"可选课程","courseStartDate":"2999-01-01 00:00:00","courseSelectStartDate":"2000-01-01 00:00:00","courseSelectEndDate":"2999-01-01 00:00:00","courseCurrentCount":1,"courseMaxCount":10,"selected":false}}"#;
@@ -37,14 +37,16 @@ impl CourseWrite {
     fn perform(
         self,
         runtime: &tokio::runtime::Runtime,
-        client: &mut RouteClient,
-    ) -> Result<FeatureResult<BykcActionResult>> {
-        runtime.block_on(async {
-            match self {
-                Self::Select => client.bykc_select_course(42).await,
-                Self::Deselect => client.bykc_deselect_course(42).await,
-            }
-        })
+        client: &mut ubaa_core::facade::UbaaClient,
+    ) -> Result<Routed<BykcActionResult>> {
+        runtime
+            .block_on(async {
+                match self {
+                    Self::Select => client.bykc_select_course(42).await,
+                    Self::Deselect => client.bykc_deselect_course(42).await,
+                }
+            })
+            .map_err(|error| error.error)
     }
 }
 
@@ -267,54 +269,6 @@ fn 博雅课程写已发送后_data_形状无效时结果未知() {
 }
 
 #[test]
-fn route_client_发送后会话变化不得覆盖确定结果或结果未知() {
-    for (case, response, expected_error) in [
-        (
-            "confirmed",
-            r#"{"status":"0","data":{"message":"ok"}}"#,
-            None,
-        ),
-        (
-            "outcome-unknown",
-            r#"{"status":"0"}"#,
-            Some((ErrorCode::OutcomeUnknown, false)),
-        ),
-    ] {
-        let root = std::env::temp_dir().join(format!(
-            "ubaa-bykc-route-post-send-mutation-{case}-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        let store = FileSessionStore::new(&root).unwrap();
-        store.save(&ready_session(1_001)).unwrap();
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let mut client = RouteClient::with_transport(
-            ConnectionMode::Direct,
-            PostSendMutationTransport {
-                inner: CourseActionTransport {
-                    requests: Arc::clone(&requests),
-                    detail: SELECT_ALLOWED.as_bytes().to_vec(),
-                    response: response.as_bytes().to_vec(),
-                },
-                mutation: PostSendSessionMutation::Single(store.clone()),
-            },
-            store,
-        )
-        .unwrap();
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-
-        let result = runtime.block_on(client.bykc_select_course(42));
-
-        assert_write_result(result.map(|value| value.data), expected_error, case);
-        assert_eq!(write_count(&requests, "/sscv/choseCourse"), 1, "{case}");
-        let _ = std::fs::remove_dir_all(root);
-    }
-}
-
-#[test]
 fn ubaa_client_发送后会话变化保持确定结果或结果未知() {
     for (case, response, expected_error) in [
         (
@@ -346,7 +300,7 @@ fn ubaa_client_发送后会话变化保持确定结果或结果未知() {
                     detail: SELECT_ALLOWED.as_bytes().to_vec(),
                     response: response.as_bytes().to_vec(),
                 },
-                mutation: PostSendSessionMutation::Dual(store.clone()),
+                store: store.clone(),
             },
             CourseActionTransport {
                 requests: Arc::clone(&unused_requests),
@@ -354,8 +308,8 @@ fn ubaa_client_发送后会话变化保持确定结果或结果未知() {
                 response: response.as_bytes().to_vec(),
             },
             store,
-            RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
-            NeverProbe,
+            Some(ubaa_core::facade::ConnectionMode::Direct),
+            TestProbe::Never,
         )
         .unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -398,15 +352,6 @@ fn write_count(requests: &Arc<Mutex<Vec<HttpRequest>>>, path: &str) -> usize {
         .count()
 }
 
-fn ready_session(last_activity: i64) -> SessionSnapshot {
-    SessionSnapshot {
-        mode: ConnectionMode::Direct,
-        cookies: Vec::new(),
-        authenticated_at: 1_000,
-        last_activity,
-    }
-}
-
 fn ready_route(last_activity: i64) -> RouteSessionSnapshot {
     RouteSessionSnapshot {
         cookies: Vec::new(),
@@ -423,7 +368,7 @@ fn exercise(
 ) -> (
     std::path::PathBuf,
     Vec<String>,
-    Result<FeatureResult<BykcActionResult>>,
+    Result<Routed<BykcActionResult>>,
 ) {
     let root = std::env::temp_dir().join(format!(
         "ubaa-bykc-core-authority-{}-{case}-{}",
@@ -433,24 +378,27 @@ fn exercise(
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .unwrap();
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        CourseActionTransport {
+    let mut client = {
+        let http = CourseActionTransport {
             requests: Arc::clone(&requests),
             detail: detail.as_bytes().to_vec(),
             response: response.as_bytes().to_vec(),
-        },
-        store,
-    )
-    .unwrap();
+        };
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -499,24 +447,7 @@ impl HttpTransport for CourseActionTransport {
 #[derive(Clone)]
 struct PostSendMutationTransport {
     inner: CourseActionTransport,
-    mutation: PostSendSessionMutation,
-}
-
-#[derive(Clone)]
-enum PostSendSessionMutation {
-    Single(FileSessionStore),
-    Dual(FileSessionStore),
-}
-
-impl PostSendSessionMutation {
-    fn apply(&self) -> Result<()> {
-        match self {
-            Self::Single(store) => store.save(&ready_session(2_001)),
-            Self::Dual(store) => store
-                .save_dual(&DualSessionSnapshot::new(Some(ready_route(2_001)), None))
-                .map(|_| ()),
-        }
-    }
+    store: FileSessionStore,
 }
 
 #[async_trait]
@@ -526,17 +457,10 @@ impl HttpTransport for PostSendMutationTransport {
             url::Url::parse(&request.url).is_ok_and(|url| url.path() == "/sscv/choseCourse");
         let response = self.inner.execute(request).await?;
         if is_write {
-            self.mutation.apply()?;
+            self.store
+                .save_dual(&DualSessionSnapshot::new(Some(ready_route(2_001)), None))?;
         }
         Ok(response)
-    }
-}
-
-struct NeverProbe;
-
-impl GatewayProbe for NeverProbe {
-    fn probe(&self, _budget: std::time::Duration) -> NetworkState {
-        panic!("固定路线不得执行网关探测")
     }
 }
 

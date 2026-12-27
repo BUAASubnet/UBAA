@@ -21,5 +21,6 @@ if [[ "$test_path" == *'..'* || ! -e "$package_dir/$test_path" ]]; then
 fi
 flutter_root=${UBAA_FLUTTER_HOME:?请设置 UBAA_FLUTTER_HOME 为锁定 Flutter SDK 的绝对路径}
 bash "$repo_root/scripts/check/flutter-toolchains.sh" official
+ubaa_clear_git_context
 cd "$package_dir"
 exec "$flutter_root/bin/flutter" test --no-pub "$test_path"

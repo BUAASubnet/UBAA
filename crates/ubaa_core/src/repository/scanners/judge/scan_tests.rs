@@ -159,7 +159,7 @@ fn assert_resource_event(events: &mut CoreEventReceiver, final_batch: bool, seq:
 
 #[tokio::test]
 async fn 希冀冷启动三批落盘且每批跨连接可见() {
-    let root = crate::test_tmp::test_temp_dir("judge-scan-progress").unwrap();
+    let root = ubaa_test_support::test_temp_dir("judge-scan-progress").unwrap();
     let fixture = Arc::new(JudgeFixture {
         pause_later_courses: true,
         ..Default::default()
@@ -199,7 +199,7 @@ async fn 希冀列表与详情遇认证失效_会话冲突_校园网拦截立即
         UbaaError::campus_network_required(200),
     ] {
         for on_detail in [false, true] {
-            let root = crate::test_tmp::test_temp_dir("judge-scan-fatal").unwrap();
+            let root = ubaa_test_support::test_temp_dir("judge-scan-fatal").unwrap();
             let fixture = Arc::new(JudgeFixture {
                 fault: Some(JudgeFault {
                     on_detail,
@@ -237,7 +237,7 @@ async fn 希冀列表与详情遇认证失效_会话冲突_校园网拦截立即
 
 #[tokio::test]
 async fn 希冀单课程失败保留旧摘要并记录失败子域() {
-    let root = crate::test_tmp::test_temp_dir("judge-scan-subscope").unwrap();
+    let root = ubaa_test_support::test_temp_dir("judge-scan-subscope").unwrap();
     let fixture = Arc::new(JudgeFixture::default());
     let (mut runtime, auth, repo, mut events) = setup(&root, fixture.clone());
     let fence = repo.begin_fence().unwrap().unwrap();

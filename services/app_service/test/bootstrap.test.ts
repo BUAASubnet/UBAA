@@ -1,11 +1,15 @@
-import { createWaitContext, env, waitOnWaitContext } from "./runtime";
 import { beforeEach, expect, it } from "vitest";
 import announcementVersions from "../../../fixtures/app_service/announcement_versions.json";
-import worker from "../src/index";
 import {
   APP_SERVICE_SCHEMA_VERSION,
   validateBootstrapResponse,
 } from "../src/schema";
+import {
+  bootstrapCache,
+  contentState,
+  getServerUrl,
+  startServer,
+} from "./runtime";
 
 const github = {
   latest_version: "2.1.0+15",
@@ -24,40 +28,28 @@ const makeAnnouncement = (sequence: number, fields: object = {}) => ({
   ...fields,
 });
 
-async function putConfig(channels: object, announcements: object[] = []) {
-  await Promise.all([
-    env.APP_CONFIG.put("channels", JSON.stringify(channels)),
-    env.APP_CONFIG.put("announcements", JSON.stringify(announcements)),
-  ]);
+function setConfig(channels: unknown, announcements: unknown = []) {
+  contentState.channels = channels;
+  contentState.announcements = announcements;
 }
 
-let origin: string;
-
 beforeEach(() => {
-  origin = `https://${crypto.randomUUID()}.invalid`;
+  bootstrapCache.clear();
+  setConfig(null, []);
 });
 
 async function send(
   query = `schema=${APP_SERVICE_SCHEMA_VERSION}&platform=android&channel=github&version=2.0.0%2B12`,
   headers?: HeadersInit,
 ) {
-  const ctx = createWaitContext();
-  const response = await worker.fetch(
-    new Request(`${origin}/v1/bootstrap?${query}`, { headers }),
-    env,
-    ctx,
-  );
+  const baseUrl = await getServerUrl();
+  const response = await fetch(`${baseUrl}/v1/bootstrap?${query}`, { headers });
   const payload: unknown = await response.json().catch(() => null);
-  await waitOnWaitContext(ctx);
   return { response, payload };
 }
 
 it("无渠道配置返回 unknown，同时保留符合条件的公告", async () => {
-  await env.APP_CONFIG.delete("channels");
-  await env.APP_CONFIG.put(
-    "announcements",
-    JSON.stringify([makeAnnouncement(1)]),
-  );
+  setConfig(null, [makeAnnouncement(1)]);
   const { response, payload } = await send();
   expect(response.status).toBe(200);
   expect(payload).toEqual({
@@ -74,8 +66,30 @@ it("无渠道配置返回 unknown，同时保留符合条件的公告", async ()
   expect(validateBootstrapResponse(payload)).toBe(true);
 });
 
+it("缓存未命中时单次读取配置", async () => {
+  let reads = 0;
+  const server = await startServer({
+    loadContent: async () => {
+      reads += 1;
+      return { channels: { github }, announcements: [] };
+    },
+  });
+  try {
+    const query = `schema=${APP_SERVICE_SCHEMA_VERSION}&platform=android&channel=github&version=2.0.0%2B12`;
+    expect((await fetch(`${server.url}/v1/bootstrap?${query}`)).status).toBe(
+      200,
+    );
+    expect((await fetch(`${server.url}/v1/bootstrap?${query}`)).status).toBe(
+      200,
+    );
+    expect(reads).toBe(1);
+  } finally {
+    await server.close();
+  }
+});
+
 it("按版本决定更新状态，并按平台覆盖渠道配置", async () => {
-  await putConfig({
+  setConfig({
     github: {
       ...github,
       platforms: { android: { min_supported_version: "2.0.0+13" } },
@@ -113,7 +127,7 @@ it.each([
     "https://appgallery.cloud.huawei.com/appDetail?appId=example",
   ],
 ])("接受 %s 正式商店的 HTTPS 链接", async (channel, url) => {
-  await putConfig({ [channel]: { ...github, url } });
+  setConfig({ [channel]: { ...github, url } });
   const { response, payload } = await send(
     `schema=${APP_SERVICE_SCHEMA_VERSION}&platform=ohos&channel=${channel}&version=2.0.0`,
   );
@@ -130,7 +144,7 @@ it.each([
   ["app_store", { min_supported_version: "2.0.0-rc.1" }],
   ["app_store", { platforms: { android: { latest_version: "2.2.0-rc.1" } } }],
 ])("拒绝 %s 非法配置且不返回可改变门控的响应", async (channel, fields) => {
-  await putConfig({
+  setConfig({
     [channel]: {
       ...github,
       url: "https://apps.apple.com/cn/app/id123456789",
@@ -145,7 +159,7 @@ it.each([
 });
 
 it("依次筛选定向、生效时间、网站专属和非法公告，最多保留五条", async () => {
-  await putConfig({ github: null }, [
+  setConfig({ github: null }, [
     makeAnnouncement(1, { platforms: ["ios"] }),
     makeAnnouncement(2, { channels: ["app_store"] }),
     makeAnnouncement(3, { app: false }),
@@ -190,7 +204,7 @@ it.each(announcementVersions)("$name", async ({ min, max, versions }) => {
     min_version: min,
     max_version: max,
   });
-  await putConfig({ github: null }, [announcement]);
+  setConfig({ github: null }, [announcement]);
   for (const [version, expected] of versions) {
     const { response, payload } = await send(
       `schema=${APP_SERVICE_SCHEMA_VERSION}&platform=android&channel=github&version=${encodeURIComponent(String(version))}`,
@@ -204,13 +218,13 @@ it.each(announcementVersions)("$name", async ({ min, max, versions }) => {
 });
 
 it("按同一组四参数共用 300 秒缓存；平台、渠道和版本各自隔离", async () => {
-  await putConfig({ github });
+  setConfig({ github });
   const first = await send();
   expect(first.response.status).toBe(200);
   expect(first.response.headers.get("Cache-Control")).toBe(
     "public, max-age=300",
   );
-  await putConfig({ github: { ...github, latest_version: "2.2.0" } });
+  setConfig({ github: { ...github, latest_version: "2.2.0" } });
   const reordered = await send(
     `channel=github&version=2.0.0%2b12&platform=android&schema=${APP_SERVICE_SCHEMA_VERSION}`,
   );
@@ -241,9 +255,9 @@ it("拒绝额外参数、重复参数、学校 Cookie 与认证头", async () =>
     expect((await send(query)).response.status).toBe(400);
   }
   for (const headers of [
-    new Headers({ Cookie: "synthetic=local" }),
-    new Headers({ Authorization: "synthetic" }),
-  ]) {
+    { Cookie: "synthetic=local" },
+    { Authorization: "synthetic" },
+  ] as HeadersInit[]) {
     expect((await send(valid, headers)).response.status).toBe(400);
   }
 });

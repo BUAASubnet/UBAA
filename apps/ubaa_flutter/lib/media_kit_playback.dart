@@ -6,7 +6,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/platform.dart';
 
 VideoPlaybackCapability createMediaKitVideoPlaybackCapability({
   String? operatingSystem,
@@ -49,9 +49,11 @@ Future<String?> _defaultTlsCaFile() async {
 Future<String> writeBundledTlsCaFile(Directory temporaryDirectory) async {
   final data = await rootBundle.load(_tlsCaAsset);
   final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-  final directory = Directory('${temporaryDirectory.path}/ubaa_tls');
+  final directory = Directory.fromUri(
+    temporaryDirectory.uri.resolve('ubaa_tls/'),
+  );
   await directory.create(recursive: true);
-  final file = File('${directory.path}/cacert.pem');
+  final file = File.fromUri(directory.uri.resolve('cacert.pem'));
   if (!await file.exists() || !listEquals(await file.readAsBytes(), bytes)) {
     await file.writeAsBytes(bytes, flush: true);
   }
@@ -61,11 +63,13 @@ Future<String> writeBundledTlsCaFile(Directory temporaryDirectory) async {
 final class MediaKitVideoPlaybackCapability implements VideoPlaybackCapability {
   const MediaKitVideoPlaybackCapability({
     this.createPlayer,
+    this.localFile,
     this.buildVideo,
     this.tlsCaFile = _defaultTlsCaFile,
   });
 
   final Player Function()? createPlayer;
+  final Future<File> Function(Uri)? localFile;
   final Widget Function(Player)? buildVideo;
 
   /// 返回 libmpv 校验 HTTPS 用的 CA 文件路径；返回 null 表示沿用系统证书路径。
@@ -109,7 +113,11 @@ final class MediaKitVideoPlaybackCapability implements VideoPlaybackCapability {
       }
       final view = buildVideo?.call(active) ?? await _createVideoView(active);
       playback = _MediaKitVideoPlayback(active, view, supportedRates);
-      await active.open(Media(url.toString(), start: startAt), play: false);
+      final file = await localFile?.call(url);
+      await active.open(
+        Media(file?.path ?? url.toString(), start: startAt),
+        play: false,
+      );
       playback.refresh();
       return playback;
     } on Object catch (error) {

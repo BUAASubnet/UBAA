@@ -9,10 +9,10 @@ use super::sign::sign;
 use super::write::{build_submit_form, validate_submit_request};
 use crate::domain::{CgyyReservationSelection, CgyyReservationSubmitRequest, ConnectionMode};
 use crate::error::ErrorCode;
-use crate::ports::{HttpMethod, HttpRequest, HttpResponse, HttpTransport};
+use crate::facade::testing::PanicTransport;
+use crate::ports::{HttpMethod, HttpResponse};
 use crate::runtime::ClientRuntime;
 use crate::session::FileSessionStore;
-use async_trait::async_trait;
 
 #[test]
 fn 签名排除冻结审计字段() {
@@ -47,7 +47,34 @@ fn 场馆三百零二跳转到统一认证时识别为认证失效() {
         vec!["https://sso.buaa.edu.cn/login".into()],
     );
     let error = check_business_response(&response, "研讨室预约").expect_err("应识别认证跳转");
-    assert_eq!(error.code, crate::error::ErrorCode::AuthenticationRequired);
+    assert!(error.permits_primary_reauth());
+}
+
+#[test]
+fn 业务响应200携带401或408业务码时识别为业务认证失效() {
+    for (code, body) in [
+        (
+            401,
+            r#"{"code":401,"data":"","message":"没有权限访问此接口"}"#,
+        ),
+        (408, r#"{"code":408,"data":"","message":"登录已过期"}"#),
+    ] {
+        let mut response = HttpResponse::new(
+            200,
+            "https://cgyy.buaa.edu.cn/venue-zhjs-server/api/orders/mine",
+            body.as_bytes().to_vec(),
+        );
+        response.headers.insert(
+            "Content-Type".into(),
+            vec!["text/json;charset=utf-8".into()],
+        );
+        let error =
+            check_business_response(&response, "研讨室预约").expect_err("应识别业务认证失效");
+        assert_eq!(error.code, ErrorCode::AuthenticationRequired);
+        assert!(error.is_business_authentication());
+        assert_eq!(error.diagnostic().upstream_code, Some(code));
+        assert_eq!(error.diagnostic().status, Some(200));
+    }
 }
 
 #[test]
@@ -175,7 +202,7 @@ fn web_vpn模式下场馆签名请求使用_webvpn地址() {
     let root = std::env::temp_dir().join(format!("ubaa-cgyy-url-{}", std::process::id()));
     let runtime = ClientRuntime::new(
         ConnectionMode::WebVpn,
-        NoNetworkTransport,
+        PanicTransport,
         FileSessionStore::new(&root).unwrap(),
     )
     .unwrap();
@@ -195,15 +222,6 @@ fn web_vpn模式下场馆签名请求使用_webvpn地址() {
         Some("cgyy.buaa.edu.cn")
     );
     let _ = std::fs::remove_dir_all(root);
-}
-
-pub(super) struct NoNetworkTransport;
-
-#[async_trait]
-impl HttpTransport for NoNetworkTransport {
-    async fn execute(&self, _request: HttpRequest) -> crate::error::Result<HttpResponse> {
-        panic!("请求构造测试不应访问网络");
-    }
 }
 
 #[test]

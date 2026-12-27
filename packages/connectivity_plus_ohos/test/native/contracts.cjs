@@ -7,6 +7,13 @@ const ts = require(process.env.UBAA_TYPESCRIPT);
 const root = process.env.UBAA_NETWORK_PLUGIN_SOURCE || path.resolve(__dirname, '../../ohos/src/main/ets/dev/fluttercommunity/plus/connectivity');
 const subscriptions = [];
 const connection = {
+  NetBearType: {
+    BEARER_CELLULAR: 0,
+    BEARER_WIFI: 1,
+    BEARER_BLUETOOTH: 2,
+    BEARER_ETHERNET: 3,
+    BEARER_VPN: 4,
+  },
   createNetConnection() {
     const value = { handlers: {}, closed: false,
       on(name, callback) { this.handlers[name] = callback; },
@@ -31,6 +38,20 @@ function load(name) {
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
+  const ConnectivityClass = load('Connectivity').Connectivity;
+  const connectivity = new ConnectivityClass();
+  assert.equal(connectivity.hasTransport([connection.NetBearType.BEARER_VPN]), 'vpn');
+  assert.equal(
+    connectivity.hasTransport([
+      connection.NetBearType.BEARER_WIFI,
+      connection.NetBearType.BEARER_VPN,
+    ]),
+    'vpn',
+  );
+  assert.equal(connectivity.hasTransport([connection.NetBearType.BEARER_WIFI]), 'wifi');
+  assert.equal(connectivity.hasTransport([connection.NetBearType.BEARER_ETHERNET]), 'ethernet');
+  assert.equal(connectivity.hasTransport([connection.NetBearType.BEARER_CELLULAR]), 'mobile');
+  assert.equal(connectivity.hasTransport([]), 'none');
   const Handler = load('ConnectivityMethodChannelHandler').default;
   let result;
   const success = new Handler({getNetworkType: async () => 'wifi'});

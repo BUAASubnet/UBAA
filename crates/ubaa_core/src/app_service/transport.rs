@@ -7,6 +7,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::time::Duration;
 use url::Url;
 
 const MAX_RESPONSE_BODY_BYTES: usize = 64 * 1024;
@@ -21,6 +22,9 @@ impl AppServiceTransport {
         // 独立客户端不安装 Cookie 容器，也不从系统代理转发回环请求。
         let mut builder = reqwest::Client::builder()
             .no_proxy()
+            .connect_timeout(Duration::from_secs(5))
+            .read_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(20))
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
             .https_only(endpoint.scheme() == "https")

@@ -12,7 +12,7 @@ use futures_util::future::BoxFuture;
 use crate::auth::tree::SubsystemKind;
 use crate::cache::{CacheInvalidation, CacheQuery};
 use crate::domain::ConnectionMode;
-use crate::error::Result;
+use crate::error::{Result, UbaaError};
 use crate::events::CoreEvent;
 use crate::routing::domains::{RouteTarget, domains_for, is_direct_only_target};
 use crate::routing::should_fallback_to_webvpn;
@@ -130,12 +130,6 @@ impl UbaaClient {
             + Send
             + Sync,
     {
-        if self.is_readonly_fork {
-            return Err(RoutedError {
-                error: crate::error::UbaaError::invalid_input("只读派生实例不能执行写入操作"),
-                resolution: None,
-            });
-        }
         if let Err(err) = self.guard_latest_session_ownership() {
             return Err(RoutedError {
                 error: err.for_facade(),
@@ -184,32 +178,51 @@ impl UbaaClient {
                 let (vpn_res, vpn_sent, _) = self
                     .run_write_once_with_reauth(ConnectionMode::WebVpn, false, &op)
                     .await;
+                if vpn_res.is_ok()
+                    && let Some(domain) = obs.failure_domain.as_deref()
+                {
+                    self.routing.record_webvpn_fallback(domain);
+                }
                 (vpn_res, vpn_sent)
             }
             result => (result, first_sent),
         };
 
         let effect = cache_effect(&final_res, final_sent);
+        self.apply_write_cache_effect(resolution.mode, &spec, effect);
+
+        match final_res {
+            Ok(value) => {
+                if self.guard_latest_session_ownership().is_ok() {
+                    self.persist_business_session(resolution.mode);
+                }
+                Ok(Routed {
+                    data: value,
+                    resolution,
+                })
+            }
+            Err(error) => {
+                self.cleanup_write_failure(resolution.mode, &error);
+                Err(super::routing::routed_error(error, resolution))
+            }
+        }
+    }
+
+    pub(super) fn apply_write_cache_effect(
+        &self,
+        mode: ConnectionMode,
+        spec: &WriteCommandSpec<'_>,
+        effect: WriteCacheEffect,
+    ) {
         if effect != WriteCacheEffect::Preserve && self.guard_latest_session_ownership().is_ok() {
             self.invalidate_write_cache(
-                resolution.mode,
+                mode,
                 spec.resource_name,
                 &spec.impacts,
                 &spec.extra_queries,
                 spec.singleflight_domains,
                 effect == WriteCacheEffect::Reconcile,
             );
-        }
-
-        match final_res {
-            Ok(value) => Ok(Routed {
-                data: value,
-                resolution,
-            }),
-            Err(error) => {
-                self.cleanup_write_failure(resolution.mode, &error);
-                Err(super::routing::routed_error(error, resolution))
-            }
         }
     }
 
@@ -267,45 +280,39 @@ impl UbaaClient {
             + Sync,
     {
         let observed_gen = self.auth_tree.l1_gate(mode).current_gen();
-        let mut rt = self.open_call(mode, fast_connect);
-        let session = rt.session_stamp();
-        let (mut first, obs) = crate::transport::context::with_task_observation(async {
-            Box::pin(self.ensure_route_owner(mode)).await?;
-            crate::facade::operation_control::with_fast_connect(fast_connect, op(self, &mut rt))
-                .await
-        })
-        .await;
-        let sent = rt.has_sent_write();
-        if first
-            .as_ref()
-            .is_err_and(crate::error::UbaaError::permits_primary_reauth)
-            && !sent
-            && self.guard_latest_session_ownership().is_ok()
-            && Box::pin(self.try_l1_reauth_for_read(mode, observed_gen)).await
-        {
-            let mut replay_rt = self.open_call(mode, fast_connect);
-            let session = replay_rt.session_stamp();
-            let (mut replayed, obs) = crate::transport::context::with_task_observation(async {
+        let attempt = || async {
+            let mut rt = self.open_call(mode, fast_connect);
+            let session = rt.session_stamp();
+            let (mut result, obs) = crate::transport::context::with_task_observation(async {
                 Box::pin(self.ensure_route_owner(mode)).await?;
-                crate::facade::operation_control::with_fast_connect(
-                    fast_connect,
-                    op(self, &mut replay_rt),
-                )
-                .await
+                crate::facade::operation_control::with_fast_connect(fast_connect, op(self, &mut rt))
+                    .await
             })
             .await;
-            if let Err(error) = &mut replayed {
+            if let Err(error) = &mut result {
                 error.record_invalid_session(session);
             }
-            return (replayed, replay_rt.has_sent_write(), obs);
-        }
-        if let Err(error) = &mut first {
-            error.record_invalid_session(session);
+            (result, rt.has_sent_write(), obs)
+        };
+        let (first, sent, obs) = attempt().await;
+        if !sent
+            && first.as_ref().is_err_and(UbaaError::permits_primary_reauth)
+            && self.guard_latest_session_ownership().is_ok()
+        {
+            return match Box::pin(self.try_l1_reauth_for_read(mode, observed_gen)).await {
+                Ok(_) => attempt().await,
+                Err(error) if !error.permits_primary_reauth() => (Err(error), sent, obs),
+                Err(_) => (
+                    first.map_err(UbaaError::with_primary_reauth_exhausted),
+                    sent,
+                    obs,
+                ),
+            };
         }
         (first, sent, obs)
     }
 
-    fn cleanup_write_failure(&self, mode: ConnectionMode, error: &crate::error::UbaaError) {
+    fn cleanup_write_failure(&self, mode: ConnectionMode, error: &UbaaError) {
         if let Some(session) = error.invalid_session() {
             let mut rt = self.open_call(mode, false);
             let _ = rt.clear_with_session(session, || {});
@@ -314,39 +321,25 @@ impl UbaaClient {
     }
 }
 
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(all(test, feature = "test-support"))]
 mod tests {
     use super::*;
-    use crate::connection::{GatewayProbe, NetworkState};
+
     use crate::domain::ReadonlyFeature;
     use crate::error::ErrorCode;
-    use crate::facade::testing::{
-        FileSessionStore, HttpRequest, HttpResponse, HttpTransport, RouteConfig,
-        zero_byte_connect_error,
-    };
+    use crate::facade::testing::{FileSessionStore, zero_byte_connect_error};
 
-    struct OffCampus;
-    impl GatewayProbe for OffCampus {
-        fn probe(&self, _: std::time::Duration) -> NetworkState {
-            NetworkState::OffCampus
-        }
-    }
+    use crate::facade::testing::TestProbe;
 
-    struct Offline;
-    #[async_trait::async_trait]
-    impl HttpTransport for Offline {
-        async fn execute(&self, _request: HttpRequest) -> Result<HttpResponse> {
-            panic!("合成路线测试只注入命令尝试结果");
-        }
-    }
+    use crate::facade::testing::PanicTransport;
 
     fn client(root: &std::path::Path) -> UbaaClient {
         UbaaClient::with_routing(
-            Offline,
-            Offline,
+            PanicTransport,
+            PanicTransport,
             FileSessionStore::new(root).unwrap(),
-            RouteConfig::default(),
-            OffCampus,
+            None,
+            TestProbe::Fixed(crate::facade::NetworkState::OffCampus),
         )
         .unwrap()
     }
@@ -355,7 +348,7 @@ mod tests {
     async fn 远端写成功而缓存失效失败时返回原结果并通知只读核对() {
         use crate::cache::{CacheKey, CacheLimits, OfflineRepository};
         use std::sync::atomic::{AtomicUsize, Ordering};
-        let root = crate::test_tmp::test_temp_dir("ubaa_write_cache_failure").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_write_cache_failure").unwrap();
         let client = client(&root);
         let repo = OfflineRepository::open(
             &root,
@@ -397,7 +390,7 @@ mod tests {
 
     #[tokio::test]
     async fn command_connects_fast_and_records_only_observed_host() {
-        let root = crate::test_tmp::test_temp_dir("ubaa_command_failure_domain").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_command_failure_domain").unwrap();
         let client = client(&root);
         client
             .open_call(ConnectionMode::WebVpn, false)
@@ -449,7 +442,7 @@ mod tests {
 
     #[tokio::test]
     async fn read_fallback_without_webvpn_session_does_not_remember_domain() {
-        let root = crate::test_tmp::test_temp_dir("ubaa_read_fallback_no_session").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_read_fallback_no_session").unwrap();
         let client = client(&root);
         let mut route = client
             .resolve_route_for_feature(ReadonlyFeature::Spoc)
@@ -473,5 +466,60 @@ mod tests {
                 .mode,
             ConnectionMode::Direct
         );
+    }
+
+    #[tokio::test]
+    async fn 写前验票超时保留磁盘会话且不重放() {
+        use crate::error::ErrorKind;
+        use crate::facade::testing::FnTransport;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let root = ubaa_test_support::test_temp_dir("write_sso_timeout").unwrap();
+        let store = FileSessionStore::new(&root).unwrap();
+        let client = UbaaClient::with_routing(
+            FnTransport(|_| {
+                Err(UbaaError::new(
+                    ErrorCode::Timeout,
+                    ErrorKind::Network,
+                    true,
+                    "合成验票超时",
+                ))
+            }),
+            PanicTransport,
+            store.clone(),
+            Some(ConnectionMode::Direct),
+            TestProbe::Never,
+        )
+        .unwrap();
+        client
+            .runtime_for(ConnectionMode::Direct)
+            .refresh_authentication(&mut || {})
+            .unwrap();
+        let calls = AtomicUsize::new(0);
+        let failure = client
+            .execute_command_write(
+                WriteCommandSpec {
+                    target: RouteTarget::Feature(ReadonlyFeature::Bykc),
+                    subsystem: None,
+                    impacts: vec![],
+                    extra_queries: vec![],
+                    singleflight_domains: &[],
+                    resource_name: "bykc",
+                },
+                |_| {
+                    calls.fetch_add(1, Ordering::Relaxed);
+                    Box::pin(async {
+                        Err::<(), _>(
+                            UbaaError::authentication_required("写前认证失败")
+                                .with_main_session_invalidated(),
+                        )
+                    })
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(failure.error.code, ErrorCode::Timeout);
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        assert!(store.load_dual().unwrap().unwrap().direct().is_some());
     }
 }

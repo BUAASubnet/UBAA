@@ -1,6 +1,6 @@
 use super::*;
 use crate::domain::ConnectionMode;
-use crate::domain::{JudgeAssignmentDetail, JudgeAssignmentSummary, Term, WeeklySchedule};
+use crate::domain::{JudgeAssignmentDetail, Term, WeeklySchedule};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const ACCOUNT: &str = "0123456789abcdef0123456789abcdef";
@@ -47,10 +47,19 @@ fn detail(id: &str, due: Option<&str>) -> (CacheScope, CachePayload) {
         })),
     )
 }
-fn put(repo: &mut OfflineRepository, scope: CacheScope, payload: CachePayload, now: i64) {
-    let ticket = repo.begin_read(scope).unwrap();
+fn put(repo: &mut OfflineRepository, scope: &CacheScope, payload: CachePayload, now: i64) {
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(&ticket, payload, now, CacheCompleteness::Complete)
+        .commit_with_fence(
+            &fence,
+            scope,
+            payload,
+            crate::cache::CacheObservation {
+                source_at: now,
+                attempted_at: now,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
 }
 fn bytes(repo: &OfflineRepository) -> u64 {
@@ -71,21 +80,16 @@ fn 压力时重新判断九十天且不以近期访问保护已结束旧详情()
     let (old, old_data) = detail("1", Some("2026-04-01 12:00:00"));
     let (recent, recent_data) = detail("2", Some("2026-09-01 12:00:00"));
     let (active, active_data) = detail("3", Some("2027-01-01 12:00:00"));
-    put(
-        &mut repo,
-        old.clone(),
-        old_data,
-        timestamp("2026-04-02T04:00:00Z"),
-    );
-    put(&mut repo, recent.clone(), recent_data, now - 100);
-    put(&mut repo, active.clone(), active_data.clone(), now - 50);
+    put(&mut repo, &old, old_data, timestamp("2026-04-02T04:00:00Z"));
+    put(&mut repo, &recent, recent_data, now - 100);
+    put(&mut repo, &active, active_data.clone(), now - 50);
     repo.read(&old, now).unwrap();
     let total = bytes(&repo);
     repo.limits = CacheLimits {
         soft_bytes: total - 1,
         hard_bytes: total + 1000,
     };
-    put(&mut repo, active.clone(), active_data, now);
+    put(&mut repo, &active, active_data, now);
     assert!(repo.read(&old, now).unwrap().is_none());
     assert!(repo.read(&recent, now).unwrap().is_some());
     assert!(repo.read(&active, now).unwrap().is_some());
@@ -97,16 +101,25 @@ fn 硬限额不能由历史详情挤掉活跃任务且失败事务保留原内�
     let (root, mut repo) = repository();
     let now = timestamp("2026-09-22T04:00:00Z");
     let (active, data) = detail("1", Some("2027-01-01 12:00:00"));
-    put(&mut repo, active.clone(), data.clone(), now);
+    put(&mut repo, &active, data.clone(), now);
     let total = bytes(&repo);
     repo.limits = CacheLimits {
         soft_bytes: total,
         hard_bytes: total + 100,
     };
     let (old, old_data) = detail("2", Some("2026-01-01 12:00:00"));
-    let ticket = repo.begin_read(old.clone()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     assert_eq!(
-        repo.publish(&ticket, old_data, now, CacheCompleteness::Complete),
+        repo.commit_with_fence(
+            &fence,
+            &old,
+            old_data,
+            crate::cache::CacheObservation {
+                source_at: now,
+                attempted_at: now
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete
+        ),
         Err(CacheError::Capacity)
     );
     assert_eq!(repo.read(&active, now).unwrap().unwrap().payload, data);
@@ -143,13 +156,13 @@ fn 规范时间边界未知日期和旧开始时间不等于已结束() {
     }
 }
 #[test]
-fn 当前学期使用账号唯一新鲜选择且索引不因旧课程而降为过期() {
+fn 当前学期使用账号唯一新鲜选择() {
     use super::retention::{Context, Priority, classify};
     let (root, mut repo) = repository();
     let now = timestamp("2026-09-22T04:00:00Z");
     put(
         &mut repo,
-        scope(super::super::CacheQuery::ScheduleTerms),
+        &scope(super::super::CacheQuery::ScheduleTerms),
         CachePayload::Terms(vec![Term {
             item_code: "term-a".into(),
             selected: true,
@@ -178,23 +191,9 @@ fn 当前学期使用账号唯一新鲜选择且索引不因旧课程而降为�
     assert_eq!(classify(&other, &context, now), Priority::Active);
     let stale = Context::load(&repo.db, &repo.crypto, ACCOUNT, now + 86401).unwrap();
     assert_eq!(classify(&record, &stale, now + 86401), Priority::Stable);
-    other.scope = scope(super::super::CacheQuery::JudgeCourseReview {
-        course_id: "1".into(),
-    });
-    other.payload = CachePayload::JudgeCourseReview(super::super::JudgeCourseReview {
-        index_revision: 1,
-        index_checked_at: now,
-        next_index_check_at: now + 86400,
-        all_items_historical: true,
-        summaries: vec![JudgeAssignmentSummary {
-            due_time: Some("2020-01-01 00:00:00".into()),
-            ..Default::default()
-        }],
-    });
-    assert_eq!(classify(&other, &context, now), Priority::Stable);
     put(
         &mut repo,
-        scope(super::super::CacheQuery::ScheduleTerms),
+        &scope(super::super::CacheQuery::ScheduleTerms),
         CachePayload::Terms(vec![
             Term {
                 item_code: "term-a".into(),
@@ -230,33 +229,34 @@ fn record(query: super::super::CacheQuery, payload: CachePayload, now: i64) -> C
 #[test]
 fn 同页旧项之后有未来订单仍整体保护且未知日期不冒充过期() {
     use super::retention::{Context, Priority, classify};
-    use crate::cache::{CacheQuery, CachedLibBookBooking, CachedLibBookBookingsPage};
+    use crate::cache::{CacheQuery, CachedCgyyOrder, CachedCgyyOrdersPage};
     let now = timestamp("2026-09-22T04:00:00Z");
     let context = Context::default();
     let mut value = record(
-        CacheQuery::LibBookBookings { page: 1, limit: 20 },
-        CachePayload::LibBookBookings(CachedLibBookBookingsPage {
-            bookings: vec![
-                CachedLibBookBooking {
-                    day: "2020-01-01".into(),
+        CacheQuery::CgyyOrders { page: 1, size: 20 },
+        CachePayload::CgyyOrders(CachedCgyyOrdersPage {
+            content: vec![
+                CachedCgyyOrder {
+                    reservation_date: Some("2020-01-01".into()),
                     ..Default::default()
                 },
-                CachedLibBookBooking {
-                    day: "2026-09-23".into(),
+                CachedCgyyOrder {
+                    reservation_date: Some("2026-09-23".into()),
                     ..Default::default()
                 },
             ],
-            page: 1,
-            limit: 20,
-            total: 2,
+            number: 1,
+            size: 20,
+            total_elements: 2,
+            total_pages: 1,
         }),
         now,
     );
     assert_eq!(classify(&value, &context, now), Priority::Active);
-    let CachePayload::LibBookBookings(ref mut page) = value.payload else {
+    let CachePayload::CgyyOrders(ref mut page) = value.payload else {
         unreachable!()
     };
-    page.bookings[1].day = "未知日期".into();
+    page.content[1].reservation_date = Some("未知日期".into());
     assert_eq!(classify(&value, &context, now), Priority::Recent);
     value.last_verified_at = now + 3600;
     assert_eq!(classify(&value, &context, now), Priority::Recent);
@@ -299,7 +299,7 @@ fn 分配新密文前先回收且插入失败回滚已回收内容() {
     let (root, mut repo) = repository();
     let now = timestamp("2026-09-22T04:00:00Z");
     let (old, old_data) = detail("1", Some("2020-01-01 12:00:00"));
-    put(&mut repo, old.clone(), old_data.clone(), now);
+    put(&mut repo, &old, old_data.clone(), now);
     let total = bytes(&repo);
     repo.limits = CacheLimits {
         soft_bytes: total + 100,
@@ -308,14 +308,23 @@ fn 分配新密文前先回收且插入失败回滚已回收内容() {
     // 如果仍先INSERT后淘汰，该触发器会拒绝；只验证事务执行顺序，不冒称真实磁盘满。
     repo.db.execute_batch("CREATE TRIGGER require_room BEFORE INSERT ON entries WHEN (SELECT COUNT(*) FROM entries)>0 BEGIN SELECT RAISE(ABORT,'synthetic'); END;").unwrap();
     let (active, active_data) = detail("2", Some("2027-01-01 12:00:00"));
-    put(&mut repo, active.clone(), active_data.clone(), now);
+    put(&mut repo, &active, active_data.clone(), now);
     assert!(repo.read(&old, now).unwrap().is_none());
     assert!(repo.read(&active, now).unwrap().is_some());
     repo.db.execute_batch("DROP TRIGGER require_room; CREATE TRIGGER fail_insert BEFORE INSERT ON entries BEGIN SELECT RAISE(ABORT,'synthetic'); END;").unwrap();
     let (new, new_data) = detail("3", Some("2027-01-02 12:00:00"));
-    let ticket = repo.begin_read(new.clone()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     assert_eq!(
-        repo.publish(&ticket, new_data, now, CacheCompleteness::Complete),
+        repo.commit_with_fence(
+            &fence,
+            &new,
+            new_data,
+            crate::cache::CacheObservation {
+                source_at: now,
+                attempted_at: now
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete
+        ),
         Err(CacheError::Unavailable)
     );
     assert_eq!(
@@ -334,7 +343,7 @@ fn 学期切换以即将提交的新索引判断旧课表而不被旧索引锁�
     let terms = scope(CacheQuery::ScheduleTerms);
     put(
         &mut repo,
-        terms.clone(),
+        &terms,
         CachePayload::Terms(vec![Term {
             item_code: "old".into(),
             selected: true,
@@ -348,7 +357,7 @@ fn 学期切换以即将提交的新索引判断旧课表而不被旧索引锁�
     });
     put(
         &mut repo,
-        week.clone(),
+        &week,
         CachePayload::Week(WeeklySchedule {
             arranged_list: vec![crate::domain::CourseClass {
                 course_name: "旧课表".repeat(100),
@@ -365,7 +374,7 @@ fn 学期切换以即将提交的新索引判断旧课表而不被旧索引锁�
     };
     put(
         &mut repo,
-        terms.clone(),
+        &terms,
         CachePayload::Terms(vec![Term {
             item_code: "new".into(),
             item_name: "新学期".repeat(40),

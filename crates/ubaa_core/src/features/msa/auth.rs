@@ -5,10 +5,7 @@ use crate::{
     ports::HttpRequest,
     runtime::ClientRuntime,
 };
-use std::{
-    sync::{Arc, LazyLock},
-    time::UNIX_EPOCH,
-};
+use std::sync::{Arc, LazyLock};
 use url::Url;
 const LOGIN: &str = "https://yjapi.msa.buaa.edu.cn/casapi/index.php?r=auth/login&tenant_code=21&forward=https://classroom.msa.buaa.edu.cn/";
 const FORWARD: &str = "https://classroom.msa.buaa.edu.cn/";
@@ -27,22 +24,17 @@ fn missing() -> UbaaError {
     .with_diagnostic(STAGE, "msa_token_missing")
 }
 fn token(raw: &str) -> Result<Arc<SecretValue>> {
-    let mut bytes = raw.bytes();
-    let mut decoded = Vec::with_capacity(raw.len());
-    while let Some(byte) = bytes.next() {
-        if byte == b'%' {
-            let pair = [
-                bytes.next().ok_or_else(missing)?,
-                bytes.next().ok_or_else(missing)?,
-            ];
-            let mut result = [0];
-            hex::decode_to_slice(pair, &mut result).map_err(|_| missing())?;
-            decoded.push(result[0]);
-        } else {
-            decoded.push(byte);
-        }
+    // percent-encoding 会原样保留非法转义，课堂凭据要求整串转义有效。
+    if raw.split('%').skip(1).any(|part| {
+        part.as_bytes()
+            .first_chunk::<2>()
+            .is_none_or(|pair| !pair.iter().all(u8::is_ascii_hexdigit))
+    }) {
+        return Err(missing());
     }
-    let value = String::from_utf8(decoded).map_err(|_| missing())?;
+    let value = percent_encoding::percent_decode_str(raw)
+        .decode_utf8()
+        .map_err(|_| missing())?;
     let captures = TOKEN.captures(&value).ok_or_else(missing)?;
     let jwt = &captures[2];
     if jwt.len() > 4096 || captures[1].parse::<usize>().ok() != Some(jwt.len()) {
@@ -100,10 +92,17 @@ async fn chain(
         } else {
             &mut *lane
         };
-        let response = runtime.request(HttpRequest::get(&url)).await?;
+        let response = runtime
+            .request_with_pre_send_check(
+                HttpRequest::get(&url),
+                ClientRuntime::ensure_session_revision,
+            )
+            .await?;
+        runtime.ensure_session_revision()?;
         if response.final_url != url {
             return Err(changed(STAGE, "auth_final_target"));
         }
+        crate::features::http::check_primary_auth(runtime, &response, &url)?;
         if response.status != 302 {
             return if matches!(response.status, 200 | 401) {
                 Err(missing())
@@ -114,37 +113,20 @@ async fn chain(
         }
         let next = redirect(&response, mode, STAGE)?;
         if (hop == 0 || hop == 3) && endpoint(&next, CLASS, "/") && next.query().is_none() {
-            if mode == ConnectionMode::Direct {
-                let cookie = lane.cookie_value("_token", LOGIN)?.ok_or_else(missing)?;
-                return token(&cookie);
-            }
-            let mut snap =
-                Url::parse("https://d.buaa.edu.cn/wengine-vpn/cookie").expect("固定网关地址");
-            let stamp = lane
-                .now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(|_| missing())?
-                .as_millis()
-                .to_string();
-            snap.query_pairs_mut().extend_pairs([
-                ("method", "get"),
-                ("host", CLASS),
-                ("scheme", "https"),
-                ("path", "/coursedetail"),
-                ("vpn_timestamp", stamp.as_str()),
-            ]);
-            let response = lane.request(HttpRequest::get(snap.as_str())).await?;
-            if response.status != 200 || response.final_url != snap.as_str() {
-                return Err(missing());
-            }
-            let body = std::str::from_utf8(&response.body).map_err(|_| missing())?;
-            return token(
-                body.split(';')
-                    .filter_map(|field| field.trim().split_once('='))
-                    .find(|(key, _)| *key == "_token")
-                    .map(|(_, value)| value)
-                    .ok_or_else(missing)?,
-            );
+            let cookie = if mode == ConnectionMode::Direct {
+                lane.cookie_value("_token", LOGIN)?
+            } else {
+                crate::features::http::webvpn_cookie(
+                    lane,
+                    CLASS,
+                    "/coursedetail",
+                    "_token",
+                    None,
+                    missing,
+                )
+                .await?
+            };
+            return token(&cookie.ok_or_else(missing)?);
         }
         if !match hop {
             0 => sso(&next),

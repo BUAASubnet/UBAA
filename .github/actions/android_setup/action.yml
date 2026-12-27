@@ -1,0 +1,77 @@
+name: 准备固定 Android SDK 与 Gradle Wrapper
+description: 缓存并安装固定版本 Android 组件、Gradle Wrapper 与可选依赖缓存
+inputs:
+  cache-deps:
+    description: 是否缓存 Gradle modules-2 依赖目录
+    required: false
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - id: versions
+      uses: ./.github/actions/versions
+    - id: sdk
+      shell: bash
+      run: printf 'root=%s\n' "${ANDROID_HOME:-$ANDROID_SDK_ROOT}" >> "$GITHUB_OUTPUT"
+    - id: android-sdk-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ steps.sdk.outputs.root }}/platforms/android-${{ steps.versions.outputs.android_api }}
+          ${{ steps.sdk.outputs.root }}/build-tools/${{ steps.versions.outputs.android_build_tools }}
+          ${{ steps.sdk.outputs.root }}/ndk/${{ steps.versions.outputs.android_ndk }}
+          ${{ steps.sdk.outputs.root }}/cmake/${{ steps.versions.outputs.android_cmake }}
+          ${{ steps.sdk.outputs.root }}/licenses
+        key: >-
+          android-sdk-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.android_api }}-${{ steps.versions.outputs.android_build_tools }}-${{ steps.versions.outputs.android_ndk }}-${{ steps.versions.outputs.android_cmake }}
+    - name: 安装 Android 固定组件
+      if: steps.android-sdk-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        sdkmanager_bin="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+        source scripts/tools/versions.env
+        # 仅忽略 yes 在 sdkmanager 正常退出后的 SIGPIPE，保留 sdkmanager 的错误。
+        set +o pipefail
+        yes | "$sdkmanager_bin" --licenses >/dev/null
+        set -o pipefail
+        "$sdkmanager_bin" \
+          "platforms;android-$ANDROID_API" \
+          "build-tools;$ANDROID_BUILD_TOOLS" \
+          "ndk;$ANDROID_NDK" \
+          "cmake;$ANDROID_CMAKE"
+    - name: 缓存 Gradle Wrapper 发行包
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.gradle/wrapper
+        key: ${{ runner.os }}-gradle-wrapper-${{ hashFiles('apps/ubaa_flutter/android/gradle/wrapper/gradle-wrapper.properties') }}
+    - name: 缓存 Gradle 依赖
+      if: inputs.cache-deps == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      env:
+        TAR_OPTIONS: '--exclude=*.lock --exclude=gc.properties'
+      with:
+        path: ~/.gradle/caches/modules-2
+        key: >-
+          ${{ runner.os }}-gradle-deps-v1-${{ hashFiles('apps/ubaa_flutter/android/gradle/wrapper/gradle-wrapper.properties') }}-${{ hashFiles('apps/ubaa_flutter/android/**/*.gradle*',
+          'apps/ubaa_flutter/android/gradle.properties', 'packages/ubaa_bindings/android/**/*.gradle*') }}
+        restore-keys: |
+          ${{ runner.os }}-gradle-deps-v1-${{ hashFiles('apps/ubaa_flutter/android/gradle/wrapper/gradle-wrapper.properties') }}-
+    - name: 准备 Gradle Wrapper
+      shell: bash
+      working-directory: apps/ubaa_flutter/android
+      run: |
+        wrapper="$UBAA_FLUTTER_HOME/bin/cache/artifacts/gradle_wrapper"
+        install -m 0755 "$wrapper/gradlew" gradlew
+        install -m 0644 "$wrapper/gradle/wrapper/gradle-wrapper.jar" gradle/wrapper/gradle-wrapper.jar
+        for attempt in 1 2 3; do
+          if ./gradlew --version; then
+            exit 0
+          else
+            status=$?
+          fi
+          if [[ "$attempt" == 3 ]]; then
+            exit "$status"
+          fi
+          printf 'Gradle 发行包准备失败，5 秒后重试（%s/3）\n' "$attempt" >&2
+          sleep 5
+        done

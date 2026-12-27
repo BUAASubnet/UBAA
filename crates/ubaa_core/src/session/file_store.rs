@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock, TryLockError};
 use std::time::{Duration, Instant};
 
-use crate::domain::ConnectionMode;
 use crate::error::Result;
 
 use super::business_cache::{BusinessSessionCache, Invalidation, revoke_disk};
@@ -15,15 +14,8 @@ use super::file_safety::{
     restrict_file_creation, restrict_open_file, session_error, sync_directory, validate_directory,
     validate_open_regular_file, validate_regular_file,
 };
-#[cfg(any(test, feature = "test-contract"))]
-use super::ports::SessionStore;
 use super::storage::{SessionFileLock, SessionProcessLock};
-use super::types::{
-    DualSessionMutation, DualSessionSnapshot, RouteSessionSnapshot, SessionSnapshot,
-    VersionedDualSession,
-};
-#[cfg(any(test, feature = "test-contract"))]
-use super::types::{SessionMutation, VersionedSession};
+use super::types::{DualSessionMutation, DualSessionSnapshot, VersionedDualSession};
 
 const MAX_SESSION_FILE_BYTES: usize = 1024 * 1024;
 const REVISION_FILE_BYTES: usize = 17;
@@ -70,17 +62,17 @@ impl FileSessionStore {
 
     /// 返回用于诊断和测试的准确会话路径。
     #[must_use]
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    /// 在会话锁下加载 schema v2，或迁移一个旧版单路线快照。
+    /// 在会话锁下加载 schema v2 双路线快照。
     ///
     /// # Errors
     ///
-    /// 会话文件、修订锁或序列化数据不可安全读取或迁移时返回错误。
-    #[cfg(feature = "test-contract")]
+    /// 会话文件、修订锁或序列化数据不可安全读取时返回错误。
+    #[cfg(any(test, feature = "test-support"))]
     pub fn load_dual(&self) -> Result<Option<DualSessionSnapshot>> {
         self.load_dual_versioned().map(|current| current.snapshot)
     }
@@ -94,33 +86,19 @@ impl FileSessionStore {
     ///
     /// # Errors
     ///
-    /// 会话文件、修订锁或序列化数据不可安全读取或迁移时返回错误。
+    /// 会话文件、修订锁或序列化数据不可安全读取时返回错误。
     pub fn load_dual_versioned(&self) -> Result<VersionedDualSession> {
         let mut lock = self.acquire_lock()?;
-        let mut revision = read_revision(&mut lock.file)?;
+        let revision = read_revision(&mut lock.file)?;
         let snapshot = match self.read_body_unlocked()? {
             None => None,
             Some(body) => {
-                if let Ok(snapshot) = serde_json::from_slice::<DualSessionSnapshot>(&body) {
-                    if snapshot.schema_version != 2 {
-                        return Err(session_error("session format is invalid"));
-                    }
-                    Some(snapshot)
-                } else {
-                    let legacy: SessionSnapshot = serde_json::from_slice(&body)
-                        .map_err(|_| session_error("session format is invalid"))?;
-                    let slot = RouteSessionSnapshot::from_legacy(&legacy);
-                    let migrated = match legacy.mode {
-                        ConnectionMode::Direct => DualSessionSnapshot::new(Some(slot), None),
-                        ConnectionMode::WebVpn => DualSessionSnapshot::new(None, Some(slot)),
-                    };
-                    revision = revision
-                        .checked_add(1)
-                        .ok_or_else(|| session_error("session revision is exhausted"))?;
-                    write_revision(&mut lock.file, revision)?;
-                    self.save_unlocked(&encode_snapshot(&migrated)?)?;
-                    Some(migrated)
+                let snapshot: DualSessionSnapshot = serde_json::from_slice(&body)
+                    .map_err(|_| session_error("session format is invalid"))?;
+                if snapshot.schema_version != 2 {
+                    return Err(session_error("session format is invalid"));
                 }
+                Some(snapshot)
             }
         };
         Ok(VersionedDualSession { snapshot, revision })
@@ -131,7 +109,7 @@ impl FileSessionStore {
     /// # Errors
     ///
     /// 无法读取、编码或原子替换会话文件时返回错误。
-    #[cfg(feature = "test-contract")]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn save_dual(&self, snapshot: &DualSessionSnapshot) -> Result<DualSessionSnapshot> {
         loop {
             let current = self.load_dual_versioned()?;
@@ -147,7 +125,7 @@ impl FileSessionStore {
     /// # Errors
     ///
     /// schema 无效或无法安全锁定、编码、写入会话文件时返回错误。
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn compare_exchange_dual(
         &self,
         expected_revision: u64,
@@ -219,44 +197,6 @@ impl FileSessionStore {
     }
 }
 
-// 旧格式写入只用于历史快照和测试注入。生产通过双路线协调器写 schema-v2。
-#[cfg(any(test, feature = "test-contract"))]
-impl SessionStore for FileSessionStore {
-    fn current_revision(&self) -> Result<u64> {
-        self.read_current_revision()
-    }
-
-    fn load_versioned(&self) -> Result<VersionedSession> {
-        let mut lock = self.acquire_lock()?;
-        Ok(VersionedSession {
-            revision: read_revision(&mut lock.file)?,
-            snapshot: self.load_unlocked()?,
-        })
-    }
-
-    fn compare_exchange(
-        &self,
-        expected_revision: u64,
-        replacement: Option<&SessionSnapshot>,
-    ) -> Result<SessionMutation> {
-        let body = replacement.map(encode_snapshot).transpose()?;
-        let mut lock = self.acquire_lock()?;
-        let current_revision = read_revision(&mut lock.file)?;
-        if current_revision != expected_revision {
-            return Ok(SessionMutation::Conflict);
-        }
-        let revision = current_revision
-            .checked_add(1)
-            .ok_or_else(|| session_error("session revision is exhausted"))?;
-        write_revision(&mut lock.file, revision)?;
-        match body {
-            Some(body) => self.save_unlocked(&body)?,
-            None => self.clear_unlocked()?,
-        }
-        Ok(SessionMutation::Applied { revision })
-    }
-}
-
 impl FileSessionStore {
     fn read_body_unlocked(&self) -> Result<Option<Vec<u8>>> {
         let Some(file) = open_existing_session_file(&self.path)? else {
@@ -271,16 +211,6 @@ impl FileSessionStore {
             return Err(session_error("session file exceeds the allowed size"));
         }
         Ok(Some(body))
-    }
-
-    #[cfg(any(test, feature = "test-contract"))]
-    fn load_unlocked(&self) -> Result<Option<SessionSnapshot>> {
-        let Some(body) = self.read_body_unlocked()? else {
-            return Ok(None);
-        };
-        serde_json::from_slice(&body)
-            .map(Some)
-            .map_err(|_| session_error("session format is invalid"))
     }
 
     fn save_unlocked(&self, body: &[u8]) -> Result<()> {
@@ -490,7 +420,7 @@ mod tests {
         let waiter = store.clone();
         let (done_tx, done_rx) = mpsc::channel();
         let waiter_thread = std::thread::spawn(move || {
-            waiter.load_versioned().expect("load after lock");
+            waiter.load_dual_versioned().expect("load after lock");
             done_tx.send(()).expect("signal load");
         });
         assert!(done_rx.recv_timeout(Duration::from_millis(100)).is_err());

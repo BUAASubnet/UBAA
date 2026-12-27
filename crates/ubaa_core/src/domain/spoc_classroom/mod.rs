@@ -48,7 +48,7 @@ pub enum PlaybackKind {
 pub struct PlaybackSource {
     pub kind: PlaybackKind,
     pub url: String,
-    pub duration_secs: Option<u64>,
+    pub duration_secs: Option<i64>,
     pub time_offset_secs: Option<i64>,
     pub resource_guid: Option<String>,
 }
@@ -66,8 +66,8 @@ pub struct Transcript {
 }
 #[derive(Debug)]
 pub struct TranscriptSegment {
-    pub begin_ms: u64,
-    pub end_ms: u64,
+    pub begin_ms: i64,
+    pub end_ms: i64,
     pub text: String,
 }
 #[derive(Debug, Default)]
@@ -81,12 +81,12 @@ pub struct ClassSummary {
 pub struct ClassQuestion {
     pub question: String,
     pub answer: String,
-    pub start_ms: u64,
+    pub start_ms: i64,
 }
 #[derive(Debug)]
 pub struct ClassChapter {
-    pub start_ms: u64,
-    pub end_ms: u64,
+    pub start_ms: i64,
+    pub end_ms: i64,
     pub headline: String,
     pub summary: String,
 }
@@ -95,7 +95,7 @@ pub struct SlideTimeline {
     pub slides: Vec<ClassSlide>,
 }
 pub struct ClassSlide {
-    pub offset_ms: u64,
+    pub offset_ms: i64,
     pub image_url: String,
     pub thumb_url: String,
 }
@@ -109,7 +109,7 @@ impl std::fmt::Debug for ClassSlide {
 }
 
 /// 单张课堂 PPT 的下载与本地清洗分析结果。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "四项筛选标记相互正交，直接对应 UI 独立筛选开关"
@@ -119,7 +119,7 @@ pub struct ClassroomSlideExportItem {
     pub local_path: Option<String>,
     pub width: u32,
     pub height: u32,
-    pub byte_len: u64,
+    pub byte_len: i64,
     pub is_iclass_signin: bool,
     pub has_other_qr: bool,
     pub is_dark_blank: bool,
@@ -137,7 +137,53 @@ pub struct ClassroomSlideExportPlan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClassroomSlidePdfReceipt {
     pub page_count: u32,
-    pub byte_len: u64,
+    pub byte_len: i64,
+}
+
+/// 课堂摘要、章节与逐字稿的导出格式。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ClassroomNotesFormat {
+    Markdown,
+    Text,
+    Srt,
+}
+
+/// 课堂摘要、章节与逐字稿的导出选项。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "四项导出选项相互正交，直接对应 UI 勾选与 Agent 工具参数"
+)]
+pub struct ClassroomNotesExportOptions {
+    pub format: ClassroomNotesFormat,
+    pub include_summary: bool,
+    pub include_chapters: bool,
+    pub include_transcript: bool,
+    pub include_timestamps: bool,
+}
+
+/// 课堂笔记导出的课节元信息。
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ClassroomNotesMetadata {
+    pub course_title: String,
+    pub session_title: String,
+    pub start_secs: Option<i64>,
+    pub end_secs: Option<i64>,
+    pub room: Option<String>,
+    pub lecturer: Option<String>,
+}
+
+/// 课堂摘要、章节与逐字稿格式化结果。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FormattedClassroomNotes {
+    pub content: String,
+    pub suggested_filename: String,
+    pub included_summary: bool,
+    pub included_chapters: bool,
+    pub included_transcript: bool,
+    pub chapter_count: u32,
+    pub qa_count: u32,
+    pub transcript_segments: u32,
 }
 
 /// 课堂 PPT 下载、清洗与打包 PDF 的当前阶段。

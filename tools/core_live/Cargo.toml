@@ -17,6 +17,7 @@ tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
 ubaa-core = { path = "../../crates/ubaa_core", features = ["local-maintainer-diagnostics"] }
 
 [dev-dependencies]
+ubaa-core = { path = "../../crates/ubaa_core", features = ["test-support"] }
 async-trait.workspace = true
 url.workspace = true
 ubaa-test-support = { path = "../../crates/ubaa_test_support" }

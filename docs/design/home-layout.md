@@ -29,4 +29,4 @@
 
 ## 验证边界
 
-原生覆盖范围见[测试策略](../development/testing.md)。
+原生覆盖范围见[工程规范与测试](../development/engineering-and-testing.md#测试策略与各层职责)。

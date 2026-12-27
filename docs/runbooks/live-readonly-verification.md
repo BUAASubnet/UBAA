@@ -1,6 +1,6 @@
 # 真实只读验证运行手册
 
-本手册供需要用真实学校账号验证认证与只读协议的开发者使用，说明如何在 Direct/WebVPN 两条路线上运行 `just verify-live`、如何读懂输出，以及失败时如何记录。何时必须做真实验证见[来源对照与真实验证](../development/commands.md#来源对照与真实验证)。
+本手册供需要用真实学校账号验证认证与只读协议的开发者使用，说明如何在 Direct/WebVPN 两条路线上运行 `just verify-live`、如何读懂输出，以及失败时如何记录。何时必须做真实验证见[来源对照与真实验证](../development/setup-and-commands.md#来源对照与真实验证)。
 
 ## 何时使用
 
@@ -11,8 +11,8 @@
 
 ## 前提
 
-- 已按[检查选择与完成条件](../development/commands.md#检查选择与完成条件)完成对应检查。
-- 具有 [来源对照与真实验证](../development/commands.md#来源对照与真实验证)，覆盖要运行的功能和路线。
+- 已按[检查选择与完成条件](../development/setup-and-commands.md#检查选择与完成条件)完成对应检查。
+- 具有 [来源对照与真实验证](../development/setup-and-commands.md#来源对照与真实验证)，覆盖要运行的功能和路线。
 - 在被忽略的根目录 `.env` 中设置非空的 `UBAA_TEST_USERNAME`、`UBAA_TEST_PASSWORD`（兼容旧名 `UBAA_USERNAME`、`UBAA_PASSWORD`）。凭据经 stdin 传递，不打印，也不出现在命令参数中。
 
 运行时的分工：
@@ -105,7 +105,7 @@ RUST_LOG='ubaa::cgyy=debug' just verify-live feature=cgyy route=direct
 RUST_LOG='ubaa::cgyy=debug' just verify-live feature=cgyy route=webvpn
 ```
 
-诊断字段按[日志与诊断脱敏](../development/conventions.md#日志与诊断脱敏)处理，不直接共享原始 stderr。WebVPN 的每个 Cgyy 操作都必须使用 facade 解析出的 WebVPN runtime，不能回退 Direct。
+诊断字段按[日志与诊断脱敏](../development/engineering-and-testing.md#日志与诊断脱敏)处理，不直接共享原始 stderr。WebVPN 的每个 Cgyy 操作都必须使用 facade 解析出的 WebVPN runtime，不能回退 Direct。
 
 ## 验证
 

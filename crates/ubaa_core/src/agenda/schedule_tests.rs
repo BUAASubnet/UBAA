@@ -83,16 +83,16 @@ fn data() -> (Vec<CacheRecord>, SchoolAgendaContext) {
 fn course_dates_cross_year_and_use_calendar_but_keep_raw_graduate_times() {
     let (records, ctx) = data();
     let items = project_school_agenda(&records, &ctx).unwrap();
-    assert_eq!(items.len(), 3);
+    assert_eq!(items.len(), 2);
     assert_eq!(
         items[0].timing,
         AgendaTiming::Period {
             start: Some(t("2026-12-28T08:00:00+08:00")),
-            end: Some(t("2026-12-28T08:45:00+08:00"))
+            end: Some(t("2026-12-28T09:35:00+08:00"))
         }
     );
     assert_eq!(
-        items[2].timing,
+        items[1].timing,
         AgendaTiming::Period {
             start: Some(t("2027-01-01T21:30:00+08:00")),
             end: Some(t("2027-01-01T22:15:00+08:00"))
@@ -181,7 +181,7 @@ fn weekly_cache_date_strings_use_existing_semester_normalization() {
         weeks[0].start_date = "2026-12-28 00:00:00".into();
         weeks[0].end_date = "2027-1-3T00:00:00".into();
     }
-    assert_eq!(project_school_agenda(&records, &ctx).unwrap().len(), 3);
+    assert_eq!(project_school_agenda(&records, &ctx).unwrap().len(), 2);
 }
 #[test]
 fn reversed_period_outside_calendar_stays_unknown_like_home_course_period() {
@@ -201,36 +201,152 @@ fn reversed_period_outside_calendar_stays_unknown_like_home_course_period() {
     assert!(!rows[0].timing.is_soon_at(ctx.now));
 }
 #[test]
-fn consecutive_sections_are_separate_occurrences_with_distinct_overlay_keys() {
-    let (records, ctx) = data();
+fn multi_section_class_projects_as_single_occurrence_using_begin_section_key() {
+    let (mut records, ctx) = data();
+    if let CachePayload::Week(v) = &mut records[1].payload {
+        v.arranged_list = vec![CourseClass {
+            course_code: "MATH101".into(),
+            course_serial_no: Some("01".into()),
+            course_name: "理科数学分析（1）".into(),
+            day_of_week: Some(3),
+            begin_section: Some(3),
+            end_section: Some(5),
+            place_name: Some("沙河教3-201".into()),
+            ..Default::default()
+        }];
+    }
+    let items = project_school_agenda(&records, &ctx).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        items[0].timing,
+        AgendaTiming::Period {
+            start: Some(t("2026-12-30T09:50:00+08:00")),
+            end: Some(t("2026-12-30T12:15:00+08:00")),
+        }
+    );
+    assert_eq!(
+        items[0].key.upstream_id,
+        "[\"term\",\"MATH101\",\"01\",18,3,3]"
+    );
+    assert!(matches!(
+        items[0].navigation,
+        AgendaNavigation::Schedule {
+            day: 3,
+            section: 3,
+            ..
+        }
+    ));
+}
+#[test]
+fn adjacent_same_room_records_merge_while_long_breaks_or_different_rooms_stay_separate() {
+    let (mut records, ctx) = data();
+    let base = |begin, end, place: &str, begin_time: &str, end_time: &str| CourseClass {
+        course_code: "MATH101".into(),
+        course_serial_no: Some("01".into()),
+        course_name: "理科数学分析（1）".into(),
+        day_of_week: Some(3),
+        begin_section: Some(begin),
+        end_section: Some(end),
+        begin_time: Some(begin_time.into()),
+        end_time: Some(end_time.into()),
+        place_name: Some(place.into()),
+        ..Default::default()
+    };
+    if let CachePayload::Week(v) = &mut records[1].payload {
+        v.arranged_list = vec![
+            // 倒序输入：5 节在 3-4 节之前，仍应合并为 09:50–12:15。
+            base(5, 5, "沙河教3-201", "11:30", "12:15"),
+            base(3, 4, "沙河教3-201", "09:50", "11:25"),
+            // 同日 6-7 节跨午休（>20 分钟），不与上午合并。
+            base(6, 7, "沙河教3-201", "14:00", "15:35"),
+            // 8 节换教室，不与 6-7 节合并。
+            base(8, 8, "沙河教3-202", "15:50", "16:35"),
+        ];
+    }
     let items = project_school_agenda(&records, &ctx).unwrap();
     assert_eq!(items.len(), 3);
     assert_eq!(
         items[0].timing,
         AgendaTiming::Period {
-            start: Some(t("2026-12-28T08:00:00+08:00")),
-            end: Some(t("2026-12-28T08:45:00+08:00"))
+            start: Some(t("2026-12-30T09:50:00+08:00")),
+            end: Some(t("2026-12-30T12:15:00+08:00")),
+        }
+    );
+    assert_eq!(
+        items[0].upstream_status,
+        SchoolAgendaStatus::Schedule {
+            begin_time: Some("09:50".into()),
+            end_time: Some("12:15".into()),
         }
     );
     assert_eq!(
         items[1].timing,
         AgendaTiming::Period {
-            start: Some(t("2026-12-28T08:50:00+08:00")),
-            end: Some(t("2026-12-28T09:35:00+08:00"))
+            start: Some(t("2026-12-30T14:00:00+08:00")),
+            end: Some(t("2026-12-30T15:35:00+08:00")),
         }
     );
-    assert_ne!(items[0].key, items[1].key);
-    assert!(matches!(
-        items[1].navigation,
-        AgendaNavigation::Schedule { section: 2, .. }
-    ));
+    assert_eq!(
+        items[2].timing,
+        AgendaTiming::Period {
+            start: Some(t("2026-12-30T15:50:00+08:00")),
+            end: Some(t("2026-12-30T16:35:00+08:00")),
+        }
+    );
 }
 #[test]
-fn excessive_section_expansion_returns_capacity_instead_of_partial_success() {
+fn conflicting_same_key_course_is_dropped_without_merging_into_adjacent_class() {
     let (mut records, ctx) = data();
     if let CachePayload::Week(v) = &mut records[1].payload {
-        v.arranged_list.truncate(1);
-        v.arranged_list[0].end_section = Some(i32::from(u16::MAX) + 1);
+        v.arranged_list = vec![
+            CourseClass {
+                course_code: "MATH101".into(),
+                course_serial_no: Some("01".into()),
+                course_name: "理科数学分析（1）".into(),
+                day_of_week: Some(3),
+                begin_section: Some(3),
+                end_section: Some(4),
+                place_name: Some("A101".into()),
+                ..Default::default()
+            },
+            CourseClass {
+                course_code: "MATH101".into(),
+                course_serial_no: Some("01".into()),
+                course_name: "理科数学分析（1）".into(),
+                day_of_week: Some(3),
+                begin_section: Some(3),
+                end_section: Some(4),
+                place_name: Some("B202".into()),
+                ..Default::default()
+            },
+            CourseClass {
+                course_code: "MATH101".into(),
+                course_serial_no: Some("01".into()),
+                course_name: "理科数学分析（1）".into(),
+                day_of_week: Some(3),
+                begin_section: Some(5),
+                end_section: Some(5),
+                place_name: Some("A101".into()),
+                ..Default::default()
+            },
+        ];
+    }
+    let items = project_school_agenda(&records, &ctx).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        items[0].timing,
+        AgendaTiming::Period {
+            start: Some(t("2026-12-30T11:30:00+08:00")),
+            end: Some(t("2026-12-30T12:15:00+08:00")),
+        }
+    );
+}
+#[test]
+fn excessive_arranged_list_returns_capacity_instead_of_partial_success() {
+    let (mut records, ctx) = data();
+    if let CachePayload::Week(v) = &mut records[1].payload {
+        let template = v.arranged_list[0].clone();
+        v.arranged_list = vec![template; usize::from(u16::MAX) + 1];
     }
     assert_eq!(
         project_school_agenda(&records, &ctx),

@@ -4,12 +4,11 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
-import '../cache.dart';
-import '../client.dart';
+import '../mirrors.dart';
 import 'models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 enum BridgeAgendaCacheKind {
   bykcChosen,
@@ -28,7 +27,7 @@ enum BridgeAgendaCacheKind {
 }
 
 class BridgeAgendaCacheScope {
-  final BridgeConnectionMode route;
+  final ConnectionMode route;
   final BridgeAgendaCacheKind kind;
   final String? term;
   final int? week;
@@ -85,8 +84,6 @@ class BridgeAgendaCacheScope {
           termId == other.termId &&
           weekStart == other.weekStart;
 }
-
-enum BridgeAgendaCompleteness { complete, partial }
 
 class BridgeAgendaEntry {
   final BridgeAgendaOccurrence? local;
@@ -231,7 +228,7 @@ class BridgeAgendaObservation {
   final PlatformInt64 lastVerifiedAt;
   final PlatformInt64 lastAttemptAt;
   final bool lastAttemptSucceeded;
-  final BridgeAgendaCompleteness completeness;
+  final CacheCompleteness completeness;
 
   const BridgeAgendaObservation({
     required this.scope,
@@ -266,7 +263,6 @@ class BridgeAgendaObservation {
 
 /// 四个独立筛选开关，保持宿主的阳光提醒状态。
 class BridgeAgendaQuery {
-  final BridgeConnectionMode route;
   final String term;
   final String from;
   final String to;
@@ -277,7 +273,6 @@ class BridgeAgendaQuery {
   final bool ygdkTermDone;
 
   const BridgeAgendaQuery({
-    required this.route,
     required this.term,
     required this.from,
     required this.to,
@@ -290,7 +285,6 @@ class BridgeAgendaQuery {
 
   @override
   int get hashCode =>
-      route.hashCode ^
       term.hashCode ^
       from.hashCode ^
       to.hashCode ^
@@ -305,7 +299,6 @@ class BridgeAgendaQuery {
       identical(this, other) ||
       other is BridgeAgendaQuery &&
           runtimeType == other.runtimeType &&
-          route == other.route &&
           term == other.term &&
           from == other.from &&
           to == other.to &&
@@ -321,7 +314,7 @@ class BridgeAgendaQueryResult {
   final List<BridgeAgendaSource> sources;
 
   /// 学校缓存不可读时仍返回本机事项；日程故障单独通过 `BridgeAgendaError` 返回。
-  final BridgeCacheFailure? schoolCacheFailure;
+  final CacheError? schoolCacheFailure;
 
   const BridgeAgendaQueryResult({
     required this.entries,
@@ -493,7 +486,7 @@ class BridgeAgendaUpstreamStatus {
 }
 
 class BridgeSchoolAgendaItem {
-  final BridgeSchoolAgendaKey key;
+  final SchoolAgendaKey key;
   final BridgeAgendaTiming timing;
   final BridgeAgendaTime? sortTime;
   final String title;

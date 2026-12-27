@@ -1,12 +1,14 @@
-import 'package:ubaa_test_support/privacy.dart';
-import 'package:ubaa_ui/src/features/coursework/assignment_content.dart'
-    show AssignmentCard;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/domain.dart' show FeatureId;
+import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/src/ui/features/coursework/assignment_content.dart'
+    show AssignmentCard;
 import 'package:ubaa_flutter/main.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/privacy.dart';
 
-import '../../support/assignments/backend.dart';
+import '../../support/assignments/data.dart';
 
 void main() {
   testWidgets('真实App控制器单项返回后换搜索保留其他父作业', (tester) async {
@@ -40,22 +42,6 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    final searchField = find.byKey(
-      const ValueKey<String>('feature-search-field'),
-    );
-
-    Future<void> panel() async {
-      if (find.byTooltip('关闭筛选').hitTestable().evaluate().isEmpty) {
-        await tap(find.byKey(const ValueKey<String>('feature-filter-button')));
-      }
-    }
-
-    Future<void> closePanel() async {
-      FocusManager.instance.primaryFocus?.unfocus();
-      await tester.pumpAndSettle();
-      await tap(find.byTooltip('关闭筛选'));
-    }
-
     Future<void> search(String value) async {
       await ensure(searchField);
       await tester.enterText(searchField, value);
@@ -66,7 +52,7 @@ void main() {
     await tester.pumpWidget(
       UbaaFlutterApp(
         preferenceValues: acceptedPrivacyPreferences(),
-        backend: CourseworkBackend(),
+        backend: createCourseworkAdapter(),
         credentialVault: MemoryCredentialVault(),
       ),
     );
@@ -78,17 +64,15 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), 'synthetic-password');
     FocusManager.instance.primaryFocus?.unfocus();
     await tap(find.widgetWithText(FilledButton, '登录'));
-    await tap(find.widgetWithText(NavigationDestination, '学习'));
-    await tap(find.byKey(const ValueKey('course-hub-open-sources')));
-    await tap(find.byKey(const ValueKey('course-hub-source-judge')));
-    await panel();
+    await openFeature(tester, FeatureId.judge);
+    await openQueryPanel(tester);
     await tap(find.text('显示已截止'));
-    await closePanel();
+    await closeQueryPanel(tester);
     await search('judge-a');
     await tap(find.byType(AssignmentCard));
     await tap(find.byTooltip('返回'));
     await search('judge-b');
-    expect(tester.widget<TextField>(searchField).controller!.text, 'judge-b');
+    expect(searchText(tester), 'judge-b');
     await tap(find.byType(AssignmentCard));
     expect(find.textContaining('judge-b'), findsWidgets);
   });

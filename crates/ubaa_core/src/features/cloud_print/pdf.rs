@@ -1,10 +1,8 @@
-use std::io::Cursor;
-
-use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader, codecs::jpeg::JpegEncoder};
-use lopdf::content::{Content, Operation};
-use lopdf::{Document, Object, Stream, dictionary};
-
 use crate::error::{Result, UbaaError};
+use crate::features::pdf_image::{
+    PdfImageLimits, add_placed_image_page, encode_pdf_image_xobject, set_pdf_pages_root,
+};
+use lopdf::Document;
 
 pub(super) fn image_pdf(bytes: &[u8], paper: i32) -> Result<Vec<u8>> {
     image_pdf_inner(bytes, paper)
@@ -12,63 +10,15 @@ pub(super) fn image_pdf(bytes: &[u8], paper: i32) -> Result<Vec<u8>> {
 }
 
 fn image_pdf_inner(bytes: &[u8], paper: i32) -> Option<Vec<u8>> {
-    let mut reader = ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()?;
-    let format = reader.format()?;
-    if !matches!(format, ImageFormat::Jpeg | ImageFormat::Png) {
-        return None;
-    }
-    let mut limits = image::Limits::default();
-    limits.max_alloc = Some(96 * 1024 * 1024);
-    limits.max_image_width = Some(12_000);
-    limits.max_image_height = Some(12_000);
-    reader.limits(limits);
-    let mut decoder = reader.into_decoder().ok()?;
-    let (width, height) = decoder.dimensions();
-    if u64::from(width) * u64::from(height) > 24_000_000 {
-        return None;
-    }
-    let orientation = decoder.orientation().ok()?;
-    let mut photo = DynamicImage::from_decoder(decoder).ok()?;
-    photo.apply_orientation(orientation);
-    let (width, height) = (photo.width(), photo.height());
-    if width == 0 || height == 0 {
-        return None;
-    }
-
-    let mut attributes = dictionary! {
-        "Type" => "XObject", "Subtype" => "Image", "ColorSpace" => "DeviceRGB",
-        "Width" => width, "Height" => height, "BitsPerComponent" => 8,
-    };
-    let image = if format == ImageFormat::Jpeg {
-        let mut jpeg = Vec::new();
-        JpegEncoder::new_with_quality(&mut jpeg, 94)
-            .encode_image(&photo.into_rgb8())
-            .ok()?;
-        attributes.set("Filter", Object::Name(b"DCTDecode".to_vec()));
-        Stream::new(attributes, jpeg)
-    } else {
-        let rgb = if photo.color().has_alpha() {
-            photo
-                .into_rgba8()
-                .pixels()
-                .flat_map(|pixel| {
-                    let alpha = u16::from(pixel[3]);
-                    [pixel[0], pixel[1], pixel[2]].map(|c| {
-                        u8::try_from((u16::from(c) * alpha + 255 * (255 - alpha) + 127) / 255)
-                            .expect("合成颜色在八位范围内")
-                    })
-                })
-                .collect()
-        } else {
-            photo.into_rgb8().into_raw()
-        };
-        let mut stream = Stream::new(attributes, rgb);
-        stream.compress().ok()?;
-        stream
-    };
-
+    let (width, height, image) = encode_pdf_image_xobject(
+        bytes,
+        PdfImageLimits {
+            dimension: 12_000,
+            pixels: 24_000_000,
+            allocation_bytes: 96 * 1024 * 1024,
+        },
+    )
+    .ok()?;
     let (mut w, mut h) = if paper == 8 {
         (841.89_f32, 1190.55_f32)
     } else {
@@ -82,46 +32,20 @@ fn image_pdf_inner(bytes: &[u8], paper: i32) -> Option<Vec<u8>> {
     let (iw, ih) = (width as f32, height as f32);
     let scale = (w / iw).min(h / ih);
     let (dw, dh) = (iw * scale, ih * scale);
-    let content = Content {
-        operations: vec![
-            Operation::new("q", vec![]),
-            Operation::new(
-                "cm",
-                vec![
-                    dw.into(),
-                    0.into(),
-                    0.into(),
-                    dh.into(),
-                    ((w - dw) / 2.0).into(),
-                    ((h - dh) / 2.0).into(),
-                ],
-            ),
-            Operation::new("Do", vec![Object::Name(b"Image".to_vec())]),
-            Operation::new("Q", vec![]),
-        ],
-    };
     let mut doc = Document::with_version("1.5");
     let pages = doc.new_object_id();
-    let image = doc.add_object(image);
-    let content = doc.add_object(Stream::new(dictionary! {}, content.encode().ok()?));
-    let page = doc.add_object(dictionary! {
-        "Type" => "Page", "Parent" => pages, "Contents" => content,
-        "MediaBox" => vec![0.into(), 0.into(), w.into(), h.into()],
-        "Resources" => dictionary! { "XObject" => dictionary! { "Image" => image } },
-    });
-    set_root(&mut doc, pages, vec![page.into()], 1);
+    let page = add_placed_image_page(
+        &mut doc,
+        pages,
+        image,
+        [w, h],
+        [(w - dw) / 2.0, (h - dh) / 2.0, dw, dh],
+    )
+    .ok()?;
+    set_pdf_pages_root(&mut doc, pages, vec![page.into()], 1);
     let mut output = Vec::new();
     doc.save_to(&mut output).ok()?;
     Some(output)
-}
-
-fn set_root(doc: &mut Document, pages: lopdf::ObjectId, kids: Vec<Object>, count: i64) {
-    doc.set_object(
-        pages,
-        dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => count },
-    );
-    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
-    doc.trailer.set("Root", catalog);
 }
 
 pub(crate) fn merge_scan_pdfs(inputs: Vec<Vec<u8>>) -> Result<Vec<u8>> {
@@ -168,7 +92,7 @@ fn merge(inputs: Vec<Vec<u8>>) -> Option<Vec<u8>> {
     if count == 0 {
         return None;
     }
-    set_root(&mut output, root, children, count);
+    set_pdf_pages_root(&mut output, root, children, count);
     output.prune_objects();
     let mut bytes = Vec::new();
     output.save_to(&mut bytes).ok()?;
@@ -178,6 +102,66 @@ fn merge(inputs: Vec<Vec<u8>>) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::{DynamicImage, ImageFormat, codecs::jpeg::JpegEncoder};
+    use lopdf::{Object, Stream, dictionary};
+    use std::io::Cursor;
+
+    fn jpeg_stream(bytes: &[u8]) -> Stream {
+        let pdf = Document::load_mem(&image_pdf(bytes, 8).unwrap()).unwrap();
+        pdf.objects
+            .into_values()
+            .find_map(|object| match object {
+                Object::Stream(stream)
+                    if stream.dict.get(b"Filter").and_then(Object::as_name).ok()
+                        == Some(b"DCTDecode") =>
+                {
+                    Some(stream)
+                }
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn baseline_jpeg_preserves_bytes_and_color_space() {
+        for (photo, space) in [
+            (DynamicImage::new_rgb8(8, 4), "DeviceRGB"),
+            (DynamicImage::new_luma8(8, 4), "DeviceGray"),
+        ] {
+            let mut bytes = Vec::new();
+            JpegEncoder::new_with_quality(&mut bytes, 76)
+                .encode(
+                    photo.as_bytes(),
+                    photo.width(),
+                    photo.height(),
+                    photo.color().into(),
+                )
+                .unwrap();
+            let stream = jpeg_stream(&bytes);
+            assert!(stream.content == bytes);
+            assert_eq!(
+                stream.dict.get(b"ColorSpace").unwrap().as_name().unwrap(),
+                space.as_bytes()
+            );
+        }
+    }
+
+    #[test]
+    fn rotated_jpeg_applies_exif_before_page_layout() {
+        let mut bytes = Vec::new();
+        JpegEncoder::new(&mut bytes)
+            .encode_image(&DynamicImage::new_rgb8(8, 4))
+            .unwrap();
+        let exif = b"\xff\xe1\x00\x22Exif\0\0II\x2a\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+        bytes.splice(2..2, exif.iter().copied());
+        let stream = jpeg_stream(&bytes);
+        let photo = image::load_from_memory(&stream.content).unwrap();
+        assert_eq!((photo.width(), photo.height()), (4, 8));
+        let pdf = Document::load_mem(&image_pdf(&bytes, 8).unwrap()).unwrap();
+        let page = pdf.get_dictionary(pdf.get_pages()[&1]).unwrap();
+        let media = page.get(b"MediaBox").unwrap().as_array().unwrap();
+        assert!(media[2].as_float().unwrap() < media[3].as_float().unwrap());
+    }
 
     fn source(marker: f32, width: i64) -> Vec<u8> {
         let mut doc = Document::with_version("1.5");
@@ -188,7 +172,7 @@ mod tests {
         ));
         let page = doc
             .add_object(dictionary! { "Type" => "Page", "Parent" => pages, "Contents" => stream });
-        set_root(&mut doc, pages, vec![page.into()], 1);
+        set_pdf_pages_root(&mut doc, pages, vec![page.into()], 1);
         let tree = doc.get_object_mut(pages).unwrap().as_dict_mut().unwrap();
         tree.set(
             "MediaBox",

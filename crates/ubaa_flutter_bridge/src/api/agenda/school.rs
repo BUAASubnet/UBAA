@@ -1,6 +1,6 @@
 //! 学校投影只携带公开读取状态、跳转标识和缓存证据。
-use super::models::{BridgeAgendaOccurrence, BridgeAgendaTime, BridgeSchoolAgendaKey};
-use crate::api::{cache::BridgeCacheFailure, client::BridgeConnectionMode};
+use super::models::{BridgeAgendaOccurrence, BridgeAgendaTime};
+use crate::api::mirrors::{CacheCompleteness, CacheError, ConnectionMode, SchoolAgendaKey};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BridgeAgendaFeature {
     Bykc,
@@ -73,7 +73,7 @@ pub struct BridgeAgendaNavigation {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeSchoolAgendaItem {
-    pub key: BridgeSchoolAgendaKey,
+    pub key: SchoolAgendaKey,
     pub timing: BridgeAgendaTiming,
     pub sort_time: Option<BridgeAgendaTime>,
     pub title: String,
@@ -113,7 +113,7 @@ pub enum BridgeAgendaCacheKind {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaCacheScope {
-    pub route: BridgeConnectionMode,
+    pub route: ConnectionMode,
     pub kind: BridgeAgendaCacheKind,
     pub term: Option<String>,
     pub week: Option<i32>,
@@ -125,11 +125,6 @@ pub struct BridgeAgendaCacheScope {
     pub term_id: Option<i32>,
     pub week_start: Option<String>,
 }
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeAgendaCompleteness {
-    Complete,
-    Partial,
-}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaObservation {
     pub scope: BridgeAgendaCacheScope,
@@ -137,7 +132,7 @@ pub struct BridgeAgendaObservation {
     pub last_verified_at: i64,
     pub last_attempt_at: i64,
     pub last_attempt_succeeded: bool,
-    pub completeness: BridgeAgendaCompleteness,
+    pub completeness: CacheCompleteness,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaSource {
@@ -151,7 +146,6 @@ pub struct BridgeAgendaSource {
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug)]
 pub struct BridgeAgendaQuery {
-    pub route: BridgeConnectionMode,
     pub term: String,
     pub from: String,
     pub to: String,
@@ -166,5 +160,5 @@ pub struct BridgeAgendaQueryResult {
     pub entries: Vec<BridgeAgendaEntry>,
     pub sources: Vec<BridgeAgendaSource>,
     /// 学校缓存不可读时仍返回本机事项；日程故障单独通过 `BridgeAgendaError` 返回。
-    pub school_cache_failure: Option<BridgeCacheFailure>,
+    pub school_cache_failure: Option<CacheError>,
 }

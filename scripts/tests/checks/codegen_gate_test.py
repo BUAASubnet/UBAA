@@ -15,13 +15,15 @@ from scripts.tests.git_fixture import init_git_fixture
 
 
 class CodegenGateTest(unittest.TestCase):
-    def run_gate(self, mode, *, worktree=False):
+    def run_gate(self, mode, *, check=True):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             shutil.copytree(ROOT / 'scripts', root / 'scripts', ignore=shutil.ignore_patterns('__pycache__'))
             binding = root / 'packages/ubaa_bindings'
             generated = binding / 'lib/src/rust'
             generated.mkdir(parents=True)
+            if mode == 'orphan':
+                (generated / 'orphan.dart').write_text('已删除的 API')
             (generated / 'existing.dart').write_text('原始生成物\n')
             (generated / 'frb_generated.dart').write_text("import 'frb_generated.io.dart';\n")
             rust = root / 'crates/ubaa_flutter_bridge/src'
@@ -34,9 +36,9 @@ class CodegenGateTest(unittest.TestCase):
             (sdk / 'flutter').touch()
             (sdk / 'flutter').chmod(0o755)
             # 工具链版本另有完整合同，此处只隔离生成门禁自身。
-            check = root / 'scripts/check/flutter-toolchains.sh'
-            check.write_text('#!/usr/bin/env bash\nexit 0\n')
-            check.chmod(0o755)
+            check_script = root / 'scripts/check/flutter-toolchains.sh'
+            check_script.write_text('#!/usr/bin/env bash\nexit 0\n')
+            check_script.chmod(0o755)
             codegen = root / 'generator'
             codegen.write_text('''#!/usr/bin/env python3
 import os
@@ -45,6 +47,8 @@ import sys
 if '--version' in sys.argv:
     print('flutter_rust_bridge_codegen 2.13.0')
 else:
+    Path('lib/src/rust').mkdir(parents=True, exist_ok=True)
+    Path('lib/src/rust/existing.dart').write_text('原始生成物' + chr(10))
     Path('lib/src/rust/frb_generated.dart').write_text("import 'frb_generated.io.dart' if (dart.library.js_interop) 'frb_generated.web.dart';" + chr(10))
 if '--version' in sys.argv:
     pass
@@ -73,33 +77,36 @@ elif os.environ['CASE'] == 'failure':
             env = {**os.environ, 'PATH': str(fakebin) + os.pathsep + os.environ['PATH'],
                    'UBAA_FLUTTER_HOME': str(sdk.parent), 'UBAA_FRB_CODEGEN': str(codegen),
                    'CASE': mode, 'TEST_ROOT': str(root)}
-            if worktree:
-                env['UBAA_FRB_BASELINE'] = 'worktree'
-                (generated / 'frb_generated.dart').write_text("import 'frb_generated.io.dart';\n")
-                (generated / 'existing.dart').write_text('已更新的生成物\n')
-                (generated / 'candidate.dart').write_text('候选新增生成物\n')
-            else:
-                env.pop('UBAA_FRB_BASELINE', None)
-            result = subprocess.run(['bash', 'scripts/check/flutter-codegen.sh'], cwd=root,
-                                    env=env, capture_output=True, text=True)
+            cmd = ['bash', 'scripts/check/flutter-codegen.sh']
+            if check:
+                cmd.append('--check')
+            result = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True)
             self.assertEqual(handwritten.read_text(), '未格式化的手写内容')
+            if mode == 'orphan':
+                self.assertFalse((generated / 'orphan.dart').exists())
             return result
 
-    def test_clean_passes(self):
-        result = self.run_gate('clean')
+    def test_生成清除孤立绑定且检查报告删除(self):
+        self.assertEqual(self.run_gate('orphan', check=False).returncode, 0)
+        result = self.run_gate('orphan')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('orphan.dart', result.stderr)
+
+    def test_generate_updates_bindings_and_succeeds(self):
+        for mode in ['clean', 'tracked', 'untracked']:
+            with self.subTest(mode=mode):
+                result = self.run_gate(mode, check=False)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotEqual(self.run_gate('failure', check=False).returncode, 0)
+
+    def test_clean_check_passes(self):
+        result = self.run_gate('clean', check=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_all_drift_and_generator_failure_fail(self):
         for mode in ['untracked', 'tracked', 'staged', 'failure']:
             with self.subTest(mode=mode):
-                self.assertNotEqual(self.run_gate(mode).returncode, 0)
-
-    def test_worktree_checks_pending_candidate_for_drift(self):
-        result = self.run_gate('clean', worktree=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        for mode in ['untracked', 'tracked', 'failure']:
-            with self.subTest(mode=mode):
-                self.assertNotEqual(self.run_gate(mode, worktree=True).returncode, 0)
+                self.assertNotEqual(self.run_gate(mode, check=True).returncode, 0)
 
 
 if __name__ == '__main__':

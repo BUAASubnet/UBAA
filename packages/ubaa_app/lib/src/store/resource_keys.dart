@@ -3,8 +3,12 @@ import 'package:meta/meta.dart';
 /// 资源存储介质分类，与 Rust Repository 双模式严格对齐。
 enum ResourceBacking { sqliteBacked, memoryOnly }
 
+sealed class FeatureTarget {
+  const FeatureTarget();
+}
+
 /// 常驻核心槽位标识。
-enum CoreSlotId {
+enum CoreSlotId implements FeatureTarget {
   scheduleToday,
   scheduleWeek,
   scheduleWeeks,
@@ -62,7 +66,7 @@ extension CoreSlotPolicy on CoreSlotId {
 
 /// 按引用计数管理的动态槽位键（无订阅者 60s 后回收并取消在途请求）。
 @immutable
-sealed class DynamicResourceKey {
+sealed class DynamicResourceKey extends FeatureTarget {
   const DynamicResourceKey();
 
   ResourceBacking get backing => ResourceBacking.memoryOnly;
@@ -71,9 +75,17 @@ sealed class DynamicResourceKey {
   /// 收到 `ResourceUpdated` 或写失效事件时是否自动在线重刷可见槽位；
   /// 自驱读扫描器与由页面分页流控接管的动态槽位设为 `false`，防止自激重扫与乱序重拉。
   bool get autoRefreshOnEvent => true;
+
+  /// 打开页面时先显示本地数据，再静默核对。课表在有效期内直接使用缓存。
+  bool get revalidatePersistedOnOpen => true;
 }
 
-final class CgyyDayKey extends DynamicResourceKey {
+sealed class CgyyKey extends DynamicResourceKey {
+  const CgyyKey();
+  bool get hangzhou;
+}
+
+final class CgyyDayKey extends CgyyKey {
   const CgyyDayKey({
     required this.siteId,
     required this.date,
@@ -82,6 +94,7 @@ final class CgyyDayKey extends DynamicResourceKey {
 
   final int siteId;
   final String date;
+  @override
   final bool hangzhou;
 
   @override
@@ -95,8 +108,11 @@ final class CgyyDayKey extends DynamicResourceKey {
   int get hashCode => Object.hash(CgyyDayKey, siteId, date, hangzhou);
 }
 
-final class CgyyOrderDetailKey extends DynamicResourceKey {
+final class CgyyOrderDetailKey extends CgyyKey {
   const CgyyOrderDetailKey(this.orderId);
+
+  @override
+  bool get hangzhou => false;
 
   final int orderId;
 
@@ -111,11 +127,12 @@ final class CgyyOrderDetailKey extends DynamicResourceKey {
   int get hashCode => Object.hash(CgyyOrderDetailKey, orderId);
 }
 
-final class CgyyOrdersKey extends DynamicResourceKey {
+final class CgyyOrdersKey extends CgyyKey {
   const CgyyOrdersKey({this.page = 0, this.size = 20, this.hangzhou = false});
 
   final int page;
   final int size;
+  @override
   final bool hangzhou;
 
   @override
@@ -133,7 +150,11 @@ final class CgyyOrdersKey extends DynamicResourceKey {
   int get hashCode => Object.hash(CgyyOrdersKey, page, size, hangzhou);
 }
 
-final class LibbookLibrariesKey extends DynamicResourceKey {
+sealed class LibbookKey extends DynamicResourceKey {
+  const LibbookKey();
+}
+
+final class LibbookLibrariesKey extends LibbookKey {
   const LibbookLibrariesKey(this.day);
 
   final String day;
@@ -146,7 +167,7 @@ final class LibbookLibrariesKey extends DynamicResourceKey {
   int get hashCode => Object.hash(LibbookLibrariesKey, day);
 }
 
-final class LibbookAreasKey extends DynamicResourceKey {
+final class LibbookAreasKey extends LibbookKey {
   const LibbookAreasKey({
     required this.premisesId,
     this.storeyId,
@@ -168,7 +189,7 @@ final class LibbookAreasKey extends DynamicResourceKey {
   int get hashCode => Object.hash(LibbookAreasKey, premisesId, storeyId, day);
 }
 
-final class LibbookAreaDetailKey extends DynamicResourceKey {
+final class LibbookAreaDetailKey extends LibbookKey {
   const LibbookAreaDetailKey(this.areaId);
 
   final String areaId;
@@ -181,7 +202,7 @@ final class LibbookAreaDetailKey extends DynamicResourceKey {
   int get hashCode => Object.hash(LibbookAreaDetailKey, areaId);
 }
 
-final class LibbookSeatsKey extends DynamicResourceKey {
+final class LibbookSeatsKey extends LibbookKey {
   const LibbookSeatsKey({
     required this.areaId,
     required this.day,
@@ -210,7 +231,10 @@ final class LibbookSeatsKey extends DynamicResourceKey {
       Object.hash(LibbookSeatsKey, areaId, day, segment, startTime, endTime);
 }
 
-final class LibbookBookingsKey extends DynamicResourceKey {
+final class LibbookBookingsKey extends LibbookKey {
+  @override
+  bool get autoRefreshOnEvent => false;
+
   const LibbookBookingsKey({this.page = 1, this.limit = 20});
 
   final int page;
@@ -224,7 +248,11 @@ final class LibbookBookingsKey extends DynamicResourceKey {
   int get hashCode => Object.hash(LibbookBookingsKey, page, limit);
 }
 
-final class BykcCoursesKey extends DynamicResourceKey {
+sealed class BykcKey extends DynamicResourceKey {
+  const BykcKey();
+}
+
+final class BykcCoursesKey extends BykcKey {
   const BykcCoursesKey({this.page = 1, this.size = 8, this.all = false});
 
   final int page;
@@ -245,11 +273,14 @@ final class BykcCoursesKey extends DynamicResourceKey {
   int get hashCode => Object.hash(BykcCoursesKey, page, size, all);
 }
 
-final class BykcCourseDetailKey extends DynamicResourceKey {
+final class BykcCourseDetailKey extends BykcKey {
   const BykcCourseDetailKey({required this.courseId, this.full = false});
 
   final int courseId;
   final bool full;
+
+  @override
+  bool get autoRefreshOnEvent => false;
 
   @override
   bool operator ==(Object other) =>
@@ -276,6 +307,9 @@ final class ClassroomsKey extends DynamicResourceKey {
 }
 
 final class ScheduleWeekKey extends DynamicResourceKey {
+  @override
+  bool get revalidatePersistedOnOpen => false;
+
   const ScheduleWeekKey({required this.term, required this.week});
 
   final String term;
@@ -283,6 +317,9 @@ final class ScheduleWeekKey extends DynamicResourceKey {
 
   @override
   ResourceBacking get backing => ResourceBacking.sqliteBacked;
+
+  @override
+  Duration get staleTime => const Duration(hours: 4);
 
   @override
   bool operator ==(Object other) =>
@@ -293,12 +330,18 @@ final class ScheduleWeekKey extends DynamicResourceKey {
 }
 
 final class ScheduleWeeksKey extends DynamicResourceKey {
+  @override
+  bool get revalidatePersistedOnOpen => false;
+
   const ScheduleWeeksKey(this.term);
 
   final String term;
 
   @override
   ResourceBacking get backing => ResourceBacking.sqliteBacked;
+
+  @override
+  Duration get staleTime => const Duration(hours: 4);
 
   @override
   bool operator ==(Object other) =>
@@ -388,6 +431,9 @@ final class JudgeDetailKey extends DynamicResourceKey {
 }
 
 final class YgdkRecordsKey extends DynamicResourceKey {
+  @override
+  bool get autoRefreshOnEvent => false;
+
   const YgdkRecordsKey({this.classifyId, this.page = 1, this.size = 20});
 
   final int? classifyId;
@@ -418,9 +464,10 @@ final class LibraryLoansKey extends DynamicResourceKey {
   int get hashCode => (LibraryLoansKey).hashCode;
 }
 
-final class CgyySitesKey extends DynamicResourceKey {
+final class CgyySitesKey extends CgyyKey {
   const CgyySitesKey({this.hangzhou = false});
 
+  @override
   final bool hangzhou;
 
   @override
@@ -431,7 +478,7 @@ final class CgyySitesKey extends DynamicResourceKey {
   int get hashCode => Object.hash(CgyySitesKey, hangzhou);
 }
 
-final class BykcStatisticsKey extends DynamicResourceKey {
+final class BykcStatisticsKey extends BykcKey {
   const BykcStatisticsKey();
 
   @override
@@ -441,7 +488,7 @@ final class BykcStatisticsKey extends DynamicResourceKey {
   int get hashCode => (BykcStatisticsKey).hashCode;
 }
 
-final class BykcProfileKey extends DynamicResourceKey {
+final class BykcProfileKey extends BykcKey {
   const BykcProfileKey();
 
   @override
@@ -451,10 +498,13 @@ final class BykcProfileKey extends DynamicResourceKey {
   int get hashCode => (BykcProfileKey).hashCode;
 }
 
-final class BykcChosenDetailKey extends DynamicResourceKey {
+final class BykcChosenDetailKey extends BykcKey {
   const BykcChosenDetailKey(this.courseId);
 
   final int courseId;
+
+  @override
+  bool get autoRefreshOnEvent => false;
 
   @override
   bool operator ==(Object other) =>

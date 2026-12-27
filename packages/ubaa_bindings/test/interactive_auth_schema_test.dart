@@ -8,7 +8,6 @@ void main() {
   final source = File(
     'lib/src/rust/api/interactive_auth.dart',
   ).readAsStringSync();
-  final client = File('lib/src/rust/api/client.dart').readAsStringSync();
 
   test('专用交互结果可构造且 Debug 不展开材料', () {
     final challenge = _Challenge();
@@ -16,20 +15,20 @@ void main() {
       challenge: challenge,
       answer: 'synthetic-schema-answer',
     );
-    final frame = BridgeCaptchaFrame(
+    final frame = CaptchaFrame(
       width: 1,
       height: 1,
       rgba: Uint8List.fromList(<int>[17, 83, 149, 255]),
     );
     final outcome = BridgeInteractiveLoginOutcome(
       login: _Login(),
-      readiness: BridgeLoginReadiness.noneReady,
+      readiness: LoginReadiness.noneReady,
       routes: <BridgeInteractiveRouteResult>[
         BridgeInteractiveRouteResult(
-          route: BridgeConnectionMode.direct,
-          state: BridgeInteractiveRouteState.captchaRequired,
+          route: ConnectionMode.direct,
+          state: InteractiveRouteState.captchaRequired,
           challenge: challenge,
-          revision: BigInt.one,
+          revision: 1,
           validForMillis: 120000,
           frame: frame,
         ),
@@ -54,20 +53,6 @@ void main() {
       isFalse,
     );
   });
-
-  test('旧登录和普通结果不增加答案或像素', () {
-    final login = RegExp(
-      r'Future<BridgeLoginOutcome> login\(\{(.*?)\}\);',
-      dotAll: true,
-    ).firstMatch(client)!.group(1)!;
-    expect(login, isNot(contains('captcha')));
-    final outcome = RegExp(
-      r'class BridgeLoginOutcome \{(.*?)\n\}',
-      dotAll: true,
-    ).firstMatch(client)!.group(1)!;
-    expect(outcome, isNot(contains('Captcha')));
-    expect(outcome, isNot(contains('rgba')));
-  });
 }
 
 class _Login implements BridgeInteractiveLogin {
@@ -76,8 +61,6 @@ class _Login implements BridgeInteractiveLogin {
 }
 
 class _Challenge implements BridgeCaptchaChallenge {
-  @override
-  void cancel() {}
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -60,38 +59,99 @@ void main() {
   test('确认校区前保留待定，完整空缓存刷新失败后保留原观测', () async {
     var now = DateTime.utc(2026, 12, 8);
     final at = now.subtract(const Duration(hours: 1));
-    final cached = FeatureResult.empty(
-      evidence: DataEvidence(
-        accountId: 'fixture',
-        origin: DataOrigin.persisted,
-        fetchedAt: at,
-        complete: true,
-        savedForOffline: true,
-      ),
+    final cachedEvidence = DataEvidence(
+      accountId: 'fixture',
+      origin: DataOrigin.persisted,
+      fetchedAt: at,
+      complete: true,
+      savedForOffline: true,
+    );
+    final cached = ReadResult<List<Week>>(
+      data: const <Week>[],
+      evidence: cachedEvidence,
     );
     final client = FakeBridgeSessionClient()
       ..onProjectHomeTodos = (_) async => const [];
     final store = ResourceStore(client: client, now: () => now);
     addTearDown(store.dispose);
-    for (final id in [
-      CoreSlotId.spocAssignments,
-      CoreSlotId.judgeSummaries,
-      CoreSlotId.ygdk,
-      CoreSlotId.signinToday,
-      CoreSlotId.cgyyOrders,
-      CoreSlotId.bykcChosen,
-      CoreSlotId.exams,
-      CoreSlotId.scheduleWeeks,
-    ]) {
-      store.coreSlot(id).seed(cached, updatedAt: at);
-    }
+    store.scheduleWeeks.seed(cached, updatedAt: at);
+    store.spocAssignments.seed(
+      ReadResult<SpocAssignments>(
+        data: const SpocAssignments(
+          termCode: '',
+          assignments: <SpocAssignmentSummary>[],
+        ),
+        evidence: cachedEvidence,
+      ),
+      updatedAt: at,
+    );
+    store.judgeSummaries.seed(
+      ReadResult<List<JudgeAssignmentSummary>>(
+        data: const <JudgeAssignmentSummary>[],
+        evidence: cachedEvidence,
+      ),
+      updatedAt: at,
+    );
+    final cachedExams = ReadResult<ExamArrangement>(
+      data: const ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+      evidence: cachedEvidence,
+    );
+    store.exams.seed(cachedExams, updatedAt: at);
+    store.bykcChosen.seed(
+      ReadResult<List<BykcChosenCourse>>(
+        data: const <BykcChosenCourse>[],
+        evidence: cachedEvidence,
+      ),
+      updatedAt: at,
+    );
+    store.cgyyOrders.seed(
+      ReadResult<CgyyOrdersPage>(
+        data: const CgyyOrdersPage(
+          complete: true,
+          content: <CgyyOrder>[],
+          totalElements: 0,
+          totalPages: 0,
+          size: 20,
+          number: 0,
+        ),
+        evidence: cachedEvidence,
+      ),
+      updatedAt: at,
+    );
+    store.ygdk.seed(
+      ReadResult<YgdkOverview>(
+        data: const YgdkOverview(
+          complete: true,
+          retainedCounts: false,
+          summary: YgdkTermSummary(termCount: 0, termCountUnobserved: false),
+          classifyId: 0,
+          classifyName: '',
+          defaultItemId: 0,
+          defaultItemName: '',
+          items: <YgdkItem>[],
+        ),
+        evidence: cachedEvidence,
+      ),
+      updatedAt: at,
+    );
+    store.signinToday.seed(
+      ReadResult<List<SigninClass>>(
+        data: const <SigninClass>[],
+        evidence: cachedEvidence,
+      ),
+      updatedAt: at,
+    );
     store.setAccountScope(
-      const AccountScope(academic: StudentKind.undergraduate),
+      const AccountScope(
+        campusPreference: CampusPreference.auto,
+        academic: StudentKind.undergraduate,
+      ),
     );
     await store.recomputeHomeTodosLocal();
     expect(store.homeTodosReadiness.value, HomeTodosReadiness.waiting);
     store.setAccountScope(
       const AccountScope(
+        campusPreference: CampusPreference.auto,
         academic: StudentKind.undergraduate,
         detectedCampus: CampusArea.beijing,
       ),
@@ -106,7 +166,7 @@ void main() {
     expect(store.homeTodos.value.data, isEmpty);
     expect(store.homeTodos.value.updatedAt, at);
     expect(store.exams.value.updatedAt, at);
-    expect(store.exams.value.data, same(cached));
+    expect(store.exams.value.data, same(cachedExams));
     expect(store.exams.value.issue?.code, UbaaErrorCode.networkError);
   });
 
@@ -120,7 +180,10 @@ void main() {
     await store.recomputeHomeTodosLocal();
     expect(store.homeTodos.value.data, same(previous.data));
     expect(store.homeTodos.value.updatedAt, previous.updatedAt);
-    expect(store.homeTodos.value.issue?.retryable, isTrue);
+    final issue = store.homeTodos.value.issue;
+    expect(issue?.code, UbaaErrorCode.timeout);
+    expect(issue?.kind, UbaaErrorKind.internal);
+    expect(issue?.retryable, isTrue);
   });
 
   test('同轮多个首页资源事件合并后应用全部来源', () async {
@@ -133,18 +196,23 @@ void main() {
       return const [];
     };
     client.localCoreData[CoreSlotId.spocAssignments] =
-        const FeatureResult.empty();
+        const ReadResult<SpocAssignments>(
+          data: SpocAssignments(
+            termCode: '',
+            assignments: <SpocAssignmentSummary>[],
+          ),
+        );
     client.localCoreData[CoreSlotId.judgeSummaries] =
-        const FeatureResult.empty();
+        const ReadResult<List<JudgeAssignmentSummary>>(
+          data: <JudgeAssignmentSummary>[],
+        );
     await Future.wait([
       store.onResourceUpdated('spoc', mutationSeq: 1, batchFinal: false),
       store.onResourceUpdated('judge', mutationSeq: 2, batchFinal: false),
     ]);
     expect(requests, hasLength(1));
-    expect(
-      requests.single.snapshots.keys,
-      containsAll([FeatureId.spoc, FeatureId.judge]),
-    );
+    expect(requests.single.spocAssignments?.hasData, isTrue);
+    expect(requests.single.judgeSummaries?.hasData, isTrue);
   });
 
   test('SPOC 新学期部分扫描保留旧学期完整结果和原时间', () async {
@@ -159,22 +227,45 @@ void main() {
       complete: complete,
       savedForOffline: complete,
     );
-    final old = FeatureResult.success(
+    final old = ReadResult<SpocAssignments>(
       evidence: evidence(true),
-      overview: const SpocTermOverview(termCode: 'previous'),
-      details: const [FeatureDetail(title: '上学期作业')],
-    );
-    store.spocAssignments.seed(old, updatedAt: at);
-    client.remoteCoreData[CoreSlotId.spocAssignments] = FeatureResult.partial(
-      evidence: evidence(false),
-      overview: const SpocTermOverview(termCode: 'current'),
-      details: const [FeatureDetail(title: '本学期部分作业')],
-      error: const UiError(
-        code: UbaaErrorCode.upstreamUnavailable,
-        title: '读取不完整',
-        message: '合成部分结果',
+      data: const SpocAssignments(
+        termCode: 'previous',
+        assignments: <SpocAssignmentSummary>[
+          SpocAssignmentSummary(
+            assignmentId: 'old-1',
+            courseId: 'c-old',
+            courseName: '旧课',
+            title: '上学期作业',
+            submissionStatus: SpocSubmissionStatus.unsubmitted,
+            submissionStatusText: '未提交',
+          ),
+        ],
       ),
     );
+    store.spocAssignments.seed(old, updatedAt: at);
+    client.remoteCoreData[CoreSlotId.spocAssignments] =
+        ReadResult<SpocAssignments>(
+          evidence: evidence(false),
+          data: const SpocAssignments(
+            termCode: 'current',
+            assignments: <SpocAssignmentSummary>[
+              SpocAssignmentSummary(
+                assignmentId: 'cur-1',
+                courseId: 'c-cur',
+                courseName: '新课',
+                title: '本学期部分作业',
+                submissionStatus: SpocSubmissionStatus.unsubmitted,
+                submissionStatusText: '未提交',
+              ),
+            ],
+          ),
+          partialError: const UiError(
+            code: UbaaErrorCode.upstreamUnavailable,
+            title: '读取不完整',
+            message: '合成部分结果',
+          ),
+        );
     await store.refreshCoreSlot(CoreSlotId.spocAssignments);
     final state = store.spocAssignments.value;
     expect(state.data, same(old));
@@ -220,17 +311,21 @@ void main() {
     expect(activities.where((a) => a == SyncActivity.idle), hasLength(1));
   });
 
-  test('SWR staleTime 策略：3-5 分钟内前台切回跳过重复刷新，超期仅重验可见槽位，手动强制刷新穿透', () async {
-    var clock = DateTime.utc(2026, 9, 21, 8, 0);
+  test('SWR 策略：仅重验失效的可见槽位，手动刷新仍可强制读取', () async {
+    final clock = DateTime.utc(2026, 9, 21, 8, 0);
     final client = FakeBridgeSessionClient();
     client.remoteCoreData[CoreSlotId.scheduleToday] =
-        const FeatureResult.success(
-          summary: '1门课程',
-          details: <FeatureDetail>[FeatureDetail(title: '编译原理')],
+        const ReadResult<BridgeTodaySchedule>(
+          data: BridgeTodaySchedule(
+            date: '2026-09-21',
+            classes: <TodayClass>[TodayClass(bizName: '编译原理')],
+          ),
         );
-    client.remoteCoreData[CoreSlotId.exams] = const FeatureResult.success(
-      summary: '1场考试',
-      details: <FeatureDetail>[FeatureDetail(title: '操作系统期末')],
+    client.remoteCoreData[CoreSlotId.exams] = const ReadResult<ExamArrangement>(
+      data: ExamArrangement(
+        arranged: <Exam>[Exam(courseName: '操作系统期末')],
+        notArranged: <Exam>[],
+      ),
     );
 
     final store = ResourceStore(client: client, now: () => clock);
@@ -240,9 +335,11 @@ void main() {
     store.exams.setPinnedVisible(true);
     // grades 无监听者（不可见）
     store.grades.seed(
-      const FeatureResult.empty(),
-      updatedAt: clock.subtract(const Duration(hours: 2)),
-      stale: false,
+      const ReadResult<GradeData>(
+        data: GradeData(termCode: '', grades: <Grade>[]),
+      ),
+      updatedAt: clock,
+      stale: true,
     );
 
     // 首次拉取 scheduleToday 与 exams
@@ -252,19 +349,18 @@ void main() {
       CoreSlotId.scheduleToday,
       CoreSlotId.exams,
     ]);
-    expect(store.scheduleToday.value.data?.details.single.title, '编译原理');
+    expect(store.scheduleToday.value.data?.data.classes.single.bizName, '编译原理');
     expect(store.scheduleToday.value.showsSpinner, isFalse);
 
-    // 2 分钟后前台恢复：scheduleToday(4m) 和 exams(30m) 均未过期，全部跳过
-    clock = clock.add(const Duration(minutes: 2));
     client.fetchedCoreSlots.clear();
+    store.scheduleToday.markStale();
+    store.exams.markStale();
     await store.revalidateStaleVisible();
-    expect(client.fetchedCoreSlots, isEmpty);
-
-    // 再过 3 分钟（累计 5 分钟 > 4m）：只有 scheduleToday 超期且可见，exams(30m) 和不可见的 grades 不刷新
-    clock = clock.add(const Duration(minutes: 3));
-    await store.revalidateStaleVisible();
-    expect(client.fetchedCoreSlots, [CoreSlotId.scheduleToday]);
+    expect(
+      client.fetchedCoreSlots,
+      unorderedEquals([CoreSlotId.scheduleToday, CoreSlotId.exams]),
+    );
+    expect(client.fetchedCoreSlots, isNot(contains(CoreSlotId.grades)));
 
     // 刚刷完 scheduleToday，手动下拉刷新应穿透 staleTime 强制拉取并进入 userRefreshing 态
     client.fetchedCoreSlots.clear();
@@ -294,12 +390,33 @@ void main() {
     final client = FakeBridgeSessionClient();
     final store = ResourceStore(client: client, now: () => now);
     addTearDown(store.dispose);
-    const old = FeatureResult.success(
-      details: [FeatureDetail(title: '沙河研讨室 201')],
+    const old = ReadResult<CgyyOrdersPage>(
+      data: CgyyOrdersPage(
+        complete: true,
+        content: [
+          CgyyOrder(
+            id: 1,
+            venueName: '沙河研讨室 201',
+            cancelEligibility: ActionEligibility.unknown,
+          ),
+        ],
+        totalElements: 1,
+        totalPages: 1,
+        size: 20,
+        number: 0,
+      ),
     );
     store.cgyyOrders.seed(old, updatedAt: now);
-    client.remoteCoreData[CoreSlotId.cgyyOrders] = FeatureResult.partial(
-      error: const UiError(
+    client.remoteCoreData[CoreSlotId.cgyyOrders] = ReadResult<CgyyOrdersPage>(
+      data: const CgyyOrdersPage(
+        complete: false,
+        content: <CgyyOrder>[],
+        totalElements: 0,
+        totalPages: 0,
+        size: 20,
+        number: 0,
+      ),
+      partialError: const UiError(
         code: UbaaErrorCode.upstreamUnavailable,
         title: '读取不完整',
         message: '订单范围未观测。',
@@ -320,53 +437,72 @@ void main() {
       UbaaErrorCode.upstreamUnavailable,
     );
 
-    client.remoteCoreData[CoreSlotId.cgyyOrders] = const FeatureResult.empty();
+    client.remoteCoreData[CoreSlotId.cgyyOrders] =
+        const ReadResult<CgyyOrdersPage>(
+          data: CgyyOrdersPage(
+            complete: true,
+            content: <CgyyOrder>[],
+            totalElements: 0,
+            totalPages: 0,
+            size: 20,
+            number: 0,
+          ),
+        );
     await store.refreshCoreSlot(CoreSlotId.cgyyOrders, forceRefresh: true);
-    expect(store.cgyyOrders.value.data?.isEmpty, isTrue);
+    expect(store.cgyyOrders.value.data?.data.content, isEmpty);
   });
 
-  test('checkMutationSeq 发现 CLI 写入推进水位后立即重读受影响的 SqliteBacked 槽位', () async {
+  test('reloadAllLocalAndMarkDynamicStale 立即重读受影响的 SqliteBacked 槽位', () async {
     final clock = DateTime.utc(2026, 9, 21, 9, 0);
-    final client = FakeBridgeSessionClient()..mutationSeq = 5;
-    client.localCoreData[CoreSlotId.cgyyOrders] = const FeatureResult.success(
-      summary: '1条预约',
-      details: <FeatureDetail>[FeatureDetail(title: '沙河研讨室 201')],
-    );
+    final client = FakeBridgeSessionClient();
+    client.localCoreData[CoreSlotId.cgyyOrders] =
+        const ReadResult<CgyyOrdersPage>(
+          data: CgyyOrdersPage(
+            complete: true,
+            content: <CgyyOrder>[
+              CgyyOrder(
+                id: 1,
+                venueName: '沙河研讨室 201',
+                cancelEligibility: ActionEligibility.unknown,
+              ),
+            ],
+            totalElements: 1,
+            totalPages: 1,
+            size: 20,
+            number: 0,
+          ),
+        );
 
     final store = ResourceStore(client: client, now: () => clock);
     addTearDown(store.dispose);
     store.seedFromBootstrap(sampleBootstrapData(mutationSeq: 5));
 
-    // 水位未变化时跳过本地重读
-    expect(await store.syncMutationSeq(), isFalse);
-    expect(client.localReadCoreSlots, isEmpty);
-
-    // CLI 完成写操作推进 mutationSeq 到 6
-    client.mutationSeq = 6;
-    expect(await store.syncMutationSeq(), isTrue);
-    expect(store.lastSeenMutationSeq, 6);
+    await store.reloadAllLocalAndMarkDynamicStale();
     expect(client.localReadCoreSlots, contains(CoreSlotId.cgyyOrders));
-    expect(store.cgyyOrders.value.data?.details.single.title, '沙河研讨室 201');
+    expect(
+      store.cgyyOrders.value.data?.data.content.single.venueName,
+      '沙河研讨室 201',
+    );
   });
 
   test('ResourceUpdated 事件精准重读对应 SqliteBacked 槽位并派生更新 courseHub', () async {
     final clock = DateTime.utc(2026, 9, 21, 10, 0);
     final client = FakeBridgeSessionClient();
     client.localCoreData[CoreSlotId.spocAssignments] =
-        const FeatureResult.success(
-          summary: '1项待办',
-          details: <FeatureDetail>[
-            FeatureDetail(
-              title: '实验二',
-              presentation: SpocAssignmentPresentation(
+        const ReadResult<SpocAssignments>(
+          data: SpocAssignments(
+            termCode: '2026-2027-1',
+            assignments: <SpocAssignmentSummary>[
+              SpocAssignmentSummary(
                 assignmentId: 'a-2',
                 courseId: 'c-1',
                 courseName: '计算机网络',
-                status: AssignmentSubmissionStatus.unsubmitted,
-                statusText: '未提交',
+                title: '实验二',
+                submissionStatus: SpocSubmissionStatus.unsubmitted,
+                submissionStatusText: '未提交',
               ),
-            ),
-          ],
+            ],
+          ),
         );
 
     final store = ResourceStore(client: client, now: () => clock);
@@ -375,7 +511,10 @@ void main() {
 
     await store.onResourceUpdated('spoc', mutationSeq: 2, batchFinal: true);
     expect(store.lastSeenMutationSeq, 2);
-    expect(store.spocAssignments.value.data?.details.single.title, '实验二');
+    expect(
+      store.spocAssignments.value.data?.data.assignments.single.title,
+      '实验二',
+    );
     expect(store.courseHub.value.hasData, isTrue);
     expect(store.courseHub.value.data!.allAssignments, isNotEmpty);
   });
@@ -424,13 +563,13 @@ void main() {
 
       const cgyyKey = CgyyOrdersKey(page: 1, size: 20);
       const weeksKey = ScheduleWeeksKey('2025-2026-2');
-      final cgyySlot = store.dynamicSlot<FeatureResult>(cgyyKey);
-      final weeksSlot = store.dynamicSlot<FeatureResult>(weeksKey);
+      final cgyySlot = store.dynamicSlot<ReadResult<CgyyOrdersPage>>(cgyyKey);
+      final weeksSlot = store.dynamicSlot<ReadResult<List<Week>>>(weeksKey);
       cgyySlot.setPinnedVisible(true);
       weeksSlot.setPinnedVisible(true);
 
-      await store.refreshDynamicSlot<FeatureResult>(cgyyKey);
-      await store.refreshDynamicSlot<FeatureResult>(weeksKey);
+      await store.refreshDynamicSlot<ReadResult<CgyyOrdersPage>>(cgyyKey);
+      await store.refreshDynamicSlot<ReadResult<List<Week>>>(weeksKey);
       expect(client.fetchedDynamicSlots, containsAll([cgyyKey, weeksKey]));
       expect(cgyySlot.value.hasData, isTrue);
       expect(weeksSlot.value.hasData, isTrue);
@@ -450,13 +589,13 @@ void main() {
   );
 
   test(
-    '空待办 BootstrapSnapshot 启动重验后 3 分钟内前台恢复不触发冗余刷新，且刷新后重算 homeTodos',
+    '空待办 BootstrapSnapshot 启动重验后重算 homeTodos，清业务槽保留 importedSchedule',
     () async {
-      var clock = DateTime.utc(2026, 9, 21, 8, 0);
+      final clock = DateTime.utc(2026, 9, 21, 8, 0);
       final client = FakeBridgeSessionClient(accountId: 'todo-user');
       client.onProjectHomeTodos = (req) async {
         final hasSpoc =
-            req.snapshots[FeatureId.spoc]?.details.isNotEmpty == true;
+            req.spocAssignments?.data?.data.assignments.isNotEmpty == true;
         if (!hasSpoc) return const <HomeTodo>[];
         return <HomeTodo>[
           HomeTodo(
@@ -500,25 +639,42 @@ void main() {
       expect(store.homeTodos.value.data, isEmpty);
       expect(store.homeTodos.value.stale, isFalse);
 
-      client.fetchedCoreSlots.clear();
-      clock = clock.add(const Duration(minutes: 1));
-      await store.revalidateStaleVisible();
-      expect(client.fetchedCoreSlots, isEmpty);
-
       // 当 SPOC 更新并刷新 homeTodos 时，recompute 生成最新待办并保留 importedSchedule 于清理后
       client.remoteCoreData[CoreSlotId.spocAssignments] =
-          const FeatureResult.success(
-            summary: '1项',
-            details: <FeatureDetail>[FeatureDetail(title: '新作业')],
+          const ReadResult<SpocAssignments>(
+            data: SpocAssignments(
+              termCode: '2026-2027-1',
+              assignments: <SpocAssignmentSummary>[
+                SpocAssignmentSummary(
+                  assignmentId: 'a-new',
+                  courseId: 'c-1',
+                  courseName: '编译原理',
+                  title: '新作业',
+                  submissionStatus: SpocSubmissionStatus.unsubmitted,
+                  submissionStatusText: '未提交',
+                ),
+              ],
+            ),
           );
       await store.refreshCoreSlot(CoreSlotId.homeTodos, forceRefresh: true);
       expect(store.homeTodos.value.data?.single.id, 'spoc:recomputed');
 
-      store.importedSchedule.seed(const <CourseHubWeek>[
-        CourseHubWeek(
-          startDate: '2026-09-01',
-          endDate: '2026-09-07',
-          slots: [],
+      store.importedSchedule.seed(const <BridgeCourseHubWeek>[
+        BridgeCourseHubWeek(
+          week: Week(
+            startDate: '2026-09-01',
+            endDate: '2026-09-07',
+            term: '2026-2027-1',
+            curWeek: true,
+            serialNumber: 1,
+            name: '第1周',
+          ),
+          schedule: WeeklySchedule(
+            arrangedList: <CourseClass>[],
+            code: '2026-2027-1',
+            name: '',
+            sectionTimes: <SectionTime>[],
+          ),
         ),
       ], updatedAt: clock);
       store.clearBusinessSlots();
@@ -533,26 +689,60 @@ void main() {
       final clock = DateTime.utc(2026, 9, 21, 9, 0);
       final client = FakeBridgeSessionClient(accountId: 'judge-loop-user');
       const key = JudgeSummariesKey(includeExpired: true);
-      client.remoteDynamicData[key] = const FeatureResult.success(
-        summary: '2项',
-        details: <FeatureDetail>[FeatureDetail(title: '希冀作业 1')],
-      );
-      client.localDynamicData[key] = const FeatureResult.success(
-        summary: '2项',
-        details: <FeatureDetail>[
-          FeatureDetail(title: '希冀作业 1'),
-          FeatureDetail(title: '希冀作业 2'),
-        ],
-      );
+      client.remoteDynamicData[key] =
+          const ReadResult<List<JudgeAssignmentSummary>>(
+            data: <JudgeAssignmentSummary>[
+              JudgeAssignmentSummary(
+                courseId: 'jc-1',
+                courseName: '希冀课',
+                assignmentId: 'ja-1',
+                title: '希冀作业 1',
+                totalProblems: 1,
+                submittedCount: 0,
+                submissionStatus: JudgeSubmissionStatus.unsubmitted,
+                submissionStatusText: '未提交',
+              ),
+            ],
+          );
+      client.localDynamicData[key] =
+          const ReadResult<List<JudgeAssignmentSummary>>(
+            data: <JudgeAssignmentSummary>[
+              JudgeAssignmentSummary(
+                courseId: 'jc-1',
+                courseName: '希冀课',
+                assignmentId: 'ja-1',
+                title: '希冀作业 1',
+                totalProblems: 1,
+                submittedCount: 0,
+                submissionStatus: JudgeSubmissionStatus.unsubmitted,
+                submissionStatusText: '未提交',
+              ),
+              JudgeAssignmentSummary(
+                courseId: 'jc-1',
+                courseName: '希冀课',
+                assignmentId: 'ja-2',
+                title: '希冀作业 2',
+                totalProblems: 1,
+                submittedCount: 0,
+                submissionStatus: JudgeSubmissionStatus.unsubmitted,
+                submissionStatusText: '未提交',
+              ),
+            ],
+          );
       final store = ResourceStore(client: client, now: () => clock);
       addTearDown(store.dispose);
 
       void noop() {}
-      final slot = store.dynamicSlot<FeatureResult>(key);
+      final slot = store.dynamicSlot<ReadResult<List<JudgeAssignmentSummary>>>(
+        key,
+      );
       slot.addListener(noop);
       addTearDown(() => slot.removeListener(noop));
 
-      await store.refreshDynamicSlot<FeatureResult>(key, forceRefresh: true);
+      await store.refreshDynamicSlot<ReadResult<List<JudgeAssignmentSummary>>>(
+        key,
+        forceRefresh: true,
+      );
       expect(client.fetchedDynamicSlots, [key]);
       client.fetchedDynamicSlots.clear();
 
@@ -562,7 +752,7 @@ void main() {
         isEmpty,
         reason: '扫描器终态事件不得再次触发在线 scanJudge 死循环',
       );
-      expect(slot.value.data?.details, hasLength(2));
+      expect(slot.value.data?.data, hasLength(2));
     },
   );
 
@@ -585,73 +775,545 @@ void main() {
     expect(store.spocAssignments.hasInFlight, isTrue);
 
     client.localCoreData[CoreSlotId.spocAssignments] =
-        const FeatureResult.success(
-          summary: '1项(部分)',
-          details: <FeatureDetail>[FeatureDetail(title: '首批作业')],
+        const ReadResult<SpocAssignments>(
+          data: SpocAssignments(
+            termCode: '2026-2027-1',
+            assignments: <SpocAssignmentSummary>[
+              SpocAssignmentSummary(
+                assignmentId: 's-1',
+                courseId: 'c-1',
+                courseName: '课',
+                title: '首批作业',
+                submissionStatus: SpocSubmissionStatus.unsubmitted,
+                submissionStatusText: '未提交',
+              ),
+            ],
+          ),
         );
     await store.onResourceUpdated('spoc', mutationSeq: 2, batchFinal: false);
-    expect(store.spocAssignments.value.data?.details.single.title, '首批作业');
+    expect(
+      store.spocAssignments.value.data?.data.assignments.single.title,
+      '首批作业',
+    );
     expect(store.spocAssignments.hasInFlight, isTrue);
     expect(store.spocAssignments.value.isBusy, isTrue);
 
     gate.complete(
-      const FeatureResult.success(
-        summary: '2项',
-        details: <FeatureDetail>[
-          FeatureDetail(title: '首批作业'),
-          FeatureDetail(title: '第二批作业'),
-        ],
+      const ReadResult<SpocAssignments>(
+        data: SpocAssignments(
+          termCode: '2026-2027-1',
+          assignments: <SpocAssignmentSummary>[
+            SpocAssignmentSummary(
+              assignmentId: 's-1',
+              courseId: 'c-1',
+              courseName: '课',
+              title: '首批作业',
+              submissionStatus: SpocSubmissionStatus.unsubmitted,
+              submissionStatusText: '未提交',
+            ),
+            SpocAssignmentSummary(
+              assignmentId: 's-2',
+              courseId: 'c-1',
+              courseName: '课',
+              title: '第二批作业',
+              submissionStatus: SpocSubmissionStatus.unsubmitted,
+              submissionStatusText: '未提交',
+            ),
+          ],
+        ),
       ),
     );
     await pending;
-    expect(store.spocAssignments.value.data?.details, hasLength(2));
+    expect(store.spocAssignments.value.data?.data.assignments, hasLength(2));
     expect(store.spocAssignments.value.activity, SyncActivity.idle);
   });
 
+  test('P0-5 & P1-1: reloadAllLocalAndMarkDynamicStale 标脏已被清理的缓存槽位', () async {
+    final clock = DateTime.utc(2026, 9, 21, 10, 0);
+    final client = FakeBridgeSessionClient(accountId: 'local-sync');
+    final store = ResourceStore(client: client, now: () => clock);
+    addTearDown(store.dispose);
+
+    const oldOrders = ReadResult<CgyyOrdersPage>(
+      data: CgyyOrdersPage(
+        complete: true,
+        content: <CgyyOrder>[
+          CgyyOrder(
+            id: 1,
+            venueName: '旧预约',
+            cancelEligibility: ActionEligibility.unknown,
+          ),
+        ],
+        totalElements: 1,
+        totalPages: 1,
+        size: 20,
+        number: 0,
+      ),
+    );
+    store.cgyyOrders.seed(oldOrders, updatedAt: clock, stale: false);
+    const dynKey = CgyyOrdersKey(hangzhou: false, page: 1, size: 10);
+    final dynSlot = store.dynamicSlot<ReadResult<CgyyOrdersPage>>(dynKey);
+    dynSlot.seed(oldOrders, updatedAt: clock, stale: false);
+
+    // 本地缓存为空时，readLocalCoreSlot / readLocalDynamicSlot 均返回 null 并标脏槽位。
+    await store.reloadAllLocalAndMarkDynamicStale();
+    expect(store.cgyyOrders.value.stale, isTrue);
+    expect(dynSlot.value.stale, isTrue);
+
+    store.setAccountScope(
+      const AccountScope(
+        campusPreference: CampusPreference.auto,
+        academic: StudentKind.graduate,
+        detectedCampus: CampusArea.hangzhou,
+      ),
+    );
+    store.dispose();
+    final next = ResourceStore();
+    addTearDown(next.dispose);
+    expect(next.accountScopeSnapshot, initialAccountScope);
+  });
+
   test(
-    'P0-5 & P1-1: syncMutationSeq 标脏 CLI 删除的缓存槽位，resetAll 清空 accountScope',
+    'scheduleToday 与 signinToday 跨校园日历日立即视为过期并随 revalidateStaleVisible 重验一次',
     () async {
-      final clock = DateTime.utc(2026, 9, 21, 10, 0);
-      final client = FakeBridgeSessionClient(accountId: 'cli-sync');
-      final store = ResourceStore(client: client, now: () => clock);
+      var now = DateTime.utc(2026, 12, 7, 15, 59); // 23:59 CST
+      final client = FakeBridgeSessionClient();
+      final store = ResourceStore(client: client, now: () => now);
       addTearDown(store.dispose);
 
-      store.cgyyOrders.seed(
-        const FeatureResult.success(
-          summary: '1条预约',
-          details: <FeatureDetail>[FeatureDetail(title: '旧预约')],
+      ReadResult<BridgeTodaySchedule> datedSchedule(String title) =>
+          ReadResult<BridgeTodaySchedule>(
+            data: BridgeTodaySchedule(
+              date: '2026-12-07',
+              classes: <TodayClass>[TodayClass(bizName: title)],
+            ),
+            evidence: DataEvidence(
+              accountId: 'fixture',
+              origin: DataOrigin.online,
+              fetchedAt: now,
+              complete: true,
+              savedForOffline: true,
+              scopeDate: '2026-12-07',
+            ),
+          );
+      final signinItems = <SigninClass>[
+        const SigninClass(
+          courseId: 'c-101',
+          courseName: '计算机网络',
+          classBeginTime: '08:00',
+          classEndTime: '09:35',
+          signStatus: 0,
+          signinTarget: 'sched-1',
+          signinEligibility: ActionEligibility.allowed,
         ),
-        updatedAt: clock,
-        stale: false,
-      );
-      const dynKey = CgyyOrdersKey(hangzhou: false, page: 1, size: 10);
-      final dynSlot = store.dynamicSlot<FeatureResult>(dynKey);
-      dynSlot.seed(
-        const FeatureResult.success(
-          summary: '1条预约',
-          details: <FeatureDetail>[FeatureDetail(title: '旧预约')],
+      ];
+      final mappedSignin = ReadResult<List<SigninClass>>(
+        data: signinItems,
+        resolvedRoute: ConnectionMode.direct,
+        evidence: DataEvidence(
+          accountId: 'fixture',
+          origin: DataOrigin.online,
+          fetchedAt: now,
+          complete: true,
+          savedForOffline: true,
+          scopeDate: homeDateKey(homeCampusTime(now)),
         ),
-        updatedAt: clock,
-        stale: false,
       );
 
-      client.mutationSeq = 5;
-      // 本地缓存已被 CLI 删除，readLocalCoreSlot / readLocalDynamicSlot 均返回 null。
-      final changed = await store.syncMutationSeq();
-      expect(changed, isTrue);
-      expect(store.cgyyOrders.value.stale, isTrue);
-      expect(dynSlot.value.stale, isTrue);
+      store.scheduleToday.seed(
+        datedSchedule('昨日课程'),
+        updatedAt: now,
+        stale: false,
+      );
+      store.signinToday.seed(mappedSignin, updatedAt: now, stale: false);
+      store.exams.seed(
+        const ReadResult<ExamArrangement>(
+          data: ExamArrangement(
+            arranged: [Exam(courseName: '期末考试')],
+            notArranged: [],
+          ),
+        ),
+        updatedAt: now,
+        stale: false,
+      );
+      store.setHomeVisible(true);
 
-      store.setAccountScope(
-        const AccountScope(
-          academic: StudentKind.graduate,
-          detectedCampus: CampusArea.hangzhou,
+      expect(store.scheduleToday.isStale(now), isFalse);
+      expect(store.signinToday.isStale(now), isFalse);
+      expect(store.exams.isStale(now), isFalse);
+
+      // 仅过 2 分钟（远小于 staleTime），但已跨过校园午夜 00:00 CST。
+      now = DateTime.utc(2026, 12, 7, 16, 1);
+      expect(store.scheduleToday.isStale(now), isTrue);
+      expect(store.signinToday.isStale(now), isTrue);
+      expect(store.exams.isStale(now), isFalse);
+
+      // 无显式 scopeDate 时也按 evidence.fetchedAt 的校园日期跨日失效。
+      final signinWithoutScopeDate = ReadResult<List<SigninClass>>(
+        data: signinItems,
+        resolvedRoute: ConnectionMode.direct,
+        evidence: DataEvidence(
+          accountId: 'fixture',
+          origin: DataOrigin.persisted,
+          fetchedAt: DateTime.utc(2026, 12, 7, 15, 59),
+          complete: true,
+          savedForOffline: true,
         ),
       );
-      store.resetAll();
-      expect(store.accountScopeSnapshot, AccountScope.initial);
+      store.signinToday.seed(
+        signinWithoutScopeDate,
+        updatedAt: DateTime.utc(2026, 12, 7, 15, 59),
+        stale: false,
+      );
+      expect(store.signinToday.isStale(now), isTrue);
+
+      await store.revalidateStaleVisible();
+      expect(
+        client.fetchedCoreSlots.where((id) => id == CoreSlotId.scheduleToday),
+        hasLength(1),
+      );
+      expect(
+        client.fetchedCoreSlots.where((id) => id == CoreSlotId.signinToday),
+        hasLength(1),
+      );
+      expect(client.fetchedCoreSlots, isNot(contains(CoreSlotId.exams)));
     },
   );
+
+  test('prepareManualRetry 仅在用户主动刷新失败槽位前调用，健康刷新与后台重验不调用', () async {
+    final now = DateTime.utc(2026, 9, 21, 9, 0);
+    final client = _ManualRetryOrderClient();
+    final store = ResourceStore(client: client, now: () => now);
+    addTearDown(store.dispose);
+
+    // 健康核心槽位手动刷新不触发 prepareManualRetry
+    await store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 0);
+    expect(client.resetNetworkRoutingCalls, 0);
+
+    // 让核心槽位进入失败态（issue != null）
+    client.onFetchCoreSlot = (_, _, _) =>
+        throw const BackendException(UbaaErrorCode.networkError);
+    await store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(store.exams.value.issue, isNotNull);
+    expect(client.prepareManualRetryCalls, 0);
+
+    // 后台刷新（userInitiated: false）不触发 prepareManualRetry
+    client.onFetchCoreSlot = null;
+    client.events.clear();
+    await store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: false,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 0);
+
+    // 重新制造失败后，用户主动重试应在 fetchCoreSlot 之前调用 prepareManualRetry
+    store.exams.recordFailure(
+      const UiError(
+        code: UbaaErrorCode.networkError,
+        title: '连接失败',
+        message: '请重试',
+        retryable: true,
+      ),
+    );
+    client.events.clear();
+    await store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 1);
+    expect(client.events, ['prepareManualRetry', 'fetchCore:exams']);
+
+    // partialError 槽位用户主动重试也触发 prepareManualRetry
+    store.exams.seed(
+      const ReadResult<ExamArrangement>(
+        data: ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+        partialError: UiError(
+          code: UbaaErrorCode.networkError,
+          title: '部分失败',
+          message: '部分考试未读取',
+          retryable: true,
+        ),
+      ),
+      updatedAt: now,
+    );
+    client.events.clear();
+    await store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 2);
+    expect(client.events, ['prepareManualRetry', 'fetchCore:exams']);
+
+    // 动态槽位：健康刷新不触发；失败后用户主动刷新在 fetchDynamicSlot 前触发
+    const dynKey = ExamArrangementKey('2026-2027-1');
+    await store.refreshDynamicSlot<ReadResult<ExamArrangement>>(
+      dynKey,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 2);
+
+    store
+        .dynamicSlot<ReadResult<ExamArrangement>>(dynKey)
+        .recordFailure(
+          const UiError(
+            code: UbaaErrorCode.timeout,
+            title: '请求超时',
+            message: '请重试',
+            retryable: true,
+          ),
+        );
+    client.events.clear();
+    await store.refreshDynamicSlot<ReadResult<ExamArrangement>>(
+      dynKey,
+      userInitiated: false,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 2);
+
+    store
+        .dynamicSlot<ReadResult<ExamArrangement>>(dynKey)
+        .recordFailure(
+          const UiError(
+            code: UbaaErrorCode.timeout,
+            title: '请求超时',
+            message: '请重试',
+            retryable: true,
+          ),
+        );
+    client.events.clear();
+    await store.refreshDynamicSlot<ReadResult<ExamArrangement>>(
+      dynKey,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 3);
+    expect(client.events, ['prepareManualRetry', 'fetchDynamic:$dynKey']);
+    expect(client.resetNetworkRoutingCalls, 0);
+  });
+
+  test('合并到在途强刷或命中有效 SQLite 缓存时不重复或误调 prepareManualRetry', () async {
+    final now = DateTime.utc(2026, 9, 21, 9, 0);
+    final client = _ManualRetryOrderClient();
+    final store = ResourceStore(client: client, now: () => now);
+    addTearDown(store.dispose);
+
+    const networkError = UiError(
+      code: UbaaErrorCode.networkError,
+      title: '连接失败',
+      message: '请重试',
+      retryable: true,
+    );
+
+    // 核心槽位：存在 partialError 且已在途 forceRefresh 时，后续手动 forceRefresh 合并到在途 Future，不再调用 prepareManualRetry。
+    store.exams.seed(
+      const ReadResult<ExamArrangement>(
+        data: ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+        partialError: networkError,
+      ),
+      updatedAt: now,
+    );
+    final coreGate = Completer<Object?>();
+    client.onFetchCoreSlot = (id, _, _) =>
+        id == CoreSlotId.exams ? coreGate.future : Future<Object?>.value(null);
+    client.events.clear();
+
+    final firstCore = store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    final coalescedCore = store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 1);
+    expect(client.events, ['prepareManualRetry', 'fetchCore:exams']);
+
+    coreGate.complete(
+      const ReadResult<ExamArrangement>(
+        data: ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+      ),
+    );
+    await Future.wait([firstCore, coalescedCore]);
+    expect(client.prepareManualRetryCalls, 1);
+
+    // 核心槽位：后台非强刷在途时，用户手动 forceRefresh 真正替换并发起新请求，调用一次 prepareManualRetry。
+    store.exams.recordFailure(networkError);
+    final bgGate = Completer<Object?>();
+    final userGate = Completer<Object?>();
+    var coreFetchIndex = 0;
+    client.onFetchCoreSlot = (id, _, _) =>
+        coreFetchIndex++ == 0 ? bgGate.future : userGate.future;
+    client.events.clear();
+
+    final bgLoad = store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: false,
+      forceRefresh: false,
+    );
+    expect(client.prepareManualRetryCalls, 1);
+
+    final userReplace = store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 2);
+    expect(client.events, [
+      'fetchCore:exams',
+      'prepareManualRetry',
+      'fetchCore:exams',
+    ]);
+    bgGate.complete(null);
+    userGate.complete(
+      const ReadResult<ExamArrangement>(
+        data: ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+      ),
+    );
+    await Future.wait([bgLoad, userReplace]);
+    client.onFetchCoreSlot = null;
+
+    // 动态槽位：已在途 forceRefresh 合并时不重复调用 prepareManualRetry。
+    const examDynKey = ExamArrangementKey('2026-2027-1');
+    store
+        .dynamicSlot<ReadResult<ExamArrangement>>(examDynKey)
+        .seed(
+          const ReadResult<ExamArrangement>(
+            data: ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+            partialError: networkError,
+          ),
+          updatedAt: now,
+        );
+    final dynGate = Completer<Object?>();
+    client.onFetchDynamicSlot = (key, _, _) =>
+        key == examDynKey ? dynGate.future : Future<Object?>.value(null);
+    client.events.clear();
+
+    final firstDyn = store.refreshDynamicSlot<ReadResult<ExamArrangement>>(
+      examDynKey,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    final coalescedDyn = store.refreshDynamicSlot<ReadResult<ExamArrangement>>(
+      examDynKey,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 3);
+    expect(client.events, ['prepareManualRetry', 'fetchDynamic:$examDynKey']);
+    dynGate.complete(
+      const ReadResult<ExamArrangement>(
+        data: ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+      ),
+    );
+    await Future.wait([firstDyn, coalescedDyn]);
+    client.onFetchDynamicSlot = null;
+
+    // 动态 SQLite 槽位：forceRefresh=false 命中有效本地缓存短路时，不调用 prepareManualRetry 也不发网。
+    const weeksKey = ScheduleWeeksKey('2026-2027-1');
+    store
+        .dynamicSlot<ReadResult<List<Week>>>(weeksKey)
+        .recordFailure(networkError);
+    client.localDynamicData[weeksKey] = ReadResult<List<Week>>(
+      data: const <Week>[],
+      evidence: DataEvidence(
+        accountId: 'fixture',
+        origin: DataOrigin.persisted,
+        fetchedAt: now,
+        complete: true,
+        savedForOffline: true,
+      ),
+    );
+    client.events.clear();
+    await store.refreshDynamicSlot<ReadResult<List<Week>>>(
+      weeksKey,
+      userInitiated: true,
+      forceRefresh: false,
+    );
+    expect(client.prepareManualRetryCalls, 3);
+    expect(client.events, isEmpty);
+
+    // 动态 SQLite 槽位：本地缓存已过 staleTime 时实际发网，先调用一次 prepareManualRetry。
+    const staleWeeksKey = ScheduleWeeksKey('2026-2027-2');
+    store
+        .dynamicSlot<ReadResult<List<Week>>>(staleWeeksKey)
+        .recordFailure(networkError);
+    client.localDynamicData[staleWeeksKey] = ReadResult<List<Week>>(
+      data: const <Week>[],
+      evidence: DataEvidence(
+        accountId: 'fixture',
+        origin: DataOrigin.persisted,
+        fetchedAt: now.subtract(const Duration(hours: 5)),
+        complete: true,
+        savedForOffline: true,
+      ),
+    );
+    client.events.clear();
+    await store.refreshDynamicSlot<ReadResult<List<Week>>>(
+      staleWeeksKey,
+      userInitiated: true,
+      forceRefresh: false,
+    );
+    expect(client.prepareManualRetryCalls, 4);
+    expect(client.events, [
+      'prepareManualRetry',
+      'fetchDynamic:$staleWeeksKey',
+    ]);
+  });
+}
+
+final class _ManualRetryOrderClient extends FakeBridgeSessionClient {
+  final List<String> events = <String>[];
+
+  @override
+  void prepareManualRetry() {
+    events.add('prepareManualRetry');
+    super.prepareManualRetry();
+  }
+
+  @override
+  Future<Object?> fetchCoreSlot(
+    CoreSlotId id, {
+    String? scopeKey,
+    bool forceRefresh = false,
+    RequestCancellation? cancellation,
+  }) {
+    events.add('fetchCore:${id.name}');
+    return super.fetchCoreSlot(
+      id,
+      scopeKey: scopeKey,
+      forceRefresh: forceRefresh,
+      cancellation: cancellation,
+    );
+  }
+
+  @override
+  Future<Object?> fetchDynamicSlot(
+    DynamicResourceKey key, {
+    bool forceRefresh = false,
+    RequestCancellation? cancellation,
+  }) {
+    events.add('fetchDynamic:$key');
+    return super.fetchDynamicSlot(
+      key,
+      forceRefresh: forceRefresh,
+      cancellation: cancellation,
+    );
+  }
 }
 
 final class _OverlayClient extends FakeBridgeSessionClient {
@@ -662,6 +1324,6 @@ final class _OverlayClient extends FakeBridgeSessionClient {
     required HomeTodoRequest request,
   }) async => HomeTodoProjection(
     const [],
-    overlayFailure: overlayFailed ? AgendaFailure.unavailable : null,
+    overlayFailure: overlayFailed ? AgendaFailure.busy : null,
   );
 }

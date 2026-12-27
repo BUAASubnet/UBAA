@@ -70,10 +70,11 @@ pub(crate) async fn hangzhou_captcha(
 /// 复核资格 → 校验用户滑块 → 提交一次 → 确认 0 元订单。
 pub(crate) async fn hangzhou_submit_reservation(
     runtime: &mut ClientRuntime,
-    request: HangzhouCgyyReservationRequest,
+    mut request: HangzhouCgyyReservationRequest,
 ) -> Result<HangzhouCgyyReservationReceipt> {
     super::super::hzsso::require_direct_route(runtime)?;
     validate_request(&request)?;
+    request.reservation_date = request.reservation_date.trim().to_owned();
     let week_start_date = preflight(runtime, &request).await?;
 
     let input = &request.user_input;
@@ -218,44 +219,60 @@ pub(crate) async fn hangzhou_cancel_order(
     })
 }
 
-fn validate_request(request: &HangzhouCgyyReservationRequest) -> Result<()> {
-    if request.venue_site_id <= 0 || request.reservation_date.trim().is_empty() {
+/// # Errors
+/// 场地、时段、手机号或滑块位置无效时返回输入错误。
+pub fn validate_hangzhou_cgyy_form(
+    venue_site_id: i32,
+    reservation_date: &str,
+    selections: &[CgyyReservationSelection],
+    phone: &str,
+    slider_offset_x: f64,
+) -> Result<()> {
+    if venue_site_id <= 0 || reservation_date.trim().is_empty() {
         return Err(invalid_input("场地和预约日期不能为空"));
     }
     // 官网（BUAA_H3I）不限两段、也不要求相邻，单次上限由站点配置在服务端决定；
     // 这里只挡掉空选择和明显异常的数量（一天的时段数不会超过 48）。
-    if !(1..=HangzhouCgyyReservationRequest::MAX_SELECTIONS).contains(&request.selections.len())
-        || request
-            .selections
+    if !(1..=HangzhouCgyyReservationRequest::MAX_SELECTIONS).contains(&selections.len())
+        || selections
             .iter()
             .any(|item| item.space_id <= 0 || item.time_id <= 0)
     {
         return Err(invalid_input("请选择有效时段"));
     }
-    let first = &request.selections[0];
-    if request
-        .selections
+    let first = &selections[0];
+    if selections
         .iter()
         .any(|item| item.space_id != first.space_id)
     {
         return Err(invalid_input("同次预约必须选择同一房间"));
     }
-    let mut times: Vec<_> = request.selections.iter().map(|item| item.time_id).collect();
+    let mut times: Vec<_> = selections.iter().map(|item| item.time_id).collect();
     times.sort_unstable();
     times.dedup();
-    if times.len() != request.selections.len() {
+    if times.len() != selections.len() {
         return Err(invalid_input("同次预约不能重复选择时段"));
     }
-    let phone = request.phone.trim();
+    let phone = phone.trim();
     if phone.len() != 11 || !phone.starts_with('1') || !phone.bytes().all(|b| b.is_ascii_digit()) {
         return Err(invalid_input("请填写正确的 11 位手机号"));
     }
+    if !slider_offset_x.is_finite() || slider_offset_x < 0.0 {
+        return Err(invalid_input("请先完成滑块验证码"));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_request(request: &HangzhouCgyyReservationRequest) -> Result<()> {
+    validate_hangzhou_cgyy_form(
+        request.venue_site_id,
+        &request.reservation_date,
+        &request.selections,
+        &request.phone,
+        request.user_input.slider_offset_x,
+    )?;
     let input = &request.user_input;
-    if input.captcha_token.trim().is_empty()
-        || input.captcha_secret_key.trim().is_empty()
-        || !input.slider_offset_x.is_finite()
-        || input.slider_offset_x < 0.0
-    {
+    if input.captcha_token.trim().is_empty() || input.captcha_secret_key.trim().is_empty() {
         return Err(invalid_input("请先完成滑块验证码"));
     }
     Ok(())
@@ -485,7 +502,7 @@ fn parse_write_root(
     }
 }
 
-fn normalize_cancel(request: &HangzhouCgyyCancelRequest) -> Result<HangzhouCgyyCancelRequest> {
+pub(crate) fn validate_hangzhou_cancel(request: &HangzhouCgyyCancelRequest) -> Result<()> {
     if request.order_id <= 0 {
         return Err(invalid_input("订单无效"));
     }
@@ -496,9 +513,14 @@ fn normalize_cancel(request: &HangzhouCgyyCancelRequest) -> Result<HangzhouCgyyC
     if reason.chars().count() > MAX_REASON_CHARS {
         return Err(invalid_input("取消原因不能超过 200 字"));
     }
+    Ok(())
+}
+
+fn normalize_cancel(request: &HangzhouCgyyCancelRequest) -> Result<HangzhouCgyyCancelRequest> {
+    validate_hangzhou_cancel(request)?;
     Ok(HangzhouCgyyCancelRequest {
         order_id: request.order_id,
-        reason: reason.to_owned(),
+        reason: request.reason.trim().to_owned(),
     })
 }
 

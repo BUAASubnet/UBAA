@@ -4,7 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
-import '../read.dart';
+import '../mirrors.dart';
 import 'models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'school.dart';
@@ -12,21 +12,9 @@ import 'school.dart';
 // These functions are ignored because they are not marked as `pub`: `context`, `inputs`, `project`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
-/// 无日程句柄时立即投影在线或离线读结果，不等待安全材料。
-///
-/// # Errors
-/// 校园时间、日期非法或结果超限时返回本地错误。
-Future<List<BridgeAgendaEntry>> agendaProjectHome({
-  required BridgeHomeAgendaInput values,
-  required BridgeHomeAgendaContext context,
-}) => RustLib.instance.api.crateApiAgendaHomeAgendaProjectHome(
-  values: values,
-  context: context,
-);
-
 class BridgeHomeAgendaContext {
   final BridgeAgendaTime now;
-  final BridgeWeek? currentWeek;
+  final Week? currentWeek;
   final bool ygdkEnabled;
   final bool ygdkWeekDone;
   final bool ygdkTermDone;

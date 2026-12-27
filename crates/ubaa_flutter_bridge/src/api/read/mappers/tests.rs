@@ -1,8 +1,18 @@
 use super::*;
+use crate::api::mirrors::ActionEligibility;
+use ubaa_core::facade as domain;
 
 #[test]
 fn 场馆订单读取只投影typed取消资格与canonical目标() {
-    let allowed = map_cgyy_order(domain::CgyyOrder {
+    let cancelled = sanitize_cgyy_order(domain::CgyyOrder {
+        id: 42,
+        order_status: Some(2),
+        check_status: Some(-2),
+        ..Default::default()
+    });
+    assert_eq!(cancelled.state(), domain::CgyyOrderState::Cancelled);
+    assert!(cancelled.cancelled_target.is_none());
+    let allowed = sanitize_cgyy_order(domain::CgyyOrder {
         id: 42,
         cancel_eligibility: domain::ActionEligibility::Allowed,
         cancel_target: Some(domain::CgyyCancelOrderTarget { order_id: 42 }),
@@ -10,7 +20,7 @@ fn 场馆订单读取只投影typed取消资格与canonical目标() {
     });
     assert!(matches!(
         allowed.cancel_eligibility,
-        BridgeActionEligibility::Allowed
+        ActionEligibility::Allowed
     ));
     assert_eq!(
         allowed.cancel_target.expect("Allowed 必须有目标").order_id,
@@ -22,7 +32,7 @@ fn 场馆订单读取只投影typed取消资格与canonical目标() {
         domain::ActionEligibility::Denied,
         domain::ActionEligibility::Unknown,
     ] {
-        let projected = map_cgyy_order(domain::CgyyOrder {
+        let projected = sanitize_cgyy_order(domain::CgyyOrder {
             id: 42,
             cancel_eligibility: eligibility,
             cancel_target: None,
@@ -32,7 +42,7 @@ fn 场馆订单读取只投影typed取消资格与canonical目标() {
     }
 
     for (id, target_id) in [(42, 41), (0, 0), (-1, -1)] {
-        let projected = map_cgyy_order(domain::CgyyOrder {
+        let projected = sanitize_cgyy_order(domain::CgyyOrder {
             id,
             cancel_eligibility: domain::ActionEligibility::Allowed,
             cancel_target: Some(domain::CgyyCancelOrderTarget {
@@ -42,7 +52,7 @@ fn 场馆订单读取只投影typed取消资格与canonical目标() {
         });
         assert!(matches!(
             projected.cancel_eligibility,
-            BridgeActionEligibility::Unknown
+            ActionEligibility::Unknown
         ));
         assert!(projected.cancel_target.is_none());
     }
@@ -63,7 +73,7 @@ fn 阳光打卡读取只投影同父级唯一正数typed目标() {
             item_id,
         })
     };
-    let overview = map_ygdk_overview(domain::YgdkOverview {
+    let overview = sanitize_ygdk_overview(domain::YgdkOverview {
         classify_id: 3,
         classify_name: "阳光体育".to_owned(),
         items: vec![
@@ -90,7 +100,7 @@ fn 阳光打卡读取只投影同父级唯一正数typed目标() {
 
     assert!(matches!(
         overview.items[0].submit_eligibility,
-        BridgeActionEligibility::Allowed
+        ActionEligibility::Allowed
     ));
     assert_eq!(
         overview.items[0]
@@ -104,20 +114,20 @@ fn 阳光打卡读取只投影同父级唯一正数typed目标() {
         let item = &overview.items[index];
         assert!(matches!(
             item.submit_eligibility,
-            BridgeActionEligibility::Unknown
+            ActionEligibility::Unknown
         ));
         assert!(item.submit_target.is_none());
     }
     assert!(matches!(
         overview.items[5].submit_eligibility,
-        BridgeActionEligibility::Denied
+        ActionEligibility::Denied
     ));
     assert!(overview.items[5].submit_target.is_none());
 }
 
 #[test]
 fn 场馆订单读取只投影一致的strict已取消证明() {
-    let cancelled = map_cgyy_order(domain::CgyyOrder {
+    let cancelled = sanitize_cgyy_order(domain::CgyyOrder {
         id: 42,
         order_status: Some(2),
         cancel_eligibility: domain::ActionEligibility::Denied,
@@ -134,7 +144,7 @@ fn 场馆订单读取只投影一致的strict已取消证明() {
         42
     );
 
-    let compatible_but_unproven = map_cgyy_order(domain::CgyyOrder {
+    let compatible_but_unproven = sanitize_cgyy_order(domain::CgyyOrder {
         id: 42,
         order_status: Some(2),
         cancel_eligibility: domain::ActionEligibility::Unknown,
@@ -145,7 +155,7 @@ fn 场馆订单读取只投影一致的strict已取消证明() {
     assert!(compatible_but_unproven.cancelled_target.is_none());
 
     for (id, proof_id) in [(42, 41), (42, 0), (42, -1), (0, 0), (-1, -1)] {
-        let invalid_proof = map_cgyy_order(domain::CgyyOrder {
+        let invalid_proof = sanitize_cgyy_order(domain::CgyyOrder {
             id,
             order_status: Some(2),
             cancel_eligibility: domain::ActionEligibility::Denied,
@@ -165,7 +175,7 @@ fn 场馆订单读取只投影一致的strict已取消证明() {
         (domain::ActionEligibility::Denied, Some(1), false),
         (domain::ActionEligibility::Denied, Some(2), true),
     ] {
-        let contradictory = map_cgyy_order(domain::CgyyOrder {
+        let contradictory = sanitize_cgyy_order(domain::CgyyOrder {
             id: 42,
             order_status,
             cancel_eligibility: eligibility,

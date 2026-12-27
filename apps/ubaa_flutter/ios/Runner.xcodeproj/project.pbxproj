@@ -39,6 +39,7 @@
 		AB5C1D0100000000000000BA /* ScheduleWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = AB5C1D0100000000000000AA /* ScheduleWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A24BFD311FD8A001E741B6C3 /* BhpanPreviewPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A24BFD321FD8A001E741B6C3 /* BhpanPreviewPlugin.swift */; };
 		4A204F32B18C4B8D972C7361 /* AgendaFilePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F273312B41347A1AB62D27B /* AgendaFilePlugin.swift */; };
+		76D4470E91784528A2BE312D /* AppUpdatePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A39E86CE97624DDBAD4CBB5A /* AppUpdatePlugin.swift */; };
 		13DF9165673234A7597F9DF3 /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1DA29CA05753F5E16FB7B28C /* Pods_Runner.framework */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
@@ -126,6 +127,7 @@
 		AB5C1D0100000000000000AA /* ScheduleWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ScheduleWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A24BFD321FD8A001E741B6C3 /* BhpanPreviewPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BhpanPreviewPlugin.swift; sourceTree = "<group>"; };
 		9F273312B41347A1AB62D27B /* AgendaFilePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgendaFilePlugin.swift; sourceTree = "<group>"; };
+		A39E86CE97624DDBAD4CBB5A /* AppUpdatePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdatePlugin.swift; sourceTree = "<group>"; };
 		01D1922DC2947761B897426D /* RunnerRotationUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerRotationUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		093FBCD86C8E34B4EB0CA6F6 /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
@@ -312,6 +314,7 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				A24BFD321FD8A001E741B6C3 /* BhpanPreviewPlugin.swift */,
 				9F273312B41347A1AB62D27B /* AgendaFilePlugin.swift */,
+				A39E86CE97624DDBAD4CBB5A /* AppUpdatePlugin.swift */,
 				AB5C1D0100000000000000A3 /* ScheduleWidgetPlugin.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
@@ -637,6 +640,7 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				A24BFD311FD8A001E741B6C3 /* BhpanPreviewPlugin.swift in Sources */,
 				4A204F32B18C4B8D972C7361 /* AgendaFilePlugin.swift in Sources */,
+				76D4470E91784528A2BE312D /* AppUpdatePlugin.swift in Sources */,
 				AB5C1D0100000000000000B1 /* ScheduleWidgetPlugin.swift in Sources */,
 				AB5C1D0100000000000000B2 /* ScheduleWidgetModels.swift in Sources */,
 				AB5C1D0100000000000000B3 /* ScheduleWidgetStore.swift in Sources */,

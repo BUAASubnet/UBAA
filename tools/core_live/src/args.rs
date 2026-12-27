@@ -54,5 +54,6 @@ pub(crate) const FEATURES: &[&str] = &[
     "portal",
     "network",
     "finance",
+    "dormitory",
     "library_loans",
 ];

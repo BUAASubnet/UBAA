@@ -35,6 +35,7 @@ impl Authority {
 pub(in crate::facade) struct BhpanState {
     pub(super) binding: Option<Binding>,
     pub(super) token: Option<SecretValue>,
+    pub(super) personal_root: Option<parse::Item>,
     pub(super) items: HashMap<String, Authority>,
     item_handles: HashMap<ItemKey, String>,
     pub(super) shares: HashMap<String, (parse::Share, bool)>,
@@ -141,9 +142,15 @@ impl BhpanState {
             .entry(share.id.clone())
             .or_insert_with(|| uuid::Uuid::new_v4().to_string())
             .clone();
+        let item_kind = match share.item.kind.as_deref() {
+            Some("folder") => Some(BhpanItemKind::Folder),
+            Some("file") => Some(BhpanItemKind::File),
+            _ => None,
+        };
         let result = BhpanShare {
             handle: handle.clone(),
             title: share.title.clone(),
+            item_kind,
             expires_at: share.expires_at.clone(),
             password_required: !share.password.expose_secret().is_empty(),
             limited_times: share.limited_times,

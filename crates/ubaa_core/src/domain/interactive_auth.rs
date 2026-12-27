@@ -2,22 +2,40 @@
 
 use std::fmt;
 use std::sync::{
-    Arc,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant};
 
 use super::{ConnectionMode, LoginReadiness, SafeError, SecretValue, UserProfile};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::transport::CancellationToken;
 
 /// 可在网络操作之外立即撤销当前交互的控制柄。
 #[derive(Clone, Default)]
-pub struct InteractiveLoginCancellation(pub(crate) Arc<AtomicU64>);
+pub struct InteractiveLoginCancellation(Arc<Mutex<CancellationToken>>);
 
 impl InteractiveLoginCancellation {
     /// 同步撤销句柄；不等待网络锁，也不擦除系统内存。
     pub fn cancel(&self) {
-        self.0.fetch_add(1, Ordering::SeqCst);
+        self.replace_token();
+    }
+
+    fn replace_token(&self) -> CancellationToken {
+        let mut current = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        current.cancel();
+        *current = CancellationToken::new();
+        current.clone()
+    }
+
+    pub(crate) fn token(&self) -> CancellationToken {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// 先登记当前页面的新登录意图，排队后的准备不能越过随后发生的取消。
@@ -30,10 +48,9 @@ impl InteractiveLoginCancellation {
         if username.is_empty() {
             return Err(invalid_interaction());
         }
-        let generation = self.0.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
         Ok(InteractiveLoginHandle(Arc::new(InteractiveLoginLease {
             cancellation: self.clone(),
-            generation,
+            token: self.replace_token(),
             username,
             started: AtomicBool::new(false),
         })))
@@ -48,7 +65,7 @@ impl fmt::Debug for InteractiveLoginCancellation {
 
 struct InteractiveLoginLease {
     cancellation: InteractiveLoginCancellation,
-    generation: u64,
+    token: CancellationToken,
     username: String,
     started: AtomicBool,
 }
@@ -72,7 +89,7 @@ impl InteractiveLoginHandle {
         Ok(())
     }
     pub(crate) fn ensure_active(&self) -> Result<()> {
-        if self.0.generation != self.0.cancellation.0.load(Ordering::SeqCst) {
+        if self.0.token.is_cancelled() {
             return Err(invalid_interaction());
         }
         Ok(())
@@ -90,13 +107,11 @@ impl InteractiveLoginHandle {
     }
 
     pub(crate) fn revoke_if_current(&self) {
-        let generation = self.0.generation;
-        let _ = self.0.cancellation.0.compare_exchange(
-            generation,
-            generation.wrapping_add(1),
-            Ordering::SeqCst,
-            Ordering::SeqCst,
-        );
+        self.0.token.cancel();
+    }
+
+    pub(crate) async fn cancelled(&self) {
+        self.0.token.cancelled().await;
     }
 
     pub(crate) fn username(&self) -> &str {

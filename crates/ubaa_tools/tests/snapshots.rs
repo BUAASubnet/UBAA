@@ -1,0 +1,66 @@
+use ubaa_tools::snapshot::{AgendaFact, OrderEvidence, OrderResult, campus_matches, review_agenda};
+
+fn event<'row>(
+    id: Option<&'row str>,
+    title: &'row str,
+    start: &'row str,
+    end: Option<&'row str>,
+) -> AgendaFact<'row> {
+    AgendaFact {
+        id,
+        title,
+        start,
+        end,
+        inactive: false,
+        all_day: false,
+    }
+}
+
+#[test]
+fn review_preserves_identity_and_only_ignores_unchanged_batch_writes() {
+    let start = "2026-12-19T10:00:00";
+    let end = "2026-12-19T11:00:00";
+    let target = event(None, "实验", start, Some(end));
+    let prior = event(Some("1"), "课", start, Some(end));
+    let adjacent = event(Some("2"), "课", end, None);
+    let edited = AgendaFact {
+        title: "改名",
+        ..prior
+    };
+    let same = AgendaFact {
+        id: Some("3"),
+        inactive: true,
+        ..target
+    };
+    let review = review_agenda(target, &[prior, adjacent, edited, same], &[prior]);
+    assert_eq!(review.conflicts, ["改名 2026-12-19 10:00–11:00"]);
+    assert_eq!(review.matches, ["3"]);
+    assert_eq!(
+        review_agenda(prior, &[prior], &[]).conflicts,
+        Vec::<String>::new()
+    );
+    assert_eq!(review_agenda(target, &[same, same], &[]).matches.len(), 2);
+    assert_eq!(
+        review_agenda(event(None, "待办", start, None), &[prior], &[])
+            .conflicts
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn regional_filters_and_order_proofs_are_distinct() {
+    assert!(campus_matches("北京", "沙河校区"));
+    assert!(!campus_matches("北京", "杭州"));
+    assert!(campus_matches("杭州", "hangzhou"));
+    assert!(!campus_matches("沙河", "学院路"));
+    let pending = OrderEvidence::Hangzhou(Some(1), Some(3));
+    assert_eq!(pending.outcome(false, true), OrderResult::Pending);
+    assert_eq!(pending.outcome(true, true), OrderResult::Unknown);
+    let seat = OrderEvidence::Seat {
+        eligible: false,
+        denied: true,
+    };
+    assert_eq!(seat.outcome(true, false), OrderResult::Unknown);
+    assert_eq!(seat.outcome(true, true), OrderResult::Verified);
+}

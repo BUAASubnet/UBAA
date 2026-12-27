@@ -563,7 +563,6 @@ fn new_manual_account_clears_old_cookie_preparation_and_persisted_slots() {
                 scenario.page = PLAIN_PAGE.into();
                 scenario.username = "synthetic-previous-account".into();
             }
-            fixture.client.prepare_login().await;
             if authenticated {
                 let old = fixture
                     .client
@@ -574,6 +573,12 @@ fn new_manual_account_clears_old_cookie_preparation_and_persisted_slots() {
                     .await
                     .unwrap();
                 assert_eq!(old.readiness, LoginReadiness::AllReady);
+            } else {
+                fixture
+                    .client
+                    .prepare_interactive_login("synthetic-previous-account".into())
+                    .await
+                    .unwrap();
             }
             for route in [&fixture.direct, &fixture.webvpn] {
                 let mut scenario = route.state.lock().unwrap();

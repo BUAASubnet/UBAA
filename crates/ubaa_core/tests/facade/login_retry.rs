@@ -79,7 +79,7 @@ impl Fixture {
             transport.clone(),
             transport.clone(),
             &root,
-            NeverProbe,
+            TestProbe::Never,
         )
         .unwrap();
         Self {

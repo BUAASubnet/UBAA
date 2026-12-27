@@ -1,0 +1,31 @@
+use super::*;
+#[tokio::test]
+async fn signout_round_trip() {
+    let session = open_model(scripted(3, Scenario::Academic));
+    let handle = session.clone();
+    let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
+    session
+        .drive(
+            ubaa_ai::agent::runtime::AgentTurnInput::UserMessage {
+                images: vec![],
+                files: vec![],
+                text: "博雅签退".into(),
+            },
+            move |event| {
+                if let Some(need) = event.need {
+                    let ticket = need.ticket;
+                    let reply = answer(&need);
+                    assert!(handle.reply_interaction(ticket, reply));
+                }
+                if let Some(receipt) = event.card.and_then(|card| card.receipt) {
+                    send.send(receipt).unwrap();
+                }
+                true
+            },
+        )
+        .await;
+    assert!(matches!(
+        events.try_recv().unwrap().state,
+        BridgeAgentWriteState::Succeeded
+    ));
+}

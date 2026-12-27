@@ -1,4 +1,4 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../presentation/course_hub.dart';
 import 'resource_keys.dart';
@@ -10,6 +10,7 @@ export '../presentation/course_hub.dart'
 const List<CoreSlotId> kHomeStartupSlots = <CoreSlotId>[
   CoreSlotId.campusProfile,
   CoreSlotId.scheduleToday,
+  CoreSlotId.scheduleTerms,
   CoreSlotId.scheduleWeeks,
   CoreSlotId.scheduleWeek,
   CoreSlotId.exams,
@@ -25,6 +26,7 @@ const List<CoreSlotId> kHomeStartupSlots = <CoreSlotId>[
 const List<CoreSlotId> kHomeLocalHydrationSlots = <CoreSlotId>[
   CoreSlotId.scheduleTerms,
   CoreSlotId.scheduleWeeks,
+  CoreSlotId.importedSchedule,
   CoreSlotId.examTerms,
   CoreSlotId.exams,
   CoreSlotId.spocAssignments,
@@ -58,7 +60,9 @@ List<CoreSlotId> filterSlotsForAccountScope(
   return <CoreSlotId>[
     for (final id in slots)
       if (!((isGraduate &&
-              (id == CoreSlotId.ygdk || id == CoreSlotId.bykcChosen)) ||
+              (id == CoreSlotId.exams ||
+                  id == CoreSlotId.ygdk ||
+                  id == CoreSlotId.bykcChosen)) ||
           (isHangzhou && id == CoreSlotId.cgyyOrders)))
         id,
   ];
@@ -98,17 +102,16 @@ final class CourseHubState {
       },
     },
   };
+}
 
-  void reset() {
-    identityLoading = false;
-    courseHubEntered = false;
-    visible = false;
-    judgeOverrides = const <String>{};
-    judgeOverridesTerm = null;
-    judgeLinksAvailable = true;
-    localTodos = const <AgendaEntry>[];
-    assignmentCompletionOverrides = const <(String, String), bool>{};
-  }
+bool isScopeDateStale(Object data, DateTime now) {
+  final evidence = slotReadEvidence(data);
+  final scopeDate =
+      evidence?.scopeDate ??
+      (evidence == null
+          ? null
+          : homeDateKey(homeCampusTime(evidence.fetchedAt)));
+  return scopeDate != null && scopeDate != homeDateKey(homeCampusTime(now));
 }
 
 ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
@@ -127,7 +130,7 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
       staleTime: stale,
       backing: backing,
     ),
-    CoreSlotId.portalIdentity => ResourceSlot<PortalIdentity>(
+    CoreSlotId.portalIdentity => ResourceSlot<PortalProfile>(
       staleTime: stale,
       backing: backing,
     ),
@@ -143,160 +146,71 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
       staleTime: stale,
       backing: backing,
     ),
-    CoreSlotId.importedSchedule => ResourceSlot<List<CourseHubWeek>>(
+    CoreSlotId.importedSchedule => ResourceSlot<List<BridgeCourseHubWeek>>(
       staleTime: stale,
       backing: backing,
     ),
-    CoreSlotId.scheduleToday ||
-    CoreSlotId.scheduleWeek ||
-    CoreSlotId.scheduleWeeks ||
-    CoreSlotId.scheduleTerms ||
-    CoreSlotId.examTerms ||
-    CoreSlotId.spocAssignments ||
-    CoreSlotId.judgeSummaries ||
-    CoreSlotId.evaluation ||
-    CoreSlotId.ygdk ||
-    CoreSlotId.bykcChosen ||
-    CoreSlotId.cgyyOrders ||
-    CoreSlotId.signinToday ||
-    CoreSlotId.exams ||
-    CoreSlotId.grades => ResourceSlot<FeatureResult>(
+    CoreSlotId.scheduleToday => ResourceSlot<ReadResult<BridgeTodaySchedule>>(
+      staleTime: stale,
+      backing: backing,
+      isDataStale: isScopeDateStale,
+    ),
+    CoreSlotId.signinToday => ResourceSlot<ReadResult<List<SigninClass>>>(
+      staleTime: stale,
+      backing: backing,
+      isDataStale: isScopeDateStale,
+    ),
+    CoreSlotId.evaluation =>
+      ResourceSlot<ReadResult<EvaluationCoursesResponse>>(
+        staleTime: stale,
+        backing: backing,
+      ),
+    CoreSlotId.ygdk => ResourceSlot<ReadResult<YgdkOverview>>(
+      staleTime: stale,
+      backing: backing,
+    ),
+    CoreSlotId.cgyyOrders => ResourceSlot<ReadResult<CgyyOrdersPage>>(
+      staleTime: stale,
+      backing: backing,
+    ),
+    CoreSlotId.bykcChosen => ResourceSlot<ReadResult<List<BykcChosenCourse>>>(
+      staleTime: stale,
+      backing: backing,
+    ),
+    CoreSlotId.exams => ResourceSlot<ReadResult<ExamArrangement>>(
+      staleTime: stale,
+      backing: backing,
+    ),
+    CoreSlotId.examTerms => ResourceSlot<ReadResult<List<Term>>>(
+      staleTime: stale,
+      backing: backing,
+    ),
+    CoreSlotId.grades => ResourceSlot<ReadResult<GradeData>>(
+      staleTime: stale,
+      backing: backing,
+    ),
+    CoreSlotId.spocAssignments => ResourceSlot<ReadResult<SpocAssignments>>(
+      staleTime: stale,
+      backing: backing,
+    ),
+    CoreSlotId.judgeSummaries =>
+      ResourceSlot<ReadResult<List<JudgeAssignmentSummary>>>(
+        staleTime: stale,
+        backing: backing,
+      ),
+    CoreSlotId.scheduleWeek => ResourceSlot<ReadResult<WeeklySchedule>>(
+      staleTime: stale,
+      backing: backing,
+    ),
+    CoreSlotId.scheduleWeeks => ResourceSlot<ReadResult<List<Week>>>(
+      staleTime: stale,
+      backing: backing,
+    ),
+    CoreSlotId.scheduleTerms => ResourceSlot<ReadResult<List<Term>>>(
       staleTime: stale,
       backing: backing,
     ),
   };
-}
-
-void applyTypedDynamicSlotData(
-  ResourceSlot<dynamic> slot,
-  Object data,
-  DateTime at, {
-  bool stale = true,
-  bool allowDuringInFlight = false,
-}) {
-  if (slot is ResourceSlot<FeatureResult> && data is FeatureResult) {
-    slot.seed(
-      data,
-      updatedAt: data.evidence?.fetchedAt ?? at,
-      stale: stale,
-      preserveNewer: true,
-      allowDuringInFlight: allowDuringInFlight,
-    );
-  } else if (slot is ResourceSlot<BhpanPage> && data is BhpanPage) {
-    slot.seed(
-      data,
-      updatedAt: at,
-      stale: stale,
-      preserveNewer: true,
-      allowDuringInFlight: allowDuringInFlight,
-    );
-  } else if (slot is ResourceSlot<List<LibraryLoan>> &&
-      data is List<LibraryLoan>) {
-    slot.seed(
-      data,
-      updatedAt: at,
-      stale: stale,
-      preserveNewer: true,
-      allowDuringInFlight: allowDuringInFlight,
-    );
-  }
-}
-
-void applyTypedCoreSlotData(
-  CoreSlotId id,
-  ResourceSlot<dynamic> slot,
-  Object data,
-  DateTime at, {
-  required bool stale,
-  bool allowDuringInFlight = false,
-}) {
-  switch (id) {
-    case CoreSlotId.homeTodos:
-      (slot as ResourceSlot<List<HomeTodo>>).seed(
-        data as List<HomeTodo>,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-    case CoreSlotId.courseHub:
-      (slot as ResourceSlot<CourseHubSnapshot>).seed(
-        data as CourseHubSnapshot,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-    case CoreSlotId.campusProfile:
-      (slot as ResourceSlot<UserSummary>).seed(
-        data as UserSummary,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-    case CoreSlotId.portalIdentity:
-      (slot as ResourceSlot<PortalIdentity>).seed(
-        data as PortalIdentity,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-    case CoreSlotId.campusMetrics:
-      (slot as ResourceSlot<CampusMetrics>).seed(
-        data as CampusMetrics,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-    case CoreSlotId.networkUsage:
-      (slot as ResourceSlot<NetworkUsage>).seed(
-        data as NetworkUsage,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-    case CoreSlotId.spocCourses:
-      (slot as ResourceSlot<List<SpocCourse>>).seed(
-        data as List<SpocCourse>,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-    case CoreSlotId.importedSchedule:
-      (slot as ResourceSlot<List<CourseHubWeek>>).seed(
-        data as List<CourseHubWeek>,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-    case CoreSlotId.scheduleToday:
-    case CoreSlotId.scheduleWeek:
-    case CoreSlotId.scheduleWeeks:
-    case CoreSlotId.scheduleTerms:
-    case CoreSlotId.examTerms:
-    case CoreSlotId.spocAssignments:
-    case CoreSlotId.judgeSummaries:
-    case CoreSlotId.evaluation:
-    case CoreSlotId.ygdk:
-    case CoreSlotId.bykcChosen:
-    case CoreSlotId.cgyyOrders:
-    case CoreSlotId.signinToday:
-    case CoreSlotId.exams:
-    case CoreSlotId.grades:
-      (slot as ResourceSlot<FeatureResult>).seed(
-        data as FeatureResult,
-        updatedAt: at,
-        stale: stale,
-        preserveNewer: true,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-  }
 }
 
 List<CoreSlotId> coreSlotsForResource(String resource) => switch (resource) {
@@ -328,22 +242,9 @@ bool matchesDynamicResource(
   String resource, {
   String? scopeKey,
 }) => switch (key) {
-  CgyySitesKey(:final hangzhou) ||
-  CgyyDayKey(:final hangzhou) ||
-  CgyyOrdersKey(
-    :final hangzhou,
-  ) => hangzhou ? resource == 'hangzhou_cgyy' : resource == 'cgyy',
-  CgyyOrderDetailKey() => resource == 'cgyy',
-  LibbookLibrariesKey() ||
-  LibbookAreasKey() ||
-  LibbookAreaDetailKey() ||
-  LibbookSeatsKey() ||
-  LibbookBookingsKey() => resource == 'libbook',
-  BykcCoursesKey() ||
-  BykcCourseDetailKey() ||
-  BykcStatisticsKey() ||
-  BykcProfileKey() ||
-  BykcChosenDetailKey() => resource == 'bykc',
+  CgyyKey(:final hangzhou) => resource == (hangzhou ? 'hangzhou_cgyy' : 'cgyy'),
+  LibbookKey() => resource == 'libbook',
+  BykcKey() => resource == 'bykc',
   LibraryLoansKey() => resource == 'library_loans',
   SpocDetailKey() => resource == 'spoc',
   JudgeSummariesKey() || JudgeDetailKey() => resource == 'judge',
@@ -367,55 +268,69 @@ HomeTodoRequest buildHomeTodoRequestFromSlots(
   required String? accountId,
   required YgdkReminderSettings reminder,
   required AccountScope accountScope,
+  Week? fallbackCurrentWeek,
 }) {
-  SlotState<FeatureResult> stateOf(CoreSlotId id) =>
-      (slots[id]! as ResourceSlot<FeatureResult>).value;
   final applicable = filterSlotsForAccountScope(
     kHomeTodoSourceSlots,
     accountScope,
   );
-  final snapshots = <FeatureId, FeatureSnapshot>{};
-  void put(FeatureId f, CoreSlotId id) {
-    if (!applicable.contains(id)) return;
-    final state = stateOf(id);
-    final res = state.data;
-    if (res == null) return;
-    snapshots[f] = FeatureSnapshot(
-      feature: f,
-      status: state.stale
-          ? FeatureLoadStatus.stale
-          : (res.isEmpty ? FeatureLoadStatus.empty : FeatureLoadStatus.success),
-      summary: res.summary,
-      overview: res.overview,
-      details: res.details,
-      resolvedRoute: res.resolvedRoute,
-      updatedAt: state.updatedAt ?? res.evidence?.fetchedAt,
-      evidence: res.evidence,
-      readContext: FeatureReadContext(requestRevision: 0),
-    );
-  }
+  final spocState = applicable.contains(CoreSlotId.spocAssignments)
+      ? (slots[CoreSlotId.spocAssignments]!
+                as ResourceSlot<ReadResult<SpocAssignments>>)
+            .value
+      : null;
+  final judgeState = applicable.contains(CoreSlotId.judgeSummaries)
+      ? (slots[CoreSlotId.judgeSummaries]!
+                as ResourceSlot<ReadResult<List<JudgeAssignmentSummary>>>)
+            .value
+      : null;
+  final ygdkState = applicable.contains(CoreSlotId.ygdk)
+      ? (slots[CoreSlotId.ygdk]! as ResourceSlot<ReadResult<YgdkOverview>>)
+            .value
+      : null;
+  final signinState = applicable.contains(CoreSlotId.signinToday)
+      ? (slots[CoreSlotId.signinToday]!
+                as ResourceSlot<ReadResult<List<SigninClass>>>)
+            .value
+      : null;
+  final cgyyOrdersState = applicable.contains(CoreSlotId.cgyyOrders)
+      ? (slots[CoreSlotId.cgyyOrders]!
+                as ResourceSlot<ReadResult<CgyyOrdersPage>>)
+            .value
+      : null;
+  final bykcChosenState = applicable.contains(CoreSlotId.bykcChosen)
+      ? (slots[CoreSlotId.bykcChosen]!
+                as ResourceSlot<ReadResult<List<BykcChosenCourse>>>)
+            .value
+      : null;
+  final examsState = applicable.contains(CoreSlotId.exams)
+      ? (slots[CoreSlotId.exams]! as ResourceSlot<ReadResult<ExamArrangement>>)
+            .value
+      : null;
 
-  put(FeatureId.spoc, CoreSlotId.spocAssignments);
-  put(FeatureId.judge, CoreSlotId.judgeSummaries);
-  put(FeatureId.ygdk, CoreSlotId.ygdk);
-  put(FeatureId.signin, CoreSlotId.signinToday);
-  put(FeatureId.bykc, CoreSlotId.bykcChosen);
-  put(FeatureId.cgyy, CoreSlotId.cgyyOrders);
-  put(FeatureId.exam, CoreSlotId.exams);
-
-  WeekPresentation? currentWeek;
-  final weeksRes = stateOf(CoreSlotId.scheduleWeeks).data;
+  Week? currentWeek;
+  final weeksRes =
+      (slots[CoreSlotId.scheduleWeeks]! as ResourceSlot<ReadResult<List<Week>>>)
+          .value
+          .data;
   if (weeksRes != null) {
-    for (final d in weeksRes.details) {
-      final p = d.presentation;
-      if (p is WeekPresentation && p.current) {
-        currentWeek = p;
+    for (final week in weeksRes.data) {
+      if (week.curWeek) {
+        currentWeek = week;
         break;
       }
     }
+  } else {
+    currentWeek = fallbackCurrentWeek;
   }
   return HomeTodoRequest(
-    snapshots: snapshots,
+    spocAssignments: spocState,
+    judgeSummaries: judgeState,
+    ygdk: ygdkState,
+    signinToday: signinState,
+    cgyyOrders: cgyyOrdersState,
+    bykcChosen: bykcChosenState,
+    exams: examsState,
     now: now,
     accountId: accountId,
     currentWeek: currentWeek,
@@ -432,17 +347,26 @@ CourseHubSnapshot? buildCourseHubSnapshotFromSlots(
 }) {
   SlotState<T> stateOf<T>(CoreSlotId id) =>
       (slots[id]! as ResourceSlot<T>).value;
-  final scheduleWeeks = stateOf<FeatureResult>(CoreSlotId.scheduleWeeks);
-  final scheduleTerms = stateOf<FeatureResult>(CoreSlotId.scheduleTerms);
-  final importedSchedule = stateOf<List<CourseHubWeek>>(
+  final scheduleWeeks = stateOf<ReadResult<List<Week>>>(
+    CoreSlotId.scheduleWeeks,
+  );
+  final scheduleTerms = stateOf<ReadResult<List<Term>>>(
+    CoreSlotId.scheduleTerms,
+  );
+  final importedSchedule = stateOf<List<BridgeCourseHubWeek>>(
     CoreSlotId.importedSchedule,
   );
   final spocCourses = stateOf<List<SpocCourse>>(CoreSlotId.spocCourses);
-  final spocAssignments = stateOf<FeatureResult>(CoreSlotId.spocAssignments);
-  final judgeSummaries = stateOf<FeatureResult>(CoreSlotId.judgeSummaries);
-  final exams = stateOf<FeatureResult>(CoreSlotId.exams);
-  final grades = stateOf<FeatureResult>(CoreSlotId.grades);
-  final weeks = importedSchedule.data ?? const <CourseHubWeek>[];
+  final spocAssignments = stateOf<ReadResult<SpocAssignments>>(
+    CoreSlotId.spocAssignments,
+  );
+  final judgeSummaries = stateOf<ReadResult<List<JudgeAssignmentSummary>>>(
+    CoreSlotId.judgeSummaries,
+  );
+  final exams = stateOf<ReadResult<ExamArrangement>>(CoreSlotId.exams);
+  final examTerms = stateOf<ReadResult<List<Term>>>(CoreSlotId.examTerms);
+  final grades = stateOf<ReadResult<GradeData>>(CoreSlotId.grades);
+  final weeks = importedSchedule.data ?? const <BridgeCourseHubWeek>[];
   if (!state.courseHubEntered &&
       !stateOf<CourseHubSnapshot>(CoreSlotId.courseHub).hasData &&
       weeks.isEmpty &&
@@ -455,7 +379,7 @@ CourseHubSnapshot? buildCourseHubSnapshotFromSlots(
   }
   final grad = resolveCourseHubGraduate(
     scope: accountScope,
-    identity: stateOf<PortalIdentity>(CoreSlotId.portalIdentity).data,
+    identity: stateOf<PortalProfile>(CoreSlotId.portalIdentity).data,
     profile: stateOf<UserSummary>(CoreSlotId.campusProfile).data,
   );
   final term = resolveCourseHubActiveTermCode(
@@ -486,10 +410,16 @@ CourseHubSnapshot? buildCourseHubSnapshotFromSlots(
     ),
     data: CourseHubSourceData(
       spocCourses: spocCourses.data ?? const <SpocCourse>[],
-      spocAssignments: spocAssignments.data?.details ?? const <FeatureDetail>[],
-      judgeAssignments: judgeSummaries.data?.details ?? const <FeatureDetail>[],
-      exams: exams.data?.details ?? const <FeatureDetail>[],
-      grades: grades.data?.details ?? const <FeatureDetail>[],
+      spocAssignments:
+          spocAssignments.data?.data.assignments ??
+          const <SpocAssignmentSummary>[],
+      judgeAssignments:
+          judgeSummaries.data?.data ?? const <JudgeAssignmentSummary>[],
+      exams: exams.data?.data.all ?? const <Exam>[],
+      examTerm:
+          exams.data?.evidence?.scopeTerm ??
+          _selectedExamTermCode(examTerms.data?.data),
+      grades: grades.data?.data.grades ?? const <Grade>[],
       statuses: <CourseHubSource, CourseHubSourceStatus>{
         CourseHubSource.schedule: courseHubSlotStatus(
           importedSchedule,
@@ -516,84 +446,78 @@ CourseHubSnapshot? buildCourseHubSnapshotFromSlots(
   );
 }
 
+String? _selectedExamTermCode(List<Term>? terms) {
+  if (terms == null) return null;
+  for (final term in terms) {
+    if (term.selected && term.itemCode.trim().isNotEmpty) {
+      return term.itemCode.trim();
+    }
+  }
+  return null;
+}
+
 String? resolveCourseHubActiveTermCode({
-  FeatureResult? weeksData,
-  FeatureResult? termsData,
-  FeatureResult? spocData,
-  FeatureResult? gradesData,
-  FeatureResult? examsData,
+  ReadResult<List<Week>>? weeksData,
+  ReadResult<List<Term>>? termsData,
+  ReadResult<SpocAssignments>? spocData,
+  ReadResult<GradeData>? gradesData,
+  ReadResult<ExamArrangement>? examsData,
 }) {
-  final weeks = weeksData?.details;
+  final weeks = weeksData?.data;
   if (weeks != null) {
-    for (final d in weeks) {
-      final p = d.presentation;
-      if (p is WeekPresentation) {
-        if (p.responseTerm.trim().isNotEmpty) return p.responseTerm.trim();
-        if (p.requestTerm.trim().isNotEmpty) return p.requestTerm.trim();
-      }
+    for (final w in weeks) {
+      if (w.term.trim().isNotEmpty) return w.term.trim();
     }
   }
-  final terms = termsData?.details;
+  final terms = termsData?.data;
   if (terms != null) {
-    for (final d in terms) {
-      final p = d.presentation;
-      if (p is TermPresentation && p.selected && p.code.trim().isNotEmpty) {
-        return p.code.trim();
+    for (final t in terms) {
+      if (t.selected && t.itemCode.trim().isNotEmpty) {
+        return t.itemCode.trim();
       }
     }
-    for (final d in terms) {
-      final p = d.presentation;
-      if (p is TermPresentation && p.code.trim().isNotEmpty) {
-        return p.code.trim();
+    for (final t in terms) {
+      if (t.itemCode.trim().isNotEmpty) {
+        return t.itemCode.trim();
       }
     }
   }
-  if (spocData?.overview case final SpocTermOverview o
-      when o.termCode.trim().isNotEmpty) {
-    return o.termCode.trim();
+  if (spocData?.data.termCode case final code? when code.trim().isNotEmpty) {
+    return code.trim();
   }
-  if (gradesData?.overview case final GradesTermOverview g
-      when g.termCode.trim().isNotEmpty) {
-    return g.termCode.trim();
+  if (gradesData?.data.termCode case final code? when code.trim().isNotEmpty) {
+    return code.trim();
   }
-  final examDetails = examsData?.details;
-  if (examDetails != null) {
-    for (final d in examDetails) {
-      final p = d.presentation;
-      if (p is ExamPresentation && p.requestTerm?.trim().isNotEmpty == true) {
-        return p.requestTerm!.trim();
-      }
-    }
+  if (examsData?.evidence?.scopeTerm case final code?
+      when code.trim().isNotEmpty) {
+    return code.trim();
   }
   return null;
 }
 
 String? resolveCourseHubActiveTermName({
   required String? code,
-  FeatureResult? termsData,
-  FeatureResult? spocData,
+  ReadResult<List<Term>>? termsData,
+  ReadResult<SpocAssignments>? spocData,
 }) {
-  final terms = termsData?.details;
+  final terms = termsData?.data;
   if (terms != null) {
-    for (final d in terms) {
-      final p = d.presentation;
-      if (p is TermPresentation &&
-          ((code != null && p.code.trim() == code) ||
-              (code == null && p.selected))) {
-        return d.title;
+    for (final t in terms) {
+      if ((code != null && t.itemCode.trim() == code) ||
+          (code == null && t.selected)) {
+        return t.itemName;
       }
     }
   }
-  if (spocData?.overview case final SpocTermOverview o
-      when o.termName?.trim().isNotEmpty == true) {
-    return o.termName!.trim();
+  if (spocData?.data.termName case final name? when name.trim().isNotEmpty) {
+    return name.trim();
   }
   return null;
 }
 
 bool? resolveCourseHubGraduate({
   required AccountScope scope,
-  PortalIdentity? identity,
+  PortalProfile? identity,
   UserSummary? profile,
 }) {
   switch (scope.academic) {
@@ -624,31 +548,31 @@ CourseHubSourceStatus courseHubSlotStatus(
   if (forceLoading || (state.isBusy && !state.hasData)) {
     return const CourseHubSourceStatus(CourseHubSourceState.loading);
   }
-  final data = state.data;
-  if (state.issue != null && !state.hasData) {
-    return CourseHubSourceStatus(CourseHubSourceState.failed, state.issue);
+  final issue = state.issue ?? _slotDataError(state.data);
+  if (issue != null) {
+    final empty = switch (state.data) {
+      null => true,
+      ReadResult(data: Iterable items) => items.isEmpty,
+      ReadResult(data: SpocAssignments assignments) =>
+        assignments.assignments.isEmpty,
+      _ => false,
+    };
+    return CourseHubSourceStatus(
+      empty ? CourseHubSourceState.failed : CourseHubSourceState.partial,
+      issue,
+    );
   }
-  if (data is FeatureResult &&
-      data.error != null &&
-      data.details.isEmpty &&
-      data.overview == null) {
-    return CourseHubSourceStatus(CourseHubSourceState.failed, data.error);
-  }
-  if (state.hasData) {
-    return state.issue == null
-        ? const CourseHubSourceStatus(CourseHubSourceState.ready)
-        : CourseHubSourceStatus(CourseHubSourceState.partial, state.issue);
-  }
-  return const CourseHubSourceStatus(CourseHubSourceState.notLoaded);
+  return CourseHubSourceStatus(
+    state.hasData ? CourseHubSourceState.ready : CourseHubSourceState.notLoaded,
+  );
 }
 
 DateTime? cachedCoreSlotTimestamp(Object data) => switch (data) {
-  FeatureResult(:final evidence) => evidence?.fetchedAt,
   UserSummary(:final profileEvidence) => profileEvidence?.fetchedAt,
-  PortalIdentity(:final fetchedAt) ||
-  NetworkUsage(:final fetchedAt) => fetchedAt,
+  PortalProfile(:final fetchedAtTime) ||
+  NetworkUsage(:final fetchedAtTime) => fetchedAtTime,
   CampusMetrics() => latestCampusMetricsReading(data),
-  _ => null,
+  _ => slotReadEvidence(data)?.fetchedAt,
 };
 
 DateTime? latestCampusMetricsReading(CampusMetrics metrics) {
@@ -673,10 +597,21 @@ bool homeAccountScopeResolved(AccountScope scope) =>
     (scope.campusPreference != CampusPreference.auto ||
         scope.detectedCampus != null);
 
-bool isCompleteHomeSource(SlotState<FeatureResult> slot) =>
-    slot.hasData &&
-    (slot.data?.evidence?.complete == true ||
-        (slot.data?.error == null && slot.data?.evidence == null));
+UiError? _slotDataError(Object? data) => switch (data) {
+  ReadMetadata(:final partialError) => partialError,
+  _ => null,
+};
+
+bool slotHasError(SlotState<dynamic> state) =>
+    state.issue != null || _slotDataError(state.data) != null;
+
+bool isCompleteHomeSource(SlotState<dynamic> slot) {
+  if (!slot.hasData) return false;
+  final data = slot.data;
+  final evidence = slotReadEvidence(data);
+  return evidence?.complete == true ||
+      (_slotDataError(data) == null && evidence == null);
+}
 
 HomeTodosReadiness homeReadinessFromSlots(
   Map<CoreSlotId, ResourceSlot<dynamic>> slots,
@@ -686,7 +621,7 @@ HomeTodosReadiness homeReadinessFromSlots(
   final sources = filterSlotsForAccountScope(
     kHomeTodoSourceSlots,
     accountScope,
-  ).map((id) => (slots[id]! as ResourceSlot<FeatureResult>).value);
+  ).map((id) => slots[id]!.value);
   if (homeAccountScopeResolved(accountScope) &&
       sources.every(isCompleteHomeSource) &&
       todos.hasData) {
@@ -695,8 +630,8 @@ HomeTodosReadiness homeReadinessFromSlots(
         sources.any(
           (source) =>
               source.issue != null ||
-              source.data?.error != null ||
-              source.data?.evidence?.origin == DataOrigin.persisted,
+              _slotDataError(source.data) != null ||
+              slotReadEvidence(source.data)?.origin == DataOrigin.persisted,
         );
     return cached ? HomeTodosReadiness.cached : HomeTodosReadiness.settled;
   }
@@ -705,8 +640,8 @@ HomeTodosReadiness homeReadinessFromSlots(
       sources.any(
         (s) =>
             s.issue != null ||
-            s.data?.error != null ||
-            s.data?.evidence?.complete == false,
+            _slotDataError(s.data) != null ||
+            slotReadEvidence(s.data)?.complete == false,
       )) {
     return HomeTodosReadiness.failed;
   }
@@ -732,44 +667,95 @@ const homeOverlayIssue = UiError(
   retryable: true,
 );
 
+UiError agendaOverlayIssue(AgendaFailure failure) => switch (failure) {
+  AgendaFailure.busy => const UiError(
+    code: UbaaErrorCode.timeout,
+    kind: UbaaErrorKind.internal,
+    title: '日程存储繁忙',
+    message: '本机日程正在读写，请稍后重试。',
+    retryable: true,
+  ),
+  AgendaFailure.corrupt => const UiError(
+    code: UbaaErrorCode.internalError,
+    kind: UbaaErrorKind.internal,
+    title: '日程数据损坏',
+    message: '本机日程文件无法读取，请联系反馈或清空日程后重试。',
+    retryable: false,
+  ),
+  AgendaFailure.unsupportedVersion => const UiError(
+    code: UbaaErrorCode.updateRequired,
+    kind: UbaaErrorKind.internal,
+    title: '需要更新应用',
+    message: '当前版本无法读取较新的日程数据，请更新应用后再试。',
+    retryable: false,
+  ),
+  AgendaFailure.capacity => const UiError(
+    code: UbaaErrorCode.internalError,
+    kind: UbaaErrorKind.internal,
+    title: '日程存储空间不足',
+    message: '本机日程已达到容量上限，请清理部分旧事项后重试。',
+    retryable: false,
+  ),
+  AgendaFailure.superseded => const UiError(
+    code: UbaaErrorCode.operationConflict,
+    kind: UbaaErrorKind.internal,
+    title: '日程状态已切换',
+    message: '账号或日程句柄已变更，请刷新后重试。',
+    retryable: true,
+  ),
+  AgendaFailure.invalidInput => const UiError(
+    code: UbaaErrorCode.invalidInput,
+    kind: UbaaErrorKind.input,
+    title: '日程请求无效',
+    message: '无法处理当前的日程状态请求，请重试。',
+    retryable: false,
+  ),
+  AgendaFailure.inactive || AgendaFailure.unavailable => homeOverlayIssue,
+};
+
 DateTime? homeObservationTime(
   Map<CoreSlotId, ResourceSlot<dynamic>> slots,
   AccountScope scope,
 ) {
   DateTime? latest;
   for (final id in filterSlotsForAccountScope(kHomeTodoSourceSlots, scope)) {
-    final state = (slots[id]! as ResourceSlot<FeatureResult>).value;
-    final at = state.data?.evidence?.fetchedAt ?? state.updatedAt;
+    final state = slots[id]!.value;
+    final at = slotReadEvidence(state.data)?.fetchedAt ?? state.updatedAt;
     if (at != null && (latest == null || at.isAfter(latest))) latest = at;
   }
   return latest;
 }
 
 bool shouldRetainCompleteSpoc(Object? previous, Object? next) =>
-    previous is FeatureResult &&
-    next is FeatureResult &&
+    previous is ReadResult<SpocAssignments> &&
+    next is ReadResult<SpocAssignments> &&
     previous.evidence?.complete == true &&
-    next.error != null &&
+    next.partialError != null &&
     (next.evidence?.complete == true ||
         (next.evidence?.complete == false &&
-            previous.overview is SpocTermOverview &&
-            next.overview is SpocTermOverview &&
-            (previous.overview! as SpocTermOverview).termCode !=
-                (next.overview! as SpocTermOverview).termCode));
+            previous.data.termCode != next.data.termCode));
 
 void keepCompleteOnUnobservedRead(Object? previous, Object? read) {
-  if (previous is FeatureResult &&
-      previous.error == null &&
-      previous.evidence?.complete != false &&
-      read is FeatureResult &&
-      read.evidence?.complete != true &&
-      read.error != null) {
-    throw read.error!;
+  final prevErr = _slotDataError(previous);
+  final prevEv = slotReadEvidence(previous);
+  final readErr = _slotDataError(read);
+  final readEv = slotReadEvidence(read);
+  if (previous != null &&
+      prevErr == null &&
+      prevEv?.complete != false &&
+      read != null &&
+      readEv?.complete != true &&
+      readErr != null) {
+    throw readErr;
   }
 }
 
 UiError? updateRequiredIssue(ResourceSlot<dynamic> slot) {
-  final data = slot.value.data;
-  final issue = slot.value.issue ?? (data is FeatureResult ? data.error : null);
+  final issue =
+      slot.value.issue ??
+      switch (slot.value.data) {
+        ReadMetadata(:final partialError) => partialError,
+        _ => null,
+      };
   return issue?.code == UbaaErrorCode.updateRequired ? issue : null;
 }

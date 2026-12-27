@@ -53,8 +53,6 @@ impl UbaaClient {
                 target: RouteTarget::Feature(ReadonlyFeature::Cgyy),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Cgyy),
                 impacts: vec![CacheInvalidation::Cgyy {
-                    site_id: None,
-                    date: None,
                     order_id: Some(order_id),
                 }],
                 extra_queries: Vec::new(),
@@ -88,8 +86,6 @@ impl UbaaClient {
                 target: RouteTarget::Feature(ReadonlyFeature::Cgyy),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Cgyy),
                 impacts: vec![CacheInvalidation::Cgyy {
-                    site_id: None,
-                    date: None,
                     order_id: Some(request.order_id),
                 }],
                 extra_queries: Vec::new(),
@@ -115,6 +111,7 @@ impl UbaaClient {
         &self,
         request: &CgyyReservationSubmitRequest,
     ) -> RoutedResult<CgyyReservationPreflight> {
+        crate::features::cgyy::validate_submit_request(request).map_err(RoutedError::unresolved)?;
         self.guard_latest_routed()?;
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
@@ -135,16 +132,14 @@ impl UbaaClient {
         &self,
         request: CgyyReservationSubmitRequest,
     ) -> RoutedResult<CgyyReservationResult> {
+        crate::features::cgyy::validate_submit_request(&request)
+            .map_err(RoutedError::unresolved)?;
         let req = request;
         self.execute_command_write(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Cgyy),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Cgyy),
-                impacts: vec![CacheInvalidation::Cgyy {
-                    site_id: None,
-                    date: None,
-                    order_id: None,
-                }],
+                impacts: vec![CacheInvalidation::Cgyy { order_id: None }],
                 extra_queries: Vec::new(),
                 singleflight_domains: &["cgyy"],
                 resource_name: "cgyy",
@@ -169,16 +164,14 @@ impl UbaaClient {
         request: CgyyReservationSubmitRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<CgyyReservationResult> {
+        crate::features::cgyy::validate_submit_request(&request)
+            .map_err(RoutedError::unresolved)?;
         let req = request;
         self.execute_command_write_if_route_matches(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Cgyy),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Cgyy),
-                impacts: vec![CacheInvalidation::Cgyy {
-                    site_id: None,
-                    date: None,
-                    order_id: None,
-                }],
+                impacts: vec![CacheInvalidation::Cgyy { order_id: None }],
                 extra_queries: Vec::new(),
                 singleflight_domains: &["cgyy"],
                 resource_name: "cgyy",
@@ -203,13 +196,15 @@ impl UbaaClient {
         &self,
         request: &LibBookReserveRequest,
     ) -> RoutedResult<LibBookReservePreflight> {
+        let request = crate::features::libbook::normalize_reserve_request(request)
+            .map_err(RoutedError::unresolved)?;
         self.guard_latest_routed()?;
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))
             .await?;
         let (resolution, result) = read_with_fallback!(self, resolution, {
             let mut runtime = self.runtime_for(resolution.mode);
-            crate::features::libbook::preflight_reserve(&mut runtime, request).await
+            crate::features::libbook::preflight_reserve(&mut runtime, request.clone()).await
         });
         self.finish_routed(resolution, result)
     }
@@ -222,15 +217,13 @@ impl UbaaClient {
         &self,
         request: LibBookReserveRequest,
     ) -> RoutedResult<LibBookReserveResult> {
-        let req = request;
+        let req = crate::features::libbook::normalize_reserve_request(&request)
+            .map_err(RoutedError::unresolved)?;
         self.execute_command_write(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::LibBook),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
-                impacts: vec![CacheInvalidation::LibBook {
-                    day: None,
-                    area_id: None,
-                }],
+                impacts: Vec::new(),
                 extra_queries: Vec::new(),
                 singleflight_domains: &["libbook"],
                 resource_name: "libbook",
@@ -255,15 +248,13 @@ impl UbaaClient {
         request: LibBookReserveRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<LibBookReserveResult> {
-        let req = request;
+        let req = crate::features::libbook::normalize_reserve_request(&request)
+            .map_err(RoutedError::unresolved)?;
         self.execute_command_write_if_route_matches(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::LibBook),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
-                impacts: vec![CacheInvalidation::LibBook {
-                    day: None,
-                    area_id: None,
-                }],
+                impacts: Vec::new(),
                 extra_queries: Vec::new(),
                 singleflight_domains: &["libbook"],
                 resource_name: "libbook",
@@ -288,13 +279,15 @@ impl UbaaClient {
         &self,
         request: &LibBookCancelRequest,
     ) -> RoutedResult<LibBookCancelPreflight> {
+        let request = crate::features::libbook::normalize_cancel_request(request)
+            .map_err(RoutedError::unresolved)?;
         self.guard_latest_routed()?;
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))
             .await?;
         let (resolution, result) = read_with_fallback!(self, resolution, {
             let mut runtime = self.runtime_for(resolution.mode);
-            crate::features::libbook::preflight_cancel(&mut runtime, request).await
+            crate::features::libbook::preflight_cancel(&mut runtime, &request).await
         });
         self.finish_routed(resolution, result)
     }
@@ -307,15 +300,13 @@ impl UbaaClient {
         &self,
         request: LibBookCancelRequest,
     ) -> RoutedResult<LibBookCancelResult> {
-        let req = request;
+        let req = crate::features::libbook::normalize_cancel_request(&request)
+            .map_err(RoutedError::unresolved)?;
         self.execute_command_write(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::LibBook),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
-                impacts: vec![CacheInvalidation::LibBook {
-                    day: None,
-                    area_id: None,
-                }],
+                impacts: Vec::new(),
                 extra_queries: Vec::new(),
                 singleflight_domains: &["libbook"],
                 resource_name: "libbook",
@@ -340,15 +331,13 @@ impl UbaaClient {
         request: LibBookCancelRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<LibBookCancelResult> {
-        let req = request;
+        let req = crate::features::libbook::normalize_cancel_request(&request)
+            .map_err(RoutedError::unresolved)?;
         self.execute_command_write_if_route_matches(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::LibBook),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
-                impacts: vec![CacheInvalidation::LibBook {
-                    day: None,
-                    area_id: None,
-                }],
+                impacts: Vec::new(),
                 extra_queries: Vec::new(),
                 singleflight_domains: &["libbook"],
                 resource_name: "libbook",

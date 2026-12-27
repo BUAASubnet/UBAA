@@ -72,7 +72,7 @@ fn local() -> UbaaError {
 pub(super) struct AuthorizedDownload {
     pub request: crate::ports::HttpRequest,
     pub batch: bool,
-    pub expected: Option<u64>,
+    pub expected: Option<i64>,
 }
 impl UbaaClient {
     /// 下载单文件或打包目录/多项，完整接收后才交付本机文件。
@@ -185,7 +185,8 @@ impl UbaaClient {
             )
             .await?;
         object::success(&original, &response)?;
-        let bytes = pending.file.metadata().map_err(|_| local())?.len();
+        let bytes =
+            i64::try_from(pending.file.metadata().map_err(|_| local())?.len()).unwrap_or(i64::MAX);
         if expected.is_some_and(|expected| expected != bytes) || response.status != 200 {
             return Err(parse::invalid());
         }
@@ -198,7 +199,7 @@ impl UbaaClient {
             transfer.ensure_active()?;
             pending.deliver(destination, overwrite)
         };
-        if let Some(shared) = self.shared_account_guard() {
+        if let Some(shared) = self.account_fence() {
             shared.with_current(deliver)??;
         } else {
             deliver()?;

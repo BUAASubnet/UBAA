@@ -1,0 +1,195 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart'
+    show FakeBridgeSessionClient;
+
+import '../support/home_shell_harness.dart';
+import '../support/typed_resources.dart';
+
+void main() {
+  testWidgets('重建会话树后清除已访问页面的搜索和已生效筛选', (tester) async {
+    final queries = <CoreSlotId>[];
+    await _mount(tester, queries);
+    final shellState = tester.state(find.byType(UbaaMainShell));
+    await _open(tester, FeatureId.exam);
+    await _choose(tester, '已安排');
+    await tester.enterText(searchField, '旧账号草稿');
+    await _mount(tester, queries, username: 'another-fixture-student');
+    expect(tester.state(find.byType(UbaaMainShell)), isNot(same(shellState)));
+    expect(find.byTooltip('返回'), findsNothing);
+    await _open(tester, FeatureId.exam);
+    expect(searchText(tester), isEmpty);
+    expect(await _selected(tester), '全部');
+    expect(queries, isEmpty);
+  });
+
+  testWidgets('同一成绩页跨断点保留本地搜索和滚动且不发查询', (tester) async {
+    final queries = <CoreSlotId>[];
+    await _mount(tester, queries, width: 799);
+    await _open(tester, FeatureId.grades);
+    await tester.enterText(searchField, '保留课程');
+    await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, -260));
+    await tester.pumpAndSettle();
+    final offset = _listOffset(tester);
+    expect(offset, greaterThan(0));
+    final shellState = tester.state(find.byType(UbaaMainShell));
+
+    for (final width in <double>[801, 599, 600, 1000]) {
+      tester.view.physicalSize = Size(width, 1000);
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(UbaaMainShell)), same(shellState));
+      expect(find.byTooltip('返回'), findsOneWidget);
+      expect(find.text(FeatureId.grades.title), findsOneWidget);
+      expect(searchText(tester), '保留课程');
+      expect(_listOffset(tester), closeTo(offset, 1));
+      expect(queries, isEmpty);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('搜索关键字返回后重入仍显示且不触发查询', (tester) async {
+    final queries = <CoreSlotId>[];
+    await _mount(tester, queries);
+    await _open(tester, FeatureId.exam);
+    await tester.enterText(searchField, '保留课程 1');
+    await _back(tester);
+    await _open(tester, FeatureId.exam);
+
+    expect(searchText(tester), '保留课程 1');
+    expect(find.byTooltip('清除搜索'), findsOneWidget);
+    expect(await _selected(tester), '全部');
+    expect(queries, isEmpty);
+  });
+
+  testWidgets('重入后失败重试沿用已生效的筛选条件', (tester) async {
+    final queries = <CoreSlotId>[];
+    // 已有内容且请求返回真实错误，页面提供“重试”入口。
+    await _mount(tester, queries, staleExam: true);
+    await _open(tester, FeatureId.exam);
+    await _choose(tester, '已安排');
+    expect(queries, isEmpty);
+    expect(find.text('待安排课程'), findsNothing);
+    expect(find.text('保留课程 1'), findsOneWidget);
+
+    await _back(tester);
+    await _open(tester, FeatureId.exam);
+    expect(await _selected(tester), '已安排');
+    expect(queries, isEmpty);
+
+    await tester.tap(find.widgetWithText(TextButton, '重试'));
+    await tester.pumpAndSettle();
+    expect(queries, [CoreSlotId.exams]);
+    expect(await _selected(tester), '已安排');
+    expect(find.text('保留课程 1'), findsOneWidget);
+    expect(find.text('待安排课程'), findsNothing);
+  });
+
+  testWidgets('不同领域的搜索互相隔离且各自重入恢复', (tester) async {
+    final queries = <CoreSlotId>[];
+    await _mount(tester, queries);
+    await _open(tester, FeatureId.exam);
+    await tester.enterText(searchField, '考试关键字');
+    await _back(tester);
+    await _open(tester, FeatureId.grades);
+    expect(searchText(tester), isEmpty);
+    await tester.enterText(searchField, '成绩关键字');
+    await _back(tester);
+    await _open(tester, FeatureId.exam);
+    expect(searchText(tester), '考试关键字');
+    await _back(tester);
+    await _open(tester, FeatureId.grades);
+    expect(searchText(tester), '成绩关键字');
+    expect(queries, isEmpty);
+  });
+}
+
+Future<void> _mount(
+  WidgetTester tester,
+  List<CoreSlotId> queries, {
+  double width = 799,
+  bool staleExam = false,
+  String username = 'fixture-student',
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = Size(width, 1000);
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  final client = FakeBridgeSessionClient()
+    ..onFetchCoreSlot = (id, _, _) async {
+      queries.add(id);
+      return fixtureExams;
+    };
+  final store = fixtureStore(client);
+  store.grades.seed(
+    fixtureGrades([for (var i = 0; i < 20; i++) '保留课程 $i', '另一课程']),
+    updatedAt: DateTime.now(),
+  );
+  store.exams.seed(
+    staleExam
+        ? ReadResult(
+            data: fixtureExams.data,
+            partialError: const UiError(
+              code: UbaaErrorCode.networkError,
+              title: '读取失败',
+              message: '合成网络失败',
+              retryable: true,
+            ),
+          )
+        : fixtureExams,
+    updatedAt: DateTime.now(),
+  );
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: UbaaTheme.light(),
+      home: ShellFixture(
+        user: UserSummary(username: username),
+        initialDestination: UiDestination.study,
+        store: store,
+        onRefresh: () async => fail('状态连续性操作不得全局刷新'),
+        onRetryFeature: (_) async => fail('已应用查询不得回退默认刷新'),
+      ).build(),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _choose(WidgetTester tester, String label) async {
+  await openQueryPanel(tester);
+  await tester.tap(find.widgetWithText(ChoiceChip, label));
+  await tester.pumpAndSettle();
+  await closeQueryPanel(tester);
+}
+
+Future<String> _selected(WidgetTester tester) async {
+  await openQueryPanel(tester);
+  final chip = tester
+      .widgetList<ChoiceChip>(find.byType(ChoiceChip))
+      .firstWhere((chip) => chip.selected);
+  await closeQueryPanel(tester);
+  return (chip.label as Text).data!;
+}
+
+double _listOffset(WidgetTester tester) => tester
+    .state<ScrollableState>(
+      find.descendant(
+        of: find.byKey(const PageStorageKey('grades-list')),
+        matching: find.byType(Scrollable),
+      ),
+    )
+    .position
+    .pixels;
+
+Future<void> _open(WidgetTester tester, FeatureId feature) async {
+  await openFeature(tester, feature);
+}
+
+Future<void> _back(WidgetTester tester) async {
+  await closeQueryPanel(tester);
+  await tester.tap(find.byTooltip('返回'));
+  await tester.pumpAndSettle();
+}

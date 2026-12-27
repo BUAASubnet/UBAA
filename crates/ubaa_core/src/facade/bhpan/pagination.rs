@@ -19,7 +19,7 @@ impl Entry {
         }
         let bytes = match (kind, self.size) {
             (BhpanItemKind::Folder, -1) => None,
-            (BhpanItemKind::File, size) if size >= 0 => Some(size.cast_unsigned()),
+            (BhpanItemKind::File, size) if size >= 0 => Some(size),
             _ => return Err(parse::invalid()),
         };
         let timestamp = |value: &str| {

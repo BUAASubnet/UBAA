@@ -11,14 +11,13 @@ pub mod sync;
 mod sync_preference;
 #[cfg(test)]
 mod tests;
-use crate::api::cache::{BridgeCacheFailure, cache_error};
 use crate::api::client::BridgeClient;
+use crate::api::mirrors::{AgendaEditScope, CacheError, ConnectionMode, SchoolAgendaKey};
+use crate::frb_generated::RustAutoOpaque;
 use convert::{date, error, id, invalid, time};
 use models::{
-    BridgeAgendaContent, BridgeAgendaDraft, BridgeAgendaEditScope, BridgeAgendaError,
-    BridgeAgendaItem, BridgeAgendaOverlay, BridgeAgendaOverlayDraft, BridgeAgendaTime,
-    BridgeSchoolAgendaKey, BridgeTeachingWeekInput, BridgeTeachingWeekPattern,
-    BridgeTeachingWeekRule,
+    BridgeAgendaDraft, BridgeAgendaError, BridgeAgendaItem, BridgeAgendaOverlay,
+    BridgeAgendaOverlayDraft, BridgeAgendaTime, BridgeTeachingWeekInput, BridgeTeachingWeekRule,
 };
 use school::{BridgeAgendaQuery, BridgeAgendaQueryResult};
 use std::path::Path;
@@ -32,9 +31,20 @@ async fn task<T: Send + 'static>(
 ) -> Result<T, BridgeAgendaError> {
     tokio::task::spawn_blocking(f)
         .await
-        .map_err(|_| error(core::CacheError::Unavailable))?
+        .map_err(|_| error(CacheError::Unavailable))?
 }
 impl BridgeAgendaStore {
+    #[must_use]
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn bind_client(&self, client: &BridgeClient) -> BridgeAgendaStore {
+        Self {
+            store: self
+                .store
+                .clone()
+                .with_account_fence(client.account_fence()),
+        }
+    }
+
     /// 按已核实别名打开独立日程文件。
     ///
     /// # Errors
@@ -104,35 +114,6 @@ impl BridgeAgendaStore {
         })
         .await
     }
-    /// 按原始发生时间修改指定范围，返回后续系列的新 UUID。
-    ///
-    /// # Errors
-    /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
-    pub async fn edit(
-        &self,
-        item_id: String,
-        scope: BridgeAgendaEditScope,
-        at: Option<BridgeAgendaTime>,
-        content: BridgeAgendaContent,
-        rrule: Option<String>,
-        now: BridgeAgendaTime,
-    ) -> Result<Option<String>, BridgeAgendaError> {
-        let store = self.store.clone();
-        task(move || {
-            store
-                .edit(
-                    id(&item_id)?,
-                    scope.into(),
-                    time(at)?,
-                    content.try_into()?,
-                    rrule,
-                    now.try_into()?,
-                )
-                .map(|v| v.map(|id| id.to_string()))
-                .map_err(error)
-        })
-        .await
-    }
     /// 原子保存内容、重复规则与假期排除日期。
     ///
     /// # Errors
@@ -140,7 +121,7 @@ impl BridgeAgendaStore {
     pub async fn edit_draft(
         &self,
         item_id: String,
-        scope: BridgeAgendaEditScope,
+        scope: AgendaEditScope,
         at: Option<BridgeAgendaTime>,
         draft: BridgeAgendaDraft,
         now: BridgeAgendaTime,
@@ -155,7 +136,7 @@ impl BridgeAgendaStore {
             store
                 .edit_draft(
                     id(&item_id)?,
-                    scope.into(),
+                    scope,
                     time(at)?,
                     draft.content.try_into()?,
                     (draft.rrule, exclusions),
@@ -173,14 +154,14 @@ impl BridgeAgendaStore {
     pub async fn delete(
         &self,
         item_id: String,
-        scope: BridgeAgendaEditScope,
+        scope: AgendaEditScope,
         at: Option<BridgeAgendaTime>,
         now: BridgeAgendaTime,
     ) -> Result<(), BridgeAgendaError> {
         let store = self.store.clone();
         task(move || {
             store
-                .delete(id(&item_id)?, scope.into(), time(at)?, now.try_into()?)
+                .delete(id(&item_id)?, scope, time(at)?, now.try_into()?)
                 .map_err(error)
         })
         .await
@@ -210,16 +191,20 @@ impl BridgeAgendaStore {
     /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
     pub async fn set_overlay(
         &self,
-        overlay: BridgeAgendaOverlayDraft,
+        key: SchoolAgendaKey,
+        draft: Option<BridgeAgendaOverlayDraft>,
         now: BridgeAgendaTime,
     ) -> Result<(), BridgeAgendaError> {
         let store = self.store.clone();
         task(move || {
             let now = now.try_into()?;
+            let Some(overlay) = draft else {
+                return store.clear_overlay(&key, now).map_err(error);
+            };
             store
                 .set_overlay(
                     core::SchoolAgendaOverlay {
-                        key: overlay.key.into(),
+                        key,
                         completed_at: time(overlay.completed_at)?,
                         completion_override: overlay.completion_override,
                         hidden: overlay.hidden,
@@ -240,30 +225,13 @@ impl BridgeAgendaStore {
     /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
     pub async fn overlay(
         &self,
-        key: BridgeSchoolAgendaKey,
+        key: SchoolAgendaKey,
     ) -> Result<Option<BridgeAgendaOverlay>, BridgeAgendaError> {
         let store = self.store.clone();
         task(move || {
             store
-                .overlay(&key.into())
+                .overlay(&key)
                 .map(|v| v.map(Into::into))
-                .map_err(error)
-        })
-        .await
-    }
-    /// 清除覆盖并保留待同步删除标记。
-    ///
-    /// # Errors
-    /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
-    pub async fn clear_overlay(
-        &self,
-        key: BridgeSchoolAgendaKey,
-        now: BridgeAgendaTime,
-    ) -> Result<(), BridgeAgendaError> {
-        let store = self.store.clone();
-        task(move || {
-            store
-                .clear_overlay(&key.into(), now.try_into()?)
                 .map_err(error)
         })
         .await
@@ -276,7 +244,7 @@ impl BridgeAgendaStore {
         let store = self.store.clone();
         task(move || {
             u32::try_from(store.unsynced_count().map_err(error)?)
-                .map_err(|_| error(core::CacheError::Capacity))
+                .map_err(|_| error(CacheError::Capacity))
         })
         .await
     }
@@ -288,26 +256,7 @@ impl BridgeAgendaStore {
         let store = self.store.clone();
         task(move || {
             u32::try_from(store.clear_local_data().map_err(error)?)
-                .map_err(|_| error(core::CacheError::Capacity))
-        })
-        .await
-    }
-    /// 学校缓存未打开时查询本地日程和学校来源缺失状态。
-    ///
-    /// # Errors
-    /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
-    pub async fn query_local(
-        &self,
-        query: BridgeAgendaQuery,
-    ) -> Result<BridgeAgendaQueryResult, BridgeAgendaError> {
-        let store = self.store.clone();
-        task(move || {
-            let q = query.try_into()?;
-            Ok(projection::result(
-                store.query_local_agenda(&q).map_err(error)?,
-                q.now,
-                None,
-            ))
+                .map_err(|_| error(CacheError::Capacity))
         })
         .await
     }
@@ -315,22 +264,30 @@ impl BridgeAgendaStore {
     ///
     /// # Errors
     /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
-    pub async fn query_with_client(
+    pub async fn query(
         &self,
-        client: &BridgeClient,
         query: BridgeAgendaQuery,
+        client: Option<RustAutoOpaque<BridgeClient>>,
+        route: Option<ConnectionMode>,
     ) -> Result<BridgeAgendaQueryResult, BridgeAgendaError> {
         let store = self.store.clone();
-        let cache = client
-            .local_cache()
-            .map_err(|_| error(core::CacheError::Inactive))?;
+        let requested = client.is_some();
+        let cache = if let Some(client) = client {
+            client
+                .read()
+                .await
+                .local_cache()
+                .map_err(|_| error(CacheError::Inactive))?
+        } else {
+            None
+        };
         task(move || {
-            let q: core::AgendaQuery = query.try_into()?;
+            let q = query.into_core(route)?;
             let Some(cache) = cache else {
                 return Ok(projection::result(
                     store.query_local_agenda(&q).map_err(error)?,
                     q.now,
-                    Some(BridgeCacheFailure::Unavailable),
+                    requested.then_some(CacheError::Unavailable),
                 ));
             };
             if !cache.matches_agenda_account(&store) {
@@ -339,15 +296,11 @@ impl BridgeAgendaStore {
             match cache.query_agenda(&store, &q) {
                 Ok(value) => Ok(projection::result(value, q.now, None)),
                 // 输入/身份错误不可以当成缓存缺失而吞掉。
-                Err(core::CacheError::InvalidInput) if !q.term.is_empty() => Err(invalid()),
+                Err(CacheError::InvalidInput) if !q.term.is_empty() => Err(invalid()),
                 Err(e) => Ok(projection::result(
                     store.query_local_agenda(&q).map_err(error)?,
                     q.now,
-                    Some(
-                        cache_error(e)
-                            .cache_failure
-                            .unwrap_or(BridgeCacheFailure::Unavailable),
-                    ),
+                    Some(e),
                 )),
             }
         })
@@ -384,16 +337,11 @@ pub async fn agenda_teaching_week_rule(
             .iter()
             .map(|v| date(v))
             .collect::<Result<Vec<_>, _>>()?;
-        let pattern = match input.pattern {
-            BridgeTeachingWeekPattern::Every => core::TeachingWeekPattern::Every,
-            BridgeTeachingWeekPattern::Odd => core::TeachingWeekPattern::Odd,
-            BridgeTeachingWeekPattern::Even => core::TeachingWeekPattern::Even,
-        };
         let v = core::teaching_week_rule(
             date(&input.monday)?,
             input.first,
             input.last,
-            pattern,
+            input.pattern,
             weekday,
             time,
             &skips,
@@ -407,11 +355,14 @@ pub async fn agenda_teaching_week_rule(
     })
     .await
 }
-impl TryFrom<BridgeAgendaQuery> for core::AgendaQuery {
-    type Error = BridgeAgendaError;
-    fn try_from(v: BridgeAgendaQuery) -> Result<Self, Self::Error> {
-        Ok(Self {
-            route: v.route.into(),
+impl BridgeAgendaQuery {
+    fn into_core(
+        self,
+        route: Option<ConnectionMode>,
+    ) -> Result<core::AgendaQuery, BridgeAgendaError> {
+        let v = self;
+        Ok(core::AgendaQuery {
+            route: route.unwrap_or(ConnectionMode::Direct),
             term: v.term,
             from: date(&v.from)?,
             to: date(&v.to)?,

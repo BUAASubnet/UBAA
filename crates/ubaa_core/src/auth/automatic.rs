@@ -27,7 +27,6 @@ impl AuthWorkflow {
         runtime: &mut ClientRuntime,
         input: LoginInput,
     ) -> Result<UserProfile> {
-        runtime.ensure_primary_client()?;
         runtime.check_authentication_scope()?;
         if input.username.trim().is_empty() || input.password.expose_secret().is_empty() {
             return Err(UbaaError::invalid_input("用户名和密码不能为空"));
@@ -50,10 +49,11 @@ impl AuthWorkflow {
                     }
                 }
                 InteractivePreparation::Ready(profile) => return Ok(profile),
+                #[cfg(not(feature = "ocr"))]
+                InteractivePreparation::Image(_) if !self.has_captcha_recognizer() => break,
                 InteractivePreparation::Image(page) => page,
             };
-            let frame = fetch_captcha_frame(runtime, &page.id).await?;
-            let answer = self.recognize_captcha(frame).await;
+            let answer = self.recognize_captcha(runtime, &page.id).await?;
             runtime.check_authentication_scope()?;
             let Some(answer) = answer else {
                 preparation = self.prepare_interactive(runtime).await?;
@@ -88,14 +88,85 @@ impl AuthWorkflow {
         }
     }
 
-    async fn recognize_captcha(&self, frame: CaptchaFrame) -> Option<String> {
-        #[cfg(feature = "test-contract")]
+    async fn recognize_captcha(
+        &self,
+        runtime: &mut ClientRuntime,
+        id: &str,
+    ) -> Result<Option<String>> {
+        let frame = fetch_captcha_frame(runtime, id).await?;
+        #[cfg(feature = "test-support")]
         if let Some(recognize) = &self.captcha_recognizer {
-            return recognize(&frame);
+            return Ok(recognize(&frame));
         }
-        tokio::task::spawn_blocking(move || super::captcha::recognize(&frame))
-            .await
-            .ok()
-            .flatten()
+        #[cfg(feature = "ocr")]
+        {
+            Ok(
+                tokio::task::spawn_blocking(move || super::captcha::recognize(&frame))
+                    .await
+                    .ok()
+                    .flatten(),
+            )
+        }
+        #[cfg(not(feature = "ocr"))]
+        {
+            let _ = frame;
+            Ok(None)
+        }
+    }
+}
+
+#[cfg(all(test, not(feature = "ocr")))]
+#[tokio::test]
+async fn 未启用识别时首张图片直接交给用户() {
+    use crate::facade::testing::{
+        FileSessionStore, FnTransport, HttpMethod, HttpRequest, HttpResponse, TestProbe,
+        from_webvpn_url,
+    };
+    use crate::facade::{
+        ConnectionMode, DualLoginInput, InteractiveRouteState, SecretValue, UbaaClient,
+    };
+    use std::sync::{Arc, Mutex};
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let root = ubaa_test_support::test_temp_dir("manual_captcha").unwrap();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let observed = requests.clone();
+        let transport = FnTransport(move |request: HttpRequest| {
+            let url = from_webvpn_url(&request.url).unwrap();
+            let parsed = url::Url::parse(&url).unwrap();
+            assert_eq!(request.method, HttpMethod::Get);
+            observed.lock().unwrap().push(parsed.path().to_owned());
+            let body = match parsed.path() {
+                "/login" => br#"<form id="fm1"><input type="hidden" name="execution" value="synthetic-execution-1"></form><script>config.captcha = { type: 'image', id: 'synthetic-captcha-1' }</script>"#.to_vec(),
+                "/captcha" => include_bytes!("../../../../fixtures/auth/captcha_synthetic.png").to_vec(),
+                _ => panic!("未预期的登录请求"),
+            };
+            Ok(HttpResponse::new(200, request.url, body))
+        });
+        let client = UbaaClient::with_routing(
+            transport.clone(),
+            transport,
+            FileSessionStore::new(&root).unwrap(),
+            Some(route),
+            TestProbe::Never,
+        )
+        .unwrap();
+        let input = DualLoginInput {
+            username: "synthetic-account".into(),
+            password: SecretValue::new("synthetic-only"),
+        };
+        let login = client
+            .interactive_login_cancellation()
+            .begin(&input.username)
+            .unwrap();
+        client.prepare_quiet_login_for(&login).await.unwrap();
+        requests.lock().unwrap().clear();
+        let outcome = client.submit_quiet_login(&login, input).await.unwrap();
+        let manual = outcome
+            .routes
+            .iter()
+            .find(|result| result.state == InteractiveRouteState::CaptchaRequired)
+            .unwrap();
+        assert!(manual.frame.is_some() && manual.challenge.is_some());
+        assert_eq!(*requests.lock().unwrap(), ["/login", "/captcha"]);
     }
 }

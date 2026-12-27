@@ -1,11 +1,11 @@
 use std::sync::{Arc, Mutex};
+use ubaa_core::facade::testing::FnTransport;
 
-use async_trait::async_trait;
+use ubaa_core::facade::ConnectionMode;
 use ubaa_core::facade::testing::{
-    FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport, SessionSnapshot,
-    SessionStore, from_webvpn_url, to_webvpn_url,
+    FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport, from_webvpn_url,
+    to_webvpn_url,
 };
-use ubaa_core::facade::{ConnectionMode, Result, RouteClient};
 
 const RESPONSE: &str = r#"{"code":1,"data":{"area":{"name":"合成分区"},"date":{"list":[{"day":"2026-09-04","book_start":"00:00","book_end":"23:59","book_close":"23:59","times":[{"id":"first-slot","start":"08:00","end":"10:00"}]},{"day":"2026-09-05","book_start":"00:00","book_end":"23:59","book_close":"23:59","times":[{"id":"second-slot","start":"14:00","end":"16:00"}]}]}}}"#;
 
@@ -22,23 +22,30 @@ fn 图书馆日程两路线各一次原请求保留关联且旧详情形状不�
         ));
         let store = FileSessionStore::new(&root).unwrap();
         store
-            .save(&SessionSnapshot {
-                mode,
-                cookies: vec![],
-                authenticated_at: 1_000,
-                last_activity: 1_001,
+            .save_dual(&{
+                let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
+                    cookies: vec![],
+                    authenticated_at: 1_000,
+                    last_activity: 1_001,
+                };
+                match mode {
+                    ConnectionMode::Direct => {
+                        ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+                    }
+                    ConnectionMode::WebVpn => {
+                        ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+                    }
+                }
             })
             .unwrap();
         let requests = Arc::new(Mutex::new(Vec::new()));
-        let mut client = RouteClient::with_transport(
-            mode,
-            ScheduleTransport {
-                mode,
-                requests: requests.clone(),
-            },
-            store,
-        )
-        .unwrap();
+        let client = {
+            let http = schedule_transport(mode, requests.clone());
+            let client =
+                ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+            ubaa_core::facade::testing::set_route_pin(&client, Some(mode));
+            client
+        };
         let schedule = runtime
             .block_on(client.libbook_area_schedule("area-safe"))
             .unwrap()
@@ -113,22 +120,19 @@ fn routed(mode: ConnectionMode, url: &str) -> String {
     }
 }
 
-struct ScheduleTransport {
+fn schedule_transport(
     mode: ConnectionMode,
     requests: Arc<Mutex<Vec<HttpRequest>>>,
-}
-
-#[async_trait]
-impl HttpTransport for ScheduleTransport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        self.requests.lock().unwrap().push(request.clone());
+) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
+        requests.lock().unwrap().push(request.clone());
         let original = from_webvpn_url(&request.url).unwrap_or_else(|_| request.url.clone());
         let path = url::Url::parse(&original).unwrap().path().to_owned();
         Ok(match path.as_str() {
             "/login" => HttpResponse::new(
                 200,
                 routed(
-                    self.mode,
+                    mode,
                     "https://booking.lib.buaa.edu.cn/v4/login/cas?cas=fixture-cas",
                 ),
                 vec![],
@@ -141,5 +145,5 @@ impl HttpTransport for ScheduleTransport {
             "/v4/Space/map" => HttpResponse::new(200, request.url, RESPONSE.as_bytes().to_vec()),
             _ => panic!("未预期的合成图书馆请求"),
         })
-    }
+    })
 }

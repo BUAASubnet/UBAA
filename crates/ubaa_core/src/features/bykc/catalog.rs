@@ -1,9 +1,9 @@
 //! 博雅目录与完整详情的独立显示投影。
 
 use chrono::NaiveDateTime;
-use regex::Regex;
+use scraper::{Html, Node};
 use serde_json::{Map, Value};
-use std::sync::OnceLock;
+use url::Url;
 
 use super::error;
 use super::parser::{
@@ -14,7 +14,7 @@ use crate::domain::{
     BykcChosenCourse, BykcCourseAttendanceDisplay, BykcCourseCatalogItem, BykcCourseCatalogPage,
     BykcCourseFullDetail, BykcCourseStatus, BykcSignConfig,
 };
-use crate::error::Result;
+use crate::error::{Result, UbaaError};
 
 pub(super) fn parse_catalog_at(
     value: &Value,
@@ -104,6 +104,8 @@ pub(super) fn parse_full_detail(value: &Value, id: i64) -> Result<BykcCourseFull
     if course.course.id != id {
         return Err(error("博雅课程详情标识与请求不一致"));
     }
+    let (description_plain_text, description_html) =
+        normalized_string(map, "courseDesc").map_or((None, None), description);
     Ok(BykcCourseFullDetail {
         course,
         course_contact: normalized_string(map, "courseContact"),
@@ -112,8 +114,8 @@ pub(super) fn parse_full_detail(value: &Value, id: i64) -> Result<BykcCourseFull
             .get("courseBelongCollege")
             .and_then(Value::as_object)
             .and_then(|college| normalized_string(college, "collegeName")),
-        description_plain_text: normalized_string(map, "courseDesc")
-            .and_then(|text| plain_text(&text)),
+        description_plain_text,
+        description_html,
         audience_colleges: string_list(map, "courseCollegeList"),
         audience_terms: string_list(map, "courseTermList"),
         audience_groups: string_list(map, "courseGroupList"),
@@ -201,38 +203,88 @@ fn display_date(value: Option<String>) -> Option<String> {
     .then_some(value)
 }
 
-fn plain_text(value: &str) -> Option<String> {
-    static BREAK: OnceLock<Regex> = OnceLock::new();
-    static PARAGRAPH: OnceLock<Regex> = OnceLock::new();
-    static TAG: OnceLock<Regex> = OnceLock::new();
-    static BLANKS: OnceLock<Regex> = OnceLock::new();
-    let value = BREAK
-        .get_or_init(|| Regex::new(r"(?i)<br\s*/?>").expect("固定换行规则"))
-        .replace_all(value, "\n");
-    let value = PARAGRAPH
-        .get_or_init(|| Regex::new(r"(?i)</p>").expect("固定段落规则"))
-        .replace_all(&value, "\n\n");
-    let value = TAG
-        .get_or_init(|| Regex::new(r"<[^>]+>").expect("固定标签规则"))
-        .replace_all(&value, "");
-    let value = value
-        .replace("&nbsp;", " ")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'");
-    let value = value
-        .lines()
-        .map(str::trim_end)
-        .collect::<Vec<_>>()
-        .join("\n");
-    let value = BLANKS
-        .get_or_init(|| Regex::new(r"\n{3,}").expect("固定空行规则"))
-        .replace_all(&value, "\n\n")
-        .trim()
-        .to_owned();
-    (!value.is_empty()).then_some(value)
+const BYKC_HOST: &str = "bykc.buaa.edu.cn";
+const BYKC_IMAGE_PATH: &str = "/sscv/viewImage";
+
+fn description(html: String) -> (Option<String>, Option<String>) {
+    let fragment = Html::parse_fragment(&html);
+    let mut text = String::new();
+    let mut has_image = false;
+    // 子节点按文档顺序出栈，None 表示段落结束。
+    let mut pending = vec![Some(fragment.tree.root())];
+    while let Some(item) = pending.pop() {
+        let Some(node) = item else {
+            text.push_str("\n\n");
+            continue;
+        };
+        match node.value() {
+            Node::Text(value) => text.push_str(value),
+            Node::Element(element) => match element.name() {
+                "br" => text.push('\n'),
+                "p" => pending.push(None),
+                "img" => has_image = true,
+                _ => {}
+            },
+            _ => {}
+        }
+        pending.extend(node.children().rev().map(Some));
+    }
+
+    let text = text.replace('\u{a0}', " ");
+    let mut plain = String::new();
+    for line in text.trim().lines().map(str::trim_end) {
+        if !plain.is_empty() && !plain.ends_with("\n\n") {
+            plain.push('\n');
+        }
+        plain.push_str(line);
+    }
+    let keep_html = has_image || !plain.is_empty();
+    (
+        (!plain.is_empty()).then_some(plain),
+        keep_html.then_some(html),
+    )
+}
+
+/// 校验并规范化博雅站内图片地址（`https://bykc.buaa.edu.cn/sscv/viewImage?file=...`）。
+pub(super) fn validate_bykc_routed_image_url(raw: &str) -> Result<Url> {
+    let invalid = || UbaaError::invalid_input("博雅课程图片地址无效");
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(invalid());
+    }
+    let base = Url::parse("https://bykc.buaa.edu.cn/").expect("固定博雅基址");
+    let mut url = if trimmed.starts_with('/') {
+        if trimmed.starts_with("//") {
+            return Err(invalid());
+        }
+        base.join(trimmed).map_err(|_| invalid())?
+    } else {
+        Url::parse(trimmed).map_err(|_| invalid())?
+    };
+    if !matches!(url.scheme(), "https" | "http") {
+        return Err(invalid());
+    }
+    if !url
+        .host_str()
+        .is_some_and(|host| host.eq_ignore_ascii_case(BYKC_HOST))
+    {
+        return Err(invalid());
+    }
+    if !url.username().is_empty() || url.password().is_some() || url.port().is_some() {
+        return Err(invalid());
+    }
+    if url.path() != BYKC_IMAGE_PATH {
+        return Err(invalid());
+    }
+    let has_valid_file = url.query_pairs().any(|(key, value)| {
+        key == "file" && !value.trim().is_empty() && !value.contains("..") && !value.contains('\\')
+    });
+    if !has_valid_file {
+        return Err(invalid());
+    }
+    url.set_scheme("https").map_err(|()| invalid())?;
+    url.set_fragment(None);
+    Ok(url)
 }
 
 #[cfg(test)]

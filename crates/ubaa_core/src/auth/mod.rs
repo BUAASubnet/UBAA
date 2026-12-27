@@ -9,13 +9,14 @@ use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
 use crate::upstream::{
-    SSO_LOGIN_URL, SSO_LOGOUT_URL, UC_ACTIVATE_URL, build_login_form, encode_form,
-    extract_execution, find_login_error, has_unsupported_login_step, is_password_risk_page,
+    SSO_LOGIN_URL, UC_ACTIVATE_URL, build_login_form, encode_form, extract_execution,
+    find_login_error, has_unsupported_login_step, is_password_risk_page,
 };
 
 const MAX_REDIRECTS: usize = 10;
 
 pub(crate) mod automatic;
+#[cfg(feature = "ocr")]
 mod captcha;
 pub(crate) mod captcha_image;
 mod gateway;
@@ -52,6 +53,7 @@ fn should_retry_webvpn_login(error: &UbaaError) -> bool {
 /// 绑定到单个客户端实例的待处理登录页面。
 #[derive(Clone, Default)]
 pub(crate) struct LoginState {
+    generation: uuid::Uuid,
     page: Option<String>,
     execution: Option<String>,
     authenticated_profile: Option<UserProfile>,
@@ -67,19 +69,21 @@ impl std::fmt::Debug for LoginState {
                 "authenticated_profile",
                 &self.authenticated_profile.as_ref().map(|_| "[REDACTED]"),
             )
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
 impl LoginState {
-    pub(crate) fn remember(&mut self, page: String, execution: String) {
+    fn remember(&mut self, generation: uuid::Uuid, page: String, execution: String) {
+        self.generation = generation;
         self.page = Some(page);
         self.execution = Some(execution);
         self.authenticated_profile = None;
     }
 
-    fn remember_authenticated(&mut self, profile: UserProfile) {
+    fn remember_authenticated(&mut self, generation: uuid::Uuid, profile: UserProfile) {
         self.clear();
+        self.generation = generation;
         self.authenticated_profile = Some(profile);
     }
 
@@ -101,25 +105,28 @@ impl LoginState {
 pub(crate) struct AuthWorkflow {
     state: LoginState,
     pub(crate) manual_captcha: Option<automatic::PendingManualCaptcha>,
-    #[cfg(feature = "test-contract")]
+    #[cfg(feature = "test-support")]
     pub(crate) captcha_recognizer: Option<std::sync::Arc<CaptchaRecognizer>>,
 }
 
-#[cfg(feature = "test-contract")]
+#[cfg(feature = "test-support")]
 type CaptchaRecognizer = dyn Fn(&crate::domain::CaptchaFrame) -> Option<String> + Send + Sync;
 
 impl AuthWorkflow {
-    #[cfg(all(test, feature = "test-contract"))]
-    pub(crate) fn has_pending_login(&self) -> bool {
-        self.state.page().is_some() || self.state.execution().is_some()
+    fn state_for(&mut self, runtime: &ClientRuntime) -> &mut LoginState {
+        if self.state.generation != runtime.authentication_generation() {
+            self.clear();
+        }
+        &mut self.state
     }
 
+    #[cfg(any(test, feature = "test-support", not(feature = "ocr")))]
     pub(crate) fn has_captcha_recognizer(&self) -> bool {
-        #[cfg(feature = "test-contract")]
+        #[cfg(feature = "test-support")]
         {
             self.captcha_recognizer.is_some()
         }
-        #[cfg(not(feature = "test-contract"))]
+        #[cfg(not(feature = "test-support"))]
         {
             let _ = self;
             false
@@ -127,14 +134,14 @@ impl AuthWorkflow {
     }
 
     pub(crate) async fn prepare_login(&mut self, runtime: &mut ClientRuntime) -> Result<()> {
-        runtime.ensure_primary_client()?;
         self.state.clear();
         let response = runtime
             .request(HttpRequest::get(runtime.url(SSO_LOGIN_URL)?))
             .await?;
         if is_redirect(response.status) {
             let profile = self.validate_status(runtime).await?;
-            self.state.remember_authenticated(profile);
+            self.state
+                .remember_authenticated(runtime.authentication_generation(), profile);
             return Ok(());
         }
         if response.status != 200 {
@@ -149,7 +156,8 @@ impl AuthWorkflow {
             return Err(upstream_changed("SSO 登录页要求不支持的交互式验证步骤")
                 .with_auth_reason(crate::error::AuthReason::LoginPageInvalid));
         }
-        self.state.remember(page, execution);
+        self.state
+            .remember(runtime.authentication_generation(), page, execution);
         Ok(())
     }
 
@@ -208,7 +216,6 @@ impl AuthWorkflow {
         runtime: &mut ClientRuntime,
         input: LoginInput,
     ) -> Result<PlainLoginOutcome> {
-        runtime.ensure_primary_client()?;
         if input.username.trim().is_empty() || input.password.expose_secret().is_empty() {
             return Err(UbaaError::new(
                 ErrorCode::InvalidInput,
@@ -217,38 +224,27 @@ impl AuthWorkflow {
                 "用户名和密码不能为空",
             ));
         }
-        if let Some(profile) = self.state.authenticated_profile.take() {
+        let state = self.state_for(runtime);
+        if state.page().is_none() && state.authenticated_profile.is_none() {
+            self.prepare_login(runtime)
+                .await
+                .map_err(|error| error.with_auth_stage(crate::error::AuthStage::LoginPage))?;
+        }
+        let state = self.state_for(runtime);
+        if let Some(profile) = state.authenticated_profile.take() {
             return Ok(PlainLoginOutcome::Complete(
                 self.finish_successful_login(runtime, profile),
             ));
         }
-        if self.state.page().is_none() {
-            self.prepare_login(runtime)
-                .await
-                .map_err(|error| error.with_auth_stage(crate::error::AuthStage::LoginPage))?;
-            if let Some(profile) = self.state.authenticated_profile.take() {
-                return Ok(PlainLoginOutcome::Complete(
-                    self.finish_successful_login(runtime, profile),
-                ));
-            }
-        }
-        let page = self
-            .state
-            .page()
-            .ok_or_else(|| {
-                upstream_changed("SSO 登录页状态不可用")
-                    .with_auth_reason(crate::error::AuthReason::LoginPageInvalid)
-            })?
-            .to_string();
-        let execution = self
-            .state
-            .execution()
-            .ok_or_else(|| {
-                upstream_changed("SSO execution 状态不可用")
-                    .with_auth_reason(crate::error::AuthReason::LoginPageInvalid)
-            })?
-            .to_string();
-        let form = build_login_form(&page, &input, &execution)?;
+        let page = state.page().ok_or_else(|| {
+            upstream_changed("SSO 登录页状态不可用")
+                .with_auth_reason(crate::error::AuthReason::LoginPageInvalid)
+        })?;
+        let execution = state.execution().ok_or_else(|| {
+            upstream_changed("SSO execution 状态不可用")
+                .with_auth_reason(crate::error::AuthReason::LoginPageInvalid)
+        })?;
+        let form = build_login_form(page, &input, execution)?;
         let request = HttpRequest::post(runtime.url(SSO_LOGIN_URL)?, encode_form(&form))
             .with_header("Content-Type", "application/x-www-form-urlencoded");
         let response = runtime.request(request).await?;
@@ -260,7 +256,11 @@ impl AuthWorkflow {
                 ))
             }
             LoginResponseOutcome::ImageCaptcha { page, body } => {
-                self.state.remember(body, page.execution.clone());
+                self.state.remember(
+                    runtime.authentication_generation(),
+                    body,
+                    page.execution.clone(),
+                );
                 Ok(PlainLoginOutcome::Captcha(page))
             }
         }
@@ -277,18 +277,6 @@ impl AuthWorkflow {
         runtime.confirm_route_identity(&profile);
         self.state.clear();
         profile
-    }
-
-    pub(crate) async fn logout(&mut self, runtime: &mut ClientRuntime) -> Result<()> {
-        runtime.ensure_primary_client()?;
-        self.remote_logout(runtime).await;
-        runtime.clear_with(|| self.state.clear())
-    }
-
-    pub(crate) async fn remote_logout(&mut self, runtime: &mut ClientRuntime) {
-        if let Ok(url) = runtime.url(SSO_LOGOUT_URL) {
-            let _ = runtime.request(HttpRequest::get(url)).await;
-        }
     }
 
     pub(crate) fn clear(&mut self) {
@@ -506,6 +494,7 @@ fn status_error(status: u16, message: impl Into<String>) -> UbaaError {
     } else {
         upstream_changed(message)
     }
+    .with_http_status(status)
 }
 
 #[cfg(test)]
@@ -516,6 +505,7 @@ mod tests {
     fn debug_formatting_redacts_pending_login_state() {
         let mut state = LoginState::default();
         state.remember(
+            uuid::Uuid::new_v4(),
             "<html>PAGE-SENTINEL</html>".into(),
             "EXECUTION-SENTINEL".into(),
         );

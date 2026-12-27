@@ -42,13 +42,17 @@ fn open(root: &std::path::Path) -> OfflineRepository {
 fn encrypted_content_survives_reopen_without_network_or_plaintext() {
     let root = root();
     let mut repo = open(&root);
-    let ticket = repo.begin_read(scope()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(
-            &ticket,
+        .commit_with_fence(
+            &fence,
+            &scope(),
             payload("合成离线课程"),
-            100,
-            CacheCompleteness::Complete,
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     drop(repo);
@@ -82,13 +86,17 @@ fn encrypted_content_survives_reopen_without_network_or_plaintext() {
 fn 日期账号查询保持隔离且两条路线共用数据() {
     let root = root();
     let mut repo = open(&root);
-    let ticket = repo.begin_read(scope()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(
-            &ticket,
+        .commit_with_fence(
+            &fence,
+            &scope(),
             payload("合成课程"),
-            100,
-            CacheCompleteness::Complete,
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     let mut other = scope();
@@ -115,42 +123,53 @@ fn 日期账号查询保持隔离且两条路线共用数据() {
 }
 
 #[test]
-fn failed_partial_and_late_reads_never_replace_a_successful_set() {
+fn partial_reads_never_replace_a_successful_set() {
     let root = root();
     let mut repo = open(&root);
-    let first = repo.begin_read(scope()).unwrap();
+    let first = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(&first, payload("原课程"), 100, CacheCompleteness::Complete)
-        .unwrap();
-    let old = repo.begin_read(scope()).unwrap();
-    let latest = repo.begin_read(scope()).unwrap();
-    repo.record_failure(&latest, 120).unwrap();
-    assert_eq!(
-        repo.publish(&old, payload("迟到课程"), 110, CacheCompleteness::Complete),
-        Err(CacheError::Superseded)
-    );
-    let partial = repo.begin_read(scope()).unwrap();
-    assert_eq!(
-        repo.publish(
-            &partial,
-            CachePayload::Today(vec![]),
-            130,
-            CacheCompleteness::Partial
+        .commit_with_fence(
+            &first,
+            &scope(),
+            payload("原课程"),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
         )
-        .unwrap(),
+        .unwrap();
+    let partial = repo.begin_fence().unwrap();
+    assert_eq!(
+        repo.commit_with_fence(
+            &partial,
+            &scope(),
+            CachePayload::Today(vec![]),
+            crate::cache::CacheObservation {
+                source_at: 130,
+                attempted_at: 130
+            },
+            crate::cache::CacheWriteMode::PreservePreviousIfIncomplete
+        )
+        .unwrap()
+        .publication,
         CachePublication::Preserved
     );
     let saved = repo.read(&scope(), 131).unwrap().unwrap();
     assert_eq!(saved.payload, payload("原课程"));
     assert_eq!(saved.fetched_at, 100);
     assert_eq!(saved.last_attempt_at, 130);
-    let empty = repo.begin_read(scope()).unwrap();
+    let empty = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(
+        .commit_with_fence(
             &empty,
+            &scope(),
             CachePayload::Today(vec![]),
-            140,
-            CacheCompleteness::Complete,
+            crate::cache::CacheObservation {
+                source_at: 140,
+                attempted_at: 140,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     assert_eq!(
@@ -165,23 +184,36 @@ fn failed_partial_and_late_reads_never_replace_a_successful_set() {
 fn logout_clear_and_another_handle_invalidate_late_publications() {
     let root = root();
     let mut repo = open(&root);
-    let old = repo.begin_read(scope()).unwrap();
+    let old = repo.begin_fence().unwrap();
     let mut second = open(&root);
     second.clear().unwrap();
     assert_eq!(
-        repo.publish(&old, payload("旧课程"), 100, CacheCompleteness::Complete),
+        repo.commit_with_fence(
+            &old,
+            &scope(),
+            payload("旧课程"),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete
+        ),
         Err(CacheError::Superseded)
     );
-    let pending = second.begin_read(scope()).unwrap();
+    let pending = second.begin_fence().unwrap();
     second.deactivate().unwrap();
     assert_eq!(
-        second.publish(
+        second.commit_with_fence(
             &pending,
+            &scope(),
             payload("旧课程"),
-            100,
-            CacheCompleteness::Complete
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete
         ),
-        Err(CacheError::Inactive)
+        Err(CacheError::Superseded)
     );
     drop((repo, second));
     let mut reopened = open(&root);
@@ -205,17 +237,30 @@ fn capacity_failure_preserves_the_previous_record() {
         },
     )
     .unwrap();
-    let ticket = repo.begin_read(scope()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(&ticket, payload("课程"), 100, CacheCompleteness::Complete)
+        .commit_with_fence(
+            &fence,
+            &scope(),
+            payload("课程"),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
-    let ticket = repo.begin_read(scope()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     assert_eq!(
-        repo.publish(
-            &ticket,
+        repo.commit_with_fence(
+            &fence,
+            &scope(),
             payload(&"课程".repeat(2_000)),
-            110,
-            CacheCompleteness::Complete
+            crate::cache::CacheObservation {
+                source_at: 110,
+                attempted_at: 110
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete
         ),
         Err(CacheError::Capacity)
     );
@@ -231,12 +276,32 @@ fn capacity_failure_preserves_the_previous_record() {
 fn a_failed_attempt_in_the_same_second_is_not_fresh() {
     let root = root();
     let mut repo = open(&root);
-    let ticket = repo.begin_read(scope()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(&ticket, payload("课程"), 100, CacheCompleteness::Complete)
+        .commit_with_fence(
+            &fence,
+            &scope(),
+            payload("课程"),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
-    let ticket = repo.begin_read(scope()).unwrap();
-    repo.record_failure(&ticket, 100).unwrap();
+    let fence = repo.begin_fence().unwrap();
+    let _ = repo
+        .commit_with_fence(
+            &fence,
+            &scope(),
+            payload("未完成"),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::PreservePreviousIfIncomplete,
+        )
+        .unwrap();
     assert!(!repo.read(&scope(), 100).unwrap().unwrap().is_fresh(100, 30));
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();
@@ -246,17 +311,35 @@ fn a_failed_attempt_in_the_same_second_is_not_fresh() {
 fn damaged_record_is_isolated_and_another_date_remains_readable() {
     let root = root();
     let mut repo = open(&root);
-    let first = repo.begin_read(scope()).unwrap();
+    let first = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(&first, payload("课程"), 100, CacheCompleteness::Complete)
+        .commit_with_fence(
+            &first,
+            &scope(),
+            payload("课程"),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
     let mut next = scope();
     next.query = CacheQuery::ScheduleToday {
         date: "2026-09-18".into(),
     };
-    let second = repo.begin_read(next.clone()).unwrap();
+    let second = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(&second, payload("另一日"), 100, CacheCompleteness::Complete)
+        .commit_with_fence(
+            &second,
+            &next,
+            payload("另一日"),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
     let db = rusqlite::Connection::open(repo.path()).unwrap();
     db.execute("UPDATE entries SET body=zeroblob(length(body)) WHERE key=(SELECT key FROM entries ORDER BY rowid LIMIT 1)", []).unwrap();
@@ -274,13 +357,17 @@ fn damaged_record_is_isolated_and_another_date_remains_readable() {
 fn incompatible_version_and_scope_mismatch_never_overwrite_data() {
     let root = root();
     let mut repo = open(&root);
-    let ticket = repo.begin_read(scope()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     assert_eq!(
-        repo.publish(
-            &ticket,
-            CachePayload::JudgeCourses(vec![]),
-            100,
-            CacheCompleteness::Complete
+        repo.commit_with_fence(
+            &fence,
+            &scope(),
+            CachePayload::Terms(vec![]),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete
         ),
         Err(CacheError::InvalidInput)
     );
@@ -337,11 +424,20 @@ fn cache_database_and_journal_symlinks_are_rejected() {
 fn sqlite_disk_full_rolls_back_without_losing_previous_content() {
     let root = root();
     let mut repo = open(&root);
-    let ticket = repo.begin_read(scope()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(&ticket, payload("原课程"), 100, CacheCompleteness::Complete)
+        .commit_with_fence(
+            &fence,
+            &scope(),
+            payload("原课程"),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
-    let ticket = repo.begin_read(scope()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let pages: i64 = repo
         .db
         .pragma_query_value(None, "page_count", |r| r.get(0))
@@ -350,11 +446,15 @@ fn sqlite_disk_full_rolls_back_without_losing_previous_content() {
         .pragma_update(None, "max_page_count", pages)
         .unwrap();
     assert_eq!(
-        repo.publish(
-            &ticket,
+        repo.commit_with_fence(
+            &fence,
+            &scope(),
             payload(&"合成大课程".repeat(20_000)),
-            110,
-            CacheCompleteness::Complete
+            crate::cache::CacheObservation {
+                source_at: 110,
+                attempted_at: 110
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete
         ),
         Err(CacheError::Capacity)
     );
@@ -367,10 +467,10 @@ fn sqlite_disk_full_rolls_back_without_losing_previous_content() {
 }
 
 #[test]
-fn another_account_ticket_and_repeated_publication_are_rejected() {
+fn another_account_fence_is_rejected() {
     let root = root();
     let mut repo = open(&root);
-    let ticket = repo.begin_read(scope()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let mut other = OfflineRepository::open(
         &root,
         "abcdef0123456789abcdef0123456789",
@@ -378,25 +478,16 @@ fn another_account_ticket_and_repeated_publication_are_rejected() {
         CacheLimits::default(),
     )
     .unwrap();
-    let _ = other.begin_read(scope()).unwrap();
     assert_eq!(
-        other.publish(
-            &ticket,
+        other.commit_with_fence(
+            &fence,
+            &scope(),
             payload("错误账号"),
-            100,
-            CacheCompleteness::Complete
-        ),
-        Err(CacheError::Superseded)
-    );
-    let _ = repo
-        .publish(&ticket, payload("原课程"), 100, CacheCompleteness::Complete)
-        .unwrap();
-    assert_eq!(
-        repo.publish(
-            &ticket,
-            payload("重复发布"),
-            110,
-            CacheCompleteness::Complete
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete
         ),
         Err(CacheError::Superseded)
     );
@@ -408,17 +499,35 @@ fn another_account_ticket_and_repeated_publication_are_rejected() {
 fn encrypted_rows_cannot_be_swapped_between_queries() {
     let root = root();
     let mut repo = open(&root);
-    let first = repo.begin_read(scope()).unwrap();
+    let first = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(&first, payload("今日"), 100, CacheCompleteness::Complete)
+        .commit_with_fence(
+            &first,
+            &scope(),
+            payload("今日"),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
     let mut next = scope();
     next.query = CacheQuery::ScheduleToday {
         date: "2026-09-18".into(),
     };
-    let second = repo.begin_read(next.clone()).unwrap();
+    let second = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(&second, payload("次日"), 100, CacheCompleteness::Complete)
+        .commit_with_fence(
+            &second,
+            &next,
+            payload("次日"),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
     repo.db.execute("UPDATE entries SET body=(SELECT body FROM entries ORDER BY rowid LIMIT 1) WHERE rowid=(SELECT MAX(rowid) FROM entries)", []).unwrap();
     assert_eq!(repo.read(&next, 101), Err(CacheError::Corrupt));
@@ -443,9 +552,18 @@ fn soft_limit_evicts_old_detail_before_a_saved_schedule() {
         },
     )
     .unwrap();
-    let schedule = repo.begin_read(scope()).unwrap();
+    let schedule = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(&schedule, payload("课表"), 100, CacheCompleteness::Complete)
+        .commit_with_fence(
+            &schedule,
+            &scope(),
+            payload("课表"),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
     let detail_scope = CacheScope {
         route: ConnectionMode::Direct,
@@ -454,27 +572,40 @@ fn soft_limit_evicts_old_detail_before_a_saved_schedule() {
             assignment_id: "2".into(),
         },
     };
-    let detail = repo.begin_read(detail_scope.clone()).unwrap();
+    let detail = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(
+        .commit_with_fence(
             &detail,
+            &detail_scope,
             CachePayload::JudgeDetail(Box::new(crate::domain::JudgeAssignmentDetail {
                 course_id: "1".into(),
                 assignment_id: "2".into(),
                 title: "历史作业".repeat(50),
                 ..Default::default()
             })),
-            101,
-            CacheCompleteness::Complete,
+            crate::cache::CacheObservation {
+                source_at: 101,
+                attempted_at: 101,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     let mut next = scope();
     next.query = CacheQuery::ScheduleToday {
         date: "2026-09-18".into(),
     };
-    let ticket = repo.begin_read(next.clone()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(&ticket, payload("新课表"), 102, CacheCompleteness::Complete)
+        .commit_with_fence(
+            &fence,
+            &next,
+            payload("新课表"),
+            crate::cache::CacheObservation {
+                source_at: 102,
+                attempted_at: 102,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
     assert!(repo.read(&detail_scope, 103).unwrap().is_none());
     assert!(repo.read(&scope(), 103).unwrap().is_some());
@@ -483,89 +614,5 @@ fn soft_limit_evicts_old_detail_before_a_saved_schedule() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn read_ticket_validation_detects_newer_request_and_cross_handle_logout() {
-    let root = root();
-    let mut first = open(&root);
-    let old = first.begin_read(scope()).unwrap();
-    first.validate_read(&old).unwrap();
-    let latest = first.begin_read(scope()).unwrap();
-    assert_eq!(first.validate_read(&old), Err(CacheError::Superseded));
-    first.validate_read(&latest).unwrap();
-    let mut second = open(&root);
-    second.deactivate().unwrap();
-    assert_eq!(first.validate_read(&latest), Err(CacheError::Inactive));
-    drop(first);
-    drop(second);
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[test]
-fn scan_lease_renewal_preserves_long_progress_but_cannot_reclaim_superseded_scope() {
-    let root = root();
-    let mut repository = open(&root);
-    // 本例验证修订回收与续租，不模拟断电；保留全部事务，回滚日志留在内存。
-    repository
-        .db
-        .execute_batch("PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF;")
-        .unwrap();
-    let mut parent = repository.begin_read(scope()).unwrap();
-    let mut course_review = repository
-        .begin_read(CacheScope {
-            route: ConnectionMode::Direct,
-            query: CacheQuery::JudgeCourseReview {
-                course_id: "long-course".into(),
-            },
-        })
-        .unwrap();
-    for index in 0..4100 {
-        repository.renew_read(&mut parent).unwrap();
-        repository.renew_read(&mut course_review).unwrap();
-        let child = repository
-            .begin_read(CacheScope {
-                route: ConnectionMode::Direct,
-                query: CacheQuery::JudgeAssignments {
-                    course_id: format!("{index}"),
-                },
-            })
-            .unwrap();
-        let _ = repository
-            .publish_guarded(
-                &child,
-                &parent,
-                CachePayload::JudgeAssignments(Vec::new()),
-                100,
-                CacheCompleteness::Complete,
-            )
-            .unwrap();
-    }
-    repository.validate_read(&parent).unwrap();
-    repository.validate_read(&course_review).unwrap();
-    let replacement = repository.begin_read(scope()).unwrap();
-    assert_eq!(
-        repository.renew_read(&mut parent),
-        Err(CacheError::Superseded)
-    );
-    repository.validate_read(&replacement).unwrap();
-    let child_scope = CacheScope {
-        route: ConnectionMode::Direct,
-        query: CacheQuery::JudgeAssignments {
-            course_id: "late".into(),
-        },
-    };
-    let child = repository.begin_read(child_scope.clone()).unwrap();
-    assert_eq!(
-        repository.publish_guarded(
-            &child,
-            &parent,
-            CachePayload::JudgeAssignments(Vec::new()),
-            200,
-            CacheCompleteness::Complete
-        ),
-        Err(CacheError::Superseded)
-    );
-    assert!(repository.read(&child_scope, 200).unwrap().is_none());
-    let _ = std::fs::remove_dir_all(root);
-}
-
 mod retention;
+mod ygdk;

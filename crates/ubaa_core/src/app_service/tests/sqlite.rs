@@ -8,7 +8,7 @@ use rusqlite::Connection;
 #[test]
 fn 系统祖先目录链接可以首次建库并重开原安装() {
     use std::os::unix::fs::symlink;
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
     std::fs::create_dir_all(&root).unwrap();
     let real = root.join("real");
     std::fs::create_dir(&real).unwrap();
@@ -55,7 +55,7 @@ fn 系统祖先目录链接可以首次建库并重开原安装() {
 #[test]
 fn 应用目录和数据库文件链接仍然拒绝() {
     use std::os::unix::fs::symlink;
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
     std::fs::create_dir_all(&root).unwrap();
     let real = root.join("real");
     std::fs::create_dir(&real).unwrap();
@@ -82,7 +82,7 @@ fn 应用目录和数据库文件链接仍然拒绝() {
 
 #[test]
 fn failed_migration_leaves_both_databases_intact() {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
     std::fs::create_dir_all(&root).unwrap();
     let business = Connection::open(root.join("business.sqlite3")).unwrap();
     business
@@ -141,12 +141,12 @@ fn failed_migration_leaves_both_databases_intact() {
 #[test]
 fn facade_uses_shared_install_and_discards_revoked_account() {
     use super::BatchDisposition;
-    use crate::facade::{SharedAccountGuard, UbaaClient, app_service::*};
+    use crate::facade::{AccountFence, UbaaClient, app_service::*};
 
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
     {
-        let gui_client = UbaaClient::open(&root).unwrap();
-        let command_client = UbaaClient::open(&root).unwrap();
+        let _gui_client = UbaaClient::open(&root).unwrap();
+        let _command_client = UbaaClient::open(&root).unwrap();
         let cfg = AppServiceConfig::from_build(
             Some("http://[::1]:8787"),
             Some("github"),
@@ -156,14 +156,14 @@ fn facade_uses_shared_install_and_discards_revoked_account() {
         );
         let on_first_day = || "2026-11-10T15:59:59Z".parse().unwrap();
         let on_second_day = || "2026-11-10T16:00:00Z".parse().unwrap();
-        let gui = gui_client
-            .open_app_service(cfg.clone(), Surface::Gui, 1)
-            .unwrap()
-            .with_runtime(on_first_day, false);
-        let command = command_client
-            .open_app_service(cfg, Surface::Command, 1)
-            .unwrap()
-            .with_runtime(on_second_day, false);
+        let gui =
+            crate::facade::app_service::open_installation(&root, cfg.clone(), Surface::Gui, 1)
+                .unwrap()
+                .with_runtime(on_first_day, false);
+        let command =
+            crate::facade::app_service::open_installation(&root, cfg, Surface::Command, 1)
+                .unwrap()
+                .with_runtime(on_second_day, false);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
@@ -177,17 +177,8 @@ fn facade_uses_shared_install_and_discards_revoked_account() {
         let install = gui.snapshot().unwrap().install_id;
         assert!(install.is_some() && command.snapshot().unwrap().install_id == install);
 
-        for (name, value) in [
-            ("materials.lock", ""),
-            ("transaction.v1", "UBAA1:C"),
-            ("account-generation.v1", "UBAA1:1"),
-        ] {
-            std::fs::write(root.join(name), value).unwrap();
-        }
-        let bound = ConfirmedAccount::from_bound_account(
-            SharedAccountGuard::new(&root, 1).unwrap(),
-            format!("{}{:04}", 24, 1),
-        );
+        let fence = AccountFence::new(1);
+        let bound = ConfirmedAccount::from_bound_account(fence.clone(), format!("{}{:04}", 24, 1));
         let event = TelemetryEvent::Counter(CounterDimensions {
             event: CounterEvent::FeatureLoaded,
             feature: Feature::Schedule,
@@ -198,11 +189,9 @@ fn facade_uses_shared_install_and_discards_revoked_account() {
         assert!(command.enqueue(&event, Some(&bound)).unwrap());
 
         // 另一端切换账号后，旧绑定不再用于登记，设备计数仍然可用。
-        std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
-        let second = ConfirmedAccount::from_bound_account(
-            SharedAccountGuard::new(&root, 2).unwrap(),
-            format!("{}{:04}", 24, 2),
-        );
+        fence.revoke();
+        let second =
+            ConfirmedAccount::from_bound_account(AccountFence::new(2), format!("{}{:04}", 24, 2));
         assert!(command.enqueue(&event, Some(&bound)).unwrap());
         assert!(command.enqueue(&event, Some(&second)).unwrap());
 
@@ -232,13 +221,13 @@ fn facade_uses_shared_install_and_discards_revoked_account() {
 
 #[test]
 fn 校园午夜后原会话再次登记同一用户和年级() {
-    use crate::facade::{SharedAccountGuard, UbaaClient, app_service::*};
+    use crate::facade::{AccountFence, UbaaClient, app_service::*};
     use chrono::{DateTime, TimeDelta, Utc};
     use std::sync::{Arc, Mutex};
 
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
     {
-        let client = UbaaClient::open(&root).unwrap();
+        let _client = UbaaClient::open(&root).unwrap();
         let config = AppServiceConfig::from_build(
             Some("http://[::1]:8787"),
             Some("github"),
@@ -250,22 +239,13 @@ fn 校园午夜后原会话再次登记同一用户和年级() {
             "2026-11-10T15:59:59Z".parse::<DateTime<Utc>>().unwrap(),
         ));
         let gui_clock = Arc::clone(&clock);
-        let gui = client
-            .open_app_service(config.clone(), Surface::Gui, 1)
-            .unwrap()
-            .with_runtime(move || *gui_clock.lock().unwrap(), false);
+        let gui =
+            crate::facade::app_service::open_installation(&root, config.clone(), Surface::Gui, 1)
+                .unwrap()
+                .with_runtime(move || *gui_clock.lock().unwrap(), false);
         gui.agree(1).unwrap();
-        for (name, value) in [
-            ("materials.lock", ""),
-            ("transaction.v1", "UBAA1:C"),
-            ("account-generation.v1", "UBAA1:1"),
-        ] {
-            std::fs::write(root.join(name), value).unwrap();
-        }
-        let confirmed = ConfirmedAccount::from_bound_account(
-            SharedAccountGuard::new(&root, 1).unwrap(),
-            format!("TQ{}{:04}", 24, 1),
-        );
+        let confirmed =
+            ConfirmedAccount::from_bound_account(AccountFence::new(1), format!("TQ{}{:04}", 24, 1));
         let event = TelemetryEvent::Counter(CounterDimensions {
             event: CounterEvent::FeatureLoaded,
             feature: Feature::Schedule,
@@ -277,11 +257,11 @@ fn 校园午夜后原会话再次登记同一用户和年级() {
         // 不重新登录：前台句柄继续使用原绑定，另一宿主也复用已确认会话。
         *clock.lock().unwrap() += TimeDelta::seconds(1);
         assert!(gui.enqueue(&event, Some(&confirmed)).unwrap());
-        let reopened = UbaaClient::open(&root).unwrap();
-        let command = reopened
-            .open_app_service(config, Surface::Command, 1)
-            .unwrap()
-            .with_runtime(move || *clock.lock().unwrap(), false);
+        let _reopened = UbaaClient::open(&root).unwrap();
+        let command =
+            crate::facade::app_service::open_installation(&root, config, Surface::Command, 1)
+                .unwrap()
+                .with_runtime(move || *clock.lock().unwrap(), false);
         assert!(command.enqueue(&event, Some(&confirmed)).unwrap());
 
         let batch = command.freeze_next().unwrap().unwrap();
@@ -303,7 +283,7 @@ fn 校园午夜后原会话再次登记同一用户和年级() {
 
 #[test]
 fn 既有安装数据库迁移保留同意开关和交付时间() {
-    for version in [1, 2, 3, 4] {
+    for version in [1, 2, 3, 4, 5] {
         check_migration(version);
     }
 }
@@ -313,7 +293,7 @@ fn check_migration(version: u32) {
         AppService, AppServiceConfig, BatchDisposition, Consent, Surface, bootstrap, queue, state,
     };
 
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
     std::fs::create_dir_all(&root).unwrap();
     let installation = Connection::open(root.join(DATABASE_NAME)).unwrap();
     installation.execute_batch(state::SCHEMA).unwrap();
@@ -326,11 +306,14 @@ fn check_migration(version: u32) {
             )
             .unwrap();
     }
-    if version >= 3 {
-        installation.execute_batch(bootstrap::SCHEMA).unwrap();
-    }
-    if version >= 4 {
-        installation.execute_batch(queue::MINUTE_SCHEMA).unwrap();
+    for (since, schema) in [
+        (3, bootstrap::SCHEMA),
+        (4, queue::MINUTE_SCHEMA),
+        (5, queue::DIAGNOSTIC_SCHEMA),
+    ] {
+        if version >= since {
+            installation.execute_batch(schema).unwrap();
+        }
     }
     installation
         .pragma_update(None, "user_version", version)
@@ -381,7 +364,7 @@ fn check_migration(version: u32) {
         installation
             .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
             .unwrap(),
-        5
+        6
     );
     let attempt: Option<i64> = installation
         .query_row(

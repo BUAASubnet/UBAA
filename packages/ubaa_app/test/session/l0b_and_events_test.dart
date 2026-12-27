@@ -1,7 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -55,7 +57,7 @@ void main() {
       bootstrapByAccount: <String, BootstrapData>{
         'l0b-user': sampleBootstrapData(
           accountId: 'l0b-user',
-          todayDetails: const <FeatureDetail>[FeatureDetail(title: '缓存课表依然可读')],
+          todayClasses: const <TodayClass>[TodayClass(bizName: '缓存课表依然可读')],
         ),
       },
     );
@@ -82,7 +84,7 @@ void main() {
     expect(session.phase.value, AppPhase.home);
     expect(session.needsInteraction.value, '需要手工输入验证码');
     expect(
-      session.store.scheduleToday.value.data?.details.single.title,
+      session.store.scheduleToday.value.data?.data.classes.single.bizName,
       '缓存课表依然可读',
     );
 
@@ -96,6 +98,36 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(session.needsInteraction.value, isNull);
   });
+
+  for (final changed in [false, true]) {
+    test('共享运行时：只给取钥前的账号代次回填，期间同号重登：$changed', () async {
+      final accounts = await savedAccounts() as LocalAccountStateStore;
+      final client = _CredentialClient();
+      final pause = AsyncPause();
+      final session = AppSession(
+        configDir: '/fixture',
+        bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+        localAccountStore: accounts,
+        credentialVault: _PausedVault(
+          const Credential(
+            username: 'fixture-user',
+            password: 'fixture',
+            autoLogin: true,
+          ),
+          pause,
+        ),
+      );
+      addTearDown(session.dispose);
+      await session.bootstrap(triggerStartupRevalidation: false);
+      client.emitEvent(const RequestL0bCredentialEvent(requestId: 'old'));
+      await pause.reached;
+      if (changed) await accounts.retain('fixture-user', retainSession: true);
+      pause.release();
+      await client.finished.future;
+      expect(client.suppliedL0bCredentials.length, changed ? 0 : 1);
+      expect(client.declinedL0bRequestIds, changed ? ['old'] : isEmpty);
+    });
+  }
 
   test('AsyncPause 并发：保险箱读取滞后且期间账号切换时丢弃旧 L0b 响应不泄漏', () async {
     final vaultPause = AsyncPause();
@@ -131,26 +163,103 @@ void main() {
     expect(clientA.suppliedL0bCredentials, isEmpty);
     expect(clientA.declinedL0bRequestIds, isEmpty);
   });
+
+  test(
+    'L0b Keystore 临时异常走 declineL0bCredentialTransient，手动关闭/缺凭据/账号不匹配走永久拒绝',
+    () async {
+      final client = FakeBridgeSessionClient(accountId: 'l0b-user');
+      final adapter = FakeBridgeAdapter(accountClientFactory: (_, _) => client);
+      final accounts = MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id-ks', username: 'l0b-user'),
+      );
+      final vault = _ThrowingReadVault()..throwOnRead = true;
+      final session = AppSession(
+        configDir: '/tmp/ubaa-l0b-keystore',
+        bridge: adapter,
+        localAccountStore: accounts,
+        credentialVault: vault,
+      );
+      addTearDown(session.dispose);
+
+      await session.bootstrap(triggerStartupRevalidation: false);
+      client.emitEvent(const RequestL0bCredentialEvent(requestId: 'req-ks'));
+      await Future<void>.delayed(Duration.zero);
+
+      expect(client.declinedTransientL0bRequestIds, ['req-ks']);
+      expect(client.declinedL0bRequestIds, isEmpty);
+      expect(client.suppliedL0bCredentials, isEmpty);
+
+      // 账号不匹配走永久拒绝，不走临时拒绝
+      vault
+        ..throwOnRead = false
+        ..nextCredential = const Credential(
+          username: 'other-user',
+          password: 'pw',
+          autoLogin: true,
+        );
+      client.emitEvent(
+        const RequestL0bCredentialEvent(requestId: 'req-mismatch'),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(client.declinedL0bRequestIds, ['req-mismatch']);
+      expect(client.declinedTransientL0bRequestIds, ['req-ks']);
+
+      // l0b_keystore_unavailable 原因码映射为清晰中文文案
+      client.emitEvent(
+        const AuthNeedsInteractionEvent(reason: 'l0b_keystore_unavailable'),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(session.needsInteraction.value, '无法读取已保存密码，请重新验证或稍后重试');
+    },
+  );
 }
 
-final class _PausedVault extends CredentialVault {
-  _PausedVault(this.value, this.pause);
-
-  final Credential value;
-  final AsyncPause pause;
-
-  @override
-  bool get isAvailable => true;
-
-  @override
-  Future<void> clear() async {}
+final class _ThrowingReadVault extends MemoryCredentialVault {
+  bool throwOnRead = false;
+  Credential? nextCredential;
 
   @override
   Future<Credential?> load() async {
+    if (throwOnRead) {
+      throw const CredentialVaultException(
+        CredentialVaultErrorCode.storageFailure,
+      );
+    }
+    return nextCredential ?? await super.load();
+  }
+}
+
+final class _PausedVault extends MemoryCredentialVault {
+  _PausedVault(Credential value, this.pause) : super(initial: value);
+
+  final AsyncPause pause;
+
+  @override
+  Future<Credential?> load() async {
+    final saved = await super.load();
     await pause.pause();
-    return value;
+    return saved;
+  }
+}
+
+final class _CredentialClient extends FakeBridgeSessionClient {
+  final finished = Completer<void>();
+
+  @override
+  void supplyL0bCredential(String requestId, String password) {
+    super.supplyL0bCredential(requestId, password);
+    finished.complete();
   }
 
   @override
-  Future<void> save(Credential credential) async {}
+  void declineL0bCredential(String requestId) {
+    super.declineL0bCredential(requestId);
+    finished.complete();
+  }
+
+  @override
+  void declineL0bCredentialTransient(String requestId) {
+    super.declineL0bCredentialTransient(requestId);
+    finished.complete();
+  }
 }

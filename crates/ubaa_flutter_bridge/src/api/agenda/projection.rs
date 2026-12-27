@@ -200,7 +200,7 @@ impl From<core::AgendaNavigation> for BridgeAgendaNavigation {
 impl From<core::SchoolAgendaItem> for BridgeSchoolAgendaItem {
     fn from(v: core::SchoolAgendaItem) -> Self {
         Self {
-            key: v.key.into(),
+            key: v.key,
             timing: v.timing.into(),
             sort_time: v.sort_time.map(Into::into),
             title: v.title,
@@ -216,7 +216,7 @@ impl From<core::SchoolAgendaItem> for BridgeSchoolAgendaItem {
 pub(super) fn result(
     v: core::AgendaQueryResult,
     now: core::AgendaTime,
-    school_cache_failure: Option<crate::api::cache::BridgeCacheFailure>,
+    school_cache_failure: Option<crate::api::mirrors::CacheError>,
 ) -> BridgeAgendaQueryResult {
     BridgeAgendaQueryResult {
         entries: v.entries.into_iter().map(|e| entry(e, now)).collect(),

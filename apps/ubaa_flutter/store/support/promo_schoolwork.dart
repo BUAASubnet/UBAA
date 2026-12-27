@@ -1,4 +1,4 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import 'promo_data.dart';
 
@@ -26,33 +26,43 @@ final class StoreAssignment {
   bool get submitted => score != null;
   String get statusLabel => submitted ? '已提交' : '未提交';
 
-  FeatureReadNavigation get navigation => FeatureReadNavigation(
-    feature: FeatureId.spoc,
-    query: FeatureQuery(view: FeatureQueryView.spocDetail, assignmentId: id),
+  OpenSpocDetailTarget get navigation => OpenSpocDetailTarget(assignmentId: id);
+
+  SpocAssignmentSummary get summary => SpocAssignmentSummary(
+    assignmentId: id,
+    courseId: courseCode,
+    courseName: course.name,
+    teacherName: course.teacher,
+    title: title,
+    startTime: '${storeDateKey(storeDate(week - 1, day))} 08:00',
+    dueTime: '${storeDateKey(date)} $dueTime',
+    score: score,
+    submissionStatus: submitted
+        ? SpocSubmissionStatus.submitted
+        : SpocSubmissionStatus.unsubmitted,
+    submissionStatusText: statusLabel,
   );
 
-  FeatureDetail detail({required bool expanded}) => FeatureDetail(
+  SpocAssignmentDetail get detail => SpocAssignmentDetail(
+    assignmentId: id,
+    courseId: courseCode,
+    courseName: course.name,
+    teacherName: course.teacher,
     title: title,
-    subtitle: course.name,
-    presentation: SpocAssignmentPresentation(
-      courseId: courseCode,
-      courseName: course.name,
-      assignmentId: id,
-      teacherName: course.teacher,
-      startTime: '${storeDateKey(storeDate(week - 1, day))} 08:00',
-      dueTime: '${storeDateKey(date)} $dueTime',
-      score: score,
-      status: submitted
-          ? AssignmentSubmissionStatus.submitted
-          : AssignmentSubmissionStatus.unsubmitted,
-      statusText: statusLabel,
-      contentPlainText: expanded ? instructions : null,
-      submittedAt: submitted
-          ? '${storeDateKey(date.subtract(const Duration(days: 2)))} 08:20'
-          : null,
-      isDetail: expanded,
-    ),
-    readNavigation: expanded ? null : navigation,
+    startTime: '${storeDateKey(storeDate(week - 1, day))} 08:00',
+    dueTime: '${storeDateKey(date)} $dueTime',
+    score: score,
+    submissionStatus: submitted
+        ? SpocSubmissionStatus.submitted
+        : SpocSubmissionStatus.unsubmitted,
+    submissionStatusText: statusLabel,
+    contentPlainText: instructions,
+    submittedAt: submitted
+        ? '${storeDateKey(date.subtract(const Duration(days: 2)))} 08:20'
+        : null,
+    submitModes: const <String>[],
+    allowedExtensions: const <String>[],
+    isGroupAssignment: false,
   );
 }
 
@@ -143,26 +153,20 @@ final class StoreExam {
   DateTime get date => storeDate(week, day);
   String get title => '${course.name}$titleSuffix';
 
-  FeatureReadNavigation get navigation => const FeatureReadNavigation(
-    feature: FeatureId.exam,
-    query: FeatureQuery(view: FeatureQueryView.examArranged, term: storeTerm),
-  );
+  OpenFeatureRootTarget get navigation =>
+      const OpenFeatureRootTarget(feature: FeatureId.exam, term: storeTerm);
 
-  FeatureDetail get detail => FeatureDetail(
-    title: title,
-    presentation: ExamPresentation(
-      arranged: true,
-      requestTerm: storeTerm,
-      courseNo: courseCode,
-      taskId: 'exam-$courseCode',
-      date: storeDateKey(date),
-      startTime: startTime,
-      endTime: endTime,
-      place: place,
-      seat: seat,
-      week: week,
-      type: '闭卷',
-    ),
+  Exam get exam => Exam(
+    courseName: title,
+    courseNo: courseCode,
+    taskId: 'exam-$courseCode',
+    examDate: storeDateKey(date),
+    startTime: startTime,
+    endTime: endTime,
+    examPlace: place,
+    examSeatNo: seat,
+    week: week,
+    examType: '闭卷',
   );
 }
 
@@ -208,10 +212,10 @@ const storeExams = <StoreExam>[
   ),
 ];
 
-List<GradePresentation> storeGrades(String term) => [
+List<Grade> storeGrades(String term) => [
   if (term == storeTerm)
     for (final code in storeCourses.map((course) => course.code).toSet())
-      GradePresentation(
+      Grade(
         courseCode: code,
         courseName: storeCourse(code).name,
         credit: double.parse(storeCourse(code).credit),
@@ -236,7 +240,7 @@ List<GradePresentation> storeGrades(String term) => [
     ],
     _ => const <(String, String, String, String?, double, String)>[],
   })
-    GradePresentation(
+    Grade(
       courseCode: code,
       courseName: name,
       score: score,

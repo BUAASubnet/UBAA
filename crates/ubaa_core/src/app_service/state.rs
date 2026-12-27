@@ -23,7 +23,6 @@ pub enum Consent {
     Unasked,
     Agreed(u32),
     ReconsentRequired(u32),
-    Basic,
 }
 
 /// 从共享存储读取的状态。保存的开关值和实际权限分别返回。
@@ -78,7 +77,6 @@ impl AppServiceState {
 pub(super) struct StoredState {
     policy_version: u32,
     accepted_policy: Option<u32>,
-    basic: bool,
     telemetry_enabled: Option<bool>,
     install_id: Option<Uuid>,
     erasing_install_id: Option<Uuid>,
@@ -86,28 +84,21 @@ pub(super) struct StoredState {
 
 impl StoredState {
     pub(super) fn load(tx: &Transaction<'_>) -> AppServiceResult<Self> {
-        let (
-            policy_version,
-            accepted_policy,
-            basic,
-            telemetry_enabled,
-            install_id,
-            erasing_install_id,
-        ) = tx.query_row(
-            "SELECT policy_version, accepted_policy, basic, telemetry_enabled,
+        let (policy_version, accepted_policy, telemetry_enabled, install_id, erasing_install_id) =
+            tx.query_row(
+                "SELECT policy_version, accepted_policy, telemetry_enabled,
                     install_id, erasing_install_id FROM app_service_state WHERE id = 1",
-            [],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get::<_, Option<String>>(4)?,
-                    row.get::<_, Option<String>>(5)?,
-                ))
-            },
-        )?;
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                        row.get::<_, Option<String>>(4)?,
+                    ))
+                },
+            )?;
         let parse = |value: Option<String>| {
             value
                 .as_deref()
@@ -118,7 +109,6 @@ impl StoredState {
         Ok(Self {
             policy_version,
             accepted_policy,
-            basic,
             telemetry_enabled,
             install_id: parse(install_id)?,
             erasing_install_id: parse(erasing_install_id)?,
@@ -129,7 +119,6 @@ impl StoredState {
         match self.accepted_policy {
             Some(accepted) if accepted == self.policy_version => Consent::Agreed(accepted),
             Some(_) => Consent::ReconsentRequired(self.policy_version),
-            None if self.basic => Consent::Basic,
             None => Consent::Unasked,
         }
     }
@@ -197,28 +186,14 @@ impl AppService {
             let install_id = state.install_id.unwrap_or_else(Uuid::new_v4).to_string();
             tx.execute(
                 "UPDATE app_service_state SET policy_version = ?1, accepted_policy = ?1,
-                    basic = 0, telemetry_enabled = COALESCE(telemetry_enabled, 1),
+                    basic = 0, telemetry_enabled = CASE
+                        WHEN telemetry_enabled IS NOT NULL THEN telemetry_enabled
+                        WHEN basic = 1 THEN 0 ELSE 1 END,
                     bootstrap_consent_epoch = bootstrap_consent_epoch + (accepted_policy IS NOT ?1),
                     install_id = ?2 WHERE id = 1",
                 params![version, install_id],
             )?;
             Ok(())
-        })
-    }
-
-    /// 拒绝或撤回同意，并在同一事务清空待发数据。
-    ///
-    /// # Errors
-    /// 非 GUI 或数据库无法写入时返回错误。
-    pub fn enter_basic(&self) -> AppServiceResult<()> {
-        self.require_gui()?;
-        self.store.write(|tx| {
-            tx.execute(
-                "UPDATE app_service_state SET basic = 1, accepted_policy = NULL,
-                    bootstrap_consent_epoch = bootstrap_consent_epoch + (basic = 0) WHERE id = 1",
-                [],
-            )?;
-            queue::clear(tx)
         })
     }
 

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 void main() {
   const term = '2026-2027-1';
@@ -10,42 +10,58 @@ void main() {
     SpocCourse(courseId: 'k2', name: name, courseCode: 'A'),
     SpocCourse(courseId: 'k3', name: '单列'),
   ];
-  FeatureDetail slot(String code, int day) => FeatureDetail(
-    title: code == 'A' ? name : '物理',
-    presentation: ScheduleCoursePresentation(
-      courseCode: code,
-      dayOfWeek: day,
-      beginSection: 1,
-      endSection: 2,
-      beginTime: '08:00',
-      endTime: '09:35',
-      place: '一教',
+  CourseClass slot(String code, int day) => CourseClass(
+    courseName: code == 'A' ? name : '物理',
+    courseCode: code,
+    dayOfWeek: day,
+    beginSection: 1,
+    endSection: 2,
+    beginTime: '08:00',
+    endTime: '09:35',
+    placeName: '一教',
+  );
+  BridgeCourseHubWeek hubWeek(
+    String startDate,
+    String endDate,
+    List<CourseClass> slots, {
+    int number = 1,
+  }) => BridgeCourseHubWeek(
+    week: Week(
+      startDate: startDate,
+      endDate: endDate,
+      term: term,
+      curWeek: number == 1,
+      serialNumber: number,
+      name: '第$number周',
+    ),
+    schedule: WeeklySchedule(
+      arrangedList: slots,
+      code: term,
+      name: '',
+      sectionTimes: const <SectionTime>[],
     ),
   );
-  FeatureDetail spoc(String id) => FeatureDetail(
+  SpocAssignmentSummary spoc(String id) => SpocAssignmentSummary(
+    courseId: id,
+    courseName: name,
+    assignmentId: 's$id',
     title: '练习',
-    presentation: SpocAssignmentPresentation(
-      courseId: id,
-      courseName: name,
-      assignmentId: 's$id',
-      status: AssignmentSubmissionStatus.unknown,
-      statusText: '未知',
-    ),
+    submissionStatus: SpocSubmissionStatus.unknown,
+    submissionStatusText: '未知',
   );
-  FeatureDetail judge(String id, String start, String due) => FeatureDetail(
-    title: '练习',
-    presentation: JudgeAssignmentPresentation(
-      courseId: id,
-      courseName: ' 数 学 (上) ',
-      assignmentId: 'j$id',
-      startTime: start,
-      dueTime: due,
-      totalProblems: 1,
-      submittedCount: 0,
-      status: AssignmentSubmissionStatus.unknown,
-      statusText: '未知',
-    ),
-  );
+  JudgeAssignmentSummary judge(String id, String start, String due) =>
+      JudgeAssignmentSummary(
+        courseId: id,
+        courseName: ' 数 学 (上) ',
+        assignmentId: 'j$id',
+        title: '练习',
+        startTime: start,
+        dueTime: due,
+        totalProblems: 1,
+        submittedCount: 0,
+        submissionStatus: JudgeSubmissionStatus.unknown,
+        submissionStatusText: '未知',
+      );
   CourseHubSnapshot build({
     bool? graduate = false,
     String? semester = term,
@@ -59,11 +75,12 @@ void main() {
     schedule: CourseHubScheduleData(
       weeks: imported
           ? [
-              for (final day in [7, 14])
-                CourseHubWeek(
-                  startDate: '2026-09-$day'.replaceFirst('-7', '-07'),
-                  endDate: '2026-09-${day + 6}',
-                  slots: [slot('B', 3), slot('A', 1)],
+              for (final (idx, day) in [7, 14].indexed)
+                hubWeek(
+                  '2026-09-$day'.replaceFirst('-7', '-07'),
+                  '2026-09-${day + 6}',
+                  [slot('B', 3), slot('A', 1)],
+                  number: idx + 1,
                 ),
             ]
           : [],
@@ -81,23 +98,11 @@ void main() {
         judge('span', '2026-09-01', '2026-09-21'),
         judge('old', '', '2025-09-15'),
       ],
-      exams: [
-        for (final code in [term, 'old'])
-          FeatureDetail(
-            title: '考试',
-            presentation: ExamPresentation(
-              arranged: true,
-              courseNo: 'A',
-              requestTerm: code,
-            ),
-          ),
-      ],
+      exams: const [Exam(courseName: '考试', courseNo: 'A')],
+      examTerm: term,
       grades: [
         for (final code in [term, 'old'])
-          FeatureDetail(
-            title: '成绩',
-            presentation: GradePresentation(courseCode: 'A', termCode: code),
-          ),
+          Grade(courseCode: 'A', termCode: code),
       ],
       statuses: const {
         CourseHubSource.grades: CourseHubSourceStatus(
@@ -144,11 +149,7 @@ void main() {
       now: DateTime.utc(2026, 9, 7),
       schedule: CourseHubScheduleData(
         weeks: [
-          CourseHubWeek(
-            startDate: '2026-09-07',
-            endDate: '2026-09-13',
-            slots: [slot('B', 1)],
-          ),
+          hubWeek('2026-09-07', '2026-09-13', [slot('B', 1)]),
         ],
       ),
       data: CourseHubSourceData(
@@ -176,24 +177,18 @@ void main() {
     now: DateTime.utc(2026, 9, 1),
     schedule: CourseHubScheduleData(
       weeks: [
-        CourseHubWeek(
-          startDate: '2026-09-02',
-          endDate: '2026-09-06',
-          slots: [
-            for (final label in ['前半学期/甲', ' 后半学期/乙 ', '后半学期/乙'])
-              FeatureDetail(
-                title: name,
-                presentation: ScheduleCoursePresentation(
-                  courseCode: 'A',
-                  dayOfWeek: weekday,
-                  beginTime: '8:00',
-                  endTime: '9:35',
-                  place: '机房',
-                  weeksAndTeachers: label,
-                ),
-              ),
-          ],
-        ),
+        hubWeek('2026-09-02', '2026-09-06', [
+          for (final label in ['前半学期/甲', ' 后半学期/乙 ', '后半学期/乙'])
+            CourseClass(
+              courseName: name,
+              courseCode: 'A',
+              dayOfWeek: weekday,
+              beginTime: '8:00',
+              endTime: '9:35',
+              placeName: '机房',
+              weeksAndTeachers: label,
+            ),
+        ]),
       ],
     ),
   ).courses.single;
@@ -203,13 +198,10 @@ void main() {
     expect(laboratory(1).nextClass, isNull);
   });
   test('同地点节次保留不同周次与教师，首尾空白不产生重复', () {
-    expect(
-      laboratory(7).slots.map(
-        (row) =>
-            (row.presentation as ScheduleCoursePresentation).weeksAndTeachers,
-      ),
-      ['前半学期/甲', ' 后半学期/乙 '],
-    );
+    expect(laboratory(7).slots.map((row) => row.weeksAndTeachers), [
+      '前半学期/甲',
+      ' 后半学期/乙 ',
+    ]);
   });
   test('取消关联可恢复，一对多不猜测', () {
     final course = build(overrides: {'first'}).courses.first;
@@ -364,11 +356,7 @@ void main() {
       now: DateTime.parse('2026-09-07T10:00:00+08:00'),
       schedule: CourseHubScheduleData(
         weeks: [
-          CourseHubWeek(
-            startDate: '2026-09-07',
-            endDate: '2026-09-13',
-            slots: [slot('A', 1)],
-          ),
+          hubWeek('2026-09-07', '2026-09-13', [slot('A', 1)]),
         ],
       ),
       data: CourseHubSourceData(
@@ -395,11 +383,7 @@ void main() {
       now: DateTime.parse('2026-09-07T10:00:00+08:00'),
       schedule: CourseHubScheduleData(
         weeks: [
-          CourseHubWeek(
-            startDate: '2026-09-07',
-            endDate: '2026-09-13',
-            slots: [slot('A', 1)],
-          ),
+          hubWeek('2026-09-07', '2026-09-13', [slot('A', 1)]),
         ],
       ),
       data: CourseHubSourceData(
@@ -419,9 +403,9 @@ void main() {
   });
 
   test('assignmentCompletionOverrides 透传至 CourseHubAssignment 且参与内容变更比较', () {
-    final spocKey = courseHubAssignmentAgendaKey(FeatureId.spoc, spoc('k1'))!;
+    final spocKey = courseHubSpocAgendaKey(spoc('k1'))!;
     final judgeItem = judge('c1', '', '2026-09-20 23:59:59');
-    final judgeKey = courseHubAssignmentAgendaKey(FeatureId.judge, judgeItem)!;
+    final judgeKey = courseHubJudgeAgendaKey(judgeItem)!;
     final hubBase = buildCourseHub(
       termCode: term,
       graduate: false,

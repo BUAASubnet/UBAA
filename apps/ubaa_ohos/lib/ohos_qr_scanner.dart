@@ -1,5 +1,5 @@
 import 'package:flutter/services.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/platform.dart';
 
 /// 扫码及相册选图均由 HarmonyOS 默认扫码界面处理。
 final class OhosQrScanner implements PlatformQrScanner {

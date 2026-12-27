@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """配置解析不执行 Shell，凭据不展开变量，重复键失败关闭。"""
 from pathlib import Path
-import json
 import os
 import stat
 import sys
@@ -26,7 +25,7 @@ class EnvironmentTest(unittest.TestCase):
                 'OHOS_STORE_PASSWORD=synthetic-store\nOHOS_KEY_ALIAS=release\n'
                 'OHOS_KEY_PASSWORD=synthetic-key\nOHOS_CERT_FILE=.sign/ohos/release.cer\n'
                 'OHOS_PROFILE_FILE=.sign/ohos/release.p7b\n'
-                'CLOUDFLARE_API_' + 'TOKEN=synthetic-cloud\nUBAA_TEST_' + 'PASSWORD=synthetic-school\n')
+                'UBAA_TEST_' + 'PASSWORD=synthetic-school\n')
             with patch.dict(os.environ, {}, clear=True):
                 android = load_environment(root, scope='android')
                 self.assertEqual(android['ANDROID_STORE_PASSWORD'], '$literal !')
@@ -35,7 +34,6 @@ class EnvironmentTest(unittest.TestCase):
                 self.assertEqual(ohos['OHOS_PROFILE_FILE'], str(root / '.sign/ohos/release.p7b'))
                 for scope, prefix in [('normal', None), ('android', 'ANDROID_'), ('ohos', 'OHOS_')]:
                     result = load_environment(root, scope=scope)
-                    self.assertNotIn('CLOUDFLARE_API_TOKEN', result)
                     self.assertNotIn('UBAA_TEST_PASSWORD', result)
                     for key in (*android, *ohos):
                         if prefix is None or not key.startswith(prefix):
@@ -91,14 +89,14 @@ class EnvironmentTest(unittest.TestCase):
             root = Path(folder)
             for name in ('.env.toolchain', '.env.local'):
                 (root / name).write_text('这不是有效的配置行')
-            for scope in ('normal', 'live', 'deploy'):
+            for scope in ('normal', 'live'):
                 with self.subTest(scope=scope), self.assertRaises(ValueError) as caught:
                     load_environment(root, scope=scope)
                 for text in ('.env.toolchain', '.env.local', 'UBAA_FLUTTER_HOME',
                              'UBAA_TEST_USERNAME', 'migrate'):
                     self.assertIn(text, str(caught.exception))
 
-    def test_迁移合并工具账号和目标且保留既有键和私有权限(self):
+    def test_迁移合并工具与账号且保留既有键和私有权限(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             config = root / '.env'
@@ -107,17 +105,13 @@ class EnvironmentTest(unittest.TestCase):
             toolchain.write_text('UBAA_FLUTTER_HOME=/old\nUBAA_OHOS_FLUTTER_HOME="$HOME/合成 sdk"\n')
             legacy_live = root / '.env.local'
             legacy_live.write_text('UBAA_USER' + 'NAME=synthetic-user\nUBAA_PASS' + 'WORD="$literal !"\n')
-            target = root / 'target.json'
-            target.write_text(json.dumps(dict(account_id='account', worker_name='worker', database_id='db',
-                                              kv_namespace_id='kv', domain='service.example.invalid')))
             with patch.dict(os.environ, {'HOME': '/synthetic'}, clear=True):
-                migrate(root, target)
+                migrate(root)
                 self.assertEqual(credentials(load_environment(root, scope='live')), b'synthetic-user\n$literal !\n')
                 self.assertEqual(load_environment(root)['UBAA_FLUTTER_HOME'], '/existing')
                 self.assertEqual(load_environment(root)['UBAA_OHOS_FLUTTER_HOME'], '/synthetic/合成 sdk')
-                self.assertEqual(load_environment(root)['UBAA_APP_SERVICE_DOMAIN'], 'service.example.invalid')
                 before = config.read_text()
-                migrate(root, target)
+                migrate(root)
                 self.assertEqual(config.read_text(), before)
             self.assertTrue(toolchain.is_file())
             self.assertTrue(legacy_live.is_file())

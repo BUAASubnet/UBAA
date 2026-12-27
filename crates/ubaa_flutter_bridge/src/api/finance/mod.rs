@@ -1,102 +1,118 @@
 //! 财务收入和离线快照的类型化桥接。
 #![allow(clippy::missing_errors_doc)]
-use super::cache::{cache_error, local_task};
-use super::client::{
-    BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic, map_route,
-};
-use ubaa_core::facade as core;
-#[derive(Clone)]
-pub struct BridgeFinanceIncome {
-    pub id: String,
-    pub project: Option<String>,
-    pub description: Option<String>,
-    pub department: Option<String>,
-    pub project_code: Option<String>,
-    pub project_name: Option<String>,
-    pub amount_cents: Option<i64>,
-    pub tax_cents: Option<i64>,
-    pub paid_cents: Option<i64>,
-    pub tax_rate: Option<String>,
-    pub recorded_date: Option<String>,
-    pub year: Option<String>,
-    pub month: Option<String>,
+use crate::api::client::{BridgeClient, BridgeError};
+use crate::api::mirrors::{CacheError, FinanceIncomes, FinancePrivateReimbursements};
+use crate::api::read::{BridgeReadMeta, BridgeReadMode};
+use ubaa_core::facade::{CachePayload, CachePublication, CacheQuery, CacheResult, RecoveryTarget};
+
+#[derive(Clone, Debug)]
+pub struct BridgeFinanceMeta {
+    pub read: BridgeReadMeta,
+    pub saved_for_offline: bool,
+    pub save_error: Option<CacheError>,
 }
-impl From<core::FinanceIncome> for BridgeFinanceIncome {
-    fn from(v: core::FinanceIncome) -> Self {
-        Self {
-            id: v.id,
-            project: v.project,
-            description: v.description,
-            department: v.department,
-            project_code: v.project_code,
-            project_name: v.project_name,
-            amount_cents: v.amount_cents,
-            tax_cents: v.tax_cents,
-            paid_cents: v.paid_cents,
-            tax_rate: v.tax_rate,
-            recorded_date: v.recorded_date,
-            year: v.year,
-            month: v.month,
-        }
-    }
-}
-#[derive(Clone)]
-pub struct BridgeFinanceIncomes {
-    pub entries: Vec<BridgeFinanceIncome>,
-    pub total: u32,
-}
-impl From<core::FinanceIncomes> for BridgeFinanceIncomes {
-    fn from(v: core::FinanceIncomes) -> Self {
-        Self {
-            entries: v.entries.into_iter().map(Into::into).collect(),
-            total: v.total,
-        }
-    }
-}
-pub struct BridgeFinanceResult {
-    pub data: BridgeFinanceIncomes,
-    pub route: BridgeRouteDecision,
-}
-pub struct BridgeCachedFinance {
-    pub data: BridgeFinanceIncomes,
-    pub source_route: BridgeConnectionMode,
-    pub fetched_at: i64,
-}
-impl BridgeClient {
-    pub async fn finance_incomes(&self) -> Result<BridgeFinanceResult, BridgeError> {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let value = client
-                .finance_incomes()
-                .await
-                .map_err(BridgeError::from_routed)?;
-            client.persist_business_session(value.resolution.mode);
-            Ok(BridgeFinanceResult {
-                data: value.data.into(),
-                route: map_route(value.resolution),
-            })
-        })
-        .await
+
+impl BridgeFinanceMeta {
+    fn cached<T>((data, read): (T, BridgeReadMeta)) -> (T, Self) {
+        (
+            data,
+            Self {
+                read,
+                saved_for_offline: true,
+                save_error: None,
+            },
+        )
     }
 
-    pub async fn read_finance_cached(&self) -> Result<Option<BridgeCachedFinance>, BridgeError> {
-        let client = self.current_client()?;
-        local_task(move || {
-            client
-                .read_cached_query(core::CacheQuery::FinanceIncomes)
-                .map_err(cache_error)?
-                .map(|v| {
-                    let core::CachePayload::FinanceIncomes(data) = v.payload else {
-                        return Err(cache_error(core::CacheError::Corrupt));
-                    };
-                    Ok(BridgeCachedFinance {
-                        data: data.into(),
-                        source_route: v.scope.route.into(),
-                        fetched_at: v.fetched_at,
-                    })
+    fn online(read: BridgeReadMeta, publication: CacheResult<Option<CachePublication>>) -> Self {
+        Self {
+            read,
+            saved_for_offline: matches!(publication, Ok(Some(CachePublication::Stored))),
+            save_error: publication.err(),
+        }
+    }
+}
+
+impl BridgeClient {
+    pub async fn finance_incomes(
+        &self,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(FinanceIncomes, BridgeFinanceMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self
+                .cached(CacheQuery::FinanceIncomes, |payload| match payload {
+                    CachePayload::FinanceIncomes(data) => Some(data),
+                    _ => None,
                 })
-                .transpose()
-        })
-        .await
+                .await
+                .map(|cached| cached.map(BridgeFinanceMeta::cached));
+        }
+        let client = self.current_client()?;
+        let (data, meta) = mode
+            .read(&client, Some(RecoveryTarget::Finance), || {
+                client.finance_incomes_with_publication()
+            })
+            .await?;
+        Ok(Some((
+            data.incomes,
+            BridgeFinanceMeta::online(meta, data.publication),
+        )))
+    }
+
+    pub async fn finance_private_reimbursements(
+        &self,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(FinancePrivateReimbursements, BridgeFinanceMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self
+                .cached(
+                    CacheQuery::FinancePrivateReimbursements,
+                    |payload| match payload {
+                        CachePayload::FinancePrivateReimbursements(data) => Some(data),
+                        _ => None,
+                    },
+                )
+                .await
+                .map(|cached| cached.map(BridgeFinanceMeta::cached));
+        }
+        let client = self.current_client()?;
+        let (data, meta) = mode
+            .read(&client, Some(RecoveryTarget::Finance), || {
+                client.finance_private_reimbursements_with_publication()
+            })
+            .await?;
+        Ok(Some((
+            data.reimbursements,
+            BridgeFinanceMeta::online(meta, data.publication),
+        )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::mirrors::ConnectionMode;
+    use crate::api::read::BridgeReadOrigin;
+
+    #[test]
+    fn 完整的在线财务结果仅在本次落盘后标记已保存() {
+        for (publication, saved, error) in [
+            (Ok(Some(CachePublication::Stored)), true, None),
+            (Ok(Some(CachePublication::Preserved)), false, None),
+            (Ok(None), false, None),
+            (Err(CacheError::Capacity), false, Some(CacheError::Capacity)),
+        ] {
+            let read = BridgeReadMeta {
+                origin: BridgeReadOrigin::Online,
+                route: ConnectionMode::Direct,
+                decision: None,
+                fetched_at: None,
+                complete: true,
+                failed_subscopes: vec![],
+            };
+            let meta = BridgeFinanceMeta::online(read, publication);
+            assert!(meta.read.complete);
+            assert_eq!((meta.saved_for_offline, meta.save_error), (saved, error));
+        }
     }
 }

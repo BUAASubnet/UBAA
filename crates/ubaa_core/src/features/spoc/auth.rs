@@ -1,8 +1,14 @@
 //! SPOC CAS 引导、路线约束与业务凭据重试。
 
+use crate::domain::ConnectionMode;
+use crate::features::http::{
+    self,
+    AuthRedirectStep::{Continue, Done},
+};
 use crate::session::business_cache::{BusinessMaterial, BusinessScope};
 use std::future::Future;
 use std::pin::Pin;
+use url::Url;
 
 use super::SpocCredential;
 use super::parser::{parse_optional_envelope, resolve_role_code, spoc_auth_error};
@@ -29,7 +35,7 @@ async fn login(
         ],
     )
     .await?;
-    check_business_response(&cas)?;
+    check_business_response(runtime, &cas)?;
     let content: serde_json::Value = parse_optional_envelope(&crate::features::body(&cas))
         .map_err(|error| error.with_http_status(cas.status))?
         .ok_or_else(|| spoc_auth_error())?;
@@ -37,27 +43,54 @@ async fn login(
     Ok(SpocCredential::new(token, role))
 }
 
+fn cached_spoc(
+    state: &crate::internal::route_state::RouteFeatureState,
+    now: std::time::SystemTime,
+) -> Option<SpocCredential> {
+    match crate::runtime::now_seconds_at(now) {
+        Ok(ts) => state.spoc.credential_at(ts).filter(|credential| {
+            if credential.is_jwt_expired_at(ts) {
+                state.spoc.clear_credential_if_matches(credential);
+                false
+            } else {
+                true
+            }
+        }),
+        Err(_) => state.spoc.credential(),
+    }
+}
+
 async fn ensure_credential(
     runtime: &mut crate::runtime::ClientRuntime,
     force_refresh: bool,
-) -> crate::error::Result<SpocCredential> {
+) -> crate::error::Result<(SpocCredential, bool)> {
     let state = runtime.feature_state();
-    if !force_refresh && let Some(credential) = state.spoc.credential() {
-        return Ok(credential);
+    if !force_refresh && let Some(credential) = cached_spoc(&state, runtime.now()) {
+        return Ok((credential, true));
     }
     let _guard = state.spoc.login_guard().await;
     if force_refresh {
         state.spoc.clear_credential();
-    } else if let Some(credential) = state.spoc.credential() {
-        return Ok(credential);
+    } else if let Some(credential) = cached_spoc(&state, runtime.now()) {
+        return Ok((credential, true));
     }
     let generation = state.spoc.generation();
     let credential = login(runtime).await?;
-    state
-        .spoc
-        .store_credential(generation, credential.clone())
-        .then_some(credential)
-        .ok_or_else(|| spoc_auth_error())
+    let stored = match (
+        crate::runtime::now_seconds_at(runtime.now()).ok(),
+        BusinessScope::Spoc.ttl_seconds(),
+    ) {
+        (Some(issued_at), Some(ttl)) => state.spoc.store_credential_with_lease(
+            generation,
+            credential.clone(),
+            issued_at,
+            credential.effective_expires_at(issued_at, ttl),
+        ),
+        _ => state.spoc.store_credential(generation, credential.clone()),
+    };
+    stored
+        .then_some((credential, false))
+        .ok_or_else(spoc_auth_error)
 }
 
 type SpocOperationFuture<'a, T> =
@@ -76,19 +109,34 @@ where
         + Send,
 {
     crate::features::require_session(runtime)?;
-    let credential = ensure_credential(runtime, false).await?;
+    let (credential, from_cache) = ensure_credential(runtime, false).await?;
+    let stamp = runtime.business_rejection_stamp();
     match operation(runtime, &credential).await {
-        Err(error) if is_authentication_error(&error) => {
+        Err(error) if should_refresh_spoc_credential(&error, from_cache) => {
+            runtime.reject_business_material(
+                stamp,
+                BusinessScope::Spoc,
+                BusinessMaterial::Spoc(credential.clone()),
+            );
             runtime
-                .reject_business_material(BusinessScope::Spoc, BusinessMaterial::Spoc(credential));
-            let credential = ensure_credential(runtime, true).await?;
+                .feature_state()
+                .spoc
+                .clear_credential_if_matches(&credential);
+            let (credential, _) = ensure_credential(runtime, true).await?;
+            let stamp = runtime.business_rejection_stamp();
             let result = operation(runtime, &credential).await;
-            if result.as_ref().is_err_and(is_authentication_error) {
+            if result.as_ref().is_err_and(|error| {
+                is_authentication_error(error) && !error.is_main_session_invalidated()
+            }) {
                 runtime.reject_business_material(
+                    stamp,
                     BusinessScope::Spoc,
-                    BusinessMaterial::Spoc(credential),
+                    BusinessMaterial::Spoc(credential.clone()),
                 );
-                runtime.feature_state().spoc.clear_credential();
+                runtime
+                    .feature_state()
+                    .spoc
+                    .clear_credential_if_matches(&credential);
             }
             result
         }
@@ -101,7 +149,7 @@ pub(super) async fn resolve_required_spoc_result<T>(
     result: crate::error::Result<T>,
 ) -> crate::error::Result<T> {
     match result {
-        Err(error) if is_authentication_error(&error) => {
+        Err(error) if is_authentication_error(&error) && !error.is_main_session_invalidated() => {
             if !runtime.has_local_session() {
                 return Err(error);
             }
@@ -129,74 +177,53 @@ async fn resolve_spoc_business_authentication_failure<T>(
 async fn fetch_login_token(
     runtime: &mut crate::runtime::ClientRuntime,
 ) -> crate::error::Result<String> {
-    let mut current = runtime.url(CAS_URL)?;
-    for _ in 0..8 {
-        if let Some(token) = extract_login_token(&current, runtime.mode()) {
-            return Ok(token);
-        }
-        let response = crate::features::get_with_headers(runtime, current.clone(), &[]).await?;
-        if let Some(token) = extract_login_token(&response.final_url, runtime.mode()) {
-            return Ok(token);
-        }
-        if response.status == 401 {
-            return Err(spoc_auth_error());
-        }
-        if !(300..400).contains(&response.status) {
-            crate::features::check_response(&response, "spoc")?;
-            return Err(spoc_auth_error());
-        }
-        let location = response
-            .header_first("location")
-            .ok_or_else(|| spoc_auth_error())?;
-        if let Some(token) = extract_login_token(location, runtime.mode()) {
-            return Ok(token);
-        }
-        current = resolve_login_redirect(&response.final_url, location, runtime.mode())?;
-    }
-    Err(spoc_auth_error())
-}
-
-fn resolve_login_redirect(
-    current: &str,
-    location: &str,
-    mode: crate::domain::ConnectionMode,
-) -> crate::error::Result<String> {
-    let routed_base = url::Url::parse(current).map_err(|_| spoc_auth_error())?;
-    let routed_target = if location.starts_with("//") {
-        url::Url::parse(&format!("{}:{location}", routed_base.scheme()))
-            .map_err(|_| spoc_auth_error())?
-    } else {
-        routed_base.join(location).map_err(|_| spoc_auth_error())?
-    };
-    let routed_is_gateway = routed_target
-        .host_str()
-        .is_some_and(|host| host.eq_ignore_ascii_case("d.buaa.edu.cn"));
-    if routed_is_gateway
-        && (mode == crate::domain::ConnectionMode::Direct
-            || !crate::connection::is_valid_webvpn_gateway(&routed_target))
-    {
-        return Err(spoc_auth_error());
-    }
-    let direct = crate::connection::from_webvpn_url(routed_target.as_str())
-        .map_err(|_| spoc_auth_error())?;
-    let direct_target = url::Url::parse(&direct).map_err(|_| spoc_auth_error())?;
-    if !crate::connection::is_valid_auth_target(
-        &direct_target,
-        &["spoc.buaa.edu.cn", "sso.buaa.edu.cn"],
-        true,
+    let initial = Url::parse(CAS_URL).expect("固定 SPOC 登录地址");
+    let mode = runtime.mode();
+    let state = runtime.feature_state();
+    let generation = state.spoc.generation();
+    http::follow_auth_redirects(
+        runtime,
+        initial,
         &[],
-    ) {
-        return Err(spoc_auth_error());
-    }
-    if mode == crate::domain::ConnectionMode::WebVpn {
-        if routed_is_gateway {
-            Ok(routed_target.to_string())
-        } else {
-            crate::connection::to_webvpn_url(direct_target.as_str()).map_err(|_| spoc_auth_error())
-        }
-    } else {
-        Ok(direct_target.to_string())
-    }
+        8,
+        |r| {
+            r.ensure_session_revision()?;
+            if state.spoc.generation() != generation {
+                return Err(spoc_auth_error());
+            }
+            Ok(())
+        },
+        |_, expected, response| {
+            if response.final_url != expected {
+                return extract_login_token(&response.final_url, mode)
+                    .map(Done)
+                    .ok_or_else(spoc_auth_error);
+            }
+            if response.status == 401 {
+                return Err(spoc_auth_error());
+            }
+            if !http::is_redirect_status(response.status) {
+                crate::features::check_response(response, "spoc")?;
+                return Err(spoc_auth_error());
+            }
+            let next = http::response_redirect_url(response, mode, false)
+                .map_err(|_| spoc_auth_error())?;
+            if !crate::connection::is_valid_auth_target(
+                &next,
+                &["spoc.buaa.edu.cn", "sso.buaa.edu.cn"],
+                true,
+                &[],
+            ) {
+                return Err(spoc_auth_error());
+            }
+            if let Some(token) = token_from_callback(&next) {
+                return Ok(Done(token));
+            }
+            Ok(Continue(next))
+        },
+    )
+    .await?
+    .ok_or_else(spoc_auth_error)
 }
 
 #[track_caller]
@@ -213,34 +240,41 @@ fn is_authentication_error(error: &crate::error::UbaaError) -> bool {
     error.code == crate::error::ErrorCode::AuthenticationRequired
 }
 
+fn should_refresh_spoc_credential(error: &crate::error::UbaaError, from_cache: bool) -> bool {
+    (is_authentication_error(error) && !error.is_main_session_invalidated())
+        || (from_cache && is_ambiguous_spoc_server_error(error))
+}
+
+fn is_ambiguous_spoc_server_error(error: &crate::error::UbaaError) -> bool {
+    let diag = error.diagnostic();
+    error.code == crate::error::ErrorCode::UpstreamUnavailable
+        && diag.status == Some(500)
+        && diag.response_kind.as_deref() == Some("json_object")
+}
+
+#[track_caller]
 pub(super) fn check_business_response(
+    runtime: &crate::runtime::ClientRuntime,
     response: &crate::ports::HttpResponse,
 ) -> crate::error::Result<()> {
+    http::check_primary_auth(runtime, response, &response.final_url)?;
     if crate::connection::response_location_targets_sso(response) {
         return Err(spoc_auth_error());
     }
     crate::features::check_response(response, "spoc")
 }
 
-pub(super) fn extract_login_token(
-    candidate: &str,
-    mode: crate::domain::ConnectionMode,
-) -> Option<String> {
-    let raw = url::Url::parse(candidate).ok()?;
-    let raw_is_gateway = raw
-        .host_str()
-        .is_some_and(|host| host.eq_ignore_ascii_case("d.buaa.edu.cn"));
-    if (mode == crate::domain::ConnectionMode::Direct && raw_is_gateway)
-        || (mode == crate::domain::ConnectionMode::WebVpn && !raw_is_gateway)
-    {
+pub(super) fn extract_login_token(candidate: &str, mode: ConnectionMode) -> Option<String> {
+    let raw = Url::parse(candidate).ok()?;
+    if (mode == ConnectionMode::WebVpn) != http::is_gateway_host(&raw) {
         return None;
     }
-    if raw_is_gateway && !crate::connection::is_valid_webvpn_gateway(&raw) {
-        return None;
-    }
-    let direct = crate::connection::from_webvpn_url(candidate).ok()?;
-    let parsed = url::Url::parse(&direct).ok()?;
-    if !crate::connection::is_valid_auth_target(&parsed, &["spoc.buaa.edu.cn"], true, &[])
+    let parsed = http::unwrap_route_target(candidate, mode).ok()?;
+    token_from_callback(&parsed)
+}
+
+fn token_from_callback(parsed: &Url) -> Option<String> {
+    if !crate::connection::is_valid_auth_target(parsed, &["spoc.buaa.edu.cn"], true, &[])
         || parsed.path() != "/spocnew/cas"
     {
         return None;

@@ -13,7 +13,7 @@ fn now() -> AgendaTime {
 }
 struct TempStore {
     store: AgendaStore,
-    _temp: crate::test_tmp::TestTempDir,
+    _temp: ubaa_test_support::TestTempDir,
 }
 
 impl std::ops::Deref for TempStore {
@@ -25,7 +25,7 @@ impl std::ops::Deref for TempStore {
 }
 
 fn store() -> TempStore {
-    let temp = crate::test_tmp::test_temp_dir("ubaa_core_agenda_export").unwrap();
+    let temp = ubaa_test_support::test_temp_dir("ubaa_core_agenda_export").unwrap();
     let store = AgendaStore::open(temp.path(), "11111111111111111111111111111111").unwrap();
     TempStore { store, _temp: temp }
 }
@@ -597,7 +597,7 @@ fn note_only_overlay_does_not_supply_school_completion_timestamp() {
 
 #[test]
 fn public_cache_export_retains_availability_and_rejects_another_account() {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_agenda_export_public_cache").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_agenda_export_public_cache").unwrap();
     let account = "22222222222222222222222222222222";
     let store = AgendaStore::open(&root, account).unwrap();
     store.create(event()).unwrap();

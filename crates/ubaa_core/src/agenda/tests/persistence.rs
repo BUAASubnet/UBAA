@@ -239,8 +239,8 @@ fn concurrent_connections_commit_both_items() {
 #[test]
 fn eviction_of_old_readonly_data_keeps_agenda() {
     use crate::facade::{
-        CacheCompleteness, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope,
-        ConnectionMode, OfflineRepository, TodayClass,
+        CacheKey, CacheLimits, CacheObservation, CachePayload, CacheQuery, CacheScope,
+        CacheWriteMode, ConnectionMode, OfflineRepository, TodayClass,
     };
     let root = root();
     let store = AgendaStore::open(&root, ACCOUNT).unwrap();
@@ -263,18 +263,22 @@ fn eviction_of_old_readonly_data_keeps_agenda() {
             date: "2026-01-01".into(),
         },
     };
-    let ticket = cache.begin_read(old.clone()).unwrap();
+    let fence = cache.begin_fence().unwrap();
     let _ = cache
-        .publish(
-            &ticket,
+        .commit_with_fence(
+            &fence,
+            &old,
             CachePayload::Today(vec![TodayClass {
                 biz_name: "合成事项".repeat(200),
                 place: None,
                 time: None,
                 short_name: None,
             }]),
-            1,
-            CacheCompleteness::Complete,
+            crate::cache::CacheObservation {
+                source_at: 1,
+                attempted_at: 1,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     let current = CacheScope {
@@ -283,21 +287,21 @@ fn eviction_of_old_readonly_data_keeps_agenda() {
             date: "2026-10-01".into(),
         },
     };
-    let ticket = cache.begin_read(current).unwrap();
+    let fence = cache.begin_fence().unwrap();
+    let now = t("2026-10-01T00:00:00+08:00").datetime.timestamp();
     let _ = cache
-        .publish(
-            &ticket,
+        .commit_with_fence(
+            &fence,
+            &current,
             CachePayload::Today(Vec::new()),
-            t("2026-10-01T00:00:00+08:00").datetime.timestamp(),
-            CacheCompleteness::Complete,
+            CacheObservation {
+                source_at: now,
+                attempted_at: now,
+            },
+            CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
-    assert!(
-        cache
-            .read(&old, t("2026-10-01T00:00:00+08:00").datetime.timestamp())
-            .unwrap()
-            .is_none()
-    );
+    assert!(cache.read(&old, now).unwrap().is_none());
     assert!(store.get(id).unwrap().is_some());
 }
 #[test]

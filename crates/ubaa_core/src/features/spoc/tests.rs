@@ -501,3 +501,245 @@ fn diagnostics_contract_spoc区分无效json和有效json中的错误类型() {
     let error = parse_envelope::<Vec<Value>>(r#"{"code":"#).unwrap_err();
     assert_eq!(error.code, ErrorCode::ParseError);
 }
+
+fn synthetic_spoc_jwt(exp: i64) -> String {
+    use base64::Engine as _;
+    use flate2::{Compression, write::ZlibEncoder};
+    use std::io::Write as _;
+
+    let header =
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"alg":"HS256","zip":"DEF"}"#);
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+    encoder
+        .write_all(format!(r#"{{"iat":{},"exp":{}}}"#, exp - 18000, exp).as_bytes())
+        .unwrap();
+    let payload =
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(encoder.finish().unwrap());
+    format!("{header}.{payload}.synthetic-sig")
+}
+
+#[tokio::test]
+async fn 缓存spoc凭据遇到querykclb_500_json自动淘汰并刷新重试成功() {
+    use crate::domain::ConnectionMode;
+    use crate::facade::testing::FnTransport;
+    use crate::ports::{HttpRequest, HttpResponse};
+    use crate::runtime::ClientRuntime;
+    use crate::session::FileSessionStore;
+    use crate::session::business_cache::{BusinessMaterial, BusinessScope, BusinessSessionCache};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    let dir = ubaa_test_support::test_temp_dir("spoc-500-recover").unwrap();
+    let store = FileSessionStore::new(&dir).unwrap();
+    let cas_calls = Arc::new(AtomicUsize::new(0));
+    let cas_calls_clone = Arc::clone(&cas_calls);
+    let transport = FnTransport(move |request: HttpRequest| {
+        let url = url::Url::parse(&request.url).unwrap();
+        match url.path() {
+            "/spocnewht/cas" => {
+                cas_calls_clone.fetch_add(1, Ordering::SeqCst);
+                let mut resp = HttpResponse::new(302, request.url, Vec::new());
+                resp.headers.insert(
+                    "Location".into(),
+                    vec!["https://spoc.buaa.edu.cn/spocnew/cas?token=fresh-token".into()],
+                );
+                Ok(resp)
+            }
+            "/spocnewht/sys/casLogin" => Ok(HttpResponse::new(
+                200,
+                request.url,
+                br#"{"code":200,"content":{"jsdm":"01"}}"#.to_vec(),
+            )),
+            "/spocnewht/jxkj/queryKclb" => {
+                if request.headers.get("Token").map(String::as_str) == Some("Inco-stale-token") {
+                    Ok(HttpResponse::new(
+                        500,
+                        request.url,
+                        r#"{"code":0,"msg":"未知异常错误","msg_en":null,"content":null}"#
+                            .as_bytes()
+                            .to_vec(),
+                    ))
+                } else {
+                    Ok(HttpResponse::new(
+                        200,
+                        request.url,
+                        r#"{"code":200,"msg":"操作成功","content":[{"kcid":"c1","kcmc":"课程一","skjs":"教师","jw_kcdm":"CS01"}]}"#
+                            .as_bytes()
+                            .to_vec(),
+                    ))
+                }
+            }
+            other => panic!("意外请求路径: {other}"),
+        }
+    });
+
+    let mut runtime = ClientRuntime::new(ConnectionMode::Direct, transport, store.clone()).unwrap();
+    runtime.refresh_authentication(&mut || {}).unwrap();
+    runtime.remember_account_name(Some("fixture-user"));
+    let cache = Arc::new(BusinessSessionCache::new(&store));
+    *runtime.shared.business_sessions.write().unwrap() = Some(Arc::clone(&cache));
+
+    let cached_cred = super::SpocCredential::new("stale-token".into(), "01".into());
+    let now = crate::runtime::now_seconds_at(runtime.now()).unwrap();
+    let state = runtime.feature_state();
+    assert!(state.spoc.store_credential_with_lease(
+        state.spoc.generation(),
+        cached_cred.clone(),
+        now,
+        now + 3600,
+    ));
+    runtime.persist_business_session();
+    cache.wait_for_pending_writes();
+
+    let courses = super::scan::courses(&mut runtime, "2026-20271")
+        .await
+        .expect("缓存凭据遇 500 JSON 应自动刷新并成功读取课程");
+    assert_eq!(courses.0.len(), 1);
+    assert_eq!(cas_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        runtime.feature_state().spoc.credential().unwrap().token,
+        "fresh-token"
+    );
+
+    cache.wait_for_pending_writes();
+    let (_, seeds) = cache.seeds("fixture-user", ConnectionMode::Direct, now + 1);
+    assert!(
+        !matches!(
+            seeds[BusinessScope::Spoc as usize].material,
+            Some(BusinessMaterial::Spoc(ref value)) if value == &cached_cred
+        ),
+        "旁车中的失效凭据应已被淘汰"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn 新签发spoc凭据仍遇500_json不重复登录不伤主会话且定位调用行() {
+    use crate::domain::ConnectionMode;
+    use crate::error::ErrorCode;
+    use crate::facade::testing::FnTransport;
+    use crate::ports::{HttpRequest, HttpResponse};
+    use crate::runtime::ClientRuntime;
+    use crate::session::FileSessionStore;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    let dir = ubaa_test_support::test_temp_dir("spoc-500-fresh-no-retry").unwrap();
+    let store = FileSessionStore::new(&dir).unwrap();
+    let cas_calls = Arc::new(AtomicUsize::new(0));
+    let cas_calls_clone = Arc::clone(&cas_calls);
+    let transport = FnTransport(move |request: HttpRequest| {
+        let url = url::Url::parse(&request.url).unwrap();
+        match url.path() {
+            "/spocnewht/cas" => {
+                cas_calls_clone.fetch_add(1, Ordering::SeqCst);
+                let mut resp = HttpResponse::new(302, request.url, Vec::new());
+                resp.headers.insert(
+                    "Location".into(),
+                    vec!["https://spoc.buaa.edu.cn/spocnew/cas?token=fresh-token".into()],
+                );
+                Ok(resp)
+            }
+            "/spocnewht/sys/casLogin" => Ok(HttpResponse::new(
+                200,
+                request.url,
+                br#"{"code":200,"content":{"jsdm":"01"}}"#.to_vec(),
+            )),
+            "/spocnewht/jxkj/queryKclb" => Ok(HttpResponse::new(
+                500,
+                request.url,
+                r#"{"code":0,"msg":"未知异常错误","msg_en":null,"content":null}"#
+                    .as_bytes()
+                    .to_vec(),
+            )),
+            other => panic!("不应触发额外请求（含 UC 校验）: {other}"),
+        }
+    });
+
+    let mut runtime = ClientRuntime::new(ConnectionMode::Direct, transport, store).unwrap();
+    runtime.refresh_authentication(&mut || {}).unwrap();
+
+    let error = super::scan::courses(&mut runtime, "2026-20271")
+        .await
+        .err()
+        .expect("真实上游 500 应返回 UpstreamUnavailable");
+    assert_eq!(error.code, ErrorCode::UpstreamUnavailable);
+    assert_eq!(cas_calls.load(Ordering::SeqCst), 1);
+    assert!(runtime.has_local_session());
+    assert!(
+        error
+            .diagnostic()
+            .source
+            .starts_with("crates/ubaa_core/src/features/spoc/list.rs:"),
+        "source 应指向具体调用点，实际: {}",
+        error.diagnostic().source
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn 内存已过期spoc_jwt直接重新登录而不发送旧令牌() {
+    use crate::domain::ConnectionMode;
+    use crate::facade::testing::FnTransport;
+    use crate::ports::{HttpRequest, HttpResponse};
+    use crate::runtime::ClientRuntime;
+    use crate::session::FileSessionStore;
+
+    let dir = ubaa_test_support::test_temp_dir("spoc-expired-jwt-skip").unwrap();
+    let store = FileSessionStore::new(&dir).unwrap();
+    let now = chrono::Utc::now().timestamp();
+    let expired_jwt = synthetic_spoc_jwt(now - 60);
+    let fresh_jwt = synthetic_spoc_jwt(now + 18000);
+    let expired_header = format!("Inco-{expired_jwt}");
+    let fresh_location = format!("https://spoc.buaa.edu.cn/spocnew/cas?token={fresh_jwt}");
+
+    let transport = FnTransport(move |request: HttpRequest| {
+        let url = url::Url::parse(&request.url).unwrap();
+        match url.path() {
+            "/spocnewht/cas" => {
+                let mut resp = HttpResponse::new(302, request.url, Vec::new());
+                resp.headers
+                    .insert("Location".into(), vec![fresh_location.clone()]);
+                Ok(resp)
+            }
+            "/spocnewht/sys/casLogin" => Ok(HttpResponse::new(
+                200,
+                request.url,
+                br#"{"code":200,"content":{"jsdm":"01"}}"#.to_vec(),
+            )),
+            "/spocnewht/jxkj/queryKclb" => {
+                assert_ne!(
+                    request.headers.get("Token").map(String::as_str),
+                    Some(expired_header.as_str()),
+                    "不应使用已过期的 JWT 发送业务请求"
+                );
+                Ok(HttpResponse::new(
+                    200,
+                    request.url,
+                    r#"{"code":200,"msg":"操作成功","content":[{"kcid":"c1","kcmc":"课程一","skjs":"教师","jw_kcdm":"CS01"}]}"#
+                        .as_bytes()
+                        .to_vec(),
+                ))
+            }
+            other => panic!("意外请求路径: {other}"),
+        }
+    });
+
+    let mut runtime = ClientRuntime::new(ConnectionMode::Direct, transport, store).unwrap();
+    runtime.refresh_authentication(&mut || {}).unwrap();
+    let state = runtime.feature_state();
+    assert!(state.spoc.store_credential(
+        state.spoc.generation(),
+        super::SpocCredential::new(expired_jwt, "01".into()),
+    ));
+
+    let courses = super::scan::courses(&mut runtime, "2026-20271")
+        .await
+        .expect("过期 JWT 应直接刷新并成功");
+    assert_eq!(courses.0.len(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}

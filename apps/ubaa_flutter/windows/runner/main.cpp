@@ -2,8 +2,12 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <string_view>
+
 #include "flutter_window.h"
 #include "utils.h"
+
+int RunCommand(const wchar_t* arguments);
 
 namespace {
 
@@ -27,6 +31,13 @@ void ActivateRunningInstance() {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // wWinMain 的参数不含程序名。只消费第一个角色标记，GUI 不参与命令等待。
+  const std::wstring_view tail(command_line);
+  const auto marker = tail.substr(0, tail.find_first_of(L" \t"));
+  if (marker == L"--command" || marker == L"\"--command\"") {
+    return RunCommand(command_line + marker.size());
+  }
+
   // 应用只允许单实例：互斥量随进程退出由系统释放。
   HANDLE single_instance = ::CreateMutex(nullptr, TRUE, kSingleInstanceMutex);
   if (single_instance != nullptr && ::GetLastError() == ERROR_ALREADY_EXISTS) {

@@ -2,6 +2,7 @@
 
 mod campus;
 mod evaluation;
+pub use evaluation::pending_targets_from_response;
 mod hangzhou_cgyy;
 mod library;
 mod reservations;

@@ -1,0 +1,31 @@
+# Grafana 看板目录配置模板。
+# 部署到 /etc/grafana/provisioning/dashboards/ubaa.yaml（chown root:grafana && chmod 644）。
+#
+# 目录与权限约定（见 docs/runbooks/app-service.md）：
+# - ubaa-public：加载 /var/lib/grafana/dashboards/ubaa.json，仅使用 ubaa-postgres，可按需开启公开分享。
+# - ubaa-diagnostics：加载 /var/lib/grafana/dashboards/diagnostics/diagnostics.json 至独立的
+#   「UBAA 维护者」文件夹，仅向维护者/管理员授予查看权限，严禁开启外部或公开分享。
+apiVersion: 1
+
+providers:
+  - name: ubaa-public
+    orgId: 1
+    folder: UBAA
+    folderUid: ubaa-public
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 60
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards/ubaa.json
+
+  - name: ubaa-diagnostics
+    orgId: 1
+    folder: UBAA 维护者
+    folderUid: ubaa-maintainers
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 60
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards/diagnostics/diagnostics.json

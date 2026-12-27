@@ -1,7 +1,7 @@
 import 'dart:convert' show jsonEncode;
 
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 final _courseHubWhitespacePattern = RegExp(r'\s+', unicode: true);
 final _courseHubTimeZonePattern = RegExp(r'(Z|[+-]\d\d:?\d\d)$');
@@ -31,12 +31,13 @@ final class _Course {
   final String? code;
   String? credit;
   final teachers = <String>{};
-  final slots = <_SlotKey, FeatureDetail>{};
+  final slots = <_SlotKey, CourseClass>{};
   final spoc = <SpocCourse>[];
   final links = <CourseHubJudgeLink>[];
   final assignments = <CourseHubAssignment>[];
   final localTodos = <AgendaEntry>[];
-  final exams = <FeatureDetail>[], grades = <FeatureDetail>[];
+  final exams = <Exam>[];
+  final grades = <Grade>[];
   CourseHubNextClass? next;
   (int, int) first = (9, 999);
   CourseHubCourse freeze() => CourseHubCourse(
@@ -62,7 +63,7 @@ final class CourseHubScheduleData {
     this.overrides = const {},
     this.judgeLinksAvailable = true,
   });
-  final List<CourseHubWeek> weeks;
+  final List<BridgeCourseHubWeek> weeks;
   final Set<String> overrides;
   final bool judgeLinksAvailable;
 }
@@ -73,57 +74,62 @@ final class CourseHubSourceData {
     this.spocAssignments = const [],
     this.judgeAssignments = const [],
     this.exams = const [],
+    this.examTerm,
     this.grades = const [],
     this.statuses = const {},
     this.localTodos = const [],
     this.assignmentCompletionOverrides = const {},
   });
   final List<SpocCourse> spocCourses;
-  final List<FeatureDetail> spocAssignments;
-  final List<FeatureDetail> judgeAssignments;
-  final List<FeatureDetail> exams;
-  final List<FeatureDetail> grades;
+  final List<SpocAssignmentSummary> spocAssignments;
+  final List<JudgeAssignmentSummary> judgeAssignments;
+  final List<Exam> exams;
+  final String? examTerm;
+  final List<Grade> grades;
   final Map<CourseHubSource, CourseHubSourceStatus> statuses;
   final List<AgendaEntry> localTodos;
   final Map<(String, String), bool> assignmentCompletionOverrides;
 }
 
-SchoolAgendaKey? courseHubAssignmentAgendaKey(
-  FeatureId feature,
-  FeatureDetail detail,
-) => switch ((feature, detail.presentation)) {
-  (FeatureId.spoc, SpocAssignmentPresentation p)
-      when !p.isDetail && p.assignmentId.trim().isNotEmpty =>
-    SchoolAgendaKey(source: 'spoc', upstreamId: p.assignmentId),
-  (FeatureId.judge, JudgeAssignmentPresentation p)
-      when !p.isDetail &&
-          p.courseId.trim().isNotEmpty &&
-          p.assignmentId.trim().isNotEmpty =>
-    SchoolAgendaKey(
-      source: 'judge',
-      upstreamId: jsonEncode([p.courseId, p.assignmentId]),
-    ),
-  _ => null,
-};
+SchoolAgendaKey? courseHubSpocAgendaKey(SpocAssignmentSummary item) =>
+    item.assignmentId.trim().isEmpty
+    ? null
+    : SchoolAgendaKey(source: 'spoc', upstreamId: item.assignmentId);
+
+SchoolAgendaKey? courseHubJudgeAgendaKey(JudgeAssignmentSummary item) =>
+    item.courseId.trim().isEmpty || item.assignmentId.trim().isEmpty
+    ? null
+    : SchoolAgendaKey(
+        source: 'judge',
+        upstreamId: jsonEncode([item.courseId, item.assignmentId]),
+      );
+
+SchoolAgendaKey? courseHubAssignmentAgendaKey(CourseHubAssignment item) =>
+    switch (item) {
+      CourseHubAssignment(spoc: final spoc?) => courseHubSpocAgendaKey(spoc),
+      CourseHubAssignment(judge: final judge?) => courseHubJudgeAgendaKey(
+        judge,
+      ),
+      _ => null,
+    };
 
 Future<Map<(String, String), bool>?>
 readCourseHubAssignmentCompletionOverrides({
   required AgendaService agendaService,
-  FeatureResult? spocData,
-  FeatureResult? judgeData,
+  ReadResult<SpocAssignments>? spocData,
+  ReadResult<List<JudgeAssignmentSummary>>? judgeData,
   required bool Function() isCurrent,
 }) async {
   final keys = <(String, String), SchoolAgendaKey>{};
-  void collect(FeatureId feature, FeatureResult? res) {
-    if (res == null) return;
-    for (final detail in res.details) {
-      final key = courseHubAssignmentAgendaKey(feature, detail);
-      if (key != null) keys[(key.source, key.upstreamId)] = key;
-    }
+  for (final item
+      in spocData?.data.assignments ?? const <SpocAssignmentSummary>[]) {
+    final key = courseHubSpocAgendaKey(item);
+    if (key != null) keys[(key.source, key.upstreamId)] = key;
   }
-
-  collect(FeatureId.spoc, spocData);
-  collect(FeatureId.judge, judgeData);
+  for (final item in judgeData?.data ?? const <JudgeAssignmentSummary>[]) {
+    final key = courseHubJudgeAgendaKey(item);
+    if (key != null) keys[(key.source, key.upstreamId)] = key;
+  }
   if (keys.isEmpty) return const <(String, String), bool>{};
   final entries = keys.entries.toList(growable: false);
   final overlays = await Future.wait<AgendaOverlay?>([
@@ -186,6 +192,7 @@ CourseHubSnapshot buildCourseHub({
     graduate: graduate,
     termCode: termCode,
     exams: data.exams,
+    examTerm: data.examTerm,
     grades: data.grades,
   );
   final ordered = courses.values.toList()..sort(_compareCourses);
@@ -215,24 +222,9 @@ List<CourseHubAssignment> _collectCourseHubAssignments({
   required bool completeDates,
 }) {
   final all = <CourseHubAssignment>[];
-  void add(FeatureId feature, FeatureDetail detail, _Course? course) {
-    final agendaKey = courseHubAssignmentAgendaKey(feature, detail);
-    final agendaCompleted = agendaKey == null
-        ? null
-        : data.assignmentCompletionOverrides[(
-            agendaKey.source,
-            agendaKey.upstreamId,
-          )];
-    final item = CourseHubAssignment(
-      feature: feature,
-      detail: detail,
-      courseKey: course?.key,
-      courseName: course?.name,
-      agendaCompleted: agendaCompleted,
-    );
-    all.add(item);
-    course?.assignments.add(item);
-  }
+  bool? completedFor(SchoolAgendaKey? key) => key == null
+      ? null
+      : data.assignmentCompletionOverrides[(key.source, key.upstreamId)];
 
   final spocCoursesPending =
       data.spocCourses.isEmpty &&
@@ -241,14 +233,18 @@ List<CourseHubAssignment> _collectCourseHubAssignments({
   final coursesByName = spocCoursesPending
       ? _uniqueCoursesByName(courses.values)
       : const <String, _Course?>{};
-  for (final detail in data.spocAssignments) {
-    final item = detail.presentation;
-    if (item is SpocAssignmentPresentation && !item.isDetail) {
-      final course =
-          kcid[item.courseId] ??
-          (spocCoursesPending ? coursesByName[_name(item.courseName)] : null);
-      add(FeatureId.spoc, detail, course);
-    }
+  for (final item in data.spocAssignments) {
+    final course =
+        kcid[item.courseId] ??
+        (spocCoursesPending ? coursesByName[_name(item.courseName)] : null);
+    final assignment = CourseHubAssignment.spoc(
+      item,
+      courseKey: course?.key,
+      courseName: course?.name,
+      agendaCompleted: completedFor(courseHubSpocAgendaKey(item)),
+    );
+    all.add(assignment);
+    course?.assignments.add(assignment);
   }
   final matches = _matchJudgeCourses(
     courses: courses.values,
@@ -258,11 +254,16 @@ List<CourseHubAssignment> _collectCourseHubAssignments({
     end: end,
     enabled: completeDates,
   );
-  for (final detail in data.judgeAssignments) {
-    final item = detail.presentation;
-    if (item is JudgeAssignmentPresentation && !item.isDetail) {
-      add(FeatureId.judge, detail, matches[item.courseId]);
-    }
+  for (final item in data.judgeAssignments) {
+    final course = matches[item.courseId];
+    final assignment = CourseHubAssignment.judge(
+      item,
+      courseKey: course?.key,
+      courseName: course?.name,
+      agendaCompleted: completedFor(courseHubJudgeAgendaKey(item)),
+    );
+    all.add(assignment);
+    course?.assignments.add(assignment);
   }
   return all;
 }
@@ -289,7 +290,7 @@ List<AgendaEntry> _collectCourseHubLocalTodos(
 
 ({DateTime? start, DateTime? end, bool completeDates}) _collectScheduleCourses({
   required Map<String, _Course> courses,
-  required List<CourseHubWeek> weeks,
+  required List<BridgeCourseHubWeek> weeks,
   required bool? graduate,
   required String? termCode,
   required DateTime now,
@@ -300,36 +301,35 @@ List<AgendaEntry> _collectCourseHubLocalTodos(
     return (start: start, end: end, completeDates: completeDates);
   }
   for (final week in weeks) {
-    final begin = _instant(week.startDate),
-        finish = _instant(week.endDate)?.add(const Duration(days: 1));
+    final begin = _instant(week.week.startDate),
+        finish = _instant(week.week.endDate)?.add(const Duration(days: 1));
     if (begin == null || finish == null || !finish.isAfter(begin)) {
       completeDates = false;
       continue;
     }
     if (start == null || begin.isBefore(start)) start = begin;
     if (end == null || finish.isAfter(end)) end = finish;
-    for (final detail in week.slots) {
-      final slot = detail.presentation;
-      if (slot is! ScheduleCoursePresentation || slot.courseCode.isEmpty)
-        continue;
+    for (final slot in week.schedule.arrangedList) {
+      if (slot.courseCode.isEmpty) continue;
       final key = 'code:${slot.courseCode}';
       final course = courses.putIfAbsent(
         key,
-        () => _Course(key, detail.title, slot.courseCode),
+        () => _Course(key, slot.courseName, slot.courseCode),
       );
       course.credit ??= slot.credit;
       course.slots.putIfAbsent((
         slot.dayOfWeek,
         slot.beginSection,
         slot.endSection,
-        slot.place,
+        slot.placeName,
         slot.weeksAndTeachers?.trim() ?? '',
-      ), () => detail);
+      ), () => slot);
       final day = slot.dayOfWeek, section = slot.beginSection ?? 999;
       if (day == null || day < 1 || day > 7) continue;
       if (day < course.first.$1 ||
-          (day == course.first.$1 && section < course.first.$2))
+          (day == course.first.$1 && section < course.first.$2)) {
         course.first = (day, section);
+      }
       if (!finish.add(const Duration(days: 1)).isAfter(now)) continue;
       final occurrence = begin.add(
         Duration(days: (day - campusDate(begin).weekday) % 7),
@@ -348,7 +348,7 @@ List<AgendaEntry> _collectCourseHubLocalTodos(
         course.next = (
           start: opening,
           end: at(slot.endTime),
-          place: slot.place,
+          place: slot.placeName,
           beginSection: slot.beginSection,
           endSection: slot.endSection,
         );
@@ -362,23 +362,22 @@ void _attachTermExamsAndGrades({
   required Map<String, _Course> courses,
   required bool? graduate,
   required String? termCode,
-  required List<FeatureDetail> exams,
-  required List<FeatureDetail> grades,
+  required List<Exam> exams,
+  String? examTerm,
+  required List<Grade> grades,
 }) {
   if (graduate != false || termCode == null || termCode.isEmpty) return;
-  for (final detail in exams) {
-    final exam = detail.presentation;
-    if (exam is ExamPresentation &&
-        exam.requestTerm == termCode &&
-        exam.courseNo != null)
-      courses['code:${exam.courseNo}']?.exams.add(detail);
+  if (examTerm == termCode) {
+    for (final exam in exams) {
+      if (exam.courseNo case final code?) {
+        courses['code:$code']?.exams.add(exam);
+      }
+    }
   }
-  for (final detail in grades) {
-    final grade = detail.presentation;
-    if (grade is GradePresentation &&
-        grade.termCode == termCode &&
-        grade.courseCode != null)
-      courses['code:${grade.courseCode}']?.grades.add(detail);
+  for (final grade in grades) {
+    if (grade.termCode == termCode && grade.courseCode != null) {
+      courses['code:${grade.courseCode}']?.grades.add(grade);
+    }
   }
 }
 
@@ -396,7 +395,7 @@ int _compareCourses(_Course left, _Course right) {
 
 Map<String, _Course> _matchJudgeCourses({
   required Iterable<_Course> courses,
-  required List<FeatureDetail> judgeAssignments,
+  required List<JudgeAssignmentSummary> judgeAssignments,
   required Set<String> overrides,
   required DateTime? start,
   required DateTime? end,
@@ -410,11 +409,8 @@ Map<String, _Course> _matchJudgeCourses({
     return instant != null && !instant.isBefore(start) && instant.isBefore(end);
   }
 
-  for (final detail in judgeAssignments) {
-    final item = detail.presentation;
-    if (item is JudgeAssignmentPresentation &&
-        !item.isDetail &&
-        item.courseId.isNotEmpty &&
+  for (final item in judgeAssignments) {
+    if (item.courseId.isNotEmpty &&
         (inTerm(item.startTime) || inTerm(item.dueTime))) {
       eligible[item.courseId] = item.courseName;
     }
@@ -468,7 +464,8 @@ bool courseHubSameContent(CourseHubSnapshot previous, CourseHubSnapshot next) {
   }
   for (final (index, after) in next.allAssignments.indexed) {
     final before = previous.allAssignments[index];
-    if (before.detail != after.detail ||
+    if (before.spoc != after.spoc ||
+        before.judge != after.judge ||
         before.feature != after.feature ||
         before.courseKey != after.courseKey ||
         before.courseName != after.courseName ||

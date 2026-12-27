@@ -2,7 +2,7 @@ name: ubaa_flutter
 description: "UBAA 跨平台客户端"
 publish_to: 'none'
 resolution: workspace
-version: 2.3.0+2300
+version: 2.4.0+2400
 
 environment:
   sdk: ^3.14.0
@@ -16,14 +16,11 @@ dependencies:
   media_kit_video: 2.0.1
   media_kit_libs_video: 1.0.7
   mobile_scanner: 7.5.0
+  webview_flutter: ^4.14.1
   ubaa_app:
     path: ../../packages/ubaa_app
   ubaa_bindings:
     path: ../../packages/ubaa_bindings
-  ubaa_host:
-    path: ../../packages/ubaa_host
-  ubaa_platform:
-    path: ../../packages/ubaa_platform
 
 dev_dependencies:
   clock: ^1.1.2
@@ -37,10 +34,6 @@ dev_dependencies:
   integration_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  ubaa_domain:
-    path: ../../packages/ubaa_domain
-  ubaa_ui:
-    path: ../../packages/ubaa_ui
 
 flutter:
   uses-material-design: true

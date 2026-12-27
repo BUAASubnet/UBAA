@@ -1,14 +1,14 @@
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use rand::{RngExt as _, distr::Alphanumeric};
 use tokio::io::AsyncReadExt as _;
 use url::Url;
 
 use crate::domain::ConnectionMode;
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::facade::cloud_print::PrintOptions;
-use crate::ports::{HttpRequest, HttpResponse};
+use crate::features::multipart::Multipart;
+use crate::ports::HttpResponse;
 use crate::runtime::ClientRuntime;
 
 use super::{HOST, PAGE, QUEUE_PAGE, endpoint, https_origin, redirect_target, refused, unknown};
@@ -53,20 +53,11 @@ pub(crate) async fn send_upload(
     } else {
         name
     };
-    let boundary = rand::rng()
-        .sample_iter(Alphanumeric)
-        .take(48)
-        .map(char::from)
-        .collect::<String>();
     let tick = runtime
         .now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| UbaaError::invalid_input("本机时间无效"))?
         .as_millis();
-    let mut body = Vec::with_capacity(bytes.len() + 1024);
-    body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"szPath\"; filename=\"{name}\"\r\nContent-Type: {mime}\r\n\r\n").as_bytes());
-    body.append(&mut bytes);
-    body.extend_from_slice(b"\r\n");
     let (from, to) = if image {
         (0, 0)
     } else {
@@ -77,23 +68,22 @@ pub(crate) async fn send_upload(
     } else {
         options.paper
     };
-    for (key, value) in [
+    let fields = [
         ("dwColor", if options.color { "2" } else { "1" }.into()),
         ("dwPaperId", paper.to_string()),
         ("dwDuplex", options.duplex.to_string()),
         ("dwFrom", from.to_string()),
         ("dwTo", to.to_string()),
         ("dwCopies", options.copies.to_string()),
-        ("BackURL", runtime.url(&format!("{QUEUE_PAGE}?t={tick}"))?),
-    ] {
-        body.extend_from_slice(
-            format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n{value}\r\n"
-            )
-            .as_bytes(),
-        );
-    }
-    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+        ("BackURL", format!("{QUEUE_PAGE}?t={tick}")),
+    ];
+    let form = Multipart {
+        before: &[],
+        name: "szPath",
+        filename: name,
+        mime,
+        after: &fields,
+    };
     let url = runtime.url(endpoint("CloudPrint/Upload").as_str())?;
     let referer = runtime.url(PAGE)?;
     let origin = Url::parse(&referer)
@@ -102,11 +92,7 @@ pub(crate) async fn send_upload(
         .ascii_serialization();
     let reply = runtime
         .request_non_idempotent_with_pre_send_check(
-            HttpRequest::post(&url, body)
-                .with_header(
-                    "Content-Type",
-                    format!("multipart/form-data; boundary={boundary}"),
-                )
+            form.post(url.clone(), &bytes)
                 .with_header("Origin", origin)
                 .with_header("Referer", referer),
             |_| pre_send_check(),
@@ -129,33 +115,22 @@ fn file_type(name: &str) -> Result<(&'static str, bool)> {
     {
         return Err(UbaaError::invalid_input("打印文件名无效"));
     }
-    match name
+    let ext = name
         .rsplit_once('.')
-        .map(|(_, ext)| ext.to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("jpg" | "jpeg") => Ok(("image/jpeg", true)),
-        Some("png") => Ok(("image/png", true)),
-        Some("pdf") => Ok(("application/pdf", false)),
-        Some("docx") => Ok((
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            false,
-        )),
-        Some("xlsx") => Ok((
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            false,
-        )),
-        Some("pptx") => Ok((
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-            false,
-        )),
-        Some("txt") => Ok(("text/plain", false)),
-        Some(
-            "heic" | "doc" | "xls" | "xslx" | "ppt" | "wps" | "wpt" | "dot" | "rtf" | "dotx"
-            | "docm" | "dotm" | "xml" | "mht" | "mhtml" | "html" | "htm" | "xps" | "odt" | "xlsm"
-            | "xlsb" | "csv" | "xltx" | "xltm" | "xlt" | "prn" | "dif" | "slk" | "xla" | "xlam"
-            | "ods" | "dps" | "dpt" | "pot" | "pps" | "pptm" | "potm" | "ppsm",
-        ) => Ok(("application/octet-stream", false)),
+        .map_or(String::new(), |(_, ext)| ext.to_ascii_lowercase());
+    match ext.as_str() {
+        "jpg" | "jpeg" | "png" | "pdf" | "docx" | "xlsx" | "pptx" | "txt" => {
+            let mime = mime_guess::from_ext(&ext)
+                .first_raw()
+                .expect("已登记的打印格式");
+            Ok((mime, mime.starts_with("image/")))
+        }
+        "heic" | "doc" | "xls" | "xslx" | "ppt" | "wps" | "wpt" | "dot" | "rtf" | "dotx"
+        | "docm" | "dotm" | "xml" | "mht" | "mhtml" | "html" | "htm" | "xps" | "odt" | "xlsm"
+        | "xlsb" | "csv" | "xltx" | "xltm" | "xlt" | "prn" | "dif" | "slk" | "xla" | "xlam"
+        | "ods" | "dps" | "dpt" | "pot" | "pps" | "pptm" | "potm" | "ppsm" => {
+            Ok(("application/octet-stream", false))
+        }
         _ => Err(UbaaError::invalid_input(
             "官网未列出此文件格式，请选择 PDF 或常见图片、Office 文件",
         )),
@@ -197,4 +172,15 @@ pub(crate) fn upload_result(response: &HttpResponse, mode: ConnectionMode) -> Re
             .with_upstream_code(i64::from(code))),
         None => Err(unknown()),
     }
+}
+
+#[test]
+fn 云打印保留官网白名单和通用二进制类型() {
+    assert_eq!(file_type("照片.JpG").unwrap(), ("image/jpeg", true));
+    assert_eq!(file_type("文件.TXT").unwrap(), ("text/plain", false));
+    assert_eq!(
+        file_type("文件.doc").unwrap(),
+        ("application/octet-stream", false)
+    );
+    assert!(file_type("文件.zip").is_err());
 }

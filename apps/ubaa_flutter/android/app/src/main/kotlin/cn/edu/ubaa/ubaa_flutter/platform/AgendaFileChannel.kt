@@ -26,10 +26,11 @@ class AgendaFileChannel(private val activity: Activity, messenger: BinaryMesseng
     private var selection = 0
     private var binarySelection = false
     private var pickingFolder = false
-    private var pickingPrintFiles = false
-    private var stagingPrintFiles = false
-    private var closed = false
-    private val printFiles = HashSet<String>()
+    private enum class UploadPick { SINGLE, PRINT }
+    private var pickingFiles: UploadPick? = null
+    private var stagingFiles = false
+    @Volatile private var closed = false
+    private val stagedFiles = HashSet<String>()
     private var folder: Uri? = null
     private var writingFolder = false
 
@@ -57,32 +58,35 @@ class AgendaFileChannel(private val activity: Activity, messenger: BinaryMesseng
                         result.success(null)
                     } catch (_: Exception) { result.error("share_failed", "无法分享错误报告", null) }
                 }
-                "pickFiles" -> {
-                    if (pending != null || target != null || folder != null || stagingPrintFiles) {
+                "pickFile", "pickFiles" -> {
+                    if (pending != null || target != null || folder != null || stagingFiles) {
                         result.error("busy", "请先结束当前文件操作", null)
                     } else {
-                        val types = call.argument<List<String>>("extensions").orEmpty().mapNotNull {
-                            MimeTypeMap.getSingleton().getMimeTypeFromExtension(it)
-                        }.distinct() + "application/octet-stream"
+                        val print = call.method == "pickFiles"
                         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = "*/*"
-                            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                            putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+                            if (print) {
+                                val types = call.argument<List<String>>("extensions").orEmpty().mapNotNull {
+                                    MimeTypeMap.getSingleton().getMimeTypeFromExtension(it)
+                                }.distinct() + "application/octet-stream"
+                                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                                putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+                            }
                         }
                         pending = result
-                        pickingPrintFiles = true
+                        pickingFiles = if (print) UploadPick.PRINT else UploadPick.SINGLE
                         try { activity.startActivityForResult(intent, REQUEST) }
                         catch (_: Exception) {
                             pending = null
-                            pickingPrintFiles = false
+                            pickingFiles = null
                             result.error("unavailable", "无法打开文件选择面板", null)
                         }
                     }
                 }
                 "releaseFile" -> {
                     val path = call.argument<String>("path")
-                    if (path != null && printFiles.remove(path)) File(path).delete()
+                    if (path != null && stagedFiles.remove(path)) File(path).delete()
                     result.success(null)
                 }
                 "renderScanPdf" -> {
@@ -147,11 +151,12 @@ class AgendaFileChannel(private val activity: Activity, messenger: BinaryMesseng
                     if (pending != null || target != null || folder != null) {
                         result.error("busy", "请先结束当前保存操作", null)
                     } else {
+                        val fileName = call.argument<String>("name")
                         binarySelection = call.argument<String>("kind") == "binary"
                         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
-                            type = if (binarySelection) "application/octet-stream" else "text/calendar"
-                            putExtra(Intent.EXTRA_TITLE, call.argument<String>("name"))
+                            type = if (binarySelection) mimeTypeForFileName(fileName, "*/*") else "text/calendar"
+                            putExtra(Intent.EXTRA_TITLE, fileName)
                         }
                         pending = result
                         try { activity.startActivityForResult(intent, REQUEST) }
@@ -193,21 +198,22 @@ class AgendaFileChannel(private val activity: Activity, messenger: BinaryMesseng
         }
     }
 
-    private fun stagePrintFiles(data: Intent?, result: MethodChannel.Result) {
+    private fun stageFiles(data: Intent?, result: MethodChannel.Result, pick: UploadPick) {
+        val print = pick == UploadPick.PRINT
         val items = linkedSetOf<Uri>()
         data?.clipData?.let { clip ->
             for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { items.add(it) }
         }
         data?.data?.let { items.add(it) }
-        if (items.size > 20) {
-            result.error("too_many", "每批最多上传 20 份", null)
+        if (items.size > (if (print) 20 else 1)) {
+            result.error("too_many", if (print) "每批最多上传 20 份" else "请选择一个文件", null)
             return
         }
         if (items.isEmpty()) {
-            result.success(emptyList<Map<String, String>>())
+            result.success(if (print) emptyList<Map<String, String>>() else null)
             return
         }
-        stagingPrintFiles = true
+        stagingFiles = true
         Thread {
             val files = items.map { uri ->
                 val resolver = activity.contentResolver
@@ -216,39 +222,29 @@ class AgendaFileChannel(private val activity: Activity, messenger: BinaryMesseng
                         if (it.moveToFirst()) it.getString(0) else null
                     }
                 } catch (_: Exception) { null }
-                var local: File? = null
                 val path = try {
-                    val staged = File.createTempFile("print-", ".upload", activity.cacheDir)
-                    local = staged
-                    val limit = 32L * 1024 * 1024 + 1
-                    var written = 0L
-                    requireNotNull(resolver.openInputStream(uri)).use { input ->
-                        staged.outputStream().use { output ->
-                            val chunk = ByteArray(64 * 1024)
-                            while (written < limit) {
-                                val count = input.read(chunk, 0, minOf(chunk.size.toLong(), limit - written).toInt())
-                                if (count <= 0) break
-                                output.write(chunk, 0, count)
-                                written += count
-                            }
-                        }
-                    }
-                    staged.path
+                    check(!closed && (print || !name.isNullOrBlank()))
+                    stageUpload(activity.cacheDir, print, active = { !closed }) {
+                        requireNotNull(resolver.openInputStream(uri))
+                    }.path
                 } catch (_: Exception) {
-                    local?.delete()
                     ""
                 }
                 mapOf("path" to path, "name" to (name ?: "无法识别的文件"))
             }
             activity.runOnUiThread {
-                stagingPrintFiles = false
+                stagingFiles = false
                 val paths = files.mapNotNull { it["path"]?.takeIf(String::isNotEmpty) }
                 if (closed) {
                     paths.forEach { File(it).delete() }
                     result.error("closed", "文件选择已结束", null)
                 } else {
-                    printFiles.addAll(paths)
-                    result.success(files)
+                    if (!print && paths.isEmpty()) {
+                        result.error("read_failed", "无法读取所选文件", null)
+                        return@runOnUiThread
+                    }
+                    stagedFiles.addAll(paths)
+                    result.success(if (print) files else files.single())
                 }
             }
         }.start()
@@ -295,8 +291,7 @@ class AgendaFileChannel(private val activity: Activity, messenger: BinaryMesseng
         val base = if (dot > 0) name.substring(0, dot) else name
         val extension = if (dot > 0) name.substring(dot) else ""
         while (candidate in names) candidate = "$base (${suffix++})$extension"
-        val mime = MimeTypeMap.getSingleton()
-            .getMimeTypeFromExtension(extension.drop(1).lowercase()) ?: "application/octet-stream"
+        val mime = mimeTypeForFileName(name, "application/octet-stream")
         val uri = requireNotNull(DocumentsContract.createDocument(resolver, directory, mime, candidate))
         try {
             File(path).inputStream().use { input ->
@@ -313,6 +308,13 @@ class AgendaFileChannel(private val activity: Activity, messenger: BinaryMesseng
         } catch (_: Exception) { candidate }
     }
 
+    private fun mimeTypeForFileName(name: String?, fallback: String): String {
+        val dot = name?.lastIndexOf('.') ?: -1
+        if (name == null || dot <= 0 || dot == name.lastIndex) return fallback
+        val extension = name.substring(dot + 1).lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: fallback
+    }
+
     private fun discardBinary(uri: Uri) {
         try { DocumentsContract.deleteDocument(activity.contentResolver, uri) } catch (_: Exception) { }
     }
@@ -321,9 +323,9 @@ class AgendaFileChannel(private val activity: Activity, messenger: BinaryMesseng
         if (request != REQUEST) return false
         val result = pending ?: return true
         pending = null
-        if (pickingPrintFiles) {
-            pickingPrintFiles = false
-            stagePrintFiles(if (resultCode == Activity.RESULT_OK) data else null, result)
+        pickingFiles?.let { pick ->
+            pickingFiles = null
+            stageFiles(if (resultCode == Activity.RESULT_OK) data else null, result, pick)
             return true
         }
         val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
@@ -336,8 +338,8 @@ class AgendaFileChannel(private val activity: Activity, messenger: BinaryMesseng
 
     fun dispose() {
         closed = true
-        printFiles.forEach { File(it).delete() }
-        printFiles.clear()
+        stagedFiles.forEach { File(it).delete() }
+        stagedFiles.clear()
         pending?.error("closed", "保存面板已关闭", null)
         pending = null
         target = null

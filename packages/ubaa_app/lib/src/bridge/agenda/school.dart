@@ -1,5 +1,5 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 import 'models.dart';
 
 AgendaFeature fromAgendaFeature(BridgeAgendaFeature v) => switch (v) {
@@ -112,7 +112,7 @@ AgendaCacheKind fromAgendaCacheKind(BridgeAgendaCacheKind v) => switch (v) {
 };
 AgendaCacheScope fromAgendaCacheScope(BridgeAgendaCacheScope v) =>
     AgendaCacheScope(
-      route: fromConnectionMode(v.route),
+      route: v.route,
       kind: fromAgendaCacheKind(v.kind),
       term: v.term,
       week: v.week,
@@ -124,11 +124,10 @@ AgendaCacheScope fromAgendaCacheScope(BridgeAgendaCacheScope v) =>
       termId: v.termId,
       weekStart: v.weekStart,
     );
-AgendaCompleteness fromAgendaCompleteness(BridgeAgendaCompleteness v) =>
-    switch (v) {
-      BridgeAgendaCompleteness.complete => AgendaCompleteness.complete,
-      BridgeAgendaCompleteness.partial => AgendaCompleteness.partial,
-    };
+AgendaCompleteness fromAgendaCompleteness(CacheCompleteness v) => switch (v) {
+  CacheCompleteness.complete => AgendaCompleteness.complete,
+  CacheCompleteness.partial => AgendaCompleteness.partial,
+};
 AgendaObservation fromAgendaObservation(BridgeAgendaObservation v) =>
     AgendaObservation(
       scope: fromAgendaCacheScope(v.scope),
@@ -146,7 +145,6 @@ AgendaSource fromAgendaSource(BridgeAgendaSource v) => AgendaSource(
   unprojectableCount: v.unprojectableCount,
 );
 BridgeAgendaQuery toAgendaQuery(AgendaQuery v) => BridgeAgendaQuery(
-  route: toConnectionMode(v.route),
   term: v.term,
   from: v.from,
   to: v.to,
@@ -160,7 +158,5 @@ AgendaQueryResult fromAgendaQueryResult(BridgeAgendaQueryResult v) =>
     AgendaQueryResult(
       entries: v.entries.map((v) => fromAgendaEntry(v)).toList(),
       sources: v.sources.map((v) => fromAgendaSource(v)).toList(),
-      schoolCacheFailure: v.schoolCacheFailure == null
-          ? null
-          : fromCacheFailure(v.schoolCacheFailure!),
+      schoolCacheFailure: v.schoolCacheFailure,
     );

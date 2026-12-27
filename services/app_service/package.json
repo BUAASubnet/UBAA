@@ -7,23 +7,22 @@
   },
   "scripts": {
     "format:check": "prettier --check package.json tsconfig.json vitest.config.ts config src test scripts",
-    "generate": "node scripts/compile-schema.mjs",
     "typecheck": "tsc --noEmit",
-    "build": "npm run generate && esbuild src/server.ts src/schema.ts --bundle --packages=external --format=esm --platform=node --target=node26 --outdir=.generated/build",
+    "build": "esbuild src/server.ts --bundle --packages=external --format=esm --platform=node --target=node26 --outdir=.generated/build",
     "test": "node scripts/test.mjs",
     "check": "npm run format:check && npm run build && npm run typecheck && npm test"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
-    "ajv": "8.20.0",
-    "ajv-formats": "3.0.1",
+    "@types/pg": "8.23.1",
     "esbuild": "0.28.2",
     "prettier": "3.10.2",
     "typescript": "7.0.2",
-    "vitest": "5.1.2",
-    "@types/pg": "8.23.1"
+    "vitest": "5.1.2"
   },
   "dependencies": {
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
     "pg": "8.23.1"
   }
 }

@@ -41,7 +41,9 @@ pub(super) fn bykc(v: &CachedBykcChosenCourse, now: AgendaTime) -> Option<School
         " · ",
     );
     item.location.clone_from(&v.course_position);
-    item.status_label = if start.is_some_and(|t| t <= now) {
+    item.status_label = if end.is_some_and(|t| t < now) {
+        "已结束"
+    } else if start.is_some_and(|t| t <= now) {
         "进行中"
     } else {
         "即将开始"
@@ -145,7 +147,13 @@ pub(super) fn cgyy(v: &CachedCgyyOrder, now: AgendaTime) -> Option<SchoolAgendaI
         "我的预约",
         " · ",
     );
-    item.status_label = if start.is_some_and(|t| t <= now) {
+    item.status_label = if v.order_status == Some(2) {
+        "已取消"
+    } else if v.check_status.is_some_and(|s| s < 0) {
+        "审批驳回"
+    } else if end.is_some_and(|t| t <= now) {
+        "已结束"
+    } else if start.is_some_and(|t| t <= now) {
         "使用中"
     } else {
         "待使用"
@@ -263,7 +271,9 @@ pub(super) fn exam(v: &Exam, term: &str, now: AgendaTime) -> Option<SchoolAgenda
     );
     item.location.clone_from(&v.exam_place);
     item.sort_time = Some(start.unwrap_or_else(|| crate::domain::agenda::campus_midnight(date)));
-    item.status_label = if start.is_some_and(|t| t <= now) {
+    item.status_label = if now > finished_at {
+        "已结束"
+    } else if start.is_some_and(|t| t <= now) {
         "考试中"
     } else {
         "待考试"

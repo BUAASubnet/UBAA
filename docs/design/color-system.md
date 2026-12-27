@@ -17,26 +17,26 @@
 
 ## 当前颜色角色：图标蓝
 
-首轮方案偏灰，用户要求更多体现应用图标的主题色。统计 `packages/ubaa_ui/assets/icons/app_icon.png` 的不透明蓝色像素，主色为 `#1976D2`，因此将品牌种子与浅色 primary 统一为该色。深色主题提高同色系蓝色亮度，正文与状态标签保留不同强调级别。
+首轮方案偏灰，用户要求更多体现应用图标的主题色。统计 `packages/ubaa_app/assets/icons/app_icon.png` 的不透明蓝色像素，主色为 `#1976D2`，因此将品牌种子与浅色 primary 统一为该色。深色主题提高同色系蓝色亮度，正文与状态标签保留不同强调级别。
 
 `UbaaAccent` 提供图标蓝、靛蓝、青碧、紫罗兰、玫红和石墨六套预设。图标蓝是默认主题色，其他预设通过 `retint` 调整色相与饱和度，保留原色的亮度层级。
 
-实现入口：`packages/ubaa_ui/lib/src/theme.dart`。页面继续使用 ColorScheme 角色。
+实现入口：`packages/ubaa_app/lib/src/ui/theme.dart`。页面继续使用 ColorScheme 角色。
 
 | 用途 | 浅色 | 深色 |
 |---|---|---|
-| 页面底色 | `#FCFDFF` | `#111C29` |
-| 卡片 | `#FFFFFF` | `#1C2B3D` |
-| 导航底色 | `#EAF3FC` | `#14283D` |
-| 主要文字 | `#242424` | `#EAF3FC` |
-| 次要文字 | `#596B7E` | `#B8C7D9` |
-| 品牌蓝／主操作 | `#1976D2` | `#83BEF7` |
-| 来源标签底色／前景 | `#E3F0FC`／`#125EA7` | `#183F64`／`#B8DAFC` |
-| 普通状态底色 | `#F1F4F7` | `#27374A` |
-| 装饰边界 | `#DBE5EF` | `#364B62` |
+| 页面底色（`surface`） | `#FCFDFF` | `#0E1114` |
+| 卡片（`surfaceContainerLow`） | `#FFFFFF` | `#1F2226` |
+| 导航底色（`surfaceContainer`） | `#EAF3FC` | `#24282D` |
+| 主要文字（`onSurface`） | `#242424` | `#E7EAED` |
+| 次要文字（`onSurfaceVariant`） | `#596B7E` | `#B7BEC8` |
+| 品牌蓝／主操作（`primary`） | `#1976D2` | `#83BEF7` |
+| 来源标签底色／前景（`primaryContainer` / `onPrimaryContainer`） | `#E3F0FC`／`#125EA7` | `#183F64`／`#B8DAFC` |
+| 普通状态底色（`surfaceContainerHigh`） | `#F1F4F7` | `#2D3136` |
+| 装饰边界（`outlineVariant`） | `#DBE5EF` | `#3F444B` |
 
 待办图标采用品牌蓝，来源与课程简称采用浅蓝标签，时间使用同色系深蓝；普通状态标签使用低强调底色，课程说明保持次要文字。常用功能恢复蓝色图标底座。文本按钮与描边按钮文字采用 onPrimaryContainer，保证浅蓝背景上的可读性。错误、课程区别色和空教室空闲绿色保留原有语义。
 
 ## 验证边界
 
-原生覆盖范围见[测试策略](../development/testing.md)。
+原生覆盖范围见[工程规范与测试](../development/engineering-and-testing.md#测试策略与各层职责)。

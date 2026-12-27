@@ -1,14 +1,13 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
+use ubaa_core::facade::testing::TestProbe;
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-    RouteConfig, RouteSessionSnapshot, SessionSnapshot, SessionStore, from_webvpn_url,
+    DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
+    RouteSessionSnapshot, from_webvpn_url,
 };
-use ubaa_core::facade::{
-    ConnectionMode, ErrorCode, ErrorKind, NetworkState, Result, RouteClient, UbaaClient, UbaaError,
-};
+use ubaa_core::facade::{ConnectionMode, ErrorCode, ErrorKind, Result, UbaaClient, UbaaError};
 
 const USER_ID: &str = "user-safe";
 const SCHEDULE_ID: &str = "schedule-safe";
@@ -16,7 +15,7 @@ const SESSION_ID: &str = "session-safe";
 
 pub(super) fn allowed_target_is_rechecked_and_submitted_once_with_separated_identifiers() {
     let scenario = Scenario::new([today_row(SCHEDULE_ID, "signStatus", "0")]);
-    let (mut client, root) = client_for("allowed", scenario.clone());
+    let (client, root) = client_for("allowed", scenario.clone());
 
     let result = runtime()
         .block_on(client.signin_perform(SCHEDULE_ID))
@@ -53,7 +52,7 @@ pub(super) fn allowed_target_is_rechecked_and_submitted_once_with_separated_iden
 #[test]
 fn direct_submission_with_existing_iclass_cookie_keeps_session_and_form_contract() {
     let scenario = Scenario::new([today_row(SCHEDULE_ID, "signStatus", "0")]).with_login_cookie();
-    let (mut client, root) = client_for("direct-cookie", scenario.clone());
+    let (client, root) = client_for("direct-cookie", scenario.clone());
     let result = runtime().block_on(client.signin_perform(SCHEDULE_ID));
     let submit = scenario
         .requests()
@@ -73,15 +72,22 @@ fn webvpn_mode_uses_8181_https_without_query_and_submits_once() {
     let root = test_root("webvpn-allowed");
     let store = FileSessionStore::new(&root).expect("创建会话存储");
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::WebVpn,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            None,
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+        ))
         .expect("写入脱敏会话");
-    let mut client = RouteClient::with_transport(ConnectionMode::WebVpn, scenario.clone(), store)
-        .expect("创建 WebVPN 签到客户端");
+    let client = {
+        let http = scenario.clone();
+        let client = ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store)
+            .expect("创建 WebVPN 签到客户端");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
+        client
+    };
 
     let result = runtime()
         .block_on(client.signin_perform(SCHEDULE_ID))
@@ -119,11 +125,11 @@ fn denied_unknown_missing_and_malformed_status_never_reach_write_boundary() {
     ];
     for (name, today) in cases {
         let scenario = Scenario::new([today]);
-        let (mut client, root) = client_for(name, scenario.clone());
+        let (client, root) = client_for(name, scenario.clone());
         let error = runtime()
             .block_on(client.signin_perform(SCHEDULE_ID))
             .expect_err("非允许资格必须安全拒绝");
-        assert_ne!(error.code, ErrorCode::OutcomeUnknown);
+        assert_ne!(error.error.code, ErrorCode::OutcomeUnknown);
         assert_eq!(scenario.write_count(), 0, "{name} 不得发出写请求");
         assert_eq!(
             paths(&scenario.requests()),
@@ -154,11 +160,11 @@ fn missing_or_duplicate_exact_target_never_reaches_write_boundary() {
         ),
     ] {
         let scenario = Scenario::new([today]);
-        let (mut client, root) = client_for(name, scenario.clone());
+        let (client, root) = client_for(name, scenario.clone());
         let error = runtime()
             .block_on(client.signin_perform(SCHEDULE_ID))
             .expect_err("目标必须唯一且精确匹配");
-        assert_ne!(error.code, ErrorCode::OutcomeUnknown);
+        assert_ne!(error.error.code, ErrorCode::OutcomeUnknown);
         assert_eq!(scenario.write_count(), 0);
         cleanup(root);
     }
@@ -178,7 +184,7 @@ fn explicit_business_false_is_a_determined_result() {
     ] {
         let scenario = Scenario::new([today_row(SCHEDULE_ID, "signStatus", "0")])
             .with_submit(Submit::Response(200, response.into()));
-        let (mut client, root) = client_for(name, scenario.clone());
+        let (client, root) = client_for(name, scenario.clone());
         let result = runtime()
             .block_on(client.signin_perform(SCHEDULE_ID))
             .expect("明确业务失败不是传输错误")
@@ -205,7 +211,7 @@ fn numeric_and_numeric_string_write_statuses_are_accepted() {
     ] {
         let scenario = Scenario::new([today_row(SCHEDULE_ID, "signStatus", "0")])
             .with_submit(Submit::Response(200, response.into()));
-        let (mut client, root) = client_for(name, scenario.clone());
+        let (client, root) = client_for(name, scenario.clone());
         let result = runtime()
             .block_on(client.signin_perform(SCHEDULE_ID))
             .expect("冻结数字兼容应成功")
@@ -282,7 +288,7 @@ fn malformed_post_boundary_responses_are_outcome_unknown_and_not_retried() {
     ] {
         let scenario =
             Scenario::new([today_row(SCHEDULE_ID, "signStatus", "0")]).with_submit(submit);
-        let (mut client, root) = client_for(name, scenario.clone());
+        let (client, root) = client_for(name, scenario.clone());
         let error = runtime()
             .block_on(client.signin_perform(SCHEDULE_ID))
             .expect_err("越过发送边界后的畸形或传输失败不可重试");
@@ -291,42 +297,9 @@ fn malformed_post_boundary_responses_are_outcome_unknown_and_not_retried() {
         } else {
             ErrorCode::OutcomeUnknown
         };
-        assert_eq!(error.code, expected_code);
-        assert!(!error.retryable);
+        assert_eq!(error.error.code, expected_code);
+        assert!(!error.error.retryable);
         assert_eq!(scenario.write_count(), 1, "写请求不得自动重放");
-        cleanup(root);
-    }
-}
-
-#[test]
-fn route_client_post_send_session_change_preserves_business_false_and_unknown() {
-    for (name, response, expected_unknown) in [
-        (
-            "route-business-false",
-            r#"{"STATUS":0,"result":{"stuSignStatus":0}}"#,
-            false,
-        ),
-        ("route-unknown", r#"{"STATUS":0,"result":{}}"#, true),
-    ] {
-        let root = test_root(name);
-        let store = FileSessionStore::new(&root).expect("创建会话存储");
-        store.save(&ready_session(1_001)).expect("写入会话");
-        let scenario = Scenario::new([today_row(SCHEDULE_ID, "signStatus", "0")])
-            .with_submit(Submit::Response(200, response.into()));
-        let mut client = RouteClient::with_transport(
-            ConnectionMode::Direct,
-            PostSendMutationTransport {
-                inner: scenario.clone(),
-                mutation: SessionMutation::Single(store.clone()),
-            },
-            store,
-        )
-        .expect("创建单路线客户端");
-
-        let result = runtime().block_on(client.signin_perform(SCHEDULE_ID));
-
-        assert_signin_result(result.map(|value| value.data), expected_unknown, name);
-        assert_eq!(scenario.write_count(), 1, "{name}");
         cleanup(root);
     }
 }
@@ -352,12 +325,12 @@ fn ubaa_client_post_send_session_change_preserves_business_false_and_unknown() {
         let client = UbaaClient::with_routing(
             PostSendMutationTransport {
                 inner: scenario.clone(),
-                mutation: SessionMutation::Dual(store.clone()),
+                store: store.clone(),
             },
             unused.clone(),
             store,
-            RouteConfig::parse("[route]\ndefault = \"direct\"\n").expect("解析固定路线"),
-            NeverProbe,
+            Some(ubaa_core::facade::ConnectionMode::Direct),
+            TestProbe::Never,
         )
         .expect("创建聚合客户端");
 
@@ -418,12 +391,22 @@ fn runtime() -> tokio::runtime::Runtime {
         .expect("创建测试 runtime")
 }
 
-fn client_for(name: &str, scenario: Scenario) -> (RouteClient, std::path::PathBuf) {
+fn client_for(
+    name: &str,
+    scenario: Scenario,
+) -> (ubaa_core::facade::UbaaClient, std::path::PathBuf) {
     let root = test_root(name);
     let store = FileSessionStore::new(&root).expect("创建会话存储");
-    store.save(&ready_session(1_001)).expect("写入脱敏会话");
-    let client = RouteClient::with_transport(ConnectionMode::Direct, scenario, store)
-        .expect("创建签到客户端");
+    store
+        .save_dual(&ready_session(1_001))
+        .expect("写入脱敏会话");
+    let client = {
+        let http = scenario;
+        let client = ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store)
+            .expect("创建签到客户端");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     (client, root)
 }
 
@@ -437,13 +420,15 @@ fn test_root(name: &str) -> std::path::PathBuf {
     root
 }
 
-fn ready_session(last_activity: i64) -> SessionSnapshot {
-    SessionSnapshot {
-        mode: ConnectionMode::Direct,
-        cookies: Vec::new(),
-        authenticated_at: 1_000,
-        last_activity,
-    }
+fn ready_session(last_activity: i64) -> ubaa_core::facade::testing::DualSessionSnapshot {
+    ubaa_core::facade::testing::DualSessionSnapshot::new(
+        Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+            cookies: Vec::new(),
+            authenticated_at: 1_000,
+            last_activity,
+        }),
+        None,
+    )
 }
 
 fn ready_route(last_activity: i64) -> RouteSessionSnapshot {
@@ -669,24 +654,7 @@ impl HttpTransport for Scenario {
 #[derive(Clone)]
 struct PostSendMutationTransport {
     inner: Scenario,
-    mutation: SessionMutation,
-}
-
-#[derive(Clone)]
-enum SessionMutation {
-    Single(FileSessionStore),
-    Dual(FileSessionStore),
-}
-
-impl SessionMutation {
-    fn apply(&self) -> Result<()> {
-        match self {
-            Self::Single(store) => store.save(&ready_session(2_001)),
-            Self::Dual(store) => store
-                .save_dual(&DualSessionSnapshot::new(Some(ready_route(2_001)), None))
-                .map(|_| ()),
-        }
-    }
+    store: FileSessionStore,
 }
 
 #[async_trait]
@@ -697,17 +665,10 @@ impl HttpTransport for PostSendMutationTransport {
             url::Url::parse(&direct).is_ok_and(|url| url.path().ends_with("stu_auto_sign.action"));
         let response = self.inner.execute(request).await?;
         if is_write {
-            self.mutation.apply()?;
+            self.store
+                .save_dual(&DualSessionSnapshot::new(Some(ready_route(2_001)), None))?;
         }
         Ok(response)
-    }
-}
-
-struct NeverProbe;
-
-impl GatewayProbe for NeverProbe {
-    fn probe(&self, _budget: std::time::Duration) -> NetworkState {
-        panic!("固定路线不得执行网关探测")
     }
 }
 

@@ -6,11 +6,7 @@ async fn 普通上传在确认后流式发送并检查最终登记且确认只�
     let path = f.source(200_003);
     f.begin(200_003);
     f.end(b"{}");
-    f.transport
-        .objects
-        .lock()
-        .unwrap()
-        .push_back(ObjectStep::ok(200_003));
+    f.transport.push_object(ObjectStep::ok(200_003));
     let transfer = BhpanTransfer::new();
     let prepared = f
         .client
@@ -38,7 +34,7 @@ async fn 非成功对象状态带_etag或最终登记error均停止且不重试(
         } else {
             step.status = 500;
         }
-        f.transport.objects.lock().unwrap().push_back(step);
+        f.transport.push_object(step);
         let p = f
             .client
             .bhpan_prepare_upload(&f.parent.handle, path, "notes.txt", BhpanTransfer::new())
@@ -78,13 +74,10 @@ async fn 文件确认后改变保持零发送而对象发送中取消或文件�
             std::fs::write(&path, b"changed").unwrap();
         } else {
             f.begin(5);
-            f.transport
-                .objects
-                .lock()
-                .unwrap()
-                .push_back(ObjectStep::ok(5));
+            f.transport.push_object(ObjectStep::ok(5));
             if change == 1 {
-                *f.transport.stop.lock().unwrap() = Some(transfer.clone());
+                *f.transport.transfer.lock().unwrap() = Some(transfer.clone());
+                f.transport.cancel_during_transfer();
             } else {
                 *f.transport.change_file.lock().unwrap() = Some(path);
             }
@@ -103,7 +96,7 @@ async fn 分片按20_mi_b编号顺序上传并验证每片_etag合并和最终�
     let f = Fixture::new();
     let length = 100 * 1024 * 1024 + 3;
     let path = f.source(length);
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Post,
         "/api/efast/v1/file/osinitmultiupload",
         Some(json!({"docid":"gns://fixture/target","length":length,"name":"notes.txt","ondup":1})),
@@ -118,22 +111,14 @@ async fn 分片按20_mi_b编号顺序上传并验证每片_etag合并和最终�
             json!(["PUT", OBJECT, "Authorization: object-only"]),
         );
         partinfo.insert(number.to_string(), json!(["part-etag", size]));
-        f.transport
-            .objects
-            .lock()
-            .unwrap()
-            .push_back(ObjectStep::ok(size));
+        f.transport.push_object(ObjectStep::ok(size));
     }
-    f.transport.script.add(HttpMethod::Post,"/api/efast/v1/file/osuploadpart",Some(json!({"docid":"gns://fixture/created","rev":"upload-revision","uploadid":"upload-id","parts":"1-6"})),serde_json::to_vec(&json!({"authrequests":auth})).unwrap().as_slice());
+    f.transport.add(HttpMethod::Post,"/api/efast/v1/file/osuploadpart",Some(json!({"docid":"gns://fixture/created","rev":"upload-revision","uploadid":"upload-id","parts":"1-6"})),serde_json::to_vec(&json!({"authrequests":auth})).unwrap().as_slice());
     let response = format!(
         "--fixture\r\nContent-Type: application/xml\r\n\r\n<Complete>part-with-hyphen</Complete>\r\n--fixture\r\nContent-Type: application/json\r\n\r\n{{\"authrequest\":[\"POST\",\"{OBJECT}\",\"Authorization: object-only\"]}}\r\n--fixture--\r\n"
     );
-    f.transport.script.add(HttpMethod::Post,"/api/efast/v1/file/oscompleteupload",Some(json!({"docid":"gns://fixture/created","rev":"upload-revision","uploadid":"upload-id","partinfo":partinfo})),response.as_bytes());
-    f.transport
-        .objects
-        .lock()
-        .unwrap()
-        .push_back(ObjectStep::ok(0));
+    f.transport.add(HttpMethod::Post,"/api/efast/v1/file/oscompleteupload",Some(json!({"docid":"gns://fixture/created","rev":"upload-revision","uploadid":"upload-id","partinfo":partinfo})),response.as_bytes());
+    f.transport.push_object(ObjectStep::ok(0));
     f.end(b"{}");
     let transfer = BhpanTransfer::new();
     let p = f
@@ -142,7 +127,7 @@ async fn 分片按20_mi_b编号顺序上传并验证每片_etag合并和最终�
         .await
         .unwrap();
     f.client.bhpan_commit_write(&p.handle).await.unwrap();
-    assert_eq!(transfer.progress().bytes, length);
+    assert_eq!(transfer.progress().bytes, i64::try_from(length).unwrap());
     assert_eq!(f.transport.object_calls.load(Ordering::SeqCst), 7);
     f.finish();
 }
@@ -150,26 +135,15 @@ async fn 分片按20_mi_b编号顺序上传并验证每片_etag合并和最终�
 #[tokio::test]
 async fn 传输授权等待期间取消立即结束且不继续对象或最终登记() {
     for upload in [false, true] {
-        let mut f = Fixture::new();
         let transfer = BhpanTransfer::new();
-        f.transport.business_gate = Some(Arc::new(tokio::sync::Notify::new()));
-        // 客户端持有同一合成传输实例。
-        let mut config = RouteConfig::default();
-        config.replace_default_policy(RoutePolicy::Direct);
-        f.client = UbaaClient::with_routing(
-            f.transport.clone(),
-            f.transport.clone(),
-            FileSessionStore::new(&f.root).unwrap(),
-            config,
-            NeverProbe,
-        )
-        .unwrap();
-        {
-            let mut bhpan = f.client.lock_bhpan();
-            bhpan.binding = Some(f.client.bhpan_binding());
-            bhpan.token = Some(SecretValue::new("personal-fixture"));
-        }
-        f.parent = super::super::tests::item(&mut f.client, BhpanScope::Personal);
+        let mut f = Fixture::with_transport(Transport::default().pause_on(
+            if upload {
+                "/osbeginupload"
+            } else {
+                "/osdownload"
+            },
+            Arc::default(),
+        ));
         let calls = f.transport.business_calls.clone();
         let mut pending: std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + '_>> =
             if upload {
@@ -219,31 +193,12 @@ async fn 传输授权等待期间取消立即结束且不继续对象或最终�
 
 #[tokio::test]
 async fn 对象提前成功但正文未完整消费不能登记文件() {
-    let mut f = Fixture::new();
-    f.transport.skip_upload_body = true;
-    let mut config = RouteConfig::default();
-    config.replace_default_policy(RoutePolicy::Direct);
-    f.client = UbaaClient::with_routing(
-        f.transport.clone(),
-        f.transport.clone(),
-        FileSessionStore::new(&f.root).unwrap(),
-        config,
-        NeverProbe,
-    )
-    .unwrap();
-    {
-        let mut bhpan = f.client.lock_bhpan();
-        bhpan.binding = Some(f.client.bhpan_binding());
-        bhpan.token = Some(SecretValue::new("personal-fixture"));
-    }
-    f.parent = super::super::tests::item(&mut f.client, BhpanScope::Personal);
+    let mut transport = Transport::default();
+    transport.skip_upload_body = true;
+    let f = Fixture::with_transport(transport);
     let path = f.source(5);
     f.begin(5);
-    f.transport
-        .objects
-        .lock()
-        .unwrap()
-        .push_back(ObjectStep::ok(5));
+    f.transport.push_object(ObjectStep::ok(5));
     let p = f
         .client
         .bhpan_prepare_upload(&f.parent.handle, path, "notes.txt", BhpanTransfer::new())
@@ -266,7 +221,7 @@ async fn 开始上传明确拒绝保留原错误且对象零发送() {
     let f = Fixture::new();
     let source = f.source(5);
     f.begin(5);
-    f.transport.script.status(403);
+    f.transport.status(403);
     let transfer = BhpanTransfer::new();
     let p = f
         .client
@@ -283,7 +238,7 @@ async fn 开始上传明确拒绝保留原错误且对象零发送() {
 async fn 开始上传已有新版本时授权错误仍保留版本并停止发送() {
     let f = Fixture::new();
     let source = f.source(5);
-    f.transport.script.add(HttpMethod::Post,"/api/efast/v1/file/osbeginupload",None,br#"{"docid":"gns://fixture/created","rev":"new-u","authrequest":["POST","https://object.synthetic.invalid/upload"]}"#);
+    f.transport.add(HttpMethod::Post,"/api/efast/v1/file/osbeginupload",None,br#"{"docid":"gns://fixture/created","rev":"new-u","authrequest":["POST","https://object.synthetic.invalid/upload"]}"#);
     let p = f
         .client
         .bhpan_prepare_upload(&f.parent.handle, source, "notes.txt", BhpanTransfer::new())
@@ -353,6 +308,34 @@ async fn 等待云盘业务锁时路由代次变化拒绝普通上传和日程�
         drop(gate);
         assert!(commit.await.is_err());
         assert_eq!(fixture.transport.object_calls.load(Ordering::SeqCst), 0);
-        fixture.transport.script.done();
+        fixture.transport.done();
     }
+}
+
+#[tokio::test]
+async fn 上传已开始后最终登记409保留未知状态且不重试() {
+    let f = Fixture::new();
+    f.begin(5);
+    f.transport.push_object(ObjectStep::ok(5));
+    f.end(b"{}");
+    f.transport.status(409);
+    let p = f
+        .client
+        .bhpan_prepare_upload(
+            &f.parent.handle,
+            f.source(5),
+            "notes.txt",
+            BhpanTransfer::new(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        f.client
+            .bhpan_commit_upload_version(&p.handle)
+            .await
+            .unwrap(),
+        crate::domain::bhpan::BhpanVersionUploadOutcome::OutcomeUnknown { version: Some(_) }
+    ));
+    assert_eq!(f.transport.object_calls.load(Ordering::SeqCst), 1);
+    f.finish();
 }

@@ -20,7 +20,7 @@ pub(crate) struct Item {
     pub id: String,
     pub name: String,
     pub kind: BhpanItemKind,
-    pub bytes: Option<u64>,
+    pub bytes: Option<i64>,
     pub created: Option<i64>,
     pub modified: Option<i64>,
 }
@@ -59,7 +59,7 @@ impl WireItem {
         nonempty(&self.docid)?;
         let bytes = match (kind, self.size) {
             (BhpanItemKind::Folder, -1) => None,
-            (BhpanItemKind::File, value) if value >= 0 => Some(value.cast_unsigned()),
+            (BhpanItemKind::File, value) if value >= 0 => Some(value),
             _ => return Err(invalid()),
         };
         Ok(Item {
@@ -94,9 +94,9 @@ pub(crate) fn size(bytes: &[u8]) -> Result<BhpanSize> {
     }
     let s: Size = json(bytes)?;
     Ok(BhpanSize {
-        folders: s.dirnum,
-        files: s.filenum,
-        bytes: s.totalsize,
+        folders: s.dirnum.try_into().map_err(|_| invalid())?,
+        files: s.filenum.try_into().map_err(|_| invalid())?,
+        bytes: s.totalsize.try_into().map_err(|_| invalid())?,
     })
 }
 pub(crate) fn field(bytes: &[u8], name: &'static str) -> Result<String> {
@@ -221,7 +221,11 @@ pub(crate) fn received_share(bytes: &[u8]) -> Result<Item> {
         } else {
             BhpanItemKind::Folder
         },
-        bytes: item.size,
+        bytes: item
+            .size
+            .map(i64::try_from)
+            .transpose()
+            .map_err(|_| invalid())?,
         created: Some(date(&item.created_at)?),
         modified: Some(date(&item.modified_at)?),
     })

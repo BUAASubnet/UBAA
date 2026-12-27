@@ -100,7 +100,9 @@ export default defineConfig({
         items: [
           { text: 'iHome', link: '/features/ihome' },
           { text: '北航云盘', link: '/features/bhpan' },
+          { text: '校园邮箱', link: '/features/mail' },
           { text: '财务查询', link: '/features/finance' },
+          { text: '宿舍查询', link: '/features/dormitory' },
           { text: '空教室查询', link: '/features/classroom' },
           { text: '图书馆座位', link: '/features/libbook' },
           { text: '研讨室预约', link: '/features/cgyy' },

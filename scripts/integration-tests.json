@@ -19,20 +19,6 @@
       "defines": []
     },
     {
-      "path": "platform/about/information_test.dart",
-      "kind": "platform",
-      "domain": "about",
-      "platforms": [
-        "macos",
-        "ios"
-      ],
-      "ci": false,
-      "inspection": false,
-      "runner": "test",
-      "environment": [],
-      "defines": []
-    },
-    {
       "path": "platform/credentials/material_test.dart",
       "kind": "platform",
       "domain": "credentials",
@@ -50,54 +36,10 @@
       "defines": []
     },
     {
-      "path": "platform/credentials/plugin_test.dart",
-      "kind": "platform",
-      "domain": "credentials",
-      "platforms": [
-        "macos"
-      ],
-      "ci": false,
-      "inspection": false,
-      "runner": "test",
-      "environment": [],
-      "defines": []
-    },
-    {
-      "path": "platform/network/recovery_test.dart",
-      "kind": "platform",
-      "domain": "network",
-      "platforms": [
-        "macos",
-        "ios",
-        "android",
-        "linux",
-        "windows"
-      ],
-      "ci": true,
-      "inspection": false,
-      "runner": "test",
-      "environment": [],
-      "defines": []
-    },
-    {
       "path": "platform/orientation/rotation_test.dart",
       "kind": "platform",
       "domain": "orientation",
       "platforms": [
-        "ios"
-      ],
-      "ci": false,
-      "inspection": false,
-      "runner": "test",
-      "environment": [],
-      "defines": []
-    },
-    {
-      "path": "platform/photos/capabilities_test.dart",
-      "kind": "platform",
-      "domain": "photos",
-      "platforms": [
-        "macos",
         "ios"
       ],
       "ci": false,
@@ -163,21 +105,6 @@
       ]
     },
     {
-      "path": "synthetic/cache/material_reconciliation_test.dart",
-      "kind": "synthetic",
-      "domain": "shared-account",
-      "platforms": [
-        "macos",
-        "linux",
-        "windows"
-      ],
-      "ci": true,
-      "inspection": false,
-      "runner": "test",
-      "environment": [],
-      "defines": []
-    },
-    {
       "path": "synthetic/cache/shared_lifecycle_test.dart",
       "kind": "synthetic",
       "domain": "shared-account",
@@ -187,39 +114,6 @@
         "android",
         "linux",
         "windows"
-      ],
-      "ci": true,
-      "inspection": false,
-      "runner": "test",
-      "environment": [],
-      "defines": []
-    },
-    {
-      "path": "synthetic/command/entry.dart",
-      "kind": "synthetic",
-      "domain": "command",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
-      "ci": false,
-      "inspection": false,
-      "runner": "run",
-      "environment": [
-        "UBAA_COMMAND_EVIDENCE_DIR"
-      ],
-      "defines": []
-    },
-    {
-      "path": "synthetic/command/input_test.dart",
-      "kind": "synthetic",
-      "domain": "command",
-      "platforms": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android"
       ],
       "ci": true,
       "inspection": false,

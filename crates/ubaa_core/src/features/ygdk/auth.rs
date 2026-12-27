@@ -2,6 +2,11 @@
 
 use crate::domain::ConnectionMode;
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::features::http::{
+    self,
+    AuthRedirectStep::{Continue, Done},
+    RedirectReject,
+};
 use crate::ports::HttpRequest;
 use crate::runtime::ClientRuntime;
 
@@ -16,15 +21,20 @@ const REDIRECT_LIMIT: usize = 10;
 pub(super) async fn ensure_login(runtime: &mut ClientRuntime) -> Result<YgdkCredential> {
     super::super::require_session(runtime)?;
     let state = runtime.feature_state();
-    if let Some(value) = state.ygdk.credential() {
+    let cached_ygdk = |now: std::time::SystemTime| {
+        crate::runtime::now_seconds_at(now).ok().map_or_else(
+            || state.ygdk.credential(),
+            |ts| state.ygdk.credential_at(ts),
+        )
+    };
+    if let Some(value) = cached_ygdk(runtime.now()) {
         return Ok(value);
     }
     let _guard = state.ygdk.login_guard().await;
-    if let Some(value) = state.ygdk.credential() {
+    if let Some(value) = cached_ygdk(runtime.now()) {
         return Ok(value);
     }
     let generation = state.ygdk.generation();
-    runtime.begin_ygdk_business_login();
     let code = oauth_code(runtime, generation).await?;
     let mut url =
         url::Url::parse(&runtime.url(LOGIN_URL)?).map_err(|_| error("阳光打卡登录地址无效"))?;
@@ -36,6 +46,7 @@ pub(super) async fn ensure_login(runtime: &mut ClientRuntime) -> Result<YgdkCred
         })
         .await?;
     ensure_active_generation(runtime, generation)?;
+    crate::features::http::check_primary_auth(runtime, &response, &expected_final_url)?;
     if response.status != 200 || response.final_url != expected_final_url {
         return Err(error("阳光打卡登录失败"));
     }
@@ -51,7 +62,19 @@ pub(super) async fn ensure_login(runtime: &mut ClientRuntime) -> Result<YgdkCred
         uid,
         token: percent_decode(&token),
     };
-    if !state.ygdk.store_credential(generation, credential.clone()) {
+    let stored = match (
+        crate::runtime::now_seconds_at(runtime.now()).ok(),
+        crate::session::business_cache::BusinessScope::Ygdk.ttl_seconds(),
+    ) {
+        (Some(issued_at), Some(ttl)) => state.ygdk.store_credential_with_lease(
+            generation,
+            credential.clone(),
+            issued_at,
+            issued_at.saturating_add(ttl),
+        ),
+        _ => state.ygdk.store_credential(generation, credential.clone()),
+    };
+    if !stored {
         return Err(UbaaError::new(
             ErrorCode::InternalError,
             ErrorKind::Internal,
@@ -63,58 +86,49 @@ pub(super) async fn ensure_login(runtime: &mut ClientRuntime) -> Result<YgdkCred
 }
 
 async fn oauth_code(runtime: &mut ClientRuntime, generation: u64) -> Result<String> {
-    let mut current = OAUTH_URL.to_owned();
+    let initial = url::Url::parse(OAUTH_URL).expect("固定阳光打卡授权地址");
     let mode = runtime.mode();
-    for _ in 0..REDIRECT_LIMIT {
-        validate_oauth_target(&current, mode)?;
-        let response = runtime
-            .request_with_pre_send_check(HttpRequest::get(runtime.url(&current)?), |runtime| {
-                ensure_active_generation(runtime, generation)
-            })
-            .await?;
-        ensure_active_generation(runtime, generation)?;
-        validate_oauth_target(&response.final_url, mode)?;
-        if let Some(code) = code_from_url(&response.final_url) {
-            return Ok(code);
-        }
-        let location = response
-            .header_first("location")
-            .ok_or_else(|| error("阳光打卡登录跳转缺少目标地址"))?;
-        let base =
-            url::Url::parse(&response.final_url).map_err(|_| error("阳光打卡登录跳转地址无效"))?;
-        current = base
-            .join(location)
-            .map_err(|_| error("阳光打卡登录跳转地址无效"))?
-            .to_string();
-        validate_oauth_target(&current, mode)?;
-        if let Some(code) = code_from_url(&current) {
-            return Ok(code);
-        }
-    }
-    Err(error("阳光打卡登录跳转次数超限"))
+    http::follow_auth_redirects(
+        runtime,
+        initial,
+        &[],
+        REDIRECT_LIMIT,
+        |r| ensure_active_generation(r, generation),
+        |_, expected, response| {
+            if response.final_url != expected {
+                validate_oauth_target(&response.final_url, mode)?;
+                if let Some(code) = code_from_url(&response.final_url) {
+                    return Ok(Done(code));
+                }
+            }
+            if !http::is_redirect_status(response.status) {
+                return Err(error("阳光打卡登录跳转缺少目标地址"));
+            }
+            let next =
+                http::response_redirect_url(response, mode, false).map_err(
+                    |reason| match reason {
+                        RedirectReject::MissingLocation => error("阳光打卡登录跳转缺少目标地址"),
+                        RedirectReject::InvalidUrl => error("阳光打卡登录跳转地址无效"),
+                        _ => error("阳光打卡登录跳转目标未通过验证"),
+                    },
+                )?;
+            if !is_oauth_upstream(&next) {
+                return Err(error("阳光打卡登录跳转目标未通过验证"));
+            }
+            if let Some(code) = code_from_url(next.as_str()) {
+                return Ok(Done(code));
+            }
+            Ok(Continue(next))
+        },
+    )
+    .await?
+    .ok_or_else(|| error("阳光打卡登录跳转次数超限"))
 }
 
 pub(super) fn validate_oauth_target(raw: &str, mode: ConnectionMode) -> Result<()> {
-    let parsed = url::Url::parse(raw).map_err(|_| error("阳光打卡登录跳转地址无效"))?;
-    let is_gateway = parsed.host_str().is_some_and(|host| {
-        host.trim_end_matches('.')
-            .eq_ignore_ascii_case("d.buaa.edu.cn")
-    });
-    let valid = if is_gateway {
-        if mode != ConnectionMode::WebVpn || !crate::connection::is_valid_webvpn_gateway(&parsed) {
-            false
-        } else {
-            // 网关本身安全不等于其编码的上游安全。先解包，再检查内层
-            // authority，防止自定义端口或用户信息借助 WebVPN 外壳进入请求。
-            crate::connection::from_webvpn_url(raw)
-                .ok()
-                .and_then(|decoded| url::Url::parse(&decoded).ok())
-                .is_some_and(|decoded| is_oauth_upstream(&decoded))
-        }
-    } else {
-        is_oauth_upstream(&parsed)
-    };
-    if valid {
+    let parsed = http::unwrap_route_target(raw, mode)
+        .map_err(|_| error("阳光打卡登录跳转目标未通过验证"))?;
+    if is_oauth_upstream(&parsed) {
         Ok(())
     } else {
         Err(error("阳光打卡登录跳转目标未通过验证"))
@@ -154,9 +168,10 @@ pub(super) fn code_from_url(raw: &str) -> Option<String> {
 }
 
 pub(super) fn percent_decode(value: &str) -> String {
-    // 冻结 Ktor 解码只处理百分号，不将 + 当空格，也不将值中的 & 当分隔符。
-    let encoded = format!("value={}", value.replace('&', "%26").replace('+', "%2B"));
-    url::form_urlencoded::parse(encoded.as_bytes())
-        .next()
-        .map_or_else(|| value.to_owned(), |(_, v)| v.into_owned())
+    let decoded = percent_encoding::percent_decode_str(value);
+    decoded
+        .clone()
+        .decode_utf8()
+        .unwrap_or_else(|_| decoded.decode_utf8_lossy())
+        .into_owned()
 }

@@ -3,21 +3,20 @@ part of 'backend.dart';
 /// 显式合成巡检宿主；不创建真实客户端，也不读取本机账号。
 Widget createInspectionApp({
   String state = 'normal',
+  LocalAccount? initialAccount = const LocalAccount(
+    id: '2020000099',
+    username: '2020000099',
+  ),
   Set<FeatureId>? failingReads,
   Future<void> Function()? beforeRead,
 }) => UbaaFlutterApp(
   preferenceValues: acceptedPrivacyPreferences(),
-  backend: _InspectionBackend(
+  backend: createInspectionAdapter(
     state: state,
     failingReads: failingReads,
     beforeRead: beforeRead,
   ),
-  localAccountStore: MemoryLocalAccountStore(
-    initialAccount: const LocalAccount(
-      id: '2020000099',
-      username: '2020000099',
-    ),
-  ),
+  localAccountStore: MemoryLocalAccountStore(initialAccount: initialAccount),
   credentialVault: MemoryCredentialVault(),
   media: UbaaHostMedia(
     permissionGateway: MemoryPermissionGateway(

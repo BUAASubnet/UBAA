@@ -40,5 +40,5 @@ pub(super) async fn fetch(
     transport::fetch(runtime, term).await
 }
 
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(all(test, feature = "test-support"))]
 mod network_tests;

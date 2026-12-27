@@ -1,5 +1,6 @@
 //! 财务收入的最小展示投影，不包含银行卡、证件或认证材料。
 use serde::{Deserialize, Serialize};
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FinanceIncome {
@@ -27,9 +28,50 @@ impl std::fmt::Debug for FinanceIncome {
     }
 }
 /// 完整读取本次接口返回范围，不声明银行到账或全部历史覆盖。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FinanceIncomes {
     pub entries: Vec<FinanceIncome>,
+    pub total: u32,
+}
+
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FinanceReimbursementStatus {
+    Success,
+    Failed,
+    Unknown,
+}
+
+/// 报销款明细，报销金额不计入学生收入。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinancePrivateReimbursement {
+    pub id: String,
+    pub voucher_date: Option<String>,
+    pub voucher_number: Option<String>,
+    pub entry_number: String,
+    pub summary: Option<String>,
+    pub balance_cents: Option<i64>,
+    pub counterparty: Option<String>,
+    pub counterparty_bank: Option<String>,
+    pub status: FinanceReimbursementStatus,
+    pub status_text: Option<String>,
+}
+impl std::fmt::Debug for FinancePrivateReimbursement {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FinancePrivateReimbursement([已隐藏])")
+    }
+}
+
+/// 本次查询范围内的全部报销记录，与学生收入分开统计。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinancePrivateReimbursements {
+    pub entries: Vec<FinancePrivateReimbursement>,
     pub total: u32,
 }

@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../bridge/bridge_adapter.dart';
 import '../controller/error_mapper.dart';
@@ -16,6 +16,7 @@ final class HomeTodoCoordinator {
     required DateTime Function() now,
     required String? Function() accountId,
     required AccountScope Function() accountScope,
+    Week? Function()? bootstrapCurrentWeek,
     required ({BridgeSessionClient? client, int generation, bool disposed})
     Function()
     session,
@@ -28,6 +29,7 @@ final class HomeTodoCoordinator {
   }) : _now = now,
        _accountId = accountId,
        _accountScope = accountScope,
+       _bootstrapCurrentWeek = bootstrapCurrentWeek,
        _session = session,
        _refreshCoreSlot = refreshCoreSlot;
 
@@ -35,6 +37,7 @@ final class HomeTodoCoordinator {
   final DateTime Function() _now;
   final String? Function() _accountId;
   final AccountScope Function() _accountScope;
+  final Week? Function()? _bootstrapCurrentWeek;
   final ({BridgeSessionClient? client, int generation, bool disposed})
   Function()
   _session;
@@ -46,16 +49,36 @@ final class HomeTodoCoordinator {
   _refreshCoreSlot;
 
   final _readiness = ValueNotifier(HomeTodosReadiness.waiting);
+  AgendaService? _agendaService;
+  AgendaFailure? _agendaOpenFailure;
   int _loadsInFlight = 0;
   int _projectionInput = 0;
   Future<void>? _queuedProjection;
   bool _homeVisible = false;
   YgdkReminderSettings _ygdkReminder = const YgdkReminderSettings();
+  List<AgendaSource> _bootstrapSources = const <AgendaSource>[];
+  DateTime? _bootstrapEmptyAt;
 
   ResourceSlot<List<HomeTodo>> get _homeTodos =>
       _coreSlots[CoreSlotId.homeTodos]! as ResourceSlot<List<HomeTodo>>;
 
   ValueListenable<HomeTodosReadiness> get readiness => _readiness;
+  AgendaService? get agendaService => _agendaService;
+
+  // 只有当前账号的打开操作结束后宿主才回报结果。未回报与打开失败要分开。
+  set agendaService(AgendaService? service) => setAgendaService(service);
+
+  void setAgendaService(AgendaService? service, {AgendaFailure? failure}) {
+    invalidateInputs();
+    _agendaService = service;
+    _agendaOpenFailure = service == null
+        ? (failure ?? AgendaFailure.inactive)
+        : null;
+  }
+
+  bool get _needsAgendaStore =>
+      _agendaService == null && _session().client?.agendaBackend != null;
+
   bool get isHomeVisible => _homeVisible;
   void setHomeVisible(bool visible) => _homeVisible = visible;
   void setReminderSettings(YgdkReminderSettings settings) {
@@ -70,14 +93,68 @@ final class HomeTodoCoordinator {
   }
 
   void seedFromBootstrap(BootstrapData snapshot, DateTime at) {
-    if (snapshot.homeOverlayFailure != null) {
-      _homeTodos.recordFailure(homeOverlayIssue);
+    _bootstrapSources = const <AgendaSource>[];
+    _bootstrapEmptyAt = null;
+    if (snapshot.homeOverlayFailure case final failure?) {
+      _homeTodos.recordFailure(agendaOverlayIssue(failure));
       updateReadiness();
     } else if (snapshot.homeTodos.isNotEmpty) {
       _homeTodos.seed(snapshot.homeTodos, updatedAt: at, stale: false);
       _readiness.value = HomeTodosReadiness.cached;
+    } else if (snapshot.homeSources.isNotEmpty) {
+      _bootstrapSources = snapshot.homeSources;
+      _bootstrapEmptyAt = at;
+      if (_hasConfirmedBootstrapEmptyTodos()) {
+        _homeTodos.seed(const <HomeTodo>[], updatedAt: at, stale: false);
+        _readiness.value = HomeTodosReadiness.cached;
+      }
     }
   }
+
+  bool _hasConfirmedBootstrapEmptyTodos() {
+    if (_bootstrapEmptyAt == null || _bootstrapSources.isEmpty) return false;
+    final required = _requiredBootstrapFeatures(_accountScope());
+    if (required.isEmpty) return false;
+    if (required.contains(AgendaFeature.ygdk) &&
+        _bootstrapCurrentWeek?.call() == null &&
+        !_coreSlots[CoreSlotId.scheduleWeeks]!.value.hasData) {
+      return false;
+    }
+    final byFeature = <AgendaFeature, AgendaSource>{
+      for (final source in _bootstrapSources) source.feature: source,
+    };
+    for (final feature in required) {
+      final source = byFeature[feature];
+      if (source == null || !_isBootstrapSourceObservedComplete(source)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static bool _isBootstrapSourceObservedComplete(AgendaSource source) =>
+      source.observations.isNotEmpty &&
+      source.missingScopes.isEmpty &&
+      source.unprojectableCount == 0 &&
+      source.observations.every(
+        (obs) =>
+            obs.completeness == AgendaCompleteness.complete &&
+            obs.lastAttemptSucceeded,
+      );
+
+  static Set<AgendaFeature> _requiredBootstrapFeatures(AccountScope scope) => {
+    for (final id in filterSlotsForAccountScope(kHomeTodoSourceSlots, scope))
+      switch (id) {
+        CoreSlotId.spocAssignments => AgendaFeature.spoc,
+        CoreSlotId.judgeSummaries => AgendaFeature.judge,
+        CoreSlotId.ygdk => AgendaFeature.ygdk,
+        CoreSlotId.signinToday => AgendaFeature.signin,
+        CoreSlotId.cgyyOrders => AgendaFeature.cgyy,
+        CoreSlotId.bykcChosen => AgendaFeature.bykc,
+        CoreSlotId.exams => AgendaFeature.exam,
+        _ => null,
+      },
+  }.nonNulls.toSet();
 
   Future<void> recomputeLocal() async {
     final (:client, :generation, :disposed) = _session();
@@ -127,11 +204,46 @@ final class HomeTodoCoordinator {
   }
 
   void updateReadiness() {
-    _readiness.value = homeReadinessFromSlots(
+    final confirmedBootstrapEmpty =
+        _homeTodos.value.issue == null && _hasConfirmedBootstrapEmptyTodos();
+    void applyBootstrapEmpty() {
+      if (!_homeTodos.value.hasData) {
+        _homeTodos.seed(
+          const <HomeTodo>[],
+          updatedAt: _bootstrapEmptyAt!,
+          stale: false,
+        );
+      }
+      _readiness.value = HomeTodosReadiness.cached;
+    }
+
+    // 缓存中的待办（含已确认的空待办快照）可以继续显示，但新的学校数据不能替代本机日程核对。
+    if (_needsAgendaStore &&
+        (_homeTodos.value.data?.isNotEmpty == true ||
+            confirmedBootstrapEmpty)) {
+      if (confirmedBootstrapEmpty) {
+        applyBootstrapEmpty();
+      } else {
+        _readiness.value = HomeTodosReadiness.cached;
+      }
+      return;
+    }
+    final next = homeReadinessFromSlots(
       _coreSlots,
       _accountScope(),
       _homeTodos.value,
     );
+    if (next == HomeTodosReadiness.settled) {
+      _bootstrapSources = const <AgendaSource>[];
+      _bootstrapEmptyAt = null;
+      _readiness.value = next;
+      return;
+    }
+    if (confirmedBootstrapEmpty) {
+      applyBootstrapEmpty();
+      return;
+    }
+    _readiness.value = next;
   }
 
   Future<void> queueProjection(BridgeSessionClient client, int epoch) =>
@@ -148,19 +260,29 @@ final class HomeTodoCoordinator {
   }) async {
     final input = ++_projectionInput;
     bool isCurrent() => _isCurrent(epoch) && input == _projectionInput;
+    if (_needsAgendaStore) {
+      if (_agendaOpenFailure != null && _homeTodos.value.issue == null) {
+        _homeTodos.recordFailure(agendaOverlayIssue(_agendaOpenFailure!));
+      }
+      if (_loadsInFlight == 0) updateReadiness();
+      return;
+    }
     final request = buildHomeTodoRequestFromSlots(
       _coreSlots,
       now: _now(),
       accountId: _accountId(),
       accountScope: _accountScope(),
       reminder: _ygdkReminder,
+      fallbackCurrentWeek: _bootstrapCurrentWeek?.call(),
     );
     try {
       final projection = await client.projectHomeTodos(request: request);
       if (!isCurrent()) return;
-      if (projection?.overlayFailure != null) {
-        _homeTodos.recordFailure(homeOverlayIssue);
+      if (projection?.overlayFailure case final failure?) {
+        _homeTodos.recordFailure(agendaOverlayIssue(failure));
       } else if (projection != null) {
+        _bootstrapSources = const <AgendaSource>[];
+        _bootstrapEmptyAt = null;
         final previous = _homeTodos.value;
         final at = homeObservationTime(_coreSlots, _accountScope());
         _homeTodos.seed(
@@ -176,6 +298,8 @@ final class HomeTodoCoordinator {
             : await client.readLocalCoreSlot(CoreSlotId.homeTodos);
         if (!isCurrent()) return;
         if (fallback is List<HomeTodo>) {
+          _bootstrapSources = const <AgendaSource>[];
+          _bootstrapEmptyAt = null;
           _homeTodos.seed(
             fallback,
             updatedAt: _homeTodos.value.updatedAt ?? _now(),
@@ -191,6 +315,8 @@ final class HomeTodoCoordinator {
 
   void reset() {
     _clearPending();
+    _bootstrapSources = const <AgendaSource>[];
+    _bootstrapEmptyAt = null;
     _readiness.value = HomeTodosReadiness.waiting;
   }
 

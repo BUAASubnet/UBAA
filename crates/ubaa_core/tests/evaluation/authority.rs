@@ -14,7 +14,7 @@ fn preflight_and_commit_each_rebuild_the_complete_authority_chain() {
         .course_rounds
         .push(vec![course_row("course-1", Some("teacher-1"), &json!(0))]);
     let transport = EvaluationMock::new(scenario);
-    let (mut client, root) = route_client("double-fresh", transport.clone());
+    let (client, root) = route_client("double-fresh", transport.clone());
     let request = EvaluationSubmitCoursesRequest {
         targets: vec![target("course-1", Some("teacher-1"))],
     };
@@ -64,7 +64,7 @@ fn commit_does_not_reuse_preflight_authority() {
         .course_rounds
         .push(vec![course_row("course-1", Some("teacher-1"), &json!(1))]);
     let transport = EvaluationMock::new(scenario);
-    let (mut client, root) = route_client("fresh-change", transport.clone());
+    let (client, root) = route_client("fresh-change", transport.clone());
     let request = EvaluationSubmitCoursesRequest {
         targets: vec![target("course-1", Some("teacher-1"))],
     };
@@ -94,7 +94,7 @@ fn duplicate_identity_across_repeated_tasks_or_forms_is_unknown_for_every_row() 
         scenario.task_repetitions = tasks;
         scenario.form_repetitions = forms;
         let transport = EvaluationMock::new(scenario);
-        let (mut client, root) = route_client(label, transport);
+        let (client, root) = route_client(label, transport);
 
         let response = runtime().block_on(client.evaluation_all()).unwrap().data;
 
@@ -115,7 +115,7 @@ fn a_course_row_that_conflicts_with_its_task_or_form_parent_is_unknown() {
     let mut scenario = Scenario::one_course();
     scenario.course_rounds = vec![vec![conflicting]];
     let transport = EvaluationMock::new(scenario);
-    let (mut client, root) = route_client("parent-conflict", transport);
+    let (client, root) = route_client("parent-conflict", transport);
 
     let response = runtime().block_on(client.evaluation_all()).unwrap().data;
 

@@ -19,8 +19,7 @@ PATTERNS = tuple(re.compile(pattern) for pattern in (
     rb"data:image/(png|jpe?g|gif);base64,[A-Za-z0-9+/]{24,}={0,2}",
     rb"gh[pousr]_[A-Za-z0-9]{36,}",
     rb"AKIA[0-9A-Z]{16}",
-    # 只接受 <private-evidence>/ 等逻辑占位；不豁免任何用户名或归档目录。
-    rb"(?<![A-Za-z0-9_./-])(?:file://)?/(?:Users|home)/[^\s/\\\"'`]+",
+    rb"(?<![A-Za-z0-9_./-])(?:file://)?/(?:Users|home)/(?!<[\w-]+>(?:/|\s|$))[^\s/\\\"'`]+",
     rb"(?i)\b[A-Z]:[\\/]+Users[\\/]+[^\s\\/\"'`]+",
 ))
 

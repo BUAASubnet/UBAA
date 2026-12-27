@@ -10,9 +10,11 @@ mod sqlite;
 mod state;
 mod transport;
 mod types;
+mod updater;
 mod upload;
 mod version;
 
+pub use bootstrap::AppUpdateCheckError;
 pub use bootstrap_response::{
     AppAnnouncement, AppAnnouncementLevel, AppBootstrapView, AppUpdateStatus, AppUpdateView,
 };
@@ -21,6 +23,10 @@ pub use queue::{BatchDisposition, FrozenBatch};
 pub use service::{AppService, ConfirmedAccount};
 pub use state::{AppServiceState, Consent};
 pub use types::*;
+pub use updater::{
+    UpdateActiveSource, UpdateAsset, UpdateBhpanSource, UpdateDownloadError, UpdateDownloadEvent,
+    UpdateDownloadSource, UpdateManifest,
+};
 pub use upload::{EraseAttempt, UploadAttempt};
 
 /// Core 与应用服务 Worker 交换的接口载荷版本。

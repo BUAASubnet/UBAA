@@ -3,11 +3,10 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, SessionSnapshot, SessionStore,
-    from_webvpn_url, to_webvpn_url,
+    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, from_webvpn_url, to_webvpn_url,
 };
 use ubaa_core::facade::{
-    ConnectionMode, ErrorCode, ErrorKind, LibBookReserveRequest, Result, RouteClient, UbaaError,
+    ConnectionMode, ErrorCode, ErrorKind, LibBookReserveRequest, Result, UbaaError,
 };
 
 const AREA_ID: &str = "area-safe";
@@ -20,7 +19,7 @@ const END_TIME: &str = "10:00";
 #[test]
 fn 图书馆预约仅在唯一目标明确允许时新鲜复核并发送一次() {
     let scenario = allowed_scenario();
-    let (mut client, root) = client_for("allowed", scenario.clone());
+    let (client, root) = client_for("allowed", scenario.clone());
 
     let result = runtime()
         .block_on(client.libbook_reserve(reserve_request()))
@@ -75,7 +74,7 @@ fn 图书馆预约按冻结实现生成_direct_与_webvpn_请求头() {
             ConnectionMode::Direct => "headers-direct",
             ConnectionMode::WebVpn => "headers-webvpn",
         };
-        let (mut client, root) = client_for_mode(case, mode, scenario.clone());
+        let (client, root) = client_for_mode(case, mode, scenario.clone());
 
         let result = runtime()
             .block_on(client.libbook_reserve(reserve_request()))
@@ -137,7 +136,7 @@ fn 图书馆预约目标日期非首日时仍只使用该日时段() {
         )],
         [allowed_seats()],
     );
-    let (mut client, root) = client_for("target-day-not-first", scenario.clone());
+    let (client, root) = client_for("target-day-not-first", scenario.clone());
 
     let result = runtime()
         .block_on(client.libbook_reserve(reserve_request()))
@@ -181,13 +180,17 @@ fn 图书馆预约拒绝_denied_与_unknown_资格且不越过写边界() {
 
     for (case, seats, code, retryable) in cases {
         let scenario = Scenario::new([allowed_area_detail()], [seats]);
-        let (mut client, root) = client_for(case, scenario.clone());
+        let (client, root) = client_for(case, scenario.clone());
 
         let error = runtime()
             .block_on(client.libbook_reserve(reserve_request()))
             .expect_err("非 allowed 资格必须安全拒绝");
 
-        assert_eq!((error.code, error.retryable), (code, retryable), "{case}");
+        assert_eq!(
+            (error.error.code, error.error.retryable),
+            (code, retryable),
+            "{case}"
+        );
         assert_eq!(scenario.path_count("/v4/Space/map"), 1, "{case}");
         assert_eq!(scenario.path_count("/v4/Space/seat"), 1, "{case}");
         assert_eq!(scenario.confirm_count(), 0, "{case}");
@@ -266,13 +269,17 @@ fn 图书馆预约拒绝缺失或重复的时段与座位目标() {
 
     for (case, detail, seats, code, retryable, expected_seat_reads) in cases {
         let scenario = Scenario::new([detail], [seats]);
-        let (mut client, root) = client_for(case, scenario.clone());
+        let (client, root) = client_for(case, scenario.clone());
 
         let error = runtime()
             .block_on(client.libbook_reserve(reserve_request()))
             .expect_err("目标不唯一或不存在时必须安全拒绝");
 
-        assert_eq!((error.code, error.retryable), (code, retryable), "{case}");
+        assert_eq!(
+            (error.error.code, error.error.retryable),
+            (code, retryable),
+            "{case}"
+        );
         assert_eq!(scenario.path_count("/v4/Space/map"), 1, "{case}");
         assert_eq!(
             scenario.path_count("/v4/Space/seat"),
@@ -295,7 +302,7 @@ fn 显式预检通过后提交仍会重新读取并拒绝资格漂移() {
             seat_response(r#"{"id":"seat-safe","status":2}"#),
         ],
     );
-    let (mut client, root) = client_for("fresh-preflight", scenario.clone());
+    let (client, root) = client_for("fresh-preflight", scenario.clone());
     let request = reserve_request();
     let runtime = runtime();
 
@@ -316,7 +323,7 @@ fn 显式预检通过后提交仍会重新读取并拒绝资格漂移() {
         .expect_err("commit 不得复用 prepare 阶段的旧资格");
 
     assert_eq!(
-        (error.code, error.retryable),
+        (error.error.code, error.error.retryable),
         (ErrorCode::InvalidInput, true)
     );
     assert_eq!(scenario.path_count("/v4/Space/map"), 2);
@@ -331,7 +338,7 @@ fn 图书馆预约保留确定业务_false_且不重放() {
         200,
         r#"{"code":1,"data":{"success":false,"message":"预约条件已变化"}}"#.into(),
     ));
-    let (mut client, root) = client_for("business-false", scenario.clone());
+    let (client, root) = client_for("business-false", scenario.clone());
 
     let result = runtime()
         .block_on(client.libbook_reserve(reserve_request()))
@@ -350,7 +357,7 @@ fn 图书馆预约冻结失败消息不得被显式_success_true_覆盖() {
         200,
         r#"{"code":1,"message":"预约失败","data":{"success":true}}"#.into(),
     ));
-    let (mut client, root) = client_for("negative-message-conflict", scenario.clone());
+    let (client, root) = client_for("negative-message-conflict", scenario.clone());
 
     let result = runtime()
         .block_on(client.libbook_reserve(reserve_request()))
@@ -420,7 +427,7 @@ fn 图书馆预约发送后歧义统一为_outcome_unknown_且_confirm_只发送
 
     for (case, submit) in cases {
         let scenario = allowed_scenario().with_submit(submit);
-        let (mut client, root) = client_for(case, scenario.clone());
+        let (client, root) = client_for(case, scenario.clone());
 
         let error = runtime()
             .block_on(client.libbook_reserve(reserve_request()))
@@ -432,7 +439,7 @@ fn 图书馆预约发送后歧义统一为_outcome_unknown_且_confirm_只发送
             ErrorCode::OutcomeUnknown
         };
         assert_eq!(
-            (error.code, error.retryable),
+            (error.error.code, error.error.retryable),
             (expected_code, false),
             "{case}"
         );
@@ -487,7 +494,10 @@ fn runtime() -> tokio::runtime::Runtime {
         .expect("创建测试 runtime")
 }
 
-fn client_for(name: &str, scenario: Scenario) -> (RouteClient, std::path::PathBuf) {
+fn client_for(
+    name: &str,
+    scenario: Scenario,
+) -> (ubaa_core::facade::UbaaClient, std::path::PathBuf) {
     client_for_mode(name, ConnectionMode::Direct, scenario)
 }
 
@@ -495,11 +505,17 @@ fn client_for_mode(
     name: &str,
     mode: ConnectionMode,
     scenario: Scenario,
-) -> (RouteClient, std::path::PathBuf) {
+) -> (ubaa_core::facade::UbaaClient, std::path::PathBuf) {
     let root = test_root(name);
     let store = FileSessionStore::new(&root).expect("创建会话存储");
-    store.save(&ready_session(mode)).expect("写入脱敏会话");
-    let client = RouteClient::with_transport(mode, scenario, store).expect("创建图书馆客户端");
+    store.save_dual(&ready_session(mode)).expect("写入脱敏会话");
+    let client = {
+        let http = scenario;
+        let client = ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store)
+            .expect("创建图书馆客户端");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(mode));
+        client
+    };
     (client, root)
 }
 
@@ -513,12 +529,21 @@ fn test_root(name: &str) -> std::path::PathBuf {
     root
 }
 
-fn ready_session(mode: ConnectionMode) -> SessionSnapshot {
-    SessionSnapshot {
-        mode,
-        cookies: Vec::new(),
-        authenticated_at: 1_000,
-        last_activity: 1_001,
+fn ready_session(mode: ConnectionMode) -> ubaa_core::facade::testing::DualSessionSnapshot {
+    {
+        let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
+            cookies: Vec::new(),
+            authenticated_at: 1_000,
+            last_activity: 1_001,
+        };
+        match mode {
+            ConnectionMode::Direct => {
+                ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+            }
+            ConnectionMode::WebVpn => {
+                ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+            }
+        }
     }
 }
 
@@ -685,11 +710,11 @@ fn 非预约时段在座位查询与写请求之前拒绝() {
         .replace("00:00", closed_window)
         .replace("23:59", closed_window);
     let scenario = Scenario::new([detail], [allowed_seats()]);
-    let (mut client, root) = client_for("outside-hours", scenario.clone());
+    let (client, root) = client_for("outside-hours", scenario.clone());
     let error = runtime()
         .block_on(client.libbook_reserve(reserve_request()))
         .unwrap_err();
-    assert_eq!(error.code, ErrorCode::BusinessUnavailable);
+    assert_eq!(error.error.code, ErrorCode::BusinessUnavailable);
     assert_eq!(scenario.confirm_count(), 0);
     assert!(!paths(&scenario.requests()).contains(&"/v4/Space/seat".to_owned()));
     cleanup(root);
@@ -704,7 +729,7 @@ fn 预约准备后窗口关闭则提交重新核对并拒绝() {
         .replace("00:00", closed_window)
         .replace("23:59", closed_window);
     let scenario = Scenario::new([allowed_area_detail(), closed], [allowed_seats()]);
-    let (mut client, root) = client_for("window-closed-after-prepare", scenario.clone());
+    let (client, root) = client_for("window-closed-after-prepare", scenario.clone());
     let request = reserve_request();
     let runtime = runtime();
     runtime
@@ -713,7 +738,7 @@ fn 预约准备后窗口关闭则提交重新核对并拒绝() {
     let error = runtime
         .block_on(client.libbook_reserve(request))
         .unwrap_err();
-    assert_eq!(error.code, ErrorCode::BusinessUnavailable);
+    assert_eq!(error.error.code, ErrorCode::BusinessUnavailable);
     assert_eq!(scenario.path_count("/v4/Space/map"), 2);
     assert_eq!(scenario.path_count("/v4/Space/seat"), 1);
     assert_eq!(scenario.confirm_count(), 0);

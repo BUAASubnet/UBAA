@@ -1,5 +1,5 @@
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 /// 课堂演示资料只用于页面与 Widget 测试，媒体地址不会连接外部服务。
 final class DemoClassroomService implements ClassroomService, SpocFilesService {
@@ -40,7 +40,7 @@ final class DemoClassroomService implements ClassroomService, SpocFilesService {
   );
 
   @override
-  Future<SpocRead<List<SpocCourse>>> courses() async => (
+  Future<ReadResult<List<SpocCourse>>> courses() async => ReadResult(
     data: const [
       SpocCourse(
         courseId: _kcid,
@@ -49,25 +49,25 @@ final class DemoClassroomService implements ClassroomService, SpocFilesService {
         courseCode: 'DEMO000001',
       ),
     ],
-    route: ConnectionMode.direct,
+    resolvedRoute: ConnectionMode.direct,
   );
 
   @override
-  Future<ClassroomRead<ClassroomCatalog>> catalog(String kcid) async {
+  Future<ReadResult<ClassroomCatalog>> catalog(String kcid) async {
     if (kcid != _kcid) throw const BackendException(UbaaErrorCode.invalidInput);
-    return (data: _catalog, route: ConnectionMode.direct);
+    return ReadResult(data: _catalog, resolvedRoute: ConnectionMode.direct);
   }
 
   @override
-  Future<ClassroomRead<ClassroomSession>> session(
+  Future<ReadResult<ClassroomSession>> session(
     String courseId,
     String subId,
   ) async {
     if (courseId == _courseId) {
       for (final period in _catalog.sessions) {
         if (period.subId != subId) continue;
-        return (
-          route: ConnectionMode.direct,
+        return ReadResult(
+          resolvedRoute: ConnectionMode.direct,
           data: ClassroomSession(
             title: period.title,
             startSecs: period.startSecs,
@@ -117,13 +117,13 @@ final class DemoClassroomService implements ClassroomService, SpocFilesService {
   }
 
   @override
-  Future<ClassroomRead<ClassroomTranscript>> transcript(
+  Future<ReadResult<ClassroomTranscript>> transcript(
     String subId,
     String resourceGuid,
   ) async {
     _requireReplay(subId, resourceGuid);
-    return (
-      route: ConnectionMode.direct,
+    return ReadResult(
+      resolvedRoute: ConnectionMode.direct,
       data: const ClassroomTranscript(
         segments: [
           ClassroomTranscriptSegment(
@@ -142,13 +142,13 @@ final class DemoClassroomService implements ClassroomService, SpocFilesService {
   }
 
   @override
-  Future<ClassroomRead<ClassroomSummary>> summary(
+  Future<ReadResult<ClassroomSummary>> summary(
     String subId,
     String resourceGuid,
   ) async {
     _requireReplay(subId, resourceGuid);
-    return (
-      route: ConnectionMode.direct,
+    return ReadResult(
+      resolvedRoute: ConnectionMode.direct,
       data: const ClassroomSummary(
         summary: '本节展示课堂回放与资料时间轴。',
         keywords: ['回放', '时间轴'],
@@ -172,7 +172,7 @@ final class DemoClassroomService implements ClassroomService, SpocFilesService {
   }
 
   @override
-  Future<ClassroomRead<ClassroomSlides>> slides(
+  Future<ReadResult<ClassroomSlides>> slides(
     String courseId,
     String subId,
     String resourceGuid,
@@ -181,8 +181,8 @@ final class DemoClassroomService implements ClassroomService, SpocFilesService {
       throw const BackendException(UbaaErrorCode.invalidInput);
     }
     _requireReplay(subId, resourceGuid);
-    return (
-      route: ConnectionMode.direct,
+    return ReadResult(
+      resolvedRoute: ConnectionMode.direct,
       data: const ClassroomSlides(
         slides: [
           ClassroomSlide(
@@ -196,20 +196,30 @@ final class DemoClassroomService implements ClassroomService, SpocFilesService {
   }
 
   @override
-  Future<SpocRead<List<SpocCourseFile>>> courseFiles(
+  Future<ReadResult<List<SpocCourseFile>>> courseFiles(
     String courseId, {
     String? folderId,
-  }) async => (data: const <SpocCourseFile>[], route: ConnectionMode.direct);
+  }) async => ReadResult(
+    data: const <SpocCourseFile>[],
+    resolvedRoute: ConnectionMode.direct,
+  );
 
   @override
-  Future<SpocRead<SpocDownloadReceipt>> downloadAssignmentFile(
+  Future<ReadResult<SpocDownloadReceipt>> downloadAssignmentFile(
     SpocSubmittedFile file,
     String destPath,
   ) async => throw const BackendException(UbaaErrorCode.unsupported);
 
   @override
-  Future<SpocRead<SpocDownloadReceipt>> downloadCourseFile(
+  Future<ReadResult<SpocDownloadReceipt>> downloadCourseFile(
     SpocCourseFile file,
     String destPath,
+  ) async => throw const BackendException(UbaaErrorCode.unsupported);
+
+  @override
+  Future<ReadResult<SpocDownloadReceipt>> downloadCourseZip(
+    List<String> ids,
+    String destPath,
+    SpocZipTransfer onTransfer,
   ) async => throw const BackendException(UbaaErrorCode.unsupported);
 }

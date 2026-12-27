@@ -4,14 +4,36 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import '../mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `from_core`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `download_message`, `failed`, `from_core`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `try_from`
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeUpdateDownloadEvent>>
+abstract class BridgeUpdateDownloadEvent implements RustOpaqueInterface {
+  bool get canFallbackMirror;
+
+  String? get code;
+
+  int? get downloadedBytes;
+
+  String? get filePath;
+
+  BridgeUpdateDownloadEventKind get kind;
+
+  String? get message;
+
+  UpdateActiveSource? get source;
+
+  int? get speedBytesPerSec;
+
+  int? get totalBytes;
+}
 
 class BridgeAppAnnouncement {
   final String id;
-  final BridgeAppAnnouncementLevel level;
+  final AppAnnouncementLevel level;
   final String title;
   final String body;
   final String? linkUrl;
@@ -60,13 +82,7 @@ class BridgeAppAnnouncement {
           endsAt == other.endsAt;
 }
 
-enum BridgeAppAnnouncementLevel { popup, banner }
-
-enum BridgeAppServiceConsent { unasked, agreed, reconsentRequired, basic }
-
-enum BridgeAppServiceEraseOutcome { succeeded, pending, unavailable }
-
-enum BridgeAppServicePlatform { android, ios, ohos, macos, windows, linux }
+enum BridgeAppServiceConsent { unasked, agreed, reconsentRequired }
 
 class BridgeAppServiceState {
   final bool available;
@@ -123,10 +139,8 @@ class BridgeAppServiceState {
           announcements == other.announcements;
 }
 
-enum BridgeAppServiceSurface { gui, command }
-
 class BridgeAppServiceUpload {
-  final BridgeAppServiceEraseOutcome erase;
+  final EraseAttempt erase;
   final int batchesSent;
 
   const BridgeAppServiceUpload({
@@ -147,13 +161,14 @@ class BridgeAppServiceUpload {
 }
 
 class BridgeAppUpdate {
-  final BridgeAppUpdateStatus status;
+  final AppUpdateStatus status;
   final String? latestVersion;
   final String? minSupportedVersion;
   final String? url;
   final String? releaseNotes;
   final bool gateActive;
   final bool availableDismissed;
+  final int? firstSeenAgeHours;
 
   const BridgeAppUpdate({
     required this.status,
@@ -163,6 +178,7 @@ class BridgeAppUpdate {
     this.releaseNotes,
     required this.gateActive,
     required this.availableDismissed,
+    this.firstSeenAgeHours,
   });
 
   @override
@@ -173,7 +189,8 @@ class BridgeAppUpdate {
       url.hashCode ^
       releaseNotes.hashCode ^
       gateActive.hashCode ^
-      availableDismissed.hashCode;
+      availableDismissed.hashCode ^
+      firstSeenAgeHours.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -186,74 +203,58 @@ class BridgeAppUpdate {
           url == other.url &&
           releaseNotes == other.releaseNotes &&
           gateActive == other.gateActive &&
-          availableDismissed == other.availableDismissed;
+          availableDismissed == other.availableDismissed &&
+          firstSeenAgeHours == other.firstSeenAgeHours;
 }
 
-/// 启动配置的更新判断，未知服务端状态归为 Unknown。
-enum BridgeAppUpdateStatus {
-  upToDate,
-  updateAvailable,
-  updateRequired,
-  unknown,
+class BridgeUpdateAsset {
+  final String version;
+  final String build;
+  final String name;
+  final int sizeBytes;
+  final String sha256;
+  final bool hasBhpan;
+  final bool hasMirror;
+
+  const BridgeUpdateAsset({
+    required this.version,
+    required this.build,
+    required this.name,
+    required this.sizeBytes,
+    required this.sha256,
+    required this.hasBhpan,
+    required this.hasMirror,
+  });
+
+  @override
+  int get hashCode =>
+      version.hashCode ^
+      build.hashCode ^
+      name.hashCode ^
+      sizeBytes.hashCode ^
+      sha256.hashCode ^
+      hasBhpan.hashCode ^
+      hasMirror.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeUpdateAsset &&
+          runtimeType == other.runtimeType &&
+          version == other.version &&
+          build == other.build &&
+          name == other.name &&
+          sizeBytes == other.sizeBytes &&
+          sha256 == other.sha256 &&
+          hasBhpan == other.hasBhpan &&
+          hasMirror == other.hasMirror;
 }
 
-enum BridgeTelemetryBucket {
-  lt250,
-  lt500,
-  lt1000,
-  lt2000,
-  lt5000,
-  lt10000,
-  ge10000,
+enum BridgeUpdateDownloadEventKind {
+  resolving,
+  downloading,
+  verifying,
+  ready,
+  cancelled,
+  failed,
 }
-
-enum BridgeTelemetryCounter {
-  appStarted,
-  authStarted,
-  authSucceeded,
-  sessionExpired,
-  routeResolved,
-  featureLoaded,
-  writeCompleted,
-  featureOpened,
-}
-
-enum BridgeTelemetryError {
-  authFailed,
-  featureFailed,
-  uiErrorShown,
-  crash,
-  writeFailed,
-}
-
-enum BridgeTelemetryFeature {
-  app,
-  auth,
-  schedule,
-  exam,
-  grades,
-  bykc,
-  classroom,
-  spoc,
-  judge,
-  libbook,
-  signin,
-  cgyy,
-  hangzhouCgyy,
-  ygdk,
-  evaluation,
-  cloudPrint,
-  bhpan,
-  ihome,
-  portal,
-  network,
-  finance,
-  healthCloud,
-  libraryLoans,
-}
-
-enum BridgeTelemetryResult { success, empty, failure }
-
-enum BridgeTelemetryRoute { direct, webvpn, none }
-
-enum BridgeTelemetryTiming { coldStart, firstContent, auth, featureLoad }

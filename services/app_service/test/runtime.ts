@@ -1,68 +1,88 @@
-import { Database } from "../src/database";
-import { RateLimit, ResponseCache } from "../src/environment";
-import app from "../src/index";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { BootstrapContent } from "../src/bootstrap";
+import { createPool } from "../src/database";
+import { BootstrapCache, RateLimit } from "../src/environment";
 import { migrateSchema } from "../src/migrations";
-const values = new Map<string, string>();
-export const env = {
-  DB: new Database(process.env.TEST_DATABASE_URL!),
-  USER_KEY_SECRET: "synthetic-app-service-test",
-  TELEMETRY_LIMIT: new RateLimit(5),
-  ERASE_LIMIT: new RateLimit(3),
-  BOOTSTRAP_LIMIT: new RateLimit(600),
-  CACHE: new ResponseCache(),
-  APP_CONFIG: {
-    async get(key: string, type?: string) {
-      const value = values.get(key);
-      return value === undefined
-        ? null
-        : type === "json"
-          ? JSON.parse(value)
-          : value;
-    },
-    async put(key: string, value: string) {
-      values.set(key, value);
-    },
-    async delete(key: string) {
-      values.delete(key);
-    },
-  },
+import { type AppServerDeps, createAppServer } from "../src/server";
+
+export const pool = createPool(process.env.TEST_DATABASE_URL!);
+export const USER_KEY_SECRET = "synthetic-app-service-test";
+export const bootstrapCache = new BootstrapCache();
+export const contentState: BootstrapContent = {
+  channels: null,
+  announcements: null,
 };
-export const exports = {
-  default: {
-    fetch(input: Request | string, init?: RequestInit) {
-      return app.fetch(
-        new Request(input, { ...init, duplex: "half" } as RequestInit),
-        env,
-      );
-    },
-  },
+
+export const defaultLimits = {
+  telemetry: new RateLimit(5),
+  erase: new RateLimit(3),
+  bootstrap: new RateLimit(600),
 };
-export function createWaitContext() {
-  const pending: Promise<unknown>[] = [];
-  return {
-    pending,
-    waitUntil(promise: Promise<unknown>) {
-      pending.push(promise);
+
+let sharedServer: Server | null = null;
+let sharedUrl: string | null = null;
+
+async function listen(server: Server): Promise<string> {
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = server.address() as AddressInfo;
+  return `http://127.0.0.1:${port}`;
+}
+
+export async function closeServer(server: Server): Promise<void> {
+  server.closeAllConnections();
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  });
+}
+
+export async function getServerUrl(): Promise<string> {
+  if (sharedUrl) return sharedUrl;
+  sharedServer = createAppServer({
+    pool,
+    userKeySecret: USER_KEY_SECRET,
+    loadContent: async () => contentState,
+    limits: defaultLimits,
+    bootstrapCache,
+  });
+  sharedUrl = await listen(sharedServer);
+  return sharedUrl;
+}
+
+export async function startServer(
+  overrides: Partial<AppServerDeps> = {},
+): Promise<{ url: string; close: () => Promise<void> }> {
+  const server = createAppServer({
+    pool,
+    userKeySecret: USER_KEY_SECRET,
+    loadContent: async () => contentState,
+    limits: {
+      telemetry: new RateLimit(5),
+      erase: new RateLimit(3),
+      bootstrap: new RateLimit(600),
     },
-  };
+    bootstrapCache: new BootstrapCache(),
+    ...overrides,
+  });
+  const url = await listen(server);
+  return { url, close: () => closeServer(server) };
 }
-export async function waitOnWaitContext(
-  ctx: ReturnType<typeof createWaitContext>,
-) {
-  await Promise.all(ctx.pending);
+
+export async function closeRuntime(): Promise<void> {
+  if (sharedServer) {
+    await closeServer(sharedServer);
+    sharedServer = null;
+    sharedUrl = null;
+  }
+  await pool.end();
 }
-export function createScheduledController(options: {
-  scheduledTime: number;
-  cron: string;
-}) {
-  return { ...options, noRetry() {} };
-}
-export async function migrate() {
-  await env.DB.prepare(
-    "DROP SCHEMA public CASCADE; CREATE SCHEMA public",
-  ).run();
-  await migrateSchema(env.DB, new URL("../migrations/", import.meta.url));
-  await env.DB.prepare(
+
+export async function migrate(): Promise<void> {
+  await pool.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
+  await migrateSchema(pool, new URL("../migrations/", import.meta.url));
+  await pool.query(
     "CREATE FUNCTION synthetic_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION '合成数据库故障'; END $$",
-  ).run();
+  );
 }

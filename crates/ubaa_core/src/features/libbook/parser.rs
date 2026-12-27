@@ -107,12 +107,42 @@ pub(super) fn response_data(mut value: Value) -> Result<Value> {
     }
 }
 
-fn list_value<'a>(value: &'a Value, keys: &[&str]) -> &'a [Value] {
+fn list<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a Vec<Value>> {
+    value.as_array().or_else(|| {
+        keys.iter()
+            .find_map(|key| value.get(*key).and_then(Value::as_array))
+    })
+}
+fn identified(value: &Value) -> bool {
     value
-        .as_array()
-        .map(Vec::as_slice)
-        .or_else(|| value.as_object().map(|o| array(o, keys)))
-        .unwrap_or(&[])
+        .as_object()
+        .and_then(|v| v.get("id"))
+        .is_some_and(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()) || v.is_number())
+}
+fn bookings_complete(value: &Value) -> bool {
+    list(value, &["data", "bookings", "list"]).is_some_and(|items| {
+        items.iter().all(|item| {
+            identified(item)
+                && ["children", "storeys"].iter().all(|key| {
+                    item.get(*key).is_none_or(|v| {
+                        v.as_array()
+                            .is_some_and(|items| items.iter().all(identified))
+                    })
+                })
+        })
+    })
+}
+pub(super) fn ensure_valid_list_shape(value: &Value, keys: &[&str]) -> Result<()> {
+    if list(value, keys).is_some_and(|items| items.is_empty() || items.iter().any(Value::is_object))
+    {
+        Ok(())
+    } else {
+        Err(error("图书馆列表响应结构无效"))
+    }
+}
+
+fn list_value<'a>(value: &'a Value, keys: &[&str]) -> &'a [Value] {
+    list(value, keys).map_or(&[], Vec::as_slice)
 }
 
 /// 解析图书馆与楼层列表。
@@ -186,7 +216,6 @@ pub fn parse_area_detail_for(area_id: &str, value: &Value) -> Result<LibBookArea
     let time_slots = parse_time_slots(slots);
     let id = text(area, &["id"]);
     Ok(LibBookAreaDetail {
-        schedule: None,
         id: if id.is_empty() {
             area_id.to_owned()
         } else {
@@ -229,7 +258,6 @@ pub(super) fn parse_area_detail_for_day(
     };
     let id = text(area, &["id"]);
     Ok(Some(LibBookAreaDetail {
-        schedule: None,
         id: if id.is_empty() {
             area_id.to_owned()
         } else {
@@ -370,7 +398,7 @@ fn parse_bookings_with_metadata(
         complete: response_page.is_some()
             && response_limit.is_some()
             && fallback.is_none_or(|requested| (page, limit) == requested)
-            && super::observed::list_complete(value, &["data", "bookings", "list"]),
+            && bookings_complete(value),
         bookings,
         page,
         limit,

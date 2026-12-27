@@ -2,7 +2,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use url::Url;
 
 use crate::domain::ConnectionMode;
-use crate::error::{ErrorCode, Result};
+use crate::error::Result;
 use crate::ports::HttpRequest;
 use crate::runtime::ClientRuntime;
 
@@ -49,12 +49,11 @@ pub(crate) async fn login(
     }
     match check(runtime).await {
         Ok(()) => return Ok(()),
-        Err(error) if error.code == ErrorCode::AuthenticationRequired => {}
+        Err(error) if error.is_business_authentication() => {}
         Err(error) => return Err(error),
     }
     let mut url = endpoint("Auth/SSoPage");
-    url.query_pairs_mut()
-        .append_pair("backurl", &runtime.url(PAGE)?);
+    url.query_pairs_mut().append_pair("backurl", PAGE);
     let response = request(runtime, HttpRequest::get(url.as_str())).await?;
     let envelope = envelope(&response)?;
     let mode = runtime.mode();
@@ -69,15 +68,13 @@ pub(crate) async fn login(
         };
         let response = request(request_runtime, HttpRequest::get(current.as_str())).await?;
         if response.status == 200 {
-            return if current.host_str() == Some(SSO_HOST) {
-                Err(authentication_required())
-            } else if current.path() == Url::parse(PAGE).expect("固定 URL").path() {
+            return if current.path() == Url::parse(PAGE).expect("固定 URL").path() {
                 check(runtime).await
             } else {
                 Err(invalid())
             };
         }
-        if !matches!(response.status, 301 | 302 | 303 | 307 | 308) {
+        if !crate::features::http::is_redirect_status(response.status) {
             return Err(invalid());
         }
         let mut next = redirect_target(

@@ -75,7 +75,7 @@ impl BhpanTransfer {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if progress.total == 0 {
-            progress.total = total;
+            progress.total = i64::try_from(total).unwrap_or(i64::MAX);
         }
     }
     pub(crate) fn claim(&self) -> Result<()> {
@@ -105,7 +105,12 @@ impl BhpanTransfer {
             Ok(())
         }
     }
-    pub(crate) fn set(&self, phase: BhpanTransferPhase, bytes: u64, total: u64) {
+    pub(crate) fn set(
+        &self,
+        phase: BhpanTransferPhase,
+        bytes: impl TryInto<i64>,
+        total: impl TryInto<i64>,
+    ) {
         let mut progress = self
             .progress
             .lock()
@@ -123,8 +128,8 @@ impl BhpanTransfer {
         }
         *progress = BhpanTransferProgress {
             phase,
-            bytes,
-            total,
+            bytes: bytes.try_into().unwrap_or(i64::MAX),
+            total: total.try_into().unwrap_or(i64::MAX),
         };
     }
     pub(crate) fn advance(&self, bytes: u64) {
@@ -132,7 +137,9 @@ impl BhpanTransfer {
             .progress
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        p.bytes = p.bytes.saturating_add(bytes);
+        p.bytes = p
+            .bytes
+            .saturating_add(i64::try_from(bytes).unwrap_or(i64::MAX));
         if p.total > 0 {
             p.bytes = p.bytes.min(p.total);
         }

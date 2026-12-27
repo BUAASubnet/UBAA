@@ -5,133 +5,34 @@
 
 import '../frb_generated.dart';
 import 'client.dart';
+import 'mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'read.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `cached`, `online`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`
 
-class BridgeCachedFinance {
-  final BridgeFinanceIncomes data;
-  final BridgeConnectionMode sourceRoute;
-  final PlatformInt64 fetchedAt;
+class BridgeFinanceMeta {
+  final BridgeReadMeta read;
+  final bool savedForOffline;
+  final CacheError? saveError;
 
-  const BridgeCachedFinance({
-    required this.data,
-    required this.sourceRoute,
-    required this.fetchedAt,
-  });
-
-  @override
-  int get hashCode => data.hashCode ^ sourceRoute.hashCode ^ fetchedAt.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCachedFinance &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          sourceRoute == other.sourceRoute &&
-          fetchedAt == other.fetchedAt;
-}
-
-class BridgeFinanceIncome {
-  final String id;
-  final String? project;
-  final String? description;
-  final String? department;
-  final String? projectCode;
-  final String? projectName;
-  final PlatformInt64? amountCents;
-  final PlatformInt64? taxCents;
-  final PlatformInt64? paidCents;
-  final String? taxRate;
-  final String? recordedDate;
-  final String? year;
-  final String? month;
-
-  const BridgeFinanceIncome({
-    required this.id,
-    this.project,
-    this.description,
-    this.department,
-    this.projectCode,
-    this.projectName,
-    this.amountCents,
-    this.taxCents,
-    this.paidCents,
-    this.taxRate,
-    this.recordedDate,
-    this.year,
-    this.month,
+  const BridgeFinanceMeta({
+    required this.read,
+    required this.savedForOffline,
+    this.saveError,
   });
 
   @override
   int get hashCode =>
-      id.hashCode ^
-      project.hashCode ^
-      description.hashCode ^
-      department.hashCode ^
-      projectCode.hashCode ^
-      projectName.hashCode ^
-      amountCents.hashCode ^
-      taxCents.hashCode ^
-      paidCents.hashCode ^
-      taxRate.hashCode ^
-      recordedDate.hashCode ^
-      year.hashCode ^
-      month.hashCode;
+      read.hashCode ^ savedForOffline.hashCode ^ saveError.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is BridgeFinanceIncome &&
+      other is BridgeFinanceMeta &&
           runtimeType == other.runtimeType &&
-          id == other.id &&
-          project == other.project &&
-          description == other.description &&
-          department == other.department &&
-          projectCode == other.projectCode &&
-          projectName == other.projectName &&
-          amountCents == other.amountCents &&
-          taxCents == other.taxCents &&
-          paidCents == other.paidCents &&
-          taxRate == other.taxRate &&
-          recordedDate == other.recordedDate &&
-          year == other.year &&
-          month == other.month;
-}
-
-class BridgeFinanceIncomes {
-  final List<BridgeFinanceIncome> entries;
-  final int total;
-
-  const BridgeFinanceIncomes({required this.entries, required this.total});
-
-  @override
-  int get hashCode => entries.hashCode ^ total.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeFinanceIncomes &&
-          runtimeType == other.runtimeType &&
-          entries == other.entries &&
-          total == other.total;
-}
-
-class BridgeFinanceResult {
-  final BridgeFinanceIncomes data;
-  final BridgeRouteDecision route;
-
-  const BridgeFinanceResult({required this.data, required this.route});
-
-  @override
-  int get hashCode => data.hashCode ^ route.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeFinanceResult &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          route == other.route;
+          read == other.read &&
+          savedForOffline == other.savedForOffline &&
+          saveError == other.saveError;
 }

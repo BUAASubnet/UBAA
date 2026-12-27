@@ -4,10 +4,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_app/src/ui/features/schedule/flow.dart' show ScheduleFlow;
+import 'package:ubaa_app/ui.dart';
+import 'package:ubaa_test_support/navigation.dart';
 
-import '../../../test/support/navigation/native.dart';
 import '../../../test/support/inspection/backend.dart' show createInspectionApp;
 
 void main() {
@@ -31,7 +31,7 @@ void main() {
       }
       await request.response.close();
     });
-    await tester.pumpWidget(createInspectionApp());
+    await tester.pumpWidget(createInspectionApp(initialAccount: null));
     await tester.pumpAndSettle();
     expect(find.byType(UbaaLoginView), findsOneWidget);
     await tester.enterText(find.byType(TextField).at(0), '2020000000');
@@ -50,6 +50,10 @@ void main() {
 
     // 课表自动定位本周后，沿课表自身选择器换到下一周，作为需跨方向保留的页面状态。
     await openSchedule();
+    ScheduleFlow schedule() =>
+        tester.widget<ScheduleFlow>(find.byType(ScheduleFlow));
+    expect(schedule().week, 8);
+    const nextWeek = 9;
     await tester.tap(find.byTooltip('下一周'));
     await tester.pumpAndSettle();
     final shell = tester.state(find.byType(UbaaMainShell));
@@ -57,16 +61,11 @@ void main() {
 
     void checkDraft() {
       expect(tester.state(find.byType(UbaaMainShell)), same(shell));
-      final query = tester
-          .widget<UbaaMainShell>(find.byType(UbaaMainShell))
-          .reads
-          .snapshots[FeatureId.schedule]!
-          .readContext!
-          .query!;
-      expect(query.view, FeatureQueryView.scheduleWeek);
-      expect(query.term, '2026-2027-1');
-      expect(query.week, 3);
-      expect(find.text('第 3 周'), findsOneWidget);
+      final selected = schedule();
+      expect(selected.settled, isTrue);
+      expect(selected.term, '2026-2027-1');
+      expect(selected.week, nextWeek);
+      expect(find.text('第 $nextWeek 周'), findsOneWidget);
       expect(tester.view.devicePixelRatio, originalRatio);
       expect(tester.takeException(), isNull);
     }
@@ -185,7 +184,7 @@ void main() {
     for (final brightness in [Brightness.dark, Brightness.light]) {
       if (useUserTheme) {
         // 使用真实个人页控件切换当前宿主的内存主题，不覆盖平台亮度。
-        await uiOpenUtility(tester, '设置');
+        await openUtility(tester, '设置');
         final themeMenu = find.byType(DropdownButton<ThemeMode>);
         await tester.ensureVisible(themeMenu);
         await tester.tap(themeMenu);

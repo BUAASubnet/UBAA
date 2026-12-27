@@ -1,54 +1,79 @@
+import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
 import { isTelemetryBodySizeAllowed } from "./schema";
 
-export function invalidPayload(): Response {
-  return Response.json("invalid_payload", { status: 400 });
+export type HttpResponse = {
+  status: number;
+  headers?: Record<string, string>;
+  body?: string;
+};
+
+export const INVALID_PAYLOAD: HttpResponse = {
+  status: 400,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify("invalid_payload"),
+};
+
+export function headerValue(
+  headers: IncomingHttpHeaders,
+  name: string,
+): string | undefined {
+  const value = headers[name.toLowerCase()];
+  if (value === undefined) return undefined;
+  return Array.isArray(value) ? value.join(", ") : value;
 }
 
-export async function readJson(request: Request): Promise<unknown> {
-  const type = request.headers.get("Content-Type")?.split(";", 1)[0];
+export type JsonResult =
+  { ok: true; value: unknown } | { ok: false; response: HttpResponse };
+
+export async function readJson(req: IncomingMessage): Promise<JsonResult> {
+  const type = headerValue(req.headers, "content-type")?.split(";", 1)[0];
   if (type?.trim().toLowerCase() !== "application/json") {
-    return new Response(null, { status: 415 });
-  }
-  if (request.headers.has("Cookie") || request.headers.has("Authorization")) {
-    return invalidPayload();
+    return { ok: false, response: { status: 415 } };
   }
   if (
-    !isTelemetryBodySizeAllowed(
-      Number(request.headers.get("Content-Length") ?? 0),
-    )
+    req.headers.cookie !== undefined ||
+    req.headers.authorization !== undefined
   ) {
-    return new Response(null, { status: 413 });
+    return { ok: false, response: INVALID_PAYLOAD };
   }
-  if (!request.body) return invalidPayload();
+  const rawLength = headerValue(req.headers, "content-length");
+  if (
+    rawLength !== undefined &&
+    !isTelemetryBodySizeAllowed(Number(rawLength))
+  ) {
+    return {
+      ok: false,
+      response: { status: 413, headers: { Connection: "close" } },
+    };
+  }
 
-  const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (!isTelemetryBodySizeAllowed(size)) {
-        await reader.cancel();
-        return new Response(null, { status: 413 });
-      }
-      chunks.push(value);
+  for await (const chunk of req) {
+    const bytes =
+      typeof chunk === "string" ? Buffer.from(chunk) : (chunk as Uint8Array);
+    size += bytes.byteLength;
+    if (!isTelemetryBodySizeAllowed(size)) {
+      return {
+        ok: false,
+        response: { status: 413, headers: { Connection: "close" } },
+      };
     }
-  } finally {
-    reader.releaseLock();
+    chunks.push(bytes);
   }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+  if (size === 0) return { ok: false, response: INVALID_PAYLOAD };
+
+  const bytes = Buffer.concat(chunks, size);
   try {
-    return JSON.parse(
-      new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes),
-    );
+    return {
+      ok: true,
+      value: JSON.parse(
+        new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(
+          bytes,
+        ),
+      ),
+    };
   } catch {
-    return invalidPayload();
+    return { ok: false, response: INVALID_PAYLOAD };
   }
 }

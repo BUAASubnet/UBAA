@@ -1,6 +1,8 @@
 use super::*;
 use std::sync::atomic::AtomicUsize;
-use ubaa_core::facade::testing::{HttpMethod, from_webvpn_url, set_captcha_recognizer};
+use ubaa_core::facade::testing::{
+    FnTransport, HttpMethod, from_webvpn_url, set_captcha_recognizer,
+};
 use ubaa_core::facade::{ErrorCode, LoginInput, SecretValue};
 
 #[derive(Clone)]
@@ -279,20 +281,16 @@ async fn 登录响应丢失时停止且不重放已发送答案() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[derive(Clone)]
-struct PostLoginResponseTransport {
+fn post_login_response_transport(
     posts: Arc<AtomicUsize>,
     requests: Arc<Mutex<Vec<HttpRequest>>>,
     post_responses: Arc<Mutex<Vec<(u16, String)>>>,
-}
-
-#[async_trait]
-impl HttpTransport for PostLoginResponseTransport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
         if let Some(response) = ubaa_core::facade::testing::sso_fixture_ticket(&request) {
             return Ok(response);
         }
-        self.requests.lock().unwrap().push(request.clone());
+        requests.lock().unwrap().push(request.clone());
         let direct = from_webvpn_url(&request.url).unwrap();
         let url = url::Url::parse(&direct).unwrap();
         let mut status = 200;
@@ -304,8 +302,8 @@ impl HttpTransport for PostLoginResponseTransport {
             }
             (HttpMethod::Get, "/captcha") => synthetic_image(ImageFormat::Png),
             (HttpMethod::Post, "/login") => {
-                let index = self.posts.fetch_add(1, Ordering::SeqCst);
-                let planned = self.post_responses.lock().unwrap();
+                let index = posts.fetch_add(1, Ordering::SeqCst);
+                let planned = post_responses.lock().unwrap();
                 if let Some((next_status, next_body)) = planned.get(index) {
                     status = *next_status;
                     next_body.as_bytes().to_vec()
@@ -325,7 +323,7 @@ impl HttpTransport for PostLoginResponseTransport {
             request.url,
             body,
         ))
-    }
+    })
 }
 
 async fn run_post_login_sequence(
@@ -339,11 +337,11 @@ async fn run_post_login_sequence(
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let transport = PostLoginResponseTransport {
-        posts: Arc::new(AtomicUsize::new(0)),
-        requests: requests.clone(),
-        post_responses: Arc::new(Mutex::new(post_responses)),
-    };
+    let transport = post_login_response_transport(
+        Arc::new(AtomicUsize::new(0)),
+        requests.clone(),
+        Arc::new(Mutex::new(post_responses)),
+    );
     let mut client = UbaaClient::with_transports(
         transport.clone(),
         transport,

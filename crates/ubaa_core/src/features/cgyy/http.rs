@@ -8,7 +8,7 @@ use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::ports::{HttpMethod, HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
 
-use super::parser::{check_code, error, object};
+use super::parser::{check_code, error, object, response_code};
 use super::sign::{sign, timestamp_millis};
 use super::site::CgyySite;
 
@@ -100,11 +100,16 @@ pub(super) fn signed_request_at(
 /// Cgyy 上游曾出现 HTTP 状态与业务 `code` 不一致的响应，旧版以业务信封为准。
 pub(super) fn check_business_response(response: &HttpResponse, feature: &str) -> Result<()> {
     let text = super::super::body(response);
-    if response.status == 401
-        || crate::connection::is_sso_url(&response.final_url)
+    if crate::features::http::is_sso_login_response(&response.final_url, response)
         || crate::connection::response_location_targets_sso(response)
-        || (text.contains("name=\"execution\"") && text.contains("username_password"))
+        || (response.status == 200
+            && text.contains("username_password")
+            && crate::features::http::has_cas_login_form(&text))
     {
+        return Err(UbaaError::authentication_required("SSO 会话需要恢复")
+            .with_response(&response.body, Some(response.status)));
+    }
+    if response.status == 401 {
         debug!(target: "ubaa::cgyy", feature = "cgyy", response_status = response.status, auth_marker = true, "Cgyy 响应识别为认证失效");
         return Err(UbaaError::new(
             ErrorCode::AuthenticationRequired,
@@ -126,7 +131,27 @@ pub(super) fn check_business_response(response: &HttpResponse, feature: &str) ->
         .with_diagnostic("redirect", "redirect_unexpected")
         .with_response(&response.body, Some(response.status)));
     }
-    let result = object(&text).and_then(|root| check_code(&root, &text));
+    let result = object(&text).and_then(|root| {
+        if matches!(response_code(&root), Some(401 | 408)) {
+            debug!(
+                target: "ubaa::cgyy",
+                feature = "cgyy",
+                response_status = response.status,
+                auth_marker = true,
+                "Cgyy 业务码识别为认证失效"
+            );
+            return Err(UbaaError::new(
+                ErrorCode::AuthenticationRequired,
+                ErrorKind::Authentication,
+                false,
+                format!("{feature}需要认证"),
+            )
+            .with_business_authentication()
+            .with_diagnostic("authentication", "business_session_required")
+            .with_business_response(&response.body, Some(response.status), "code"));
+        }
+        check_code(&root, &text)
+    });
     if let Err(error) = result {
         if response.status == 429 {
             let limited = super::super::http::http_status_error(response, feature);
@@ -135,7 +160,10 @@ pub(super) fn check_business_response(response: &HttpResponse, feature: &str) ->
                 None => limited,
             });
         }
-        if response.status != 200 && error.code != ErrorCode::BusinessRejected {
+        if response.status != 200
+            && error.code != ErrorCode::BusinessRejected
+            && !error.is_business_authentication()
+        {
             return Err(super::super::http::http_status_error(response, feature));
         }
         return Err(error.with_http_status(response.status));

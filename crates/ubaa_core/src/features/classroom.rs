@@ -203,32 +203,21 @@ fn authentication_required() -> UbaaError {
 
 fn valid_iso_date(date: &str) -> bool {
     let bytes = date.as_bytes();
-    if bytes.len() != 10
-        || bytes[4] != b'-'
-        || bytes[7] != b'-'
-        || !bytes[..4].iter().all(u8::is_ascii_digit)
-        || !bytes[5..7].iter().all(u8::is_ascii_digit)
-        || !bytes[8..].iter().all(u8::is_ascii_digit)
-    {
-        return false;
+    bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes[..4].iter().all(u8::is_ascii_digit)
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[8..].iter().all(u8::is_ascii_digit)
+        && chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+}
+
+#[test]
+fn 查询日期严格要求年月日位数和有效日历日期() {
+    assert!(valid_iso_date("2024-02-29"));
+    for date in ["2026-02-29", "2026-1-5", "2026- 1-05", "2026-04-31"] {
+        assert!(!valid_iso_date(date));
     }
-    let year = u32::from(bytes[0] - b'0') * 1000
-        + u32::from(bytes[1] - b'0') * 100
-        + u32::from(bytes[2] - b'0') * 10
-        + u32::from(bytes[3] - b'0');
-    let month = u32::from(bytes[5] - b'0') * 10 + u32::from(bytes[6] - b'0');
-    let day = u32::from(bytes[8] - b'0') * 10 + u32::from(bytes[9] - b'0');
-    if !(1..=12).contains(&month) || day == 0 {
-        return false;
-    }
-    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-    let days_in_month = match month {
-        2 if leap => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    };
-    day <= days_in_month
 }
 
 #[cfg(test)]

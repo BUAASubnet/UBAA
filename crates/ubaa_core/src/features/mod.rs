@@ -5,8 +5,11 @@ pub(crate) mod bhpan;
 pub(crate) mod campus;
 pub(crate) mod campus_scope;
 pub(crate) mod cloud_print;
+mod decimal;
 pub(crate) mod finance;
-mod http;
+pub(crate) mod http;
+pub(crate) mod pdf_image;
+pub(crate) mod repair;
 
 pub mod bykc;
 pub mod cgyy;
@@ -18,7 +21,9 @@ pub(crate) mod hzsso;
 pub(crate) mod ihome;
 pub mod judge;
 pub mod libbook;
+pub(crate) mod mail;
 pub(crate) mod msa;
+mod multipart;
 pub mod schedule;
 pub mod signin;
 pub mod spoc;
@@ -31,19 +36,10 @@ pub(crate) use http::{
     require_session,
 };
 
-use crate::runtime::ClientRuntime;
-
-pub(crate) fn feature_result<T>(
-    runtime: &ClientRuntime,
-    data: T,
-) -> crate::domain::FeatureResult<T> {
-    crate::domain::FeatureResult {
-        data,
-        resolved_route: runtime.mode(),
-    }
-}
-
+#[cfg(test)]
+mod auth_boundary_tests;
 #[cfg(test)]
 mod cloud_print_contract_tests;
+pub(crate) mod dormitory;
 #[cfg(test)]
 mod ihome_tests;

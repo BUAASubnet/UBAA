@@ -48,6 +48,7 @@ deny = []
 # 这些重复来自不同目标平台、FRB/CLI 工具链或同一生态的无法合并版本；
 # 每项保留独立原因，升级上游依赖时应重新评估。
 skip = [
+  { crate = "base64", version = "=0.13.1", reason = "utf7-imap 0.3.2 仍依赖 base64 0.13，运行时其余链路使用 base64 0.23，两套主版本约束不兼容" },
   { crate = "block-buffer", version = "=0.10.4", reason = "FRB 2.13.0 的过程宏仍使用 md-5 0.10，运行时 RustCrypto 已升级，两套主版本约束不兼容" },
   { crate = "crypto-common", version = "=0.1.7", reason = "FRB 2.13.0 的过程宏仍使用 md-5 0.10，运行时 RustCrypto 已升级，两套主版本约束不兼容" },
   { crate = "digest", version = "=0.10.7", reason = "FRB 2.13.0 的过程宏仍使用 md-5 0.10，运行时 RustCrypto 已升级，两套主版本约束不兼容" },

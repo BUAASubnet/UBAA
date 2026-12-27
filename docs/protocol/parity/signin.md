@@ -2,6 +2,25 @@
 
 本文件收录 iClass 课堂签到查询、签到提交与业务会话的来源对照。
 
+### 2026-12-28 8346 `JSESSIONID` 一次性跳转死锁与隔离恢复
+
+2026-12-28 在 Direct 与 WebVPN 两条路线完成只读实测，定位并验证了 `8346/?type=jumpMyCenter` 业务登录引导因 `JSESSIONID` 冲突导致的死锁问题。
+
+#### 实测现象（Direct + WebVPN 只读）
+
+- **标准四跳链路**：`GET https://iclass.buaa.edu.cn:8346/?type=jumpMyCenter` → `302 sso.buaa.edu.cn/login?service=...` → `302 8346/?type=jumpMyCenter&ticket=<ST>`（在主机 `iclass.buaa.edu.cn`、路径 `/` 下设置 `HttpOnly` 的 `JSESSIONID`）→ `302 8346/?loginName=<44-char-encoded>&type=jumpMyCenter`。
+- **单次跳转约束**：同一枚 8346 `JSESSIONID` 访问 `8346/?type=jumpMyCenter` 仅会重定向到 `?loginName=...` 一次。后续任何携带该 8346 `JSESSIONID` 的 `GET 8346/?type=jumpMyCenter` 均返回 HTTP 200 的 Vue SPA `index.html`（无 `Location` 头、无 `loginName`），并刷新该会话 TTL。
+- **同主机 `JSESSIONID` 碰撞**：8346 与 8347 共享主机 `iclass.buaa.edu.cn` 与路径 `/`（Direct 遵循 RFC 6265；WebVPN 位于网关 `d.buaa.edu.cn` 服务端 Cookie jar）。正常流程中 `8347/app/user/login.action` 会用 8347 会话覆盖 `JSESSIONID`，使下次 8346 登录重新触发 CAS；但若 8346 完成后 `8347/login.action` 失败或被取消（或 8346 扫码相关端点写入了 `JSESSIONID`），已失效的 8346 `JSESSIONID` 会滞留并死锁后续登录。
+- **Direct 验证**：在排除 `iclass.buaa.edu.cn` Cookie 的隔离 jar 中执行 8346 引导，稳定在 4 跳内取得 `loginName`；不携带 8346 Cookie 时，`8347/app/user/login.action` 与 `get_stu_course_sched.action` 仅凭 `sessionId` 请求头即可成功。
+- **WebVPN 验证**：当 `d.buaa.edu.cn` 服务端持有已消费的 8346 `JSESSIONID`（`8346` 返回 HTTP 200 SPA HTML）时，调用 WebVPN 包装的 `GET https://iclass.buaa.edu.cn:8347/app/common/get_timestamp.action` 返回 HTTP 200 并携带 `Set-Cookie: refresh`，将网关侧的 8346 `JSESSIONID` 覆盖为 8347 会话；紧随其后的 `8346/?type=jumpMyCenter` 引导稳定恢复为 4 跳 `302 -> loginName`（连续两次幂等验证通过）。
+
+#### 实现裁决
+
+- **主会话持久化隔离**：主会话落盘与启动快照恢复均排除 `iclass.buaa.edu.cn` Cookie（已污染的既有快照在下次主会话刷新时自愈）。
+- **Direct `resolve_login_name`**：`iclass.buaa.edu.cn` 各跳在作用域限于当前调用栈的隔离 Cookie jar（排除 `iclass.buaa.edu.cn`）内运行；`sso.buaa.edu.cn` 各跳仍走父级运行时，以保留 SSO Cookie 轮换。
+- **WebVPN `resolve_login_name`**：仅在主认证检查通过且 `8346` 返回 HTTP 200（无 `Location`、无 `loginName`）时，按需最多触发一次 `GET 8347/app/common/get_timestamp.action`，随后重试一次 8346 引导。
+- **并发凭据清理**：`get_today` 刷新业务凭据时改用 `clear_credential_if_matches`，避免过期的并发失败覆盖刚轮换的新凭据。
+
 ### 2026-12-01 扫码签名签到（i 北航原生 OAuth + JYDSIGN）
 
 2026-12-01 Direct 和 WebVPN 只读实测均确认，`8347/app/user/login.action` 的 `user_id` 和 `sessionId` 可用于 8346 的 `get_sign_secret.action`。两条路线均收到 HTTP 200、`STATUS="0"`、`taskid`、32 字符 `signSecret` 和 `expire=60`。官方 iClass 前端 `18.5d2c04777b2bec9cf687.js` 提供 `JYDSIGN` 的签名依据，`app.14f6cb4ce3996c7204c8.js` 的 `t._6` 提供提交请求与结果判定依据。冻结旧版只提供历史二维码与提交接口，两份冻结来源均无同等签名流程。
@@ -36,9 +55,9 @@
 
 | 启动/服务 URL | 重定向/最终 URL | Cookie/会话范围 | 方法与精确参数 | 请求头/正文编码 | 加密常量 | DTO/解析字段 | 缓存/并发 | 错误/退出语义 |
 |---|---|---|---|---|---|---|---|---|
-| **旧版：**先访问 `https://iclass.buaa.edu.cn:8346/?type=jumpMyCenter`，再调用 8347 的 `app/user/login.action` 和 `app/course/get_stu_course_sched.action`。**示例：**等价 Class 模块在固定提交中将登录更新为 8346 的 `eschool/app/user/login_buaa.do`，今日查询仍使用 8347 的 `app/course/get_stu_course_sched.action`。**决定：**2026-08-28 Direct 真实运行证明旧登录入口返回 `upstream_changed`，采用示例中更晚且等价的登录入口；查询入口保持旧版。 | **旧版：**最多跟随 8 次跳转，从最终 URL 或 `Location` 中提取大小写不敏感的 `loginName`，并进行百分号解码；Direct/WebVPN 始终保持当前路线。**示例：**登录前同样从 8346 跳转结果提取 `loginName`。**决定：**使用 Core 的手动、允许主机列表跳转，不接受未知主机。 | **旧版：**主认证 Cookie 与 iClass `id/sessionId` 分离；业务会话按学生标识缓存。**示例：**同样维护独立 Class 凭据。**决定：**iClass 会话是每个路线/客户端的进程内状态，不能写入 `session.json`，也不能跨路线复用。 | **旧版：**登录 GET 参数为 `password=""`、`phone=loginName`、`userLevel=1`、`verificationType=2`、`verificationUrl=""`；今日查询 GET 参数为 `id=userId`、`dateStr=yyyyMMdd`。**示例：**登录和查询参数与旧版一致。**决定：**保持完整参数和值，不增加字段。 | **旧版：**今日查询使用 `sessionId` 请求头；请求无正文。**示例：**使用等价会话值作为 `Sessionid`，查询为 POST 并将 `dateStr` 放在 query；**决定：**本轮仅由真实失败证明登录入口变化，查询方法仍保持冻结旧版 GET，除非后续真实证据要求调整。 | **旧版/示例：**无加密。**决定：**不得引入自定义加密或签名。 | **旧版：**`STATUS` 接受字符串或整数；成功值为 `0`、`200`、`success`。今日课程字段为 `id`、`courseName`、`classBeginTime`、`classEndTime`、`signStatus`，状态兼容字符串或整数；提交结果才使用嵌套 `result.stuSignStatus`。**示例：**`STATUS=2` 表示空列表。**决定：**公共 DTO 仅暴露对应稳定字段和 typed 资格，不暴露包装、业务会话或原始响应；空列表语义需以真实响应确认。 | **旧版：**按学生标识缓存业务会话；会话失效后最多刷新一次。**示例：**Class 凭据独立缓存。**决定：**使用路线内登录锁和失效代数，主会话清理时同步清除；并发失效后旧任务不得重新写入。 | **旧版：**未认证返回认证错误；iClass 登录失败时查询退化为空成功，这是旧 UI 的容错行为。**示例：**业务失败上抛。**决定：**Core 不伪造空成功；无法建立业务会话返回稳定上游错误，业务会话失效只清除签到状态，只有 User Center 明确失效才清除主认证。 |
+| **旧版：**先访问 `https://iclass.buaa.edu.cn:8346/?type=jumpMyCenter`，再调用 8347 的 `app/user/login.action` 和 `app/course/get_stu_course_sched.action`。**示例：**等价 Class 模块在固定提交中将登录更新为 8346 的 `eschool/app/user/login_buaa.do`，今日查询仍使用 8347 的 `app/course/get_stu_course_sched.action`。**决定：**2026-08-28 曾因旧入口异常临时采用 `eschool/app/user/login_buaa.do`；后续[2026-09-17 修正](#2026-09-17-课堂签到修复对照)与[2026-11-19 裁决](#2026-11-19-签到提交改用-stu_auto_sign)已确立当前有效业务会话建立路径为 `8346/?type=jumpMyCenter` → `8347/app/user/login.action`，查询入口保持 `8347/app/course/get_stu_course_sched.action`。 | **旧版：**最多跟随 8 次跳转，从最终 URL 或 `Location` 中提取大小写不敏感的 `loginName`，并进行百分号解码；Direct/WebVPN 始终保持当前路线。**示例：**登录前同样从 8346 跳转结果提取 `loginName`。**决定：**使用 Core 的手动、允许主机列表跳转，不接受未知主机。 | **旧版：**主认证 Cookie 与 iClass `id/sessionId` 分离；业务会话按学生标识缓存。**示例：**同样维护独立 Class 凭据。**决定：**iClass 会话是每个路线/客户端的进程内状态，不能写入 `session.json`，也不能跨路线复用。 | **旧版：**登录 GET 参数为 `password=""`、`phone=loginName`、`userLevel=1`、`verificationType=2`、`verificationUrl=""`；今日查询 GET 参数为 `id=userId`、`dateStr=yyyyMMdd`。**示例：**登录和查询参数与旧版一致。**决定：**保持完整参数和值，不增加字段。 | **旧版：**今日查询使用 `sessionId` 请求头；请求无正文。**示例：**使用等价会话值作为 `Sessionid`，查询为 POST 并将 `dateStr` 放在 query；**决定：**本轮仅由真实失败证明登录入口变化，查询方法仍保持冻结旧版 GET，除非后续真实证据要求调整。 | **旧版/示例：**无加密。**决定：**不得引入自定义加密或签名。 | **旧版：**`STATUS` 接受字符串或整数；成功值为 `0`、`200`、`success`。今日课程字段为 `id`、`courseName`、`classBeginTime`、`classEndTime`、`signStatus`，状态兼容字符串或整数；提交结果才使用嵌套 `result.stuSignStatus`。**示例：**`STATUS=2` 表示空列表。**决定：**公共 DTO 仅暴露对应稳定字段和 typed 资格，不暴露包装、业务会话或原始响应；空列表语义需以真实响应确认。 | **旧版：**按学生标识缓存业务会话；会话失效后最多刷新一次。**示例：**Class 凭据独立缓存。**决定：**使用路线内登录锁和失效代数，主会话清理时同步清除；并发失效后旧任务不得重新写入。 | **旧版：**未认证返回认证错误；iClass 登录失败时查询退化为空成功，这是旧 UI 的容错行为。**示例：**业务失败上抛。**决定：**Core 不伪造空成功；无法建立业务会话返回稳定上游错误，业务会话失效只清除签到状态，只有 User Center 明确失效才清除主认证。 |
 
-当前实现证据：`crates/ubaa_core/tests/signin.rs` 已覆盖冻结响应的字符串/整数状态解析及独立 iClass 会话；Core facade 和 `signin today` CLI 已接入。固定 `examples/buaa-api` 的 Class 模块提供补充登录入口证据，但其查询方法/请求头与冻结旧版不等价；Rust Core 按冻结旧版使用 GET、`sessionId` 头并将 `id/dateStr` 放在 query。`STATUS=2` 表示今日无课程的合法空结果。2026-08-28 Direct 与 WebVPN 实时验证均通过并返回空列表。
+当前实现证据：`crates/ubaa_core/tests/signin/mod.rs` 已覆盖冻结响应的字符串/整数状态解析及独立 iClass 会话；Core facade 和 `signin today` CLI 已接入。固定 `examples/buaa-api` 的 Class 模块提供补充登录入口证据，但其查询方法/请求头与冻结旧版不等价；Rust Core 按冻结旧版使用 GET、`sessionId` 头并将 `id/dateStr` 放在 query。`STATUS=2` 表示今日无课程的合法空结果。2026-08-28 Direct 与 WebVPN 实时验证均通过并返回空列表。
 
 ### 历史裁决：时间戳与签到端口、路径及会话解析
 

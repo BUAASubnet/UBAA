@@ -214,7 +214,7 @@ pub(super) fn sign_payload(request: &BykcSignRequest, lat: f64, lng: f64) -> Val
     })
 }
 
-fn validate_sign_request(request: &BykcSignRequest) -> Result<()> {
+pub(crate) fn validate_sign_request(request: &BykcSignRequest) -> Result<()> {
     if request.course_id <= 0
         || !matches!(
             request.sign_type,

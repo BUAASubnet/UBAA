@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use super::ActionEligibility;
 
 /// 一条 iClass 课堂签到状态。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SigninClass {
@@ -41,6 +42,7 @@ pub struct ScannedSigninQr {
 }
 
 /// 课堂签到写操作结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SigninActionResult {

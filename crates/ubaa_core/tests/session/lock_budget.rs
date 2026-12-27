@@ -27,7 +27,11 @@ fn 另一进程持续持锁时启动有界失败且解锁后恢复() {
     std::fs::create_dir_all(&root).unwrap();
     let _initial = UbaaClient::open(&root).unwrap();
     let mut holder = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "lock_budget::合成持锁子进程", "--nocapture"])
+        .args([
+            "--exact",
+            "session::lock_budget::合成持锁子进程",
+            "--nocapture",
+        ])
         .env("UBAA_TEST_LOCK_DIRECTORY", &root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

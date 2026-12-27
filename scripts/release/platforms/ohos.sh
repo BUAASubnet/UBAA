@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # 在 GitHub 托管 Linux runner 上构建带发布签名的 APP 和 HAP。
 set -euo pipefail
-repo_root=$(pwd)
 # shellcheck source=../../lib/toolchain.sh
 source scripts/lib/toolchain.sh build
 # shellcheck source=../../lib/deveco.sh
@@ -13,10 +12,5 @@ encrypted_passwords=$(node scripts/release/platforms/ohos_signing.mjs)
 read -r OHOS_STORE_PASSWORD OHOS_KEY_PASSWORD <<< "$encrypted_passwords"
 export OHOS_STORE_PASSWORD OHOS_KEY_PASSWORD
 unset encrypted_passwords
-node scripts/release/platforms/ohos_profile.mjs just ohos-check mode=release
-cd apps/ubaa_ohos
-node ../../scripts/release/platforms/ohos_profile.mjs just flutter-ohos build app --release --target-platform ohos-arm64 \
-  --dart-define="UBAA_APP_SERVICE_URL=$UBAA_APP_SERVICE_URL" \
-  --dart-define=UBAA_DISTRIBUTION_CHANNEL=app_gallery
-cd "$repo_root"
+UBAA_OHOS_ARTIFACT=app node scripts/release/platforms/ohos_profile.mjs just ohos-check mode=release
 python3 scripts/release/platforms/ohos_artifacts.py

@@ -4,11 +4,11 @@ use crate::Result;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Existing {
     Missing,
-    File(u64),
+    File(i64),
     Folder,
 }
 
-pub(crate) fn skip(previous: Option<&str>, existing: Existing, expected: u64) -> Result<bool> {
+pub(crate) fn skip(previous: Option<&str>, existing: Existing, expected: i64) -> Result<bool> {
     if previous == Some("complete") && existing == Existing::File(expected) {
         return Ok(true);
     }

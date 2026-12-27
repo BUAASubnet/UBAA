@@ -26,6 +26,13 @@ function(apply_cargokit target manifest_dir lib_name any_symbol_name)
         set(OUTPUT_LIB "${CMAKE_CURRENT_BINARY_DIR}/${CARGOKIT_LIB_FULL_NAME}")
     endif()
     set(CARGOKIT_TEMP_DIR "${CMAKE_CURRENT_BINARY_DIR}/cargokit_build")
+    if(NOT DEFINED CARGOKIT_TARGET_TEMP_DIR)
+        if(DEFINED ENV{CARGOKIT_TARGET_TEMP_DIR})
+            set(CARGOKIT_TARGET_TEMP_DIR "$ENV{CARGOKIT_TARGET_TEMP_DIR}")
+        else()
+            set(CARGOKIT_TARGET_TEMP_DIR "${CARGOKIT_TEMP_DIR}")
+        endif()
+    endif()
 
     if (FLUTTER_TARGET_PLATFORM)
         set(CARGOKIT_TARGET_PLATFORM "${FLUTTER_TARGET_PLATFORM}")
@@ -47,7 +54,7 @@ function(apply_cargokit target manifest_dir lib_name any_symbol_name)
         "CARGOKIT_CMAKE=${CMAKE_COMMAND}"
         "CARGOKIT_CONFIGURATION=$<CONFIG>"
         "CARGOKIT_MANIFEST_DIR=${CARGOKIT_MANIFEST_DIR}"
-        "CARGOKIT_TARGET_TEMP_DIR=${CARGOKIT_TEMP_DIR}"
+        "CARGOKIT_TARGET_TEMP_DIR=${CARGOKIT_TARGET_TEMP_DIR}"
         "CARGOKIT_OUTPUT_DIR=${CARGOKIT_OUTPUT_DIR}"
         "CARGOKIT_TARGET_PLATFORM=${CARGOKIT_TARGET_PLATFORM}"
         "CARGOKIT_TOOL_TEMP_DIR=${CARGOKIT_TEMP_DIR}/tool"

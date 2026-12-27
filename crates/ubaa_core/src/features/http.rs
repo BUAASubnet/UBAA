@@ -1,8 +1,252 @@
 //! 校园功能复用的会话检查、HTTP 编排与响应判定。
 
+use crate::connection::{self, is_valid_webvpn_gateway};
+use crate::domain::ConnectionMode;
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
+use url::Url;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RedirectReject {
+    MissingLocation,
+    InvalidUrl,
+    InvalidGateway,
+    InvalidWrapper,
+}
+
+pub(crate) enum AuthRedirectStep<T> {
+    Continue(Url),
+    Done(T),
+}
+
+pub(crate) fn is_redirect_status(status: u16) -> bool {
+    matches!(status, 301 | 302 | 303 | 307 | 308)
+}
+
+pub(crate) fn is_gateway_host(url: &Url) -> bool {
+    url.host_str().is_some_and(|host| {
+        host.trim_end_matches('.')
+            .eq_ignore_ascii_case(connection::WEBVPN_HOST)
+    })
+}
+
+pub(crate) fn unwrap_route_target(
+    raw: &str,
+    mode: ConnectionMode,
+) -> std::result::Result<Url, RedirectReject> {
+    let url = Url::parse(raw).map_err(|_| RedirectReject::InvalidUrl)?;
+    if !is_gateway_host(&url) {
+        return Ok(url);
+    }
+    resolve_auth_redirect_url(raw, raw, mode, false)
+}
+
+/// 只解包一层。普通相对路径以业务地址为基址，网关根相对包装由连接层识别。
+pub(crate) fn resolve_auth_redirect_url(
+    current_routed: &str,
+    location: &str,
+    mode: ConnectionMode,
+    allow_direct_unwrapping: bool,
+) -> std::result::Result<Url, RedirectReject> {
+    let outer = Url::parse(current_routed)
+        .and_then(|base| base.join(location))
+        .map_err(|_| RedirectReject::InvalidUrl)?;
+    if is_gateway_host(&outer)
+        && (!is_valid_webvpn_gateway(&outer)
+            || (mode == ConnectionMode::Direct && !allow_direct_unwrapping))
+    {
+        return Err(RedirectReject::InvalidGateway);
+    }
+    let target = connection::business_redirect_target(current_routed, location)
+        .map_err(|_| RedirectReject::InvalidWrapper)?;
+    if is_gateway_host(&target) {
+        return Err(RedirectReject::InvalidWrapper);
+    }
+    Ok(target)
+}
+
+pub(crate) fn response_redirect_url(
+    response: &HttpResponse,
+    mode: ConnectionMode,
+    allow_direct_unwrapping: bool,
+) -> std::result::Result<Url, RedirectReject> {
+    let location = response
+        .header_first("location")
+        .ok_or(RedirectReject::MissingLocation)?;
+    resolve_auth_redirect_url(&response.final_url, location, mode, allow_direct_unwrapping)
+}
+
+pub(crate) fn upgrade_sso_http(url: &mut Url) {
+    if url.scheme() == "http"
+        && connection::is_valid_auth_target(url, &["sso.buaa.edu.cn"], false, &[])
+    {
+        url.set_scheme("https").expect("HTTP 地址可切换为 HTTPS");
+    }
+}
+
+/// 每跳从直连地址按当前路线构造请求。业务在返回 Continue 前校验下一跳。
+pub(crate) async fn follow_auth_redirects<T, G, S>(
+    runtime: &mut ClientRuntime,
+    initial: Url,
+    headers: &[(&str, &str)],
+    max_hops: usize,
+    guard: G,
+    mut step: S,
+) -> Result<Option<T>>
+where
+    G: Fn(&ClientRuntime) -> Result<()>,
+    S: FnMut(&Url, &str, &HttpResponse) -> Result<AuthRedirectStep<T>>,
+{
+    require_session(runtime)?;
+    let mut current = initial;
+    for _ in 0..max_hops {
+        let expected = runtime.url(current.as_str())?;
+        let mut request = HttpRequest::get(&expected);
+        for &(name, value) in headers {
+            request = request.with_header(name, value);
+        }
+        let response = runtime.request_with_pre_send_check(request, &guard).await?;
+        guard(runtime)?;
+        if response.final_url == expected {
+            check_primary_auth(runtime, &response, &expected)?;
+        }
+        match step(&current, &expected, &response)? {
+            AuthRedirectStep::Continue(next) => current = next,
+            AuthRedirectStep::Done(value) => return Ok(Some(value)),
+        }
+    }
+    Ok(None)
+}
+
+pub(super) fn is_webvpn_gateway_login(target: &Url) -> bool {
+    is_valid_webvpn_gateway(target)
+        && target.path() == "/login"
+        && target.query().is_none()
+        && target.fragment().is_none()
+}
+
+pub(crate) fn is_webvpn_gateway_login_redirect(
+    runtime: &ClientRuntime,
+    response: &HttpResponse,
+    expected_url: &str,
+) -> bool {
+    runtime.mode() == ConnectionMode::WebVpn
+        && response.status == 302
+        && response.header_first("location").is_some_and(|location| {
+            Url::parse(expected_url)
+                .and_then(|base| base.join(location))
+                .is_ok_and(|target| is_webvpn_gateway_login(&target))
+        })
+}
+
+pub(super) fn has_cas_login_form(text: &str) -> bool {
+    if !text.contains("execution") {
+        return false;
+    }
+    if crate::upstream::extract_execution(text).is_some() {
+        return true;
+    }
+    // execution 控件没有值时，还需同一表单内的密码框。
+    let selector = scraper::Selector::parse("form:has(input[name=execution]) input[type=password]")
+        .expect("固定的 CAS 表单选择器");
+    scraper::Html::parse_document(text)
+        .select(&selector)
+        .next()
+        .is_some()
+}
+
+pub(crate) fn is_sso_login_response(target_url: &str, response: &HttpResponse) -> bool {
+    matches!(response.status, 200 | 401)
+        && crate::connection::from_webvpn_url(target_url)
+            .ok()
+            .and_then(|direct| Url::parse(&direct).ok())
+            .is_some_and(|target| {
+                target.path() == "/login"
+                    && crate::connection::is_valid_auth_target(
+                        &target,
+                        &["sso.buaa.edu.cn"],
+                        true,
+                        &[],
+                    )
+            })
+        && (response.status == 401 || has_cas_login_form(&String::from_utf8_lossy(&response.body)))
+}
+
+fn gateway_session_required(status: u16) -> UbaaError {
+    UbaaError::authentication_required("WebVPN 网关会话需要恢复")
+        .with_main_session_invalidated()
+        .with_diagnostic("authentication", "gateway_session_required")
+        .with_http_status(status)
+}
+
+pub(crate) fn check_primary_auth(
+    runtime: &ClientRuntime,
+    response: &HttpResponse,
+    expected_url: &str,
+) -> Result<()> {
+    if is_webvpn_gateway_login_redirect(runtime, response, expected_url) {
+        return Err(gateway_session_required(response.status));
+    }
+    if is_sso_login_response(&response.final_url, response) {
+        return Err(UbaaError::authentication_required("SSO 会话需要恢复")
+            .with_main_session_invalidated()
+            .with_diagnostic("authentication", "sso_login_required")
+            .with_http_status(response.status));
+    }
+    Ok(())
+}
+
+/// 只读取当前业务需要的 Cookie，不将网关快照写入会话。
+pub(super) async fn webvpn_cookie(
+    runtime: &mut ClientRuntime,
+    host: &str,
+    path: &str,
+    name: &str,
+    referer: Option<String>,
+    invalid: fn() -> UbaaError,
+) -> Result<Option<String>> {
+    let timestamp = runtime
+        .now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| invalid())?
+        .as_millis()
+        .to_string();
+    let mut url = Url::parse("https://d.buaa.edu.cn/wengine-vpn/cookie").expect("固定网关地址");
+    url.query_pairs_mut().extend_pairs([
+        ("method", "get"),
+        ("host", host),
+        ("scheme", "https"),
+        ("path", path),
+        ("vpn_timestamp", &timestamp),
+    ]);
+    let mut request = HttpRequest::get(url.as_str());
+    if let Some(referer) = referer {
+        request = request.with_header("Referer", referer);
+    }
+    let response = runtime.request(request).await?;
+    check_primary_auth(runtime, &response, url.as_str())?;
+    if response.status != 200 || response.final_url != url.as_str() {
+        return Err(invalid());
+    }
+    let body = std::str::from_utf8(&response.body).map_err(|_| invalid())?;
+    Ok(snapshot_cookie(body, name).map(str::to_owned))
+}
+
+fn snapshot_cookie<'a>(body: &'a str, name: &str) -> Option<&'a str> {
+    body.split(';').find_map(|part| {
+        let (key, value) = part.split_once('=')?;
+        let value = value.trim();
+        (key.trim() == name && !value.is_empty()).then_some(value)
+    })
+}
+
+#[test]
+fn 网关快照按完整名称取值并保留等号() {
+    let body = "other_id=1; flag; id = abc== ; extra=2";
+    assert_eq!(snapshot_cookie(body, "id"), Some("abc=="));
+    assert_eq!(snapshot_cookie("id= ; flag", "id"), None);
+}
 
 pub(crate) fn require_session(runtime: &ClientRuntime) -> Result<()> {
     if runtime.has_local_session() {
@@ -54,6 +298,9 @@ pub(crate) async fn get_with_redirects(
         } else {
             runtime.request(request).await?
         };
+        if is_webvpn_gateway_login_redirect(runtime, &response, &current) {
+            return Err(gateway_session_required(response.status));
+        }
         if !(300..400).contains(&response.status) {
             if feature == "研讨室预约" {
                 tracing::debug!(
@@ -130,6 +377,7 @@ fn resolve_feature_redirect(
                 host.to_ascii_lowercase().as_str(),
                 "hzsso.buaa.edu.cn" | "hzsm.buaa.edu.cn"
             ))
+        || (feature == "repair" && host.eq_ignore_ascii_case("repair.buaa.edu.cn"))
         || (feature == crate::features::campus::HANGZHOU_CARD_FEATURE
             && (host.eq_ignore_ascii_case("hzsso.buaa.edu.cn")
                 || (host == crate::features::campus::HANGZHOU_CARD_HOST
@@ -246,7 +494,13 @@ pub(crate) fn check_response(response: &HttpResponse, feature: &str) -> Result<(
 /// 按 HTTP 语义分类；调用方先处理各业务的成功状态和有证据的认证标记。
 #[track_caller]
 pub(crate) fn http_status_error(response: &HttpResponse, feature: &str) -> UbaaError {
-    let (code, kind, retryable, reason, message) = match response.status {
+    classify_http_status(response.status, feature)
+        .with_response(&response.body, Some(response.status))
+}
+
+#[track_caller]
+pub(crate) fn classify_http_status(status: u16, feature: &str) -> UbaaError {
+    let (code, kind, retryable, reason, message) = match status {
         401 => (
             ErrorCode::AuthenticationRequired,
             ErrorKind::Authentication,
@@ -299,7 +553,7 @@ pub(crate) fn http_status_error(response: &HttpResponse, feature: &str) -> UbaaE
     };
     UbaaError::new(code, kind, retryable, format!("{feature}：{message}"))
         .with_diagnostic("response", reason)
-        .with_response(&response.body, Some(response.status))
+        .with_http_status(status)
 }
 
 #[cfg(test)]
@@ -418,5 +672,154 @@ mod error_classification_tests {
             check_response(&gateway, "测试服务").unwrap_err().code,
             ErrorCode::AuthenticationRequired
         );
+    }
+}
+
+#[cfg(test)]
+mod auth_redirect_tests {
+    use super::*;
+    use crate::connection::to_webvpn_url;
+    use crate::domain::ConnectionMode::WebVpn;
+    use crate::facade::testing::FnTransport;
+    use crate::session::{DualSessionSnapshot, FileSessionStore, RouteSessionSnapshot};
+
+    #[test]
+    fn 认证跳转拒绝非法外壳且直连解包需要显式允许() {
+        use ConnectionMode::Direct;
+        let base = "https://app.buaa.edu.cn/";
+        let sso = "http://sso.buaa.edu.cn/login?service=http%3A%2F%2Fexample.invalid";
+        let wrapped = to_webvpn_url(sso).unwrap();
+        assert_eq!(
+            resolve_auth_redirect_url(base, &wrapped, Direct, false),
+            Err(RedirectReject::InvalidGateway)
+        );
+        let mut target = resolve_auth_redirect_url(base, &wrapped, Direct, true).unwrap();
+        assert_eq!(target.as_str(), sso);
+        upgrade_sso_http(&mut target);
+        assert_eq!(target.as_str(), sso.replacen("http:", "https:", 1));
+        for outer in [
+            "http://d.buaa.edu.cn",
+            "https://user@d.buaa.edu.cn",
+            "https://d.buaa.edu.cn:8443",
+            "https://d.buaa.edu.cn.",
+        ] {
+            let bad = wrapped.replace("https://d.buaa.edu.cn", outer);
+            assert_eq!(
+                resolve_auth_redirect_url(base, &bad, WebVpn, false),
+                Err(RedirectReject::InvalidGateway)
+            );
+        }
+        for raw in [
+            "https://d.buaa.edu.cn/login",
+            "https://d.buaa.edu.cn/https/bad/",
+        ] {
+            assert_eq!(
+                unwrap_route_target(raw, WebVpn),
+                Err(RedirectReject::InvalidWrapper)
+            );
+        }
+    }
+
+    fn redirect(url: &str, status: u16, location: &str) -> HttpResponse {
+        let mut response = HttpResponse::new(status, url, vec![]);
+        response
+            .headers
+            .insert("Location".into(), vec![location.into()]);
+        response
+    }
+
+    fn fixture(
+        respond: impl Fn(HttpRequest) -> Result<HttpResponse> + Send + Sync + 'static,
+    ) -> (ubaa_test_support::TestTempDir, ClientRuntime) {
+        let root = ubaa_test_support::test_temp_dir("primary-auth").unwrap();
+        let store = FileSessionStore::new(&root).unwrap();
+        store
+            .save_dual(&DualSessionSnapshot::new(
+                None,
+                Some(RouteSessionSnapshot {
+                    cookies: vec![],
+                    authenticated_at: 1000,
+                    last_activity: 1001,
+                }),
+            ))
+            .unwrap();
+        let runtime = ClientRuntime::new(WebVpn, FnTransport(respond), store).unwrap();
+        (root, runtime)
+    }
+
+    #[tokio::test]
+    async fn 请求期间会话换代时不处理旧响应或继续发送() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+        let replaced = Arc::new(AtomicBool::new(false));
+        let sent = Arc::clone(&replaced);
+        let (_root, mut runtime) = fixture(move |request| {
+            assert!(!sent.swap(true, Ordering::SeqCst));
+            Ok(redirect(&request.url, 302, "/login"))
+        });
+        let initial = Url::parse("https://app.buaa.edu.cn/").unwrap();
+        let guard = |_: &ClientRuntime| {
+            if replaced.load(Ordering::SeqCst) {
+                Err(UbaaError::replaced_session())
+            } else {
+                Ok(())
+            }
+        };
+        for _ in 0..2 {
+            let result = follow_auth_redirects::<(), _, _>(
+                &mut runtime,
+                initial.clone(),
+                &[],
+                2,
+                guard,
+                |_, _, _| panic!("旧会话的响应不能进入业务处理"),
+            )
+            .await;
+            assert!(result.unwrap_err().is_replaced_session());
+        }
+    }
+
+    #[tokio::test]
+    async fn 网关和统一认证失效保留来源与状态且业务拒绝不影响主会话() {
+        let (_root, mut runtime) = fixture(|request| Ok(redirect(&request.url, 302, "/login")));
+        let url = to_webvpn_url("https://app.buaa.edu.cn/").unwrap();
+        let sso = to_webvpn_url("https://sso.buaa.edu.cn/login").unwrap();
+        let gateway = redirect(&url, 302, "/login");
+        let login = HttpResponse::new(401, &sso, vec![]);
+        for (error, status, reason) in [
+            (
+                check_primary_auth(&runtime, &gateway, &url).unwrap_err(),
+                302,
+                "gateway_session_required",
+            ),
+            (
+                get_with_redirects(&mut runtime, url.clone(), &[], "schedule")
+                    .await
+                    .unwrap_err(),
+                302,
+                "gateway_session_required",
+            ),
+            (
+                check_primary_auth(&runtime, &login, &sso).unwrap_err(),
+                401,
+                "sso_login_required",
+            ),
+        ] {
+            assert_eq!(error.code, ErrorCode::AuthenticationRequired);
+            assert!(error.is_main_session_invalidated());
+            assert_eq!(error.diagnostic().stage.as_deref(), Some("authentication"));
+            assert_eq!(error.diagnostic().reason.as_deref(), Some(reason));
+            assert_eq!(error.diagnostic().status, Some(status));
+        }
+        for response in [
+            redirect(&url, 303, "/login"),
+            redirect(&url, 302, "/login?service=test"),
+            HttpResponse::new(401, &url, vec![]),
+            HttpResponse::new(403, &url, vec![]),
+        ] {
+            check_primary_auth(&runtime, &response, &url).unwrap();
+        }
     }
 }

@@ -140,28 +140,11 @@ mod cas {
     use crate::domain::ConnectionMode;
     use crate::ports::{HttpMethod, HttpRequest, HttpTransport};
     use crate::runtime::ClientRuntime;
-    use crate::session::{
-        CookieJar, SessionMutation, SessionSnapshot, SessionStore, VersionedSession,
-    };
+    use crate::session::CookieJar;
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use serde_json::{Value, json};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::SystemTime;
-
-    #[derive(Clone)]
-    struct Store(VersionedSession);
-    impl SessionStore for Store {
-        fn load_versioned(&self) -> crate::error::Result<VersionedSession> {
-            Ok(self.0.clone())
-        }
-        fn compare_exchange(
-            &self,
-            _: u64,
-            _: Option<&SessionSnapshot>,
-        ) -> crate::error::Result<SessionMutation> {
-            panic!("云打印不能持久化学校或打印站 Cookie");
-        }
-    }
 
     const CALLBACK: &str = "/api/client/Auth/SSOLogin";
 
@@ -244,8 +227,7 @@ mod cas {
                 }
                 1 => ("/api/client/Auth/Check", json!({"code":4}), None, None),
                 2 => {
-                    let page = if webvpn { wrap(PAGE) } else { PAGE.into() };
-                    assert_eq!(url.query_pairs().next().unwrap().1, page);
+                    assert_eq!(url.query_pairs().next().unwrap().1, PAGE);
                     ("/api/client/Auth/SSoPage", bootstrap_json(), None, None)
                 }
                 3 => {
@@ -333,6 +315,65 @@ mod cas {
         }
     }
 
+    #[tokio::test]
+    async fn cloud_print_webvpn_upload_sends_direct_back_url_and_accepts_wrapped_redirect() {
+        use std::sync::{Arc, Mutex};
+        struct UploadTransport(Arc<Mutex<Option<String>>>);
+        #[async_trait::async_trait]
+        impl HttpTransport for UploadTransport {
+            async fn execute(&self, request: HttpRequest) -> crate::error::Result<HttpResponse> {
+                assert!(request.url.starts_with("https://d.buaa.edu.cn/https/"));
+                assert_eq!(
+                    request.headers.get("Origin").map(String::as_str),
+                    Some("https://d.buaa.edu.cn")
+                );
+                let body = String::from_utf8_lossy(&request.body).into_owned();
+                *self.0.lock().unwrap() = Some(body);
+                let mut reply = HttpResponse::new(302, &request.url, Vec::new());
+                reply.headers.insert(
+                    "Location".into(),
+                    vec![
+                        crate::connection::to_webvpn_url(&format!(
+                            "{}?t=1&code=0",
+                            super::QUEUE_PAGE
+                        ))
+                        .unwrap(),
+                    ],
+                );
+                Ok(reply)
+            }
+        }
+        let captured = Arc::new(Mutex::new(None));
+        let root = ubaa_test_support::test_temp_dir("cloud-print-upload").unwrap();
+        let pdf_path = root.path().join("sample.pdf");
+        std::fs::write(&pdf_path, b"%PDF-1.4\n%%EOF\n").unwrap();
+        let store = crate::session::FileSessionStore::new(&root).unwrap();
+        let mut runtime = ClientRuntime::new(
+            ConnectionMode::WebVpn,
+            UploadTransport(Arc::clone(&captured)),
+            store,
+        )
+        .unwrap();
+        super::super::cloud_print::send_upload(
+            &mut runtime,
+            &pdf_path,
+            "sample.pdf",
+            crate::facade::cloud_print::PrintOptions {
+                color: false,
+                paper: 9,
+                duplex: 1,
+                copies: 1,
+                pages: None,
+            },
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+        let body = captured.lock().unwrap().clone().unwrap();
+        assert!(body.contains(&format!("name=\"BackURL\"\r\n\r\n{}?t=", super::QUEUE_PAGE)));
+        assert!(!body.contains("name=\"BackURL\"\r\n\r\nhttps://d.buaa.edu.cn/"));
+    }
+
     async fn check_cas(mode: ConnectionMode, sso_url: &str) {
         let webvpn = mode == ConnectionMode::WebVpn;
         let (origin, cookie) = if webvpn {
@@ -352,25 +393,34 @@ mod cas {
         response.headers.insert("Set-Cookie".into(), vec![cookie]);
         jar.store_response(&response, &origin, SystemTime::now())
             .unwrap();
-        let parent = ClientRuntime::new(
-            mode,
-            Transport(AtomicUsize::new(0), mode),
-            Store(VersionedSession {
-                revision: 1,
-                snapshot: Some(SessionSnapshot {
-                    mode,
+        let root = ubaa_test_support::test_temp_dir("cloud-print").unwrap();
+        let store = crate::session::FileSessionStore::new(&root).unwrap();
+        store
+            .save_dual(&{
+                let slot = crate::session::RouteSessionSnapshot {
                     authenticated_at: 1,
                     last_activity: 1,
                     cookies: jar.cookies().to_vec(),
-                }),
-            }),
-        )
-        .unwrap();
+                };
+                match mode {
+                    ConnectionMode::Direct => {
+                        crate::session::DualSessionSnapshot::new(Some(slot), None)
+                    }
+                    ConnectionMode::WebVpn => {
+                        crate::session::DualSessionSnapshot::new(None, Some(slot))
+                    }
+                }
+            })
+            .unwrap();
+        let before = store.load_dual_versioned().unwrap();
+        let parent =
+            ClientRuntime::new(mode, Transport(AtomicUsize::new(0), mode), store.clone()).unwrap();
         let mut print = parent.fork_with_cookie_filter(|_| webvpn);
         let mut sso = (!webvpn).then(|| parent.fork_with_cookie_filter(|_| true));
         super::super::cloud_print::auth::login(&mut print, sso.as_mut())
             .await
             .unwrap();
+        assert_eq!(store.load_dual_versioned().unwrap(), before);
     }
 }
 

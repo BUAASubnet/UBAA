@@ -3,12 +3,11 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, SessionSnapshot, SessionStore,
-    from_webvpn_url, to_webvpn_url,
+    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, from_webvpn_url, to_webvpn_url,
 };
 use ubaa_core::facade::{
     ActionEligibility, ConnectionMode, ErrorCode, ErrorKind, LibBookCancelRequest, Result,
-    RouteClient, UbaaError,
+    UbaaError,
 };
 
 const BOOKING_ID: &str = "booking-safe";
@@ -28,7 +27,7 @@ fn 图书馆预约记录只从严格状态派生取消资格() {
         {"id":"   ","status":1}
     "#;
     let scenario = Scenario::new([bookings_response(rows)]);
-    let (mut client, root) = client_for("status-matrix", scenario);
+    let (client, root) = client_for("status-matrix", scenario);
 
     let bookings = runtime()
         .block_on(client.libbook_bookings(2, 10))
@@ -121,12 +120,12 @@ fn 图书馆取消在任何网络前校验完整本地目标() {
 
     for (case, request) in cases {
         let scenario = Scenario::new([]);
-        let (mut client, root) = client_for(&format!("prepare-{case}"), scenario.clone());
+        let (client, root) = client_for(&format!("prepare-{case}"), scenario.clone());
         let error = runtime()
             .block_on(client.preflight_libbook_cancel(&request))
             .expect_err("无效取消目标必须在网络前拒绝");
         assert_eq!(
-            (error.code, error.retryable),
+            (error.error.code, error.error.retryable),
             (ErrorCode::InvalidInput, false),
             "prepare {case}"
         );
@@ -134,12 +133,12 @@ fn 图书馆取消在任何网络前校验完整本地目标() {
         cleanup(root);
 
         let scenario = Scenario::new([]);
-        let (mut client, root) = client_for(&format!("commit-{case}"), scenario.clone());
+        let (client, root) = client_for(&format!("commit-{case}"), scenario.clone());
         let error = runtime()
             .block_on(client.libbook_cancel_booking(request))
             .expect_err("无效取消目标必须在网络前拒绝");
         assert_eq!(
-            (error.code, error.retryable),
+            (error.error.code, error.error.retryable),
             (ErrorCode::InvalidInput, false),
             "commit {case}"
         );
@@ -151,7 +150,7 @@ fn 图书馆取消在任何网络前校验完整本地目标() {
 #[test]
 fn 图书馆取消预检只读取_action_所属页并返回安全摘要() {
     let scenario = allowed_scenario();
-    let (mut client, root) = client_for("preflight", scenario.clone());
+    let (client, root) = client_for("preflight", scenario.clone());
 
     let preflight = runtime()
         .block_on(client.preflight_libbook_cancel(&cancel_request()))
@@ -230,13 +229,17 @@ fn 图书馆取消拒绝缺失_denied_unknown_与重复目标且不越过写边�
 
     for (case, bookings, code, retryable) in cases {
         let scenario = Scenario::new([bookings]);
-        let (mut client, root) = client_for(case, scenario.clone());
+        let (client, root) = client_for(case, scenario.clone());
 
         let error = runtime()
             .block_on(client.libbook_cancel_booking(cancel_request()))
             .expect_err("非唯一 allowed 目标必须安全拒绝");
 
-        assert_eq!((error.code, error.retryable), (code, retryable), "{case}");
+        assert_eq!(
+            (error.error.code, error.error.retryable),
+            (code, retryable),
+            "{case}"
+        );
         assert_eq!(scenario.member_count(), 1, "{case}");
         assert_eq!(scenario.cancel_count(), 0, "{case}");
         cleanup(root);
@@ -258,14 +261,14 @@ fn 图书馆取消拒绝响应落在不同分页上下文() {
 
     for (case, bookings) in cases {
         let scenario = Scenario::new([bookings]);
-        let (mut client, root) = client_for(case, scenario.clone());
+        let (client, root) = client_for(case, scenario.clone());
 
         let error = runtime()
             .block_on(client.libbook_cancel_booking(cancel_request()))
             .expect_err("响应分页与 action 上下文不一致时必须安全拒绝");
 
         assert_eq!(
-            (error.code, error.retryable),
+            (error.error.code, error.error.retryable),
             (ErrorCode::UpstreamChanged, false),
             "{case}"
         );
@@ -305,7 +308,7 @@ fn 图书馆取消拒绝缺失畸形非正或冲突的分页权威() {
 
     for (case, bookings) in cases {
         let scenario = Scenario::new([bookings]);
-        let (mut client, root) = client_for(case, scenario.clone());
+        let (client, root) = client_for(case, scenario.clone());
         let request = LibBookCancelRequest {
             booking_id: BOOKING_ID.into(),
             page: 1,
@@ -317,7 +320,7 @@ fn 图书馆取消拒绝缺失畸形非正或冲突的分页权威() {
             .expect_err("分页权威结构不足时必须安全拒绝");
 
         assert_eq!(
-            (error.code, error.retryable),
+            (error.error.code, error.error.retryable),
             (ErrorCode::UpstreamChanged, false),
             "{case}"
         );
@@ -333,7 +336,7 @@ fn 图书馆取消准备与提交的预约列表错误不暴露上游原文() {
         let scenario = Scenario::new([
             r#"{"code":2,"message":"失败\n学号=private token=secret\u0000"}"#.into(),
         ]);
-        let (mut client, root) =
+        let (client, root) =
             client_for(&format!("unsafe-member-message-{phase}"), scenario.clone());
 
         let error = if phase == "prepare" {
@@ -347,14 +350,14 @@ fn 图书馆取消准备与提交的预约列表错误不暴露上游原文() {
         };
 
         assert_eq!(
-            (error.code, error.kind, error.retryable),
+            (error.error.code, error.error.kind, error.error.retryable),
             (ErrorCode::BusinessRejected, ErrorKind::Upstream, false),
             "{phase}"
         );
-        assert_eq!(error.diagnostic().upstream_code, Some(2), "{phase}");
+        assert_eq!(error.error.diagnostic().upstream_code, Some(2), "{phase}");
         for unsafe_fragment in ["private", "secret", "学号", "token", "\n", "\0"] {
             assert!(
-                !error.message.contains(unsafe_fragment),
+                !error.error.message.contains(unsafe_fragment),
                 "{phase} 暴露了 {unsafe_fragment:?}"
             );
         }
@@ -368,7 +371,7 @@ fn 图书馆取消准备与提交的预约列表错误不暴露上游原文() {
 fn 图书馆取消列表畸形_json_返回语法错误且不发送写请求() {
     for phase in ["prepare", "commit"] {
         let scenario = Scenario::new(["{无效响应".to_owned()]);
-        let (mut client, root) = client_for(&format!("invalid-json-{phase}"), scenario.clone());
+        let (client, root) = client_for(&format!("invalid-json-{phase}"), scenario.clone());
         let error = if phase == "prepare" {
             runtime()
                 .block_on(client.preflight_libbook_cancel(&cancel_request()))
@@ -378,8 +381,11 @@ fn 图书馆取消列表畸形_json_返回语法错误且不发送写请求() {
                 .block_on(client.libbook_cancel_booking(cancel_request()))
                 .unwrap_err()
         };
-        assert_eq!(error.code, ErrorCode::ParseError);
-        assert_eq!(error.diagnostic().reason.as_deref(), Some("json_invalid"));
+        assert_eq!(error.error.code, ErrorCode::ParseError);
+        assert_eq!(
+            error.error.diagnostic().reason.as_deref(),
+            Some("json_invalid")
+        );
         assert_eq!(scenario.cancel_count(), 0);
         cleanup(root);
     }
@@ -391,7 +397,7 @@ fn 显式取消预检通过后提交仍重新读取并拒绝状态漂移() {
         bookings_response(&allowed_booking_row()),
         bookings_response(&booking_row_with_status("6")),
     ]);
-    let (mut client, root) = client_for("fresh-preflight", scenario.clone());
+    let (client, root) = client_for("fresh-preflight", scenario.clone());
     let request = cancel_request();
     let runtime = runtime();
 
@@ -403,7 +409,7 @@ fn 显式取消预检通过后提交仍重新读取并拒绝状态漂移() {
         .expect_err("commit 不得复用 prepare 阶段的旧资格");
 
     assert_eq!(
-        (error.code, error.retryable),
+        (error.error.code, error.error.retryable),
         (ErrorCode::InvalidInput, true)
     );
     assert_eq!(scenario.member_count(), 2);
@@ -417,7 +423,7 @@ fn 图书馆取消可在发送前刷新认证但最终请求只发送一次() {
         r#"{"code":2,"message":"请重新登录"}"#.into(),
         bookings_response(&allowed_booking_row()),
     ]);
-    let (mut client, root) = client_for("pre-send-refresh", scenario.clone());
+    let (client, root) = client_for("pre-send-refresh", scenario.clone());
 
     let result = runtime()
         .block_on(client.libbook_cancel_booking(cancel_request()))
@@ -439,7 +445,7 @@ fn 图书馆取消按冻结实现生成_direct_与_webvpn_头部及唯一_wire_�
             ConnectionMode::Direct => "headers-direct",
             ConnectionMode::WebVpn => "headers-webvpn",
         };
-        let (mut client, root) = client_for_mode(case, mode, scenario.clone());
+        let (client, root) = client_for_mode(case, mode, scenario.clone());
 
         let result = runtime()
             .block_on(client.libbook_cancel_booking(cancel_request()))
@@ -538,7 +544,7 @@ fn 图书馆取消只对白名单结果给出固定安全文案() {
 
     for (case, body, success, message) in cases {
         let scenario = allowed_scenario().with_cancel(CancelSubmit::Response(200, body.into()));
-        let (mut client, root) = client_for(case, scenario.clone());
+        let (client, root) = client_for(case, scenario.clone());
 
         let result = runtime()
             .block_on(client.libbook_cancel_booking(cancel_request()))
@@ -562,23 +568,23 @@ fn 图书馆取消未知成功文案不能越过白名单且公开错误不含�
         ),
     ] {
         let scenario = allowed_scenario().with_cancel(CancelSubmit::Response(200, body.into()));
-        let (mut client, root) = client_for(case, scenario.clone());
+        let (client, root) = client_for(case, scenario.clone());
 
         let error = runtime()
             .block_on(client.libbook_cancel_booking(cancel_request()))
             .expect_err("未知成功文案必须归为结果未知");
 
         assert_eq!(
-            (error.code, error.retryable),
+            (error.error.code, error.error.retryable),
             (ErrorCode::OutcomeUnknown, false),
             "{case}"
         );
         assert_eq!(
-            error.message,
+            error.error.message,
             "图书馆取消结果未知，请刷新预约记录后再决定是否重试"
         );
-        assert!(!error.message.contains("secret"));
-        assert!(!error.message.contains("private"));
+        assert!(!error.error.message.contains("secret"));
+        assert!(!error.error.message.contains("private"));
         assert_eq!(scenario.cancel_count(), 1, "{case}");
         cleanup(root);
     }
@@ -597,20 +603,23 @@ fn 图书馆取消将已知终态映射为固定安全错误() {
     ] {
         let body = format!(r#"{{"code":{code},"message":"{message}"}}"#);
         let scenario = allowed_scenario().with_cancel(CancelSubmit::Response(200, body));
-        let (mut client, root) = client_for(case, scenario.clone());
+        let (client, root) = client_for(case, scenario.clone());
 
         let error = runtime()
             .block_on(client.libbook_cancel_booking(cancel_request()))
             .expect_err("已知终态应返回确定且稳定的错误");
 
         assert_eq!(
-            (error.code, error.kind, error.retryable),
+            (error.error.code, error.error.kind, error.error.retryable),
             (ErrorCode::InvalidInput, ErrorKind::Input, false),
             "{case}"
         );
-        assert_eq!(error.message, "图书馆预约已结束、已取消或不存在", "{case}");
-        assert!(!error.message.contains("secret"), "{case}");
-        assert!(!error.message.contains("private"), "{case}");
+        assert_eq!(
+            error.error.message, "图书馆预约已结束、已取消或不存在",
+            "{case}"
+        );
+        assert!(!error.error.message.contains("secret"), "{case}");
+        assert!(!error.error.message.contains("private"), "{case}");
         assert_eq!(scenario.cancel_count(), 1, "{case}");
         cleanup(root);
     }
@@ -661,7 +670,7 @@ fn 图书馆取消发送后歧义统一为_outcome_unknown_且不重放() {
 
     for (case, submit) in cases {
         let scenario = allowed_scenario().with_cancel(submit);
-        let (mut client, root) = client_for(case, scenario.clone());
+        let (client, root) = client_for(case, scenario.clone());
 
         let error = runtime()
             .block_on(client.libbook_cancel_booking(cancel_request()))
@@ -673,7 +682,7 @@ fn 图书馆取消发送后歧义统一为_outcome_unknown_且不重放() {
             ErrorCode::OutcomeUnknown
         };
         assert_eq!(
-            (error.code, error.retryable),
+            (error.error.code, error.error.retryable),
             (expected_code, false),
             "{case}"
         );
@@ -721,7 +730,10 @@ fn runtime() -> tokio::runtime::Runtime {
         .expect("创建测试 runtime")
 }
 
-fn client_for(name: &str, scenario: Scenario) -> (RouteClient, std::path::PathBuf) {
+fn client_for(
+    name: &str,
+    scenario: Scenario,
+) -> (ubaa_core::facade::UbaaClient, std::path::PathBuf) {
     client_for_mode(name, ConnectionMode::Direct, scenario)
 }
 
@@ -729,11 +741,17 @@ fn client_for_mode(
     name: &str,
     mode: ConnectionMode,
     scenario: Scenario,
-) -> (RouteClient, std::path::PathBuf) {
+) -> (ubaa_core::facade::UbaaClient, std::path::PathBuf) {
     let root = test_root(name);
     let store = FileSessionStore::new(&root).expect("创建会话存储");
-    store.save(&ready_session(mode)).expect("写入脱敏会话");
-    let client = RouteClient::with_transport(mode, scenario, store).expect("创建图书馆客户端");
+    store.save_dual(&ready_session(mode)).expect("写入脱敏会话");
+    let client = {
+        let http = scenario;
+        let client = ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store)
+            .expect("创建图书馆客户端");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(mode));
+        client
+    };
     (client, root)
 }
 
@@ -747,12 +765,21 @@ fn test_root(name: &str) -> std::path::PathBuf {
     root
 }
 
-fn ready_session(mode: ConnectionMode) -> SessionSnapshot {
-    SessionSnapshot {
-        mode,
-        cookies: Vec::new(),
-        authenticated_at: 1_000,
-        last_activity: 1_001,
+fn ready_session(mode: ConnectionMode) -> ubaa_core::facade::testing::DualSessionSnapshot {
+    {
+        let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
+            cookies: Vec::new(),
+            authenticated_at: 1_000,
+            last_activity: 1_001,
+        };
+        match mode {
+            ConnectionMode::Direct => {
+                ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+            }
+            ConnectionMode::WebVpn => {
+                ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+            }
+        }
     }
 }
 

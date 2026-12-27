@@ -105,5 +105,4 @@ fn write_file(_path: &Path, _json: &str) -> io::Result<()> {
 }
 
 #[cfg(all(test, unix))]
-#[path = "../tests/diagnostics/mod.rs"]
 mod tests;

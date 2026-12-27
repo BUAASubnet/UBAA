@@ -9,7 +9,7 @@ pub struct BhpanFileVersion {
     pub docid: String,
     pub rev: String,
     pub name: String,
-    pub bytes: u64,
+    pub bytes: i64,
 }
 /// 已读范围不足时明确保留未知，不能据此覆盖或删除远端对象。
 #[derive(Clone, Debug)]

@@ -53,7 +53,7 @@ async fn 评教课程网络失败回退后激活新路线并提交完整结果()
         route(false),
         route(true),
         store,
-        RouteConfig::default(),
+        None,
         CountingProbe(Arc::default()),
     )
     .unwrap();
@@ -64,7 +64,13 @@ async fn 评教课程网络失败回退后激活新路线并提交完整结果()
     assert!(result.resolution.diagnostic.used_fallback);
     assert_eq!(result.data.courses.len(), 1);
     let stored = cache
-        .read_evaluation(ConnectionMode::Direct)
+        .read(
+            &ubaa_core::facade::CacheScope {
+                route: ConnectionMode::Direct,
+                query: ubaa_core::facade::CacheQuery::EvaluationCurrent,
+            },
+            chrono::Utc::now().timestamp(),
+        )
         .unwrap()
         .unwrap();
     assert_eq!(stored.scope.route, ConnectionMode::WebVpn);

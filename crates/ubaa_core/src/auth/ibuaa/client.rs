@@ -230,7 +230,11 @@ impl IbuaaNativeClient {
     ) -> NativeResult<HttpResponse> {
         check_scope(runtime).map_err(NativeError::Stopped)?;
         let expected = request.url.clone();
-        let response = self.transport.execute(request).await;
+        let response = tokio::select! {
+            biased;
+            error = runtime.cancelled() => return Err(NativeError::Stopped(error)),
+            response = self.transport.execute(request) => response,
+        };
         check_scope(runtime).map_err(NativeError::Stopped)?;
         let response = response.map_err(NativeError::Transport)?;
         if response.final_url != expected || response.status != 200 {

@@ -18,12 +18,7 @@ void main() {
     expect(sensitive, isNot(contains('fromJson')));
     expect(sensitive, contains('void cancel();'));
     final normal = File('lib/src/rust/api/read.dart').readAsStringSync();
-    final body = RegExp(
-      r'class BridgeCgyyLockCode \{(.*?)\n\}',
-      dotAll: true,
-    ).firstMatch(normal)!.group(1)!;
-    expect(body, contains('final bool available;'));
-    expect(body, isNot(contains('String')));
+    expect(normal, isNot(contains('BridgeCgyyLockCode')));
     expect(normal, isNot(contains('reservationReference')));
   });
 }

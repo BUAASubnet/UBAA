@@ -6,12 +6,14 @@ fn aggregate_facade_opens_saved_routes_without_host_session_inspection() {
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::WebVpn,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            None,
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+        ))
         .unwrap();
 
     let client = UbaaClient::open(&root).unwrap();
@@ -65,7 +67,7 @@ fn aggregate_facade_owns_one_cached_auto_probe() {
         CountingTransport(requests.clone()),
         CountingTransport(requests.clone()),
         FileSessionStore::new(&root).unwrap(),
-        RouteConfig::default(),
+        None,
         CountingProbe(calls.clone()),
     )
     .unwrap();
@@ -93,16 +95,18 @@ fn routed_success_contains_the_core_default_resolution() {
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .unwrap();
-    let config = RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap();
+    let config = Some(ubaa_core::facade::ConnectionMode::Direct);
     let client = UbaaClient::with_routing(
-        StaticTransport(HttpResponse::new(
+        static_transport(HttpResponse::new(
             200,
             "https://uc.buaa.edu.cn/api/uc/userinfo",
             include_str!("../../../../fixtures/auth/userinfo-success.json")
@@ -112,7 +116,7 @@ fn routed_success_contains_the_core_default_resolution() {
         CountingTransport(Arc::new(AtomicUsize::new(0))),
         FileSessionStore::new(&root).unwrap(),
         config,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -135,21 +139,23 @@ fn aggregate_facade_exposes_safe_judge_diagnostics_with_route_resolution() {
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .unwrap();
-    let config = RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap();
+    let config = Some(ubaa_core::facade::ConnectionMode::Direct);
     let requests = Arc::new(AtomicUsize::new(0));
     let client = UbaaClient::with_routing(
-        EmptyJudgeTransport(requests.clone()),
+        empty_judge_transport(requests.clone()),
         CountingTransport(Arc::new(AtomicUsize::new(0))),
         FileSessionStore::new(&root).unwrap(),
         config,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -179,7 +185,7 @@ fn aggregate_facade_resolves_spoc_diagnostics_before_session_preflight() {
     let root = test_root("spoc-diagnostics-route");
     let _ = std::fs::remove_dir_all(&root);
     let requests = Arc::new(AtomicUsize::new(0));
-    let config = RouteConfig::default();
+    let config = None;
     let client = UbaaClient::with_routing(
         CountingTransport(requests.clone()),
         CountingTransport(requests.clone()),

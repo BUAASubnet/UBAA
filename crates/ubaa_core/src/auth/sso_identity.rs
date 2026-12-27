@@ -5,6 +5,7 @@ use url::Url;
 
 use crate::domain::{AuthStatus, UserProfile};
 use crate::error::{AuthReason, ErrorCode, Result, UbaaError};
+use crate::features::http::{is_sso_login_response, is_webvpn_gateway_login_redirect};
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
 
@@ -104,7 +105,7 @@ async fn validate(
         Err(error)
             if isolated_login.is_none() && error.code == ErrorCode::AuthenticationRequired =>
         {
-            runtime.clear_with_session(session, clear_workflow)?;
+            runtime.clear_session(session, error.permits_primary_reauth(), clear_workflow)?;
             return Err(error.with_main_session_invalidated());
         }
         result => result?,
@@ -153,14 +154,16 @@ pub(crate) async fn identity(runtime: &mut ClientRuntime) -> Result<UserProfile>
         return Err(super::upstream_changed("SSO 取票响应地址发生变化")
             .with_auth_reason(crate::error::AuthReason::RedirectInvalid));
     }
-    if response.status == 401
-        || (response.status == 200
-            && crate::upstream::extract_execution(&super::body_text(&response)).is_some())
-    {
+    if is_sso_login_response(&login, &response) {
         return Err(UbaaError::authentication_required("SSO 会话需要恢复"));
     }
     if response.status != 302 {
         return Err(super::status_error(response.status, "SSO 未返回有效票据"));
+    }
+    if is_webvpn_gateway_login_redirect(runtime, &response, &login) {
+        return Err(UbaaError::authentication_required(
+            "WebVPN 网关会话需要恢复",
+        ));
     }
     let ticket = callback_ticket(&response)?;
     let mut target = Url::parse(VALIDATE).expect("固定 SSO 验票地址");
@@ -171,6 +174,12 @@ pub(crate) async fn identity(runtime: &mut ClientRuntime) -> Result<UserProfile>
         .append_pair("format", "JSON");
     let target = runtime.url(target.as_str())?;
     let response = runtime.request(HttpRequest::get(&target)).await?;
+    if response.final_url == target && is_webvpn_gateway_login_redirect(runtime, &response, &target)
+    {
+        return Err(UbaaError::authentication_required(
+            "WebVPN 网关会话需要恢复",
+        ));
+    }
     if response.status == 401 {
         return Err(UbaaError::authentication_required("SSO 会话需要恢复"));
     }
@@ -262,4 +271,48 @@ fn identifier(value: &Value) -> Result<&str> {
 fn invalid_response() -> UbaaError {
     super::upstream_changed("SSO 未返回已证明的身份信息")
         .with_auth_reason(crate::error::AuthReason::IdentityResponseInvalid)
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn 仅网关登录跳转允许主会话恢复() {
+    use crate::domain::ConnectionMode::{Direct, WebVpn};
+    use crate::facade::testing::{FileSessionStore, FnTransport};
+    for validate in [false, true] {
+        for (mode, target, recover) in [
+            (WebVpn, "/login", true),
+            (WebVpn, "/login?next=other", false),
+            (WebVpn, "/login#other", false),
+            (WebVpn, "https://d.buaa.edu.cn/login", true),
+            (Direct, "https://d.buaa.edu.cn/login", false),
+            (WebVpn, "https://d.buaa.edu.cn/login/other", false),
+            (WebVpn, "https://example.org/login", false),
+        ] {
+            let root = ubaa_test_support::test_temp_dir("sso_gateway").unwrap();
+            let transport = FnTransport(move |request: HttpRequest| {
+                if validate
+                    && let Some(ticket) = crate::facade::testing::sso_fixture_ticket(&request)
+                {
+                    return Ok(ticket);
+                }
+                let mut response = HttpResponse::new(302, request.url, Vec::new());
+                response
+                    .headers
+                    .insert("Location".into(), vec![target.into()]);
+                Ok(response)
+            });
+            let mut runtime =
+                ClientRuntime::new(mode, transport, FileSessionStore::new(&root).unwrap()).unwrap();
+            let error = identity(&mut runtime).await.unwrap_err();
+            assert_eq!(error.permits_primary_reauth(), recover);
+            assert_eq!(
+                error.code,
+                if recover {
+                    ErrorCode::AuthenticationRequired
+                } else {
+                    ErrorCode::UpstreamChanged
+                }
+            );
+        }
+    }
 }

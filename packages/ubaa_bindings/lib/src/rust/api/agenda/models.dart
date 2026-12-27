@@ -4,9 +4,10 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import '../mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 class BridgeAgendaCompletion {
   final String recurrenceId;
@@ -27,7 +28,7 @@ class BridgeAgendaCompletion {
 }
 
 class BridgeAgendaContent {
-  final BridgeAgendaKind kind;
+  final AgendaKind kind;
   final String title;
   final String? location;
   final String? notes;
@@ -109,10 +110,8 @@ class BridgeAgendaDraft {
           exdates == other.exdates;
 }
 
-enum BridgeAgendaEditScope { this_, thisAndFuture, all }
-
 class BridgeAgendaError implements FrbException {
-  final BridgeAgendaFailure failure;
+  final CacheError failure;
 
   const BridgeAgendaError({required this.failure});
 
@@ -125,17 +124,6 @@ class BridgeAgendaError implements FrbException {
       other is BridgeAgendaError &&
           runtimeType == other.runtimeType &&
           failure == other.failure;
-}
-
-enum BridgeAgendaFailure {
-  unavailable,
-  invalidInput,
-  corrupt,
-  unsupportedVersion,
-  inactive,
-  superseded,
-  capacity,
-  busy,
 }
 
 class BridgeAgendaItem {
@@ -193,9 +181,8 @@ class BridgeAgendaItem {
           locallyModified == other.locallyModified;
 }
 
-enum BridgeAgendaKind { event, task }
-
 class BridgeAgendaOccurrence {
+  final String? rrule;
   final String itemId;
   final String recurrenceId;
   final BridgeAgendaContent content;
@@ -203,6 +190,7 @@ class BridgeAgendaOccurrence {
   final bool overridden;
 
   const BridgeAgendaOccurrence({
+    this.rrule,
     required this.itemId,
     required this.recurrenceId,
     required this.content,
@@ -212,6 +200,7 @@ class BridgeAgendaOccurrence {
 
   @override
   int get hashCode =>
+      rrule.hashCode ^
       itemId.hashCode ^
       recurrenceId.hashCode ^
       content.hashCode ^
@@ -223,6 +212,7 @@ class BridgeAgendaOccurrence {
       identical(this, other) ||
       other is BridgeAgendaOccurrence &&
           runtimeType == other.runtimeType &&
+          rrule == other.rrule &&
           itemId == other.itemId &&
           recurrenceId == other.recurrenceId &&
           content == other.content &&
@@ -231,12 +221,14 @@ class BridgeAgendaOccurrence {
 }
 
 class BridgeAgendaOverlay {
+  final SchoolAgendaKey key;
   final BridgeAgendaOverlayDraft value;
   final BridgeAgendaTime updatedAt;
   final BridgeAgendaTime? deletedAt;
   final bool locallyModified;
 
   const BridgeAgendaOverlay({
+    required this.key,
     required this.value,
     required this.updatedAt,
     this.deletedAt,
@@ -245,6 +237,7 @@ class BridgeAgendaOverlay {
 
   @override
   int get hashCode =>
+      key.hashCode ^
       value.hashCode ^
       updatedAt.hashCode ^
       deletedAt.hashCode ^
@@ -255,6 +248,7 @@ class BridgeAgendaOverlay {
       identical(this, other) ||
       other is BridgeAgendaOverlay &&
           runtimeType == other.runtimeType &&
+          key == other.key &&
           value == other.value &&
           updatedAt == other.updatedAt &&
           deletedAt == other.deletedAt &&
@@ -262,14 +256,12 @@ class BridgeAgendaOverlay {
 }
 
 class BridgeAgendaOverlayDraft {
-  final BridgeSchoolAgendaKey key;
   final BridgeAgendaTime? completedAt;
   final bool completionOverride;
   final bool hidden;
   final String? note;
 
   const BridgeAgendaOverlayDraft({
-    required this.key,
     this.completedAt,
     required this.completionOverride,
     required this.hidden,
@@ -278,7 +270,6 @@ class BridgeAgendaOverlayDraft {
 
   @override
   int get hashCode =>
-      key.hashCode ^
       completedAt.hashCode ^
       completionOverride.hashCode ^
       hidden.hashCode ^
@@ -289,7 +280,6 @@ class BridgeAgendaOverlayDraft {
       identical(this, other) ||
       other is BridgeAgendaOverlayDraft &&
           runtimeType == other.runtimeType &&
-          key == other.key &&
           completedAt == other.completedAt &&
           completionOverride == other.completionOverride &&
           hidden == other.hidden &&
@@ -335,29 +325,11 @@ class BridgeAgendaTime {
           timezone == other.timezone;
 }
 
-class BridgeSchoolAgendaKey {
-  final String source;
-  final String upstreamId;
-
-  const BridgeSchoolAgendaKey({required this.source, required this.upstreamId});
-
-  @override
-  int get hashCode => source.hashCode ^ upstreamId.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeSchoolAgendaKey &&
-          runtimeType == other.runtimeType &&
-          source == other.source &&
-          upstreamId == other.upstreamId;
-}
-
 class BridgeTeachingWeekInput {
   final String monday;
   final int first;
   final int last;
-  final BridgeTeachingWeekPattern pattern;
+  final TeachingWeekPattern pattern;
 
   /// 1 为星期一，7 为星期日。
   final int weekday;
@@ -405,8 +377,6 @@ class BridgeTeachingWeekInput {
           second == other.second &&
           skips == other.skips;
 }
-
-enum BridgeTeachingWeekPattern { every, odd, even }
 
 class BridgeTeachingWeekRule {
   final BridgeAgendaTime start;

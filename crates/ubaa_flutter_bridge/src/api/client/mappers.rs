@@ -1,18 +1,13 @@
+use crate::api::mirrors::{ConnectionMode, ErrorKind};
 use std::fmt;
-use std::future::Future;
-use std::panic::AssertUnwindSafe;
-
-use futures_util::FutureExt;
 use ubaa_core::facade::{
-    BootstrapSnapshot, ConnectionMode, DualLoginPreparation, ErrorCode, ErrorKind, LoginOutcome,
-    NetworkState, RouteLoginResult, RouteLoginState, RouteResolution, SafeError, UserProfile,
+    BootstrapSnapshot, ErrorCode, LoginOutcome, RouteLoginResult, RouteResolution, SafeError,
+    UserProfile,
 };
 
 use super::{
-    BridgeBootstrapSnapshot, BridgeConnectionMode, BridgeError, BridgeErrorCode, BridgeErrorKind,
-    BridgeEvent, BridgeEventKind, BridgeLoginOutcome, BridgeLoginPreparation, BridgeLoginReadiness,
-    BridgeNetworkState, BridgeRouteDecision, BridgeRouteLoginResult, BridgeRouteLoginState,
-    BridgeSafeError, BridgeUserProfile,
+    BridgeBootstrapSnapshot, BridgeError, BridgeErrorCode, BridgeEvent, BridgeEventKind,
+    BridgeLoginOutcome, BridgeRouteDecision, BridgeRouteLoginResult, BridgeSafeError,
 };
 
 impl fmt::Debug for BridgeError {
@@ -56,7 +51,8 @@ impl From<ErrorCode> for BridgeErrorCode {
             ErrorCode::PermissionDenied => Self::PermissionDenied,
             ErrorCode::NetworkError => Self::NetworkError,
             ErrorCode::Timeout => Self::Timeout,
-            ErrorCode::UpstreamUnavailable | ErrorCode::OutcomeUnknown => Self::UpstreamUnavailable,
+            ErrorCode::UpstreamUnavailable => Self::UpstreamUnavailable,
+            ErrorCode::OutcomeUnknown => Self::OutcomeUnknown,
             ErrorCode::BusinessUnavailable => Self::BusinessUnavailable,
             ErrorCode::BusinessRejected => Self::BusinessRejected,
             ErrorCode::Unsupported => Self::Unsupported,
@@ -64,19 +60,6 @@ impl From<ErrorCode> for BridgeErrorCode {
             ErrorCode::UpstreamChanged => Self::UpstreamChanged,
             ErrorCode::ParseError => Self::ParseError,
             ErrorCode::InternalError => Self::InternalError,
-        }
-    }
-}
-
-impl From<ErrorKind> for BridgeErrorKind {
-    fn from(kind: ErrorKind) -> Self {
-        match kind {
-            ErrorKind::Input => Self::Input,
-            ErrorKind::Authentication => Self::Authentication,
-            ErrorKind::Network => Self::Network,
-            ErrorKind::Upstream => Self::Upstream,
-            ErrorKind::Parse => Self::Parse,
-            ErrorKind::Internal => Self::Internal,
         }
     }
 }
@@ -92,7 +75,7 @@ impl BridgeEvent {
             kind: BridgeEventKind::ResourceUpdated,
             resource: Some(resource),
             scope_key,
-            mutation_seq: Some(mutation_seq),
+            mutation_seq: Some(i64::try_from(mutation_seq).unwrap_or(i64::MAX)),
             batch_final: Some(batch_final),
             request_id: None,
             reason: None,
@@ -132,10 +115,7 @@ impl BridgeEvent {
         }
     }
 
-    pub(crate) fn session_changed(
-        route: Option<BridgeConnectionMode>,
-        authenticated: bool,
-    ) -> Self {
+    pub(crate) fn session_changed(route: Option<ConnectionMode>, authenticated: bool) -> Self {
         Self {
             kind: BridgeEventKind::SessionChanged,
             resource: None,
@@ -166,22 +146,11 @@ impl BridgeEvent {
     }
 }
 
-/// 将 Rust panic 归约为不含 panic 正文的稳定 bridge 错误。
-pub(crate) async fn catch_panic<T, F>(future: F) -> Result<T, BridgeError>
-where
-    F: Future<Output = Result<T, BridgeError>>,
-{
-    AssertUnwindSafe(future)
-        .catch_unwind()
-        .await
-        .unwrap_or_else(|_| Err(panic_error()))
-}
-
 #[track_caller]
 pub(crate) fn panic_error() -> BridgeError {
     BridgeError::local(
         BridgeErrorCode::InternalError,
-        BridgeErrorKind::Internal,
+        ErrorKind::Internal,
         false,
         "bridge operation failed internally",
     )
@@ -191,41 +160,24 @@ pub(crate) fn panic_error() -> BridgeError {
 pub(crate) fn disposed_error() -> BridgeError {
     BridgeError::local(
         BridgeErrorCode::ClientDisposed,
-        BridgeErrorKind::Internal,
+        ErrorKind::Internal,
         false,
         "bridge client is disposed",
     )
 }
 
-pub(super) fn map_preparation(preparation: DualLoginPreparation) -> BridgeLoginPreparation {
-    BridgeLoginPreparation {
-        routes: preparation
-            .routes
-            .into_iter()
-            .map(map_route_login)
-            .collect(),
-    }
-}
-
 pub(crate) fn map_login_outcome(outcome: LoginOutcome) -> BridgeLoginOutcome {
     BridgeLoginOutcome {
-        readiness: match outcome.readiness {
-            ubaa_core::facade::LoginReadiness::AllReady => BridgeLoginReadiness::AllReady,
-            ubaa_core::facade::LoginReadiness::Partial => BridgeLoginReadiness::Partial,
-            ubaa_core::facade::LoginReadiness::NoneReady => BridgeLoginReadiness::NoneReady,
-        },
+        readiness: outcome.readiness,
         routes: outcome.routes.into_iter().map(map_route_login).collect(),
-        profile: outcome.profile.map(map_profile),
+        profile: outcome.profile,
     }
 }
 
 fn map_route_login(result: RouteLoginResult) -> BridgeRouteLoginResult {
     BridgeRouteLoginResult {
-        route: result.route.into(),
-        state: match result.state {
-            RouteLoginState::Ready => BridgeRouteLoginState::Ready,
-            RouteLoginState::Failed => BridgeRouteLoginState::Failed,
-        },
+        route: result.route,
+        state: result.state,
         error: result.error.map(map_safe_error),
     }
 }
@@ -241,7 +193,7 @@ pub(crate) fn map_safe_error(error: SafeError) -> BridgeSafeError {
             .diagnostic
             .and_then(|value| value.reason)
             .map(|value| value.wire_name().into()),
-        code: error.code,
+        code: error.code.into(),
         kind: error.kind,
         retryable: error.retryable,
         message: error.message,
@@ -249,34 +201,14 @@ pub(crate) fn map_safe_error(error: SafeError) -> BridgeSafeError {
 }
 
 pub(crate) fn map_bootstrap_snapshot(snapshot: BootstrapSnapshot) -> BridgeBootstrapSnapshot {
-    let masked_profile = snapshot.masked_profile.map(|value| BridgeUserProfile {
-        username: value.masked_username().map(str::to_owned),
-        name: value.masked_name().map(str::to_owned),
-        school_id: value.masked_school_id().map(str::to_owned),
-        email: None,
-        phone: None,
-        id_card_type_name: None,
-    });
+    let masked_profile = snapshot.masked_profile.as_ref().map(masked_profile);
     let display_profile = snapshot
         .display_profile
-        .map(|value| map_profile(value.into_profile()));
+        .map(ubaa_core::facade::CachedDisplayProfile::into_profile);
     BridgeBootstrapSnapshot {
-        today_schedule: snapshot
-            .today_schedule
-            .map(|today| super::BridgeCachedTodaySchedule {
-                classes: super::super::read::map_today_classes(today.classes),
-                date: today.date,
-                fetched_at: today.fetched_at,
-                complete: today.complete,
-            }),
-        week_schedule: snapshot
-            .week_schedule
-            .map(|week| super::BridgeBootstrapWeekSchedule {
-                schedule: super::super::read::map_weekly_schedule(week.schedule),
-                fetched_at: week.fetched_at,
-                complete: week.complete,
-            }),
-        current_week: snapshot.current_week.map(super::super::read::map_week),
+        today_schedule: snapshot.today_schedule,
+        week_schedule: snapshot.week_schedule,
+        current_week: snapshot.current_week,
         home_todos: snapshot.projected_at.map_or_else(Vec::new, |now| {
             snapshot
                 .home_todos
@@ -285,63 +217,29 @@ pub(crate) fn map_bootstrap_snapshot(snapshot: BootstrapSnapshot) -> BridgeBoots
                 .collect()
         }),
         home_sources: snapshot.home_sources.into_iter().map(Into::into).collect(),
-        overlay_failure: snapshot
-            .overlay_failure
-            .map(|e| super::super::agenda::convert::error(e).failure),
+        overlay_failure: snapshot.overlay_failure,
         projected_at: snapshot.projected_at.map(Into::into),
         masked_profile,
         display_profile,
-        campus_profile: snapshot.campus_profile.map(Into::into),
-        mutation_seq: snapshot.mutation_seq,
-        agenda_change_fingerprint: snapshot.agenda_change_fingerprint,
-        account_epoch: snapshot.account_epoch,
-    }
-}
-
-pub(crate) fn map_profile(profile: UserProfile) -> BridgeUserProfile {
-    BridgeUserProfile {
-        username: profile.username,
-        name: profile.name,
-        school_id: profile.school_id,
-        email: profile.email,
-        phone: profile.phone,
-        id_card_type_name: profile.id_card_type_name,
+        campus_profile: snapshot.campus_profile,
+        mutation_seq: i64::try_from(snapshot.mutation_seq).unwrap_or(i64::MAX),
+        account_epoch: i64::try_from(snapshot.account_epoch).unwrap_or(i64::MAX),
     }
 }
 
 pub(crate) fn map_route(resolution: RouteResolution) -> BridgeRouteDecision {
     BridgeRouteDecision {
-        resolved_route: resolution.mode.into(),
-        network: resolution.diagnostic.network.into(),
-        initial_route: resolution.diagnostic.initial_route.into(),
+        resolved_route: resolution.mode,
+        network: resolution.diagnostic.network,
+        initial_route: resolution.diagnostic.initial_route,
         used_fallback: resolution.diagnostic.used_fallback,
     }
 }
-
-impl From<ConnectionMode> for BridgeConnectionMode {
-    fn from(mode: ConnectionMode) -> Self {
-        match mode {
-            ConnectionMode::Direct => Self::Direct,
-            ConnectionMode::WebVpn => Self::WebVpn,
-        }
-    }
-}
-
-impl From<BridgeConnectionMode> for ConnectionMode {
-    fn from(mode: BridgeConnectionMode) -> Self {
-        match mode {
-            BridgeConnectionMode::Direct => Self::Direct,
-            BridgeConnectionMode::WebVpn => Self::WebVpn,
-        }
-    }
-}
-
-impl From<NetworkState> for BridgeNetworkState {
-    fn from(state: NetworkState) -> Self {
-        match state {
-            NetworkState::Campus => Self::Campus,
-            NetworkState::OffCampus => Self::OffCampus,
-            NetworkState::Unknown => Self::Unknown,
-        }
+pub(crate) fn masked_profile(value: &ubaa_core::facade::CachedMaskedProfile) -> UserProfile {
+    UserProfile {
+        username: value.masked_username().map(str::to_owned),
+        name: value.masked_name().map(str::to_owned),
+        school_id: value.masked_school_id().map(str::to_owned),
+        ..Default::default()
     }
 }

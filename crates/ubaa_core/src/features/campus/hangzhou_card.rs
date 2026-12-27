@@ -15,6 +15,7 @@
 //!
 //! 令牌与账号只在本次调用内存中使用，不写日志、不落盘。
 
+use crate::features::decimal::{Scale, scaled};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use chrono::{TimeZone as _, Utc};
@@ -200,7 +201,7 @@ fn total_balance(payload: &Value) -> Result<CampusAmount> {
     for wallet in list {
         let amount = match wallet.get("ewalletMoney") {
             Some(Value::String(text)) => yuan_to_cents(text),
-            Some(Value::Number(number)) => yuan_to_cents(&number.to_string()),
+            Some(Value::Number(number)) => yuan_to_cents(number.as_str()),
             _ => None,
         }
         .ok_or_else(|| changed("杭州校园卡钱包金额格式变化"))?;
@@ -217,23 +218,7 @@ fn total_balance(payload: &Value) -> Result<CampusAmount> {
 }
 
 fn yuan_to_cents(text: &str) -> Option<i64> {
-    let text = text.trim();
-    let (negative, digits) = match text.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, text),
-    };
-    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
-    if whole.is_empty()
-        || whole.len() > 12
-        || fraction.len() > 2
-        || !whole.bytes().all(|b| b.is_ascii_digit())
-        || !fraction.bytes().all(|b| b.is_ascii_digit())
-    {
-        return None;
-    }
-    let fraction = format!("{fraction:0<2}");
-    let value = whole.parse::<i64>().ok()? * 100 + fraction.parse::<i64>().ok()?;
-    Some(if negative { -value } else { value })
+    scaled(text.trim(), Scale::Cents).ok()
 }
 
 #[track_caller]
@@ -289,6 +274,18 @@ mod tests {
         assert_eq!(keys, ["AccNum", "EPID", "Time", "Sign", "ContentType"]);
         // Python hashlib 独立计算的 md5("10000|1|20261126120000|" + SIGN_KEY)。
         assert_eq!(pairs[3].1, "7a795687c19a4c89e64ddfb043a0ab51");
+    }
+
+    #[test]
+    fn 钱包金额精确换算且不舍入() {
+        assert_eq!(
+            yuan_to_cents(" -999999999999.9 "),
+            Some(-99_999_999_999_990)
+        );
+        assert_eq!(yuan_to_cents("1."), Some(100));
+        for invalid in ["+1", ".2", "1.000", "1e2", "--1"] {
+            assert_eq!(yuan_to_cents(invalid), None);
+        }
     }
 
     #[test]

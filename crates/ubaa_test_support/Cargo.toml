@@ -1,23 +1,12 @@
 [package]
 name = "ubaa-test-support"
-description = "Shared, sanitized test support for UBAA workspace crates"
+description = "工作区测试共用的临时目录"
 edition.workspace = true
 license.workspace = true
 publish = false
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true
-
-[dependencies]
-async-trait.workspace = true
-ubaa-core = { path = "../ubaa_core", features = ["test-contract"] }
-
-[dev-dependencies]
-aes.workspace = true
-base64.workspace = true
-serde_json.workspace = true
-tokio = { workspace = true, features = ["macros", "rt"] }
-url.workspace = true
 
 [lints]
 workspace = true

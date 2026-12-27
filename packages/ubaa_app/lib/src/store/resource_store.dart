@@ -2,16 +2,20 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, VoidCallback;
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
+import '../host/coordinators/telemetry_recorder.dart';
 import '../bridge/bridge_adapter.dart';
+import 'package:ubaa_app/platform.dart' show LocalDiagnostics;
+
 import 'dynamic_slot_registry.dart';
+import 'resource_diagnostics.dart';
 import 'home_todo_coordinator.dart';
 import 'resource_keys.dart';
 import 'resource_slot.dart';
+import 'local_slot_hydrator.dart';
 import 'resource_store_helpers.dart';
 import 'resource_store_slots.dart';
-import 'storage_watermark_sync.dart';
 
 export 'resource_store_helpers.dart' show HomeTodosReadiness;
 
@@ -19,10 +23,16 @@ export 'resource_store_helpers.dart' show HomeTodosReadiness;
 final class ResourceStore with CoreResourceSlots {
   ResourceStore({
     BridgeSessionClient? client,
+    String? accountId,
+    LocalDiagnostics? diagnostics,
+    this.telemetry,
     Duration dynamicEvictionDuration = const Duration(seconds: 60),
     DateTime Function()? now,
     this.onDynamicEvicted,
-  }) : _client = client,
+  }) : diagnostics =
+           diagnostics ?? telemetry?.diagnostics ?? LocalDiagnostics(),
+       _boundClient = client,
+       _accountId = accountId,
        _now = now ?? clock.now {
     _dynamicRegistry = DynamicSlotRegistry(
       evictionDuration: dynamicEvictionDuration,
@@ -30,21 +40,50 @@ final class ResourceStore with CoreResourceSlots {
       onEvicted: onDynamicEvicted,
     );
     for (final id in CoreSlotId.values) {
-      _coreSlots[id] = createCoreResourceSlot(id);
+      _observe(_coreSlots[id] = createCoreResourceSlot(id), id);
     }
   }
 
   static const Duration defaultEvictionDuration = Duration(seconds: 60);
 
-  BridgeSessionClient? _client;
+  final LocalDiagnostics diagnostics;
+  final HostTelemetryRecorder? telemetry;
+
+  void _observe(ResourceSlot<dynamic> slot, Object key) {
+    slot.onFailure ??= resourceFailure(diagnostics, key);
+    final recorder = telemetry;
+    if (recorder == null || slot.onRemoteResult != null) return;
+    final feature = resourceFeature(key);
+    slot.onRemoteResult = (data, elapsed, error, cause, stack) {
+      if (!_disposed && !_stopped) {
+        recorder.read(
+          feature,
+          elapsed,
+          data: data,
+          error: error,
+          cause: cause,
+          stack: stack,
+        );
+      }
+    };
+  }
+
+  final BridgeSessionClient? _boundClient;
+  BridgeSessionClient? get _client => _stopped ? null : _boundClient;
+  bool _stopped = false;
   final DateTime Function() _now;
   final void Function(DynamicResourceKey key)? onDynamicEvicted;
   void Function(CoreSlotId id, Object data)? onCoreDataUpdated;
+  void Function(AccountScope scope)? onAccountScopeUpdated;
   Future<void> Function({required bool forceRefresh})? onLoadCourseHub;
   void Function(UiError error)? onUpdateRequired;
   VoidCallback? onBusinessCacheCleared;
   VoidCallback? onExternalAgendaChanged;
-  AgendaService? agendaService;
+  AgendaService? get agendaService => _homeTodos.agendaService;
+  set agendaService(AgendaService? service) =>
+      _homeTodos.setAgendaService(service);
+  void setAgendaService(AgendaService? service, {AgendaFailure? failure}) =>
+      _homeTodos.setAgendaService(service, failure: failure);
 
   final Map<CoreSlotId, ResourceSlot<dynamic>> _coreSlots =
       <CoreSlotId, ResourceSlot<dynamic>>{};
@@ -54,17 +93,23 @@ final class ResourceStore with CoreResourceSlots {
     now: _now,
     accountId: () => _accountId,
     accountScope: () => _accountScope,
+    bootstrapCurrentWeek: () => _bootstrapCurrentWeek,
     session: _currentSession,
-    refreshCoreSlot: refreshCoreSlot,
+    refreshCoreSlot: (id, {required userInitiated, required forceRefresh}) =>
+        refreshCoreSlot(
+          id,
+          userInitiated: userInitiated,
+          forceRefresh: forceRefresh,
+          prepareRetry: false,
+        ),
   );
-  late final _watermarkSync = StorageWatermarkSync(
+  late final _slotHydrator = LocalSlotHydrator(
     _coreSlots,
     _dynamicRegistry,
     _homeTodos,
     session: _currentSession,
     now: _now,
     onCoreDataUpdated: (id, data) => onCoreDataUpdated?.call(id, data),
-    onExternalAgendaChanged: () => onExternalAgendaChanged?.call(),
     rebuildCourseHubSnapshot: rebuildCourseHubSnapshot,
     refreshCoreSlot: refreshCoreSlot,
     loadDynamicSlot: _loadDynamicEntry,
@@ -72,16 +117,21 @@ final class ResourceStore with CoreResourceSlots {
 
   int _accountEpoch = 0;
   int _sessionGeneration = 0;
-  String? _accountId;
-  AccountScope _accountScope = AccountScope.initial;
+  final String? _accountId;
+  AccountScope _accountScope = initialAccountScope;
+  Week? _bootstrapCurrentWeek;
+  ReadResult<WeeklySchedule>? _bootstrapWeekSchedule;
   final CourseHubState courseHubState = CourseHubState();
   bool _disposed = false;
 
-  int get lastSeenMutationSeq => _watermarkSync.lastSeenMutationSeq;
+  int get lastSeenMutationSeq => _slotHydrator.lastSeenMutationSeq;
   int get accountEpoch => _accountEpoch;
   int get sessionGeneration => _sessionGeneration;
   int get activeDynamicSlotCount => _dynamicRegistry.count;
   bool get isDisposed => _disposed;
+  Week? get bootstrapCurrentWeek => _bootstrapCurrentWeek;
+  ReadResult<WeeklySchedule>? get bootstrapWeekSchedule =>
+      _bootstrapWeekSchedule;
   ValueListenable<HomeTodosReadiness> get homeTodosReadiness =>
       _homeTodos.readiness;
   BridgeSessionClient? get activeBridgeClient => _client;
@@ -131,35 +181,30 @@ final class ResourceStore with CoreResourceSlots {
     BridgeSessionClient client,
     CoreSlotId id,
     int epoch,
-  ) => _watermarkSync.reloadOneLocalSlot(client, id, epoch);
+  ) => _slotHydrator.reloadOneLocalSlot(client, id, epoch);
   bool hasDynamicSlot(DynamicResourceKey key) => _dynamicRegistry.contains(key);
 
   void setYgdkReminderSettings(YgdkReminderSettings settings) =>
       _homeTodos.setReminderSettings(settings);
 
+  @override
   ResourceSlot<dynamic> coreSlot(CoreSlotId id) => _coreSlots[id]!;
 
   /// 无订阅的槽位在宽限期结束后回收，仍新鲜的数据保留至自身时效结束。
-  ResourceSlot<T> dynamicSlot<T>(DynamicResourceKey key) =>
-      _dynamicRegistry.slot<T>(key);
-
-  void attachClient(BridgeSessionClient? client, {String? accountId}) {
-    _sessionGeneration++;
-    _homeTodos.reset();
-    _client = client;
-    if (accountId != null) {
-      _accountId = accountId;
-    } else if (client == null) {
-      _accountId = null;
-    }
+  ResourceSlot<T> dynamicSlot<T>(DynamicResourceKey key) {
+    final slot = _dynamicRegistry.slot<T>(key);
+    _observe(slot, key);
+    return slot;
   }
 
   /// 在切入 `AppPhase.home` 前同步灌入冷启动快照（零网络、零骨架闪屏）。
   void seedFromBootstrap(BootstrapData snapshot) {
     if (_disposed) return;
     final at = snapshot.fetchedAt ?? _now();
-    _watermarkSync.seedFromBootstrap(snapshot);
+    _slotHydrator.seedFromBootstrap(snapshot);
     _accountEpoch = snapshot.accountEpoch;
+    _bootstrapCurrentWeek = snapshot.currentWeek;
+    _bootstrapWeekSchedule = snapshot.weekSchedule;
     if (snapshot.todaySchedule case final today?) {
       scheduleToday.seed(
         today,
@@ -169,7 +214,12 @@ final class ResourceStore with CoreResourceSlots {
       );
     }
     if (snapshot.weekSchedule case final week?) {
-      scheduleWeek.seed(week, updatedAt: at, stale: true, preserveNewer: true);
+      scheduleWeek.seed(
+        week,
+        updatedAt: week.evidence?.fetchedAt ?? at,
+        stale: true,
+        preserveNewer: true,
+      );
     }
     _homeTodos.seedFromBootstrap(snapshot, at);
     if (snapshot.effectiveProfile case final profile?) {
@@ -183,7 +233,7 @@ final class ResourceStore with CoreResourceSlots {
     if (snapshot.campusProfile case final identity?) {
       portalIdentity.seed(
         identity,
-        updatedAt: identity.fetchedAt,
+        updatedAt: identity.fetchedAtTime,
         stale: true,
         preserveNewer: true,
       );
@@ -194,10 +244,12 @@ final class ResourceStore with CoreResourceSlots {
   Future<void> revalidateHomeOnStartup() async {
     if (_disposed || _client == null) return;
     final epoch = _sessionGeneration;
-    final startup = filterSlotsForAccountScope(
-      kHomeStartupSlots,
-      _accountScope,
-    );
+    const scopeGatedSlots = <CoreSlotId>{
+      CoreSlotId.exams,
+      CoreSlotId.ygdk,
+      CoreSlotId.bykcChosen,
+      CoreSlotId.cgyyOrders,
+    };
     Future<void> loadSlot(CoreSlotId id, bool silent) => refreshCoreSlot(
       id,
       userInitiated: false,
@@ -211,10 +263,44 @@ final class ResourceStore with CoreResourceSlots {
       if (_disposed || epoch != _sessionGeneration) return;
       final silent = homeTodos.value.hasData || scheduleToday.value.hasData;
       final todoTasks = <Future<void>>[];
-      for (final id in startup) {
-        (kHomeTodoSourceSlots.contains(id) ? todoTasks : otherTasks).add(
-          loadSlot(id, silent),
+      if (homeAccountScopeResolved(_accountScope)) {
+        final startup = filterSlotsForAccountScope(
+          kHomeStartupSlots,
+          _accountScope,
         );
+        for (final id in startup) {
+          (kHomeTodoSourceSlots.contains(id) ? todoTasks : otherTasks).add(
+            loadSlot(id, silent),
+          );
+        }
+      } else {
+        for (final id in kHomeStartupSlots) {
+          if (scopeGatedSlots.contains(id)) continue;
+          (kHomeTodoSourceSlots.contains(id) ? todoTasks : otherTasks).add(
+            loadSlot(id, silent),
+          );
+        }
+        // 新登录未识别学段/校区时先查门户身份，再只拉当前账号适用的业务槽位，
+        // 避免研究生/杭州账号首屏先拉不适用功能并闪现“部分更新失败”。
+        todoTasks.add(() async {
+          await loadSlot(CoreSlotId.portalIdentity, silent);
+          if (_disposed || epoch != _sessionGeneration) return;
+          try {
+            final resolved = await client.accountScope();
+            if (_disposed || epoch != _sessionGeneration) return;
+            setAccountScope(resolved);
+            onAccountScopeUpdated?.call(resolved);
+          } on Object {
+            // 读取范围失败时沿用已有范围继续加载。
+          }
+          final gated = filterSlotsForAccountScope(
+            scopeGatedSlots,
+            _accountScope,
+          );
+          await Future.wait<void>([
+            for (final id in gated) loadSlot(id, silent),
+          ]);
+        }());
       }
       await Future.wait<void>(todoTasks);
       if (_disposed || epoch != _sessionGeneration) return;
@@ -224,6 +310,19 @@ final class ResourceStore with CoreResourceSlots {
     if (otherTasks.isNotEmpty) {
       await Future.wait<void>(otherTasks);
       if (!_disposed && epoch == _sessionGeneration) rebuildCourseHubSnapshot();
+    }
+    // 首页启动数据就绪后，后台静默确保本学期完整课表已落本地 SQLite，
+    // 让后续打开课表、切周与学习页都能直接命中整学期缓存。
+    if (!_disposed &&
+        epoch == _sessionGeneration &&
+        !importedSchedule.value.hasData) {
+      unawaited(
+        refreshCoreSlot(
+          CoreSlotId.importedSchedule,
+          userInitiated: false,
+          forceRefresh: false,
+        ),
+      );
     }
   }
 
@@ -270,8 +369,9 @@ final class ResourceStore with CoreResourceSlots {
     }
   }
 
-  /// 前台恢复核对 SQLite `control.mutation_seq`；若 CLI 推进水位则立即重读本地仓储并标脏被删槽位。
-  Future<bool> syncMutationSeq() => _watermarkSync.syncMutationSeq();
+  /// 进程内助手变更学校缓存后，重读本地 SQLite 槽位并将动态槽位标脏或回填。
+  Future<void> reloadAllLocalAndMarkDynamicStale() =>
+      _slotHydrator.reloadAllLocalAndMarkDynamicStale();
 
   Future<void> reloadSqliteBackedFromLocalCache([
     Iterable<CoreSlotId>? targets,
@@ -279,7 +379,7 @@ final class ResourceStore with CoreResourceSlots {
     bool allowDuringInFlight = false,
     bool markStaleOnMissing = false,
     String? scopeKey,
-  ]) => _watermarkSync.reloadSqliteBackedFromLocalCache(
+  ]) => _slotHydrator.reloadSqliteBackedFromLocalCache(
     targets,
     markStale,
     allowDuringInFlight,
@@ -293,12 +393,28 @@ final class ResourceStore with CoreResourceSlots {
     required int mutationSeq,
     required bool batchFinal,
     String? scopeKey,
-  }) => _watermarkSync.onResourceUpdated(
+  }) => _slotHydrator.onResourceUpdated(
     resource,
     mutationSeq: mutationSeq,
     batchFinal: batchFinal,
     scopeKey: scopeKey,
   );
+
+  bool _hasHomeTodoError() =>
+      slotHasError(homeTodos.value) ||
+      filterSlotsForAccountScope(
+        kHomeTodoSourceSlots,
+        _accountScope,
+      ).any((id) => slotHasError(_coreSlots[id]!.value));
+
+  bool hasHomeError() =>
+      slotHasError(scheduleToday.value) || _hasHomeTodoError();
+
+  void prepareManualRetry() {
+    final client = _client;
+    if (_disposed || client == null) return;
+    client.prepareManualRetry();
+  }
 
   Future<void> refreshCoreSlot(
     CoreSlotId id, {
@@ -307,6 +423,7 @@ final class ResourceStore with CoreResourceSlots {
     bool preferSilentWhenEmpty = false,
     bool supersedeInFlight = false,
     String? scopeKey,
+    bool prepareRetry = true,
   }) async {
     final client = _client;
     if (_disposed || client == null) return;
@@ -316,6 +433,9 @@ final class ResourceStore with CoreResourceSlots {
       return;
     }
     if (id == CoreSlotId.homeTodos) {
+      if (userInitiated && prepareRetry && _hasHomeTodoError()) {
+        client.prepareManualRetry();
+      }
       await _homeTodos.refreshHomeTodos(
         userInitiated: userInitiated,
         forceRefresh: forceRefresh,
@@ -323,7 +443,7 @@ final class ResourceStore with CoreResourceSlots {
       return;
     }
     if (id == CoreSlotId.importedSchedule) {
-      scopeKey = _watermarkSync.selectScheduleImportScope(scopeKey);
+      scopeKey = _slotHydrator.selectScheduleImportScope(scopeKey);
     }
     await _loadCoreSlot(
       id,
@@ -333,6 +453,7 @@ final class ResourceStore with CoreResourceSlots {
       preferSilentWhenEmpty: preferSilentWhenEmpty,
       scopeKey: scopeKey,
       supersedeInFlight: supersedeInFlight,
+      prepareRetry: prepareRetry,
     );
     if (_disposed || epoch != _sessionGeneration) return;
     if (kHomeTodoSourceSlots.contains(id) &&
@@ -355,25 +476,44 @@ final class ResourceStore with CoreResourceSlots {
       rebuildCourseHubSnapshot();
       if ((id == CoreSlotId.spocAssignments ||
               id == CoreSlotId.judgeSummaries) &&
-          courseHubState.courseHubEntered &&
           agendaService != null) {
         unawaited(refreshCourseHubAssignmentOverrides(agendaService));
       }
     }
   }
 
+  Future<void> hydrateDynamicIfEmpty<T>(DynamicResourceKey key) async {
+    final client = _client;
+    if (_disposed ||
+        client == null ||
+        key.backing != ResourceBacking.sqliteBacked) {
+      return;
+    }
+    final slot = dynamicSlot<T>(key);
+    if (slot.value.hasData) return;
+    await _slotHydrator.hydrateDynamicIfEmpty(
+      client,
+      key,
+      slot,
+      _sessionGeneration,
+    );
+  }
+
   Future<void> refreshDynamicSlot<T>(
     DynamicResourceKey key, {
     bool userInitiated = false,
     bool forceRefresh = false,
+    bool prepareRetry = true,
   }) async {
-    if (_disposed || _client == null) return;
+    final client = _client;
+    if (_disposed || client == null) return;
     final slot = dynamicSlot<T>(key);
     await _loadDynamicEntry(
       key,
       slot,
       userInitiated: userInitiated,
       forceRefresh: forceRefresh,
+      prepareRetry: prepareRetry,
     );
   }
 
@@ -385,9 +525,13 @@ final class ResourceStore with CoreResourceSlots {
     bool preferSilentWhenEmpty = false,
     bool supersedeInFlight = false,
     String? scopeKey,
+    bool prepareRetry = false,
   }) async {
     final slot = _coreSlots[id]!;
-    Future<void> loadTyped<T>() => (slot as ResourceSlot<T>).load(
+    await slot.loadUntyped(
+      beforeFetch: userInitiated && prepareRetry && slotHasError(slot.value)
+          ? prepareManualRetry
+          : null,
       fetcher: (cancel) async {
         final read = await client.fetchCoreSlot(
           id,
@@ -397,12 +541,12 @@ final class ResourceStore with CoreResourceSlots {
         );
         if (id == CoreSlotId.spocAssignments &&
             shouldRetainCompleteSpoc(slot.value.data, read)) {
-          throw (read as FeatureResult).error!;
+          throw (read as ReadResult<SpocAssignments>).partialError!;
         }
         if (kHomeTodoSourceSlots.contains(id)) {
           keepCompleteOnUnobservedRead(slot.value.data, read);
         }
-        return read as T?;
+        return read;
       },
       userInitiated: userInitiated,
       now: _now,
@@ -411,7 +555,6 @@ final class ResourceStore with CoreResourceSlots {
       preferSilentWhenEmpty: preferSilentWhenEmpty,
     );
 
-    await loadTypedResource(slot, loadTyped);
     if (_disposed) return;
     _reportSlotError(slot);
     final state = slot.value;
@@ -426,17 +569,30 @@ final class ResourceStore with CoreResourceSlots {
     required bool userInitiated,
     required bool forceRefresh,
     bool supersedeInFlight = false,
+    bool prepareRetry = false,
   }) async {
     final client = _client;
     if (_disposed || client == null) return;
     final epoch = _sessionGeneration;
+    final hadErrorBeforeHydrate = slotHasError(slot.value);
     if (!forceRefresh &&
         !slot.value.hasData &&
         key.backing == ResourceBacking.sqliteBacked) {
-      await _watermarkSync.hydrateDynamicIfEmpty(client, key, slot, epoch);
+      await _slotHydrator.hydrateDynamicIfEmpty(client, key, slot, epoch);
     }
-    if (_disposed || epoch != _sessionGeneration || slot.isDisposed) return;
-    Future<void> loadTyped<T>() => (slot as ResourceSlot<T>).load(
+    if (_disposed ||
+        _client == null ||
+        epoch != _sessionGeneration ||
+        slot.isDisposed) {
+      return;
+    }
+    await slot.loadUntyped(
+      beforeFetch:
+          userInitiated &&
+              prepareRetry &&
+              (hadErrorBeforeHydrate || slotHasError(slot.value))
+          ? prepareManualRetry
+          : null,
       fetcher: (cancel) async {
         final read = await client.fetchDynamicSlot(
           key,
@@ -446,7 +602,7 @@ final class ResourceStore with CoreResourceSlots {
         if (key is CgyyOrdersKey && !key.hangzhou) {
           keepCompleteOnUnobservedRead(slot.value.data, read);
         }
-        return read as T?;
+        return read;
       },
       userInitiated: userInitiated,
       now: _now,
@@ -454,17 +610,52 @@ final class ResourceStore with CoreResourceSlots {
       supersedeInFlight: supersedeInFlight,
     );
 
-    await loadTypedResource(slot, loadTyped);
     if (!_disposed && epoch == _sessionGeneration) _reportSlotError(slot);
   }
 
   void _reportSlotError(ResourceSlot<dynamic> slot) {
-    if (updateRequiredIssue(slot) case final issue?)
+    if (updateRequiredIssue(slot) case final issue?) {
       onUpdateRequired?.call(issue);
+    }
   }
 
   /// 仅用当前客户端本地槽位与离线日程重算 `homeTodos`，零网络请求。
+  /// 日程页和助手共用同一条本地刷新路径，不额外请求学校数据。
+  void notifyAgendaChanged() {
+    if (_disposed) return;
+    unawaited(recomputeHomeTodosLocal());
+    onExternalAgendaChanged?.call();
+  }
+
   Future<void> recomputeHomeTodosLocal() => _homeTodos.recomputeLocal();
+
+  /// 写操作完成后刷新当前可见且匹配 [resource] 的动态槽位，返回首个失败错误（若有）。
+  Future<UiError?> refreshVisibleDynamicResource(
+    String resource, {
+    bool userInitiated = true,
+    bool forceRefresh = true,
+  }) async {
+    if (_disposed || _client == null) return null;
+    final targets = [
+      for (final entry in _dynamicRegistry.entries.toList())
+        if (entry.value.isVisible &&
+            matchesDynamicResource(entry.key, resource))
+          entry,
+    ];
+    await Future.wait<void>([
+      for (final entry in targets)
+        _loadDynamicEntry(
+          entry.key,
+          entry.value,
+          userInitiated: userInitiated,
+          forceRefresh: forceRefresh,
+        ),
+    ]);
+    for (final entry in targets) {
+      if (entry.value.value.issue case final issue?) return issue;
+    }
+    return null;
+  }
 
   /// 写操作完成后按资源域就地重刷活跃的动态槽位，并将保活中或由页面流控接管的槽位标脏。
   void invalidateDynamicMatching(String resource) {
@@ -526,6 +717,8 @@ final class ResourceStore with CoreResourceSlots {
   /// 清理可淘汰业务缓存槽位，保留持久化 `user_state`（如导入课表）。
   void clearBusinessSlots() {
     _sessionGeneration++;
+    _bootstrapCurrentWeek = null;
+    _bootstrapWeekSchedule = null;
     _homeTodos.reset();
     _dynamicRegistry.clear();
     for (final entry in _coreSlots.entries) {
@@ -536,31 +729,30 @@ final class ResourceStore with CoreResourceSlots {
     onBusinessCacheCleared?.call();
   }
 
-  /// 清空全部槽位状态并取消所有动态槽位回收计时器（退出/切号零泄漏）。
-  void resetAll() {
+  void stopAcceptingRequests() => _stopped = true;
+
+  bool _cancelled = false;
+  void stopRequests() {
+    if (_cancelled) return;
+    _cancelled = true;
+    stopAcceptingRequests();
     _sessionGeneration++;
-    _homeTodos.reset();
-    _dynamicRegistry.clear();
-    for (final slot in _coreSlots.values) {
-      slot.reset();
+    for (final slot in [
+      ..._coreSlots.values,
+      ..._dynamicRegistry.entries.map((entry) => entry.value),
+    ]) {
+      if (slot.hasInFlight) slot.cancelInFlight();
     }
-    _watermarkSync.reset();
-    _accountEpoch = 0;
-    _homeTodos.setReminderSettings(const YgdkReminderSettings());
-    _accountScope = AccountScope.initial;
-    courseHubState.reset();
+    _dynamicRegistry.dispose();
   }
 
   void dispose() {
     if (_disposed) return;
+    stopRequests();
     _disposed = true;
-    _sessionGeneration++;
-    _client = null;
-    _dynamicRegistry.dispose();
     for (final slot in _coreSlots.values) {
       slot.dispose();
     }
-    _coreSlots.clear();
     _homeTodos.dispose();
   }
 }
@@ -568,5 +760,32 @@ final class ResourceStore with CoreResourceSlots {
 extension ResourceStoreWrites on ResourceStore {
   /// 撤下受影响的旧操作，并只读核对学校结果。
   Future<void> reconcileAfterWrite(String resource, {int? mutationSeq}) =>
-      _watermarkSync.reconcileAfterWrite(resource, mutationSeq: mutationSeq);
+      _slotHydrator.reconcileAfterWrite(resource, mutationSeq: mutationSeq);
+}
+
+/// 日程页与助手使用同一份当前学期判断。
+extension AgendaTerm on ResourceStore {
+  String get currentAgendaTerm {
+    final weeks = scheduleWeeks.value.data?.data;
+    if (weeks != null) {
+      for (final week in weeks) {
+        if (week.term.trim().isNotEmpty) {
+          return week.term.trim();
+        }
+      }
+    }
+    if (_bootstrapCurrentWeek case final week?
+        when week.term.trim().isNotEmpty) {
+      return week.term.trim();
+    }
+    final terms = scheduleTerms.value.data?.data;
+    if (terms != null) {
+      for (final term in terms) {
+        if (term.selected && term.itemCode.trim().isNotEmpty) {
+          return term.itemCode.trim();
+        }
+      }
+    }
+    return '';
+  }
 }

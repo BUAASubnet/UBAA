@@ -123,7 +123,7 @@
 | WebVPN 网关认证 | 固定 buaa-api `api/sso/auth.rs::login_vpn` 的 service 为 `https://d.buaa.edu.cn/login?cas_login=true`，验证落地为网关根地址。旧版通过 UC 链间接完成网关激活，没有独立等价入口。 | 在已有 WebVPN 路线 SSO Cookie 下 GET 同一 service，不重新提交密码。2026-11-06 真实链依次返回包装后的网关 `/login`、`/wengine-vpn-token-login`、网关 `/token-login`。 | 网关自指回调保留真实 Location 的 WebVPN 包装路径。网关 token 回调写入 Cookie 后可能跳回此前业务地址。主登录改为读取网关根地址确认，不依赖该业务站点；随后 SSO 验票确认账号并保存该路线会话。网关 Cookie 与 SSO Cookie 仍保留各自路径，不复制到 Direct。 |
 
 > [!NOTE]
-> 2026-11-06 至 2026-11-10 期间曾采用“24 小时落盘域名路线偏好”和“显式路线切换”，已在 [ADR 0011](../../adr/0011-network-architecture-v2.md) 被纯 `Auto` 软路由与纯内存 15 分钟 `DomainRoutes` 取代；以下原始观测证据保留原文，现行规则以[路由策略合同](../../contracts/route-policy.md)为准。
+> 2026-11-06 至 2026-11-10 期间曾采用“24 小时落盘域名路线偏好”和“显式路线切换”，已在 [ADR 0011](../../adr/0011-network-architecture-v2.md) 被纯 `Auto` 软路由与纯内存 15 分钟 `DomainRoutes` 取代；以下原始观测证据保留原文，现行规则以[路由策略合同](../../contracts/core-and-session.md#路由策略)为准。
 
 当时（v1，现已改为纯内存 15 分钟 `DomainRoutes`）的域名路线记录、24 小时期限及业务缓存去除路线分区是本机编排规则，两份冻结参考没有相同操作，CAS、方法、请求参数、加密和 DTO 列不适用。业务请求继续使用本索引各功能已有的逐操作协议；回退只重放读取及其必要业务认证，不改变参数、日期和分页，不重放业务写入。旧版 `LocalWebVpnSupport.kt`、`LocalConnectionAuth.kt` 与固定 buaa-api `api/sso/auth.rs`、`utils/net.rs`、`store/cookies.rs` 分别提供 URL 包装、独立 SSO 和校园网探测依据。路线记录按实际失败的上游域名保存，仅在同域名 WebVPN 读取成功后生效；同域名功能共用记录。
 
@@ -239,9 +239,11 @@ Ygdk 回调的根路径 query 与 fragment query 分别处理：存在根路径 
 - wrapper 前缀重复斜杠丢弃业务路径；根路径 query code 被无关 fragment 误拒绝。
 - Signin/LibBook 写后非法网关 final 加成功 JSON 返回 success；修复后 OutcomeUnknown，写只发送一次。
 
-最终聚焦命令 `cargo test --locked --offline -p ubaa-core --features test-contract --lib --test connection --test bykc --test signin --test libbook --test ygdk`：Core lib 394 通过、1 项按已有标记忽略；connection 9、BYKC 21、Signin 10、LibBook 26、Ygdk 5 全通过。BYKC 双路线测试检查实际请求 host、final/Location token 提取及不额外请求 callback。Ygdk 双路线测试检查未知主机请求前拒绝、WebVPN root-relative wrapper、code 单次解码后重新编码与路线固定。BYKC full_detail 夹具原先人为在 `/sscv/cas/login` 拼 token，已改成冻结证实的 `/cas-login`，未放宽生产回调规则。
+复测命令：`cargo test --locked --offline -p ubaa-core --features test-support --lib --test routing_and_facade --test write_authority`。
 
-最终 `cargo clippy --locked --offline -p ubaa-core --all-targets --features test-contract -- -D warnings` 与 `git diff --check` 通过。补充的写后无法解析/原生网关分支测试已聚焦复跑通过。
+当时的聚焦结果：Core lib 394 通过、1 项按已有标记忽略；connection 9、BYKC 21、Signin 10、LibBook 26、Ygdk 5 全通过。BYKC 双路线测试检查实际请求 host、final/Location token 提取及不额外请求 callback。Ygdk 双路线测试检查未知主机请求前拒绝、WebVPN root-relative wrapper、code 单次解码后重新编码与路线固定。BYKC full_detail 夹具原先人为在 `/sscv/cas/login` 拼 token，已改成冻结证实的 `/cas-login`，未放宽生产回调规则。
+
+最终 `cargo clippy --locked --offline -p ubaa-core --all-targets --features test-support -- -D warnings` 与 `git diff --check` 通过。补充的写后无法解析/原生网关分支测试已聚焦复跑通过。
 
 本轮只运行本地确定性协议测试。真实账号、学校网络与 Direct/WebVPN 完整实时链均未运行。仓库完整门禁由主任务统一执行，其结果独立记录。
 
@@ -409,7 +411,7 @@ P2 中“站点”和“锁码”的九列可以复用既有请求链；本专�
 
 | 编号 | 初始测试位置 | 行为与应观察的 RED |
 |---|---|---|
-| A-RED-01 | 新 `crates/ubaa_core/tests/interactive_auth.rs` | 同一合成 image 页：旧 prepare仍 upstream_changed且仅一次登录页 GET；新入口应返回当前路线 challenge+帧。当前没有新能力或只返回旧错误，正向失败 |
+| A-RED-01 | 新 `crates/ubaa_core/tests/interactive_auth/mod.rs` | 同一合成 image 页：旧 prepare仍 upstream_changed且仅一次登录页 GET；新入口应返回当前路线 challenge+帧。当前没有新能力或只返回旧错误，正向失败 |
 | A-RED-02 | 新 auth parser 单元测试 | 精确支持旧 config 形状；空 id/execution、未知 type、额外 MFA/OTP/select、混合未知交互一律拒绝且零取图/POST。防止把“支持 CAPTCHA”改成允许全部交互 |
 | A-RED-03 | Core Mock | Direct/WebVPN 分别验证精确 `/captcha?captchaId=...`、当前 jar、实际路线与最终端点；同一图像 handle 不能在另一 runtime使用。200 HTML、假 JPEG与超限字节均安全失败 |
 | A-RED-04 | Core Mock | 在 GET `/login` 后提交精确八字段，captcha/captchaResponse相等；不带 captchaId/clientId/旧隐藏额外字段。计数证明每个答案最多一个 POST，非验证码路线不收到答案 |
@@ -560,7 +562,7 @@ await 后匹配 backend、认证代次、凭据修订和最新请求；原准备
 
 #### 2026-11-13 校外域名名单
 
-用户授权在本机非校园网环境检测业务域名，并明确财务必须通过 WebVPN。名单采用本次公开入口观察与用户确认，详见[校外域名配置](../../contracts/route-policy.md#校外域名配置)。本次不读取账号凭据，不执行登录或业务写入。HTTPS 保留证书验证，使用公共 DNS 的真实地址和实际联网网卡，避免本机代理 fake-IP 影响公网可达性结论。原始响应、DNS 和计时保存在忽略目录 `.ubaa_local/off_campus_domains/`。
+用户授权在本机非校园网环境检测业务域名，并明确财务必须通过 WebVPN。名单采用本次公开入口观察与用户确认，详见[校外域名配置](../../contracts/core-and-session.md#校外域名配置)。本次不读取账号凭据，不执行登录或业务写入。HTTPS 保留证书验证，使用公共 DNS 的真实地址和实际联网网卡，避免本机代理 fake-IP 影响公网可达性结论。原始响应、DNS 和计时保存在忽略目录 `.ubaa_local/off_campus_domains/`。
 
 冻结旧版 `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` 的 `shared/src/commonMain/kotlin/cn/edu/ubaa/api/local/LocalWebVpnSupport.kt` 按当前模式包装业务 URL，场馆保留直连；`LocalConnectionAuth.kt` 的 Cookie 按模式隔离。固定 buaa-api `a63712fa2ae0a6c8066197063ddee98e3a6b5b81` 的 `src/utils/net.rs` 探测校园网关。两份来源均没有当前按域名配置的校外名单，不据此推断其他域名可达性。
 
@@ -649,7 +651,7 @@ await 后匹配 backend、认证代次、凭据修订和最新请求；原准备
 
 ## 2026-11-13 依赖升级的协议兼容性
 
-RustCrypto、rand 和 tract 更新沿用各业务现有九列对照。冻结版本仍为 [冻结参考](../references.md) 指定的两个提交。`LocalBykcCrypto.kt`、`LocalLibBookCrypto.kt`、`LocalSpocSupport.kt`、`LocalCgyySigner.kt` 和 `LocalWebVpnSupport.kt` 的算法、常量与既有向量继续适用。`buaa-api/src/crypto/aes.rs` 及博雅模块只提供已有交叉证据，图书馆、SPOC、场馆的同协议实现仍不适用。
+RustCrypto、rand 和 tract 更新沿用各业务现有九列对照。冻结版本仍为 [总则](general.md#当前规则与冻结版本) 指定的两个提交。`LocalBykcCrypto.kt`、`LocalLibBookCrypto.kt`、`LocalSpocSupport.kt`、`LocalCgyySigner.kt` 和 `LocalWebVpnSupport.kt` 的算法、常量与既有向量继续适用。`buaa-api/src/crypto/aes.rs` 及博雅模块只提供已有交叉证据，图书馆、SPOC、场馆的同协议实现仍不适用。
 
 博雅请求与响应使用 AES-128-ECB/PKCS#7、原公钥的 RSA PKCS#1 v1.5 和小写十六进制 SHA-1；场馆保留 AES-ECB 与 MD5 签名；图书馆保留日期派生密钥、固定 IV 与 CBC/PKCS#7；SPOC 保留固定密钥、IV 与零填充；WebVPN 保留 AES-CFB 主机转换。新版依赖的 trait、方法名和摘要编码接口按上述字节格式接入。各操作的 CAS/service、重定向、会话作用域、HTTP 方法和参数、请求头和正文、DTO、缓存与重试、错误语义均继续采用对应功能文件的逐操作矩阵。
 

@@ -11,6 +11,10 @@
     {
       "name": "EntryAbility_label",
       "value": "UBAA"
+    },
+    {
+      "name": "calendar_permission_reason",
+      "value": "用于将 UBAA 日程单向同步到专属系统日历"
     }
   ]
 }

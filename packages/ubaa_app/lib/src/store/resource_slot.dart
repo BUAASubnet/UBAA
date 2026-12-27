@@ -1,11 +1,17 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../bridge/bridge_adapter.dart';
 import '../controller/error_mapper.dart';
 import 'resource_keys.dart';
+import 'resource_diagnostics.dart';
+
+DataEvidence? slotReadEvidence(Object? data) => switch (data) {
+  ReadMetadata(:final evidence) => evidence,
+  _ => null,
+};
 
 /// 单个资源槽位：持有正交 [SlotState<T>]、引用计数与单飞/取消栅栏。
 final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
@@ -13,11 +19,16 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     required this.staleTime,
     required this.backing,
     this.onListenerCountChanged,
+    this.isDataStale,
   }) : super(SlotState<T>.initial());
 
+  SlotFailure? onFailure;
+  void Function(Object?, Duration, UiError?, Object?, StackTrace?)?
+  onRemoteResult;
   final Duration staleTime;
   final ResourceBacking backing;
   final void Function(int count)? onListenerCountChanged;
+  final bool Function(T data, DateTime now)? isDataStale;
 
   final Map<VoidCallback, int> _listenerRefs = <VoidCallback, int>{};
   int _listenerCount = 0;
@@ -56,6 +67,10 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
   bool isStale(DateTime now) {
     final current = value;
     if (current.stale || current.updatedAt == null) return true;
+    if (current.data case final data?
+        when isDataStale?.call(data, now) == true) {
+      return true;
+    }
     return now.difference(current.updatedAt!) > staleTime;
   }
 
@@ -64,6 +79,26 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     if (!value.stale) {
       value = value.copyWith(stale: true);
     }
+  }
+
+  void seedUntyped(
+    Object data, {
+    required DateTime fallbackUpdatedAt,
+    bool useEvidenceTimestamp = false,
+    required bool stale,
+    bool preserveNewer = true,
+    bool allowDuringInFlight = false,
+  }) {
+    final typed = data as T;
+    seed(
+      typed,
+      updatedAt: useEvidenceTimestamp
+          ? slotReadEvidence(typed)?.fetchedAt ?? fallbackUpdatedAt
+          : fallbackUpdatedAt,
+      stale: stale,
+      preserveNewer: preserveNewer,
+      allowDuringInFlight: allowDuringInFlight,
+    );
   }
 
   void seed(
@@ -83,6 +118,20 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
           updatedAt.isBefore(current.updatedAt!)) {
         return;
       }
+      if (current.hasData &&
+          current.updatedAt != null &&
+          updatedAt.isAtSameMomentAs(current.updatedAt!)) {
+        value = SlotState<T>(
+          data: data,
+          activity: inFlight && allowDuringInFlight
+              ? value.activity
+              : SyncActivity.idle,
+          updatedAt: updatedAt,
+          stale: stale || current.stale,
+          issue: current.issue,
+        );
+        return;
+      }
     }
     value = SlotState<T>(
       data: data,
@@ -95,6 +144,25 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     );
   }
 
+  Future<void> loadUntyped({
+    required Future<Object?> Function(RequestCancellation? cancellation)
+    fetcher,
+    required bool userInitiated,
+    required DateTime Function() now,
+    bool forceRefresh = false,
+    bool supersedeInFlight = false,
+    bool preferSilentWhenEmpty = false,
+    VoidCallback? beforeFetch,
+  }) => load(
+    fetcher: (cancellation) async => (await fetcher(cancellation)) as T?,
+    userInitiated: userInitiated,
+    now: now,
+    forceRefresh: forceRefresh,
+    supersedeInFlight: supersedeInFlight,
+    preferSilentWhenEmpty: preferSilentWhenEmpty,
+    beforeFetch: beforeFetch,
+  );
+
   Future<void> load({
     required Future<T?> Function(RequestCancellation? cancellation) fetcher,
     required bool userInitiated,
@@ -102,6 +170,7 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     bool forceRefresh = false,
     bool supersedeInFlight = false,
     bool preferSilentWhenEmpty = false,
+    VoidCallback? beforeFetch,
   }) {
     if (_disposed) return Future<void>.value();
     final existing = _inFlight;
@@ -126,6 +195,7 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     final generation = ++_generation;
     _inFlightForced = forceRefresh;
     previousCancellation?.cancel();
+    beforeFetch?.call();
     final activity = !value.hasData
         ? (preferSilentWhenEmpty
               ? SyncActivity.silentRevalidating
@@ -139,6 +209,7 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
       fetcher: fetcher,
       cancellation: cancellation,
       generation: generation,
+      background: !userInitiated,
       now: now,
     );
     _inFlight = future;
@@ -149,20 +220,26 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     required Future<T?> Function(RequestCancellation? cancellation) fetcher,
     required RequestCancellation cancellation,
     required int generation,
+    required bool background,
     required DateTime Function() now,
   }) async {
+    final watch = Stopwatch()..start();
     try {
       final result = await fetcher(cancellation);
       if (_disposed || generation != _generation || cancellation.isCancelled) {
         return;
       }
+      onRemoteResult?.call(result, watch.elapsed, null, null, null);
       if (result != null) {
         value = SlotState<T>(
-          data: result,
+          data: diagnosePartial<T>(
+            result,
+            onFailure,
+            watch.elapsed,
+            background,
+          ),
           activity: SyncActivity.idle,
-          updatedAt: result is FeatureResult
-              ? result.evidence?.fetchedAt ?? now()
-              : now(),
+          updatedAt: slotReadEvidence(result)?.fetchedAt ?? now(),
           stale: false,
         );
       } else {
@@ -172,13 +249,17 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
           stale: false,
         );
       }
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
       if (_disposed || generation != _generation || cancellation.isCancelled) {
         return;
       }
+      final issue =
+          onFailure?.call(error, stack, watch.elapsed, background) ??
+          UbaaErrorMapper.fromObject(error);
+      onRemoteResult?.call(null, watch.elapsed, issue, error, stack);
       value = value.copyWith(
         activity: SyncActivity.idle,
-        issue: UbaaErrorMapper.fromObject(error),
+        issue: issue,
         stale: value.hasData,
       );
     } finally {
@@ -191,7 +272,12 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
   }
 
   void recordFailure(UiError issue) {
-    if (!_disposed) value = value.copyWith(issue: issue, stale: true);
+    if (!_disposed) {
+      value = value.copyWith(
+        issue: onFailure?.call(issue, StackTrace.current, null, true) ?? issue,
+        stale: true,
+      );
+    }
   }
 
   void cancelInFlight() {

@@ -1,5 +1,6 @@
 use super::*;
-use crate::api::client::{BridgeConnectionMode, BridgeErrorCode};
+use crate::api::client::BridgeErrorCode;
+use crate::api::mirrors::ConnectionMode;
 use ubaa_core::facade::testing::HttpRequest;
 
 const QR_CONTENT: &str =
@@ -37,14 +38,14 @@ async fn 扫码签到保留所需路线认证错误与销毁状态() {
     install_core(
         &client,
         store,
-        "[route]\ndefault = \"direct\"\n",
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         direct.clone(),
         webvpn.clone(),
     );
 
     let error = client.prepare_signin_scan().await.unwrap_err();
     assert_eq!(error.code, BridgeErrorCode::AuthenticationRequired);
-    assert_eq!(error.resolved_route, Some(BridgeConnectionMode::Direct));
+    assert_eq!(error.resolved_route, Some(ConnectionMode::Direct));
 
     client.dispose().await.unwrap();
     let error = client.prepare_signin_scan().await.unwrap_err();
@@ -62,7 +63,7 @@ async fn 扫码准备和提交在并发无锁读取下可立即推进() {
     install_core(
         &client,
         store,
-        "[route]\ndefault = \"direct\"\n",
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         MockTransport::new([]),
         MockTransport::new([]),
     );
@@ -101,7 +102,7 @@ async fn 扫码准备透传原生会话不可用诊断() {
     install_core(
         &client,
         store,
-        "[route]\ndefault = \"direct\"\n",
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         MockTransport::new([]),
         MockTransport::new([]),
     );

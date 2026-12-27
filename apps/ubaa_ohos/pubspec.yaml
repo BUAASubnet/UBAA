@@ -1,7 +1,7 @@
 name: ubaa_ohos
 description: UBAA 的 HarmonyOS Flutter OH 薄宿主。
 publish_to: none
-version: 2.3.0+2300
+version: 2.4.0+2400
 
 environment:
   sdk: ^3.12.0
@@ -12,12 +12,10 @@ dependencies:
     sdk: flutter
   ubaa_bindings:
     path: ../../packages/ubaa_bindings
-  ubaa_host:
-    path: ../../packages/ubaa_host
+  ubaa_app:
+    path: ../../packages/ubaa_app
   flutter_secure_storage_ohos:
     path: ../../packages/flutter_secure_storage_ohos
-  ubaa_platform:
-    path: ../../packages/ubaa_platform
   video_player:
     git:
       url: https://gitcode.com/CPF-Flutter/flutter_packages.git
@@ -28,6 +26,16 @@ dependencies:
       url: https://gitcode.com/CPF-Flutter/flutter_packages.git
       ref: video_player-v2.14.0-ohos-1.0.0
       path: packages/video_player/video_player_ohos
+  webview_flutter:
+    git:
+      url: https://gitcode.com/CPF-Flutter/flutter_packages.git
+      ref: webview_flutter-v4.14.1-ohos-1.0.0
+      path: packages/webview_flutter/webview_flutter
+  webview_flutter_ohos:
+    git:
+      url: https://gitcode.com/CPF-Flutter/flutter_packages.git
+      ref: webview_flutter-v4.14.1-ohos-1.0.0
+      path: packages/webview_flutter/webview_flutter_ohos
 
   path_provider_ohos:
     git:
@@ -60,13 +68,16 @@ dependency_overrides:
       url: https://gitcode.com/CPF-Flutter/flutter_packages.git
       ref: video_player-v2.14.0-ohos-1.0.0
       path: packages/video_player/video_player_ohos
+  webview_flutter_ohos:
+    git:
+      url: https://gitcode.com/CPF-Flutter/flutter_packages.git
+      ref: webview_flutter-v4.14.1-ohos-1.0.0
+      path: packages/webview_flutter/webview_flutter_ohos
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  ubaa_app:
-    path: ../../packages/ubaa_app
 
 flutter:
   uses-material-design: true

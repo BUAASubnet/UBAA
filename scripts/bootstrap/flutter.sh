@@ -11,6 +11,7 @@ flutter_root=${RUNNER_TEMP:?此安装入口需要 CI 的 RUNNER_TEMP}/flutter
 if command -v cygpath >/dev/null 2>&1; then
   flutter_root=$(cygpath -u "$flutter_root")
 fi
+ubaa_clear_git_context
 if [[ ! -d "$flutter_root/.git" ]]; then
   git init "$flutter_root"
   git -C "$flutter_root" remote add origin "$FLUTTER_REMOTE"

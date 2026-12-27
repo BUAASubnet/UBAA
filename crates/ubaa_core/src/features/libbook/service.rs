@@ -14,9 +14,9 @@ use crate::ports::HttpRequest;
 use super::LibBookCredential;
 use super::crypto::encrypt_reserve_request;
 use super::parser::{
-    error, is_expired_response, parse_area_detail_for, parse_area_detail_for_day, parse_areas,
-    parse_bookings_for_request, parse_bookings_with_strict_metadata, parse_libraries, parse_seats,
-    response_data,
+    ensure_valid_list_shape, error, is_expired_response, parse_area_detail_for,
+    parse_area_detail_for_day, parse_areas, parse_bookings_for_request,
+    parse_bookings_with_strict_metadata, parse_libraries, parse_seats, response_data,
 };
 use super::schedule::parse_area_schedule_for;
 
@@ -31,20 +31,9 @@ pub(crate) async fn get_libraries(
     runtime: &mut crate::runtime::ClientRuntime,
     day: &str,
 ) -> Result<Vec<LibBookLibrary>> {
-    get_libraries_observed(runtime, day)
-        .await
-        .and_then(require_list_shape)
-}
-
-pub(crate) async fn get_libraries_observed(
-    runtime: &mut crate::runtime::ClientRuntime,
-    day: &str,
-) -> Result<(Vec<LibBookLibrary>, bool)> {
     let body = request_json(runtime, "space/pcTopFor", json!({"day": day}), true).await?;
-    Ok((
-        parse_libraries(&body),
-        super::observed::list_complete(&body, &["list", "libraries"]),
-    ))
+    ensure_valid_list_shape(&body, &["list", "libraries"])?;
+    Ok(parse_libraries(&body))
 }
 
 /// 查询图书馆分区列表。
@@ -54,23 +43,10 @@ pub(crate) async fn get_areas(
     storey_id: Option<&str>,
     day: &str,
 ) -> Result<Vec<LibBookArea>> {
-    get_areas_observed(runtime, premises_id, storey_id, day)
-        .await
-        .and_then(require_list_shape)
-}
-
-pub(crate) async fn get_areas_observed(
-    runtime: &mut crate::runtime::ClientRuntime,
-    premises_id: &str,
-    storey_id: Option<&str>,
-    day: &str,
-) -> Result<(Vec<LibBookArea>, bool)> {
     let body = json!({"premisesIds": premises_id, "categoryIds": [], "storeyIds": storey_id.map_or_else(Vec::new, |id| vec![id]), "boutiqueIds": [], "date": day});
     let body = request_json(runtime, "space/pick", body, true).await?;
-    Ok((
-        parse_areas(&body),
-        super::observed::list_complete(&body, &["area", "areas", "list"]),
-    ))
+    ensure_valid_list_shape(&body, &["area", "areas", "list"])?;
+    Ok(parse_areas(&body))
 }
 
 /// 查询分区详情。
@@ -78,31 +54,8 @@ pub(crate) async fn get_area_detail(
     runtime: &mut crate::runtime::ClientRuntime,
     area_id: &str,
 ) -> Result<LibBookAreaDetail> {
-    get_area_detail_observed(runtime, area_id)
-        .await
-        .map(|(data, _)| data)
-}
-
-pub(crate) async fn get_area_detail_observed(
-    runtime: &mut crate::runtime::ClientRuntime,
-    area_id: &str,
-) -> Result<(LibBookAreaDetail, bool)> {
     let body = request_json(runtime, "Space/map", json!({"id": area_id}), true).await?;
-    Ok((
-        parse_area_detail_for(area_id, &body)?,
-        super::observed::detail_complete(&body),
-    ))
-}
-
-/// 缓存专用逐日日程，复用同一次原始响应，不增加学校请求。
-pub(crate) async fn get_area_detail_with_schedule_observed(
-    runtime: &mut crate::runtime::ClientRuntime,
-    area_id: &str,
-) -> Result<(LibBookAreaDetail, bool)> {
-    let body = request_json(runtime, "Space/map", json!({"id": area_id}), true).await?;
-    let mut detail = parse_area_detail_for(area_id, &body)?;
-    detail.schedule = Some(parse_area_schedule_for(area_id, &body)?);
-    Ok((detail, super::observed::detail_complete(&body)))
+    parse_area_detail_for(area_id, &body)
 }
 
 /// 一次读取分区全部逐日日程，沿用原请求器、认证与参数。
@@ -124,54 +77,20 @@ pub(crate) async fn get_seats(
     start_time: &str,
     end_time: &str,
 ) -> Result<Vec<LibBookSeat>> {
-    get_seats_observed(runtime, area_id, day, start_time, end_time)
-        .await
-        .and_then(require_list_shape)
-}
-
-pub(crate) async fn get_seats_observed(
-    runtime: &mut crate::runtime::ClientRuntime,
-    area_id: &str,
-    day: &str,
-    start_time: &str,
-    end_time: &str,
-) -> Result<(Vec<LibBookSeat>, bool)> {
     let body = json!({"id": area_id, "day": day, "label_id": [], "start_time": start_time, "end_time": end_time, "begdate": "", "enddate": ""});
     let body = request_json(runtime, "Space/seat", body, true).await?;
-    Ok((
-        parse_seats(&body),
-        super::observed::list_complete(&body, &["list", "seats"]),
-    ))
+    ensure_valid_list_shape(&body, &["list", "seats"])?;
+    Ok(parse_seats(&body))
 }
 
-fn require_list_shape<T>((data, complete): (Vec<T>, bool)) -> Result<Vec<T>> {
-    if data.is_empty() && !complete {
-        return Err(error("图书馆列表响应结构无效"));
-    }
-    Ok(data)
-}
-
-/// 查询当前用户的预约记录。
 pub(crate) async fn get_bookings(
     runtime: &mut crate::runtime::ClientRuntime,
     page: i32,
     limit: i32,
 ) -> Result<LibBookBookingsPage> {
-    get_bookings_observed(runtime, page, limit)
-        .await
-        .map(|(data, _)| data)
-}
-
-pub(crate) async fn get_bookings_observed(
-    runtime: &mut crate::runtime::ClientRuntime,
-    page: i32,
-    limit: i32,
-) -> Result<(LibBookBookingsPage, bool)> {
     validate_bookings_page(page, limit)?;
     let body = request_bookings(runtime, page, limit).await?;
-    let data = parse_bookings_for_request(&body, page, limit)?;
-    let complete = data.complete;
-    Ok((data, complete))
+    parse_bookings_for_request(&body, page, limit)
 }
 
 fn validate_bookings_page(page: i32, limit: i32) -> Result<()> {
@@ -223,7 +142,7 @@ pub(crate) async fn reserve(
     runtime: &mut crate::runtime::ClientRuntime,
     request: LibBookReserveRequest,
 ) -> Result<LibBookReserveResult> {
-    let preflight = preflight_reserve(runtime, &request).await?;
+    let preflight = preflight_reserve(runtime, request).await?;
     let request = request_from_preflight(&preflight);
     crate::features::require_session(runtime)?;
     let credential = current_credential(runtime).await?;
@@ -255,9 +174,8 @@ pub(crate) async fn reserve(
 /// 重新读取分区、时段与座位，形成不含凭证或原始响应的预约权威摘要。
 pub(crate) async fn preflight_reserve(
     runtime: &mut crate::runtime::ClientRuntime,
-    request: &LibBookReserveRequest,
+    request: LibBookReserveRequest,
 ) -> Result<LibBookReservePreflight> {
-    let request = normalize_reserve_request(request)?;
     let detail_body =
         request_json(runtime, "Space/map", json!({"id": request.area_id}), true).await?;
     let detail = parse_area_detail_for_day(&request.area_id, &request.day, &detail_body)?
@@ -333,7 +251,9 @@ pub(crate) async fn preflight_reserve(
     })
 }
 
-fn normalize_reserve_request(request: &LibBookReserveRequest) -> Result<LibBookReserveRequest> {
+pub(crate) fn normalize_reserve_request(
+    request: &LibBookReserveRequest,
+) -> Result<LibBookReserveRequest> {
     let normalized = LibBookReserveRequest {
         area_id: request.area_id.trim().to_owned(),
         seat_id: request.seat_id.trim().to_owned(),
@@ -496,7 +416,6 @@ pub(crate) async fn preflight_cancel(
     runtime: &mut crate::runtime::ClientRuntime,
     request: &LibBookCancelRequest,
 ) -> Result<LibBookCancelPreflight> {
-    let request = normalize_cancel_request(request)?;
     let page = get_cancel_bookings(runtime, request.page, request.limit).await?;
     if page.page != request.page || page.limit != request.limit {
         return Err(error("图书馆预约响应分页与取消目标上下文不一致"));
@@ -535,7 +454,9 @@ pub(crate) async fn preflight_cancel(
     })
 }
 
-fn normalize_cancel_request(request: &LibBookCancelRequest) -> Result<LibBookCancelRequest> {
+pub(crate) fn normalize_cancel_request(
+    request: &LibBookCancelRequest,
+) -> Result<LibBookCancelRequest> {
     let request = LibBookCancelRequest {
         booking_id: request.booking_id.trim().to_owned(),
         page: request.page,
@@ -682,12 +603,13 @@ async fn request_json(
     let url = runtime.url(&format!("{BASE_URL}/v4/{path}"))?;
     let request_body = serde_json::to_vec(&body).map_err(|_| error("图书馆请求参数无效"))?;
     let authorization = format!("bearer{}", credential.token);
-    let mut request = HttpRequest::post(url, request_body);
+    let mut request = HttpRequest::post(&url, request_body);
     request
         .headers
         .insert("Content-Type".into(), "application/json".into());
     apply_headers(runtime, &mut request, Some(&authorization))?;
     let response = runtime.request(request).await?;
+    crate::features::http::check_primary_auth(runtime, &response, &url)?;
     let decoded = serde_json::from_slice::<Value>(&response.body).map_err(|cause| {
         UbaaError::json_error(&cause, "图书馆响应无法解析", &response.body)
             .with_http_status(response.status)
@@ -784,15 +706,17 @@ async fn current_credential(
     if let Some(value) = state.libbook.credential() {
         return Ok(value);
     }
+    let generation = state.libbook.generation();
     let cas = fetch_cas(runtime).await?;
     let body = serde_json::to_vec(&json!({"cas": cas})).map_err(|_| error("图书馆登录参数无效"))?;
     let url = runtime.url(&format!("{BASE_URL}/v4/login/user"))?;
-    let mut request = HttpRequest::post(url, body);
+    let mut request = HttpRequest::post(&url, body);
     request
         .headers
         .insert("Content-Type".into(), "application/json".into());
     apply_headers(runtime, &mut request, None)?;
     let response = runtime.request(request).await?;
+    crate::features::http::check_primary_auth(runtime, &response, &url)?;
     if response.status != 200 {
         return Err(UbaaError::new(
             ErrorCode::AuthenticationRequired,
@@ -819,16 +743,23 @@ async fn current_credential(
         })?
         .to_owned();
     let credential = LibBookCredential { token };
-    state.libbook.set(credential.clone());
+    if !state
+        .libbook
+        .store_credential(generation, credential.clone())
+    {
+        return Err(UbaaError::replaced_session());
+    }
     Ok(credential)
 }
 
 async fn fetch_cas(runtime: &mut crate::runtime::ClientRuntime) -> Result<String> {
     let mut current = CAS_URL.to_owned();
     for _ in 0..REDIRECT_LIMIT {
-        let mut request = HttpRequest::get(runtime.url(&current)?);
+        let expected = runtime.url(&current)?;
+        let mut request = HttpRequest::get(&expected);
         apply_headers(runtime, &mut request, None)?;
         let response = runtime.request(request).await?;
+        crate::features::http::check_primary_auth(runtime, &response, &expected)?;
         if let Some(value) = validated_cas_from_url(&response.final_url) {
             return Ok(value);
         }

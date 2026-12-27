@@ -1,17 +1,26 @@
-import {
-  validateEraseRequest as validateEraseShape,
-  validateTelemetryShape,
-} from "../.generated/validators.mjs";
+import Ajv2020 from "ajv/dist/2020.js";
+import addFormats from "ajv-formats";
+import schema from "../../../docs/contracts/app-service.schema.json" with { type: "json" };
 
-export {
-  validateAnnouncement,
-  validateAppVersion,
-  validateBootstrapRequest,
-  validateBootstrapResponse,
-  validateHttpsUrl,
-  validateStableVersion,
-  validateTelemetryErrorResponse,
-} from "../.generated/validators.mjs";
+const ajv = new Ajv2020();
+addFormats(ajv);
+ajv.addSchema(schema);
+
+function compile(def: string): (payload: unknown) => boolean {
+  const validate = ajv.compile({ $ref: `${schema.$id}#/$defs/${def}` });
+  return (payload: unknown): boolean => Boolean(validate(payload));
+}
+
+const validateTelemetryShape = compile("telemetryRequest");
+const validateEraseShape = compile("eraseRequest");
+
+export const validateBootstrapRequest = compile("bootstrapRequest");
+export const validateBootstrapResponse = compile("bootstrapResponse");
+export const validateAnnouncement = compile("announcement");
+export const validateAppVersion = compile("appVersion");
+export const validateStableVersion = compile("stableVersion");
+export const validateHttpsUrl = compile("httpsUrl");
+export const validateTelemetryErrorResponse = compile("telemetryErrorResponse");
 
 export const APP_SERVICE_SCHEMA_VERSION = 1;
 export const TELEMETRY_BODY_MAX_BYTES = 128 * 1024;
@@ -55,7 +64,7 @@ export type TelemetryDay = {
     error_kind: string;
     retryable: boolean;
     source?: string;
-    diagnostic?: Record<string, unknown>;
+    diagnostic?: Record<string, unknown> & { source: string };
   })[];
   timings: (FeatureCount & { metric: string; bucket: string })[];
   minutes?: {
@@ -73,6 +82,16 @@ export type TelemetryRequest = EraseRequest & {
   channel: string;
   days: TelemetryDay[];
 };
+
+function hasDuplicates<T>(items: T[], key: (item: T) => string): boolean {
+  const seen = new Set<string>();
+  for (const item of items) {
+    const value = key(item);
+    if (seen.has(value)) return true;
+    seen.add(value);
+  }
+  return false;
+}
 
 // Schema 校验单个字段；组合唯一性和随校园年份变化的上限在这里判断。
 export function validateTelemetryRequest(
@@ -96,11 +115,26 @@ export function validateTelemetryRequest(
       return false;
     }
     seen.add(key);
-    const minuteKeys = new Set<string>();
-    for (const { minute, event, feature, result } of day.minutes ?? []) {
-      const minuteKey = `${minute}/${event}/${feature}/${result}`;
-      if (minuteKeys.has(minuteKey)) return false;
-      minuteKeys.add(minuteKey);
+    if (
+      hasDuplicates(
+        day.counters,
+        (c) => `${c.event}/${c.feature}/${c.route}/${c.result}`,
+      ) ||
+      hasDuplicates(
+        day.errors,
+        (e) =>
+          `${e.event}/${e.feature}/${e.route}/${e.error_code}/${e.error_kind}/${e.retryable}/${e.source ?? ""}`,
+      ) ||
+      hasDuplicates(
+        day.timings,
+        (t) => `${t.metric}/${t.feature}/${t.route}/${t.bucket}`,
+      ) ||
+      hasDuplicates(
+        day.minutes ?? [],
+        (m) => `${m.minute}/${m.event}/${m.feature}/${m.result}`,
+      )
+    ) {
+      return false;
     }
   }
   return true;

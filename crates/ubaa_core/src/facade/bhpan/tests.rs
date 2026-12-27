@@ -1,92 +1,13 @@
 use super::*;
-use crate::domain::RoutePolicy;
 use crate::domain::bhpan::{
     BhpanItem, BhpanItemKind, BhpanPermission, BhpanShareSettings, BhpanTransferPhase,
     BhpanWriteIntent,
 };
 use crate::error::ErrorCode;
-use crate::facade::NetworkState;
 use crate::facade::testing::{
-    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, RouteConfig,
+    FakeBhpanTransport as Script, FileSessionStore, HttpRequest, HttpResponse, TestProbe,
+    bhpan::Step,
 };
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
-
-pub(super) struct NeverProbe;
-impl GatewayProbe for NeverProbe {
-    fn probe(&self, _: std::time::Duration) -> NetworkState {
-        panic!("固定路线不能探测网关")
-    }
-}
-#[derive(Clone, Default)]
-pub(super) struct Script {
-    steps: Arc<Mutex<VecDeque<Step>>>,
-}
-struct Step {
-    method: HttpMethod,
-    path: &'static str,
-    body: Option<serde_json::Value>,
-    token: Option<&'static str>,
-    secondary: Option<&'static str>,
-    response: Result<HttpResponse>,
-}
-#[async_trait::async_trait]
-impl HttpTransport for Script {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        let step = self
-            .steps
-            .lock()
-            .unwrap()
-            .pop_front()
-            .expect("不得额外发送请求或自动重试");
-        assert_eq!(request.method, step.method);
-        if step.path.starts_with("https://sso.buaa.edu.cn/") {
-            assert_eq!(request.url.split('?').next(), step.path.split('?').next());
-            let mut response = step.response?;
-            response.final_url = request.url;
-            return Ok(response);
-        }
-        if step.path == "/api/efast/v1/entry-item" {
-            let cookie = request.headers.get("Cookie").map_or_default(String::as_str);
-            assert!(cookie.contains("link_token:synthetic-share=share-fixture"));
-            assert!(!cookie.contains("personal-cookie"));
-        } else {
-            assert!(
-                !request.headers.contains_key("Cookie"),
-                "Bearer API 不得携带个人或其他分享 Cookie"
-            );
-        }
-        assert_eq!(
-            request.url,
-            format!("{}{path}", wire::ORIGIN, path = step.path)
-        );
-        assert_eq!(
-            request.headers.get("Authorization").map(String::as_str),
-            step.token
-        );
-        assert_eq!(
-            request
-                .headers
-                .get("x-as-authorization")
-                .map(String::as_str),
-            step.secondary
-        );
-        if let Some(body) = step.body {
-            let mut actual = serde_json::from_slice::<serde_json::Value>(&request.body).unwrap();
-            if step.path.ends_with("/dupload") || step.path.ends_with("/osbeginupload") {
-                assert!(
-                    actual
-                        .get("client_mtime")
-                        .and_then(serde_json::Value::as_u64)
-                        .is_some()
-                );
-                actual.as_object_mut().unwrap().remove("client_mtime");
-            }
-            assert_eq!(actual, body);
-        }
-        step.response
-    }
-}
 impl Script {
     pub(super) fn add(
         &self,
@@ -95,7 +16,7 @@ impl Script {
         body: Option<serde_json::Value>,
         response: &[u8],
     ) {
-        self.steps.lock().unwrap().push_back(Step {
+        self.push_step(Step {
             method,
             path,
             body,
@@ -110,7 +31,7 @@ impl Script {
     }
     fn oauth_unavailable(&self) {
         let path = "/anyshare/oauth2/login?redirect=%2Fanyshare%2Fzh-cn%2Fportal";
-        self.steps.lock().unwrap().push_back(Step {
+        self.push_step(Step {
             method: HttpMethod::Get,
             path,
             body: None,
@@ -145,16 +66,15 @@ fn executor() -> tokio::runtime::Runtime {
         .build()
         .unwrap()
 }
-fn client(script: Script) -> (UbaaClient, crate::test_tmp::TestTempDir) {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_facade_bhpan").unwrap();
-    let mut config = RouteConfig::default();
-    config.replace_default_policy(RoutePolicy::Direct);
+fn client(script: Script) -> (UbaaClient, ubaa_test_support::TestTempDir) {
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_facade_bhpan").unwrap();
+    let config = Some(crate::facade::ConnectionMode::Direct);
     let client = UbaaClient::with_routing(
         script,
         Script::default(),
         FileSessionStore::new(&root).unwrap(),
         config,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     client
@@ -222,7 +142,7 @@ fn 目录请求与字段解析保持来源语义() {
 fn 写确认消费一次且网络响应丢失保持结果未知() {
     executor().block_on(async {
         let script = Script::default();
-        script.steps.lock().unwrap().push_back(Step {
+        script.push_step(Step {
             method: HttpMethod::Post,
             path: "/api/efast/v1/file/delete",
             body: Some(json!({"docid":"gns://fixture/target"})),
@@ -466,7 +386,7 @@ fn 秒传成功与响应丢失分别记账且不重放() {
             script.add(HttpMethod::Post,"/api/efast/v1/file/predupload",Some(json!({"length":5,"slice_md5":"5d41402abc4b2a76b9719d911017c592"})),br#"{"match":true}"#);
             let step=Step {method:HttpMethod::Post,path:"/api/efast/v1/file/dupload",body:Some(json!({"crc32":"3610a686","docid":"gns://fixture/target","length":5,"md5":"5d41402abc4b2a76b9719d911017c592","name":"notes.txt","ondup":1})),token:Some("Bearer personal-fixture"),secondary:None,
                 response:if lost {Err(UbaaError::new(ErrorCode::NetworkError,crate::error::ErrorKind::Network,true,"synthetic"))}else{Ok(HttpResponse::new(200,format!("{}/api/efast/v1/file/dupload",wire::ORIGIN),br#"{"success":true}"#.to_vec()))}};
-            script.steps.lock().unwrap().push_back(step);
+            script.push_step(step);
             let (mut client,root)=client(script.clone());let parent=item(&mut client,BhpanScope::Personal);let path=root.join("upload.fixture");std::fs::write(&path,b"hello").unwrap();let transfer=super::BhpanTransfer::new();
             let p=client.bhpan_prepare_fast_upload(&parent.handle,path,"notes.txt",transfer.clone()).await.unwrap();
             let result=client.bhpan_commit_write(&p.handle).await;
@@ -564,6 +484,7 @@ fn all_entry_verifies_personal_root_before_fast_upload() {
             .await
             .unwrap_err();
         assert_eq!(error.message, "该文件不支持秒传，请改用普通上传");
+        client.bhpan_personal_root().await.unwrap();
         script.done();
         drop(client);
         std::fs::remove_dir_all(root).unwrap();
@@ -668,6 +589,294 @@ async fn oauth_rejection_evicts_token_in_all_seven_paths_and_blocks_upload_fallb
     }
 }
 
+fn cold_client(script: Script) -> (UbaaClient, ubaa_test_support::TestTempDir) {
+    let (initial, root) = client(Script::default());
+    let mut rt = initial.runtime_for(ConnectionMode::Direct);
+    rt.remember_account_name(Some("fixture-a"));
+    rt.set_scoped_cookie(
+        "client.oauth2_token=personal-fixture; Path=/; Secure",
+        wire::ORIGIN,
+    )
+    .unwrap();
+    rt.refresh_authentication(&mut || {}).unwrap();
+    drop((rt, initial));
+    (reopen_client(script, &root), root)
+}
+
+fn reopen_client(script: Script, root: &std::path::Path) -> UbaaClient {
+    UbaaClient::with_routing(
+        script,
+        Script::default(),
+        FileSessionStore::new(root).unwrap(),
+        Some(ConnectionMode::Direct),
+        TestProbe::Never,
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn 冷启动复用直连会话中的云盘授权且显式登录重新授权() {
+    let script = Script::default();
+    script.add(
+        HttpMethod::Get,
+        "/api/doc-share/v1/docs-shared-with-anyone",
+        None,
+        br#"{"entries":[]}"#,
+    );
+    add_fresh_oauth(&script);
+    add_share_history(&script);
+    let (client, _root) = cold_client(script.clone());
+    client.bhpan_share_history().await.unwrap();
+    client.bhpan_login().await.unwrap();
+    client.bhpan_share_history().await.unwrap();
+    script.done();
+}
+
+#[tokio::test]
+async fn 显式登录先验证路线并在重新授权前清除适用于云盘的所有令牌() {
+    let script = Script::default();
+    let (client, root) = cold_client(script.clone());
+    client.bhpan_ready().await.unwrap();
+    let binding = client.bhpan_binding();
+    crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
+    assert!(
+        client
+            .bhpan_login()
+            .await
+            .unwrap_err()
+            .is_bhpan_route_unverified()
+    );
+    assert!(client.lock_bhpan().token.is_some());
+    assert!(client.bhpan_token.get(&binding).is_some());
+    let mut rt = client.runtime_for(ConnectionMode::Direct);
+    assert!(auth::cached_oauth_token(&rt).unwrap().is_some());
+
+    crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+    rt.set_scoped_cookie(
+        "client.oauth2_token=fixture-parent; Domain=buaa.edu.cn; Path=/anyshare; Secure",
+        wire::ORIGIN,
+    )
+    .unwrap();
+    rt.refresh_authentication(&mut || {}).unwrap();
+    script.oauth_unavailable();
+    assert!(is_bhpan_token_rejected(
+        &client.bhpan_login().await.unwrap_err()
+    ));
+    drop((rt, client));
+    let reopened = reopen_client(script.clone(), &root);
+    let mut rt = reopened.runtime_for(ConnectionMode::Direct);
+    assert!(
+        rt.cookie_value(
+            "client.oauth2_token",
+            &format!("{}/anyshare/", wire::ORIGIN)
+        )
+        .unwrap()
+        .is_none()
+    );
+    script.done();
+}
+
+#[tokio::test]
+async fn 冷启动授权被拒后清除旧_cookie并只重新授权一次() {
+    let script = Script::default();
+    script.add(
+        HttpMethod::Get,
+        "/api/doc-share/v1/docs-shared-with-anyone",
+        None,
+        b"",
+    );
+    script.status(401);
+    add_fresh_oauth(&script);
+    add_share_history(&script);
+    let (client, _root) = cold_client(script.clone());
+    client.bhpan_share_history().await.unwrap();
+    script.done();
+}
+
+#[tokio::test]
+async fn 云盘返回401且重新授权失败后重启不再使用旧_cookie() {
+    let script = Script::default();
+    script.add(
+        HttpMethod::Get,
+        "/api/doc-share/v1/docs-shared-with-anyone",
+        None,
+        b"",
+    );
+    script.status(401);
+    script.oauth_unavailable();
+    let (client, root) = cold_client(script.clone());
+    assert!(is_bhpan_token_rejected(
+        &client.bhpan_share_history().await.unwrap_err()
+    ));
+    drop(client);
+
+    add_fresh_oauth(&script);
+    add_share_history(&script);
+    let reopened = reopen_client(script.clone(), &root);
+    reopened.bhpan_share_history().await.unwrap();
+    script.done();
+}
+
+#[test]
+fn 冷启动后另一账号登录清除原账号的云盘_cookie并保留主会话() {
+    let (client, root) = cold_client(Script::default());
+    let mut rt = client.runtime_for(ConnectionMode::Direct);
+    assert!(auth::cached_oauth_token(&rt).unwrap().is_some());
+    rt.set_scoped_cookie(
+        "client.oauth2_token=fixture-parent; Domain=buaa.edu.cn; Path=/; Secure",
+        wire::ORIGIN,
+    )
+    .unwrap();
+    rt.set_scoped_cookie("login_challenge=fixture; Path=/; Secure", wire::ORIGIN)
+        .unwrap();
+    let sso = "https://sso.buaa.edu.cn/";
+    rt.set_scoped_cookie("SESSION=fixture; Path=/; Secure", sso)
+        .unwrap();
+    rt.set_scoped_cookie("client.oauth2_token=fixture-other; Path=/; Secure", sso)
+        .unwrap();
+    rt.refresh_authentication_for_login(&mut || {}, Some("fixture-b"))
+        .unwrap();
+    assert!(auth::cached_oauth_token(&rt).unwrap().is_none());
+    drop((rt, client));
+
+    let reopened = reopen_client(Script::default(), &root);
+    let mut rt = reopened.runtime_for(ConnectionMode::Direct);
+    assert!(auth::cached_oauth_token(&rt).unwrap().is_none());
+    assert!(
+        rt.cookie_value("login_challenge", wire::ORIGIN)
+            .unwrap()
+            .is_none()
+    );
+    assert!(rt.cookie_value("SESSION", sso).unwrap().is_some());
+    assert!(
+        rt.cookie_value("client.oauth2_token", sso)
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn 账号授权撤销后拒绝交付缓存的个人根目录() {
+    let script = Script::default();
+    script.add(
+        HttpMethod::Get,
+        "/api/efast/v1/owned-doc-lib",
+        None,
+        br#"[{"id":"gns://fixture/root","name":"root"}]"#,
+    );
+    let (client, _root) = cold_client(script.clone());
+    let fence = crate::facade::AccountFence::new(1);
+    client.bind_account_fence(Some(fence.clone()));
+    client
+        .runtime_for(ConnectionMode::Direct)
+        .remember_account_name(Some("fixture-a"));
+    client.bhpan_personal_root().await.unwrap();
+    assert!(client.try_bhpan_ready_fast(None).is_some());
+    fence.revoke();
+    assert!(
+        client
+            .bhpan_personal_root()
+            .await
+            .unwrap_err()
+            .is_shared_account_conflict()
+    );
+    script.done();
+}
+
+#[tokio::test]
+async fn 个人根目录跨读取和回收站复用且登录或路线变化后重新获取() {
+    let script = Script::default();
+    let root_path = "/api/efast/v1/owned-doc-lib";
+    let root_body = br#"[{"id":"gns://fixture/root","name":"root"}]"#;
+    script.add(HttpMethod::Get, root_path, None, root_body);
+    let recycle = || {
+        script.add(
+            HttpMethod::Post,
+            "/api/efast/v1/recycle/list",
+            Some(json!({"by":"time","docid":"gns://fixture/root","limit":100,"sort":"desc","start":0})),
+            br#"{"dirs":[],"files":[]}"#,
+        );
+    };
+    recycle();
+    script.status(401);
+    add_fresh_oauth(&script);
+    recycle();
+    script.steps.lock().unwrap().back_mut().unwrap().token = Some("Bearer fixture-fresh");
+    add_fresh_oauth(&script);
+    for _ in 0..2 {
+        script.add(HttpMethod::Get, root_path, None, root_body);
+        script.steps.lock().unwrap().back_mut().unwrap().token = Some("Bearer fixture-fresh");
+    }
+    let (client, _root) = client(script.clone());
+    let first = client.bhpan_personal_root().await.unwrap();
+    let reader = client.clone_shared_handle();
+    assert_eq!(
+        reader.bhpan_personal_root().await.unwrap().items,
+        first.items
+    );
+    reader.bhpan_recycle().await.unwrap();
+    client.bhpan_login().await.unwrap();
+    client.bhpan_personal_root().await.unwrap();
+    client
+        .route_generation
+        .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+    client.bhpan_personal_root().await.unwrap();
+    script.done();
+}
+
+#[tokio::test]
+async fn 仅已核验的同账号缓存可跳过云盘认证锁() {
+    use crate::facade::operation_control::with_command_route_owner;
+    use futures_util::FutureExt;
+
+    let (client, _root) = client(Script::default());
+    client
+        .runtime_for(ConnectionMode::Direct)
+        .remember_account_name(Some("fixture-user"));
+    client.remember_account_username("fixture-user");
+    client.bhpan_scope().unwrap();
+    let binding = client.bhpan_binding();
+    client
+        .bhpan_token
+        .set(binding.clone(), SecretValue::new("personal-fixture"));
+    let _gate = client
+        .auth_tree
+        .subsystem_gate(SubsystemKind::Bhpan)
+        .lock()
+        .await;
+    let ready = client.bhpan_ready_bound(Some(&binding)).now_or_never();
+    assert!(matches!(ready, Some(Ok((_, current))) if current == binding));
+    assert!(client.lock_bhpan().token.is_none());
+    let other = with_command_route_owner("fixture-other".into(), client.bhpan_ready_bound(None));
+    assert!(other.now_or_never().is_none());
+}
+
+#[tokio::test]
+async fn 重认证更新绑定前并发读取等待认证锁并保留原目录句柄() {
+    use futures_util::FutureExt;
+
+    let (mut client, _root) = client(Script::default());
+    let mut rt = client.runtime_for(ConnectionMode::Direct);
+    rt.remember_account_name(Some("fixture-user"));
+    let previous = client.bhpan_binding();
+    client.lock_bhpan().binding = Some(previous.clone());
+    let target = item(&mut client, BhpanScope::Personal);
+    let reader = client.clone_shared_handle();
+    let _gate = client
+        .auth_tree
+        .subsystem_gate(SubsystemKind::Bhpan)
+        .lock()
+        .await;
+    rt.renew_authentication_generation();
+    rt.remember_account_name(Some("fixture-user"));
+    assert!(reader.bhpan_binding() != previous);
+    assert!(reader.try_bhpan_ready_fast(None).is_none());
+    assert!(reader.bhpan_ready_bound(None).now_or_never().is_none());
+    let bhpan = client.lock_bhpan();
+    assert!(bhpan.binding.as_ref() == Some(&previous));
+    assert_eq!(bhpan.item(&target.handle).unwrap().item.name, target.name);
+}
+
 #[tokio::test]
 async fn private_read_retries_once_with_a_new_oauth_token() {
     let script = Script::default();
@@ -769,7 +978,7 @@ async fn oauth_and_main_session_recovery_preserve_directory_handles() {
         assert!(client.bhpan_token.get(&client.bhpan_binding()).is_some());
         assert_eq!(client.bhpan_list(&target.handle).await.unwrap().items, []);
     };
-    tokio::time::timeout(crate::test_timeout::TEST_HANG_TIMEOUT, async {
+    tokio::time::timeout(crate::facade::testing::TEST_HANG_TIMEOUT, async {
         tokio::join!(reply, read);
     })
     .await
@@ -811,26 +1020,23 @@ fn add_sso_recovery(script: &Script) {
 
 #[tokio::test]
 async fn external_session_change_blocks_oauth_read_retry() {
-    struct LogoutTransport;
-    #[async_trait::async_trait]
-    impl HttpTransport for LogoutTransport {
-        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-            assert_eq!(
-                crate::facade::testing::from_webvpn_url(&request.url).unwrap(),
-                "https://sso.buaa.edu.cn/logout"
-            );
-            Ok(HttpResponse::new(200, request.url, Vec::new()))
-        }
-    }
+    use crate::facade::testing::FnTransport;
+    let logout_transport = FnTransport(|request: HttpRequest| {
+        assert_eq!(
+            crate::facade::testing::from_webvpn_url(&request.url).unwrap(),
+            "https://sso.buaa.edu.cn/logout"
+        );
+        Ok(HttpResponse::new(200, request.url, Vec::new()))
+    });
 
     for logout in [true, false] {
-        let root = crate::test_tmp::test_temp_dir("bhpan_external_session_change").unwrap();
+        let root = ubaa_test_support::test_temp_dir("bhpan_external_session_change").unwrap();
         let client = UbaaClient::with_routing(
-            LogoutTransport,
-            LogoutTransport,
+            logout_transport.clone(),
+            logout_transport.clone(),
             FileSessionStore::new(&root).unwrap(),
-            RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
-            NeverProbe,
+            Some(crate::facade::ConnectionMode::Direct),
+            TestProbe::Never,
         )
         .unwrap();
         client
@@ -897,4 +1103,33 @@ fn 云盘旧响应不能发放新账号的目录句柄() {
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::AuthenticationRequired);
     assert_eq!(client.lock_bhpan().items.len(), 0);
+}
+
+#[tokio::test]
+async fn 云盘重认证保留验票网络错误() {
+    use crate::facade::testing::{FnTransport, PanicTransport};
+    let root = ubaa_test_support::test_temp_dir("bhpan_sso_failure").unwrap();
+    let client = UbaaClient::with_routing(
+        FnTransport(|_| Err(UbaaError::network_error("合成验票失败"))),
+        PanicTransport,
+        FileSessionStore::new(&root).unwrap(),
+        Some(ConnectionMode::Direct),
+        TestProbe::Never,
+    )
+    .unwrap();
+    let mut runtime = client.runtime_for(ConnectionMode::Direct);
+    runtime.refresh_authentication(&mut || {}).unwrap();
+    runtime.remember_account_name(Some("synthetic-account"));
+    let mut binding = client.bhpan_binding();
+    let error = client
+        .reauth_bhpan(
+            &mut binding,
+            client
+                .auth_tree
+                .l1_gate(ConnectionMode::Direct)
+                .current_gen(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NetworkError);
 }

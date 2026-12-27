@@ -1,5 +1,5 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart' show BhpanFileSaver;
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart' show BhpanFileSaver;
 
 /// 把 SPOC 文件下载到宿主选定的位置，并按平台习惯交付给系统。
 ///
@@ -11,35 +11,69 @@ final class SpocFilesDelivery {
   final BhpanFileSaver saver;
 
   /// 作业附件或本人已提交文件。
-  Future<SpocDownloadReceipt?> downloadAssignment(SpocSubmittedFile file) =>
-      _save(
-        file.fileName ?? '作业文件',
-        (path) => service.downloadAssignmentFile(file, path),
-      );
+  Future<SpocDownloadReceipt?> downloadAssignment(
+    SpocSubmittedFile file,
+    bool Function() current,
+  ) => _save(
+    current,
+    file.fileName ?? '作业文件',
+    (path) => service.downloadAssignmentFile(file, path),
+  );
 
   /// 课件（课程文件）。
-  Future<SpocDownloadReceipt?> downloadCourse(SpocCourseFile file) =>
-      _save(file.name, (path) => service.downloadCourseFile(file, path));
+  Future<SpocDownloadReceipt?> downloadCourse(
+    SpocCourseFile file,
+    bool Function() current,
+  ) => _save(
+    current,
+    file.name,
+    (path) => service.downloadCourseFile(file, path),
+    fallback: '课程文件',
+  );
+
+  Future<SpocDownloadReceipt?> downloadCourseZip(
+    List<SpocCourseFile> items,
+    bool Function() current,
+    SpocZipTransfer onTransfer,
+  ) async {
+    if (items.isEmpty || items.any((item) => !item.batchDownloadAllowed)) {
+      throw const UiError(
+        code: UbaaErrorCode.invalidInput,
+        title: '无法批量下载',
+        message: '请选择支持批量下载的课件',
+      );
+    }
+    final ids = [for (final item in items) item.id];
+    return _save(
+      current,
+      '课程文件.zip',
+      (path) => service.downloadCourseZip(ids, path, onTransfer),
+    );
+  }
 
   Future<SpocDownloadReceipt?> _save(
+    bool Function() current,
     String name,
-    Future<SpocRead<SpocDownloadReceipt>> Function(String path) run,
-  ) async {
-    // 上游文件名只用于建议名，去掉分隔符后再交给系统保存面板。
-    final suggested = name.replaceAll(RegExp(r'[\\/\r\n]'), '_').trim();
+    Future<ReadResult<SpocDownloadReceipt>> Function(String path) run, {
+    String fallback = '作业文件',
+  }) async {
+    if (!current()) return null;
+    // 上游文件名只用于建议名，清洗后再交给系统保存面板。
     final destination = await saver.select(
-      suggested.isEmpty ? '作业文件' : suggested,
-      () => true,
+      sanitizeFileName(name, fallback: fallback),
+      current,
     );
     if (destination == null) return null;
+    var delivered = false;
     try {
+      if (!current()) return null;
       final read = await run(destination.path);
-      await destination.deliver(() => true);
+      if (!current()) return null;
+      await destination.deliver(current);
+      delivered = true;
       return read.data;
-    } on Object {
-      // 桌面目标的选择是空操作；移动端会清理本次下载的临时目录。
-      await destination.discard();
-      rethrow;
+    } finally {
+      if (!delivered) await destination.discard();
     }
   }
 }

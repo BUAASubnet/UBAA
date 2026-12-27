@@ -3,7 +3,10 @@ mod parser;
 use self::parser::parse;
 use crate::domain::{ConnectionMode, HealthCloudPage};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
-use crate::ports::HttpRequest;
+use crate::features::http::{
+    self,
+    AuthRedirectStep::{Continue, Done},
+};
 use crate::runtime::ClientRuntime;
 use url::Url;
 
@@ -68,28 +71,24 @@ fn invalid() -> UbaaError {
 }
 
 fn redirect(current: &Url, location: &str, mode: ConnectionMode) -> Result<Url> {
-    let url = crate::connection::upstream_redirect_target(current.as_str(), location)
+    let mut url = http::resolve_auth_redirect_url(current.as_str(), location, mode, false)
         .map_err(|_| invalid())?;
-    if url.port().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
-    {
+    http::upgrade_sso_http(&mut url);
+    if url.fragment().is_some() {
         return Err(invalid());
     }
-    if url.host_str() == Some(HOST) && url.scheme() == "http" && business_path(&url) {
+    if crate::connection::is_valid_auth_target(&url, &[HOST], false, &[])
+        && url.scheme() == "http"
+        && business_path(&url)
+    {
         return Ok(url);
     }
-    if url.host_str() == Some("sso.buaa.edu.cn")
-        && url.scheme() == "https"
+    if crate::connection::is_valid_auth_target(&url, &["sso.buaa.edu.cn"], true, &[])
         && url.path() == "/login"
     {
         let service = url.query_pairs().find(|(k, _)| k == "service");
         let valid = service.is_some_and(|(_, value)| {
-            value == SERVICE
-                || (mode == ConnectionMode::WebVpn
-                    && crate::connection::from_webvpn_url(&value)
-                        .is_ok_and(|value| value == SERVICE))
+            http::unwrap_route_target(&value, mode).is_ok_and(|url| url.as_str() == SERVICE)
         });
         if valid {
             return Ok(url);
@@ -112,53 +111,40 @@ pub(crate) async fn get(
         ));
     }
     let requested = score_url(year);
-    let mut target = requested.clone();
-    for _ in 0..10 {
-        let url = runtime.url(target.as_str())?;
-        let response = runtime.request(HttpRequest::get(&url)).await?;
-        if response.final_url != url {
-            return Err(invalid());
-        }
-        if matches!(response.status, 301 | 302 | 303 | 307 | 308) {
-            let location = response.header_first("location").ok_or_else(invalid)?;
-            let current = Url::parse(&url).map_err(|_| invalid())?;
-            if runtime.mode() == ConnectionMode::WebVpn
-                && response.status == 302
-                && current.join(location).is_ok_and(|next| {
-                    crate::connection::is_valid_webvpn_gateway(&next)
-                        && next.path() == "/login"
-                        && next.query().is_none()
-                        && next.fragment().is_none()
-                })
-            {
-                return Err(UbaaError::authentication_required("WebVPN 会话需要恢复")
-                    .with_main_session_invalidated());
+    let mode = runtime.mode();
+    http::follow_auth_redirects(
+        runtime,
+        requested.clone(),
+        &[],
+        10,
+        ClientRuntime::ensure_session_revision,
+        |target, expected, response| {
+            if response.final_url != expected {
+                return Err(invalid());
             }
-            target = redirect(&current, location, runtime.mode())?;
-            // CAS 回调返回首页；保留调用者所选年份。
-            if target.host_str() == Some(HOST) && target.path() == "/main.php" {
-                target.clone_from(&requested);
+            if http::is_redirect_status(response.status) {
+                let location = response.header_first("location").ok_or_else(invalid)?;
+                let current = Url::parse(expected).map_err(|_| invalid())?;
+                let mut next = redirect(&current, location, mode)?;
+                // CAS 回调返回首页，保留调用者所选年份。
+                if next.host_str() == Some(HOST) && next.path() == "/main.php" {
+                    next.clone_from(&requested);
+                }
+                return Ok(Continue(next));
             }
-            continue;
-        }
-        let body = super::body(&response);
-        if response.status == 401
-            || (target.host_str() == Some("sso.buaa.edu.cn")
-                && response.status == 200
-                && crate::upstream::extract_execution(&body).is_some())
-        {
-            return Err(UbaaError::authentication_required("健康云需要恢复统一认证")
-                .with_main_session_invalidated());
-        }
-        if response.status != 200 {
-            return Err(super::http::http_status_error(&response, "健康云"));
-        }
-        if target == requested {
-            return parse(&body, year, &url);
-        }
-        return Err(invalid());
-    }
-    Err(invalid())
+            if response.status != 200 {
+                return Err(
+                    http::http_status_error(response, "健康云").with_business_authentication()
+                );
+            }
+            if target == &requested {
+                return parse(&super::body(response), year, expected).map(Done);
+            }
+            Err(invalid())
+        },
+    )
+    .await?
+    .ok_or_else(invalid)
 }
 
 #[cfg(test)]

@@ -4,155 +4,10 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
-import '../client.dart';
+import '../mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
-
-class BridgeBhpanCapabilities {
-  final BridgeBhpanCapability directMetadata;
-  final BridgeBhpanCapability fastUpload;
-  final BridgeBhpanCapability webvpn;
-  final BridgeBhpanCapability objectTransfer;
-  final BridgeBhpanCapability conditionalReplace;
-  final List<String> limitations;
-
-  const BridgeBhpanCapabilities({
-    required this.directMetadata,
-    required this.fastUpload,
-    required this.webvpn,
-    required this.objectTransfer,
-    required this.conditionalReplace,
-    required this.limitations,
-  });
-
-  @override
-  int get hashCode =>
-      directMetadata.hashCode ^
-      fastUpload.hashCode ^
-      webvpn.hashCode ^
-      objectTransfer.hashCode ^
-      conditionalReplace.hashCode ^
-      limitations.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeBhpanCapabilities &&
-          runtimeType == other.runtimeType &&
-          directMetadata == other.directMetadata &&
-          fastUpload == other.fastUpload &&
-          webvpn == other.webvpn &&
-          objectTransfer == other.objectTransfer &&
-          conditionalReplace == other.conditionalReplace &&
-          limitations == other.limitations;
-}
-
-enum BridgeBhpanCapability { available, unverified, unavailable }
-
-class BridgeBhpanDownloadPreparation {
-  final String host;
-  final int port;
-  final String method;
-  final List<String> headerNames;
-  final bool batch;
-  final bool destinationVerified;
-
-  const BridgeBhpanDownloadPreparation({
-    required this.host,
-    required this.port,
-    required this.method,
-    required this.headerNames,
-    required this.batch,
-    required this.destinationVerified,
-  });
-
-  @override
-  int get hashCode =>
-      host.hashCode ^
-      port.hashCode ^
-      method.hashCode ^
-      headerNames.hashCode ^
-      batch.hashCode ^
-      destinationVerified.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeBhpanDownloadPreparation &&
-          runtimeType == other.runtimeType &&
-          host == other.host &&
-          port == other.port &&
-          method == other.method &&
-          headerNames == other.headerNames &&
-          batch == other.batch &&
-          destinationVerified == other.destinationVerified;
-}
-
-class BridgeBhpanDownloadReceipt {
-  final BigInt bytes;
-  final bool batch;
-
-  const BridgeBhpanDownloadReceipt({required this.bytes, required this.batch});
-
-  @override
-  int get hashCode => bytes.hashCode ^ batch.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeBhpanDownloadReceipt &&
-          runtimeType == other.runtimeType &&
-          bytes == other.bytes &&
-          batch == other.batch;
-}
-
-class BridgeBhpanItem {
-  final String handle;
-  final String name;
-  final BridgeBhpanItemKind kind;
-  final BridgeBhpanScope scope;
-  final BigInt? bytes;
-  final PlatformInt64? createdAt;
-  final PlatformInt64? modifiedAt;
-
-  const BridgeBhpanItem({
-    required this.handle,
-    required this.name,
-    required this.kind,
-    required this.scope,
-    this.bytes,
-    this.createdAt,
-    this.modifiedAt,
-  });
-
-  @override
-  int get hashCode =>
-      handle.hashCode ^
-      name.hashCode ^
-      kind.hashCode ^
-      scope.hashCode ^
-      bytes.hashCode ^
-      createdAt.hashCode ^
-      modifiedAt.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeBhpanItem &&
-          runtimeType == other.runtimeType &&
-          handle == other.handle &&
-          name == other.name &&
-          kind == other.kind &&
-          scope == other.scope &&
-          bytes == other.bytes &&
-          createdAt == other.createdAt &&
-          modifiedAt == other.modifiedAt;
-}
-
-enum BridgeBhpanItemKind { file, folder }
-
-enum BridgeBhpanListRange { unknown, firstHundred }
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`
 
 enum BridgeBhpanMutationKind {
   createFolder,
@@ -167,39 +22,9 @@ enum BridgeBhpanMutationKind {
   cancelShare,
 }
 
-class BridgeBhpanPage {
-  final List<BridgeBhpanItem> items;
-  final BridgeBhpanListRange range;
-  final BridgeConnectionMode route;
-  final PlatformInt64 fetchedAt;
-
-  const BridgeBhpanPage({
-    required this.items,
-    required this.range,
-    required this.route,
-    required this.fetchedAt,
-  });
-
-  @override
-  int get hashCode =>
-      items.hashCode ^ range.hashCode ^ route.hashCode ^ fetchedAt.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeBhpanPage &&
-          runtimeType == other.runtimeType &&
-          items == other.items &&
-          range == other.range &&
-          route == other.route &&
-          fetchedAt == other.fetchedAt;
-}
-
-enum BridgeBhpanPermission { create, modify, download, preview, display }
-
 class BridgeBhpanQuery {
   final BridgeBhpanReadView view;
-  final BridgeBhpanRootKind? root;
+  final BhpanRootKind? root;
   final String? target;
   final String? link;
   final String? password;
@@ -234,78 +59,13 @@ class BridgeBhpanQuery {
 
 enum BridgeBhpanReadView { personalRoot, roots, list, recycle, openShare }
 
-class BridgeBhpanReceipt {
-  final BridgeBhpanItem? item;
-  final BridgeBhpanShare? share;
-
-  const BridgeBhpanReceipt({this.item, this.share});
-
-  @override
-  int get hashCode => item.hashCode ^ share.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeBhpanReceipt &&
-          runtimeType == other.runtimeType &&
-          item == other.item &&
-          share == other.share;
-}
-
-enum BridgeBhpanRootKind { all, personal, shared, department, group }
-
-enum BridgeBhpanScope { personal, receivedShare, recycle }
-
-class BridgeBhpanShare {
-  final String handle;
-  final String title;
-  final String expiresAt;
-  final bool passwordRequired;
-  final PlatformInt64 limitedTimes;
-  final List<BridgeBhpanPermission> permissions;
-  final bool canUpdate;
-
-  const BridgeBhpanShare({
-    required this.handle,
-    required this.title,
-    required this.expiresAt,
-    required this.passwordRequired,
-    required this.limitedTimes,
-    required this.permissions,
-    required this.canUpdate,
-  });
-
-  @override
-  int get hashCode =>
-      handle.hashCode ^
-      title.hashCode ^
-      expiresAt.hashCode ^
-      passwordRequired.hashCode ^
-      limitedTimes.hashCode ^
-      permissions.hashCode ^
-      canUpdate.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeBhpanShare &&
-          runtimeType == other.runtimeType &&
-          handle == other.handle &&
-          title == other.title &&
-          expiresAt == other.expiresAt &&
-          passwordRequired == other.passwordRequired &&
-          limitedTimes == other.limitedTimes &&
-          permissions == other.permissions &&
-          canUpdate == other.canUpdate;
-}
-
 class BridgeBhpanShareSettings {
   final String title;
   final String expiresAt;
   final String password;
   final bool keepPassword;
   final PlatformInt64 limitedTimes;
-  final List<BridgeBhpanPermission> permissions;
+  final List<BhpanPermission> permissions;
 
   const BridgeBhpanShareSettings({
     required this.title,
@@ -336,70 +96,6 @@ class BridgeBhpanShareSettings {
           keepPassword == other.keepPassword &&
           limitedTimes == other.limitedTimes &&
           permissions == other.permissions;
-}
-
-class BridgeBhpanSize {
-  final BigInt folders;
-  final BigInt files;
-  final BigInt bytes;
-
-  const BridgeBhpanSize({
-    required this.folders,
-    required this.files,
-    required this.bytes,
-  });
-
-  @override
-  int get hashCode => folders.hashCode ^ files.hashCode ^ bytes.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeBhpanSize &&
-          runtimeType == other.runtimeType &&
-          folders == other.folders &&
-          files == other.files &&
-          bytes == other.bytes;
-}
-
-enum BridgeBhpanTransferPhase {
-  queued,
-  hashingMini,
-  hashingFull,
-  checking,
-  awaitingConfirmation,
-  submitting,
-  completed,
-  cancelled,
-  failed,
-  blocked,
-  uploading,
-  downloading,
-  finalizing,
-}
-
-class BridgeBhpanTransferProgress {
-  final BridgeBhpanTransferPhase phase;
-  final BigInt bytes;
-  final BigInt total;
-
-  const BridgeBhpanTransferProgress({
-    required this.phase,
-    required this.bytes,
-    required this.total,
-  });
-
-  @override
-  int get hashCode => phase.hashCode ^ bytes.hashCode ^ total.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeBhpanTransferProgress &&
-          runtimeType == other.runtimeType &&
-          phase == other.phase &&
-          bytes == other.bytes &&
-          total == other.total;
 }
 
 class BridgeBhpanWrite {

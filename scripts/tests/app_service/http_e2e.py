@@ -297,7 +297,6 @@ def prepare():
     node = run(["node", "--version"], cwd=ROOT, capture=True).stdout.strip()
     require(node.startswith(f"v{locked}."), f"请切换到仓库锁定的 Node {locked}")
     require(SERVER.is_file(), "缺少本地服务构建，请先运行 just app-service-check")
-    run(["node", "scripts/compile-schema.mjs"], cwd=SERVICE)
 
 
 @contextmanager
@@ -343,7 +342,7 @@ def main():
             thread.start()
             try:
                 command = ["cargo", "test", "--locked", "-p", "ubaa-core", "--features",
-                           "test-contract", "--test", "app_service_http", "--", "--ignored", "--exact"]
+                           "test-support", "--test", "app_service_http", "--", "--ignored", "--exact"]
                 env = dict(os.environ, UBAA_APP_SERVICE_TEST_PORT=str(server.server_port),
                            UBAA_APP_SERVICE_TEST_TLS_PORT=str(tls_port),
                            UBAA_APP_SERVICE_TEST_STATE=str(core))

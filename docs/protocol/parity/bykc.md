@@ -16,7 +16,7 @@
 
 当前实现证据：UBAA2 已实现 Bykc Core、路线独立会话、facade 和 CLI 五项只读查询，并完成 Direct/WebVPN 真实验证。已选课程按冻结 `courseInfo` 嵌套结构展开课程标识、名称、地点、教师、时间、分类、考勤、考核、签到配置、作业与备注；缺失课程信息沿用旧版的标识零值和“未知课程”，签到可用性按考核状态、考勤状态和时间窗口计算。旧版 DTO 虽保留作业附件名称与路径，但本地实现没有从该只读响应赋值，因此 UBAA2 同样返回空值。`examples/buaa-api` 仅作端点交叉证据，不能替代冻结旧版的 AES、RSA、SHA-1 常量和错误语义。选课、退选、签到及附件写请求已接入 Core/CLI，并由显式确认保护；实时验证永不调用。
 
-Bykc 写链 Mock 证据：`crates/ubaa_core/tests/bykc.rs` 按冻结顺序返回 CAS token，并依次校验 `/sscv/choseCourse`、`/sscv/delChosenCourse`、`/sscv/signCourseByUser` 的非空加密正文、`auth_token`/`authtoken` 和 `ak`/`sk`/`ts` 头。测试不记录密文内容、不使用真实会话。
+Bykc 写链 Mock 证据：`crates/ubaa_core/tests/bykc/mod.rs` 按冻结顺序返回 CAS token，并依次校验 `/sscv/choseCourse`、`/sscv/delChosenCourse`、`/sscv/signCourseByUser` 的非空加密正文、`auth_token`/`authtoken` 和 `ak`/`sk`/`ts` 头。测试不记录密文内容、不使用真实会话。
 
 2026-10-30 安全边界：CAS 的 final URL 与 `Location` 先还原实际目标并校验 `sso/bykc` 精确主机、HTTPS、无用户信息和默认端口，token 仅从 `bykc.buaa.edu.cn/cas-login` 提取。根相对网关包装先解码主机，普通相对路径以解包业务地址为基址。Direct 可以把合法包装还原后请求上游，实际请求不发往网关；WebVPN 继续重包并只请求 HTTPS 默认端口网关。见[复核记录](auth-session.md#认证安全修复复核)。
 
@@ -33,6 +33,21 @@ Bykc 已选课程解析修复：冻结 `LocalBykcApi` 的 `queryChosenCourse` �
 和列表长度。2026-08-29 Direct、WebVPN、auto 的 Bykc 逐项复测均退出 0。
 
 ## 专项记录
+
+### 课程简介富文本与图片读取（2026-12-27）
+
+2026-12-27 通过已登录博雅页面内置加密接口抽样 170 门本学期课程，确认 20 门课程的 `queryCourseById.data.courseDesc` 包含 `<img>` 标签，存在三种真实形态：
+1. 博雅站内绝对地址：`https://bykc.buaa.edu.cn/sscv/viewImage?file=/fileupload/img/YYYYMMDD/<id>.png|jpg`；
+2. 博雅站内根相对地址：`/sscv/viewImage?file=/fileupload/img/YYYYMMDD/<id>.png|jpg`；
+3. 第三方公开 HTTPS 外链（如富文本粘贴的 `https://img.xiumi.us/...`）。
+
+| 操作 | URL 与参数 | 会话与路线 | 响应与校验 | 错误语义 |
+| --- | --- | --- | --- | --- |
+| 博雅站内简介图片读取（`bykc_course_image`） | `GET https://bykc.buaa.edu.cn/sscv/viewImage?file=<path>`（仅允许 `bykc.buaa.edu.cn` 默认端口、`/sscv/viewImage`、非空且不含 `..`/`\\` 的 `file` 查询参数） | 复用 `ReadonlyFeature::Bykc` 路线解析，经 `runtime.url` 兼容 Direct 与 WebVPN；Direct 实测无 Cookie 返回 HTTP 200，WebVPN 沿用网关 Cookie | 上游响应头不含 `Content-Type`，按字节魔数校验 PNG/JPEG/GIF/WebP 且大小 `1..=16 MiB` | 非 200、网关登录页/401 或非图片载荷分别映射为认证错误或上游结构错误，不阻塞课程文字与选课 |
+
+`BykcCourseFullDetail` 新增可选字段 `description_html`（仅在存在有效文本或 `<img>` 标签时填充），保留原有 `description_plain_text` 以维持旧消费方兼容。UI 层使用纯 Dart 包 `flutter_widget_from_html_core` 渲染简介，并拦截博雅站内图经 Core 路由读取，禁止上游 HTML 访问 `file:`/`asset:` 或明文外链 `http:`。
+
+验证说明：Direct 路线下已实测无 Cookie `GET https://bykc.buaa.edu.cn/sscv/viewImage?file=...` 返回 HTTP 200 与 PNG 字节；WebVPN 路线未在本次实测（需校外或显式 WebVPN 真实验证授权后复测），已由 Core 路由单元测试覆盖。
 
 ### 签到空值与时间更新（2026-11-16）
 
@@ -502,7 +517,7 @@ O-Navigation:902–915 把四种旧按钮直接接到 ViewModel，旧签到传 n
 |---|---|---|
 | R1 列表字段来源 | 新列表解析得到两级类别与可空 Unknown；校区 trim/去空/全部校区转换/去重/ALL 回退；缺/空校区不是所有校区；hasSignPoints 只跟完整有效配置的点列表，零/负半径不当“没有点”；服务器分页元数据不变 | crates/ubaa_core/src/features/bykc/tests.rs 邻近分页测试；使用完全自造脱敏 JSON，不复制旧测试联系人/电话 |
 | R2 完整详情字段 | 联系人/电话/开课单位可空与 trim；学院/年级/人群列表去空且顺序保持；courseDesc 的换行、实体、标签纯文本投影；四时间窗和多点点数；新字段不能出现在旧 BykcCourse 的序列化快照 | 同上，独立 FullDetail parser 测试及 CLI 旧形状回归 |
-| R3 已选补查顺序 | 新方法 selected=true 的顺序为 queryCourseById→getAllConfig→queryChosenCourse；false/null 不补查；主配置已有效仍补查考勤；配置起止按现行当前学期/最新回退；同一已解析路线；旧方法依旧只有 queryCourseById | crates/ubaa_core/tests/bykc.rs 或新增独立只读 Mock 文件；Mock 断言方法/路径/安全结构，不输出密文/凭据 |
+| R3 已选补查顺序 | 新方法 selected=true 的顺序为 queryCourseById→getAllConfig→queryChosenCourse；false/null 不补查；主配置已有效仍补查考勤；配置起止按现行当前学期/最新回退；同一已解析路线；旧方法依旧只有 queryCourseById | crates/ubaa_core/tests/bykc/mod.rs 或新增独立只读 Mock 文件；Mock 断言方法/路径/安全结构，不输出密文/凭据 |
 | R4 身份与回退 | record.id≠courseInfo.id；仅按内层 ID 匹配；无匹配保留主配置且 attendance=None；主配置有效时优先于已选，主配置缺/坏时用匹配已选；其他课程不能污染；缺 checkin/pass 保留 null | Core 只读组合/解析测试 |
 | R5 错误与原子性 | getAllConfig 请求失败、空学期、所选日期缺失、queryChosenCourse 失败/坏结构，均整次详情 Err；不回假成功；会话/路线变化后旧响应不能复活当前页；合法空 courseList 与上述错误不同 | Core Mock 与 App controller/导航测试 |
 | R6 筛选 | 三维 AND/维度 OR、二级优先一级回退、五固定类别、未知不冒充其他、刷新保留已选校区、关闭面板/往返详情保选择；只筛当前页且总数不变；Full/Available 旧行为不回退 | packages/ubaa_ui/test/navigation/bykc_content_test.dart，必要时独立筛选测试 |
@@ -514,7 +529,7 @@ O-Navigation:902–915 把四种旧按钮直接接到 ViewModel，旧签到传 n
 
 - O-BackendTest:71–192 的列表/状态例有类别/校区输入；:196–246 的 pathless Cookie；:250–303 的 SSO 链；:307–431 的详情/当前学期已选/开课单位/未指定校区/考勤；:526–581 的 WebVPN 包装。旧列表例未逐字段断言所有补充，因此转换函数自身仍是关键证据。
 - O-FilterTest:15–110 覆盖默认、三维交集、固定类别、校区去重和刷新保留；:154–229 覆盖 Full/Available。
-- 当前 crates/ubaa_core/src/features/bykc/tests.rs:322–403/592–630 覆盖学期、已选字段/包装与坏签到点；Core 专用写前测试在 crates/ubaa_core/tests/bykc.rs:113–297/461 起。当前测试通过与否须由主线在新实现后实际执行。
+- 当前 crates/ubaa_core/src/features/bykc/tests.rs:322–403/592–630 覆盖学期、已选字段/包装与坏签到点；Core 专用写前测试在 crates/ubaa_core/tests/bykc/mod.rs:113–297/461 起。当前测试通过与否须由主线在新实现后实际执行。
 - 本报告完成标志仅为来源/方案审计完成。实施后仍需聚焦 RED→GREEN、just check-sensitive、just check、绑定生成和相应 App/UI 回归；是否进行实时/原生验收按主线授权流程执行，静态审计不计 live 或 App 验收。
 
 #### 10. Task3D2本地筛选偏好九列

@@ -1,0 +1,13 @@
+import 'package:ubaa_app/domain.dart';
+
+int uiCourseStart(TodayClass course) {
+  final value = course.time ?? '';
+  final match = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(value);
+  if (match == null) return 9999;
+  final hour = int.parse(match[1]!), minute = int.parse(match[2]!);
+  return hour < 24 && minute < 60 ? hour * 60 + minute : 9999;
+}
+
+bool uiScheduled(CourseClass course) => course.isScheduled;
+
+const uiWeekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];

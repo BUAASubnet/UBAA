@@ -1,5 +1,6 @@
 //! 单个 `BridgeClient` 当前显示的杭州预约验证码。认证或校区变化会撤销旧句柄。
-use crate::api::client::{BridgeError, BridgeErrorCode, BridgeErrorKind};
+use crate::api::client::{BridgeError, BridgeErrorCode};
+use crate::api::mirrors::ErrorKind;
 use crate::api::read::BridgeHangzhouCgyyCaptcha;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -64,7 +65,7 @@ impl ChallengeStore {
                 .ok_or_else(|| {
                     BridgeError::local(
                         BridgeErrorCode::UpstreamChanged,
-                        BridgeErrorKind::Upstream,
+                        ErrorKind::Upstream,
                         true,
                         "验证码图片无法读取，请刷新",
                     )
@@ -108,7 +109,7 @@ impl ChallengeStore {
 fn expired() -> BridgeError {
     BridgeError::local(
         BridgeErrorCode::CaptchaRequired,
-        BridgeErrorKind::Input,
+        ErrorKind::Input,
         true,
         "验证码已失效，请刷新后重新拖动",
     )

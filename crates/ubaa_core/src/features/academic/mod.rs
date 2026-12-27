@@ -35,5 +35,5 @@ pub(crate) async fn identity(runtime: &mut ClientRuntime) -> Result<StudentKind>
     Ok(kind)
 }
 
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(all(test, feature = "test-support"))]
 mod tests;

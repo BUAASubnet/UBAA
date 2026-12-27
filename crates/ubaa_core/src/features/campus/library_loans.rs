@@ -5,12 +5,16 @@ use crate::domain::{
     LibraryLoanStatus, LibraryLoans,
 };
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::features::http::{
+    self,
+    AuthRedirectStep::{Continue, Done},
+};
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
 use serde_json::Value;
 use url::Url;
 
-const HOST: &str = "space.lib.buaa.edu.cn";
+pub(super) const HOST: &str = "space.lib.buaa.edu.cn";
 const ENTRY_PATH: &str = "/meta-local/opac/cas/rosetta";
 const ENTRY: &str = "https://space.lib.buaa.edu.cn/meta-local/opac/cas/rosetta";
 const LIST: &str = "https://space.lib.buaa.edu.cn/meta-local/opac/users/loans";
@@ -36,45 +40,38 @@ fn is_entry(url: &Url) -> bool {
     url.host_str() == Some(HOST) && url.path() == ENTRY_PATH
 }
 
-async fn get(runtime: &mut ClientRuntime, direct: &str, api: bool) -> Result<HttpResponse> {
+async fn get(runtime: &mut ClientRuntime, direct: &str) -> Result<HttpResponse> {
     crate::features::require_session(runtime)?;
     runtime.ensure_session_revision()?;
     let expected = runtime.url(direct)?;
-    let mut request = HttpRequest::get(&expected).with_header(
-        "Accept",
-        if api {
-            "application/json, text/plain, */*"
-        } else {
-            "text/html,*/*"
-        },
-    );
-    if api {
-        request = request
-            .with_header("X-Hw-Lang", "chi")
-            .with_header("X-Hw-explorer", "m")
-            .with_header("X-CSRF-TOKEN", "");
-    }
+    let request = HttpRequest::get(&expected)
+        .with_header("Accept", "application/json, text/plain, */*")
+        .with_header("X-Hw-Lang", "chi")
+        .with_header("X-Hw-explorer", "m")
+        .with_header("X-CSRF-TOKEN", "");
     let response = runtime
         .request_with_pre_send_check(request, ClientRuntime::ensure_session_revision)
         .await?;
     runtime.ensure_session_revision()?;
+    check_response(&response, &expected, runtime.mode())?;
+    http::check_primary_auth(runtime, &response, &expected)?;
+    Ok(response)
+}
+
+fn check_response(response: &HttpResponse, expected: &str, mode: ConnectionMode) -> Result<()> {
     if response.final_url != expected || response.body.len() > 2 * 1024 * 1024 {
         return Err(invalid());
     }
-    if runtime.mode() == ConnectionMode::WebVpn
+    if mode == ConnectionMode::WebVpn
         && response.status == 302
         && response
             .header_first("Location")
             .and_then(|value| Url::parse(value).ok())
-            .is_some_and(|url| {
-                url.scheme() == "https"
-                    && url.host_str() == Some(HOST)
-                    && url.port_or_known_default() == Some(443)
-            })
+            .is_some_and(|url| crate::connection::is_valid_auth_target(&url, &[HOST], true, &[]))
     {
         return Err(UbaaError::library_webvpn_unsupported());
     }
-    Ok(response)
+    Ok(())
 }
 
 /// 只接受图书馆入口、携带 ticket 的入口回调和嵌套该入口的学校 SSO 登录页。
@@ -104,40 +101,47 @@ fn target(raw: &str, mode: ConnectionMode) -> Result<Url> {
 }
 
 async fn activate(runtime: &mut ClientRuntime) -> Result<()> {
-    let mut current = Url::parse(ENTRY).map_err(|_| invalid())?;
-    for _ in 0..8 {
-        let current_target = target(current.as_str(), runtime.mode())?;
-        let response = get(runtime, current_target.as_str(), false).await?;
-        if matches!(response.status, 301 | 302 | 303 | 307 | 308) {
-            let location = response.header_first("location").ok_or_else(invalid)?;
-            let next = crate::connection::business_redirect_target(&response.final_url, location)?;
-            current = target(next.as_str(), runtime.mode())?;
-            continue;
-        }
-        let reached_sso_login = current_target.host_str() == Some("sso.buaa.edu.cn");
-        if matches!(response.status, 401 | 403) {
-            let error = needs_session();
-            return Err(if reached_sso_login {
-                error.with_main_session_invalidated()
-            } else {
-                error
-            });
-        }
-        if response.status == 200 {
-            if is_entry(&current_target) {
-                return Ok(());
+    let mode = runtime.mode();
+    let initial = target(ENTRY, mode)?;
+    http::follow_auth_redirects(
+        runtime,
+        initial,
+        &[("Accept", "text/html,*/*")],
+        8,
+        ClientRuntime::ensure_session_revision,
+        |current_target, expected, response| {
+            check_response(response, expected, mode)?;
+            if http::is_redirect_status(response.status) {
+                let next =
+                    http::response_redirect_url(response, mode, false).map_err(|_| invalid())?;
+                return target(next.as_str(), mode).map(Continue);
             }
-            if reached_sso_login {
-                return Err(needs_session().with_main_session_invalidated());
+            let reached_sso_login = current_target.host_str() == Some("sso.buaa.edu.cn");
+            if matches!(response.status, 401 | 403) {
+                let error = needs_session();
+                return Err(if reached_sso_login {
+                    error.with_main_session_invalidated()
+                } else {
+                    error.with_business_authentication()
+                });
             }
-            return Err(invalid());
-        }
-        if response.status >= 500 {
-            return Err(UbaaError::upstream_unavailable("图书馆服务暂时不可用"));
-        }
-        return Err(invalid());
-    }
-    Err(invalid())
+            if response.status == 200 {
+                if is_entry(current_target) {
+                    return Ok(Done(()));
+                }
+                if reached_sso_login {
+                    return Err(needs_session().with_main_session_invalidated());
+                }
+                return Err(invalid());
+            }
+            if response.status >= 500 {
+                return Err(UbaaError::upstream_unavailable("图书馆服务暂时不可用"));
+            }
+            Err(invalid())
+        },
+    )
+    .await?
+    .ok_or_else(invalid)
 }
 
 fn text(value: &Value) -> Option<String> {
@@ -276,7 +280,7 @@ async fn max_renew_times(
     require_conditions: bool,
 ) -> Result<std::collections::HashMap<String, u32>> {
     let url = format!("{MAX_RENEW}?page={page}&pageSize={PAGE_SIZE}");
-    let response = match get(runtime, &url, true).await {
+    let response = match get(runtime, &url).await {
         Err(error)
             if !require_conditions && error.code == ErrorCode::Timeout && error.retryable =>
         {
@@ -334,7 +338,7 @@ async fn list_all(runtime: &mut ClientRuntime, require_conditions: bool) -> Resu
     let mut page_number = 1;
     loop {
         let url = format!("{LIST}?page={page_number}&pageSize={PAGE_SIZE}");
-        let response = get(runtime, &url, true).await?;
+        let response = get(runtime, &url).await?;
         if matches!(response.status, 401 | 403) {
             return Err(needs_session().with_business_authentication());
         }
@@ -391,7 +395,7 @@ async fn read_loans(runtime: &mut ClientRuntime, require_conditions: bool) -> Re
     crate::features::require_session(runtime)?;
     match list_all(runtime, require_conditions).await {
         Ok(value) => Ok(value),
-        Err(error) if error.code == ErrorCode::AuthenticationRequired => {
+        Err(error) if error.is_business_authentication() => {
             activate(runtime).await?;
             let result = list_all(runtime, require_conditions).await;
             if result
@@ -516,9 +520,9 @@ fn renew_rejection(reason: Option<&Value>) -> UbaaError {
         "学校未接受本次续借，请刷新后查看借阅记录",
     );
     match reason.and_then(Value::as_str).map(str::trim) {
-        Some("META-403060: 不允许续借,未达到到期前续借天数") => error
-            .with_diagnostic("response", "library_renew_rejected_with_message")
-            .with_private_display_message("尚未进入续借窗口，请稍后再试".to_owned()),
+        Some("META-403060: 不允许续借,未达到到期前续借天数") => {
+            error.with_diagnostic("response", "library_renew_rejected_with_message")
+        }
         _ => error.with_diagnostic("response", "library_renew_rejected"),
     }
 }

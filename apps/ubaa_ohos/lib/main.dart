@@ -1,10 +1,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_host/ubaa_host.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/host.dart';
+import 'package:ubaa_app/platform.dart';
 
 import 'ohos_video_playback.dart';
 import 'ohos_qr_scanner.dart';
+import 'ohos_web_view.dart';
 
 /// 保留 HarmonyOS 宿主的既有公开名称。
 typedef UbaaOhosApp = UbaaAppHost;
@@ -30,6 +31,7 @@ Future<void> bootstrapUbaaOhosApp({
       createDefaultPlatformCapabilities(
         videoPlayback: const OhosVideoPlaybackCapability(),
         qrScanner: const OhosQrScanner(),
+        webView: const OhosWebViewCapability(),
       ),
   runApplication: runApplication ?? runApp,
 );

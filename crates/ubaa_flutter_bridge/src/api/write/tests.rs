@@ -1,23 +1,22 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use ubaa_core::facade::testing::TestProbe;
 
-use super::{
-    BridgeBykcCourseRequest, BridgeBykcSignCourseRequest, BridgeCgyyCancelOrderRequest,
-    BridgeCgyyReservationSelection, BridgeCgyySubmitReservationRequest, BridgePhotoUpload,
-    BridgeSigninPerformRequest, BridgeYgdkSubmitRequest, BridgeYgdkSubmitTarget,
+use super::{BridgeBykcCourseRequest, BridgeCgyySubmitReservationRequest};
+use crate::api::client::{BridgeClient, BridgeErrorCode};
+use crate::api::mirrors::{
+    BykcSignRequest, CgyyCancelOrderRequest, YgdkClockinSubmitRequest, YgdkPhotoUpload,
 };
-use crate::api::client::{BridgeClient, BridgeConnectionMode, BridgeErrorCode};
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpMethod, HttpResponse, HttpTransport,
-    RouteConfig, RouteSessionSnapshot,
+    DualSessionSnapshot, ExpectedRequest, FileSessionStore, HttpMethod, HttpResponse,
+    HttpTransport, MockTransport, RouteSessionSnapshot,
 };
-use ubaa_core::facade::{ErrorCode, ErrorKind, NetworkState, RoutedError, UbaaClient, UbaaError};
-use ubaa_test_support::{ExpectedRequest, MockTransport};
+use ubaa_core::facade::{ErrorCode, ErrorKind, RoutedError, UbaaClient, UbaaError};
 
 mod cgyy;
 mod contract;
 mod direct_writes;
+mod evaluation;
 mod panics;
 mod signin;
 mod validation;
@@ -90,21 +89,15 @@ fn bykc_sign_write_request(status: u16, body: &'static str) -> ExpectedRequest {
 fn install_core<Direct, WebVpn>(
     bridge: &BridgeClient,
     store: FileSessionStore,
-    config: &str,
+    config: Option<ubaa_core::facade::ConnectionMode>,
     direct: Direct,
     webvpn: WebVpn,
 ) where
     Direct: HttpTransport + 'static,
     WebVpn: HttpTransport + 'static,
 {
-    let core = UbaaClient::with_routing(
-        direct,
-        webvpn,
-        store,
-        RouteConfig::parse(config).expect("解析测试路线配置"),
-        NeverProbe,
-    )
-    .expect("创建测试 Core client");
+    let core = UbaaClient::with_routing(direct, webvpn, store, config, TestProbe::Never)
+        .expect("创建测试 Core client");
     bridge.replace_core_for_test(core);
 }
 
@@ -124,14 +117,6 @@ fn ready_slot(last_activity: i64) -> RouteSessionSnapshot {
         cookies: Vec::new(),
         authenticated_at: 1_000,
         last_activity,
-    }
-}
-
-struct NeverProbe;
-
-impl GatewayProbe for NeverProbe {
-    fn probe(&self, _budget: Duration) -> NetworkState {
-        panic!("固定路线不得执行网关探测")
     }
 }
 

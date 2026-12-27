@@ -1,11 +1,11 @@
 # 脚本结构与副作用
 
-本页供修改脚本或门禁的贡献者使用，说明 `scripts/` 的目录布局和各支持文件的职责。要运行的命令见[开发命令](../docs/development/commands.md)，网络、缓存和生成副作用见[网络与写入边界](../docs/development/commands.md#网络与写入边界)。
+本页供修改脚本或门禁的贡献者使用，说明 `scripts/` 的目录布局和各支持文件的职责。要运行的命令见[环境与命令](../docs/development/setup-and-commands.md)，网络、缓存和生成副作用见[网络与写入边界](../docs/development/setup-and-commands.md#网络与写入边界)。
 
 | 目录或文件 | 职责 |
 |---|---|
 | `bootstrap/` | 显式安装 CI 固定 Flutter 和带版本及哈希锁的 Python 质量环境，提供本机安装入口 `setup.sh` 与只读版本检查 `doctor.py` |
-| `check/` | 布局、目录、敏感材料、版本、工具链、依赖闭包、集成登记及按改动检查 |
+| `check/` | 敏感材料、版本、工具链、依赖闭包、集成登记、快检及按改动检查 |
 | `build/` | 官方 Flutter 平台与 OHOS HAP 构建，以及构建缓存占用查看与分范围清理 `cache.py` |
 | `live/` | 显式获授权的学校只读验证及历史离线测量分析，不提供真实业务写入入口 |
 | `release/` | 依赖/许可证与显式联网 cargo-deny 审计、源码与产物摘要、macOS 权限、无签名发布前置报告及应用服务的显式发布和部署 |
@@ -14,9 +14,9 @@
 | `server/` | 自有 Debian 服务器固定部署脚本 `deploy.py`、systemd 单元、Nginx 配置、内容/备份/通知辅助 |
 | `tools/` | Python 质量环境定位/执行、锁定 requirements 及其上游记录 |
 
-`lib/source_files.py` 提供共享的手写、生成和第三方源码分类。布局、Dart 依赖闭包、按改动检查和 `just source-files` 共用这份规则。`just structure-check` 调度布局、Dart 模块依赖图、Dart AST 棘轮及 Rust 结构检查，`check/structure/baseline/` 按规则记录存量额度。Dart AST 复用根 Pub 工作区包配置，比较暂存区和工作区中的手写生产 Dart。Rust 检查读取离线 Clippy 诊断和手写源码中的 lint 抑制属性。
+`lib/source_files.py` 提供共享的手写、生成和第三方源码分类。CI 构建输入闭合检查和 `just source-files` 共用这份规则。
 
-`check/dart_sources.py` 是 Dart 指令与源码依赖闭包解析支持；`changed_checks.py` 编排检查计划，`module_graph.py`、`integration_catalog.py` 复用解析结果。`sensitive.py` 分别读取 index 和工作区，工具/读取错误失败关闭，不读取被忽略凭据。
+`check/ci/changes.py` 编排按改动检查计划与构建输入闭合检查；`fast.py` 提供本地提交与推送前的快检入口。`sensitive.py` 分别读取 index 和工作区，工具/读取错误失败关闭，不读取被忽略凭据。
 
 `check/app_service/privacy_policy.py` 从网站隐私政策生成应用离线使用的 Dart 常量。默认只读检查，显式传入 `--write` 才更新生成物。
 
@@ -24,13 +24,13 @@
 
 `scripts/tests/app_service/e2e.py` 是 `just app-service-e2e` 的显式联调入口，顺序执行 Core HTTP 和宿主 Bridge 两组场景。两组分别在 `target/test_tmp/` 下创建私有临时目录，写入合成本地配置，结束后清理。故障中继用来丢弃响应、延迟上报或注入 503，实际请求仍由 Core 发出。普通单元测试和 CI 不启动这套联调环境。
 
-`scripts/tools/versions.env` 集中记录工具与原生组件版本。`scripts/tools/flutter-packages.json` 集中记录七个正式包，根 Pub workspace 还包含 `packages/ubaa_test_support`，检查通过共享包清单覆盖八个成员。`scripts/lib/recipe.py` 规范化 recipe 参数，`scripts/lib/environment.py` 提供 `.env` 的语法解析，`scripts/lib/deveco.sh` 和 `scripts/lib/checksum.sh` 提供平台布局与摘要兼容。`scripts/lib/native_bindings.py` 在关闭 Web 后机械选择 FRB 的 IO 导入。
+`scripts/tools/versions.env` 集中记录工具与原生组件版本。`scripts/lib/packages.py` 直接从根 `pubspec.yaml` 自动发现四个 Dart/Flutter 工作区成员（`ubaa_app`、`ubaa_bindings`、`ubaa_flutter`、`ubaa_test_support`）及其本地路径依赖，`scripts/lib/rust_workspace.py` 直接从根 `Cargo.toml` 自动发现 Rust 工作区成员。`scripts/lib/recipe.py` 规范化 recipe 参数，`scripts/lib/environment.py` 提供 `.env` 的语法解析，`scripts/lib/deveco.sh` 和 `scripts/lib/checksum.sh` 提供平台布局与摘要兼容。`scripts/lib/native_bindings.py` 在关闭 Web 后机械选择 FRB 的 IO 导入。
 
 根 `version.toml` 维护产品版本与构建号。`scripts/release/version.py` 由 `just version` 调用，同步自有声明并按需交给 Cargo、pub 和 CocoaPods 刷新锁文件；`just version-check` 使用同一份同步规则进行只读核对。工具链与第三方插件版本继续独立维护。
 
 `scripts/lib/repo.sh` 与 `scripts/lib/repo.py` 定位仓库根，`scripts/lib/live-features.sh` 提供 live 功能白名单，`scripts/lib/toolchain.py` 与 Shell 包装负责普通、真实验证和部署入口的环境隔离。`scripts/tools/environment.sh` 只定位质量 venv，普通 checker 不隐式安装依赖。
 
-`scripts/live/offline_startup/analyze.py` 与 `analyze_test.py` 保留历史测量材料的安全统计和合成合同。原生集成登记只保留真实平台能力和 FFI，自动化缺口见[测试策略](../docs/development/testing.md)。
+`scripts/live/offline_startup/analyze.py` 与 `analyze_test.py` 保留历史测量材料的安全统计和合成合同。原生集成登记只保留真实平台能力和 FFI，自动化缺口见[工程规范与测试](../docs/development/engineering-and-testing.md#测试策略与各层职责)。
 
 `scripts/release/dependency_report.py` 生成 Dart/OHOS 许可材料，`scripts/release/build_record.py` 把候选提交、CI 作业与实际产物摘要关联；其测试使用临时 Git 仓库，不读取未跟踪凭据。
 
@@ -44,6 +44,6 @@
 
 `release/app_service/release.mjs` 实现应用服务的显式远端命令：`just app-service-publish` 触发 dev 的渠道与公告发布，`just app-service-deploy` 触发 main 的应用部署。两者均须先通过本地内容校验。检查作业只使用假 CLI 验证远端写入边界，受保护的 CD 作业才执行正式部署。`server/content.mjs` 生成内容发布要发送的渠道与应用内公告。操作顺序见[应用服务部署手册](../docs/runbooks/app-service.md)。
 
-平台合同分别覆盖 Linux 合成安全存储会话、OHOS HUKS 和 connectivity 系统边界；不证明实体设备、学校可达或其他 OHOS 插件已经验证。实际入口、覆盖缺口及 CI 平台范围见[命令清单](../docs/development/commands.md)。自有目录与上游目录例外见[目录命名](../docs/development/directories.md)。
+平台合同分别覆盖 Linux 合成安全存储会话、OHOS HUKS 和 connectivity 系统边界；不证明实体设备、学校可达或其他 OHOS 插件已经验证。实际入口、覆盖缺口及 CI 平台范围见[环境与命令](../docs/development/setup-and-commands.md)。自有目录与上游目录例外见[目录命名](../docs/development/setup-and-commands.md#目录命名)。
 
-`integration-tests.json` 只登记保留的原生能力；`tests/linux-secure-storage.sh` 在隔离的合成 Secret Service 会话中运行 Linux 能力测试。需要保存截图时，截图 driver 把媒体写入 `UBAA_UI_EVIDENCE_DIR` 指向的 `.ubaa_local/` 子目录，见[测试策略](../docs/development/testing.md)。
+`integration-tests.json` 只登记保留的原生能力；`tests/linux-secure-storage.sh` 在隔离的合成 Secret Service 会话中运行 Linux 能力测试。需要保存截图时，截图 driver 把媒体写入 `UBAA_UI_EVIDENCE_DIR` 指向的 `.ubaa_local/` 子目录，见[工程规范与测试](../docs/development/engineering-and-testing.md#测试策略与各层职责)。

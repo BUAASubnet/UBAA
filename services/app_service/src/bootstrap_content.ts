@@ -6,9 +6,6 @@ import {
 } from "./schema";
 import { compareVersions, withinAnnouncementMaximum } from "./version.mjs";
 
-export const CHANNELS_KEY = "channels";
-export const ANNOUNCEMENTS_KEY = "announcements";
-
 export type BootstrapQuery = {
   schema: "1";
   platform: string;

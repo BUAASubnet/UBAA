@@ -8,6 +8,14 @@ set(PROJECT_NAME "ubaa_bindings")
 project(${PROJECT_NAME} LANGUAGES CXX)
 
 include("../cargokit/cmake/cargokit.cmake")
+if(NOT DEFINED CARGOKIT_TARGET_TEMP_DIR AND NOT DEFINED ENV{CARGOKIT_TARGET_TEMP_DIR})
+  if(DEFINED ENV{CARGO_TARGET_DIR})
+    set(CARGOKIT_TARGET_TEMP_DIR "$ENV{CARGO_TARGET_DIR}")
+  else()
+    get_filename_component(UBAA_PLUGIN_DIR "${CMAKE_CURRENT_SOURCE_DIR}" REALPATH)
+    get_filename_component(CARGOKIT_TARGET_TEMP_DIR "${UBAA_PLUGIN_DIR}/../../../target" ABSOLUTE)
+  endif()
+endif()
 apply_cargokit(${PROJECT_NAME} ../../../crates/ubaa_flutter_bridge ubaa_flutter_bridge "")
 
 # List of absolute paths to libraries that should be bundled with the plugin.

@@ -1,68 +1,6 @@
 //! 研讨室持久白名单以既有公开展示字段为上限；没有操作资格或内部订单材料。
-use crate::domain::{
-    CgyyDayInfo, CgyyOrder, CgyyOrdersPage, CgyySlotStatus, CgyySpaceAvailability, CgyyTimeSlot,
-};
+use crate::domain::{CgyyOrder, CgyyOrdersPage};
 use serde::{Deserialize, Serialize};
-
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-pub struct CachedCgyySlotStatus {
-    pub time_id: i32,
-    pub reservation_status: Option<i32>,
-    pub start_date: Option<String>,
-    pub end_date: Option<String>,
-}
-impl From<CgyySlotStatus> for CachedCgyySlotStatus {
-    fn from(v: CgyySlotStatus) -> Self {
-        Self {
-            time_id: v.time_id,
-            reservation_status: v.reservation_status,
-            start_date: v.start_date,
-            end_date: v.end_date,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-pub struct CachedCgyySpaceAvailability {
-    pub space_id: i32,
-    pub space_name: String,
-    pub venue_site_id: i32,
-    pub venue_space_group_id: Option<i32>,
-    pub slots: Vec<CachedCgyySlotStatus>,
-}
-impl From<CgyySpaceAvailability> for CachedCgyySpaceAvailability {
-    fn from(v: CgyySpaceAvailability) -> Self {
-        Self {
-            space_id: v.space_id,
-            space_name: v.space_name,
-            venue_site_id: v.venue_site_id,
-            venue_space_group_id: v.venue_space_group_id,
-            slots: v.slots.into_iter().map(Into::into).collect(),
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-pub struct CachedCgyyDayInfo {
-    pub venue_site_id: i32,
-    pub reservation_date: String,
-    pub available_dates: Vec<String>,
-    pub time_slots: Vec<CgyyTimeSlot>,
-    pub spaces: Vec<CachedCgyySpaceAvailability>,
-    pub reservation_total_num: Option<i32>,
-}
-impl From<CgyyDayInfo> for CachedCgyyDayInfo {
-    fn from(v: CgyyDayInfo) -> Self {
-        Self {
-            venue_site_id: v.venue_site_id,
-            reservation_date: v.reservation_date,
-            available_dates: v.available_dates,
-            time_slots: v.time_slots,
-            spaces: v.spaces.into_iter().map(Into::into).collect(),
-            reservation_total_num: v.reservation_total_num,
-        }
-    }
-}
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CachedCgyyOrder {

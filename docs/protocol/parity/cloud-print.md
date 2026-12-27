@@ -4,7 +4,7 @@
 
 ## 2026-11-12：Issue #123
 
-按 [冻结参考](../references.md) 的两个固定提交核对。旧版的 `LibBookApi.kt`、`LocalLibBookApi.kt`、`LocalLibBookApiBackendTest.kt` 只处理座位；`buaa-api` 的 `src/api/cloud/` 处理北航云盘，`src/api/sso/`、`src/request.rs` 和 `src/store/cookies.rs` 没有云打印适配。对下表**每一项**，两个冻结来源的九列均不适用：不能借用座位或云盘的 URL、认证材料、DTO、重试或错误语义。协议依据为北航图书馆的官方网页、同源静态脚本与脱敏的直接观察。
+按 [总则](general.md#当前规则与冻结版本) 的两个固定提交核对。旧版的 `LibBookApi.kt`、`LocalLibBookApi.kt`、`LocalLibBookApiBackendTest.kt` 只处理座位；`buaa-api` 的 `src/api/cloud/` 处理北航云盘，`src/api/sso/`、`src/request.rs` 和 `src/store/cookies.rs` 没有云打印适配。对下表**每一项**，两个冻结来源的九列均不适用：不能借用座位或云盘的 URL、认证材料、DTO、重试或错误语义。协议依据为北航图书馆的官方网页、同源静态脚本与脱敏的直接观察。
 
 | 操作 | 引导 URL 与 service | 跳转与最终 URL | 会话 | 方法与参数 | 头和编码 | 加密与签名 | DTO 与解析 | 缓存、并发、重试 | 错误与产品语义 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -53,5 +53,13 @@ Core 使用既有 `Routed`、`RoutedError` 保留本次路线决策。Bridge 直
 ## 云打印错误诊断
 
 2026-11-16 的真实 WebVPN 只读验证中，文档列表在登录重定向的来源校验处拒绝，随后扫描件列表和打印点通过。保留既有允许的来源与跳转规则；拒绝时记录重定向阶段、来源不符和 HTTP 状态，不记录跳转地址。
+
+### 2026-12-27：WebVPN 回调地址实证修正
+
+在已登录 `d.buaa.edu.cn` 的浏览器中打开 WebVPN 代理下的 `/client/new/cprintPc/cprint.html` 并抓包核对完整登录跳转链与表单字段：
+
+- 前端脚本在 `wengine-vpn` 沙箱中读取到的 `window.location.href` 被还原为源站直连地址，因此浏览器实际发出的 `GET /api/client/Auth/SSoPage` 中 `backurl` 参数固定为源站地址 `https://print.lib.buaa.edu.cn/client/new/cprintPc/cprint.html`（而非 `d.buaa.edu.cn` 包装地址）；上传页隐藏表单 `#BackURL` 同理为 `https://print.lib.buaa.edu.cn/client/new/cprintPc/printDoc.html?t=<ms>`。
+- 网关在代理 `/api/client/Auth/UniEntry` 与上传 `302` 响应时自动将源站 `Location` 改写为单层 `d.buaa.edu.cn` URL。此前 Core 在 WebVPN 路线下将 `backurl` 和 `BackURL` 误传为已包装的 `d.buaa.edu.cn` URL，导致 `302` 目标被二次改写/保留网关主机，触发 `auth.rs` 的 `redirect_origin_unexpected` 与 `upload.rs` 的 `outcome_unknown`。
+- 现修正为双路线均向业务参数 `backurl` 与 `BackURL` 传入源站地址，而请求 URL、`Origin` 与 `Referer` 仍走当前路线；保留既有跳转源校验，并通过合成双路线登录与 WebVPN 上传测试验证。真实 WebVPN 上传写入未执行。
 
 两个冻结来源的 API 索引、LibBook 实现和 cloud 模块再次核对：对本页[登录、每项读取和上传/删除](#2026-11-12issue-123)都没有同协议实现。该矩阵的引导、跳转、Cookie、方法参数、头和编码、无签名、DTO、重试与业务依据均沿官网证据。明确业务拒绝与无效 JSON、结构错误分开记录；已由官网证实的登录失效继续按认证处理。上传/删除结论仍要求原有响应证据，未知结果不自动重发。未引用座位预约的时段原因。

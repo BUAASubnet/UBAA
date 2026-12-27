@@ -61,14 +61,14 @@ def main():
         'docs-download-sync': [sys.executable, 'scripts/release/download_manifest.py', *args],
     }
     if name in {'check-plan', 'check-changed'}:
-        commands[name] = [sys.executable, 'scripts/check/changed_checks.py', '--base', args[0], '--mode', args[1]]
+        commands[name] = [sys.executable, 'scripts/check/ci/changes.py', 'plan', '--base', args[0], '--mode', args[1]]
         if name == 'check-changed':
             commands[name].append('--run')
     if name == 'integration-test':
         commands[name] += ['--suite', args[0], '--platform', args[1], '--device', args[2]]
     os.chdir(ROOT)
     # 构建脚本负责在准备步骤过滤材料，再由最终 SDK 命令按平台读取签名。
-    environment = dict(os.environ) if name in {'flutter-build', 'ohos-check'} else load_environment()
+    environment = dict(os.environ) if name in {'flutter-build', 'ohos-check', 'check-plan'} else load_environment()
     hand_off(commands[name], environment)
 
 

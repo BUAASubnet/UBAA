@@ -16,7 +16,10 @@ CONFIG
 export FLUTTER_XCODE_ARCHS="$arch"
 just flutter-build platform=macos mode=release
 app=apps/ubaa_flutter/build/macos/Build/Products/Release/UBAA.app
-# 从内部动态库到 Framework 再到主应用签名，保留相同的 Developer ID。
+# 控制台程序与内部动态库先签，最后签署外层应用。
+command="$app/Contents/MacOS/ubaa-cli"
+lipo "$command" -verify_arch "$arch"
+codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$command"
 while IFS= read -r -d '' library; do
   codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$library"
 done < <(find "$app/Contents" -name '*.dylib' -type f -print0)

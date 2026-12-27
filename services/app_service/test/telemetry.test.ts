@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { RateLimit } from "../src/environment";
 import fixtures from "../../../fixtures/app_service/telemetry.json";
 import {
   isTelemetryBodySizeAllowed,
@@ -70,6 +71,23 @@ describe("遥测关联约束", () => {
     throw new Error("最小遥测夹具必须是遥测请求");
   }
 
+  it("接受校园邮箱计数，拒绝夹带邮件正文", () => {
+    const counter = {
+      event: "feature_loaded",
+      feature: "mail",
+      route: "direct",
+      result: "success",
+      count: 1,
+    };
+    const valid = (item: unknown) =>
+      validateTelemetryRequest(
+        { ...base, days: [{ ...base.days[0], counters: [item] }] },
+        2026,
+      );
+    expect(valid(counter)).toBe(true);
+    expect(valid({ ...counter, body: "正文" })).toBe(false);
+  });
+
   it.each(fixtures.constraints)("$name", async (fixture) => {
     const [day] = base.days;
     const { kind, payload, bytes, campusYear, valid } = fixture;
@@ -106,6 +124,25 @@ describe("遥测关联约束", () => {
     ).toBe(false);
   });
 
+  it.each(["counters", "errors", "timings"] as const)(
+    "%s 按日期和版本检查重复键，计数不同也拒绝",
+    (field) => {
+      const full = fixtures.cases[1].payload;
+      if (typeof full === "string" || !full)
+        throw new Error("缺少完整遥测夹具");
+      const item = full.days[0][field][0];
+      const day = { ...base.days[0], [field]: [item] };
+      const next = { ...day, app_version: "2.0.1" };
+      expect(
+        validateTelemetryRequest({ ...base, days: [day, next] }, 2026),
+      ).toBe(true);
+      const duplicate = { ...day, [field]: [item, { ...item, count: 7 }] };
+      expect(
+        validateTelemetryRequest({ ...base, days: [duplicate] }, 2026),
+      ).toBe(false);
+    },
+  );
+
   it("分钟条目允许空数组和 512 个不同组合，拒绝 513 项或不同计数的重复键", () => {
     const [day] = base.days;
     const minutes = Array.from({ length: 512 }, (_, minute) => ({
@@ -125,4 +162,23 @@ describe("遥测关联约束", () => {
     expect(valid([...minutes, { ...minutes[0], minute: 512 }])).toBe(false);
     expect(valid([minutes[0], { ...minutes[0], count: 2 }])).toBe(false);
   });
+});
+
+it("限流窗口满时清理过期项，保留仍在限流的安装", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const limit = new RateLimit(1, 60_000, 2);
+    vi.setSystemTime(0);
+    expect(limit.allow("first")).toBe(true);
+    vi.setSystemTime(30_000);
+    expect(limit.allow("second")).toBe(true);
+    vi.setSystemTime(60_000);
+    expect(limit.allow("third")).toBe(true);
+    expect(limit.allow("second")).toBe(false);
+    vi.setSystemTime(90_000);
+    expect(limit.allow("second")).toBe(true);
+    expect(limit.allow("third")).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });

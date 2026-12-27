@@ -119,13 +119,7 @@ fn parse_grade(row: &Value, levels: &[Value]) -> Result<ParsedGrade> {
     let grade_point = if !included {
         None
     } else if system.as_deref() == Some("0") {
-        numeric.map(|score| {
-            if score < 60.0 {
-                0.0
-            } else {
-                4.0 - 3.0 * (100.0 - score).powi(2) / 1600.0
-            }
-        })
+        numeric.and_then(crate::domain::buaa_numeric_gpa)
     } else {
         level
             .and_then(|v| number(v, "DYJDZ"))
@@ -283,7 +277,8 @@ fn parse_exams(root: &Value) -> Result<ExamArrangement> {
             ErrorKind::Upstream,
             false,
             "学校已返回考试记录，当前版本尚未适配明细，请到 GSMIS 我的考试安排查看",
-        ));
+        )
+        .with_diagnostic("gsmis_exam", "exam_detail_unadapted"));
     }
     Ok(ExamArrangement::default())
 }
@@ -322,6 +317,12 @@ pub(super) mod tests {
         let error =
             parse_exams(&serde_json::json!({"success":true,"countKs":1,"countKcks":0,"countJk":0}))
                 .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Upstream);
+        assert_eq!(error.diagnostic().stage.as_deref(), Some("gsmis_exam"));
+        assert_eq!(
+            error.diagnostic().reason.as_deref(),
+            Some("exam_detail_unadapted")
+        );
         assert!(error.message.contains("尚未适配明细"));
         assert_eq!(serde_json::to_value(error.code).unwrap(), "unsupported");
     }

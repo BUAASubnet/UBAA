@@ -1,24 +1,114 @@
 #[path = "transport_logging.rs"]
 mod transport_logging;
 
+use sanitizing_handler::SanitizingHandler;
+use std::sync::LazyLock;
+
+pub static FLUTTER_RUST_BRIDGE_HANDLER: LazyLock<SanitizingHandler> =
+    LazyLock::new(SanitizingHandler::new);
+
+#[flutter_rust_bridge::frb(ignore)]
+mod sanitizing_handler {
+    use flutter_rust_bridge::{
+        BaseCodec, DartAbi, DartFnFuture, DartOpaque, DefaultHandler, Handler,
+        Rust2DartMessageTrait, SimpleThreadPool,
+        for_generated::{Dart2RustMessageSse, TaskContext, TaskInfo, TaskRetFutTrait},
+    };
+    use std::{any::Any, backtrace::Backtrace, marker::PhantomData};
+
+    #[derive(Clone, Copy)]
+    struct Sanitized<Codec>(PhantomData<Codec>);
+
+    impl<Codec: BaseCodec> BaseCodec for Sanitized<Codec> {
+        type Message = Codec::Message;
+
+        fn encode_panic(_: &Box<dyn Any + Send>, _: &Option<Backtrace>) -> Self::Message {
+            let message: Box<dyn Any + Send> = Box::new("bridge operation failed internally");
+            Codec::encode_panic(&message, &None)
+        }
+
+        fn encode_close_stream() -> Self::Message {
+            Codec::encode_close_stream()
+        }
+    }
+
+    pub struct SanitizingHandler(DefaultHandler<SimpleThreadPool>);
+
+    impl SanitizingHandler {
+        pub(super) fn new() -> Self {
+            Self(DefaultHandler::new_simple(SimpleThreadPool::default()))
+        }
+    }
+
+    impl Handler for SanitizingHandler {
+        fn wrap_sync<Codec, Task>(
+            &self,
+            info: TaskInfo,
+            task: Task,
+        ) -> <Codec::Message as Rust2DartMessageTrait>::WireSyncRust2DartType
+        where
+            Codec: BaseCodec,
+            Task: FnOnce() -> Result<Codec::Message, Codec::Message>,
+        {
+            self.0.wrap_sync::<Sanitized<Codec>, _>(info, task)
+        }
+
+        fn wrap_normal<Codec, Prepare, Task>(&self, info: TaskInfo, prepare: Prepare)
+        where
+            Codec: BaseCodec,
+            Prepare: FnOnce() -> Task,
+            Task: FnOnce(TaskContext) -> Result<Codec::Message, Codec::Message> + Send + 'static,
+        {
+            self.0.wrap_normal::<Sanitized<Codec>, _, _>(info, prepare);
+        }
+
+        fn wrap_async<Codec, Prepare, Task, TaskFuture>(&self, info: TaskInfo, prepare: Prepare)
+        where
+            Codec: BaseCodec,
+            Prepare: FnOnce() -> Task,
+            Task: FnOnce(TaskContext) -> TaskFuture + Send + 'static,
+            TaskFuture: Future<Output = Result<Codec::Message, Codec::Message>> + TaskRetFutTrait,
+        {
+            self.0
+                .wrap_async::<Sanitized<Codec>, _, _, _>(info, prepare);
+        }
+
+        fn dart_fn_invoke(
+            &self,
+            function: DartOpaque,
+            args: Vec<DartAbi>,
+        ) -> DartFnFuture<Dart2RustMessageSse> {
+            self.0.dart_fn_invoke(function, args)
+        }
+
+        fn dart_fn_handle_output(&self, call_id: i32, message: Dart2RustMessageSse) {
+            self.0.dart_fn_handle_output(call_id, message);
+        }
+    }
+}
+
 /// P0 只用于证明 Dart、FRB 与 Rust 动态库真实连通。
 #[flutter_rust_bridge::frb(sync)]
 pub fn bridge_hello() -> String {
-    "UBAA FRB 2.13.0 ready".to_owned()
+    "UBAA FRB 2.13.0".to_owned()
 }
 
 #[flutter_rust_bridge::frb(init)]
 pub fn init_app() {
-    // 只初始化 FRB 的 panic/backtrace 支持，避免启用无过滤的 Trace 平台 log logger；
-    // 安全诊断继续通过下方白名单 tracing subscriber 输出。
-    flutter_rust_bridge::setup_backtrace();
     super::app_service::install_panic_hook();
     transport_logging::install_default();
 }
 
 #[cfg(test)]
+#[allow(unsafe_code)]
+#[path = "panic_wire_tests.rs"]
+pub(crate) mod panic_wire;
+
+#[cfg(test)]
 mod tests {
-    use super::super::app_service::{BridgeAppServiceSurface, suppress_panic_for_test, tests};
+    use super::super::app_service::{suppress_panic_for_test, tests};
+    use super::panic_wire;
+    use crate::api::mirrors::Surface;
     use std::process::{Command, Output};
 
     const CHILD_MARKER: &str = "UBAA_BRIDGE_LOG_CHILD";
@@ -39,7 +129,7 @@ mod tests {
 
     #[test]
     fn p0_hello_只返回固定非敏感版本信息() {
-        assert_eq!(super::bridge_hello(), "UBAA FRB 2.13.0 ready");
+        assert_eq!(super::bridge_hello(), "UBAA FRB 2.13.0");
     }
 
     #[test]
@@ -53,7 +143,7 @@ mod tests {
         assert!(stderr.contains("reason=\"timeout\""));
         assert!(stderr.contains("elapsed_ms=7"));
         assert!(stderr.contains("无法读取应用服务门控状态，本次学校请求继续"));
-        assert!(stderr.contains(r#"reason="cache_read_superseded""#));
+        assert!(!stderr.contains("cache_read_superseded"));
         for forbidden in [
             "core-secret",
             "third-party-secret",
@@ -82,7 +172,7 @@ mod tests {
     }
 
     #[test]
-    fn bridge_panic_保留_frb_与宿主钩子且只交付安全位置() {
+    fn bridge_panic_保留宿主钩子且只交付安全位置() {
         let output = run_ignored_child("api::simple::tests::bridge_panic_chain_child");
         assert!(output.status.success(), "隔离子进程必须成功退出");
     }
@@ -98,30 +188,33 @@ mod tests {
             let _ = host.send(());
         }));
         super::init_app();
-        let directory = tests::TestDirectory::new();
-        let service = directory.open(BridgeAppServiceSurface::Gui, 1, true).await;
-        service.agree().await.unwrap();
-        let result = flutter_rust_bridge::PanicBacktrace::catch_unwind(|| {
-            suppress_panic_for_test(|| panic!("不得重复采集遥测自身的合成故障"));
-        });
-        assert!(result.err().unwrap().backtrace.is_some());
-        host_calls.try_recv().unwrap();
-        let line = line!() + 2;
-        let result = flutter_rust_bridge::PanicBacktrace::catch_unwind(|| {
-            panic!("不得进入遥测的合成消息");
-        });
-        assert!(result.err().unwrap().backtrace.is_some());
-        host_calls.try_recv().unwrap();
-        let payload = tests::panic_payload(&service);
-        let payload = std::str::from_utf8(&payload).unwrap();
-        assert!(payload.contains(r#""error_code":"panic""#));
-        assert_eq!(payload.matches(r#""event":"crash""#).count(), 1);
-        assert!(payload.contains(&format!(
-            "crates/ubaa_flutter_bridge/src/api/simple.rs:{line}"
-        )));
-        assert!(!payload.contains("不得进入遥测的合成消息"));
-        assert!(!payload.contains("backtrace"));
-        assert!(host_calls.try_recv().is_err());
+        for asynchronous in [false, true] {
+            let directory = tests::TestDirectory::new();
+            let service = directory.open(Surface::Gui, 1, true).await;
+            service.agree().await.unwrap();
+            panic_wire::sync_panic(|| suppress_panic_for_test(|| panic!("遥测自身的合成故障")));
+            host_calls.try_recv().unwrap();
+            let line = line!() + 2;
+            let fail = || {
+                panic!("不得进入遥测的合成消息");
+            };
+            if asynchronous {
+                panic_wire::async_panic(async move { fail() });
+            } else {
+                panic_wire::sync_panic(fail);
+            }
+            host_calls.try_recv().unwrap();
+            let payload = tests::panic_payload(&service);
+            let payload = std::str::from_utf8(&payload).unwrap();
+            assert!(payload.contains(r#""error_code":"panic""#));
+            assert_eq!(payload.matches(r#""event":"crash""#).count(), 1);
+            assert!(payload.contains(&format!(
+                "crates/ubaa_flutter_bridge/src/api/simple.rs:{line}"
+            )));
+            assert!(!payload.contains("合成消息"));
+            assert!(!payload.contains("backtrace"));
+            assert!(host_calls.try_recv().is_err());
+        }
     }
 
     #[test]

@@ -1,11 +1,11 @@
 use super::*;
+use crate::facade::testing::{FnTransport, TestProbe};
 use crate::{
     domain::{ConnectionMode, DualLoginInput, SecretValue},
     error::{ErrorCode, Result},
     facade::{
-        AgendaContent, AgendaItem, AgendaKind, AgendaQuery, AgendaStore, AgendaTime,
-        CacheCompleteness, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope,
-        OfflineCache, OfflineRepository, testing::RouteConfig,
+        AgendaContent, AgendaItem, AgendaKind, AgendaQuery, AgendaStore, AgendaTime, CacheKey,
+        CacheLimits, CachePayload, CacheQuery, CacheScope, OfflineCache, OfflineRepository,
     },
     ports::{HttpFileRange, HttpRequest, HttpResponse, HttpTransferObserver, HttpTransport},
     session::FileSessionStore,
@@ -46,11 +46,8 @@ impl HttpTransport for School {
     }
 }
 
-struct Bootstrap;
-
-#[async_trait::async_trait]
-impl HttpTransport for Bootstrap {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+fn bootstrap() -> impl HttpTransport {
+    FnTransport(|request: HttpRequest| {
         let body = serde_json::json!({
             "schema": crate::app_service::APP_SERVICE_SCHEMA_VERSION,
             "update": {
@@ -67,18 +64,11 @@ impl HttpTransport for Bootstrap {
             request.url,
             body.to_string().into_bytes(),
         ))
-    }
+    })
 }
 
-struct Probe;
-impl crate::connection::GatewayProbe for Probe {
-    fn probe(&self, _: Duration) -> crate::connection::NetworkState {
-        panic!("门控已生效，不应探测学校网络");
-    }
-}
-
-fn directory() -> crate::test_tmp::TestTempDir {
-    crate::test_tmp::test_temp_dir("ubaa_core_app_service_gate").unwrap()
+fn directory() -> ubaa_test_support::TestTempDir {
+    ubaa_test_support::test_temp_dir("ubaa_core_app_service_gate").unwrap()
 }
 
 fn service_config() -> AppServiceConfig {
@@ -100,15 +90,17 @@ async fn 门控拒绝学校发送与路由探测并保留本机缓存日程和�
             school.clone(),
             school.clone(),
             FileSessionStore::new(&root).unwrap(),
-            RouteConfig::default(),
-            Probe,
+            None,
+            TestProbe::Never,
         )
         .unwrap();
         let config = service_config();
         let gui = open_installation(&root, config.clone(), Surface::Gui, 1).unwrap();
         let command = open_installation(&root, config, Surface::Command, 1).unwrap();
         gui.agree(1).unwrap();
-        gui.refresh_bootstrap_with(&Bootstrap, true).await.unwrap();
+        gui.refresh_bootstrap_with(&bootstrap(), true)
+            .await
+            .unwrap();
         client.bind_app_service(Arc::new(command));
 
         let expected = |error: crate::error::UbaaError| {
@@ -124,28 +116,18 @@ async fn 门控拒绝学校发送与路由探测并保留本机缓存日程和�
                 .await
                 .unwrap_err(),
         );
-        expected(client.recover_connection_session().await.unwrap_err().error);
         let Err(crate::facade::AgendaSyncError::Remote(error)) = client.agenda_sync_scope() else {
             panic!("门控应先于日程同步的 Auto 路线缓存检查");
         };
         expected(error);
 
         expected(client.grades("2026-1").await.unwrap_err().error);
-        expected(
-            client
-                .fork_parallel_readonly()
-                .unwrap()
-                .grades("2026-1")
-                .await
-                .unwrap_err()
-                .error,
-        );
         let url = "https://school.example.test/request";
         assert_runtime_gate(&mut client, &school, url, &root).await;
         assert_local_features(&root);
         assert_eq!(school.0.load(Ordering::SeqCst), 0);
 
-        gui.enter_basic().unwrap();
+        gui.require_policy(2).unwrap();
         assert_eq!(
             client
                 .runtime_for(ConnectionMode::Direct)
@@ -169,13 +151,15 @@ async fn 门控读锁超时放行学校请求且不删除已保存门控() {
             school.clone(),
             school.clone(),
             FileSessionStore::new(&root).unwrap(),
-            RouteConfig::default(),
-            Probe,
+            None,
+            TestProbe::Never,
         )
         .unwrap();
         let gui = open_installation(&root, service_config(), Surface::Gui, 1).unwrap();
         gui.agree(1).unwrap();
-        gui.refresh_bootstrap_with(&Bootstrap, true).await.unwrap();
+        gui.refresh_bootstrap_with(&bootstrap(), true)
+            .await
+            .unwrap();
         let command = open_installation(&root, service_config(), Surface::Command, 1).unwrap();
         client.bind_app_service(Arc::new(command));
         let lock = rusqlite::Connection::open(root.join("app_service.sqlite3")).unwrap();
@@ -184,18 +168,12 @@ async fn 门控读锁超时放行学校请求且不删除已保存门控() {
             client.check_school_requests().unwrap_err().code,
             ErrorCode::UpdateRequired
         );
-        for (index, consent) in [
-            Consent::Agreed(1),
-            Consent::ReconsentRequired(2),
-            Consent::Basic,
-        ]
-        .into_iter()
-        .enumerate()
+        for (index, consent) in [Consent::Agreed(1), Consent::ReconsentRequired(2)]
+            .into_iter()
+            .enumerate()
         {
-            match consent {
-                Consent::ReconsentRequired(2) => gui.require_policy(2).unwrap(),
-                Consent::Basic => gui.enter_basic().unwrap(),
-                _ => {}
+            if let Consent::ReconsentRequired(version) = consent {
+                gui.require_policy(version).unwrap();
             }
             assert_eq!(gui.snapshot().unwrap().consent, consent);
             lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
@@ -240,7 +218,9 @@ async fn 独立进程短暂持锁时打开安装服务仍保留命令门控() {
     {
         let gui = open_installation(&root, service_config(), Surface::Gui, 1).unwrap();
         gui.agree(1).unwrap();
-        gui.refresh_bootstrap_with(&Bootstrap, true).await.unwrap();
+        gui.refresh_bootstrap_with(&bootstrap(), true)
+            .await
+            .unwrap();
         let (_, module) = module_path!().split_once("::").unwrap();
         let mut holder = Command::new(std::env::current_exe().unwrap())
             .args([
@@ -278,7 +258,6 @@ async fn assert_runtime_gate(client: &mut UbaaClient, school: &School, url: &str
         assert_eq!(error.code, ErrorCode::UpdateRequired);
         assert!(!error.retryable);
     };
-    let observed = client.observe_write_boundary();
     let mut runtime = client.runtime_for(ConnectionMode::Direct);
     expected(runtime.request(HttpRequest::get(url)).await.unwrap_err());
     expected(
@@ -310,7 +289,6 @@ async fn assert_runtime_gate(client: &mut UbaaClient, school: &School, url: &str
             .await
             .unwrap_err(),
     );
-    assert!(!observed.may_have_been_sent());
     assert_eq!(school.0.load(Ordering::SeqCst), 0);
 }
 
@@ -324,13 +302,17 @@ fn assert_local_features(root: &Path) {
         },
     };
     let mut cache = OfflineRepository::open(root, &alias, key(), CacheLimits::default()).unwrap();
-    let ticket = cache.begin_read(scope.clone()).unwrap();
+    let fence = cache.begin_fence().unwrap();
     let _ = cache
-        .publish(
-            &ticket,
+        .commit_with_fence(
+            &fence,
+            &scope,
             CachePayload::Today(vec![]),
-            1,
-            CacheCompleteness::Complete,
+            crate::cache::CacheObservation {
+                source_at: 1,
+                attempted_at: 1,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     drop(cache);

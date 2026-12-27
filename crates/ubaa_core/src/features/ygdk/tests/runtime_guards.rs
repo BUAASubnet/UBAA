@@ -1,4 +1,5 @@
 use super::*;
+use crate::facade::testing::{FnTransport, PanicTransport};
 
 #[test]
 fn fresh_项目响应期间凭据代次变化时不得上传或最终提交() {
@@ -8,12 +9,14 @@ fn fresh_项目响应期间凭据代次变化时不得上传或最终提交() {
     let store = FileSessionStore::new(&root).unwrap();
     save_session(
         &store,
-        &SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        },
+        &crate::session::DualSessionSnapshot::new(
+            Some(crate::session::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ),
     )
     .unwrap();
     let state = Arc::new(Mutex::new(None));
@@ -68,12 +71,14 @@ fn 记录读取在项目响应期间代次变化后重新完整读取权威() {
     let store = FileSessionStore::new(&root).unwrap();
     save_session(
         &store,
-        &SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        },
+        &crate::session::DualSessionSnapshot::new(
+            Some(crate::session::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ),
     )
     .unwrap();
     let state = Arc::new(Mutex::new(None));
@@ -203,13 +208,15 @@ fn oauth_响应期间会话修订变化时不得发送业务登录请求() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-fn authenticated_session() -> SessionSnapshot {
-    SessionSnapshot {
-        mode: ConnectionMode::Direct,
-        cookies: Vec::new(),
-        authenticated_at: 1_000,
-        last_activity: 1_001,
-    }
+fn authenticated_session() -> crate::session::DualSessionSnapshot {
+    crate::session::DualSessionSnapshot::new(
+        Some(crate::session::RouteSessionSnapshot {
+            cookies: Vec::new(),
+            authenticated_at: 1_000,
+            last_activity: 1_001,
+        }),
+        None,
+    )
 }
 
 #[derive(Default)]
@@ -259,7 +266,7 @@ impl HttpTransport for Arc<PendingBusinessLogin> {
 async fn 业务登录响应在途时失去路线凭据归属或主会话修订均不回写() {
     let limit = std::time::Duration::from_secs(5);
     for change in ["路线状态撤销", "外部快照换号", "外部快照退出"] {
-        let root = crate::test_tmp::test_temp_dir("ygdk_business_login_scope").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ygdk_business_login_scope").unwrap();
         let store = FileSessionStore::new(&root).unwrap();
         let session = authenticated_session();
         save_session(&store, &session).unwrap();
@@ -277,18 +284,20 @@ async fn 业务登录响应在途时失去路线凭据归属或主会话修订�
                     drop(release);
                 } else {
                     let other = FileSessionStore::new(&root).unwrap();
-                    let expected = other.load_versioned().unwrap().revision;
-                    let replacement = SessionSnapshot {
-                        authenticated_at: session.authenticated_at + 100,
-                        last_activity: session.last_activity + 100,
-                        ..session.clone()
-                    };
-                    let mutation = other.compare_exchange(
+                    let expected = other.load_dual_versioned().unwrap().revision;
+                    let mut replacement = session.clone();
+                    let slot = replacement.sessions.direct.as_mut().unwrap();
+                    slot.authenticated_at += 100;
+                    slot.last_activity += 100;
+                    let mutation = other.compare_exchange_dual(
                         expected,
                         (change == "外部快照换号").then_some(&replacement),
                     );
                     drop(release);
-                    assert!(matches!(mutation.unwrap(), SessionMutation::Applied { .. }));
+                    assert!(matches!(
+                        mutation.unwrap(),
+                        crate::session::DualSessionMutation::Applied { .. }
+                    ));
                 }
             })
         })
@@ -307,7 +316,7 @@ async fn 业务登录响应在途时失去路线凭据归属或主会话修订�
 
 #[tokio::test]
 async fn 同一路线内存槽的并发获取只建立一次阳光打卡业务会话() {
-    let root = crate::test_tmp::test_temp_dir("ygdk_business_login_singleflight").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ygdk_business_login_singleflight").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     save_session(&store, &authenticated_session()).unwrap();
     let transport = Arc::new(PendingBusinessLogin::default());
@@ -337,35 +346,6 @@ async fn 同一路线内存槽的并发获取只建立一次阳光打卡业务�
     assert_eq!(transport.logins.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
-async fn 路线运行时重建后旧读组不能交付阳光打卡业务凭据() {
-    let root = crate::test_tmp::test_temp_dir("ygdk_business_login_route_rebuild").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
-    save_session(&store, &authenticated_session()).unwrap();
-    let transport = Arc::new(PendingBusinessLogin::default());
-    let route = ConnectionMode::Direct;
-    let mut parent = ClientRuntime::new(route, transport.clone(), store.clone()).unwrap();
-    let mut old = parent.fork_parallel_readonly();
-    let release = ReleaseBusinessLogin(&transport.release);
-    let (result, successor) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        tokio::join!(ensure_login(&mut old), async {
-            transport.started.notified().await;
-            drop(parent);
-            let replacement = ClientRuntime::new(route, transport.clone(), store);
-            drop(release);
-            replacement.unwrap()
-        })
-    })
-    .await
-    .expect("路线重建交错必须在期限内结束");
-    assert_eq!(
-        result.unwrap_err().code,
-        crate::error::ErrorCode::AuthenticationRequired
-    );
-    assert!(old.feature_state().ygdk.credential().is_none());
-    assert!(successor.feature_state().ygdk.credential().is_none());
-}
-
 fn assert_login_guard_requests(
     requests: &Arc<Mutex<Vec<HttpRequest>>>,
     oauth_count: usize,
@@ -388,56 +368,6 @@ fn assert_login_guard_requests(
     );
 }
 
-#[tokio::test]
-async fn 两个同路线读组的迟到业务凭据不能覆盖已经发布的继任凭据() {
-    use crate::session::business_cache::BusinessSessionCache;
-    let root = crate::test_tmp::test_temp_dir("ygdk_persist_login_order").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
-    save_session(&store, &authenticated_session()).unwrap();
-    let transport = Arc::new(PendingBusinessLogin::default());
-    let route = ConnectionMode::Direct;
-    let mut parent = ClientRuntime::new(route, transport.clone(), store.clone()).unwrap();
-    parent.remember_account_name(Some("fixture-ygdk-account"));
-    *parent.shared.business_sessions.write().unwrap() =
-        Some(Arc::new(BusinessSessionCache::new(&store)));
-    let mut old = parent.fork_parallel_readonly();
-    let mut new = parent.fork_parallel_readonly();
-    let release = ReleaseBusinessLogin(&transport.release);
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        tokio::join!(
-            async {
-                assert_eq!(ensure_login(&mut old).await.unwrap().uid, 7);
-                old.persist_business_session();
-            },
-            async {
-                transport.started.notified().await;
-                let credential = ensure_login(&mut new).await.unwrap();
-                new.persist_business_session();
-                drop(release);
-                assert_eq!(credential.uid, 8);
-            }
-        );
-    })
-    .await
-    .expect("两个读组的业务登录必须在期限内结束");
-    let next = parent.fork_parallel_readonly();
-    let cached_uid = next.feature_state().ygdk.credential().unwrap().uid;
-    drop((next, new, old, parent));
-    let mut reopened = ClientRuntime::new(route, transport.clone(), store.clone()).unwrap();
-    reopened.remember_account_name(Some("fixture-ygdk-account"));
-    *reopened.shared.business_sessions.write().unwrap() =
-        Some(Arc::new(BusinessSessionCache::new(&store)));
-    let restored = reopened.fork_parallel_readonly();
-    assert_eq!(
-        (
-            cached_uid,
-            restored.feature_state().ygdk.credential().unwrap().uid
-        ),
-        (8, 8)
-    );
-    assert_eq!(transport.logins.load(Ordering::SeqCst), 2);
-}
-
 #[test]
 fn 上传元数据拒绝_multipart_头注入与非图片_mime() {
     let credential = YgdkCredential {
@@ -456,7 +386,7 @@ fn 上传元数据拒绝_multipart_头注入与非图片_mime() {
             file_name: file_name.into(),
             mime_type: mime_type.into(),
         };
-        let error = build_upload_body(&credential, &photo, "b")
+        let error = upload_request(&credential, &photo, String::new())
             .expect_err("危险 multipart 元数据必须失败关闭");
         assert_eq!(error.code, crate::error::ErrorCode::InvalidInput);
     }
@@ -492,15 +422,17 @@ fn 上传回执文件名只接受实际非空_json_字符串() {
         let _ = std::fs::remove_dir_all(&root);
         let mut runtime = ClientRuntime::new(
             ConnectionMode::Direct,
-            StaticResponseTransport {
-                body,
-                calls: Arc::clone(&calls),
-            },
+            static_response_transport(body, Arc::clone(&calls)),
             FileSessionStore::new(&root).unwrap(),
         )
         .unwrap();
-        runtime.feature_state().ygdk.set(credential.clone());
         let generation = runtime.feature_state().ygdk.generation();
+        assert!(
+            runtime
+                .feature_state()
+                .ygdk
+                .store_credential(generation, credential.clone())
+        );
 
         let result = executor.block_on(upload_photo(&mut runtime, &credential, generation, &photo));
         if let Some(expected) = expected {
@@ -526,9 +458,7 @@ fn 最终发送后的传输失败归一为阳光打卡固定未知文案() {
     let _ = std::fs::remove_dir_all(&root);
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
-        FailingResponseTransport {
-            calls: Arc::clone(&calls),
-        },
+        failing_response_transport(Arc::clone(&calls)),
         FileSessionStore::new(&root).unwrap(),
     )
     .unwrap();
@@ -537,8 +467,13 @@ fn 最终发送后的传输失败归一为阳光打卡固定未知文案() {
         uid: 7,
         token: "tok".into(),
     };
-    runtime.feature_state().ygdk.set(credential.clone());
     let generation = runtime.feature_state().ygdk.generation();
+    assert!(
+        runtime
+            .feature_state()
+            .ygdk
+            .store_credential(generation, credential.clone())
+    );
 
     let error = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -561,6 +496,14 @@ fn 最终发送后的传输失败归一为阳光打卡固定未知文案() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+fn invalidate_credential(runtime: &ClientRuntime, credential: &YgdkCredential) -> u64 {
+    let state = runtime.feature_state();
+    let generation = state.ygdk.generation();
+    assert!(state.ygdk.store_credential(generation, credential.clone()));
+    state.ygdk.clear();
+    generation
+}
+
 #[test]
 fn 带业务凭据的每类请求在发送入口发现代次失效时零传输() {
     let calls = Arc::new(AtomicUsize::new(0));
@@ -571,9 +514,7 @@ fn 带业务凭据的每类请求在发送入口发现代次失效时零传输()
     let _ = std::fs::remove_dir_all(&root);
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
-        FailingResponseTransport {
-            calls: Arc::clone(&calls),
-        },
+        failing_response_transport(Arc::clone(&calls)),
         FileSessionStore::new(&root).unwrap(),
     )
     .unwrap();
@@ -593,9 +534,7 @@ fn 带业务凭据的每类请求在发送入口发现代次失效时零传输()
         ("term", "/api/Front/Clockin/Term/get", false),
         ("records", "/api/Front/Clockin/Clockin/getList", true),
     ] {
-        runtime.feature_state().ygdk.set(credential.clone());
-        let generation = runtime.feature_state().ygdk.generation();
-        runtime.feature_state().ygdk.clear();
+        let generation = invalidate_credential(&runtime, &credential);
         let result = if with_query {
             executor.block_on(post_with_query(
                 &mut runtime,
@@ -617,9 +556,7 @@ fn 带业务凭据的每类请求在发送入口发现代次失效时零传输()
         assert_eq!(calls.load(Ordering::SeqCst), 0, "{case}");
     }
 
-    runtime.feature_state().ygdk.set(credential.clone());
-    let upload_generation = runtime.feature_state().ygdk.generation();
-    runtime.feature_state().ygdk.clear();
+    let upload_generation = invalidate_credential(&runtime, &credential);
     let upload_error = executor
         .block_on(upload_photo(
             &mut runtime,
@@ -634,9 +571,7 @@ fn 带业务凭据的每类请求在发送入口发现代次失效时零传输()
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 
-    runtime.feature_state().ygdk.set(credential.clone());
-    let final_generation = runtime.feature_state().ygdk.generation();
-    runtime.feature_state().ygdk.clear();
+    let final_generation = invalidate_credential(&runtime, &credential);
     runtime.begin_non_idempotent_operation();
     let final_error = executor
         .block_on(post_non_idempotent(
@@ -660,7 +595,7 @@ fn 带业务凭据的每类请求在发送入口发现代次失效时零传输()
 fn 无效打卡输入在任何网络请求前被拒绝() {
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
-        NoNetworkTransport,
+        PanicTransport,
         FileSessionStore::new(
             std::env::temp_dir().join(format!("ubaa-ygdk-input-{}", std::process::id())),
         )
@@ -684,29 +619,18 @@ fn 无效打卡输入在任何网络请求前被拒绝() {
     assert_eq!(result.message, "结束时间必须晚于开始时间");
 }
 
-struct NoNetworkTransport;
-
-#[derive(Clone)]
-struct StaticResponseTransport {
+fn static_response_transport(
     body: &'static str,
     calls: Arc<AtomicUsize>,
-}
-
-#[async_trait]
-impl HttpTransport for StaticResponseTransport {
-    async fn execute(&self, request: HttpRequest) -> crate::error::Result<HttpResponse> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
+) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
+        calls.fetch_add(1, Ordering::SeqCst);
         Ok(HttpResponse::new(
             200,
             request.url,
-            self.body.as_bytes().to_vec(),
+            body.as_bytes().to_vec(),
         ))
-    }
-}
-
-#[derive(Clone)]
-struct FailingResponseTransport {
-    calls: Arc<AtomicUsize>,
+    })
 }
 
 #[derive(Clone)]
@@ -722,7 +646,7 @@ enum OauthGuardMutation {
     Generation(Arc<Mutex<Option<Arc<crate::internal::route_state::RouteFeatureState>>>>),
     Session {
         store: FileSessionStore,
-        replacement: SessionSnapshot,
+        replacement: crate::session::DualSessionSnapshot,
     },
 }
 
@@ -832,22 +756,14 @@ fn request_path(request: &HttpRequest) -> String {
         .to_owned()
 }
 
-#[async_trait]
-impl HttpTransport for FailingResponseTransport {
-    async fn execute(&self, _request: HttpRequest) -> crate::error::Result<HttpResponse> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
+fn failing_response_transport(calls: Arc<AtomicUsize>) -> impl HttpTransport + Clone {
+    FnTransport(move |_request: HttpRequest| {
+        calls.fetch_add(1, Ordering::SeqCst);
         Err(crate::error::UbaaError::new(
             crate::error::ErrorCode::NetworkError,
             crate::error::ErrorKind::Network,
             true,
             "secret upstream transport detail\nprivate",
         ))
-    }
-}
-
-#[async_trait]
-impl HttpTransport for NoNetworkTransport {
-    async fn execute(&self, _request: HttpRequest) -> crate::error::Result<HttpResponse> {
-        panic!("无效输入不应触发网络请求");
-    }
+    })
 }

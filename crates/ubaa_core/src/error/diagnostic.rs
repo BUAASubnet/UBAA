@@ -4,8 +4,10 @@ use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
 static SOURCE: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r"\Acrates/ubaa_[a-z_]+/(?:src|tests)/[A-Za-z0-9_/]+\.rs:[0-9]+\z")
-        .expect("静态源码规则有效")
+    regex::Regex::new(
+        r"\A(?:crates/ubaa_[a-z_]+|tools/[a-z_]+)/(?:src|tests)/[A-Za-z0-9_/]+\.rs:[0-9]+\z",
+    )
+    .expect("静态源码规则有效")
 });
 static NAME: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"\A[a-z][a-z0-9_]{0,63}\z").expect("静态诊断规则有效"));
@@ -241,6 +243,32 @@ mod tests {
 #[cfg(test)]
 mod contract_tests {
     use crate::error::UbaaError;
+
+    #[test]
+    fn 调试输出包含公开消息与诊断且工具源码路径受限() {
+        let error = UbaaError::response_shape_invalid("课程数据格式无效").with_response(
+            br#"{"data":"private-fixture","token":"fixture-secret"}"#,
+            Some(200),
+        );
+        let debug = format!("{error:?}");
+        assert!(debug.contains("课程数据格式无效"));
+        assert!(debug.contains("response_shape_invalid"));
+        assert!(debug.contains("diagnostic.rs"));
+        assert!(!debug.contains("private-fixture"));
+        assert!(!debug.contains("fixture-secret"));
+        for source in [
+            "tools/bhpan_publish/src/main.rs:42",
+            "tools/core_live/src/steps.rs:10",
+        ] {
+            assert!(super::SOURCE.is_match(source));
+        }
+        for source in [
+            "tools/core_live/src/../steps.rs:10",
+            concat!("/", "Users/demo/tools/core_live/src/steps.rs:10"),
+        ] {
+            assert!(!super::SOURCE.is_match(source));
+        }
+    }
 
     #[test]
     fn 错误诊断保留产生位置且不复制异常正文() {

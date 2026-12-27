@@ -1,7 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_test_support/materials.dart';
 import 'package:ubaa_test_support/recovery.dart' as offline;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -21,12 +23,12 @@ void main() {
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
     session.store.signinToday.seed(
-      const FeatureResult.empty(),
+      const ReadResult<List<SigninClass>>(data: <SigninClass>[]),
       updatedAt: DateTime.now(),
     );
-    final first = session.checkSigninSigned('fixture-course');
+    final first = session.current.checkSigninSigned('fixture-course');
     await pause.reached;
-    final second = session.checkSigninSigned('fixture-course');
+    final second = session.current.checkSigninSigned('fixture-course');
     expect(
       session.store.signinToday.value.activity,
       SyncActivity.silentRevalidating,
@@ -47,9 +49,11 @@ void main() {
       client.corePauseFor = (id) =>
           id == CoreSlotId.scheduleToday ? pause : null;
       client.remoteCoreData[CoreSlotId.scheduleToday] =
-          const FeatureResult.success(
-            summary: '今日 2 门课',
-            details: <FeatureDetail>[FeatureDetail(title: '数字逻辑')],
+          const ReadResult<BridgeTodaySchedule>(
+            data: BridgeTodaySchedule(
+              date: '2026-09-21',
+              classes: <TodayClass>[TodayClass(bizName: '数字逻辑')],
+            ),
           );
 
       final adapter = FakeBridgeAdapter(
@@ -57,7 +61,7 @@ void main() {
         bootstrapByAccount: <String, BootstrapData>{
           '2020001': sampleBootstrapData(
             accountId: '2020001',
-            todayDetails: const <FeatureDetail>[FeatureDetail(title: '缓存高数')],
+            todayClasses: const <TodayClass>[TodayClass(bizName: '缓存高数')],
             homeTodos: <HomeTodo>[
               HomeTodo(
                 id: 'todo-1',
@@ -67,9 +71,8 @@ void main() {
                 statusLabel: '待提交',
                 timeLabel: '明天 12:00',
                 sortTime: DateTime.utc(2026, 9, 22),
-                navigation: const FeatureReadNavigation(
+                navigation: const OpenFeatureRootTarget(
                   feature: FeatureId.spoc,
-                  query: FeatureQuery(),
                 ),
               ),
             ],
@@ -108,7 +111,7 @@ void main() {
         (hasSchedule: true, hasTodos: true, showsSpinner: false),
       ]);
       expect(
-        session.store.scheduleToday.value.data?.details.single.title,
+        session.store.scheduleToday.value.data?.data.classes.single.bizName,
         '缓存高数',
       );
       expect(session.user.value?.username, '2020001');
@@ -130,7 +133,7 @@ void main() {
         1,
       );
       expect(
-        session.store.scheduleToday.value.data?.details.single.title,
+        session.store.scheduleToday.value.data?.data.classes.single.bizName,
         '数字逻辑',
       );
     },
@@ -212,28 +215,6 @@ void main() {
     expect(session.store.scheduleToday.value.hasData, isTrue);
   });
 
-  test('Contract 版本不匹配拒绝打开登录客户端', () async {
-    final badClient = FakeBridgeSessionClient(contractVersion: 99);
-    final adapter = FakeBridgeAdapter(openClientFactory: () => badClient);
-    final session = AppSession(
-      configDir: '/tmp/ubaa-bad-contract',
-      bridge: adapter,
-    );
-    addTearDown(session.dispose);
-
-    await expectLater(
-      session.bootstrap(),
-      throwsA(
-        isA<InitializationException>().having(
-          (e) => e.failure,
-          'failure',
-          InitializationFailure.bridgeIncompatible,
-        ),
-      ),
-    );
-    expect(badClient.disposeCalls, 1);
-  });
-
   test('取消记住密码后冷启动进入登录页', () async {
     final accounts = MemoryLocalAccountStore();
     final adapter = FakeBridgeAdapter();
@@ -262,7 +243,7 @@ void main() {
     () async {
       final materials = syntheticMaterials(offline.MemoryMaterials());
       await materials.probe();
-      final accounts = SecureLocalAccountStore(materials);
+      final accounts = LocalAccountStateStore(materials);
       final vault = PlatformCredentialVault(
         store: MaterialCredentialStore(materials),
       );
@@ -304,4 +285,96 @@ void main() {
       expect(saved?.password, 'secret');
     },
   );
+
+  test('切入 AppPhase.home 首帧前已完成纯本地 accountScope 同步，读取失败不阻断启动', () async {
+    const graduateHangzhou = AccountScope(
+      academic: StudentKind.graduate,
+      detectedCampus: CampusArea.hangzhou,
+      campusPreference: CampusPreference.auto,
+    );
+    final client = FakeBridgeSessionClient(
+      accountId: 'grad-hz',
+      scope: graduateHangzhou,
+    );
+    final session = AppSession(
+      configDir: '/tmp/ubaa-scope-before-home',
+      bridge: FakeBridgeAdapter(
+        accountClientFactory: (_, _) => client,
+        bootstrapByAccount: {
+          'grad-hz': sampleBootstrapData(accountId: 'grad-hz'),
+        },
+      ),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id-grad', username: 'grad-hz'),
+      ),
+    );
+    addTearDown(session.dispose);
+
+    AccountScope? scopeAtHomeFlip;
+    AccountScope? storeScopeAtHomeFlip;
+    session.phase.addListener(() {
+      if (session.phase.value == AppPhase.home) {
+        scopeAtHomeFlip = session.accountScope.value;
+        storeScopeAtHomeFlip = session.store.accountScopeSnapshot;
+      }
+    });
+
+    await session.bootstrap(triggerStartupRevalidation: false);
+    expect(session.phase.value, AppPhase.home);
+    expect(scopeAtHomeFlip, graduateHangzhou);
+    expect(storeScopeAtHomeFlip, graduateHangzhou);
+
+    // accountScope 读取异常时仍能进入主页并记录后台诊断。
+    final failing = _FailingScopeClient();
+    final fallbackSession = AppSession(
+      configDir: '/tmp/ubaa-scope-error',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => failing),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id-err', username: 'err-user'),
+      ),
+    );
+    addTearDown(fallbackSession.dispose);
+    await fallbackSession.bootstrap(triggerStartupRevalidation: false);
+    expect(fallbackSession.phase.value, AppPhase.home);
+    expect(fallbackSession.accountScope.value, initialAccountScope);
+
+    // accountScope 等待期间 session 被释放时，不得再切入 AppPhase.home。
+    final gate = Completer<AccountScope>();
+    final pendingClient = _PendingScopeClient(gate.future);
+    final disposedSession = AppSession(
+      configDir: '/tmp/ubaa-scope-disposed',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => pendingClient),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id-dis', username: 'dis-user'),
+      ),
+    );
+    final phases = <AppPhase>[];
+    disposedSession.phase.addListener(
+      () => phases.add(disposedSession.phase.value),
+    );
+    final boot = disposedSession.bootstrap(triggerStartupRevalidation: false);
+    await pendingClient.requested.future;
+    await disposedSession.dispose();
+    gate.complete(graduateHangzhou);
+    await boot;
+    expect(phases, isNot(contains(AppPhase.home)));
+  });
+}
+
+final class _FailingScopeClient extends FakeBridgeSessionClient {
+  @override
+  Future<AccountScope> accountScope() async =>
+      throw const BackendException(UbaaErrorCode.internalError);
+}
+
+final class _PendingScopeClient extends FakeBridgeSessionClient {
+  _PendingScopeClient(this._future);
+  final Future<AccountScope> _future;
+  final Completer<void> requested = Completer<void>();
+
+  @override
+  Future<AccountScope> accountScope() {
+    if (!requested.isCompleted) requested.complete();
+    return _future;
+  }
 }

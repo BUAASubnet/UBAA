@@ -97,15 +97,25 @@ async fn read(runtime: &mut ClientRuntime, url: &str) -> Result<serde_json::Valu
         if response.final_url != expected {
             return Err(invalid());
         }
-        auth::check_gateway_session(runtime, &response, &expected)?;
+        super::http::check_primary_auth(runtime, &response, &expected)?;
         if response.status == 401 {
             runtime.feature_state().ihome.clear();
             if attempt == 0 {
                 continue;
             }
             return Err(
-                super::http::http_status_error(&response, "iHome").with_main_session_invalidated()
+                super::http::http_status_error(&response, "iHome").with_business_authentication()
             );
+        }
+        if response.status == 414 {
+            return Err(UbaaError::new(
+                ErrorCode::BusinessRejected,
+                ErrorKind::Upstream,
+                false,
+                "请先使用浏览器访问i.buaa.edu.cn激活",
+            )
+            .with_diagnostic("response", "ihome_not_activated")
+            .with_response(&response.body, Some(response.status)));
         }
         if !(200..300).contains(&response.status) {
             return Err(super::http::http_status_error(&response, "iHome"));

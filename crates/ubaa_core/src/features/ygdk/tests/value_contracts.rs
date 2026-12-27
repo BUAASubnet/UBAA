@@ -165,16 +165,21 @@ fn 阳光打卡上传正文匹配冻结_multipart_字段() {
         mime_type: "image/jpeg".into(),
         bytes: b"PNG".to_vec(),
     };
-    let body = String::from_utf8(build_upload_body(&credential, &photo, "b").unwrap()).unwrap();
+    let request = upload_request(&credential, &photo, String::new()).unwrap();
+    let boundary = request.headers["Content-Type"]
+        .strip_prefix("multipart/form-data; boundary=")
+        .unwrap();
+    let body = String::from_utf8(request.body).unwrap();
     assert!(body.contains("name=\"uid\"\r\n\r\n7"));
     assert!(body.contains("name=\"token\"\r\n\r\ntok"));
     assert!(body.contains("name=\"file\"; filename=\"p.jpg\""));
-    assert!(body.ends_with("\r\n--b--\r\n"));
+    assert!(body.ends_with(&format!("\r\n--{boundary}--\r\n")));
 }
 
 #[test]
 fn 完整上海时间被规范化为冻结_epoch与展示区间() {
-    let normalized = normalize_submit_request(&valid_submit_request()).expect("规范化提交输入");
+    let request = valid_submit_request();
+    let normalized = normalize_submit_request(&request).expect("规范化提交输入");
 
     assert_eq!(normalized.start_epoch_seconds, 1_775_001_600);
     assert_eq!(normalized.end_epoch_seconds, 1_775_005_200);

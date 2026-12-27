@@ -14,9 +14,13 @@ mod portal;
 #[cfg(test)]
 mod tests;
 
-use crate::connection::{business_redirect_target, from_webvpn_url};
+use crate::connection::is_valid_auth_target;
 use crate::domain::ConnectionMode;
 use crate::error::{ErrorKind, Result, UbaaError};
+use crate::features::http::{
+    self,
+    AuthRedirectStep::{Continue, Done},
+};
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
 use url::Url;
@@ -34,16 +38,18 @@ pub(super) enum Service {
 }
 
 fn decode(raw: &str, mode: ConnectionMode) -> Result<Url> {
-    let outer = Url::parse(raw).map_err(|_| parser::invalid())?;
-    if outer.host_str() == Some("d.buaa.edu.cn") && mode != ConnectionMode::WebVpn {
-        return Err(parser::invalid());
-    }
-    let url = Url::parse(&from_webvpn_url(raw)?).map_err(|_| parser::invalid())?;
-    if url.scheme() != "https"
-        || url.port_or_known_default() != Some(443)
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
+    let url = http::unwrap_route_target(raw, mode).map_err(|_| parser::invalid())?;
+    if !is_valid_auth_target(
+        &url,
+        &[
+            "it.buaa.edu.cn",
+            "zfw.buaa.edu.cn",
+            "sso.buaa.edu.cn",
+            library_loans::HOST,
+        ],
+        true,
+        &[],
+    ) || url.fragment().is_some()
     {
         return Err(parser::invalid());
     }
@@ -164,6 +170,7 @@ pub(super) async fn get(
     if response.final_url != expected || response.body.len() > 2 * 1024 * 1024 {
         return Err(parser::invalid());
     }
+    super::http::check_primary_auth(runtime, &response, &expected)?;
     Ok(response)
 }
 
@@ -187,7 +194,7 @@ pub(super) async fn json(runtime: &mut ClientRuntime, direct: &str) -> Result<se
 }
 
 pub(super) async fn activate(runtime: &mut ClientRuntime, service: Service) -> Result<()> {
-    let mut current = match service {
+    let current = match service {
         Service::Portal => format!(
             "https://it.buaa.edu.cn/manage/common/login/index?{}",
             url::form_urlencoded::Serializer::new(String::new())
@@ -196,49 +203,41 @@ pub(super) async fn activate(runtime: &mut ClientRuntime, service: Service) -> R
         ),
         Service::Network => NETWORK_LOGIN.into(),
     };
-    for _ in 0..10 {
-        let target = login_target(service, &current, runtime.mode())?;
-        let response = get(
-            runtime,
-            target.as_str(),
-            false,
-            match service {
-                Service::Portal => PORTAL_HOME,
-                Service::Network => NETWORK_HOME,
-            },
-        )
-        .await?;
-        if matches!(response.status, 301 | 302 | 303 | 307 | 308) {
-            let location = response
-                .header_first("location")
-                .ok_or_else(parser::invalid)?;
-            let raw_target = Url::parse(&response.final_url)
-                .map_err(|_| parser::invalid())?
-                .join(location)
-                .map_err(|_| parser::invalid())?;
-            if raw_target.host_str() == Some("d.buaa.edu.cn")
-                && runtime.mode() != ConnectionMode::WebVpn
-            {
+    let mode = runtime.mode();
+    let initial = login_target(service, &current, mode)?;
+    let referer = runtime.url(match service {
+        Service::Portal => PORTAL_HOME,
+        Service::Network => NETWORK_HOME,
+    })?;
+    let headers = [("Accept", "text/html,*/*"), ("Referer", referer.as_str())];
+    http::follow_auth_redirects(
+        runtime,
+        initial,
+        &headers,
+        10,
+        ClientRuntime::ensure_session_revision,
+        |target, expected, response| {
+            if response.final_url != expected || response.body.len() > 2 * 1024 * 1024 {
                 return Err(parser::invalid());
             }
-            let next = business_redirect_target(&response.final_url, location)?;
-            current = login_target(service, next.as_str(), runtime.mode())?.to_string();
-            continue;
-        }
-        status(&response)?;
-        let landing = match service {
-            Service::Portal => PORTAL_HOME,
-            Service::Network => "https://zfw.buaa.edu.cn/pay/card",
-        };
-        if target.as_str() == landing {
-            return Ok(());
-        }
-        if target.host_str() == Some("sso.buaa.edu.cn") {
-            return Err(parser::business_login_required());
-        }
-        return Err(parser::invalid());
-    }
-    Err(parser::invalid())
+            if http::is_redirect_status(response.status) {
+                let next = http::response_redirect_url(response, mode, false)
+                    .map_err(|_| parser::invalid())?;
+                return login_target(service, next.as_str(), mode).map(Continue);
+            }
+            status(response)?;
+            let landing = match service {
+                Service::Portal => PORTAL_HOME,
+                Service::Network => "https://zfw.buaa.edu.cn/pay/card",
+            };
+            if target.as_str() == landing {
+                return Ok(Done(()));
+            }
+            Err(parser::invalid())
+        },
+    )
+    .await?
+    .ok_or_else(parser::invalid)
 }
 
 pub(super) fn record<T>(

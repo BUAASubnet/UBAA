@@ -1,10 +1,12 @@
-use std::fmt;
+use crate::error::{Result, UbaaError};
+use std::{fmt, io::Read, path::Path};
 
 use serde::{Deserialize, Serialize};
 
 use super::ActionEligibility;
 
 /// 阳光打卡提交的稳定目标。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct YgdkSubmitTarget {
@@ -13,6 +15,7 @@ pub struct YgdkSubmitTarget {
 }
 
 /// 阳光打卡项目。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct YgdkItem {
@@ -24,6 +27,7 @@ pub struct YgdkItem {
     pub submit_target: Option<YgdkSubmitTarget>,
 }
 /// 阳光打卡学期统计。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct YgdkTermSummary {
@@ -42,6 +46,7 @@ pub struct YgdkTermSummary {
     pub good_count: Option<i32>,
 }
 /// 阳光打卡概览。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct YgdkOverview {
@@ -73,10 +78,11 @@ pub struct YgdkRecord {
     pub created_at_label: Option<String>,
 }
 /// 阳光打卡记录分页。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct YgdkRecordsPage {
-    pub content: Vec<YgdkRecord>,
+pub struct YgdkRecordsPage<Record = YgdkRecord> {
+    pub content: Vec<Record>,
     pub total: i32,
     pub page: i32,
     pub size: i32,
@@ -96,6 +102,49 @@ pub struct YgdkPhotoUpload {
 impl YgdkPhotoUpload {
     /// 单张打卡照片的最大字节数。
     pub const MAX_BYTES: usize = 10 * 1024 * 1024;
+
+    /// # Errors
+    /// 文件无法读取、大小超限或名称与扩展名无效时返回输入错误。
+    pub fn from_path(path: &Path) -> Result<Self> {
+        let file =
+            std::fs::File::open(path).map_err(|_| UbaaError::invalid_input("无法读取打卡照片"))?;
+        let metadata = file
+            .metadata()
+            .map_err(|_| UbaaError::invalid_input("无法读取打卡照片"))?;
+        if !metadata.is_file() {
+            return Err(UbaaError::invalid_input("打卡照片必须是普通文件"));
+        }
+        if !(1..=MAX_YGDK_PHOTO_BYTES).contains(&metadata.len()) {
+            return Err(UbaaError::invalid_input(
+                "打卡照片大小必须在 1 字节到 10 MiB 之间",
+            ));
+        }
+
+        let file_name = path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .ok_or_else(|| UbaaError::invalid_input("打卡照片文件名无效"))?;
+        if !Self::is_valid_file_name(file_name) {
+            return Err(UbaaError::invalid_input("打卡照片文件名无效"));
+        }
+        let extension = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .ok_or_else(|| UbaaError::invalid_input("打卡照片扩展名无效"))?;
+        let subtype = extension.to_ascii_lowercase();
+        let subtype = if subtype == "jpg" { "jpeg" } else { &subtype };
+        let mime_type = format!("image/{subtype}");
+        if !YgdkPhotoUpload::is_valid_mime_type(&mime_type) {
+            return Err(UbaaError::invalid_input("打卡照片扩展名无效"));
+        }
+
+        let bytes = read_ygdk_photo_bytes(file)?;
+        Ok(Self {
+            bytes,
+            file_name: file_name.to_owned(),
+            mime_type,
+        })
+    }
 
     /// 判断原始文件名是否符合打卡照片输入合同。
     #[must_use]
@@ -185,10 +234,56 @@ pub struct YgdkSubmitPreflight {
     pub item_name: String,
 }
 /// 阳光打卡提交结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct YgdkClockinSubmitResult {
     pub success: bool,
     pub message: String,
     pub record_id: Option<i32>,
+}
+
+const MAX_YGDK_PHOTO_BYTES: u64 = YgdkPhotoUpload::MAX_BYTES as u64;
+
+fn read_ygdk_photo_bytes(reader: impl Read) -> Result<Vec<u8>> {
+    let mut reader = reader.take(MAX_YGDK_PHOTO_BYTES + 1);
+    let mut bytes = Vec::new();
+    reader
+        .read_to_end(&mut bytes)
+        .map_err(|_| UbaaError::invalid_input("无法读取打卡照片"))?;
+    if bytes.is_empty() || bytes.len() as u64 > MAX_YGDK_PHOTO_BYTES {
+        return Err(UbaaError::invalid_input(
+            "打卡照片大小必须在 1 字节到 10 MiB 之间",
+        ));
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::ErrorCode;
+    #[derive(Default)]
+    struct CountingReader {
+        bytes_read: u64,
+    }
+
+    impl Read for CountingReader {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            buffer.fill(1);
+            self.bytes_read += buffer.len() as u64;
+            Ok(buffer.len())
+        }
+    }
+
+    #[test]
+    fn 阳光打卡照片读取恰好限制到十_mib_加一字节() {
+        let mut reader = CountingReader::default();
+
+        let error = read_ygdk_photo_bytes(&mut reader).expect_err("超限照片必须失败关闭");
+
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+        assert_eq!(error.message, "打卡照片大小必须在 1 字节到 10 MiB 之间");
+        assert_eq!(reader.bytes_read, MAX_YGDK_PHOTO_BYTES + 1);
+    }
 }

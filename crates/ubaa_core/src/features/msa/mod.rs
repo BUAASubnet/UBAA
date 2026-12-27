@@ -1,5 +1,6 @@
 //! SPOC 课堂目录、播放源和教学材料的只读访问。
 mod auth;
+pub(crate) mod notes_export;
 mod parse;
 pub(crate) mod slides_export;
 #[cfg(test)]
@@ -12,7 +13,10 @@ use crate::{
         },
     },
     error::{ErrorCode, Result, UbaaError},
-    features::spoc,
+    features::{
+        http::{self, RedirectReject},
+        spoc,
+    },
     ports::{HttpRequest, HttpResponse},
     runtime::ClientRuntime,
 };
@@ -50,11 +54,7 @@ fn check(ids: &[&str], resource: Option<&str>) -> Result<()> {
     }
 }
 pub(super) fn origin(url: &Url, host: &str) -> bool {
-    url.scheme() == "https"
-        && url.host_str() == Some(host)
-        && url.port().is_none()
-        && url.username().is_empty()
-        && url.password().is_none()
+    crate::connection::is_valid_auth_target(url, &[host], true, &[])
 }
 pub(super) fn endpoint(url: &Url, host: &str, path: &str) -> bool {
     origin(url, host) && url.path() == path && url.fragment().is_none()
@@ -64,21 +64,17 @@ pub(super) fn redirect(
     mode: ConnectionMode,
     stage: &'static str,
 ) -> Result<Url> {
-    let location = response
-        .header_first("location")
-        .ok_or_else(|| changed(stage, "redirect_location_missing"))?;
-    let raw = Url::parse(&response.final_url)
-        .and_then(|base| base.join(location))
-        .map_err(|_| changed(stage, "redirect_location_invalid"))?;
-    if raw.scheme() != "https"
-        || (raw.host_str() == Some("d.buaa.edu.cn")
-            && (mode != ConnectionMode::WebVpn
-                || !crate::connection::is_valid_webvpn_gateway(&raw)))
-    {
-        return Err(changed(stage, "redirect_location_untrusted"));
-    }
-    let url = crate::connection::business_redirect_target(&response.final_url, location)
-        .map_err(|_| changed(stage, "redirect_location_unwrap"))?;
+    let url = http::response_redirect_url(response, mode, false).map_err(|reason| {
+        changed(
+            stage,
+            match reason {
+                RedirectReject::MissingLocation => "redirect_location_missing",
+                RedirectReject::InvalidUrl => "redirect_location_invalid",
+                RedirectReject::InvalidGateway => "redirect_location_untrusted",
+                RedirectReject::InvalidWrapper => "redirect_location_unwrap",
+            },
+        )
+    })?;
     if url.scheme() != "https" {
         return Err(changed(stage, "redirect_target_scheme"));
     }
@@ -188,6 +184,7 @@ impl Api {
             if response.final_url != routed {
                 return Err(changed(stage, "api_final_target"));
             }
+            super::http::check_primary_auth(runtime, &response, &routed)?;
             if response.status != 401 {
                 if response.status != 200 {
                     let error = super::http::http_status_error(&response, "课堂直录播");

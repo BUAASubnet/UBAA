@@ -33,8 +33,9 @@ pub(crate) fn authentication_required() -> UbaaError {
         ErrorCode::AuthenticationRequired,
         ErrorKind::Authentication,
         false,
-        "云打印需要有效的学校登录，请恢复登录后重试",
+        "云打印业务会话已失效，请重试",
     )
+    .with_business_authentication()
     .with_diagnostic("authentication", "business_session_required")
 }
 
@@ -49,12 +50,7 @@ pub(crate) fn unknown() -> UbaaError {
 }
 
 fn https_origin(url: &Url, host: &str) -> bool {
-    url.scheme() == "https"
-        && url.host_str() == Some(host)
-        && url.port_or_known_default() == Some(443)
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.fragment().is_none()
+    crate::connection::is_valid_auth_target(url, &[host], true, &[]) && url.fragment().is_none()
 }
 
 pub(crate) fn endpoint(path: &str) -> Url {
@@ -81,37 +77,16 @@ pub(crate) async fn request(
     if !same_url(&expected, &response.final_url) {
         return Err(invalid());
     }
-    if runtime.mode() == ConnectionMode::WebVpn
-        && matches!(response.status, 301 | 302 | 303 | 307 | 308)
-        && response.header_first("location").is_some_and(|location| {
-            Url::parse(&expected)
-                .and_then(|base| base.join(location))
-                .is_ok_and(|url| {
-                    crate::connection::is_valid_webvpn_gateway(&url)
-                        && url.path() == "/login"
-                        && url.query().is_none()
-                        && url.fragment().is_none()
-                })
-        })
-    {
-        return Err(authentication_required());
-    }
+    super::http::check_primary_auth(runtime, &response, &expected)?;
     Ok(response)
 }
 
 fn redirect_target(mode: ConnectionMode, base: &str, location: &str) -> Result<Url> {
-    if mode == ConnectionMode::WebVpn {
-        crate::connection::business_redirect_target(base, location).map_err(|_| invalid())
-    } else {
-        Url::parse(base)
-            .and_then(|url| url.join(location))
-            .map_err(|_| invalid())
-    }
+    super::http::resolve_auth_redirect_url(base, location, mode, false).map_err(|_| invalid())
 }
 
 fn auth_target(mode: ConnectionMode, raw: &str) -> Result<Url> {
-    Url::parse(raw).map_err(|_| invalid())?;
-    redirect_target(mode, PAGE, raw)
+    super::http::unwrap_route_target(raw, mode).map_err(|_| invalid())
 }
 
 fn integer(value: &Value) -> Option<i64> {

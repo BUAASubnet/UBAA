@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """按入口白名单加载项目根目录的 .env，不执行配置内容。"""
-import json
 import os
 from pathlib import Path
 import shlex
@@ -17,14 +16,8 @@ TOOL_KEYS = frozenset({
     'UBAA_QUALITY_TOOLS_DIR', 'UBAA_RELEASE_REPORT_DIR', 'UBAA_UI_EVIDENCE_DIR',
     'UBAA_FLUTTER_VERBOSE', 'UBAA_OHOS_NO_CODESIGN',
 })
-TARGET_KEYS = {
-    'account_id': 'UBAA_APP_SERVICE_ACCOUNT_ID', 'worker_name': 'UBAA_APP_SERVICE_WORKER_NAME',
-    'database_id': 'UBAA_APP_SERVICE_D1_ID', 'kv_namespace_id': 'UBAA_APP_SERVICE_KV_NAMESPACE_ID',
-    'domain': 'UBAA_APP_SERVICE_DOMAIN',
-}
-PUBLIC_KEYS = TOOL_KEYS | set(TARGET_KEYS.values()) | {'UBAA_APP_SERVICE_ZONE_ID', 'UBAA_APP_SERVICE_URL', 'UBAA_DISTRIBUTION_CHANNEL'}
+PUBLIC_KEYS = TOOL_KEYS | {'UBAA_APP_SERVICE_URL', 'UBAA_DISTRIBUTION_CHANNEL'}
 LIVE_KEYS = frozenset({'UBAA_TEST_USERNAME', 'UBAA_TEST_PASSWORD', 'UBAA_USERNAME', 'UBAA_PASSWORD'})
-DEPLOY_KEYS = frozenset({'CLOUDFLARE_API_TOKEN'})
 ANDROID_FIELDS = ('STORE_FILE', 'STORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD')
 OHOS_FIELDS = (*ANDROID_FIELDS, 'CERT_FILE', 'PROFILE_FILE')
 SIGNING_GROUPS = {
@@ -37,7 +30,7 @@ SIGNING_KEYS = frozenset(prefix + field for prefix, fields in SIGNING_GROUPS.val
     'OHOS_SIGN_ALG', 'OHOS_DEBUG_SIGN_ALG',
     'ANDROID_SIGNING_PROPERTIES', *('UBAA_RELEASE_' + field for field in ANDROID_FIELDS),
 }
-SECRET_KEYS = LIVE_KEYS | DEPLOY_KEYS | SIGNING_KEYS
+SECRET_KEYS = LIVE_KEYS | SIGNING_KEYS | {'CLOUDFLARE_API_TOKEN'}
 LEGACY_FILES = {'.env.toolchain': TOOL_KEYS, '.env.local': LIVE_KEYS}
 
 
@@ -53,9 +46,49 @@ def bash_command(script, *arguments, environment):
     return [bash, path, *arguments]
 
 
+def sdk_environment(environment):
+    """只为外部 SDK 子进程解除 Git 钩子绑定的仓库，保留本仓命令的索引。"""
+    if not any(key.startswith('GIT_') for key in environment):
+        return environment
+    names = subprocess.check_output(['git', 'rev-parse', '--local-env-vars'], env=environment, text=True)
+    local = set(names.splitlines())
+    return {key: value for key, value in environment.items() if key not in local}
+
+
 def sdk_executable(root, tool):
     suffix = '.bat' if sys.platform == 'win32' else ''
     return Path(root) / 'bin' / (tool + suffix)
+
+
+def resolve_official_flutter_home(environment):
+    """未显式设置 UBAA_FLUTTER_HOME 时，从 PATH 或 mise 自动发现官方 Flutter SDK 根目录。"""
+    configured = environment.get('UBAA_FLUTTER_HOME', '').strip()
+    if configured:
+        return configured
+    search_path = environment.get('PATH', '')
+    found = shutil.which('flutter', path=search_path)
+    if found:
+        try:
+            resolved = Path(found).resolve()
+        except OSError:
+            resolved = Path(found)
+        candidate = resolved.parent.parent if resolved.parent.name == 'bin' else None
+        if (candidate and sdk_executable(candidate, 'flutter').is_file()
+                and sdk_executable(candidate, 'dart').is_file()):
+            return str(candidate)
+    mise = shutil.which('mise', path=search_path)
+    if mise:
+        try:
+            result = subprocess.run([mise, 'where', 'flutter'], env=environment,
+                                    capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            result = None
+        if result and result.returncode == 0:
+            candidate = Path(result.stdout.strip())
+            if (candidate.is_absolute() and sdk_executable(candidate, 'flutter').is_file()
+                    and sdk_executable(candidate, 'dart').is_file()):
+                return str(candidate)
+    return ''
 
 
 def venv_python(root):
@@ -64,8 +97,8 @@ def venv_python(root):
 
 
 def load_environment(root=ROOT, *, scope='normal'):
-    secret_keys = {'live': LIVE_KEYS, 'deploy': DEPLOY_KEYS}.get(scope, frozenset())
-    if scope not in {'normal', 'live', 'deploy', *SIGNING_GROUPS}:
+    secret_keys = LIVE_KEYS if scope == 'live' else frozenset()
+    if scope not in {'normal', 'live', *SIGNING_GROUPS}:
         raise ValueError('未知配置读取范围')
     # 公共配置的变量引用也只能看到公共环境，避免通过引用把机密转成公共键。
     environment = {key: value for key, value in os.environ.items() if key.upper() not in SECRET_KEYS}
@@ -85,6 +118,11 @@ def load_environment(root=ROOT, *, scope='normal'):
         environment.update(secrets)
     if scope in SIGNING_GROUPS:
         environment.update(signing_environment(root, scope, environment))
+    # 仅在进程未显式将 UBAA_FLUTTER_HOME 置空时自动发现 PATH / mise 中的官方 Flutter。
+    if not environment.get('UBAA_FLUTTER_HOME') and os.environ.get('UBAA_FLUTTER_HOME') != '':
+        discovered = resolve_official_flutter_home(environment)
+        if discovered:
+            environment['UBAA_FLUTTER_HOME'] = discovered
     return environment
 
 
@@ -128,7 +166,7 @@ def build_scope(command, arguments):
     return 'normal'
 
 
-def migrate(root, target_path=None):
+def migrate(root):
     """由维护者显式运行，保留现有键和旧文件，写入私有 .env。"""
     config = root / '.env'
     had_config = config.exists()
@@ -139,16 +177,6 @@ def migrate(root, target_path=None):
         if legacy.is_file():
             # 保留路径中的变量引用；凭据不展开，按字面值迁移。
             additions.update(read_values(legacy, keys=keys, keep_syntax=True))
-    if target_path:
-        try:
-            target = json.loads(Path(target_path).read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            raise ValueError('无法读取旧部署目标 JSON') from None
-        if not isinstance(target, dict) or set(target) != set(TARGET_KEYS) or any(
-                not isinstance(value, str) or not value or any(c in value for c in '\x00\r\n')
-                for value in target.values()):
-            raise ValueError('旧部署目标 JSON 缺少有效字段：' + '、'.join(TARGET_KEYS))
-        additions.update({TARGET_KEYS[key]: shlex.quote(value) for key, value in target.items()})
     additions = {key: value for key, value in additions.items() if key not in existing}
     if not additions and not had_config:
         raise ValueError('没有可迁移的键；请按 .env.example 创建根目录 .env')
@@ -188,9 +216,9 @@ def main():
         print(venv_python(arguments[0]).as_posix())
         return
     if command == 'migrate':
-        if arguments and (len(arguments) != 2 or arguments[0] != '--target'):
-            raise ValueError('用法：python3 scripts/lib/toolchain.py migrate [--target <旧目标 JSON>]')
-        migrate(ROOT, arguments[1] if arguments else None)
+        if arguments:
+            raise ValueError('用法：python3 scripts/lib/toolchain.py migrate')
+        migrate(ROOT)
         return
     if command == 'release':
         if arguments not in (['deploy'], ['publish']):
@@ -219,9 +247,6 @@ def main():
             if key not in os.environ:
                 print(f'export {key}={shlex.quote(value)}')
         return
-    if command == 'recipe-shell':
-        hand_off(bash_command('-euo', 'pipefail', '-c', *arguments, environment=environment), environment)
-        return
     if command not in {'dart', 'flutter', 'flutter-ohos'}:
         raise ValueError('未知工具链子命令')
     variable = 'UBAA_OHOS_FLUTTER_HOME' if command == 'flutter-ohos' else 'UBAA_FLUTTER_HOME'
@@ -229,10 +254,11 @@ def main():
     tool = 'flutter' if command == 'flutter-ohos' else command
     executable = sdk_executable(root, tool)
     if not root or not Path(root).is_absolute() or not executable.is_file():
-        raise ValueError(f'请在 .env 中设置 {variable} 为包含 bin/{tool} 的 SDK 绝对路径')
+        hint = '（或通过 mise / PATH 提供官方 flutter）' if command != 'flutter-ohos' else ''
+        raise ValueError(f'请在 .env 中设置 {variable} 为包含 bin/{tool} 的 SDK 绝对路径{hint}')
     if command == 'flutter-ohos':
         environment = deveco_environment(environment)
-    hand_off([str(executable), *arguments], environment)
+    hand_off([str(executable), *arguments], sdk_environment(environment))
 
 
 if __name__ == '__main__':

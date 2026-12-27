@@ -12,10 +12,8 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dart_sources import SourceClosure, workspace_for
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from toolchain import bash_command, load_environment, sdk_executable
+from toolchain import bash_command, load_environment, sdk_environment, sdk_executable
 
 
 from repo import ROOT
@@ -36,13 +34,6 @@ DEVICE_PLATFORMS = {
     "linux-x64": "linux", "linux-arm64": "linux",
     "windows-x64": "windows", "windows-arm64": "windows",
 }
-
-
-def source_closure(path, root, seen=None):
-    """包含跨根 helper、自有 package 和条件分支，不访问外部依赖正文。"""
-    closure = SourceClosure(workspace_for(root))
-    closure.add(path)
-    return "\n".join(closure.sources.values())
 
 
 def _entry_values(entry, name):
@@ -158,7 +149,7 @@ def validate(entries, root=TEST_ROOT):
                 raise ValueError(f"入口 Dart define 无效：{path}")
         if "harness" in entry:
             raise ValueError(f"未登记的外部合成夹具：{path}")
-        source = source_closure(root / path, root)
+        source = (root / path).read_text()
         if any(marker in source for marker in LIVE_MARKERS) and entry["kind"] not in {"live", "manual"}:
             raise ValueError(f"真实账号标记与分类不符：{path}")
         if not isinstance(entry["inspection"], bool):
@@ -234,7 +225,7 @@ def main():
                   f'CI={str(entry["ci"]):5} {entry["path"]}')
         return
     selected = select(entries, args.suite, args.platform)
-    environment = load_environment(ROOT)
+    environment = sdk_environment(load_environment(ROOT))
     flutter_root = environment.get("UBAA_FLUTTER_HOME", "")
     if not flutter_root or not Path(flutter_root).is_absolute():
         raise ValueError("请设置 UBAA_FLUTTER_HOME 为锁定官方 Flutter SDK 的绝对路径")

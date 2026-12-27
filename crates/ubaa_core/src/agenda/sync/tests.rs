@@ -8,13 +8,13 @@ use crate::{
     domain::agenda::{AgendaEditScope, SchoolAgendaKey, SchoolAgendaOverlay},
 };
 use uuid::Uuid;
-pub(super) fn root() -> crate::test_tmp::TestTempDir {
-    crate::test_tmp::test_temp_dir("ubaa_core_agenda_sync").unwrap()
+pub(super) fn root() -> ubaa_test_support::TestTempDir {
+    ubaa_test_support::test_temp_dir("ubaa_core_agenda_sync").unwrap()
 }
 
 pub(super) struct OpenedStore {
     store: AgendaStore,
-    _temp: crate::test_tmp::TestTempDir,
+    _temp: ubaa_test_support::TestTempDir,
 }
 
 impl std::ops::Deref for OpenedStore {

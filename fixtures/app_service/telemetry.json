@@ -42,7 +42,8 @@
               {"key": null, "cohort_type": "undergrad", "cohort_year": 2024}
             ],
             "counters": [
-              {"event": "feature_loaded", "feature": "schedule", "route": "direct", "result": "success", "count": 100000}
+              {"event": "feature_loaded", "feature": "schedule", "route": "direct", "result": "success", "count": 100000},
+              {"event": "feature_loaded", "feature": "repair", "route": "direct", "result": "success", "count": 3}
             ],
             "errors": [
               {"event": "feature_failed", "feature": "grades", "route": "webvpn", "error_code": "parse_error", "error_kind": "upstream", "retryable": false, "source": "package:ubaa_app/src/bridge/read/grades.dart:120", "count": 1},

@@ -2,7 +2,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_ohos/main.dart';
 import 'package:ubaa_ohos/ohos_video_playback.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_ohos/ohos_web_view.dart';
+import 'package:ubaa_app/platform.dart';
 
 void main() {
   test('OHOS 入口按固定顺序委托共享宿主', () async {
@@ -13,6 +14,7 @@ void main() {
       permissionGateway: MemoryPermissionGateway(),
       locationProvider: const UnavailableLocationProvider(),
       videoPlayback: const OhosVideoPlaybackCapability(),
+      webView: const OhosWebViewCapability(),
       galleryImageSaver: createDefaultGalleryImageSaver(
         operatingSystem: 'ohos',
       ),
@@ -28,7 +30,7 @@ void main() {
       },
       debugHello: () {
         events.add('bridgeHello');
-        return 'UBAA FRB 2.13.0 ready';
+        return 'UBAA FRB 2.13.0';
       },
       createCapabilities: () async {
         events.add('createCapabilities');
@@ -57,5 +59,7 @@ void main() {
     expect(host.media.galleryImageSaver.isAvailable, isTrue);
     expect(host.media.videoPlayback, same(capabilities.videoPlayback));
     expect(host.media.videoPlayback, isA<OhosVideoPlaybackCapability>());
+    expect(host.media.webView, same(capabilities.webView));
+    expect(host.media.webView, isA<OhosWebViewCapability>());
   });
 }

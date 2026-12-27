@@ -7,7 +7,7 @@ use std::sync::{
 use tokio::sync::{Mutex, broadcast, watch};
 use tokio::task::JoinHandle;
 
-use super::{BridgeConnectionMode, BridgeEvent};
+use super::BridgeEvent;
 
 pub(crate) trait EventSink: Send + Sync + 'static {
     fn send(&self, event: BridgeEvent) -> bool;
@@ -122,18 +122,26 @@ struct AuthReplay {
 }
 
 impl AuthReplay {
-    fn request(&mut self, sink: &impl EventSink, request_id: u64) -> bool {
+    fn request(
+        &mut self,
+        sink: &impl EventSink,
+        core: &ubaa_core::facade::UbaaClient,
+        request_id: u64,
+    ) -> bool {
         if request_id <= self.last_request {
             return true;
         }
         self.last_request = request_id;
+        if !core.permit_l0b_credential(request_id) {
+            return true;
+        }
         self.cooldown = None;
         sink.send(BridgeEvent::request_l0b_credential(request_id.to_string()))
     }
 
     fn sync(&mut self, sink: &impl EventSink, core: &ubaa_core::facade::UbaaClient) -> bool {
         for request_id in core.pending_l0b_requests() {
-            if !self.request(sink, request_id) {
+            if !self.request(sink, core, request_id) {
                 return false;
             }
         }
@@ -170,7 +178,7 @@ async fn pump_events(
             event = core_rx.recv_result() => {
                 let delivered = match event {
                     Ok(CoreEvent::RequestL0bCredential { request_id }) => {
-                        replay.request(&sink, request_id)
+                        client.upgrade().is_some_and(|core| replay.request(&sink, &core, request_id))
                     }
                     Ok(CoreEvent::AuthNeedsInteraction { reason }) => {
                         replay.update_cooldown(&sink, Some(reason))
@@ -220,7 +228,7 @@ fn map_core_event(event: ubaa_core::facade::CoreEvent) -> BridgeEvent {
             kind: super::BridgeEventKind::ResourceNeedsRefresh,
             resource: Some(resource),
             scope_key: None,
-            mutation_seq,
+            mutation_seq: mutation_seq.map(|seq| i64::try_from(seq).unwrap_or(i64::MAX)),
             batch_final: None,
             request_id: None,
             reason: None,
@@ -257,6 +265,6 @@ fn map_core_event(event: ubaa_core::facade::CoreEvent) -> BridgeEvent {
         ubaa_core::facade::CoreEvent::SessionChanged {
             route,
             authenticated,
-        } => BridgeEvent::session_changed(route.map(BridgeConnectionMode::from), authenticated),
+        } => BridgeEvent::session_changed(route, authenticated),
     }
 }

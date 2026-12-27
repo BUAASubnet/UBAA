@@ -42,6 +42,7 @@ impl Default for IhomeQuery {
         }
     }
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct IhomePage {
     pub entries: Vec<IhomeEntry>,
@@ -49,11 +50,13 @@ pub struct IhomePage {
     pub last_page: i32,
     pub total: i32,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct IhomeEntry {
     pub appeal: IhomeAppeal,
     pub evaluation: Option<IhomeEvaluation>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct IhomeAppeal {
     pub id: i64,
@@ -71,17 +74,20 @@ pub struct IhomeAppeal {
     pub evaluations: Vec<IhomeEvaluation>,
     pub history: Vec<IhomeHistory>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct IhomeReply {
     pub content: String,
     pub department: String,
     pub created_at: String,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct IhomeHistory {
     pub content: String,
     pub created_at: String,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct IhomeEvaluation {
     pub id: i64,
@@ -92,17 +98,20 @@ pub struct IhomeEvaluation {
     pub content: String,
     pub created_at: String,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct IhomeCategory {
     pub id: i64,
     pub name: String,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct IhomeConfig {
     pub support_enabled: bool,
     pub support_label: String,
     pub categories: Vec<IhomeCategory>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct IhomeNotice {
     pub id: i64,

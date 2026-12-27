@@ -1,8 +1,10 @@
 """scripts/check/fast.py 按改动域选择快检步骤的合同测试。"""
 import importlib.util
 from pathlib import Path
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 FAST_PATH = REPO_ROOT / 'scripts/check/fast.py'
@@ -12,124 +14,95 @@ SPEC.loader.exec_module(FAST)
 
 
 class FastCheckPlanTest(unittest.TestCase):
+    def setUp(self):
+        names = ('ubaa-core', 'ubaa_flutter_bridge', 'ubaa-cli')
+        packages = {name: {'manifest_path': REPO_ROOT / 'crates' / name.replace('-', '_') / 'Cargo.toml'}
+                    for name in names}
+        self.enterContext(patch.object(FAST, 'members', return_value=packages))
+
     def test_docs_only_skips_rust_and_dart_checks(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            names = [name for name, _, _ in FAST.build_plan(root, 'commit', ['docs/README.md'], None)]
+            names = [name for name, _, _ in FAST.build_plan(root, 'commit', ['docs/README.md'])]
             self.assertIn('sensitive', names)
             self.assertIn('docs-link-check', names)
-            self.assertIn('cargo-lock-check', names)
-            self.assertNotIn('structure-source', names)
             self.assertNotIn('rust-fmt', names)
             self.assertNotIn('dart-fmt', names)
-            self.assertNotIn('dart-guard', names)
+            self.assertNotIn('rust-clippy', names)
+            self.assertNotIn('flutter-analyze', names)
+
+    def test_桌面Rust和独立CLI原生输入不漏快检(self):
+        for path in ('crates/ubaa_cli/native/service.cc', 'crates/ubaa_cli/build.rs',
+                     'crates/ubaa_cli/Cargo.toml', 'crates/ubaa_cli/src/main.rs',
+                     'crates/ubaa_cli/src/vault/paths.rs'):
+            with self.subTest(path=path):
+                names = {name for name, _, _ in FAST.build_plan(REPO_ROOT, 'push', [path])}
+                self.assertTrue({'rust-fmt', 'rust-clippy'} <= names)
+                self.assertNotIn('flutter-analyze', names)
 
     def test_rust_commit_and_push_plans(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             commit_names = [
-                name for name, _, _ in FAST.build_plan(root, 'commit', ['crates/ubaa_core/src/lib.rs'], None)
+                name for name, _, _ in FAST.build_plan(root, 'commit', ['crates/ubaa_core/src/lib.rs'])
             ]
-            self.assertIn('structure-source', commit_names)
             self.assertIn('rust-fmt', commit_names)
             self.assertNotIn('rust-clippy', commit_names)
             self.assertNotIn('flutter-analyze', commit_names)
 
-            push_steps = FAST.build_plan(root, 'push', ['crates/ubaa_core/src/lib.rs'], 'origin/dev')
-            push_names = [name for name, _, _ in push_steps]
-            self.assertIn('rust-fmt', push_names)
-            self.assertIn('rust-clippy', push_names)
-            self.assertIn('rust-guard', push_names)
-            self.assertNotIn('test-diff', push_names)
-            envs = {name: env for name, _, env in push_steps}
-            self.assertEqual(envs['structure-source'], {'UBAA_STRUCTURE_BASE': 'origin/dev'})
-            self.assertEqual(envs['rust-guard'], {'UBAA_STRUCTURE_BASE': 'origin/dev'})
-            clippy_cmd = dict((n, c) for n, c, _ in push_steps)['rust-clippy']
-            self.assertIn('--locked', clippy_cmd)
-            self.assertIn('--keep-going', clippy_cmd)
+    def test_快检直接执行对应脚本(self):
+        paths = ['.githooks/pre-push', 'docs/index.md', 'crates/ubaa_cli/src/command/io/schema.rs']
+        commands = {name: args for name, args, _ in FAST.build_plan(REPO_ROOT, 'commit', paths)}
+        self.assertEqual(commands['sensitive'], [sys.executable, 'scripts/check/sensitive.py'])
+        self.assertEqual(commands['shell-check'], ['bash', 'scripts/check/shell.sh', 'lenient'])
+        self.assertEqual(commands['docs-link-check'], [sys.executable, 'scripts/check/docs_links.py'])
+        self.assertEqual(commands['contract-version-check'], ['bash', 'scripts/check/contract-versions.sh'])
+
+    def test_推送只检查改动包且根清单触发工作区(self):
+        for paths, expected, features in [
+            (['crates/ubaa_core/src/lib.rs', 'crates/ubaa_flutter_bridge/Cargo.toml'],
+             ['-p', 'ubaa-core', '-p', 'ubaa_flutter_bridge'], ['--all-features']),
+            (['Cargo.toml'], ['--workspace'], []),
+            (['Cargo.lock'], ['--workspace'], []),
+            (['rust-toolchain.toml'], ['--workspace'], []),
+        ]:
+            with self.subTest(paths=paths):
+                steps = FAST.build_plan(REPO_ROOT, 'push', paths)
+                clippy = next(args for name, args, _ in steps if name == 'rust-clippy')
+                self.assertEqual(clippy, ['cargo', 'clippy', '--locked', *expected, '--all-targets',
+                                          *features, '--keep-going', '--', '-D', 'warnings'])
 
     def test_dart_prod_commit_and_push_plans(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            target = root / 'packages/ubaa_ui/lib/src/sample.dart'
+            target = root / 'packages/ubaa_app/lib/src/ui/sample.dart'
             target.parent.mkdir(parents=True)
             target.write_text('void main() {}\n')
 
             commit_names = [
-                name for name, _, _ in FAST.build_plan(root, 'commit', ['packages/ubaa_ui/lib/src/sample.dart'], None)
+                name for name, _, _ in FAST.build_plan(root, 'commit', ['packages/ubaa_app/lib/src/ui/sample.dart'])
             ]
-            self.assertIn('structure-source', commit_names)
             self.assertIn('dart-fmt', commit_names)
-            self.assertIn('dart-guard', commit_names)
-            self.assertIn('cli-guard', commit_names)
             self.assertNotIn('flutter-analyze', commit_names)
 
-            push_steps = FAST.build_plan(root, 'push', ['packages/ubaa_ui/lib/src/sample.dart'], 'origin/dev')
+            push_steps = FAST.build_plan(root, 'push', ['packages/ubaa_app/lib/src/ui/sample.dart'])
             push_names = [name for name, _, _ in push_steps]
-            self.assertIn('dart-guard', push_names)
-            self.assertIn('cli-guard', push_names)
             self.assertIn('flutter-analyze', push_names)
             self.assertNotIn('dart-fmt', push_names)  # flutter-workspace.sh analyze 已包含格式检查
-            self.assertEqual(
-                {name: env for name, _, env in push_steps}['dart-guard'],
-                {'UBAA_STRUCTURE_BASE': 'origin/dev'},
-            )
 
-    def test_dart_test_only_skips_dart_guard(self):
+    def test_cli_changes_trigger_contract_version_check(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            for rel in (
-                'packages/ubaa_domain/test/sample_test.dart',
-                'packages/ubaa_ui/test/sample_test.dart',
-            ):
-                target = root / rel
-                target.parent.mkdir(parents=True)
-                target.write_text('void main() {}\n')
-
-            domain_names = [
-                name for name, _, _ in FAST.build_plan(
-                    root, 'commit', ['packages/ubaa_domain/test/sample_test.dart'], None,
-                )
-            ]
-            self.assertIn('dart-fmt', domain_names)
-            self.assertNotIn('dart-guard', domain_names)
-            self.assertNotIn('cli-guard', domain_names)
-
-            ui_test_names = [
-                name for name, _, _ in FAST.build_plan(
-                    root, 'commit', ['packages/ubaa_ui/test/sample_test.dart'], None,
-                )
-            ]
-            self.assertIn('dart-guard', ui_test_names)
-            self.assertIn('cli-guard', ui_test_names)
-
-    def test_bridge_changes_trigger_contract_version_and_shape_in_commit(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            names = [
-                name for name, _, _ in FAST.build_plan(
-                    root, 'commit', ['crates/ubaa_flutter_bridge/src/api/client.rs'], None,
-                )
-            ]
+            path = 'crates/ubaa_cli/src/command/io/schema.rs'
+            names = [name for name, _, _ in FAST.build_plan(Path(tmp), 'commit', [path])]
             self.assertIn('contract-version-check', names)
-            self.assertIn('bridge-contract', names)
-
-    def test_cli_contract_inputs_get_local_shape_check(self):
-        for path in ('docs/contracts/cli-json.schema.json',
-                     'crates/ubaa_command/src/io/schema.rs',
-                     'scripts/check/structure/baseline/P3-cli.json'):
-            with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
-                steps = FAST.build_plan(Path(tmp), 'push', [path], 'origin/dev')
-                envs = {name: env for name, _, env in steps}
-                self.assertIn('contract-version-check', envs)
-                self.assertEqual(envs['cli-contract'], {'UBAA_STRUCTURE_BASE': 'origin/dev'})
-
-    def test_host_app_tests_reach_test_constructor_guard(self):
-        for directory in ('test', 'test_ux', 'integration_test'):
-            with self.subTest(directory=directory), tempfile.TemporaryDirectory() as tmp:
-                path = f'apps/ubaa_flutter/{directory}/case_test.dart'
-                steps = FAST.build_plan(Path(tmp), 'commit', [path], None)
-                self.assertIn('dart-guard', [name for name, _, _ in steps])
+        with tempfile.TemporaryDirectory() as tmp:
+            names = [
+                name
+                for name, _, _ in FAST.build_plan(
+                    Path(tmp), 'commit', ['crates/ubaa_flutter_bridge/src/api/client.rs']
+                )
+            ]
+            self.assertNotIn('contract-version-check', names)
 
     def test_run_steps_runs_all_by_default_and_respects_fail_fast(self):
         steps = [

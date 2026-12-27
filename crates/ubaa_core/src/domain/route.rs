@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// 客户端所有请求使用的网络路线。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ConnectionMode {
@@ -24,6 +25,7 @@ pub enum RoutePolicy {
 }
 
 /// 注册到路由矩阵中的只读功能名称。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ReadonlyFeature {
@@ -33,6 +35,8 @@ pub enum ReadonlyFeature {
     Network,
     /// 学生财务收入查询。
     Finance,
+    /// 宿舍与房间电量查询。
+    Dormitory,
     /// iHome 校园诉求。
     Ihome,
     /// 健康云体测成绩。
@@ -67,6 +71,8 @@ pub enum ReadonlyFeature {
     Judge,
     /// 教学评教查询。
     Evaluation,
+    /// 随手拍报修、咨询诉求与评价。
+    Repair,
 }
 
 impl ReadonlyFeature {
@@ -77,6 +83,7 @@ impl ReadonlyFeature {
             Self::Portal => "portal",
             Self::Network => "network",
             Self::Finance => "finance",
+            Self::Dormitory => "dormitory",
             Self::Ihome => "ihome",
             Self::HealthCloud => "health_cloud",
             Self::Bykc => "bykc",
@@ -93,6 +100,7 @@ impl ReadonlyFeature {
             Self::SpocClassroom => "spoc_classroom",
             Self::Judge => "judge",
             Self::Evaluation => "evaluation",
+            Self::Repair => "repair",
         }
     }
 }

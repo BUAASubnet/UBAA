@@ -1,5 +1,17 @@
-use super::parse_today;
-use crate::domain::ActionEligibility;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use super::{
+    SIGNIN_ENTRY_URL, SIGNIN_LOGIN_URL, SIGNIN_TODAY_URL, get_today, parse_today,
+    resolve_login_name,
+};
+use crate::connection::{from_webvpn_url, to_webvpn_url};
+use crate::domain::{ActionEligibility, ConnectionMode};
+use crate::error::{ErrorCode, Result, UbaaError};
+use crate::facade::testing::FnTransport;
+use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
+use crate::runtime::ClientRuntime;
+use crate::session::FileSessionStore;
 
 #[test]
 fn 网关根相对跳转按实际签到目标验证() {
@@ -137,4 +149,248 @@ fn 旧版业务登录不能以跳转登录名替代缺失会话() {
     ] {
         assert!(super::parse_login_credential(body.as_bytes()).is_err());
     }
+}
+
+const SSO: &str = "https://sso.buaa.edu.cn/login";
+const LOGIN_NAME: &str = "https://iclass.buaa.edu.cn:8346/?loginName=fixture";
+
+fn session(
+    mode: ConnectionMode,
+    transport: impl HttpTransport + 'static,
+) -> (ubaa_test_support::TestTempDir, ClientRuntime) {
+    let root = ubaa_test_support::test_temp_dir("signin").unwrap();
+    let store = FileSessionStore::new(&root).unwrap();
+    let mut runtime = ClientRuntime::new(mode, transport, store).unwrap();
+    runtime.refresh_authentication(&mut || {}).unwrap();
+    (root, runtime)
+}
+
+fn redirect(url: &str, location: &str) -> HttpResponse {
+    let mut response = HttpResponse::new(302, url, vec![]);
+    response
+        .headers
+        .insert("Location".into(), vec![location.into()]);
+    response
+}
+
+fn login_response(url: &str, session_id: &str) -> HttpResponse {
+    let body = serde_json::json!({"STATUS":0,"result":{"id":"fixture","sessionId":session_id}});
+    HttpResponse::new(200, url, body.to_string().into_bytes())
+}
+
+#[tokio::test]
+async fn 直连隔离课堂引导并保留统一认证轮换和已达域名() {
+    let failed = AtomicBool::new(false);
+    let transport = FnTransport(move |request: HttpRequest| {
+        let url = request.url.as_str();
+        if url == SIGNIN_ENTRY_URL {
+            assert!(!request.headers.contains_key("Cookie"));
+            return Ok(redirect(url, SSO));
+        }
+        if url == SSO {
+            let mut response = redirect(url, &format!("{SIGNIN_ENTRY_URL}&ticket=fixture"));
+            response
+                .headers
+                .insert("Set-Cookie".into(), vec!["_zte_sid_=new; Path=/".into()]);
+            return Ok(response);
+        }
+        if url.ends_with("&ticket=fixture") {
+            let mut response = redirect(url, LOGIN_NAME);
+            response
+                .headers
+                .insert("Set-Cookie".into(), vec!["JSESSIONID=used; Path=/".into()]);
+            return Ok(response);
+        }
+        if url.starts_with(SIGNIN_LOGIN_URL) {
+            assert_eq!(request.headers["Cookie"], "JSESSIONID=old");
+            if !failed.swap(true, Ordering::Relaxed) {
+                return Err(UbaaError::network_error("业务登录中断"));
+            }
+            return Ok(login_response(url, "fresh"));
+        }
+        assert!(url.starts_with(SIGNIN_TODAY_URL));
+        assert_eq!(request.headers["sessionId"], "fresh");
+        Ok(HttpResponse::new(200, url, br#"{"STATUS":2}"#.to_vec()))
+    });
+    let (_root, mut runtime) = session(ConnectionMode::Direct, transport);
+    runtime
+        .set_scoped_cookie("JSESSIONID=old; Path=/", SIGNIN_ENTRY_URL)
+        .unwrap();
+    runtime
+        .set_scoped_cookie("_zte_sid_=old; Path=/", SSO)
+        .unwrap();
+    assert_eq!(
+        get_today(&mut runtime).await.unwrap_err().code,
+        ErrorCode::NetworkError
+    );
+    assert!(runtime.ctx.reached_domains.contains("iclass.buaa.edu.cn"));
+    assert_eq!(
+        runtime.cookie_value("_zte_sid_", SSO).unwrap().as_deref(),
+        Some("new")
+    );
+    assert_eq!(
+        runtime
+            .cookie_value("JSESSIONID", SIGNIN_ENTRY_URL)
+            .unwrap()
+            .as_deref(),
+        Some("old")
+    );
+    assert_eq!(get_today(&mut runtime).await.unwrap(), []);
+}
+
+#[tokio::test]
+async fn 直连引导网络失败回传故障域名() {
+    let (_root, mut runtime) = session(
+        ConnectionMode::Direct,
+        FnTransport(|_: HttpRequest| Err(UbaaError::network_error("引导中断"))),
+    );
+    assert_eq!(
+        resolve_login_name(&mut runtime).await.unwrap_err().code,
+        ErrorCode::NetworkError
+    );
+    assert_eq!(
+        runtime.ctx.network_failure_domain.as_deref(),
+        Some("iclass.buaa.edu.cn")
+    );
+}
+
+#[tokio::test]
+async fn 网关引导停滞只取时一次并重新访问入口() {
+    for recovers in [true, false] {
+        let consumed = AtomicBool::new(true);
+        let entries = Arc::new(AtomicUsize::new(0));
+        let timestamps = Arc::new(AtomicUsize::new(0));
+        let visits = entries.clone();
+        let resets = timestamps.clone();
+        let transport = FnTransport(move |request: HttpRequest| {
+            let url = request.url.as_str();
+            assert!(url.starts_with("https://d.buaa.edu.cn/"));
+            match from_webvpn_url(url).unwrap().as_str() {
+                SIGNIN_ENTRY_URL => {
+                    visits.fetch_add(1, Ordering::Relaxed);
+                    if consumed.swap(true, Ordering::Relaxed) {
+                        Ok(HttpResponse::new(200, url, b"<html></html>".to_vec()))
+                    } else {
+                        Ok(redirect(url, &to_webvpn_url(LOGIN_NAME).unwrap()))
+                    }
+                }
+                "https://iclass.buaa.edu.cn:8347/app/common/get_timestamp.action" => {
+                    assert_eq!(visits.load(Ordering::Relaxed), 1);
+                    resets.fetch_add(1, Ordering::Relaxed);
+                    consumed.store(!recovers, Ordering::Relaxed);
+                    Ok(HttpResponse::new(
+                        200,
+                        url,
+                        br#"{"timestamp":1700000000000}"#.to_vec(),
+                    ))
+                }
+                _ => panic!("意外的网关请求"),
+            }
+        });
+        let (_root, mut runtime) = session(ConnectionMode::WebVpn, transport);
+        let result = resolve_login_name(&mut runtime).await;
+        assert_eq!(timestamps.load(Ordering::Relaxed), 1);
+        assert_eq!(entries.load(Ordering::Relaxed), 2);
+        if recovers {
+            assert_eq!(result.unwrap(), "fixture");
+        } else {
+            assert_eq!(result.unwrap_err().code, ErrorCode::UpstreamChanged);
+        }
+    }
+}
+
+#[tokio::test]
+async fn 网关主认证失效时不取时() {
+    let entry = to_webvpn_url(SIGNIN_ENTRY_URL).unwrap();
+    for response in [
+        HttpResponse::new(
+            200,
+            to_webvpn_url(SSO).unwrap(),
+            br#"<form><input name="execution" value="fixture"><input type="password"></form>"#
+                .to_vec(),
+        ),
+        redirect(&entry, "/login"),
+    ] {
+        let transport = FnTransport(move |request: HttpRequest| {
+            assert_eq!(request.url, to_webvpn_url(SIGNIN_ENTRY_URL).unwrap());
+            Ok(response.clone())
+        });
+        let (_root, mut runtime) = session(ConnectionMode::WebVpn, transport);
+        let error = resolve_login_name(&mut runtime).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::AuthenticationRequired);
+        assert!(error.is_main_session_invalidated());
+    }
+}
+
+#[tokio::test]
+async fn 直连引导缺少跳转时立即失败() {
+    let sent = AtomicBool::new(false);
+    let transport = FnTransport(move |request: HttpRequest| {
+        assert!(!sent.swap(true, Ordering::Relaxed));
+        assert_eq!(request.url, SIGNIN_ENTRY_URL);
+        Ok(HttpResponse::new(200, request.url, vec![]))
+    });
+    let (_root, mut runtime) = session(ConnectionMode::Direct, transport);
+    assert_eq!(
+        resolve_login_name(&mut runtime).await.unwrap_err().code,
+        ErrorCode::UpstreamChanged
+    );
+}
+
+#[tokio::test]
+async fn 迟到的课程查询失败复用并发刷新后的凭据() {
+    use tokio::sync::Barrier;
+
+    struct ConcurrentLogin {
+        gate: Arc<Barrier>,
+        logins: AtomicUsize,
+        first_query: AtomicBool,
+    }
+
+    #[async_trait::async_trait]
+    impl HttpTransport for ConcurrentLogin {
+        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+            let url = request.url.as_str();
+            if url == SIGNIN_ENTRY_URL {
+                return Ok(redirect(url, LOGIN_NAME));
+            }
+            if url.starts_with(SIGNIN_LOGIN_URL) {
+                let id = match self.logins.fetch_add(1, Ordering::Relaxed) {
+                    0 => "cred_1",
+                    1 => "cred_2",
+                    _ => panic!("旧请求不得触发第三次登录"),
+                };
+                return Ok(login_response(url, id));
+            }
+            assert!(url.starts_with(SIGNIN_TODAY_URL));
+            if request.headers["sessionId"] == "cred_1" {
+                if self.first_query.swap(false, Ordering::Relaxed) {
+                    self.gate.wait().await;
+                    self.gate.wait().await;
+                }
+                return Ok(HttpResponse::new(200, url, br#"{"STATUS":401}"#.to_vec()));
+            }
+            assert_eq!(request.headers["sessionId"], "cred_2");
+            Ok(HttpResponse::new(200, url, br#"{"STATUS":2}"#.to_vec()))
+        }
+    }
+
+    let gate = Arc::new(Barrier::new(2));
+    let transport = ConcurrentLogin {
+        gate: gate.clone(),
+        logins: AtomicUsize::new(0),
+        first_query: AtomicBool::new(true),
+    };
+    let (_root, mut slow) = session(ConnectionMode::Direct, transport);
+    let mut fast = ClientRuntime::from_route_state(
+        slow.shared.clone(),
+        crate::transport::RequestContext::for_read(false),
+    );
+    let (late, ()) = tokio::join!(get_today(&mut slow), async {
+        // 首个查询已发出，等第二个查询刷新凭据并成功后再放行。
+        gate.wait().await;
+        get_today(&mut fast).await.unwrap();
+        gate.wait().await;
+    });
+    late.unwrap();
 }

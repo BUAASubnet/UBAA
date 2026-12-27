@@ -44,7 +44,6 @@ pub struct BootstrapSnapshot {
     pub display_profile: Option<CachedDisplayProfile>,
     pub campus_profile: Option<PortalProfile>,
     pub mutation_seq: u64,
-    pub agenda_change_fingerprint: u64,
     pub account_epoch: u64,
 }
 
@@ -54,7 +53,6 @@ pub(crate) fn load_bootstrap_snapshot(
     now: DateTime<FixedOffset>,
     term_override: Option<&str>,
 ) -> CacheResult<BootstrapSnapshot> {
-    let watermark = repo.storage_watermark()?;
     let fence = repo.begin_fence()?;
     let now = now
         .with_nanosecond(0)
@@ -104,7 +102,6 @@ pub(crate) fn load_bootstrap_snapshot(
                 display_profile: load_display_profile(batch, now_secs)?,
                 campus_profile: load_campus_profile(batch, now_secs)?,
                 mutation_seq: fence.started_seq,
-                agenda_change_fingerprint: watermark.agenda_change_fingerprint,
                 account_epoch: fence.account_epoch,
                 ..BootstrapSnapshot::default()
             },
@@ -320,14 +317,14 @@ fn home_read(record: crate::cache::CacheRecord) -> Option<HomeAgendaRead> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cache::{CacheCompleteness, CacheKey, CacheLimits, CachedSemesterSchedule};
+    use crate::cache::{CacheKey, CacheLimits, CachedSemesterSchedule};
     use crate::domain::{CourseClass, Term, Week};
     use chrono::TimeZone;
     use std::collections::BTreeMap;
 
     #[test]
     fn bootstrap_snapshot_falls_back_to_imported_schedules_when_daily_and_weekly_records_missing() {
-        let dir = crate::test_tmp::test_temp_dir("ubaa_bootstrap_imported_fallback").unwrap();
+        let dir = ubaa_test_support::test_temp_dir("ubaa_bootstrap_imported_fallback").unwrap();
         let mut repo = OfflineRepository::open(
             &dir,
             "0123456789abcdef0123456789abcdef",
@@ -369,18 +366,20 @@ mod tests {
             1_700_000_000,
         )
         .unwrap();
-        let ticket = repo
-            .begin_read(CacheScope {
-                route: ConnectionMode::Direct,
-                query: CacheQuery::ImportedSchedules,
-            })
-            .unwrap();
+        let fence = repo.begin_fence().unwrap();
         let _ = repo
-            .publish(
-                &ticket,
+            .commit_with_fence(
+                &fence,
+                &CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: CacheQuery::ImportedSchedules,
+                },
                 CachePayload::ImportedSchedules(vec![semester]),
-                1_700_000_000,
-                CacheCompleteness::Complete,
+                crate::cache::CacheObservation {
+                    source_at: 1_700_000_000,
+                    attempted_at: 1_700_000_000,
+                },
+                crate::cache::CacheWriteMode::ReplaceComplete,
             )
             .unwrap();
 
@@ -452,7 +451,7 @@ mod tests {
     #[test]
     fn 冷启动使用七类来源及同账号日程覆盖() {
         use crate::facade::AgendaEntryItem;
-        let dir = crate::test_tmp::test_temp_dir("ubaa_bootstrap_home_projection").unwrap();
+        let dir = ubaa_test_support::test_temp_dir("ubaa_bootstrap_home_projection").unwrap();
         let account = "0123456789abcdef0123456789abcdef";
         let mut repo = OfflineRepository::open(
             &dir,
@@ -503,9 +502,18 @@ mod tests {
                 ),
             ])
         {
-            let ticket = repo.begin_read(direct_scope(query)).unwrap();
+            let fence = repo.begin_fence().unwrap();
             let _ = repo
-                .publish(&ticket, payload, source_at, CacheCompleteness::Complete)
+                .commit_with_fence(
+                    &fence,
+                    &direct_scope(query),
+                    payload,
+                    crate::cache::CacheObservation {
+                        source_at,
+                        attempted_at: source_at,
+                    },
+                    crate::cache::CacheWriteMode::ReplaceComplete,
+                )
                 .unwrap();
         }
         let cold =
@@ -545,7 +553,7 @@ mod tests {
     #[test]
     fn 冷启动保留窗口内已签到的每日课程待办() {
         use crate::facade::AgendaEntryItem;
-        let dir = crate::test_tmp::test_temp_dir("ubaa_bootstrap_signed_in_signin").unwrap();
+        let dir = ubaa_test_support::test_temp_dir("ubaa_bootstrap_signed_in_signin").unwrap();
         let account = "0123456789abcdef0123456789abcdef";
         let mut repo = OfflineRepository::open(
             &dir,
@@ -564,13 +572,17 @@ mod tests {
         }
         let source_at = now.datetime.timestamp() - 30;
         for record in records {
-            let ticket = repo.begin_read(direct_scope(record.scope.query)).unwrap();
+            let fence = repo.begin_fence().unwrap();
             let _ = repo
-                .publish(
-                    &ticket,
+                .commit_with_fence(
+                    &fence,
+                    &direct_scope(record.scope.query),
                     record.payload,
-                    source_at,
-                    CacheCompleteness::Complete,
+                    crate::cache::CacheObservation {
+                        source_at,
+                        attempted_at: source_at,
+                    },
+                    crate::cache::CacheWriteMode::ReplaceComplete,
                 )
                 .unwrap();
         }

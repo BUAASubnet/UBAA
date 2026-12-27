@@ -1,7 +1,19 @@
 import 'dart:async';
 
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show PanicException;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    as rust
+    show AgendaSyncAction, AgendaSyncPhase, AgendaSyncStatus;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    hide
+        AgendaEditScope,
+        AgendaSyncAction,
+        AgendaSyncPhase,
+        AgendaSyncStatus,
+        SchoolAgendaKey;
+import 'package:ubaa_app/domain.dart';
 
 import '../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../support/mapping.dart' show bridgeMapError;
@@ -20,16 +32,31 @@ final class LiveAgendaBackend
   LiveAgendaBackend({
     required String configDir,
     required BridgeClient Function() client,
-    BridgeSharedAccount? Function()? nativeAccount,
+    BridgeClient? Function()? boundClient,
+    @visibleForTesting
+    Future<BridgeAgendaStore> Function({
+          required String configDir,
+          required String accountId,
+        })
+        openAgendaStore =
+        BridgeAgendaStore.open,
   }) : _configDir = configDir,
        _client = client,
-       _nativeAccount = nativeAccount;
+       _boundClient = boundClient,
+       _openAgendaStore = openAgendaStore;
 
   final String _configDir;
   final BridgeClient Function() _client;
-  final BridgeSharedAccount? Function()? _nativeAccount;
+  final BridgeClient? Function()? _boundClient;
+  final Future<BridgeAgendaStore> Function({
+    required String configDir,
+    required String accountId,
+  })
+  _openAgendaStore;
   BridgeAgendaStore? _handle;
+  BridgeAgendaStore? _unscopedHandle;
   BridgeAgendaSyncService? _syncHandle;
+  Future<void>? _pendingOpen;
   String? _account;
   bool _opened = false;
   int _opening = 0;
@@ -49,6 +76,11 @@ final class LiveAgendaBackend
         AgendaException(_mapAgendaFailure(e.failure)),
         stack,
       );
+    } on PanicException catch (_, stack) {
+      Error.throwWithStackTrace(
+        const AgendaException(AgendaFailure.unavailable),
+        stack,
+      );
     }
   }
 
@@ -56,48 +88,104 @@ final class LiveAgendaBackend
   Future<bool> syncEnabled() => _call(() => _store.syncEnabled());
 
   @override
-  Future<void> openAccount(String accountId) => _call(() async {
+  Future<void> openAccount(String accountId) {
+    final future = _openAccount(accountId);
+    _pendingOpen = future;
+    return future.whenComplete(() {
+      if (identical(_pendingOpen, future)) _pendingOpen = null;
+    });
+  }
+
+  void _disposeHandles(BridgeAgendaStore? handle, BridgeAgendaStore? unscoped) {
+    try {
+      handle?.dispose();
+    } finally {
+      if (unscoped != null && !identical(unscoped, handle)) {
+        unscoped.dispose();
+      }
+    }
+  }
+
+  Future<void> _openAccount(String accountId) => _call(() async {
     close();
     final opening = _opening;
-    final native = _nativeAccount?.call();
-    final handle = native == null
-        ? await BridgeAgendaStore.open(
-            configDir: _configDir,
-            accountId: accountId,
-          )
-        : await BridgeAgendaStore.openShared(
-            configDir: _configDir,
-            accountId: accountId,
-            scope: native,
-          );
+    final opened = await _openAgendaStore(
+      configDir: _configDir,
+      accountId: accountId,
+    );
+    final BridgeAgendaStore handle;
     try {
-      if (opening != _opening)
+      if (opening != _opening) {
         throw const AgendaException(AgendaFailure.superseded);
+      }
+      final bound = _boundClient?.call();
+      handle = bound != null ? opened.bindClient(client: bound) : opened;
+    } on Object {
+      opened.dispose();
+      rethrow;
+    }
+    try {
       await handle.activate();
-      if (opening != _opening)
+      if (opening != _opening) {
         throw const AgendaException(AgendaFailure.superseded);
+      }
+      _unscopedHandle = opened;
       _handle = handle;
       _account = accountId;
       _opened = true;
     } on Object {
-      handle.dispose();
+      _disposeHandles(handle, opened);
       rethrow;
     }
   });
 
-  Future<void> bindSharedAccount(BridgeSharedAccount scope) async {
+  void bindClient(BridgeClient client) {
     _opening++;
-    final handle = _handle;
-    if (handle == null) return;
-    final rebound = await handle.withSharedAccount(scope: scope);
-    if (!identical(handle, _handle)) {
-      rebound.dispose();
-      return;
-    }
+    final previous = _handle;
+    final unscoped = _unscopedHandle;
+    if (previous == null || unscoped == null) return;
+    final rebound = unscoped.bindClient(client: client);
     _handle = rebound;
     _syncHandle?.dispose();
     _syncHandle = null;
-    handle.dispose();
+    if (!identical(previous, unscoped) && !identical(previous, rebound)) {
+      previous.dispose();
+    }
+  }
+
+  /// 失活并关闭当前已打开的原生日程句柄。
+  /// 退出流程已先核验快照并撤销账号代次，使用同连接的未绑定句柄失活，避免 Superseded 或双开 SQLite。
+  Future<bool> deactivateAndClose({String? expectedAccountId}) async {
+    _opening++;
+    final pending = _pendingOpen;
+    if (pending != null) {
+      try {
+        await pending;
+      } on Object {
+        // 正在打开的句柄已因 _opening 递增而被中止并释放。
+      }
+    }
+    _opened = false;
+    _syncHandle?.dispose();
+    _syncHandle = null;
+    final handle = _handle;
+    final unscoped = _unscopedHandle;
+    final account = _account;
+    _handle = null;
+    _unscopedHandle = null;
+    _account = null;
+    final target = unscoped ?? handle;
+    if (target == null) return false;
+    var deactivated = false;
+    try {
+      if (expectedAccountId == null || account == expectedAccountId) {
+        await _call(() => target.deactivate());
+        deactivated = true;
+      }
+    } finally {
+      _disposeHandles(handle, unscoped);
+    }
+    return deactivated;
   }
 
   void close() {
@@ -105,9 +193,12 @@ final class LiveAgendaBackend
     _opened = false;
     _syncHandle?.dispose();
     _syncHandle = null;
-    _handle?.dispose();
+    final handle = _handle;
+    final unscoped = _unscopedHandle;
     _handle = null;
+    _unscopedHandle = null;
     _account = null;
+    _disposeHandles(handle, unscoped);
   }
 
   @override
@@ -142,7 +233,7 @@ final class LiveAgendaBackend
             if (!polling || !identical(store, _handle)) return;
             try {
               final current = handle.phase();
-              if (current != BridgeAgendaSyncPhase.idle) {
+              if (current != rust.AgendaSyncPhase.idle) {
                 onPhase(_mapSyncPhase(current));
               }
             } on Object {
@@ -159,10 +250,10 @@ final class LiveAgendaBackend
             : await _client().syncAgenda(
                 service: handle,
                 action: switch (action) {
-                  AgendaSyncAction.pull => BridgeAgendaSyncAction.pull,
-                  AgendaSyncAction.push => BridgeAgendaSyncAction.push,
+                  AgendaSyncAction.pull => rust.AgendaSyncAction.pull,
+                  AgendaSyncAction.push => rust.AgendaSyncAction.push,
                   AgendaSyncAction.createConfirmed =>
-                    BridgeAgendaSyncAction.createConfirmed,
+                    rust.AgendaSyncAction.createConfirmed,
                 },
                 now: toAgendaTime(now),
               );
@@ -202,15 +293,15 @@ final class LiveAgendaBackend
 
   @override
   Future<AgendaQueryResult> queryLocal(AgendaQuery query) => _call(() async {
-    final value = await _store.queryLocal(query: toAgendaQuery(query));
+    final value = await _store.query(query: toAgendaQuery(query));
     return fromAgendaQueryResult(value);
   });
 
   @override
   Future<AgendaQueryResult> query(AgendaQuery query) => _call(() async {
-    final value = await _store.queryWithClient(
-      client: _client(),
+    final value = await _store.query(
       query: toAgendaQuery(query),
+      client: _client(),
     );
     return fromAgendaQueryResult(value);
   });
@@ -220,16 +311,14 @@ final class LiveAgendaBackend
     AgendaQuery query,
     bool includeCompleted,
   ) => _call(() async {
-    final value = query.term.trim().isEmpty
-        ? await _store.exportIcs(
-            query: toAgendaQuery(query),
-            includeCompleted: includeCompleted,
-          )
-        : await _store.exportWithClient(
-            client: _client(),
-            query: toAgendaQuery(query),
-            includeCompleted: includeCompleted,
-          );
+    final options = BridgeAgendaExportOptions(
+      query: toAgendaQuery(query),
+      includeCompleted: includeCompleted,
+    );
+    final value = await _store.exportIcs(
+      options: options,
+      client: query.term.trim().isEmpty ? null : _client(),
+    );
     return AgendaExportResult(
       ics: value.ics,
       exportedCount: value.exportedCount,
@@ -276,12 +365,15 @@ final class LiveAgendaBackend
     String? rrule,
     AgendaTime now,
   ) => _call(
-    () => _store.edit(
+    () => _store.editDraft(
       itemId: itemId,
       scope: toAgendaEditScope(scope),
       at: at == null ? null : toAgendaTime(at),
-      content: toAgendaContent(content),
-      rrule: rrule,
+      draft: BridgeAgendaDraft(
+        content: toAgendaContent(content),
+        rrule: rrule,
+        exdates: const [],
+      ),
       now: toAgendaTime(now),
     ),
   );
@@ -319,7 +411,8 @@ final class LiveAgendaBackend
   @override
   Future<void> setOverlay(AgendaOverlayDraft value, AgendaTime now) => _call(
     () => _store.setOverlay(
-      overlay: toAgendaOverlayDraft(value),
+      key: toSchoolAgendaKey(value.key),
+      draft: toAgendaOverlayDraft(value),
       now: toAgendaTime(now),
     ),
   );
@@ -332,8 +425,9 @@ final class LiveAgendaBackend
 
   @override
   Future<void> clearOverlay(SchoolAgendaKey key, AgendaTime now) => _call(
-    () => _store.clearOverlay(
+    () => _store.setOverlay(
       key: toSchoolAgendaKey(key),
+      draft: null,
       now: toAgendaTime(now),
     ),
   );
@@ -362,34 +456,34 @@ Never _throwSyncError(BridgeAgendaSyncError error) {
   throw const AgendaException(AgendaFailure.unavailable);
 }
 
-AgendaFailure _mapAgendaFailure(BridgeAgendaFailure f) => switch (f) {
-  BridgeAgendaFailure.unavailable => AgendaFailure.unavailable,
-  BridgeAgendaFailure.invalidInput => AgendaFailure.invalidInput,
-  BridgeAgendaFailure.corrupt => AgendaFailure.corrupt,
-  BridgeAgendaFailure.unsupportedVersion => AgendaFailure.unsupportedVersion,
-  BridgeAgendaFailure.inactive => AgendaFailure.inactive,
-  BridgeAgendaFailure.superseded => AgendaFailure.superseded,
-  BridgeAgendaFailure.capacity => AgendaFailure.capacity,
-  BridgeAgendaFailure.busy => AgendaFailure.busy,
+AgendaFailure _mapAgendaFailure(CacheError f) => switch (f) {
+  CacheError.unavailable => AgendaFailure.unavailable,
+  CacheError.invalidInput => AgendaFailure.invalidInput,
+  CacheError.corrupt => AgendaFailure.corrupt,
+  CacheError.unsupportedVersion => AgendaFailure.unsupportedVersion,
+  CacheError.inactive => AgendaFailure.inactive,
+  CacheError.superseded => AgendaFailure.superseded,
+  CacheError.capacity => AgendaFailure.capacity,
+  CacheError.busy => AgendaFailure.busy,
 };
 
-AgendaSyncPhase _mapSyncPhase(BridgeAgendaSyncPhase p) => switch (p) {
-  BridgeAgendaSyncPhase.idle => AgendaSyncPhase.idle,
-  BridgeAgendaSyncPhase.connecting => AgendaSyncPhase.connecting,
-  BridgeAgendaSyncPhase.locating => AgendaSyncPhase.locating,
-  BridgeAgendaSyncPhase.creatingDirectory => AgendaSyncPhase.creatingDirectory,
-  BridgeAgendaSyncPhase.downloading => AgendaSyncPhase.downloading,
-  BridgeAgendaSyncPhase.uploading => AgendaSyncPhase.uploading,
-  BridgeAgendaSyncPhase.verifying => AgendaSyncPhase.verifying,
+AgendaSyncPhase _mapSyncPhase(rust.AgendaSyncPhase p) => switch (p) {
+  rust.AgendaSyncPhase.idle => AgendaSyncPhase.idle,
+  rust.AgendaSyncPhase.connecting => AgendaSyncPhase.connecting,
+  rust.AgendaSyncPhase.locating => AgendaSyncPhase.locating,
+  rust.AgendaSyncPhase.creatingDirectory => AgendaSyncPhase.creatingDirectory,
+  rust.AgendaSyncPhase.downloading => AgendaSyncPhase.downloading,
+  rust.AgendaSyncPhase.uploading => AgendaSyncPhase.uploading,
+  rust.AgendaSyncPhase.verifying => AgendaSyncPhase.verifying,
 };
 
-AgendaSyncStatus _mapSyncStatus(BridgeAgendaSyncStatus s) => switch (s) {
-  BridgeAgendaSyncStatus.upToDate => AgendaSyncStatus.upToDate,
-  BridgeAgendaSyncStatus.pending => AgendaSyncStatus.pending,
-  BridgeAgendaSyncStatus.needsCreation => AgendaSyncStatus.needsCreation,
-  BridgeAgendaSyncStatus.locationUnknown => AgendaSyncStatus.locationUnknown,
-  BridgeAgendaSyncStatus.unverified => AgendaSyncStatus.unverified,
-  BridgeAgendaSyncStatus.outcomeUnknown => AgendaSyncStatus.outcomeUnknown,
-  BridgeAgendaSyncStatus.failed => AgendaSyncStatus.failed,
-  BridgeAgendaSyncStatus.conflict => AgendaSyncStatus.conflict,
+AgendaSyncStatus _mapSyncStatus(rust.AgendaSyncStatus s) => switch (s) {
+  rust.AgendaSyncStatus.upToDate => AgendaSyncStatus.upToDate,
+  rust.AgendaSyncStatus.pending => AgendaSyncStatus.pending,
+  rust.AgendaSyncStatus.needsCreation => AgendaSyncStatus.needsCreation,
+  rust.AgendaSyncStatus.locationUnknown => AgendaSyncStatus.locationUnknown,
+  rust.AgendaSyncStatus.unverified => AgendaSyncStatus.unverified,
+  rust.AgendaSyncStatus.outcomeUnknown => AgendaSyncStatus.outcomeUnknown,
+  rust.AgendaSyncStatus.failed => AgendaSyncStatus.failed,
+  rust.AgendaSyncStatus.conflict => AgendaSyncStatus.conflict,
 };

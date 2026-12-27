@@ -1,4 +1,4 @@
-"""结构检查共用的源码候选和分类。"""
+"""共用的源码候选和分类。"""
 from pathlib import Path
 import subprocess
 import sys
@@ -27,6 +27,25 @@ def worktree_paths(root):
                    for path in paths.split(b'\0') if path})
 
 
+def changed_files(root, *scopes, worktree=True, base=''):
+    paths = set()
+    if worktree:
+        raw = git(root, 'ls-files', '--others', '--exclude-standard', '-z')
+        paths.update(path.decode('utf-8', 'surrogateescape') for path in raw.split(b'\0') if path)
+        scopes = ((), ('--cached',), *scopes)
+    if base:
+        revision = git(root, 'rev-parse', '--verify', '--end-of-options', base + '^{commit}').decode().strip()
+        scopes = (*scopes, (revision + '...HEAD',))
+    removed = False
+    for scope in scopes:
+        raw = git(root, 'diff', '--name-status', '--no-renames', '-z', *scope, '--')
+        entries = iter(raw.split(b'\0')[:-1])
+        for status, path in zip(entries, entries, strict=True):
+            removed |= status == b'D'
+            paths.add(path.decode('utf-8', 'surrogateescape'))
+    return sorted(paths), removed
+
+
 def git_entries(root, reference=None):
     if reference:
         raw = git(root, 'ls-tree', '-r', '-z', reference)
@@ -38,7 +57,7 @@ def git_entries(root, reference=None):
         metadata, path = entry.split(b'\t', 1)
         mode, middle, last = metadata.decode('ascii').split()
         if not reference and last != '0':
-            raise ValueError('仓库存在未解决的 index 冲突，无法建立结构快照')
+            raise ValueError('仓库存在未解决的 index 冲突')
         yield path.decode('utf-8', errors='surrogateescape'), last if reference else middle, mode
 
 
@@ -87,7 +106,7 @@ def classify(path, read):
                or relative.parent.as_posix().endswith('/android/app/src/main/java/io/flutter/plugins'))
           and path.startswith('apps/')):
         markers = (b'Generated file. Do not edit.',)
-    elif path == 'packages/ubaa_domain/lib/src/privacy/bundled_policy.dart':
+    elif path == 'packages/ubaa_app/lib/src/domain/privacy/bundled_policy.dart':
         markers = ('由 docs/site/tech/privacy-policy.md 生成。'.encode(),)
     else:
         return 'handwritten'
@@ -95,14 +114,6 @@ def classify(path, read):
     if all(marker in header for marker in markers):
         return 'generated'
     return 'handwritten'
-
-
-def dart_ui_test(path):
-    parts = Path(path).parts
-    return len(parts) >= 4 and path.endswith('.dart') and (
-        path.startswith(('packages/ubaa_ui/test/', 'packages/ubaa_host/test/'))
-        or (parts[0] == 'apps' and parts[2] in {'test', 'test_ux', 'integration_test'})
-    )
 
 
 def handwritten_paths(root):

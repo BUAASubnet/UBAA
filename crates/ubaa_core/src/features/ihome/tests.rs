@@ -1,5 +1,6 @@
 use super::*;
 use crate::domain::ConnectionMode;
+use crate::facade::testing::FnTransport;
 #[path = "session_tests.rs"]
 mod session_tests;
 #[test]
@@ -47,7 +48,7 @@ fn ihome_失效令牌不能回写() {
 }
 
 use crate::ports::{HttpMethod, HttpRequest, HttpResponse, HttpTransport};
-use crate::session::{FileSessionStore, SessionSnapshot, SessionStore};
+use crate::session::FileSessionStore;
 use std::sync::{Arc, Mutex};
 #[derive(Default)]
 #[allow(clippy::struct_excessive_bools)]
@@ -63,14 +64,13 @@ struct Scenario {
     lose_post: bool,
     lose_readback: bool,
     external: bool,
+    not_activated: bool,
 }
-struct Transport(Arc<Mutex<Scenario>>);
-#[async_trait::async_trait]
-impl HttpTransport for Transport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+fn transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
         let original = crate::connection::from_webvpn_url(&request.url)?;
         let url = url::Url::parse(&original).unwrap();
-        let mut s = self.0.lock().unwrap();
+        let mut s = shared.lock().unwrap();
         s.requests.push(request.clone());
         let mut response = empty_response(&request);
         if let Some(value) = session_tests::override_response(&s, &request, url.path()) {
@@ -115,6 +115,11 @@ impl HttpTransport for Transport {
             response.status = 401;
             return Ok(response);
         }
+        if s.not_activated {
+            response.status = 414;
+            response.body = br#""account not activated""#.to_vec();
+            return Ok(response);
+        }
         if request.method == HttpMethod::Post {
             s.posts += 1;
             if url.path() == "/api/appeal_follow/42" {
@@ -142,34 +147,35 @@ impl HttpTransport for Transport {
                 "模拟回读失败",
             ));
         }
-        let appeal = serde_json::json!({"id":42,"content":"测试诉求","is_follow":i32::from(s.followed),"is_praise":i32::from(s.supported)});
-        let data = if url.path() == "/api/general_set_more" {
-            let keys: Vec<_> = url
-                .query_pairs()
-                .map(|(k, v)| (k.into_owned(), v.into_owned()))
-                .collect();
-            assert_eq!(
-                keys,
-                vec![
-                    ("key[]".into(), "fabulous".into()),
-                    ("key[]".into(), "fabulous_show".into())
-                ]
-            );
-            serde_json::json!([{"key":"fabulous","value":if s.support_enabled{"1"}else{"0"}},{"key":"fabulous_show","value":"支持"}])
-        } else if url.path() == "/api/mobile/types" {
-            assert_eq!(url.query(), Some("type_mark=SQLB"));
-            serde_json::json!({"SQLB":[{"id":1,"type_name":"诉求"}]})
-        } else if url.path() == "/api/appeal" {
-            serde_json::json!({"current_page":1,"last_page":2,"total":2,"data":[appeal]})
-        } else {
-            appeal
-        };
+        let data = response_data(&url, &s);
         response.body =
             serde_json::to_vec(&serde_json::json!({"code":20000,"success":true,"data":data}))
                 .unwrap();
         Ok(response)
+    })
+}
+
+fn response_data(url: &url::Url, s: &Scenario) -> serde_json::Value {
+    let appeal = serde_json::json!({"id":42,"content":"测试诉求","is_follow":i32::from(s.followed),"is_praise":i32::from(s.supported)});
+    if url.path() == "/api/general_set_more" {
+        assert_eq!(
+            url.query_pairs().collect::<Vec<_>>(),
+            vec![
+                ("key[]".into(), "fabulous".into()),
+                ("key[]".into(), "fabulous_show".into())
+            ]
+        );
+        serde_json::json!([{"key":"fabulous","value":if s.support_enabled{"1"}else{"0"}},{"key":"fabulous_show","value":"支持"}])
+    } else if url.path() == "/api/mobile/types" {
+        assert_eq!(url.query(), Some("type_mark=SQLB"));
+        serde_json::json!({"SQLB":[{"id":1,"type_name":"诉求"}]})
+    } else if url.path() == "/api/appeal" {
+        serde_json::json!({"current_page":1,"last_page":2,"total":2,"data":[appeal]})
+    } else {
+        appeal
     }
 }
+
 fn empty_response(request: &HttpRequest) -> HttpResponse {
     HttpResponse {
         status: 200,
@@ -190,20 +196,29 @@ fn fixture(
     ));
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
-    let current = store.load_versioned().unwrap();
+    let current = store.load_dual_versioned().unwrap();
     store
-        .compare_exchange(
+        .compare_exchange_dual(
             current.revision,
-            Some(&SessionSnapshot {
-                mode,
-                cookies: vec![],
-                authenticated_at: 1000,
-                last_activity: 1001,
+            Some(&{
+                let slot = crate::session::RouteSessionSnapshot {
+                    cookies: vec![],
+                    authenticated_at: 1000,
+                    last_activity: 1001,
+                };
+                match mode {
+                    ConnectionMode::Direct => {
+                        crate::session::DualSessionSnapshot::new(Some(slot), None)
+                    }
+                    ConnectionMode::WebVpn => {
+                        crate::session::DualSessionSnapshot::new(None, Some(slot))
+                    }
+                }
             }),
         )
         .unwrap();
     let state = Arc::new(Mutex::new(scenario));
-    let runtime = ClientRuntime::new(mode, Transport(Arc::clone(&state)), store).unwrap();
+    let runtime = ClientRuntime::new(mode, transport(Arc::clone(&state)), store).unwrap();
     (runtime, state, root)
 }
 #[test]
@@ -258,7 +273,9 @@ fn ihome_两路线认证搜索及401有界重试() {
                     ..Scenario::default()
                 },
             );
-            assert!(get_detail(&mut runtime, 42, false).await.is_err());
+            let error = get_detail(&mut runtime, 42, false).await.unwrap_err();
+            assert!(error.is_business_authentication());
+            assert!(!error.permits_primary_reauth());
             assert_eq!(state.lock().unwrap().requests.len(), 6);
         });
 }
@@ -384,4 +401,36 @@ fn diagnostics_contract_ihome区分业务失败语法错误与缺失数据() {
     let error = parser::envelope(r#"{"code":20000,"success":true}"#).unwrap_err();
     assert_eq!(error.code, ErrorCode::UpstreamChanged);
     assert_eq!(error.diagnostic().reason.as_deref(), Some("data_missing"));
+}
+
+#[test]
+fn ihome_414提示先在浏览器访问激活() {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+                let (mut runtime, _state, _root) = fixture(
+                    mode,
+                    Scenario {
+                        not_activated: true,
+                        ..Scenario::default()
+                    },
+                );
+                let error = get_page(&mut runtime, &IhomeQuery::default())
+                    .await
+                    .unwrap_err();
+                assert_eq!(error.code, ErrorCode::BusinessRejected);
+                assert_eq!(error.kind, ErrorKind::Upstream);
+                assert!(!error.retryable);
+                assert_eq!(error.message, "请先使用浏览器访问i.buaa.edu.cn激活");
+                assert_eq!(error.diagnostic().stage.as_deref(), Some("response"));
+                assert_eq!(
+                    error.diagnostic().reason.as_deref(),
+                    Some("ihome_not_activated")
+                );
+                assert_eq!(error.diagnostic().status, Some(414));
+            }
+        });
 }

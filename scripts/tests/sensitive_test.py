@@ -21,11 +21,8 @@ class SensitiveTest(unittest.TestCase):
         self.root = Path(self.temporary.name)
         (self.root / "scripts/check").mkdir(parents=True)
         (self.root / "scripts/lib").mkdir()
-        for name in ["scripts/check/sensitive.sh", "scripts/lib/repo.sh", "scripts/lib/repo.py"]:
+        for name in ["scripts/check/sensitive.py", "scripts/lib/repo.py"]:
             shutil.copyfile(ROOT / name, self.root / name)
-        checker = ROOT / "scripts/check/sensitive.py"
-        if checker.exists():
-            shutil.copyfile(checker, self.root / "scripts/check/sensitive.py")
         init_git_fixture(self.root)
 
     def git(self, *arguments):
@@ -33,7 +30,7 @@ class SensitiveTest(unittest.TestCase):
                               check=True, capture_output=True)
 
     def scan(self):
-        return subprocess.run(["bash", str(self.root / "scripts/check/sensitive.sh")],
+        return subprocess.run([sys.executable, str(self.root / "scripts/check/sensitive.py")],
                               capture_output=True, text=True)
 
     def test_暂存敏感正文不能被工作区清理遮盖(self):
@@ -90,7 +87,7 @@ class SensitiveTest(unittest.TestCase):
 
     def test_家目录路径在工作区与暂存区均拒绝且不输出正文(self):
         for prefix in ("/" + "Users/", "/" + "home/", "C:" + "\\Users\\"):
-            for user in ("synthetic-person", "<private-evidence>", "<username>", "private"):
+            for user in ("alice", "bob", "synthetic-person", "private", "<user>suffix"):
                 marker = prefix + user + ("\\" if "\\" in prefix else "/") + "report.txt"
                 with self.subTest(prefix=prefix, user=user):
                     sample = self.root / "personal.txt"
@@ -107,6 +104,7 @@ class SensitiveTest(unittest.TestCase):
     def test_逻辑占位和业务home路径允许(self):
         (self.root / "safe.txt").write_text(
             "<private-evidence>/run/log.txt\n<repo-root>/apps\n"
+            "/Users/<username>/log.txt\n/home/<user>/log.txt\n/home/<private-evidence>/log.txt\n"
             "https://example.invalid/api/home/student/data\n../features/home/reader.dart\n")
         self.assertEqual(self.scan().returncode, 0)
 
@@ -117,7 +115,7 @@ class SensitiveTest(unittest.TestCase):
         fake_git.write_text("#!/bin/sh\nprintf '不应转发的底层错误正文' >&2\nexit 2\n")
         fake_git.chmod(0o755)
         environment = dict(os.environ, PATH=str(fake_bin) + os.pathsep + os.environ['PATH'])
-        result = subprocess.run(["bash", str(self.root / "scripts/check/sensitive.sh")],
+        result = subprocess.run([sys.executable, str(self.root / "scripts/check/sensitive.py")],
                                 capture_output=True, text=True, env=environment)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Git 读取失败", result.stderr)

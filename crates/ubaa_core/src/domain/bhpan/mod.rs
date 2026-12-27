@@ -16,6 +16,7 @@ pub enum BhpanRootKind {
 }
 
 /// 对象类型来自上游 size=-1 约定或文档库类型。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BhpanItemKind {
@@ -24,6 +25,7 @@ pub enum BhpanItemKind {
 }
 
 /// 授权来源，临时授权值不跨出 Core。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BhpanScope {
@@ -39,12 +41,13 @@ pub struct BhpanItem {
     pub name: String,
     pub kind: BhpanItemKind,
     pub scope: BhpanScope,
-    pub bytes: Option<u64>,
+    pub bytes: Option<i64>,
     pub created_at: Option<i64>,
     pub modified_at: Option<i64>,
 }
 
 /// 来源没有分页结束证明时保留未知范围。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BhpanListRange {
@@ -62,14 +65,16 @@ pub struct BhpanPage {
 }
 
 /// 目标统计。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BhpanSize {
-    pub folders: u64,
-    pub files: u64,
-    pub bytes: u64,
+    pub folders: i64,
+    pub files: i64,
+    pub bytes: i64,
 }
 
 /// 分享允许的五项上游权限。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BhpanPermission {
@@ -96,16 +101,26 @@ impl BhpanShareSettings {
     pub const UNLIMITED_TIMES: i64 = -1;
 }
 
-/// 分享的安全投影。链接只由显式交付方法取得。
+/// 分享的安全投影。链接与提取码只由显式交付方法取得。
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BhpanShare {
     pub handle: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_kind: Option<BhpanItemKind>,
     pub expires_at: String,
     pub password_required: bool,
     pub limited_times: i64,
     pub permissions: Vec<BhpanPermission>,
     pub can_update: bool,
+}
+
+/// 分享的显式交付内容（链接与可选提取码），不进入常规日志与列表序列化。
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct BhpanShareDelivery {
+    pub link: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extract_code: Option<String>,
 }
 
 /// 一次性写入意图，输入只引用 Core 签发的对象句柄。
@@ -176,6 +191,7 @@ pub struct BhpanCapabilities {
 }
 
 /// 下载授权的脱敏准备摘要，仅描述学校返回的目标，不发送对象请求。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BhpanDownloadPreparation {
     pub host: String,
@@ -208,8 +224,8 @@ pub enum BhpanTransferPhase {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BhpanTransferProgress {
     pub phase: BhpanTransferPhase,
-    pub bytes: u64,
-    pub total: u64,
+    pub bytes: i64,
+    pub total: i64,
 }
 
 /// 能力的实现与协议证据状态。
@@ -224,7 +240,7 @@ pub enum BhpanCapability {
 /// 文件已完整写入用户选择的位置，不包含下载授权。
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BhpanDownloadReceipt {
-    pub bytes: u64,
+    pub bytes: i64,
     pub batch: bool,
 }
 

@@ -1,7 +1,7 @@
 // 宣传截图专用的虚构数据：人物、学号、课程安排与成绩均为编造，
 // 只沿用校园公开的教学楼称呼与节次时间，不取自任何真实账号或夹具。
 
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 /// 截图统一停在第 3 教学周的周二上午。
 final storeNow = DateTime.parse('2026-09-22T09:41:00+08:00');
