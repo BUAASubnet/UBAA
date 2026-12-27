@@ -19,10 +19,12 @@ class BhpanRecyclePage extends StatefulWidget {
     required this.service,
     required this.runWrite,
     required this.scope,
+    this.onChanged,
   });
   final BhpanService service;
   final BhpanWriteRunner? runWrite;
   final ValueListenable<int> scope;
+  final VoidCallback? onChanged;
   @override
   State<BhpanRecyclePage> createState() => _BhpanRecyclePageState();
 }
@@ -91,6 +93,7 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
         ),
         style,
       );
+      if (result != null && result.success) widget.onChanged?.call();
       if (!_current(generation) || result == null) return result;
       bhpanShowOutcome(
         context,

@@ -63,6 +63,12 @@ void main() {
     expect(find.text('报告.txt'), findsOneWidget);
     expect(
       files.reads.where((q) => q.view == BhpanReadView.personalRoot).length,
+      1,
+    );
+    expect(
+      files.reads
+          .where((q) => q.view == BhpanReadView.directory && q.target == 'root')
+          .length,
       2,
     );
   });

@@ -121,7 +121,8 @@ extension _BhpanTransfers on _BhpanViewState {
         pick == null ||
         items.isEmpty ||
         _working ||
-        _loading)
+        widget.connecting ||
+        _page == null)
       return;
     final generation = _generation, activity = Object();
     final batch = items.length != 1 || items.single.isFolder;

@@ -51,11 +51,13 @@ class BhpanSharesPage extends StatefulWidget {
     required this.runWrite,
     required this.scope,
     this.item,
+    this.onChanged,
   });
   final BhpanService service;
   final BhpanWriteRunner? runWrite;
   final ValueListenable<int> scope;
   final BhpanItem? item;
+  final VoidCallback? onChanged;
   @override
   State<BhpanSharesPage> createState() => _BhpanSharesPageState();
 }
@@ -105,6 +107,7 @@ class _BhpanSharesPageState extends State<BhpanSharesPage> {
     setState(() => _working = true);
     try {
       final result = await run(request);
+      if (result != null && result.success) widget.onChanged?.call();
       if (!_current(generation) || result == null) return;
       bhpanShowOutcome(context, request.kind, result);
       if (result.success) await _load();

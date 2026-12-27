@@ -6,6 +6,7 @@ import '../../shared/loading.dart';
 import '../../common/search_field.dart';
 import 'package:flutter/services.dart';
 import 'package:ubaa_app/domain.dart';
+import 'cache.dart';
 import 'chrome.dart';
 import 'dialogs.dart';
 import 'format.dart';
@@ -17,6 +18,8 @@ import 'shares_page.dart';
 import 'sheets.dart';
 import 'write_flow.dart';
 import 'create_menu.dart';
+import '../../shared/app_bar_slot.dart'
+    show UiUtilitySyncScope, UiUtilitySyncState;
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/dialogs/form_page.dart' show showUiPage;
 import '../../shared/feedback.dart';
@@ -118,6 +121,8 @@ class BhpanView extends StatefulWidget {
 }
 
 class _BhpanViewState extends State<BhpanView> {
+  static const _syncKey = 'bhpan';
+
   /// 当前位置的根：个人文档库、某类文档库列表或收到的分享。
   BhpanRead _base = const BhpanRead(BhpanReadView.personalRoot);
   BhpanRead _query = const BhpanRead(BhpanReadView.personalRoot);
@@ -137,6 +142,7 @@ class _BhpanViewState extends State<BhpanView> {
   final _searchFocus = FocusNode(debugLabel: 'bhpan-search');
   bool _searchVisible = false;
   bool _loading = false, _working = false;
+  bool _pageFromCache = false;
   bool _needsLocationRecovery = false;
   bool _reconnectMayInvalidateHandles = false;
   BhpanSortKey _sort = BhpanSortKey.name;
@@ -148,6 +154,9 @@ class _BhpanViewState extends State<BhpanView> {
   List<(String, BhpanBatchStatus)>? _batchResults;
   final _transfer = TransferProgressTracker();
   BhpanService? get _service => widget.access.service;
+  BhpanMemoryCache? get _cache => _service == null
+      ? null
+      : BhpanMemoryCache.of(_service!, scopeKey: widget.scopeKey);
   bool get _writable =>
       widget.access.runWrite != null &&
       !_working &&
@@ -155,6 +164,11 @@ class _BhpanViewState extends State<BhpanView> {
       !widget.connecting &&
       !_needsLocationRecovery;
   bool get _busy => _loading || _working || widget.connecting;
+  bool get _canBrowse =>
+      !_working &&
+      !widget.connecting &&
+      !_needsLocationRecovery &&
+      (!_loading || _page != null);
   bool get _received => _base.view == BhpanReadView.receivedShare;
 
   bool get _hasInnerBack =>
@@ -166,11 +180,30 @@ class _BhpanViewState extends State<BhpanView> {
     widget.backHandle?._syncInnerBack(_hasInnerBack);
   }
 
+  bool _seedPersonalRootFromCache() {
+    final cache = _cache;
+    final cachedRoot = cache?.personalRoot;
+    if (cache == null || cachedRoot == null) return false;
+    final cachedPage = cache.directoryPage(cachedRoot.handle);
+    if (cachedPage == null) return false;
+    _trail
+      ..clear()
+      ..add(cachedRoot);
+    _baseDepth = 1;
+    _query = BhpanRead(BhpanReadView.directory, target: cachedRoot.handle);
+    _page = cachedPage;
+    _pageFromCache = true;
+    return true;
+  }
+
   @override
   void initState() {
     super.initState();
     widget.backHandle?._attach(_handleBack, _hasInnerBack);
-    if (!widget.connecting) unawaited(_load());
+    if (!widget.connecting) {
+      final seeded = _seedPersonalRootFromCache();
+      unawaited(_load(keep: seeded));
+    }
   }
 
   @override
@@ -183,9 +216,11 @@ class _BhpanViewState extends State<BhpanView> {
     if (!identical(old.access.service, _service) ||
         old.scopeKey != widget.scopeKey ||
         (old.connecting && !widget.connecting)) {
+      final reconnected = old.connecting && !widget.connecting;
       final sameAccount =
           widget.scopeKey != null && old.scopeKey == widget.scopeKey;
       _needsLocationRecovery = sameAccount && _trail.isNotEmpty;
+      if (_needsLocationRecovery || reconnected) _cache?.clearAll();
       _reconnectMayInvalidateHandles = false;
       _scope.value++;
       _mutationActivity = null;
@@ -196,7 +231,9 @@ class _BhpanViewState extends State<BhpanView> {
       _selected.clear();
       if (!sameAccount) {
         _page = null;
+        _pageFromCache = false;
         _trail.clear();
+        _baseDepth = 0;
         _clearSearch();
         _rootKind = BhpanRootKind.personal;
         _base = _query = const BhpanRead(BhpanReadView.personalRoot);
@@ -207,8 +244,20 @@ class _BhpanViewState extends State<BhpanView> {
           if (mounted) widget.backHandle?._syncInnerBack(_hasInnerBack);
         });
       }
-      if (!widget.connecting) unawaited(_load(keep: sameAccount));
+      if (!widget.connecting) {
+        if (!sameAccount && !reconnected && _seedPersonalRootFromCache()) {
+          unawaited(_load(keep: true));
+        } else {
+          unawaited(_load(keep: sameAccount));
+        }
+      }
     }
+  }
+
+  @override
+  void deactivate() {
+    UiUtilitySyncScope.publish(context, _syncKey, null);
+    super.deactivate();
   }
 
   @override
@@ -266,7 +315,7 @@ class _BhpanViewState extends State<BhpanView> {
     _keys.requestFocus();
   }
 
-  /// [keep] 为 true 时保留当前列表（刷新、写入后回读），否则显示骨架。
+  /// [keep] 为 true 时保留当前列表（刷新、缓存命中、写入后回读），否则显示骨架。
   Future<void> _load({bool reconnect = false, bool keep = false}) async {
     final service = _service;
     if (service == null || widget.connecting) return;
@@ -281,6 +330,7 @@ class _BhpanViewState extends State<BhpanView> {
       if (reconnect) {
         // 重登开始时就可能清空旧句柄。后续读取只有遇到失效句柄时才恢复路径。
         _reconnectMayInvalidateHandles = true;
+        _cache?.clearAll();
         await service.login();
       }
       if (!_current(generation)) return;
@@ -291,14 +341,31 @@ class _BhpanViewState extends State<BhpanView> {
           return;
         } on UiError catch (error) {
           if (!_current(generation)) return;
-          if (!_reconnectMayInvalidateHandles ||
-              _query.view != BhpanReadView.directory ||
-              error.code != UbaaErrorCode.invalidInput) {
+          if (error.code != UbaaErrorCode.invalidInput ||
+              _query.view != BhpanReadView.directory) {
+            rethrow;
+          }
+          if (_pageFromCache &&
+              _base.view == BhpanReadView.personalRoot &&
+              _trail.length <= 1) {
+            _cache?.clearAll();
+            setState(() {
+              _trail.clear();
+              _baseDepth = 0;
+              _query = const BhpanRead(BhpanReadView.personalRoot);
+              _page = null;
+              _pageFromCache = false;
+            });
+            await _readLocation(service, generation);
+            return;
+          }
+          if (!_pageFromCache && !_reconnectMayInvalidateHandles) {
             rethrow;
           }
           _needsLocationRecovery = true;
         }
       }
+      _cache?.clearAll();
       final restored = await restoreBhpanLocation(
         service,
         _base,
@@ -306,8 +373,22 @@ class _BhpanViewState extends State<BhpanView> {
         () => _current(generation),
       );
       if (restored == null || !_current(generation)) return;
+      if (!_received) {
+        final cache = _cache;
+        if (cache != null) {
+          if (_base.view == BhpanReadView.personalRoot &&
+              restored.$2.isNotEmpty) {
+            cache.personalRoot = restored.$2.first;
+          }
+          cache.putPage(restored.$3, restored.$1);
+        }
+      }
       setState(() {
         _page = restored.$1;
+        _pageFromCache = false;
+        _selected.retainAll({
+          for (final item in restored.$1.items) item.handle,
+        });
         _trail
           ..clear()
           ..addAll(restored.$2);
@@ -323,7 +404,10 @@ class _BhpanViewState extends State<BhpanView> {
       if (_current(generation))
         setState(() {
           _error = e;
-          if (!keep) _page = null;
+          if (!keep) {
+            _page = null;
+            _pageFromCache = false;
+          }
         });
     } finally {
       if (_current(generation)) setState(() => _loading = false);
@@ -332,30 +416,41 @@ class _BhpanViewState extends State<BhpanView> {
 
   Future<void> _refresh() => _load(keep: true);
 
+  Future<void> _loadWithCache({
+    BhpanPage? cached,
+    bool inheritCachedSource = false,
+  }) async {
+    _clearSearch();
+    final page =
+        cached ??
+        (_received || _needsLocationRecovery ? null : _cache?.pageFor(_query));
+    if (page != null) _page = page;
+    _pageFromCache = page != null || inheritCachedSource;
+    await _load(keep: page != null);
+  }
+
   Future<void> _open(BhpanItem item) async {
     if (!item.isFolder ||
         item.scope == BhpanScope.recycle ||
         _needsLocationRecovery)
       return;
+    final fromCachedParent = _pageFromCache;
     _trail.add(item);
     _query = BhpanRead(BhpanReadView.directory, target: item.handle);
-    _clearSearch();
-    await _load();
+    await _loadWithCache(inheritCachedSource: fromCachedParent);
   }
 
   Future<void> _goTo(int trailIndex) async {
     _trail.removeRange(trailIndex + 1, _trail.length);
     _query = BhpanRead(BhpanReadView.directory, target: _trail.last.handle);
-    _clearSearch();
-    await _load();
+    await _loadWithCache();
   }
 
   Future<void> _goRoot() async {
     if (_baseDepth > 0 && _trail.isNotEmpty) return _goTo(_baseDepth - 1);
     _trail.clear();
     _query = _base;
-    _clearSearch();
-    await _load();
+    await _loadWithCache();
   }
 
   bool _handleBack() {
@@ -380,8 +475,17 @@ class _BhpanViewState extends State<BhpanView> {
     _base = _query = kind == BhpanRootKind.personal
         ? const BhpanRead(BhpanReadView.personalRoot)
         : BhpanRead(BhpanReadView.roots, root: kind);
-    _clearSearch();
-    await _load();
+    BhpanPage? cached;
+    if (kind == BhpanRootKind.personal) {
+      final root = _cache?.personalRoot;
+      final page = root == null ? null : _cache?.directoryPage(root.handle);
+      if (root != null && page != null) {
+        _trail.add(root);
+        _baseDepth = 1;
+        cached = page;
+      }
+    }
+    await _loadWithCache(cached: cached);
   }
 
   Future<void> _places() async {
@@ -403,27 +507,37 @@ class _BhpanViewState extends State<BhpanView> {
     }
   }
 
-  Future<void> _push(Widget page) async {
+  Future<void> _push(Widget Function(VoidCallback onChanged) buildPage) async {
+    final service = _service;
     final generation = _generation;
+    var changed = false;
     // 回收站、分享管理：宽窗口为大对话框，不盖住侧边栏。
     await showUiPage<void>(
       context,
       dialogWidth: 720,
       fixedHeight: true,
-      builder: (_) => _dialogScope(page),
+      builder: (_) => _dialogScope(
+        buildPage(() {
+          changed = true;
+          if (service != null) BhpanMemoryCache.of(service).clearPages();
+        }),
+      ),
     );
-    if (_current(generation)) await _refresh();
+    if (changed && _current(generation)) {
+      await _refresh();
+    }
   }
 
   Future<void> _openShares({BhpanItem? item}) async {
     final service = _service;
     if (service == null) return;
     await _push(
-      BhpanSharesPage(
+      (onChanged) => BhpanSharesPage(
         service: service,
         runWrite: widget.access.runWrite,
         scope: _scope,
         item: item,
+        onChanged: onChanged,
       ),
     );
   }
@@ -432,10 +546,11 @@ class _BhpanViewState extends State<BhpanView> {
     final service = _service;
     if (service == null) return;
     await _push(
-      BhpanRecyclePage(
+      (onChanged) => BhpanRecyclePage(
         service: service,
         runWrite: widget.access.runWrite,
         scope: _scope,
+        onChanged: onChanged,
       ),
     );
   }
@@ -447,12 +562,16 @@ class _BhpanViewState extends State<BhpanView> {
   ]) async {
     final run = widget.access.runWrite;
     if (run == null || _working) return null;
+    final service = _service;
     final generation = _generation;
     final activity = Object();
     _mutationActivity = activity;
     setState(() => _working = true);
     try {
       final result = await run(request, style);
+      if (result != null && result.success && service != null) {
+        BhpanMemoryCache.of(service).clearPages();
+      }
       if (!_current(generation) || result == null) return null;
       bhpanShowOutcome(context, request.kind, result);
       final share = result.bhpanReceipt?.share;
@@ -648,6 +767,7 @@ class _BhpanViewState extends State<BhpanView> {
     _trail.clear();
     _baseDepth = 0;
     _clearSearch();
+    _pageFromCache = false;
     _base = _query = BhpanRead(
       BhpanReadView.receivedShare,
       link: input.$1,
@@ -788,10 +908,22 @@ class _BhpanViewState extends State<BhpanView> {
 
   @override
   Widget build(BuildContext context) {
+    final hasScope = UiUtilitySyncScope.hasScope(context);
     if (_service == null) {
+      if (hasScope) UiUtilitySyncScope.publish(context, _syncKey, null);
       return const UiStatePanel(
         icon: Icons.cloud_off_outlined,
         title: '此版本暂不支持云盘',
+      );
+    }
+    if (hasScope) {
+      UiUtilitySyncScope.publish(
+        context,
+        _syncKey,
+        UiUtilitySyncState(
+          onRefresh: _busy ? null : _refresh,
+          busy: _loading && _page != null,
+        ),
       );
     }
     final items = _visibleItems();

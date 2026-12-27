@@ -5,19 +5,32 @@ extension _BhpanContent on _BhpanViewState {
   Future<void> _readLocation(BhpanService service, int generation) async {
     var result = (await service.read(_query)).data;
     if (!_current(generation)) return;
+    final cache = BhpanMemoryCache.of(service, scopeKey: widget.scopeKey);
     if (_query.view == BhpanReadView.personalRoot) {
       _baseDepth = 0;
       if (result.items.length == 1) {
         final root = result.items.single;
+        cache.personalRoot = root;
         _trail
           ..clear()
           ..add(root);
         _baseDepth = 1;
         _query = BhpanRead(BhpanReadView.directory, target: root.handle);
         result = (await service.read(_query)).data;
+        if (!_current(generation)) return;
+      } else {
+        cache.personalRoot = null;
+        _trail.clear();
       }
     }
-    if (_current(generation)) _update(() => _page = result);
+    if (!_received) cache.putPage(_query, result);
+    if (_current(generation)) {
+      _update(() {
+        _page = result;
+        _pageFromCache = false;
+        _selected.retainAll({for (final item in result.items) item.handle});
+      });
+    }
   }
 
   List<BhpanItem> _visibleItems() {
@@ -200,7 +213,7 @@ extension _BhpanContent on _BhpanViewState {
         ? Icons.move_to_inbox_outlined
         : bhpanLibraryIcons[_rootKind]!,
     names: [for (final f in _trail.skip(_baseDepth)) f.name],
-    enabled: !_busy,
+    enabled: !_busy || _canBrowse,
     onPlaces: _places,
     onRoot: _goRoot,
     onIndex: (index) => _goTo(index + _baseDepth),
@@ -212,7 +225,7 @@ extension _BhpanContent on _BhpanViewState {
         icon: const Icon(Icons.search),
       ),
       _sortButton(),
-      if (!uiIsTouchPlatform(context))
+      if (!uiIsTouchPlatform(context) && !UiUtilitySyncScope.hasScope(context))
         IconButton(
           tooltip: '刷新',
           onPressed: _busy ? null : _refresh,
@@ -267,7 +280,10 @@ extension _BhpanContent on _BhpanViewState {
           ),
           order: (_trail.length - _baseDepth).clamp(0, _trail.length),
           lane: (_rootKind, _received),
-          onBack: uiIsTouchPlatform(context) && _hasInnerBack && !_busy
+          onBack:
+              uiIsTouchPlatform(context) &&
+                  _hasInnerBack &&
+                  (_canBrowse || !_busy)
               ? () => _handleBack()
               : null,
           child: _content(items, selecting),
@@ -323,7 +339,7 @@ extension _BhpanContent on _BhpanViewState {
       item: item,
       selecting: selecting,
       selected: _selected.contains(item.handle),
-      enabled: !_busy && !_needsLocationRecovery,
+      enabled: _canBrowse,
       onTap: selecting
           ? toggle
           : () => item.isFolder ? _open(item) : _tapFile(item),
