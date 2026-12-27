@@ -89,6 +89,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('system-calendar-toggle')));
     await tester.pumpAndSettle();
     expect(find.textContaining('已同步 12 项'), findsOneWidget);
+    expect(
+      notifier.value.settings.sources,
+      SystemCalendarSource.values.toSet(),
+    );
 
     await tester.tap(
       find.byKey(const ValueKey('system-calendar-source-coursework')),
@@ -96,7 +100,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       notifier.value.settings.sources.contains(SystemCalendarSource.coursework),
-      isTrue,
+      isFalse,
     );
 
     await tester.tap(

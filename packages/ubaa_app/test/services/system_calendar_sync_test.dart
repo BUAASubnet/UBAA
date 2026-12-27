@@ -265,37 +265,36 @@ void main() {
       query,
       const SystemCalendarSyncSettings(enabled: true),
     );
-    // 默认包含课程与自建事项，不含作业与打卡，不含已完成/隐藏；跳过 1 项无日期。
-    expect(defaultProjection.events.map((e) => e.title), ['高等数学', '校庆日']);
-    expect(defaultProjection.skippedCount, 1);
-    expect(defaultProjection.events.last.isAllDay, isTrue);
-    expect(defaultProjection.events.last.start, DateTime(2026, 11, 4));
-    expect(defaultProjection.events.last.end, DateTime(2026, 11, 5));
-
-    final withHomeworkAndDone = projectSystemCalendarEvents(
-      query,
-      const SystemCalendarSyncSettings(
-        enabled: true,
-        sources: {
-          SystemCalendarSource.schedule,
-          SystemCalendarSource.coursework,
-          SystemCalendarSource.personal,
-        },
-        includeCompleted: true,
-      ),
-    );
-    expect(withHomeworkAndDone.events.map((e) => e.title), [
+    // 默认包含全部来源（含作业与打卡），不含已完成/隐藏；跳过 1 项无日期。
+    expect(defaultProjection.events.map((e) => e.title), [
       '高等数学',
       '实验报告',
       '校庆日',
-      '已完成事项',
     ]);
-    final homework = withHomeworkAndDone.events[1];
+    expect(defaultProjection.skippedCount, 1);
+    final homework = defaultProjection.events[1];
     expect(
       homework.end.difference(homework.start),
       const Duration(minutes: 30),
     );
     expect(homework.description, contains('截止提醒'));
+    expect(defaultProjection.events.last.isAllDay, isTrue);
+    expect(defaultProjection.events.last.start, DateTime(2026, 11, 4));
+    expect(defaultProjection.events.last.end, DateTime(2026, 11, 5));
+
+    final withoutCourseworkWithDone = projectSystemCalendarEvents(
+      query,
+      const SystemCalendarSyncSettings(
+        enabled: true,
+        sources: {SystemCalendarSource.schedule, SystemCalendarSource.personal},
+        includeCompleted: true,
+      ),
+    );
+    expect(withoutCourseworkWithDone.events.map((e) => e.title), [
+      '高等数学',
+      '校庆日',
+      '已完成事项',
+    ]);
   });
 
   test('单向 diff 同步保证幂等更新、变更覆盖、移除清理与安全清除', () async {

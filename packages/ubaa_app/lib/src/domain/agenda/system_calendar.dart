@@ -28,6 +28,7 @@ enum SystemCalendarSource {
     SystemCalendarSource.exam,
     SystemCalendarSource.bykc,
     SystemCalendarSource.cgyy,
+    SystemCalendarSource.coursework,
     SystemCalendarSource.personal,
   };
 
