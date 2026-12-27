@@ -27,6 +27,7 @@
 | [桌面命令模式](../site/features/command.md) | 已实现 | `ubaa-cli` 供终端和脚本查询、操作云盘和管理日程。写入使用命令自身的确认参数，不依赖模型服务。 |
 | [桌面 MCP](../site/features/command.md#为本机-mcp-客户端授权) | 已实现 | 本机客户端通过 `ubaa-cli mcp serve` 的标准流调用分域授权的校园查询工具，可另行授权本机日程写入。 |
 | 北航云盘与图书馆云打印 | 已实现 | 提供云盘文件管理和云打印、扫描相关功能；部分 WebVPN 链路和系统文件面板待验。 |
+| [校园邮箱](../site/features/mail.md) | 协议与 Core/Tools/AI/CLI/MCP/Bridge 已实现，客户端收尾与多端验收待补 | Coremail M0 读写实证已落盘（见[邮箱协议对照](../protocol/parity/mail.md)）；直连 IMAP/SMTP 短连接读写、校园助手动态工具（只读 `BODY.PEEK[]`、`FileSource::MailAttachment`、`mail_compose` 只读确认卡）、`ubaa-cli` 凭据与只读命令、显式 `--mail` 授权的只读 MCP（排除出 `--all-readonly`）以及 `Feature::Mail` 遥测合同已接入。双宿主 WebView 绑定、Flutter UI 联调、文档站与多端实机验收待完成。 |
 | 应用服务 | 已部署 | 提供更新检查、公告和经同意的使用统计。 |
 | Android、iOS、HarmonyOS | 已实现 | Android 有签名 APK 和实机运行记录；iOS 有签名 IPA 和模拟器构建记录，课表组件需 iOS 17 及以上；HarmonyOS 有无签名 HAP 和模拟器合成验证记录。 |
 | Windows、macOS、Linux | 已实现 | 图形界面与命令模式共享账号和本机数据；Windows 与 macOS 有本机联调记录，Linux 已验证隔离容器内的 SSH 无界面模式。 |

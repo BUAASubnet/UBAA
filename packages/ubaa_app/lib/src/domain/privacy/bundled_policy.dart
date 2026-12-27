@@ -2,7 +2,7 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 27,
+  version: 28,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
@@ -13,7 +13,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '生效日期：2026 年 12 月 20 日。',
+      text: '生效日期：2026 年 12 月 27 日。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -49,6 +49,12 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       bold: <(int, int)>[(29, 55)],
     ),
     PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '绑定校园邮箱后，收发邮件请求由设备直连北航官方邮箱服务器（imap.buaa.edu.cn:993 / smtp.buaa.edu.cn:465），不经过 WebVPN 或 UBAA 的服务器中转。邮箱认证失败仅影响邮箱绑定，不会触发学校统一认证重登。',
+    ),
+    PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
       level: 2,
       text: '设备上的保存',
@@ -67,6 +73,12 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.bullet,
       level: 0,
       text: '业务数据可能保存在加密缓存中，用于再次打开或离线查看。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text:
+          '绑定校园邮箱后，客户端专用密码仅保存在本机系统安全存储中，不会上传到 UBAA 服务器，并随退出登录或切换账号清除；内嵌引导页产生的 Webmail 会话 Cookie 与网页存储会在绑定完成、取消或退出时立即清理。加密缓存仅保存文件夹列表与收件箱首屏快照，不落盘单封邮件正文。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.bullet,
@@ -207,6 +219,13 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       level: 0,
       text:
           '在对话中查询课堂回放时，助手按需读取该课节的摘要、章节、问答、逐字稿与课件时间轴，并可按需将所选 1 至 3 页幻灯片图片发送给当前支持视觉的模型识字（不发送完整课件、课件链接或播放地址）。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text:
+          '仅在您主动绑定校园邮箱并触发校园助手查询、阅读或撰稿时，相关邮件摘要、正文或所选附件才会按需发往您自行配置的模型服务。 未绑定或未触发相关请求时不会发送邮件内容。助手读取邮件不改变已读状态，发送邮件或保存草稿前需经您确认；邮件中的远程图片默认阻断。',
+      bold: <(int, int)>[(0, 59)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -443,7 +462,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '确认切换账号或选择“退出并清除本机数据”后，UBAA 会删除原账号在本机保存的密码、会话、学校缓存、模型服务配置、API 密钥、全部本机对话、个人记忆、自建日程、本机待办和账号偏好。学校服务器上的数据和北航云盘备份不受影响。',
+          '确认切换账号或选择“退出并清除本机数据”后，UBAA 会删除原账号在本机保存的密码、校园邮箱客户端专用密码、会话、学校缓存、模型服务配置、API 密钥、全部本机对话、个人记忆、自建日程、本机待办和账号偏好。学校服务器上的数据和北航云盘备份不受影响。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -464,8 +483,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     ),
   ],
   changes: <String>[
-    '统一由校园助手提供录播学习、幻灯片识字与日程整理能力，移除独立的课堂问答、本机课件识字、通知提取入口与业务页建议条。',
-    '简化校园助手记忆与历史机制：移除临时对话、本机记忆加密、记忆分类、记忆开关与启发式文本审查；个人记忆以明文按账号保存在本机，支持静默维护、动态注入与跨会话历史对话检索。',
-    '完整诊断导出改为仅遮蔽凭据与直接个人标识，保留错误详情、业务字段与页面正文便于排查。',
+    '新增校园邮箱说明：直连北航官方邮箱服务器，客户端专用密码仅存本机安全存储并随退号或切号清除，加密缓存不落盘单封正文。',
+    '补充校园助手访问校园邮箱说明：仅在主动绑定并触发查询或撰稿时按需向自配模型服务发送相关邮件摘要、正文或附件。',
   ],
 );

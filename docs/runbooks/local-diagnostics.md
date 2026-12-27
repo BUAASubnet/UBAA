@@ -86,6 +86,7 @@ Android、iOS、HarmonyOS 和 macOS 使用系统分享面板，Windows 和 Linux
 | 财务 | 门户、票据交换、查询登录、收入响应、字段与金额、分页分别记录；固定字段名进入原因码，字段值不导出 |
 | 宿舍与电表 | OAuth、公寓 token、宿舍详情与电表目录/读数故障分别记录；电表匹配不唯一/缺失（`meter_match` 阶段与固定原因码）及单表故障均写入本地诊断并在提示卡提供「错误详情」，完整诊断保留 `dormitoryinfo`/`bedCode`、公开电表 `address` 与完整目录正文 |
 | 门户、iHome、随手拍、云盘、云打印 | 读取或写入操作、恢复关联、传输及存储原因；专用操作记录耗时，批量失败保留文件序号；随手拍完整诊断脱敏 WebForms 隐藏状态、客户隐藏字段、`pn`、照片路径/`fId` 与评价 `ClientCode` |
+| 校园邮箱（`mail`） | 遥测合同与诊断域使用 `Feature::Mail`（`mail`）。IMAP/SMTP 为原始 TCP 直连，不进入 `raw_http` 采集；客户端专用密码（受保护内存值、脱敏 `Debug`）、`Message-ID`、邮箱地址（`email`/`mail` 字段）以及邮件主题、正文和附件内容不进入日志、遥测或错误原文。邮箱认证拒绝记录固定诊断（`mail` / `mail_authentication_failed`），不触发学校 SSO 重登；发信 `OutcomeUnknown` 不记为成功遥测 |
 | 日程、缓存、应用服务、启动与平台能力 | 本地失败位置、缓存具体类别、初始化阶段和可取得的固定本地原因；SQLite 锁忙的 `cause` 为 `cacheBusy` |
 
 字段校验的原因码可以包含固定字段名、预期类型和实际类型，例如 `rows_expected_array_got_string` 表示 `rows` 需要数组，实际返回字符串；`xnxqdm_expected_text_got_missing` 表示学期字段缺失。字段名来自源码常量，字段值不导出。

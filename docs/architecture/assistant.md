@@ -27,7 +27,7 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 
 ## 校园能力和执行条件
 
-[工具注册入口](../../crates/ubaa_ai/src/agent/tools/mod.rs) 按校区、学段和宿主能力装配，完整目录共 20 个工具。研究生账号不注册阳光打卡，博雅查询会提示学段不适用。首期不接入 iHome。
+[工具注册入口](../../crates/ubaa_ai/src/agent/tools/mod.rs) 按校区、学段和宿主能力装配，并在已绑定校园邮箱时每轮动态注册 `mail_list` 与 `mail_compose`。研究生账号不注册阳光打卡，博雅查询会提示学段不适用。首期不接入 iHome。
 
 | 工具 | 用途 |
 |---|---|
@@ -39,7 +39,9 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 | `get_spaces` | 查空教室、京杭场馆、图书馆座位和已有预约 |
 | `campus_info` | 查个人概况、校园卡、网络、未读邮件数、打卡进度、学生收入与报销款、体测、宿舍与电表、校园指南和应用状态 |
 | `list_files` | 列出云盘、云打印和教学文件 |
-| `get_item_detail` | 按 `target_ref` 的类型选择详情读取器，读取过往对话、作业要求、预约详情或支持的文件正文；用 `offset` 续读 |
+| `mail_list` | 已绑定校园邮箱时按轮注册；按 UID 降序分页查询和服务端检索邮件摘要，返回带 `mail_binding_epoch` 的短引用 |
+| `mail_compose` | 已绑定校园邮箱时按轮注册；发信、回复或存草稿，走只读确认卡与「去写信页修改」，不提供删除或标已读 |
+| `get_item_detail` | 按 `target_ref` 的类型选择详情读取器，读取过往对话、作业要求、预约详情、校园邮件正文与附件引用，或支持的文件正文；用 `offset` 续读 |
 | `recall_memory` | 按中文相关性排序和分页检索个人记忆 |
 | `search_conversations` | 检索当前会话以外的过往对话（支持关键词、最近天数和分页），可配合 `get_item_detail` 阅读全文 |
 | `read_recording` | 从 SPOC 课程引用列出录播，用单课节引用读取摘要、章节、问答或按关键词查字幕 |
@@ -57,6 +59,13 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 工具按北京时间使用绝对日期、时刻和时间戳，时长以分钟表示。查询条件只作用于当次调用。返回的 `status` 表示调用结果，`coverage` 表示资料是否完整、部分缺失或为空，并按需标明缺失来源、过期、截断和分页信息。调用成功但缺少占用来源时，不能据此断言某段时间空闲。
 
 `campus_info` 用 `scope=dormitory` 仅查宿舍位置，用 `scope=electricity` 查宿舍电表（剩余电量、单价与预估电费）。用 `scope=finance` 查学生收入，用 `scope=reimbursements` 查报销款。`query` 按关键词筛选，`page` 和 `limit` 只控制明细分页。`summary` 按整数分汇总全部匹配记录，金额以元为单位，保留两位小数。助手直接引用汇总，分别说明应发、扣税和实发金额。报销只合计成功且金额已知的记录，不与收入相加。金额缺失时说明未计入的笔数。财务记录不代表银行实际到账。
+
+### 校园邮箱接入
+
+- **动态按轮注册**：`BridgeAgentSession::drive_with_options` 每轮检查 `UbaaClient::has_mail_credential()`，动态决定是否注册 `mail_list` 与 `mail_compose`。用户在当前对话跳去绑定或解绑邮箱后，下一轮即生效。
+- **只读链路**：`mail_list` 返回信封摘要（外部文本如主题和发件人名裹 `UntrustedContent`）、UID 降序游标 `next_before_uid` 与绑定 `mail_binding_epoch` 的引用，并在说明中提示受服务器 `imap_limit_day` 同步天数范围限制。`item_detail` 的邮件分支（`LocalObject::Mail`）全程严格使用 `EXAMINE` + `BODY.PEEK[]`，不触发隐式已读，并复用 2048 字分块续读（超过 10 MiB 时提示前往邮箱页按需加载）；非内联附件通过内部强类型 `FileSource::MailAttachment` 挂到 `attachment_files`，直接对接 `files_read` 和 `files_deliver`，不扩改 `FilesScope`。
+- **写入确认流与权限边界**：`mail_compose`（`mode: "send" | "draft"`）走 `ExecutionMode::Mutating` + `AgentNeed::Confirm` 只读预览确认卡，展示发件人、收件人、抄送、主题、正文、附件及不可撤回提示，提供确认、取消与「去写信页修改」。点击「去写信页修改」时取消本次确认并携带草稿参数打开 `MailComposePage`，避免扩展内联确认编辑协议。助手不提供删除邮件、移至回收站或静默标已读工具。
+- **页面跳转**：应用操作 `open_page("mail")` 已在 `app.rs` 的 `PAGES` 与宿主动作中登记，可直接打开校园邮箱页。
 
 ### 动作、引用和权限
 
