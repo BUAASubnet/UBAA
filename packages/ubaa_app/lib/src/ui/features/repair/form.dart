@@ -224,7 +224,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
       return;
     }
     setState(() {
-      _appointmentDate = _repairDate(picked);
+      _appointmentDate = uiFormatIsoDate(picked);
       _error = null;
     });
   }
@@ -248,7 +248,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
   static DateTime? _parseDate(String value) {
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) return null;
     final date = DateTime.tryParse(value);
-    return date == null || _repairDate(date) != value ? null : date;
+    return date == null || uiFormatIsoDate(date) != value ? null : date;
   }
 
   bool _validPickedPhoto(PhotoAttachmentInput photo) {

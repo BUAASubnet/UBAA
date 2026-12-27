@@ -15,6 +15,7 @@ import '../../common/state_panel.dart';
 import '../../shared/layout/page_transition.dart' show uiIsRouteEnteringOf;
 import '../../shared/loading.dart' show LoadingPlaceholder;
 import '../../shared/refresh.dart' show PullToRefresh;
+import '../../shared/when.dart' show uiCampusNow, uiDay, uiWeekdayLabel;
 import '../../theme.dart';
 import '../../write/cgyy/draft.dart' show CgyyFormContext;
 import '../../write/cgyy/form.dart'

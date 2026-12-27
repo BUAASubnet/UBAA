@@ -41,12 +41,6 @@ bool _repairUnknown(Object error, UiError issue) =>
     issue.code == UbaaErrorCode.networkError ||
     issue.code == UbaaErrorCode.timeout;
 
-String _repairTwo(int value) => value.toString().padLeft(2, '0');
-String _repairMonth(DateTime date) =>
-    '${date.year.toString().padLeft(4, '0')}-${_repairTwo(date.month)}';
-String _repairDate(DateTime date) =>
-    '${_repairMonth(date)}-${_repairTwo(date.day)}';
-
 /// 随手拍独立页面：报修与咨询诉求放在同一列表，不参与首页后台刷新。
 class RepairView extends StatefulWidget {
   const RepairView({
@@ -155,13 +149,13 @@ class _RepairViewState extends State<RepairView> {
   RepairListQuery _currentQuery() => switch (_kind) {
     RepairKind.repair => RepairListQuery(
       kind: RepairKind.repair,
-      start: _repairMonth(_repairStart),
-      end: _repairMonth(_repairEnd),
+      start: uiFormatIsoMonth(_repairStart),
+      end: uiFormatIsoMonth(_repairEnd),
     ),
     RepairKind.request => RepairListQuery(
       kind: RepairKind.request,
-      start: _repairDate(_requestStart),
-      end: _repairDate(_requestEnd),
+      start: uiFormatIsoDate(_requestStart),
+      end: uiFormatIsoDate(_requestEnd),
     ),
   };
 

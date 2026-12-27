@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart' as selector;
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:ubaa_app/domain.dart';
 
@@ -233,21 +234,6 @@ final class SystemCloudPrintFiles {
   }
 }
 
-String _safeName(String name) {
-  var safe = name
-      .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f\x7f]'), '_')
-      .trim()
-      .replaceAll(RegExp(r'^[. ]+|[. ]+$'), '');
-  if (safe.isEmpty) safe = '扫描文档';
-  if (RegExp(
-    r'^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])(?:\.|$)',
-    caseSensitive: false,
-  ).hasMatch(safe)) {
-    safe = '_$safe';
-  }
-  return safe;
-}
-
 /// A local filesystem path from the desktop folder picker.
 final class LocalPrintDownloadFolder implements PrintDownloadFolder {
   const LocalPrintDownloadFolder(this.directory);
@@ -267,10 +253,9 @@ final class LocalPrintDownloadFolder implements PrintDownloadFolder {
     Future<void> Function(String outputPath) writeToPath,
     bool Function() current,
   ) async {
-    final safe = _safeName(name);
-    final dot = safe.lastIndexOf('.');
-    final base = dot > 0 ? safe.substring(0, dot) : safe;
-    final extension = dot > 0 ? safe.substring(dot) : '';
+    final safe = sanitizeFileName(name, fallback: '扫描文档');
+    final base = p.withoutExtension(safe);
+    final extension = p.extension(safe);
     for (var suffix = 0; suffix < 10000; suffix++) {
       if (!current()) throw _changed;
       final candidate = suffix == 0 ? safe : '$base ($suffix)$extension';
@@ -334,7 +319,7 @@ final class _NativePrintFolder implements PrintDownloadFolder {
       final savedName = await withAgendaFileCapability(
         _fileChannel.invokeMethod<String>('writeFolderFile', {
           'selection': token,
-          'name': _safeName(name),
+          'name': sanitizeFileName(name, fallback: '扫描文档'),
           'path': file.path,
         }),
       );

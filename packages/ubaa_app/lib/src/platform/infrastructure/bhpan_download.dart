@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:file_selector/file_selector.dart' as selector;
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:ubaa_app/domain.dart';
 
@@ -51,8 +52,8 @@ final class SystemBhpanFilePreviewer implements BhpanFilePreviewer {
         await folder.delete(recursive: true);
         return null;
       }
-      final safeName = name.replaceAll(RegExp(r'[\\/\r\n]'), '_').trim();
-      final path = '${folder.path}/${safeName.isEmpty ? 'preview' : safeName}';
+      final safeName = sanitizeFileName(name, fallback: 'preview');
+      final path = p.join(folder.path, safeName);
       return _PreviewDestination(path, folder);
     } on Object {
       if (folder != null && await folder.exists()) {
@@ -164,7 +165,11 @@ final class SystemBhpanFileSaver implements BhpanFileSaver {
           }
           return null;
         }
-        return _NativeDestination('${folder.path}/download', folder, selection);
+        return _NativeDestination(
+          p.join(folder.path, 'download'),
+          folder,
+          selection,
+        );
       }
       final path = selectLocation == null
           ? (await selector.getSaveLocation(suggestedName: name))?.path

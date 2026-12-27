@@ -1,11 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../shared/feedback.dart' show UbaaFeedback;
-import '../bhpan/format.dart' show bhpanBytes;
+import '../../shared/when.dart'
+    show
+        uiClock,
+        uiFormatIsoDate,
+        uiFormatIsoDateTime,
+        uiFormatShortDateTime,
+        uiWeekdayLabel;
 import '../spoc_classroom/classroom_format.dart' show mediaClock;
 import 'chat_file_delivery.dart';
 import 'chat_files.dart' show aiFileIcon;

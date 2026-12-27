@@ -4,13 +4,12 @@ extension _RepairFilters on _RepairViewState {
   String _rangeLabel() {
     if (_kind == RepairKind.repair) {
       String month(DateTime value) =>
-          '${value.year}/${_repairTwo(value.month)}';
+          uiFormatIsoMonth(value).replaceAll('-', '/');
       return _repairStart == _repairEnd
           ? month(_repairStart)
           : '${month(_repairStart)}–${month(_repairEnd)}';
     }
-    String date(DateTime value) =>
-        '${value.year}/${_repairTwo(value.month)}/${_repairTwo(value.day)}';
+    String date(DateTime value) => uiFormatIsoDate(value).replaceAll('-', '/');
     return '${date(_requestStart)}–${date(_requestEnd)}';
   }
 

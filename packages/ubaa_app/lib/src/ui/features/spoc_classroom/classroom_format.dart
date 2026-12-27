@@ -1,5 +1,7 @@
 import 'package:ubaa_app/domain.dart';
 
+import '../../shared/when.dart' show uiClock, uiWeekdayLabel;
+
 /// 课堂页的展示格式：时间、周次分组与状态说明。只做展示，不产生任何资格判断。
 
 DateTime sessionStart(ClassroomSessionSummary s) =>
@@ -8,16 +10,12 @@ DateTime sessionStart(ClassroomSessionSummary s) =>
 DateTime sessionEnd(ClassroomSessionSummary s) =>
     DateTime.fromMillisecondsSinceEpoch(s.endSecs * 1000);
 
-String _two(int v) => v.toString().padLeft(2, '0');
-
-String clockLabel(DateTime t) => '${_two(t.hour)}:${_two(t.minute)}';
+String clockLabel(DateTime t) => uiClock(t);
 
 String sessionTimeRange(ClassroomSessionSummary s) =>
     '${clockLabel(sessionStart(s))}–${clockLabel(sessionEnd(s))}';
 
-const _weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-
-String weekdayLabel(DateTime t) => _weekdays[t.weekday - 1];
+String weekdayLabel(DateTime t) => uiWeekdayLabel(t);
 
 final _period = RegExp(r'第([0-9,，、\-]+)节\s*$');
 
@@ -96,5 +94,7 @@ List<SessionWeekGroup> groupSessionsByWeek(
 String mediaClock(Duration d) {
   final total = d.inSeconds < 0 ? 0 : d.inSeconds;
   final h = total ~/ 3600, m = (total % 3600) ~/ 60, s = total % 60;
-  return h > 0 ? '$h:${_two(m)}:${_two(s)}' : '${_two(m)}:${_two(s)}';
+  final mm = m.toString().padLeft(2, '0');
+  final ss = s.toString().padLeft(2, '0');
+  return h > 0 ? '$h:$mm:$ss' : '$mm:$ss';
 }

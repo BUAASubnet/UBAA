@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 import 'package:ubaa_app/domain.dart';
 import 'chrome.dart';
-import 'format.dart';
 import '../../shared/dialogs/sheet.dart';
 import '../../shared/file_list/file_action_sheet.dart';
+import '../../shared/when.dart' show uiCampusDateTime;
 
 /// 条目可执行的操作；标签与图标只在这里维护。
 enum BhpanAction {
@@ -36,9 +37,8 @@ const _quick = [
 
 String bhpanTypeName(BhpanItem item) {
   if (item.isFolder) return '文件夹';
-  final name = item.name.toLowerCase();
-  final dot = name.lastIndexOf('.');
-  final ext = dot < 0 ? '' : name.substring(dot + 1);
+  final rawExt = p.extension(item.name).toLowerCase();
+  final ext = rawExt.isEmpty ? '' : rawExt.substring(1);
   return switch (ext) {
     'pdf' => 'PDF 文档',
     'doc' || 'docx' => 'Word 文档',
@@ -152,14 +152,14 @@ class _DetailsSheetState extends State<_DetailsSheet> {
       subtitle: bhpanTypeName(item),
       children: [
         if (!item.isFolder && item.bytes != null)
-          UiInfoRow(icon: Icons.data_usage, text: bhpanBytes(item.bytes!)),
+          UiInfoRow(icon: Icons.data_usage, text: formatByteSize(item.bytes!)),
         if (_size case final size?)
           FutureBuilder<BhpanSize>(
             future: size,
             builder: (context, snap) => UiInfoRow(
               icon: Icons.folder_copy_outlined,
               text: snap.hasData
-                  ? '${snap.data!.folders} 个文件夹、${snap.data!.files} 个文件，共 ${bhpanBytes(snap.data!.bytes)}'
+                  ? '${snap.data!.folders} 个文件夹、${snap.data!.files} 个文件，共 ${formatByteSize(snap.data!.bytes)}'
                   : snap.hasError
                   ? '暂时无法统计'
                   : '正在统计内容…',
@@ -168,12 +168,12 @@ class _DetailsSheetState extends State<_DetailsSheet> {
         if (item.modifiedAtTime != null)
           UiInfoRow(
             icon: Icons.update,
-            text: '修改于 ${bhpanDate(item.modifiedAtTime!)}',
+            text: '修改于 ${uiCampusDateTime(item.modifiedAtTime!)}',
           ),
         if (item.createdAtTime != null)
           UiInfoRow(
             icon: Icons.event_outlined,
-            text: '创建于 ${bhpanDate(item.createdAtTime!)}',
+            text: '创建于 ${uiCampusDateTime(item.createdAtTime!)}',
           ),
         if (widget.location case final location?)
           UiInfoRow(icon: Icons.folder_outlined, text: location),

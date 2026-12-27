@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 import '../../theme.dart';
 
 /// 文件类型图标与配色，仅按扩展名推断展示，不参与任何协议判断。
@@ -9,9 +10,8 @@ import '../../theme.dart';
   ColorScheme colors,
 ) {
   if (isFolder) return (Icons.folder_rounded, const Color(0xFFF2B53A));
-  final name = fileName.toLowerCase();
-  final dot = name.lastIndexOf('.');
-  final ext = dot < 0 ? '' : name.substring(dot + 1);
+  final rawExt = p.extension(fileName).toLowerCase();
+  final ext = rawExt.isEmpty ? '' : rawExt.substring(1);
   return switch (ext) {
     'pdf' => (Icons.picture_as_pdf_rounded, const Color(0xFFE5483B)),
     'doc' ||

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/app/navigation/shell_utility.dart';
 import 'package:ubaa_app/src/ui/common/error_card.dart' show UiDiagnosticsScope;
+import 'package:ubaa_app/src/ui/shared/text.dart' show uiFormatYuanCents;
 import 'package:ubaa_app/src/ui/features/dormitory/view.dart';
 import 'package:ubaa_app/src/ui/features/home/shortcuts.dart';
 import 'package:ubaa_app/src/ui/shared/loading.dart';
@@ -57,11 +58,11 @@ ReadResult<DormitorySnapshot> _fixture({
 );
 
 void main() {
-  test('dormitoryYuan 格式化正负金额与千分位', () {
-    expect(dormitoryYuan(0), '¥0.00');
-    expect(dormitoryYuan(5376), '¥53.76');
-    expect(dormitoryYuan(100000), '¥1,000.00');
-    expect(dormitoryYuan(-50), '-¥0.50');
+  test('uiFormatYuanCents 格式化正负金额与千分位', () {
+    expect(uiFormatYuanCents(0), '¥0.00');
+    expect(uiFormatYuanCents(5376), '¥53.76');
+    expect(uiFormatYuanCents(100000), '¥1,000.00');
+    expect(uiFormatYuanCents(-50), '-¥0.50');
   });
 
   testWidgets('宿舍页展示位置、两类电表及估算金额所用的四位小数电价', (tester) async {

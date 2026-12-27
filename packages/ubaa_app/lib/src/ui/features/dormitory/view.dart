@@ -10,9 +10,9 @@ import '../../common/state_panel.dart';
 import '../../shared/loading.dart';
 import '../../shared/refresh.dart';
 import '../../shared/sync_status.dart' show uiIsTouchPlatform;
+import '../../shared/text.dart' show uiFormatYuanCents;
 import '../../theme.dart';
 
-final _thousandsPattern = RegExp(r'\B(?=(\d{3})+$)');
 const _cardGap = 12.0;
 const _wideMetersBreakpoint = 600.0;
 const _meterCoverageReasons = {
@@ -32,20 +32,8 @@ bool _showMeterCoverageHint(UiError? error) =>
     error?.diagnostic?.stage == 'meter_match' &&
     _meterCoverageReasons.contains(error?.diagnostic?.reason);
 
-/// 将整数分格式化为人民币展示金额，保留符号与千分位。
-String dormitoryYuan(int cents) {
-  final negative = cents < 0;
-  final abs = cents.abs();
-  final whole = (abs ~/ 100).toString().replaceAllMapped(
-    _thousandsPattern,
-    (_) => ',',
-  );
-  final fraction = (abs % 100).toString().padLeft(2, '0');
-  return '${negative ? '-' : ''}¥$whole.$fraction';
-}
-
 String _unitPrice(int tenThousandths) {
-  final cents = dormitoryYuan(tenThousandths ~/ 100);
+  final cents = uiFormatYuanCents(tenThousandths ~/ 100);
   final remainder = tenThousandths % 100;
   if (remainder == 0) return cents;
   final extra = remainder % 10 == 0
@@ -514,7 +502,7 @@ class _MeterCard extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              '参考金额 ${dormitoryYuan(meter.referenceAmountCents)}',
+              '参考金额 ${uiFormatYuanCents(meter.referenceAmountCents)}',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: colors.onSurfaceVariant,
                 fontFeatures: const [FontFeature.tabularFigures()],

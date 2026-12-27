@@ -81,7 +81,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2026-11-12 12:00'), findsOneWidget);
     expect(find.text('2026-11-12 12:01'), findsNWidgets(2));
-    expect(find.text('6.0 KiB'), findsOneWidget);
+    expect(find.text('6.0 KB'), findsOneWidget);
     await tester.longPress(find.text('2026-11-12 12:00'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('下载'));

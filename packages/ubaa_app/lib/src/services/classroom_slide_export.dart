@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show PanicException;
+import 'package:path/path.dart' as p;
 import 'package:ubaa_bindings/ubaa_bindings.dart'
     as rust
     show
@@ -314,12 +315,8 @@ final class _BridgeClassroomSlideExportSession
 }
 
 String _sanitizePdfName(String raw) {
-  final cleaned = raw
-      .replaceAll(RegExp(r'[\\/\r\n:<>\"|?*]'), '_')
-      .trim()
-      .replaceAll(RegExp(r'^\.+'), '');
-  final base = cleaned.isEmpty ? '课堂PPT' : cleaned;
-  return base.toLowerCase().endsWith('.pdf') ? base : '$base.pdf';
+  final base = sanitizeFileName(raw, fallback: '课堂PPT');
+  return p.extension(base).toLowerCase() == '.pdf' ? base : '$base.pdf';
 }
 
 Future<void> _deleteDirSafely(Directory directory) async {

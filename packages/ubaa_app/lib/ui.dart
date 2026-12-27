@@ -19,7 +19,7 @@ export 'src/ui/features/course_hub/pages.dart';
 export 'src/ui/features/coursework/spoc_classroom_access.dart';
 export 'src/ui/features/coursework/spoc_files_access.dart';
 export 'src/ui/features/coursework/course_files_view.dart'
-    show CourseFilesView, uiCourseFileIcon, uiFileSize;
+    show CourseFilesView, uiCourseFileIcon;
 export 'src/ui/widgets.dart';
 export 'src/ui/app/account/account_scope.dart';
 export 'src/ui/shared/feature_catalog.dart' show UiDestination;

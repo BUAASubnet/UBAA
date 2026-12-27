@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../common/tag.dart';
-import '../../shared/when.dart' show uiCampusNow, uiDay, uiParseCampusTime;
+import '../../shared/when.dart'
+    show uiCampusNow, uiClock, uiDay, uiParseCampusTime;
 
 String uiBykcStatusLabel(BykcCourseStatus status) => switch (status) {
   BykcCourseStatus.preview => '预告',
@@ -49,8 +50,7 @@ String uiBykcPassLabel(int? value) => switch (value) {
 String uiBykcDate(String value) {
   final date = DateTime.tryParse(value.trim());
   if (date == null || date.isUtc) return value.trim();
-  String two(int value) => value.toString().padLeft(2, '0');
-  return '${uiDay(date)} ${two(date.hour)}:${two(date.minute)}';
+  return '${uiDay(date)} ${uiClock(date)}';
 }
 
 String? uiBykcRange(String? start, String? end) {
@@ -67,8 +67,7 @@ String? uiBykcRange(String? start, String? end) {
       a.year == b.year &&
       a.month == b.month &&
       a.day == b.day) {
-    String two(int value) => value.toString().padLeft(2, '0');
-    return '${uiBykcDate(begin)}–${two(b.hour)}:${two(b.minute)}';
+    return '${uiBykcDate(begin)}–${uiClock(b)}';
   }
   return '${uiBykcDate(begin)}–${uiBykcDate(finish)}';
 }

@@ -49,9 +49,11 @@ Future<String?> _defaultTlsCaFile() async {
 Future<String> writeBundledTlsCaFile(Directory temporaryDirectory) async {
   final data = await rootBundle.load(_tlsCaAsset);
   final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-  final directory = Directory('${temporaryDirectory.path}/ubaa_tls');
+  final directory = Directory.fromUri(
+    temporaryDirectory.uri.resolve('ubaa_tls/'),
+  );
   await directory.create(recursive: true);
-  final file = File('${directory.path}/cacert.pem');
+  final file = File.fromUri(directory.uri.resolve('cacert.pem'));
   if (!await file.exists() || !listEquals(await file.readAsBytes(), bytes)) {
     await file.writeAsBytes(bytes, flush: true);
   }

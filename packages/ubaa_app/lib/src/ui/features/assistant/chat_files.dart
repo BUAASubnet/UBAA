@@ -1,14 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 import 'package:ubaa_app/domain.dart';
 
 import '../../shared/feedback.dart' show UbaaFeedback;
-import '../bhpan/format.dart' show bhpanBytes;
 
 IconData aiFileIcon(String name, {bool isFolder = false}) {
   if (isFolder) return Icons.folder_outlined;
-  final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+  final rawExt = p.extension(name).toLowerCase();
+  final ext = rawExt.isEmpty ? '' : rawExt.substring(1);
   return switch (ext) {
     'pdf' => Icons.picture_as_pdf_outlined,
     'doc' || 'docx' => Icons.description_outlined,
@@ -28,7 +29,7 @@ IconData aiFileIcon(String name, {bool isFolder = false}) {
 }
 
 String? aiFileSizeLabel(int? sizeBytes, String? sizeText) {
-  if (sizeBytes != null && sizeBytes >= 0) return bhpanBytes(sizeBytes);
+  if (sizeBytes != null && sizeBytes >= 0) return formatByteSize(sizeBytes);
   final text = sizeText?.trim();
   return text != null && text.isNotEmpty ? text : null;
 }

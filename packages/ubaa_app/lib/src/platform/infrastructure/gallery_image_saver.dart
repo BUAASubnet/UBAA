@@ -4,6 +4,8 @@ import 'package:file_selector/file_selector.dart' as selector;
 import 'package:gal/gal.dart';
 import 'package:flutter/services.dart'
     show MethodChannel, MissingPluginException, PlatformException;
+import 'package:mime/mime.dart';
+import 'package:path/path.dart' as p;
 
 import '../media.dart';
 
@@ -151,56 +153,49 @@ final class DesktopGalleryImageSaver implements GalleryImageSaver {
   }
 }
 
-const _knownImageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+const _knownImageExtensions = {'.png', '.jpg', '.jpeg', '.webp', '.gif'};
 
-String _stripImageExtension(String name) {
-  final lower = name.toLowerCase();
-  for (final ext in _knownImageExtensions) {
-    if (lower.endsWith(ext)) return name.substring(0, name.length - ext.length);
-  }
-  return name;
-}
+String _stripImageExtension(String name) =>
+    _knownImageExtensions.contains(p.extension(name).toLowerCase())
+    ? p.withoutExtension(name)
+    : name;
 
 ({String mimeType, selector.XTypeGroup group}) _desktopImageFormat(
   String name,
 ) {
-  final lower = name.toLowerCase();
-  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
-    return (
-      mimeType: 'image/jpeg',
+  final mime = lookupMimeType(name);
+  return switch (mime) {
+    'image/jpeg' => (
+      mimeType: mime!,
       group: const selector.XTypeGroup(
         label: 'JPEG 图片',
         extensions: ['jpg', 'jpeg'],
         uniformTypeIdentifiers: ['public.jpeg'],
       ),
-    );
-  }
-  if (lower.endsWith('.webp')) {
-    return (
-      mimeType: 'image/webp',
+    ),
+    'image/webp' => (
+      mimeType: mime!,
       group: const selector.XTypeGroup(
         label: 'WebP 图片',
         extensions: ['webp'],
         uniformTypeIdentifiers: ['org.webmproject.webp'],
       ),
-    );
-  }
-  if (lower.endsWith('.gif')) {
-    return (
-      mimeType: 'image/gif',
+    ),
+    'image/gif' => (
+      mimeType: mime!,
       group: const selector.XTypeGroup(
         label: 'GIF 图片',
         extensions: ['gif'],
         uniformTypeIdentifiers: ['com.compuserve.gif'],
       ),
-    );
-  }
-  return (
-    mimeType: 'image/png',
-    group: const selector.XTypeGroup(
-      label: 'PNG 图片',
-      extensions: ['png'],
-      uniformTypeIdentifiers: ['public.png'],
     ),
-  );
+    _ => (
+      mimeType: 'image/png',
+      group: const selector.XTypeGroup(
+        label: 'PNG 图片',
+        extensions: ['png'],
+        uniformTypeIdentifiers: ['public.png'],
+      ),
+    ),
+  };
 }

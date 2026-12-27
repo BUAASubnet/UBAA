@@ -202,12 +202,6 @@ String _dateTime(String date, String time) {
   return t == null ? '$day $time' : '$day ${t[1]}:${t[2]}';
 }
 
-String _bytes(int n) => n >= 1024 * 1024
-    ? '${(n / (1024 * 1024)).toStringAsFixed(1)} MiB'
-    : n >= 1024
-    ? '${(n / 1024).toStringAsFixed(1)} KiB'
-    : '$n B';
-
 class _Help extends StatelessWidget {
   const _Help();
 

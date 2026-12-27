@@ -11,7 +11,6 @@ import '../../common/state_panel.dart' show UiStatePanel;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
 import '../../shared/sync_status.dart' show uiIsTouchPlatformName;
 import '../../shared/text.dart' show uiNonBlank;
-import '../bhpan/format.dart' show bhpanBytes;
 import '../coursework/spoc_classroom_access.dart'
     show SpocClassroomAccess, ClassroomPlayer, ClassroomPlayerCapability;
 import 'classroom_format.dart';
@@ -672,7 +671,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
     if (!mounted || receipt == null) return;
     UbaaFeedback.show(
       context,
-      '已保存 ${receipt.fileName}（${bhpanBytes(receipt.byteLen)}）',
+      '已保存 ${receipt.fileName}（${formatByteSize(receipt.byteLen)}）',
       kind: UbaaFeedbackKind.success,
     );
   }

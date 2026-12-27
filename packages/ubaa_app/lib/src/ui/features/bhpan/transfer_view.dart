@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import 'format.dart';
 
 const _finished = {
   BhpanTransferPhase.completed,
@@ -59,7 +58,7 @@ class BhpanProgressTile extends StatelessWidget {
       bhpanPhaseText(phase),
       if (moving && ratio != null) '${(ratio * 100).round()}%',
       if (moving && progress.total > 0)
-        '${bhpanBytes(progress.bytes)} / ${bhpanBytes(progress.total)}',
+        '${formatByteSize(progress.bytes)} / ${formatByteSize(progress.total)}',
     ].join(' · ');
     final (icon, tint) = switch (phase) {
       BhpanTransferPhase.completed => (Icons.check_circle, colors.primary),

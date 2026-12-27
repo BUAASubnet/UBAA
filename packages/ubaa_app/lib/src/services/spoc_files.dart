@@ -28,6 +28,7 @@ final class SpocFilesDelivery {
     current,
     file.name,
     (path) => service.downloadCourseFile(file, path),
+    fallback: '课程文件',
   );
 
   Future<SpocDownloadReceipt?> downloadCourseZip(
@@ -53,13 +54,13 @@ final class SpocFilesDelivery {
   Future<SpocDownloadReceipt?> _save(
     bool Function() current,
     String name,
-    Future<ReadResult<SpocDownloadReceipt>> Function(String path) run,
-  ) async {
+    Future<ReadResult<SpocDownloadReceipt>> Function(String path) run, {
+    String fallback = '作业文件',
+  }) async {
     if (!current()) return null;
-    // 上游文件名只用于建议名，去掉分隔符后再交给系统保存面板。
-    final suggested = name.replaceAll(RegExp(r'[\\/\r\n]'), '_').trim();
+    // 上游文件名只用于建议名，清洗后再交给系统保存面板。
     final destination = await saver.select(
-      suggested.isEmpty ? '作业文件' : suggested,
+      sanitizeFileName(name, fallback: fallback),
       current,
     );
     if (destination == null) return null;

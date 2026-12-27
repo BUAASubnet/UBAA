@@ -1,13 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 import 'package:ubaa_app/domain.dart';
 
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
-import '../bhpan/format.dart' show bhpanBytes;
 import 'chat_files.dart' show aiFileIcon, aiFileSizeLabel;
-
-final _unsafeNamePattern = RegExp(r'[\\/\r\n]');
 
 /// 对话流中的非阻塞文件交付卡：宿主异步执行保存/预览与进度取消，不阻塞 AI 对话。
 class ChatFileDeliveryCard extends StatefulWidget {
@@ -55,9 +53,8 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
   bool _current(int runId) => mounted && _runId == runId;
 
   String _suggestedName(AiFileDeliveryItem item) {
-    final cleaned = item.name.replaceAll(_unsafeNamePattern, '_').trim();
-    final base = cleaned.isEmpty ? '下载文件' : cleaned;
-    return item.isFolder && !base.toLowerCase().endsWith('.zip')
+    final base = sanitizeFileName(item.name, fallback: '下载文件');
+    return item.isFolder && p.extension(base).toLowerCase() != '.zip'
         ? '$base.zip'
         : base;
   }
@@ -133,7 +130,7 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
       if (!_current(runId)) return;
       await destination.deliver(() => _current(runId));
       if (!_current(runId)) return;
-      final sizeLabel = bhpanBytes(receipt.bytes);
+      final sizeLabel = formatByteSize(receipt.bytes);
       final doneText = preview
           ? '已打开 $suggested'
           : '已保存 $suggested（$sizeLabel）';
@@ -246,7 +243,7 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
       if (!_current(runId)) return;
       if (savedCount > 0) {
         final summary =
-            '已保存 $savedCount/${chosen.length} 个文件（${bhpanBytes(totalBytes)}）';
+            '已保存 $savedCount/${chosen.length} 个文件（${formatByteSize(totalBytes)}）';
         setState(() {
           _statusMessage = summary;
           _statusError = false;
@@ -312,7 +309,7 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
       await destination.deliver(() => _current(runId));
       if (!_current(runId)) return;
       final summary =
-          '已打包保存 ${chosen.length} 项为 $zipName（${bhpanBytes(receipt.bytes)}）';
+          '已打包保存 ${chosen.length} 项为 $zipName（${formatByteSize(receipt.bytes)}）';
       setState(() {
         _statusMessage = summary;
         _statusError = false;
@@ -581,8 +578,8 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
         : null;
     final bytesText = progress != null && progress.bytes > 0
         ? (progress.total > 0
-              ? '${bhpanBytes(progress.bytes)} / ${bhpanBytes(progress.total)}'
-              : bhpanBytes(progress.bytes))
+              ? '${formatByteSize(progress.bytes)} / ${formatByteSize(progress.total)}'
+              : formatByteSize(progress.bytes))
         : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

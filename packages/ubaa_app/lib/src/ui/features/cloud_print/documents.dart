@@ -546,7 +546,7 @@ class _DocumentsState extends State<_Documents> {
         if (file.copies case final copies?) '$copies 份',
       ],
       if (entry.totalBytes case final bytes?)
-        _bytes(bytes)
+        formatByteSize(bytes)
       else if (widget.scans)
         '大小未知',
       if (file.expired) '已过期',

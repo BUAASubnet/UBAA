@@ -514,7 +514,7 @@ class _UnifiedUpdateDialogState extends State<_UnifiedUpdateDialog> {
     final notes = state.update?.releaseNotes?.trim();
     final sizeText = state.asset == null
         ? null
-        : uiFormatByteSize(state.asset!.sizeBytes);
+        : formatByteSize(state.asset!.sizeBytes);
     final metaParts = <String>[
       if (_currentVersion != null && _currentVersion!.isNotEmpty)
         '当前 $_currentVersion',
@@ -700,7 +700,7 @@ class _UnifiedUpdateDialogState extends State<_UnifiedUpdateDialog> {
                   verifying
                       ? '正在核对安装包完整性…'
                       : state.totalBytes > 0
-                      ? '${uiFormatByteSize(state.downloadedBytes)} / ${uiFormatByteSize(state.totalBytes)}'
+                      ? '${formatByteSize(state.downloadedBytes)} / ${formatByteSize(state.totalBytes)}'
                       : '准备下载…',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.onSurfaceVariant,

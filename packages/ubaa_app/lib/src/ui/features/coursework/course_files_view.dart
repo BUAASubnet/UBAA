@@ -223,7 +223,7 @@ class _CourseFilesViewState extends State<CourseFilesView> {
 
   void _saved(SpocDownloadReceipt receipt) => UbaaFeedback.show(
     context,
-    '已保存 ${receipt.fileName}（${uiFileSize(receipt.byteLen)}）',
+    '已保存 ${receipt.fileName}（${formatByteSize(receipt.byteLen)}）',
     kind: UbaaFeedbackKind.success,
   );
 
@@ -709,13 +709,3 @@ IconData uiCourseFileIcon(String? extension) =>
       'mp4' || 'mov' => Icons.movie_outlined,
       _ => Icons.insert_drive_file_outlined,
     };
-
-/// 文件大小展示（下载回执用真实字节数，列表里的文本是学校给的取整值）。
-String uiFileSize(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  if (bytes < 1024 * 1024 * 1024) {
-    return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
-  }
-  return '${(bytes / 1024 / 1024 / 1024).toStringAsFixed(2)} GB';
-}

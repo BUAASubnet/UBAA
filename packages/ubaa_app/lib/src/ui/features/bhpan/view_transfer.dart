@@ -1,7 +1,5 @@
 part of 'view.dart';
 
-final _unsafeFilenamePattern = RegExp(r'[\\/\r\n]');
-
 /// 上传与下载：共用传输卡片，账号或位置变化后旧任务不得继续交付。
 extension _BhpanTransfers on _BhpanViewState {
   Future<void> Function() _track(
@@ -155,11 +153,10 @@ extension _BhpanTransfers on _BhpanViewState {
         _loading)
       return;
     final generation = _generation, activity = Object();
-    final base = items.length == 1
-        ? items.single.name.replaceAll(_unsafeFilenamePattern, '_')
-        : '云盘下载';
     final batch = items.length != 1 || items.single.isFolder;
-    final name = base.trim().isEmpty ? '云盘下载' : base;
+    final name = items.length == 1
+        ? sanitizeFileName(items.single.name, fallback: '云盘下载')
+        : '云盘下载';
     final suggested = batch ? '$name.zip' : name;
     BhpanDownloadDestination? destination;
     BhpanTransferTask? task;
@@ -200,7 +197,7 @@ extension _BhpanTransfers on _BhpanViewState {
       if (_current(generation)) {
         if (!preview)
           _notify(
-            '已保存 $suggested（${bhpanBytes(receipt.bytes)}）',
+            '已保存 $suggested（${formatByteSize(receipt.bytes)}）',
             UbaaFeedbackKind.success,
           );
         _update(

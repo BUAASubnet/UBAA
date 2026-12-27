@@ -4,6 +4,7 @@ import 'package:ubaa_app/src/ui/theme.dart';
 import '../../common/section.dart';
 import '../../common/error_card.dart' show uiErrorDetailsAction;
 import '../../shared/text.dart' show uiNonBlank;
+import '../../shared/when.dart' show uiClock;
 import '../../shared/layout/rail_identity.dart' show UiUserAvatar;
 
 /// “我的”：身份、校园账户与校园网流量。
@@ -453,8 +454,7 @@ class _MetricsPanel extends StatelessWidget {
 /// 上次更新时间，按本机时区显示为“11月26日 16:10”。
 String _stamp(DateTime at) {
   final local = at.toLocal();
-  String two(int v) => v.toString().padLeft(2, '0');
-  return '${local.month}月${local.day}日 ${two(local.hour)}:${two(local.minute)}';
+  return '${local.month}月${local.day}日 ${uiClock(local)}';
 }
 
 class _MetricTile extends StatelessWidget {

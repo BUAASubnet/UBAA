@@ -1,10 +1,11 @@
-import 'package:clock/clock.dart' show clock;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/dialogs/form_page.dart';
+import '../../shared/when.dart'
+    show uiCampusNow, uiFormatIsoDateTime, uiFullDay;
 
 export 'package:ubaa_app/domain.dart' show bhpanNeverExpires;
 
@@ -31,12 +32,8 @@ enum _Expiry { never, day, week, month, custom }
 
 enum _PasswordMode { keep, change, none }
 
-String _campusRfc3339(DateTime campus) {
-  String two(int v) => v.toString().padLeft(2, '0');
-  return '${campus.year}-${two(campus.month)}-${two(campus.day)}T${two(campus.hour)}:${two(campus.minute)}:${two(campus.second)}+08:00';
-}
-
-DateTime _campusNow() => clock.now().toUtc().add(const Duration(hours: 8));
+String _campusRfc3339(DateTime campus) =>
+    '${uiFormatIsoDateTime(campus)}+08:00';
 
 class _ShareForm extends StatefulWidget {
   const _ShareForm({
@@ -88,7 +85,7 @@ class _ShareFormState extends State<_ShareForm> {
     if (raw != null && raw != bhpanNeverExpires) {
       final time = DateTime.tryParse(raw);
       if (time != null) {
-        final campus = time.toUtc().add(const Duration(hours: 8));
+        final campus = homeCampusTime(time);
         _expiry = _Expiry.custom;
         _customDay = DateTime(campus.year, campus.month, campus.day);
       }
@@ -103,7 +100,7 @@ class _ShareFormState extends State<_ShareForm> {
   }
 
   String? get _expiresAt {
-    final now = _campusNow();
+    final now = uiCampusNow();
     DateTime endOf(DateTime day) =>
         DateTime(day.year, day.month, day.day, 23, 59, 59);
     return switch (_expiry) {
@@ -117,7 +114,7 @@ class _ShareFormState extends State<_ShareForm> {
   }
 
   Future<void> _pickDay() async {
-    final now = _campusNow();
+    final now = uiCampusNow();
     final today = DateTime(now.year, now.month, now.day);
     final picked = await showDatePicker(
       context: context,
@@ -281,7 +278,7 @@ class _ShareFormState extends State<_ShareForm> {
                 label: Text(
                   day == null || _expiry != _Expiry.custom
                       ? '自定义'
-                      : '${day.year}年${day.month}月${day.day}日',
+                      : uiFullDay(day),
                 ),
                 selected: _expiry == _Expiry.custom,
                 onSelected: (_) => _pickDay(),

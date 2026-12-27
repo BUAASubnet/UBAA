@@ -133,12 +133,10 @@ extension CgyyReservationChoices on CgyyReservationFlowState {
   String _dateLabel(String value) {
     final date = _parseDay(value);
     if (date == null) return value;
-    final now = homeCampusTime(clock.now());
+    final now = uiCampusNow();
     final today =
         date.year == now.year && date.month == now.month && date.day == now.day;
-    const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-    final prefix = date.year == now.year ? '' : '${date.year}年';
-    return '$prefix${date.month}月${date.day}日 ${today ? '今天' : weekdays[date.weekday - 1]}';
+    return '${uiDay(date, now: now)} ${today ? '今天' : uiWeekdayLabel(date)}';
   }
 }
 

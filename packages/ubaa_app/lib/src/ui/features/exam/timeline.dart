@@ -7,6 +7,7 @@ import '../../shared/academic_fields.dart' show AcademicInfo;
 import '../../shared/dialogs/sheet.dart'
     show UiInfoRow, UiSheetBody, showUiSheet;
 import '../../shared/text.dart' show uiNonBlank, uiTimeRange;
+import '../../shared/when.dart' show uiCampusNow, uiWeekdayLabel;
 import '../../theme.dart';
 
 class ExamTimeline extends StatefulWidget {
@@ -335,8 +336,7 @@ Future<void> uiShowExamDetails(
 
 /// 日期下的星期与倒计时，分两行显示，例如“周五/明天”。
 String _examDayHint(DateTime date, bool finished) {
-  const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-  final now = homeCampusTime(clock.now());
+  final now = uiCampusNow();
   final days = DateTime(
     date.year,
     date.month,
@@ -350,5 +350,5 @@ String _examDayHint(DateTime date, bool finished) {
           2 => '后天',
           _ => '$days天后',
         };
-  return [weekdays[date.weekday - 1], ?relative].join('\n');
+  return [uiWeekdayLabel(date), ?relative].join('\n');
 }

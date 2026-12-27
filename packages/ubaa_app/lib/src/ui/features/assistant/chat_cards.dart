@@ -1,9 +1,8 @@
 part of 'chat_task.dart';
 
-final _when = DateFormat('MM-dd HH:mm');
 String _fetched(int ms) =>
-    _when.format(campusDate(DateTime.fromMillisecondsSinceEpoch(ms)));
-String _at(AgendaTime time) => _when.format(agendaValue(time)!);
+    uiFormatShortDateTime(campusDate(DateTime.fromMillisecondsSinceEpoch(ms)));
+String _at(AgendaTime time) => uiFormatShortDateTime(agendaValue(time)!);
 String _timeRange(AgendaTime? start, AgendaTime? end) {
   if (start == null) return end == null ? '' : '截至 ${_at(end)}';
   final from = _at(start);
@@ -12,23 +11,14 @@ String _timeRange(AgendaTime? start, AgendaTime? end) {
   return '$from–${from.substring(0, 5) == to.substring(0, 5) ? to.substring(6) : to}';
 }
 
-const _weekdays = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-
 DateTime? _parseBeijingStamp(String? raw) {
   if (raw == null || raw.trim().isEmpty) return null;
   final normalized = raw.trim().replaceFirst(' ', 'T');
   return DateTime.tryParse(normalized);
 }
 
-String _formatDateLabel(DateTime dt) {
-  final month = dt.month.toString().padLeft(2, '0');
-  final day = dt.day.toString().padLeft(2, '0');
-  final weekday = _weekdays[dt.weekday];
-  return '$month-$day $weekday';
-}
-
-String _formatClock(DateTime dt) =>
-    '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+String _formatDateLabel(DateTime dt) =>
+    '${uiFormatIsoDate(dt).substring(5)} ${uiWeekdayLabel(dt)}';
 
 /// 将待办/日程提案格式化为人类可读的中文时间，绝不暴露原始 ISO 字符串。
 String formatAgendaProposalTime(AiAgendaProposal proposal) {
@@ -40,7 +30,7 @@ String formatAgendaProposalTime(AiAgendaProposal proposal) {
       final prev = start.subtract(const Duration(days: 1));
       return '截止 ${_formatDateLabel(prev)} 24:00（${_formatDateLabel(start)} 00:00）';
     }
-    return '截止 ${_formatDateLabel(start)} ${_formatClock(start)}';
+    return '截止 ${_formatDateLabel(start)} ${uiClock(start)}';
   }
   if (proposal.allDay && start != null) {
     if (end != null) {
@@ -55,26 +45,18 @@ String formatAgendaProposalTime(AiAgendaProposal proposal) {
     return '${_formatDateLabel(start)} 全天';
   }
   if (start == null) return '';
-  if (end == null) return '${_formatDateLabel(start)} ${_formatClock(start)}';
+  if (end == null) return '${_formatDateLabel(start)} ${uiClock(start)}';
   final sameDay =
       start.year == end.year &&
       start.month == end.month &&
       start.day == end.day;
   if (sameDay) {
-    return '${_formatDateLabel(start)} ${_formatClock(start)}–${_formatClock(end)}';
+    return '${_formatDateLabel(start)} ${uiClock(start)}–${uiClock(end)}';
   }
-  return '${_formatDateLabel(start)} ${_formatClock(start)} 至 ${_formatDateLabel(end)} ${_formatClock(end)}';
+  return '${_formatDateLabel(start)} ${uiClock(start)} 至 ${_formatDateLabel(end)} ${uiClock(end)}';
 }
 
-String formatBeijingStamp(DateTime dt) {
-  final y = dt.year.toString().padLeft(4, '0');
-  final m = dt.month.toString().padLeft(2, '0');
-  final d = dt.day.toString().padLeft(2, '0');
-  final hh = dt.hour.toString().padLeft(2, '0');
-  final mm = dt.minute.toString().padLeft(2, '0');
-  final ss = dt.second.toString().padLeft(2, '0');
-  return '$y-$m-${d}T$hh:$mm:$ss';
-}
+String formatBeijingStamp(DateTime dt) => uiFormatIsoDateTime(dt);
 
 void showReadCardsSheet(
   BuildContext context,

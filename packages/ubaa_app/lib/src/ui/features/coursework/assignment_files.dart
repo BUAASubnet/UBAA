@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
 import '../../shared/text.dart' show uiNonBlank;
-import 'course_files_view.dart' show uiCourseFileIcon, uiFileSize;
+import 'course_files_view.dart' show uiCourseFileIcon;
 import 'spoc_files_access.dart';
 
 /// 作业附件与本人已提交文件：只读取与下载，不发起任何提交。
@@ -82,7 +82,7 @@ class _FileRowState extends State<_FileRow> {
       if (receipt != null) {
         UbaaFeedback.show(
           context,
-          '已保存 ${receipt.fileName}（${uiFileSize(receipt.byteLen)}）',
+          '已保存 ${receipt.fileName}（${formatByteSize(receipt.byteLen)}）',
           kind: UbaaFeedbackKind.success,
         );
       }

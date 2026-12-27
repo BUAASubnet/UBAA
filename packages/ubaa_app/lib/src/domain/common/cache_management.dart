@@ -1,19 +1,15 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
     show BridgeCacheUsage, CacheError;
 
+import 'file_format.dart';
+
 export 'package:ubaa_bindings/ubaa_bindings.dart'
     show BridgeCacheUsage, CacheError;
 
 extension BridgeCacheUsageX on BridgeCacheUsage {
   int get totalBytes => contentBytes + databaseBytes;
 
-  String get formattedDatabaseBytes => formatCacheBytes(databaseBytes);
-}
-
-String formatCacheBytes(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  String get formattedDatabaseBytes => formatByteSize(databaseBytes);
 }
 
 /// 返回此结果即表示内容清除已提交；空间回收故障不能伪装为事务失败。

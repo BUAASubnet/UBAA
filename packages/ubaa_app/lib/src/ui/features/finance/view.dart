@@ -10,25 +10,14 @@ import '../../shared/dialogs/sheet.dart';
 import '../../shared/loading.dart';
 import '../../shared/refresh.dart';
 import '../../shared/sync_status.dart' show uiIsTouchPlatform;
-import '../../shared/text.dart' show uiNonBlank;
+import '../../shared/text.dart' show uiFormatYuanCents, uiNonBlank;
 import '../../shared/when.dart' show uiClock, uiDay, uiCampusNow;
 import '../../theme.dart';
 part 'list.dart';
 
-final _thousandsPattern = RegExp(r'\B(?=(\d{3})+$)');
-
 /// 金额以整数分保存，显示时补千分位与两位小数；缺失显示破折号，零值照常显示。
-String financeYuan(int? cents) {
-  if (cents == null) return '—';
-  final negative = cents < 0;
-  final abs = cents.abs();
-  final whole = (abs ~/ 100).toString().replaceAllMapped(
-    _thousandsPattern,
-    (_) => ',',
-  );
-  final fraction = (abs % 100).toString().padLeft(2, '0');
-  return '${negative ? '-' : ''}¥$whole.$fraction';
-}
+String financeYuan(int? cents) =>
+    cents == null ? '—' : uiFormatYuanCents(cents);
 
 const _noBankNote = '记录来自财务系统的收入查询信息，实际到账以银行为准。';
 const _privateBalanceNote = '记录来自财务系统的报销查询信息，实际到账以银行为准。';

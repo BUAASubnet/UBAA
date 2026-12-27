@@ -564,7 +564,7 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
     final picked = _pickedFiles[index];
     final extError = _fileExtensionError(index, fw);
     final sourceSizeText = fw.sourceSize != null
-        ? bhpanBytes(fw.sourceSize!)
+        ? formatByteSize(fw.sourceSize!)
         : null;
     final resolvedRename =
         fw.resolvedName != null &&
@@ -1095,7 +1095,7 @@ class _AgendaEditSheetState extends State<_AgendaEditSheet> {
                 contentPadding: EdgeInsets.zero,
                 title: Text(isTask ? '截止时间' : '开始时间'),
                 subtitle: Text(
-                  '${_formatDateLabel(_start)} ${_allDay && !isTask ? '00:00' : _formatClock(_start)}',
+                  '${_formatDateLabel(_start)} ${_allDay && !isTask ? '00:00' : uiClock(_start)}',
                 ),
                 trailing: const Icon(Icons.schedule_outlined),
                 onTap: () => _pickDateTime(isEnd: false),
@@ -1107,7 +1107,7 @@ class _AgendaEditSheetState extends State<_AgendaEditSheet> {
                   subtitle: Text(
                     _end == null
                         ? '未设置'
-                        : '${_formatDateLabel(_end!)} ${_allDay ? '00:00' : _formatClock(_end!)}',
+                        : '${_formatDateLabel(_end!)} ${_allDay ? '00:00' : uiClock(_end!)}',
                   ),
                   trailing: const Icon(Icons.schedule_outlined),
                   onTap: () => _pickDateTime(isEnd: true),

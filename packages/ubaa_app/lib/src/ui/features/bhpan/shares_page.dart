@@ -11,6 +11,7 @@ import '../../shared/dialogs/sheet.dart';
 import '../../shared/feedback.dart';
 import '../../shared/refresh.dart';
 import '../../shared/loading.dart';
+import '../../shared/when.dart' show uiClock, uiFullDay;
 import '../../common/state_panel.dart';
 
 /// 有效期的展示文字；过期时第二项为 true。
@@ -22,11 +23,9 @@ import '../../common/state_panel.dart';
   if (raw == bhpanNeverExpires) return ('长期有效', false);
   final time = DateTime.tryParse(raw);
   if (time == null) return ('有效期未知', false);
-  final local = time.toUtc().add(const Duration(hours: 8));
-  final date = '${local.year}年${local.month}月${local.day}日';
-  final text = withTime
-      ? '$date ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}'
-      : date;
+  final local = homeCampusTime(time);
+  final date = uiFullDay(local);
+  final text = withTime ? '$date ${uiClock(local)}' : date;
   return time.isBefore(now ?? clock.now())
       ? ('已于$text过期', true)
       : ('$text到期', false);

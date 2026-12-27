@@ -1,28 +1,25 @@
-import 'package:clock/clock.dart' show clock;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../shared/file_list/file_tile.dart';
-import 'format.dart';
+import '../../shared/when.dart' show uiCampusNow, uiClock, uiDay;
 
 /// 列表用的短时间：今天 21:57、昨天 21:57、今年 3月13日、往年 2025年12月8日。
 String bhpanShortDate(DateTime time, {DateTime? now}) {
-  final d = time.toUtc().add(const Duration(hours: 8));
-  final n = (now ?? clock.now()).toUtc().add(const Duration(hours: 8));
+  final d = homeCampusTime(time);
+  final n = now == null ? uiCampusNow() : homeCampusTime(now);
   final day = DateTime.utc(d.year, d.month, d.day),
       today = DateTime.utc(n.year, n.month, n.day);
-  final hm =
-      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  final hm = uiClock(d);
   final diff = today.difference(day).inDays;
   if (diff == 0) return '今天 $hm';
   if (diff == 1) return '昨天 $hm';
-  if (d.year == n.year) return '${d.month}月${d.day}日';
-  return '${d.year}年${d.month}月${d.day}日';
+  return uiDay(d, now: n);
 }
 
 /// 列表行副标题：文件显示大小，有时间时追加短时间。
 String bhpanItemMeta(BhpanItem item, {String datePrefix = ''}) => [
-  if (!item.isFolder) bhpanBytes(item.bytes ?? 0),
+  if (!item.isFolder) formatByteSize(item.bytes ?? 0),
   if (item.modifiedAtTime != null)
     '$datePrefix${bhpanShortDate(item.modifiedAtTime!)}',
 ].join(' · ');

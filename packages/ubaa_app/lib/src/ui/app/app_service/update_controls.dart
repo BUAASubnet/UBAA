@@ -108,14 +108,7 @@ final class AppUpdateControls {
   AppUpdateUiSnapshot get state => readState();
 }
 
-String uiFormatByteSize(int bytes) {
-  if (bytes <= 0) return '0 B';
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-}
-
 String uiFormatTransferSpeed(int bytesPerSec) {
   if (bytesPerSec <= 0) return '';
-  return '${uiFormatByteSize(bytesPerSec)}/s';
+  return '${formatByteSize(bytesPerSec)}/s';
 }

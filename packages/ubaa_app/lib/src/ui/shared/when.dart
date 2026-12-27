@@ -1,5 +1,30 @@
 import 'package:clock/clock.dart';
+import 'package:intl/intl.dart';
 import 'package:ubaa_app/domain.dart' show homeCampusTime;
+
+const uiWeekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+/// 返回中文星期简称，如「周一」至「周日」。
+String uiWeekdayLabel(DateTime time) => uiWeekdays[time.weekday - 1];
+
+final _isoDateFormat = DateFormat('yyyy-MM-dd');
+final _isoMonthFormat = DateFormat('yyyy-MM');
+final _isoDateTimeFormat = DateFormat("yyyy-MM-dd'T'HH:mm:ss");
+final _dateTimeFormat = DateFormat('yyyy-MM-dd HH:mm');
+final _shortDateTimeFormat = DateFormat('MM-dd HH:mm');
+final _clockFormat = DateFormat('HH:mm');
+
+String uiFormatIsoDate(DateTime t) => _isoDateFormat.format(t);
+String uiFormatIsoMonth(DateTime t) => _isoMonthFormat.format(t);
+String uiFormatIsoDateTime(DateTime t) => _isoDateTimeFormat.format(t);
+String uiFormatDateTime(DateTime t) => _dateTimeFormat.format(t);
+String uiFormatShortDateTime(DateTime t) => _shortDateTimeFormat.format(t);
+
+/// 转为校园时区后格式化为 `yyyy-MM-dd HH:mm`。
+String uiCampusDateTime(DateTime t) => uiFormatDateTime(homeCampusTime(t));
+
+/// 完整中文日期，如 `2026年11月8日`。
+String uiFullDay(DateTime t) => '${t.year}年${t.month}月${t.day}日';
 
 /// 当前校园墙上时间。
 DateTime uiCampusNow() => homeCampusTime(clock.now());
@@ -38,16 +63,12 @@ DateTime? uiParseCampusTime(String? raw, {DateTime? day}) {
 
 bool _hasClock(String raw) => raw.contains(':');
 
-String _two(int v) => v.toString().padLeft(2, '0');
-
-String uiClock(DateTime t) => '${_two(t.hour)}:${_two(t.minute)}';
+String uiClock(DateTime t) => _clockFormat.format(t);
 
 /// “11月8日”；跨年时带年份。
 String uiDay(DateTime t, {DateTime? now}) {
   final current = now ?? uiCampusNow();
-  return t.year == current.year
-      ? '${t.month}月${t.day}日'
-      : '${t.year}年${t.month}月${t.day}日';
+  return t.year == current.year ? '${t.month}月${t.day}日' : uiFullDay(t);
 }
 
 /// 判断时刻是否为当日 00:00（秒与亚秒均为 0）。

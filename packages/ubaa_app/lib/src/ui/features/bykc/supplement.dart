@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show NetworkAssetBundle;
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
+import 'package:mime/mime.dart';
+import 'package:path/path.dart' as p;
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart'
     show GalleryImageSaveException, GalleryImageSaveFailure;
@@ -38,46 +40,35 @@ String bykcSuggestedImageFileName({
   String? contentType,
 }) {
   final uri = Uri.tryParse(src);
-  final rawName = switch (uri) {
+  final rawPath = switch (uri) {
     null => '',
     _ when uri.scheme == 'data' => '',
     _ =>
-      (uri.queryParameters['file']?.trim().isNotEmpty == true
-                  ? uri.queryParameters['file']!
-                  : uri.path)
-              .split('/')
-              .where((s) => s.trim().isNotEmpty)
-              .lastOrNull ??
-          '',
+      uri.queryParameters['file']?.trim().isNotEmpty == true
+          ? uri.queryParameters['file']!
+          : uri.path,
   };
-  final lowerName = rawName.toLowerCase();
-  final ext = switch (contentType?.toLowerCase()) {
-    'image/jpeg' || 'image/jpg' => 'jpg',
-    'image/webp' => 'webp',
-    'image/gif' => 'gif',
-    'image/png' => 'png',
-    _ when lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg') => 'jpg',
-    _ when lowerName.endsWith('.webp') => 'webp',
-    _ when lowerName.endsWith('.gif') => 'gif',
+  final trimmedPath = rawPath.trim();
+  final rawName = trimmedPath.isEmpty ? '' : p.posix.basename(trimmedPath);
+  final normalizedType = contentType?.trim().toLowerCase();
+  final mime = normalizedType == 'image/jpg'
+      ? 'image/jpeg'
+      : (normalizedType != null && normalizedType.isNotEmpty
+            ? normalizedType
+            : lookupMimeType(rawName));
+  final candidateExt = mime == null ? null : extensionFromMime(mime);
+  final ext = switch (candidateExt) {
+    'jpg' || 'webp' || 'gif' || 'png' => candidateExt,
     _ => 'png',
   };
-  final stripped = _stripKnownImageExtension(
-    rawName.replaceAll(_safeFileNameChars, '_'),
-  ).replaceAll(RegExp(r'^_+|_+$'), '');
-  if (stripped.isNotEmpty && stripped.length <= 64) {
-    return '$stripped.$ext';
-  }
-  return courseId > 0 ? 'bykc-$courseId.$ext' : 'bykc-course.$ext';
-}
-
-String _stripKnownImageExtension(String name) {
-  final lower = name.toLowerCase();
-  for (final suffix in const ['.png', '.jpg', '.jpeg', '.webp', '.gif']) {
-    if (lower.endsWith(suffix)) {
-      return name.substring(0, name.length - suffix.length);
-    }
-  }
-  return name;
+  final cleanedStem = p
+      .withoutExtension(rawName.replaceAll(_safeFileNameChars, '_'))
+      .replaceAll(RegExp(r'^_+|_+$'), '');
+  final fallback = courseId > 0 ? 'bykc-$courseId' : 'bykc-course';
+  final stem = cleanedStem.isNotEmpty && cleanedStem.length <= 64
+      ? cleanedStem
+      : fallback;
+  return sanitizeFileName('$stem.$ext', fallback: '$fallback.$ext');
 }
 
 List<Widget> uiBykcContactFields(BykcCourseFullDetail? detail) => [
