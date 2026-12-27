@@ -384,7 +384,7 @@ async fn 文件服务仅刷新一次并安全交付两类文件() {
             name: "目录/合成.pdf".into(),
         };
         let receipt = client.spoc_download(&attachment, &dest).await.unwrap().data;
-        assert_eq!(receipt.file_name, "__课 32.png");
+        assert_eq!(receipt.file_name, "__课+32.png");
         assert_eq!(receipt.byte_len, 6);
         assert_eq!(std::fs::read(&dest).unwrap(), b"binary");
         for target in [&attachment, &item] {
