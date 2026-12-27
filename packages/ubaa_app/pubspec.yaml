@@ -38,7 +38,8 @@ dependencies:
   ubaa_bindings:
     path: ../ubaa_bindings
   url_launcher: ^6.3.3
-  flutter_widget_from_html_core: ^0.18.0
+  # 锁定 <0.18.0：0.18.0 引入的 material_ui/cupertino_ui 对 TargetPlatform 做穷举匹配，不兼容 OHOS Flutter 新增的 TargetPlatform.ohos。
+  flutter_widget_from_html_core: ^0.17.4
 
 dev_dependencies:
   fake_async: 1.3.3
