@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/domain.dart';
@@ -283,4 +285,96 @@ void main() {
       expect(saved?.password, 'secret');
     },
   );
+
+  test('切入 AppPhase.home 首帧前已完成纯本地 accountScope 同步，读取失败不阻断启动', () async {
+    const graduateHangzhou = AccountScope(
+      academic: StudentKind.graduate,
+      detectedCampus: CampusArea.hangzhou,
+      campusPreference: CampusPreference.auto,
+    );
+    final client = FakeBridgeSessionClient(
+      accountId: 'grad-hz',
+      scope: graduateHangzhou,
+    );
+    final session = AppSession(
+      configDir: '/tmp/ubaa-scope-before-home',
+      bridge: FakeBridgeAdapter(
+        accountClientFactory: (_, _) => client,
+        bootstrapByAccount: {
+          'grad-hz': sampleBootstrapData(accountId: 'grad-hz'),
+        },
+      ),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id-grad', username: 'grad-hz'),
+      ),
+    );
+    addTearDown(session.dispose);
+
+    AccountScope? scopeAtHomeFlip;
+    AccountScope? storeScopeAtHomeFlip;
+    session.phase.addListener(() {
+      if (session.phase.value == AppPhase.home) {
+        scopeAtHomeFlip = session.accountScope.value;
+        storeScopeAtHomeFlip = session.store.accountScopeSnapshot;
+      }
+    });
+
+    await session.bootstrap(triggerStartupRevalidation: false);
+    expect(session.phase.value, AppPhase.home);
+    expect(scopeAtHomeFlip, graduateHangzhou);
+    expect(storeScopeAtHomeFlip, graduateHangzhou);
+
+    // accountScope 读取异常时仍能进入主页并记录后台诊断。
+    final failing = _FailingScopeClient();
+    final fallbackSession = AppSession(
+      configDir: '/tmp/ubaa-scope-error',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => failing),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id-err', username: 'err-user'),
+      ),
+    );
+    addTearDown(fallbackSession.dispose);
+    await fallbackSession.bootstrap(triggerStartupRevalidation: false);
+    expect(fallbackSession.phase.value, AppPhase.home);
+    expect(fallbackSession.accountScope.value, initialAccountScope);
+
+    // accountScope 等待期间 session 被释放时，不得再切入 AppPhase.home。
+    final gate = Completer<AccountScope>();
+    final pendingClient = _PendingScopeClient(gate.future);
+    final disposedSession = AppSession(
+      configDir: '/tmp/ubaa-scope-disposed',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => pendingClient),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id-dis', username: 'dis-user'),
+      ),
+    );
+    final phases = <AppPhase>[];
+    disposedSession.phase.addListener(
+      () => phases.add(disposedSession.phase.value),
+    );
+    final boot = disposedSession.bootstrap(triggerStartupRevalidation: false);
+    await pendingClient.requested.future;
+    await disposedSession.dispose();
+    gate.complete(graduateHangzhou);
+    await boot;
+    expect(phases, isNot(contains(AppPhase.home)));
+  });
+}
+
+final class _FailingScopeClient extends FakeBridgeSessionClient {
+  @override
+  Future<AccountScope> accountScope() async =>
+      throw const BackendException(UbaaErrorCode.internalError);
+}
+
+final class _PendingScopeClient extends FakeBridgeSessionClient {
+  _PendingScopeClient(this._future);
+  final Future<AccountScope> _future;
+  final Completer<void> requested = Completer<void>();
+
+  @override
+  Future<AccountScope> accountScope() {
+    if (!requested.isCompleted) requested.complete();
+    return _future;
+  }
 }

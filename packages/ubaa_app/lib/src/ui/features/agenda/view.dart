@@ -166,7 +166,7 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
   void _invalidateProjection() {
     _projectionDirty = true;
     if (widget.visible) {
-      unawaited(load());
+      unawaited(load(silent: result != null, reportError: true));
     } else {
       revision++;
     }
@@ -180,7 +180,9 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
     _syncSubscription = watched?.syncUpdates.listen((state) {
       if (!mounted || !identical(watched, widget.service)) return;
       if (_refreshScope()) {
-        if (widget.visible) unawaited(load());
+        if (widget.visible) {
+          unawaited(load(silent: result != null, reportError: true));
+        }
         _pullSync();
         return;
       }
@@ -283,7 +285,12 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
       _invalidateProjection();
     } else if (becameVisible &&
         (_projectionDirty || result == null || _needsTimeRefresh(now))) {
-      unawaited(load(silent: result != null && !_projectionDirty));
+      unawaited(
+        load(
+          silent: result != null,
+          reportError: _projectionDirty || result == null,
+        ),
+      );
     }
     _pullSync();
     if (becameVisible ||
@@ -433,12 +440,14 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> load({bool silent = false}) async {
+  Future<void> load({bool silent = false, bool? reportError}) async {
     final token = ++revision;
     final scopeToken = generation.value;
     bool queryCurrent() => current(scopeToken) && token == revision;
-    _projectionDirty = false;
+    final wasDirty = _projectionDirty;
+    final shouldReportError = reportError ?? !silent;
     if (!available) {
+      _projectionDirty = false;
       setState(() {
         error = null;
         loading = false;
@@ -472,16 +481,21 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
               ),
       );
       if (queryCurrent()) {
+        _projectionDirty = false;
         setState(() {
           result = value;
           _loadedAt = queryNow;
+          error = null;
         });
       }
     } on Object {
-      if (queryCurrent() && !silent) {
-        setState(() {
-          error = '日程读取失败，原数据已保留';
-        });
+      if (queryCurrent()) {
+        if (wasDirty) _projectionDirty = true;
+        if (shouldReportError) {
+          setState(() {
+            error = '日程读取失败，原数据已保留';
+          });
+        }
       }
     } finally {
       if (queryCurrent() && loading) setState(() => loading = false);
@@ -864,6 +878,7 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
           pageKey: (mode, from),
           order: from.millisecondsSinceEpoch ~/ Duration.millisecondsPerDay,
           lane: mode,
+          active: widget.visible,
           child: PullToRefresh(
             onRefresh: () async {
               setState(() => pulling = true);

@@ -268,6 +268,7 @@ HomeTodoRequest buildHomeTodoRequestFromSlots(
   required String? accountId,
   required YgdkReminderSettings reminder,
   required AccountScope accountScope,
+  Week? fallbackCurrentWeek,
 }) {
   final applicable = filterSlotsForAccountScope(
     kHomeTodoSourceSlots,
@@ -319,6 +320,8 @@ HomeTodoRequest buildHomeTodoRequestFromSlots(
         break;
       }
     }
+  } else {
+    currentWeek = fallbackCurrentWeek;
   }
   return HomeTodoRequest(
     spocAssignments: spocState,

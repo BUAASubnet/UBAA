@@ -214,4 +214,97 @@ void main() {
     expect(find.byKey(const ValueKey('home-todos-skeleton')), findsNothing);
     expect(find.text('当前没有待办'), findsOneWidget);
   });
+
+  testWidgets('启动快照已完整观测全部适用待办来源且为空时，首帧直出空态不闪骨架条', (tester) async {
+    final pause = AsyncPause();
+    final client =
+        FakeBridgeSessionClient(
+            accountId: 'cached-empty-user',
+            scope: _confirmedScope,
+          )
+          ..onProjectHomeTodos = ((_) async => const <HomeTodo>[])
+          ..savedSession = true
+          ..corePauseFor = ((id) => id == CoreSlotId.exams ? pause : null);
+    final observedSources = [
+      for (final feature in const [
+        AgendaFeature.bykc,
+        AgendaFeature.spoc,
+        AgendaFeature.judge,
+        AgendaFeature.cgyy,
+        AgendaFeature.signin,
+        AgendaFeature.exam,
+        AgendaFeature.ygdk,
+      ])
+        AgendaSource(
+          feature: feature,
+          observations: [
+            AgendaObservation(
+              scope: AgendaCacheScope(
+                route: ConnectionMode.direct,
+                kind: AgendaCacheKind.spocSelection,
+              ),
+              fetchedAt: 1790000000,
+              lastVerifiedAt: 1790000000,
+              lastAttemptAt: 1790000000,
+              lastAttemptSucceeded: true,
+              completeness: AgendaCompleteness.complete,
+            ),
+          ],
+          missingScopes: const [],
+          unprojectableCount: 0,
+        ),
+    ];
+    final base = sampleBootstrapData(
+      accountId: 'cached-empty-user',
+      homeTodos: const <HomeTodo>[],
+    );
+    final adapter = FakeBridgeAdapter(
+      openClientFactory: () => client,
+      accountClientFactory: (_, _) => client,
+      bootstrapByAccount: <String, BootstrapData>{
+        'cached-empty-user': BootstrapData(
+          todaySchedule: base.todaySchedule,
+          weekSchedule: base.weekSchedule,
+          currentWeek: const Week(
+            serialNumber: 10,
+            name: '第10周',
+            startDate: '2026-11-02',
+            endDate: '2026-11-08',
+            curWeek: true,
+            term: '2026-2027-1',
+          ),
+          homeTodos: const <HomeTodo>[],
+          homeSources: observedSources,
+          maskedProfile: base.maskedProfile,
+          displayProfile: base.displayProfile,
+          campusProfile: base.campusProfile,
+          mutationSeq: base.mutationSeq,
+          accountEpoch: base.accountEpoch,
+          fetchedAt: base.fetchedAt,
+        ),
+      },
+    );
+    final accounts = MemoryLocalAccountStore(
+      initialAccount: const LocalAccount(
+        id: 'id-ce',
+        username: 'cached-empty-user',
+      ),
+    );
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: adapter,
+        localAccountStore: accounts,
+        preferenceValues: acceptedPrivacyPreferences(),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(UbaaMainShell), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-todos-skeleton')), findsNothing);
+    expect(find.text('当前没有待办'), findsOneWidget);
+
+    pause.release();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-todos-skeleton')), findsNothing);
+    expect(find.text('当前没有待办'), findsOneWidget);
+  });
 }

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/store/resource_store.dart';
 import 'package:ubaa_app/src/ui/app/home.dart';
+import 'package:ubaa_app/src/ui/common/section.dart' show UiSectionHeader;
 
 void main() {
   testWidgets('远期同课程待办合并预览，可原地展开收起并单独跳日程管理', (tester) async {
@@ -204,4 +205,62 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('首页待办分节标题在空态与非空态之间保持恒定高度', (tester) async {
+    final now = DateTime(2026, 11, 11, 8);
+    Widget buildWith(List<HomeTodo> todos) => MaterialApp(
+      home: Scaffold(
+        body: HomeView(
+          state: HomeState(
+            now: now,
+            todos: todos,
+            projected: true,
+            schedule: const HomeScheduleState(
+              date: '2026-11-11',
+              slot: SlotState<ReadResult<BridgeTodaySchedule>>(
+                data: ReadResult<BridgeTodaySchedule>(
+                  data: BridgeTodaySchedule(classes: [], date: '2026-11-11'),
+                ),
+              ),
+            ),
+          ),
+          homeClock: Clock.fixed(now),
+          visible: true,
+          onFeatureTap: (_) {},
+          onRetryFeature: (_) async {},
+          onRefresh: () async {},
+          onTodoTap: (_) {},
+          onViewAllTodos: () {},
+        ),
+      ),
+    );
+
+    final todoHeader = find.ancestor(
+      of: find.text('待办'),
+      matching: find.byType(UiSectionHeader),
+    );
+
+    await tester.pumpWidget(buildWith(const []));
+    await tester.pumpAndSettle();
+    expect(find.text('近期截止与提醒'), findsNothing);
+    final emptyHeight = tester.getSize(todoHeader).height;
+
+    await tester.pumpWidget(
+      buildWith([
+        HomeTodo(
+          id: 'todo-1',
+          feature: FeatureId.spoc,
+          title: '算法作业',
+          subtitle: '算法设计与分析',
+          statusLabel: '未提交',
+          timeLabel: '明天截止',
+          sortTime: now.add(const Duration(days: 1)),
+          navigation: const OpenSpocDetailTarget(assignmentId: 'todo-1'),
+        ),
+      ]),
+    );
+    await tester.pumpAndSettle();
+    final nonEmptyHeight = tester.getSize(todoHeader).height;
+    expect(nonEmptyHeight, emptyHeight);
+  });
 }

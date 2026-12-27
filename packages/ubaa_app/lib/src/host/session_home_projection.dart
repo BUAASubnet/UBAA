@@ -127,8 +127,12 @@ final class SessionHomeProjection {
     );
   }
 
-  List<Week> _scheduleWeeks() =>
-      _store.scheduleWeeks.value.data?.data ?? const <Week>[];
+  List<Week> _scheduleWeeks() {
+    final weeks = _store.scheduleWeeks.value.data?.data;
+    if (weeks != null && weeks.isNotEmpty) return weeks;
+    final current = _store.bootstrapCurrentWeek;
+    return current == null ? const <Week>[] : <Week>[current];
+  }
 
   HomeScheduleState _resolveScheduleState(DateTime campusNow, String today) {
     final weeks = _scheduleWeeks();
@@ -141,7 +145,7 @@ final class SessionHomeProjection {
         slot.issue == null &&
         todayRes.partialError == null &&
         todayRes.evidence?.complete != false &&
-        !slot.isBusy &&
+        slot.activity != SyncActivity.initialLoading &&
         (!slot.stale || todayUpdatedAt != null);
     final shouldRollover =
         todayResolved &&
@@ -220,10 +224,17 @@ final class SessionHomeProjection {
     final weeklyData = weeklySlot.data;
     final weeklyFetchedAt =
         weeklyData?.evidence?.fetchedAt ?? weeklySlot.updatedAt;
-    final cachedWeek = homeWeekOn(
-      weeks,
-      weeklyFetchedAt != null ? homeCampusTime(weeklyFetchedAt) : campusNow,
-    );
+    final cachedWeek =
+        weeklyData != null &&
+            identical(weeklyData, _store.bootstrapWeekSchedule) &&
+            _store.bootstrapCurrentWeek != null
+        ? _store.bootstrapCurrentWeek
+        : homeWeekOn(
+            weeks,
+            weeklyFetchedAt != null
+                ? homeCampusTime(weeklyFetchedAt)
+                : campusNow,
+          );
     if (targetWeek != null &&
         cachedWeek != null &&
         cachedWeek.serialNumber == targetWeek.serialNumber &&
@@ -242,19 +253,16 @@ final class SessionHomeProjection {
     List<Week> weeks,
   ) {
     final slot = _store.scheduleToday.value;
+    final todayDate = DateTime(campusNow.year, campusNow.month, campusNow.day);
+    final todayWeek = homeWeekOn(weeks, todayDate);
     final scopeDate = slot.data?.evidence?.scopeDate;
     final isCrossDay = slot.hasData && scopeDate != null && scopeDate != today;
     if (!slot.hasData || isCrossDay) {
-      final todayDate = DateTime(
-        campusNow.year,
-        campusNow.month,
-        campusNow.day,
-      );
       final projected = _projectDaySchedule(
         campusNow: campusNow,
         targetDate: todayDate,
         weeks: weeks,
-        targetWeek: homeWeekOn(weeks, todayDate),
+        targetWeek: todayWeek,
       );
       if (projected != null && projected.result.partialError == null) {
         return (
@@ -278,11 +286,11 @@ final class SessionHomeProjection {
             stale: !_session.offline.value,
             issue: slot.issue,
           ),
-          week: null,
+          week: todayWeek,
         );
       }
     }
-    return (slot: slot, week: null);
+    return (slot: slot, week: todayWeek);
   }
 
   UiError? _sourceFailure(List<SlotState<dynamic>> sources) {

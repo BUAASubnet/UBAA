@@ -33,20 +33,36 @@ class AgendaWeekContent extends StatefulWidget {
   State<AgendaWeekContent> createState() => _AgendaWeekContentState();
 }
 
+typedef _WeekPlacement = ({
+  int day,
+  _Slot slot,
+  int lane,
+  int lanes,
+  DateTime base,
+});
+
+typedef _WeekLayout = ({
+  List<_WeekPlacement> placements,
+  int firstHour,
+  int lastHour,
+  double? earliestStart,
+});
+
 class _AgendaWeekContentState extends State<AgendaWeekContent> {
   static final _asciiPattern = RegExp(r'[\x00-\x7F]');
   static const _layoutCacheLimit = 512;
 
-  final horizontal = ScrollController(), vertical = ScrollController();
-  bool focusPositioned = false;
-  double? lastViewport, lastColumn;
+  final horizontal = ScrollController();
+  ScrollController? _vertical;
+  int _scrollEpoch = 0;
+  final List<ScrollController> _retiredVerticals = [];
+  bool _retireScheduled = false;
+  double _hourHeight = 56;
+  bool _hasPositionedEntries = false;
 
-  /// 默认显示 08:00–23:00，超出范围的事项向两端扩展。
-  int firstHour = 8, lastHour = 23;
-
-  /// 本周最早开始的事项距网格顶部的小时数；跨午夜后半段把范围拉大时用于首屏定位。
-  double? earliestStart;
-  bool positioned = false;
+  DateTime? _cachedLayoutMonday;
+  List<AgendaEntry>? _cachedLayoutEntries;
+  _WeekLayout? _cachedLayout;
 
   List<AgendaEntry>? _cachedAllEntries;
   AgendaCourseConflictIndex? _conflictIndex;
@@ -122,20 +138,122 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
     return _balancedTitleCache[key] = result;
   }
 
+  static double _hours(DateTime t, DateTime base) =>
+      t.difference(base).inSeconds / 3600;
+
+  static double _initialOffsetFor(double? earliest, double hourHeight) =>
+      math.max(0.0, (earliest ?? 0) - .25) * hourHeight;
+
+  _WeekLayout _layoutWeek(DateTime monday) {
+    final cached = _cachedLayout;
+    if (cached != null &&
+        _cachedLayoutMonday == monday &&
+        identical(_cachedLayoutEntries, widget.entries)) {
+      return cached;
+    }
+    final placements = _computePlacements(monday);
+    var first = 8;
+    var last = 23;
+    for (final p in placements) {
+      first = math.min(
+        first,
+        _hours(p.slot.start, p.base).floor().clamp(0, 23),
+      );
+      last = math.max(
+        last,
+        _hours(p.slot.displayEnd, p.base).ceil().clamp(1, 24),
+      );
+    }
+    final starts = [
+      for (final p in placements)
+        if (p.slot.start.isAfter(p.base)) _hours(p.slot.start, p.base),
+    ];
+    final earliest = starts.isEmpty ? null : starts.reduce(math.min) - first;
+    _cachedLayoutMonday = monday;
+    _cachedLayoutEntries = widget.entries;
+    return _cachedLayout = (
+      placements: placements,
+      firstHour: first,
+      lastHour: last,
+      earliestStart: earliest,
+    );
+  }
+
+  void _resetVerticalController(double initialOffset) {
+    if (_vertical case final previous?) {
+      _retiredVerticals.add(previous);
+      _scheduleRetireDispose();
+      _scrollEpoch++;
+    }
+    _vertical = _ClampedInitialScrollController(
+      initialScrollOffset: initialOffset,
+    );
+  }
+
+  void _scheduleRetireDispose() {
+    if (_retireScheduled || _retiredVerticals.isEmpty) return;
+    _retireScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _retireScheduled = false;
+      _disposeRetiredVerticals();
+    });
+  }
+
+  void _disposeRetiredVerticals() {
+    for (final controller in _retiredVerticals) {
+      controller.dispose();
+    }
+    _retiredVerticals.clear();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+    _hourHeight = 56 * scale;
+    if (_vertical == null) {
+      final layout = _layoutWeek(agendaWeekStart(widget.date));
+      _hasPositionedEntries = layout.earliestStart != null;
+      _resetVerticalController(
+        _initialOffsetFor(layout.earliestStart, _hourHeight),
+      );
+    }
+  }
+
   @override
   void dispose() {
+    _disposeRetiredVerticals();
     horizontal.dispose();
-    vertical.dispose();
+    _vertical?.dispose();
     super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant AgendaWeekContent old) {
     super.didUpdateWidget(old);
-    // 换周后网格范围会变，回到顶部从最早事项看起。
-    if (agendaWeekStart(old.date) != agendaWeekStart(widget.date))
-      positioned = false;
-    if (agendaDay(old.date) != agendaDay(widget.date)) focusPositioned = false;
+    final monday = agendaWeekStart(widget.date);
+    // 换周后网格范围会变，直接以新周最早事项上方一刻钟作为初始滚动偏移，避免首帧画 00:00 后再跳。
+    if (agendaWeekStart(old.date) != monday) {
+      final layout = _layoutWeek(monday);
+      _hasPositionedEntries = layout.earliestStart != null;
+      _resetVerticalController(
+        _initialOffsetFor(layout.earliestStart, _hourHeight),
+      );
+    } else if (!_hasPositionedEntries &&
+        !identical(old.entries, widget.entries)) {
+      final layout = _layoutWeek(monday);
+      if (layout.earliestStart != null) {
+        _hasPositionedEntries = true;
+        final untouched =
+            _vertical == null ||
+            !_vertical!.hasClients ||
+            _vertical!.offset == 0;
+        final target = _initialOffsetFor(layout.earliestStart, _hourHeight);
+        if (untouched && target > 0) {
+          _resetVerticalController(target);
+        }
+      }
+    }
   }
 
   Widget block(AgendaEntry entry, AgendaCourseConflictIndex conflictIndex) {
@@ -244,54 +362,32 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
   }
 
   List<Widget> blocks(
-    DateTime monday,
+    _WeekLayout layout,
     double column,
     double axis,
     double hourHeight,
     AgendaCourseConflictIndex conflictIndex,
   ) {
-    final placements = _computePlacements(monday);
-    double hours(DateTime t, DateTime base) =>
-        t.difference(base).inSeconds / 3600;
-    firstHour = 8;
-    lastHour = 23;
-    for (final p in placements) {
-      firstHour = math.min(
-        firstHour,
-        hours(p.slot.start, p.base).floor().clamp(0, 23),
-      );
-      lastHour = math.max(
-        lastHour,
-        hours(p.slot.displayEnd, p.base).ceil().clamp(1, 24),
-      );
-    }
-    final starts = [
-      for (final p in placements)
-        if (p.slot.start.isAfter(p.base)) hours(p.slot.start, p.base),
-    ];
-    earliestStart = starts.isEmpty ? null : starts.reduce(math.min) - firstHour;
-    final offset = firstHour * hourHeight;
+    final offset = layout.firstHour * hourHeight;
     return [
-      for (final p in placements)
+      for (final p in layout.placements)
         Positioned(
           key: ValueKey('agenda-week-${agendaEntryKey(p.slot.entry)}-${p.day}'),
           left: axis + p.day * column + p.lane * column / p.lanes,
-          top: math.max(0, hours(p.slot.start, p.base) * hourHeight - offset),
+          top: math.max(0, _hours(p.slot.start, p.base) * hourHeight - offset),
           width: column / p.lanes,
           height: math.max(
             hourHeight / 2,
-            hours(p.slot.end, p.base) * hourHeight -
-                math.max(hours(p.slot.start, p.base) * hourHeight, offset),
+            _hours(p.slot.end, p.base) * hourHeight -
+                math.max(_hours(p.slot.start, p.base) * hourHeight, offset),
           ),
           child: block(p.slot.entry, conflictIndex),
         ),
     ];
   }
 
-  List<({int day, _Slot slot, int lane, int lanes, DateTime base})>
-  _computePlacements(DateTime monday) {
-    final placements =
-        <({int day, _Slot slot, int lane, int lanes, DateTime base})>[];
+  List<_WeekPlacement> _computePlacements(DateTime monday) {
+    final placements = <_WeekPlacement>[];
     final byDay = agendaEntriesByDay(widget.entries, monday, 7);
     for (var i = 0; i < 7; i++) {
       final day = monday.add(Duration(days: i)),
@@ -363,26 +459,10 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
     builder: (context, constraints) {
       final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
       final axis = 40 * scale, hourHeight = 56 * scale;
+      _hourHeight = hourHeight;
       final width = constraints.maxWidth;
       final column = (width - axis) / 7;
-      if (lastViewport != constraints.maxWidth || lastColumn != column) {
-        focusPositioned = false;
-        lastViewport = constraints.maxWidth;
-        lastColumn = column;
-      }
       final monday = agendaWeekStart(widget.date);
-      if (!focusPositioned) {
-        focusPositioned = true;
-        final focus = agendaDay(widget.date).difference(monday).inDays;
-        final offset =
-            focus * column - (constraints.maxWidth - axis - column) / 2;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && horizontal.hasClients)
-            horizontal.jumpTo(
-              offset.clamp(0, horizontal.position.maxScrollExtent).toDouble(),
-            );
-        });
-      }
       final top = widget.entries
           .where(
             (e) =>
@@ -392,18 +472,8 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
           )
           .toList();
       final conflictIndex = _conflicts;
-      final placed = blocks(monday, column, axis, hourHeight, conflictIndex);
-      if (!positioned) {
-        positioned = true;
-        // 换周或首次显示时从最早开始的事项看起，上方留一刻钟。
-        final target = math.max(0.0, (earliestStart ?? 0) - .25) * hourHeight;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && vertical.hasClients)
-            vertical.jumpTo(
-              math.min(target, vertical.position.maxScrollExtent),
-            );
-        });
-      }
+      final layout = _layoutWeek(monday);
+      final placed = blocks(layout, column, axis, hourHeight, conflictIndex);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -431,7 +501,7 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
                           column: column,
                           onOpen: widget.onOpen,
                         ),
-                      _weekGridList(monday, axis, hourHeight, placed),
+                      _weekGridList(monday, layout, axis, hourHeight, placed),
                     ],
                   ),
                 ),
@@ -462,45 +532,95 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
 
   Widget _weekGridList(
     DateTime monday,
+    _WeekLayout layout,
     double axis,
     double hourHeight,
     List<Widget> placed,
   ) => Expanded(
-    child: ListView(
-      controller: vertical,
-      key: const ValueKey('agenda-week-grid'),
-      // 不继承状态栏等安全区内边距，网格紧贴全天行。
-      padding: EdgeInsets.zero,
-      children: [
-        SevenDayTimeGrid(
-          rows: lastHour - firstHour,
-          rowHeight: hourHeight,
-          axisWidth: axis,
-          today: agendaDay(widget.date).difference(monday).inDays,
-          axis: PinnedWeekAxis(
-            controller: horizontal,
-            width: axis,
-            child: Column(
-              children: [
-                for (var hour = firstHour; hour < lastHour; hour++)
-                  SizedBox(
-                    height: hourHeight,
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: Text(
-                        '${hour.toString().padLeft(2, '0')}:00',
-                        style: const TextStyle(fontSize: 11),
+    child: KeyedSubtree(
+      key: ValueKey<int>(_scrollEpoch),
+      child: ListView(
+        controller: _vertical,
+        key: const ValueKey('agenda-week-grid'),
+        // 不继承状态栏等安全区内边距，网格紧贴全天行。
+        padding: EdgeInsets.zero,
+        children: [
+          SevenDayTimeGrid(
+            rows: layout.lastHour - layout.firstHour,
+            rowHeight: hourHeight,
+            axisWidth: axis,
+            today: agendaDay(widget.date).difference(monday).inDays,
+            axis: PinnedWeekAxis(
+              controller: horizontal,
+              width: axis,
+              child: Column(
+                children: [
+                  for (
+                    var hour = layout.firstHour;
+                    hour < layout.lastHour;
+                    hour++
+                  )
+                    SizedBox(
+                      height: hourHeight,
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: Text(
+                          '${hour.toString().padLeft(2, '0')}:00',
+                          style: const TextStyle(fontSize: 11),
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
+            children: placed,
           ),
-          children: placed,
-        ),
-      ],
+        ],
+      ),
     ),
   );
+}
+
+class _ClampedInitialScrollController extends ScrollController {
+  _ClampedInitialScrollController({super.initialScrollOffset});
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _ClampedInitialScrollPosition(
+    physics: physics,
+    context: context,
+    initialPixels: initialScrollOffset,
+    oldPosition: oldPosition,
+    debugLabel: debugLabel,
+  );
+}
+
+class _ClampedInitialScrollPosition extends ScrollPositionWithSingleContext {
+  _ClampedInitialScrollPosition({
+    required super.physics,
+    required super.context,
+    super.initialPixels,
+    super.oldPosition,
+    super.debugLabel,
+  });
+
+  bool _clampedInitial = false;
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    if (!_clampedInitial && hasPixels) {
+      _clampedInitial = true;
+      final clamped = pixels.clamp(minScrollExtent, maxScrollExtent).toDouble();
+      if (clamped != pixels) {
+        correctPixels(clamped);
+        return false;
+      }
+    }
+    return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+  }
 }
 
 DateTime campusToday() => agendaDay(campusDate(clock.now()));

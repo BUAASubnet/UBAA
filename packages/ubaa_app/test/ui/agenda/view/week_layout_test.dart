@@ -277,4 +277,146 @@ void main() {
       semantics.dispose();
     }
   });
+
+  testWidgets('周视图首帧即按最早事项定位滚动偏移，换周与首次填充事项均无帧间猛跳', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(402, 500);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    AgendaEntry localPeriod(String id, String startRfc, String endRfc) {
+      final timing = AgendaTiming(
+        kind: AgendaTimingKind.period,
+        start: AgendaTime(rfc3339: startRfc, timezone: 'Asia/Shanghai'),
+        end: AgendaTime(rfc3339: endRfc, timezone: 'Asia/Shanghai'),
+      );
+      return AgendaEntry(
+        local: AgendaOccurrence(
+          itemId: id,
+          recurrenceId: startRfc,
+          overridden: false,
+          content: AgendaContent(
+            kind: AgendaKind.event,
+            title: '事项$id',
+            allDay: false,
+            start: timing.start,
+            end: timing.end,
+          ),
+        ),
+        timing: timing,
+        sortTime: timing.start,
+        soon: false,
+        completed: false,
+        hidden: false,
+      );
+    }
+
+    ScrollPosition verticalPosition() => tester
+        .stateList<ScrollableState>(
+          find.descendant(
+            of: find.byKey(const ValueKey('agenda-week-grid')),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .firstWhere((s) => s.position.axis == Axis.vertical)
+        .position;
+
+    Widget buildWeek({
+      required DateTime date,
+      required List<AgendaEntry> entries,
+    }) => MaterialApp(
+      home: Scaffold(
+        body: AgendaWeekContent(
+          date: date,
+          entries: entries,
+          allEntries: entries,
+          onOpen: (_) {},
+          onDate: (_) {},
+        ),
+      ),
+    );
+
+    // 1. 首帧既有跨午夜事项（将 firstHour 拉到 00:00）又有 10:00 日间事项：首帧直接定位，不等下一帧 jumpTo。
+    final week1Entries = [
+      localPeriod(
+        'overnight',
+        '2026-11-05T23:00:00+08:00',
+        '2026-11-06T01:00:00+08:00',
+      ),
+      localPeriod(
+        'morning',
+        '2026-11-05T10:00:00+08:00',
+        '2026-11-05T11:00:00+08:00',
+      ),
+    ];
+    await tester.pumpWidget(
+      buildWeek(date: DateTime.utc(2026, 11, 5), entries: week1Entries),
+    );
+    final firstFramePixels = verticalPosition().pixels;
+    expect(
+      firstFramePixels,
+      closeTo((10.0 - 0.25) * 56.0, 0.01),
+      reason: '首帧就应停在最早日间事项上方一刻钟，不能先画 00:00 再在下一帧猛跳',
+    );
+    await tester.pumpAndSettle();
+    expect(verticalPosition().pixels, closeTo(firstFramePixels, 0.01));
+
+    // 2. 换到下一周（最早事项在 14:00，firstHour=8）：换周首帧直接定位到新偏移。
+    final week2Entries = [
+      localPeriod(
+        'afternoon',
+        '2026-11-12T14:00:00+08:00',
+        '2026-11-12T15:30:00+08:00',
+      ),
+    ];
+    await tester.pumpWidget(
+      buildWeek(date: DateTime.utc(2026, 11, 12), entries: week2Entries),
+    );
+    final week2FirstFrame = verticalPosition().pixels;
+    expect(week2FirstFrame, closeTo((6.0 - 0.25) * 56.0, 0.01));
+    await tester.pumpAndSettle();
+    expect(verticalPosition().pixels, closeTo(week2FirstFrame, 0.01));
+
+    // 3. 空列表首次挂载后再填充事项且用户尚未滚动：填充当帧立即定位。
+    await tester.pumpWidget(
+      buildWeek(date: DateTime.utc(2026, 11, 19), entries: const []),
+    );
+    expect(verticalPosition().pixels, 0);
+    final week3Entries = [
+      localPeriod(
+        'late',
+        '2026-11-19T13:00:00+08:00',
+        '2026-11-19T14:00:00+08:00',
+      ),
+    ];
+    await tester.pumpWidget(
+      buildWeek(date: DateTime.utc(2026, 11, 19), entries: week3Entries),
+    );
+    expect(verticalPosition().pixels, closeTo((5.0 - 0.25) * 56.0, 0.01));
+
+    // 4. 晚间事项（18:00）在大视口下初始偏移不得超过 maxScrollExtent，首帧即贴底无越界回弹。
+    tester.view.physicalSize = const Size(402, 650);
+    final week4Entries = [
+      localPeriod(
+        'evening',
+        '2026-11-26T18:00:00+08:00',
+        '2026-11-26T20:00:00+08:00',
+      ),
+    ];
+    await tester.pumpWidget(
+      buildWeek(date: DateTime.utc(2026, 11, 26), entries: week4Entries),
+    );
+    final eveningPos = verticalPosition();
+    final eveningFirstFrame = eveningPos.pixels;
+    expect(eveningFirstFrame, lessThanOrEqualTo(eveningPos.maxScrollExtent));
+    expect(eveningFirstFrame, closeTo(eveningPos.maxScrollExtent, 0.01));
+    await tester.pumpAndSettle();
+    expect(verticalPosition().pixels, closeTo(eveningFirstFrame, 0.01));
+
+    // 视口宽度变化与销毁不应抛出旧 ScrollController 异常。
+    tester.view.physicalSize = const Size(820, 500);
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -190,4 +190,86 @@ void main() {
     await tester.pumpAndSettle();
     expect(agenda().todos, isFalse);
   });
+
+  testWidgets('离屏日程页重新激活且范围变化时不误播横向滑入动画，页内翻周正常播放过渡', (tester) async {
+    final backend = MemoryAgenda();
+    final service = await opened(backend);
+    final time = AgendaTime(
+      rfc3339: '2026-11-05T09:00:00+08:00',
+      timezone: 'Asia/Shanghai',
+    );
+    await service.create(
+      AgendaDraft(
+        content: AgendaContent(
+          kind: AgendaKind.task,
+          title: '今日待办事项',
+          allDay: false,
+          due: time,
+        ),
+        exdates: const [],
+      ),
+      time,
+    );
+
+    Widget buildAgenda({
+      required bool visible,
+      int todoRequest = 0,
+      DateTime? initialDate,
+      int dateRequest = 0,
+    }) => MaterialApp(
+      theme: UbaaTheme.light(),
+      localizationsDelegates: UbaaTheme.localizationsDelegates,
+      supportedLocales: UbaaTheme.supportedLocales,
+      home: Scaffold(
+        body: AgendaView(
+          service: service,
+          scopeKey: 'synthetic',
+          term: '2026-2027-1',
+          onOpenSchool: (_) {},
+          display: AgendaDisplayOptions(
+            visible: visible,
+            todoRequest: todoRequest,
+            initialDate: initialDate,
+            dateRequest: dateRequest,
+            now: DateTime.utc(2026, 11, 5, 9),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(buildAgenda(visible: true));
+    await tester.pumpAndSettle();
+    final steadyX = tester.getTopLeft(find.text('今日待办事项')).dx;
+
+    // 模拟切回首页后带新日期进入日程（pageKey 改变，但从 visible=false 激活到 true）。
+    await tester.pumpWidget(buildAgenda(visible: false));
+    await tester.pump();
+    await tester.pumpWidget(
+      buildAgenda(
+        visible: true,
+        initialDate: DateTime.utc(2026, 11, 3),
+        dateRequest: 1,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(
+      tester.getTopLeft(find.text('今日待办事项')).dx,
+      closeTo(steadyX, 0.01),
+      reason: '从其他标签页或小组件激活进入日程时不得播放 28px 横向滑入跳动',
+    );
+    await tester.pumpAndSettle();
+
+    // 已在日程页内主动翻周时，仍保持横向过渡动画。
+    await tester.tap(find.byTooltip('上一周'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(
+      (tester.getTopLeft(find.text('今日待办事项')).dx - steadyX).abs(),
+      greaterThan(1.0),
+      reason: '页内主动翻周仍应播放平滑过渡',
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('今日待办事项')).dx, closeTo(steadyX, 0.01));
+  });
 }

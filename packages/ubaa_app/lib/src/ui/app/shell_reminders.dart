@@ -26,9 +26,10 @@ extension UbaaShellReminders on _UbaaMainShellState {
 
   void _publishReminder() {
     final value = _effectiveReminder;
-    _publishedReminderEnabled = value?.enabled;
+    if (value == null) return;
+    _publishedReminderEnabled = value.enabled;
     _host.publishYgdkReminder?.call(value);
-    if (value?.enabled == true) {
+    if (value.enabled) {
       final home = _effectiveHomeState;
       final weeks =
           home?.scheduleWeeks?.data?.data

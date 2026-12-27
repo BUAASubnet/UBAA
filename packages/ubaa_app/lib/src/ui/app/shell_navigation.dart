@@ -502,7 +502,9 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         ),
         term: live.term,
         reminder: featureAudience(FeatureId.ygdk).matches(_accountScope)
-            ? _effectiveReminder ?? const YgdkReminderSettings(enabled: false)
+            ? _effectiveReminder ??
+                  _reminderSettings ??
+                  const YgdkReminderSettings(enabled: false)
             : const YgdkReminderSettings(enabled: false),
         onOpenSchool: _openHomeNavigation,
         onChanged: _host.agenda.onChanged,

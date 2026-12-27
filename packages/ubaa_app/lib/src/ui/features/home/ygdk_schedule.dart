@@ -5,7 +5,7 @@ import '../agenda/format.dart';
 final class YgdkScheduleCheck {
   Object? _scope;
   int _revision = 0;
-  bool hasPe = false;
+  bool? hasPe;
 
   Future<void> update({
     required Object? owner,
@@ -19,7 +19,7 @@ final class YgdkScheduleCheck {
     if (_scope == scope) return;
     _scope = scope;
     final revision = ++_revision;
-    hasPe = false;
+    hasPe = null;
     if (service == null || term.isEmpty) return;
     try {
       final campus = campusDate(now);
@@ -45,6 +45,7 @@ final class YgdkScheduleCheck {
       });
     } on Object {
       if (_revision != revision) return;
+      hasPe = false;
     }
     changed();
   }

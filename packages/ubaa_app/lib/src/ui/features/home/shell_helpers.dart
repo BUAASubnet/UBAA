@@ -358,13 +358,18 @@ YgdkReminderSettings? observedReminderProgress(
 FeatureNavigationTarget gradeNoticeTarget(GradeScoreNotice notice) =>
     OpenFeatureRootTarget(feature: FeatureId.grades, term: notice.termCode);
 
-/// 体育课决定默认提醒，用户手动选择优先。
-YgdkReminderSettings effectiveYgdkReminder(
+/// 体育课决定默认提醒，用户手动选择优先；体育课结果未就绪且未手动指定时返回 `null`。
+YgdkReminderSettings? effectiveYgdkReminder(
   YgdkReminderSettings settings,
-  bool hasPe,
-) => settings.copyWith(
-  enabled: settings.manualEnabled ?? (settings.enabled && hasPe),
-);
+  bool? hasPe,
+) {
+  if (settings.manualEnabled case final manual?) {
+    return settings.copyWith(enabled: manual);
+  }
+  if (!settings.enabled) return settings;
+  if (hasPe == null) return null;
+  return settings.copyWith(enabled: hasPe);
+}
 
 ButtonStyle homeRailButtonStyle(ColorScheme colors) =>
     IconButton.styleFrom(minimumSize: const Size(56, 48)).copyWith(

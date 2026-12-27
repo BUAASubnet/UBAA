@@ -498,4 +498,272 @@ void main() {
       '今天的课程',
     );
   });
+
+  test('已滚动至明日课表时，静默重验与下拉刷新不回退今日课表；首次加载或失败不滚动', () async {
+    // 2026-12-08 21:00 CST（周二晚，当日课程已结束）
+    final now = DateTime.utc(2026, 12, 8, 13, 0);
+    final pause = AsyncPause();
+    final client = FakeBridgeSessionClient()
+      ..corePauseFor = ((id) => id == CoreSlotId.scheduleToday ? pause : null);
+    const week15 = Week(
+      serialNumber: 15,
+      name: '第15周',
+      startDate: '2026-12-07',
+      endDate: '2026-12-13',
+      curWeek: true,
+      term: '2026-2027-1',
+    );
+    final todayDone = ReadResult<BridgeTodaySchedule>(
+      data: const BridgeTodaySchedule(
+        date: '2026-12-08',
+        classes: [
+          TodayClass(bizName: '早八高数', time: '08:00-09:35', place: '一教'),
+        ],
+      ),
+      evidence: DataEvidence(
+        accountId: 'id',
+        origin: DataOrigin.persisted,
+        fetchedAt: now.subtract(const Duration(hours: 2)),
+        complete: true,
+        savedForOffline: true,
+        scopeDate: '2026-12-08',
+      ),
+    );
+    final weekSchedule = ReadResult<WeeklySchedule>(
+      data: const WeeklySchedule(
+        code: '15',
+        name: '第15周',
+        sectionTimes: [],
+        arrangedList: [
+          CourseClass(
+            courseCode: 'CS301',
+            courseName: '周三操作系统',
+            dayOfWeek: 3,
+            beginTime: '10:00',
+            endTime: '11:35',
+            placeName: '新主楼',
+          ),
+        ],
+      ),
+      evidence: DataEvidence(
+        accountId: 'id',
+        origin: DataOrigin.persisted,
+        fetchedAt: now.subtract(const Duration(hours: 2)),
+        complete: true,
+        savedForOffline: true,
+      ),
+    );
+    final session = AppSession(
+      configDir: '/tmp/ubaa-test-tomorrow-reval',
+      bridge: FakeBridgeAdapter(
+        accountClientFactory: (_, _) => client,
+        bootstrapByAccount: {
+          'fixture-user': BootstrapData(
+            todaySchedule: todayDone,
+            weekSchedule: weekSchedule,
+            currentWeek: week15,
+            homeTodos: const [],
+            mutationSeq: 1,
+            accountEpoch: 1,
+            fetchedAt: now,
+          ),
+        },
+      ),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+      now: () => now,
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    final bindings = HostSessionBindings(session: session, now: () => now);
+    addTearDown(bindings.dispose);
+
+    // 冷启动首帧尚未加载完整 scheduleWeeks，但已有 bootstrap.currentWeek 与 weekSchedule：
+    // 应直接显示明日课表与第 15 周，且不阻碍 scheduleWeeks 完整列表回填。
+    expect(session.store.scheduleWeeks.value.hasData, isFalse);
+    expect(bindings.homeState.value.schedule.tomorrow, isTrue);
+    expect(bindings.homeState.value.schedule.date, '2026-12-09');
+    expect(bindings.homeState.value.schedule.week?.serialNumber, 15);
+    expect(
+      bindings.homeState.value.schedule.slot.data?.data.classes.single.bizName,
+      '周三操作系统',
+    );
+    expect(session.store.currentAgendaTerm, '2026-2027-1');
+
+    // 后台静默重验进行中：不应回退成今日课表。
+    final silentRefresh = session.store.refreshCoreSlot(
+      CoreSlotId.scheduleToday,
+      userInitiated: false,
+      forceRefresh: false,
+    );
+    await pause.reached;
+    expect(
+      session.store.scheduleToday.value.activity,
+      SyncActivity.silentRevalidating,
+    );
+    expect(bindings.homeState.value.schedule.tomorrow, isTrue);
+    expect(bindings.homeState.value.schedule.date, '2026-12-09');
+    client.remoteCoreData[CoreSlotId.scheduleToday] = todayDone;
+    pause.release();
+    await silentRefresh;
+
+    // 手动下拉刷新进行中：已有完整今日数据，同样保持明日课表不闪回。
+    final pullPause = AsyncPause();
+    client.corePauseFor = (id) =>
+        id == CoreSlotId.scheduleToday ? pullPause : null;
+    final userRefresh = session.store.refreshCoreSlot(
+      CoreSlotId.scheduleToday,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    await pullPause.reached;
+    expect(
+      session.store.scheduleToday.value.activity,
+      SyncActivity.userRefreshing,
+    );
+    expect(bindings.homeState.value.schedule.tomorrow, isTrue);
+    pullPause.release();
+    await userRefresh;
+
+    // 明确出错时不再滚动至明日课表。
+    session.store.scheduleToday.recordFailure(
+      const UiError(
+        code: UbaaErrorCode.networkError,
+        title: '网络异常',
+        message: '请重试',
+      ),
+    );
+    expect(bindings.homeState.value.schedule.tomorrow, isFalse);
+
+    // 清缓存并进入无数据首次加载：不滚动，且 bootstrapCurrentWeek 一并清理。
+    session.store.clearBusinessSlots();
+    expect(session.store.bootstrapCurrentWeek, isNull);
+    final initPause = AsyncPause();
+    client.corePauseFor = (id) =>
+        id == CoreSlotId.scheduleToday ? initPause : null;
+    final initialLoad = session.store.refreshCoreSlot(
+      CoreSlotId.scheduleToday,
+      userInitiated: false,
+      forceRefresh: true,
+    );
+    await initPause.reached;
+    expect(
+      session.store.scheduleToday.value.activity,
+      SyncActivity.initialLoading,
+    );
+    expect(bindings.homeState.value.schedule.tomorrow, isFalse);
+    initPause.release();
+    await initialLoad;
+  });
+
+  test('冷启动凭 bootstrap.currentWeek 首帧显示周次与同周跨日课表，且完整周次列表可正常回填', () async {
+    // 2026-12-08 09:00 CST（周二早），scheduleToday 仍停留在周一（跨日）
+    final now = DateTime.utc(2026, 12, 8, 1, 0);
+    final monday = DateTime.utc(2026, 12, 7, 1, 0);
+    const week15 = Week(
+      serialNumber: 15,
+      name: '第15周',
+      startDate: '2026-12-07',
+      endDate: '2026-12-13',
+      curWeek: true,
+      term: '2026-2027-1',
+    );
+    const week16 = Week(
+      serialNumber: 16,
+      name: '第16周',
+      startDate: '2026-12-14',
+      endDate: '2026-12-20',
+      curWeek: false,
+      term: '2026-2027-1',
+    );
+    final client = FakeBridgeSessionClient();
+    final session = AppSession(
+      configDir: '/tmp/ubaa-test-bootstrap-current-week',
+      bridge: FakeBridgeAdapter(
+        accountClientFactory: (_, _) => client,
+        bootstrapByAccount: {
+          'fixture-user': BootstrapData(
+            todaySchedule: ReadResult<BridgeTodaySchedule>(
+              data: const BridgeTodaySchedule(
+                date: '2026-12-07',
+                classes: [TodayClass(bizName: '周一旧课', time: '08:00-09:35')],
+              ),
+              evidence: DataEvidence(
+                accountId: 'id',
+                origin: DataOrigin.persisted,
+                fetchedAt: monday,
+                complete: true,
+                savedForOffline: true,
+                scopeDate: '2026-12-07',
+              ),
+            ),
+            weekSchedule: ReadResult<WeeklySchedule>(
+              data: const WeeklySchedule(
+                code: '15',
+                name: '第15周',
+                sectionTimes: [],
+                arrangedList: [
+                  CourseClass(
+                    courseCode: 'EE201',
+                    courseName: '周二信号系统',
+                    dayOfWeek: 2,
+                    beginTime: '10:00',
+                    endTime: '11:35',
+                    placeName: '沙河主楼',
+                  ),
+                ],
+              ),
+              evidence: DataEvidence(
+                accountId: 'id',
+                origin: DataOrigin.persisted,
+                fetchedAt: monday,
+                complete: true,
+                savedForOffline: true,
+              ),
+            ),
+            currentWeek: week15,
+            homeTodos: const [],
+            mutationSeq: 1,
+            accountEpoch: 1,
+            fetchedAt: now,
+          ),
+        },
+      ),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+      now: () => now,
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    final bindings = HostSessionBindings(session: session, now: () => now);
+    addTearDown(bindings.dispose);
+
+    // 首帧即可从 bootstrap.currentWeek + weekSchedule 投影跨日周二课表并显示第 15 周。
+    expect(bindings.homeState.value.schedule.date, '2026-12-08');
+    expect(bindings.homeState.value.schedule.tomorrow, isFalse);
+    expect(bindings.homeState.value.schedule.week?.serialNumber, 15);
+    expect(
+      bindings.homeState.value.schedule.slot.data?.data.classes.single.bizName,
+      '周二信号系统',
+    );
+    expect(session.store.scheduleWeeks.value.hasData, isFalse);
+
+    // 后续本地/网络回填完整周次列表不被 bootstrapCurrentWeek 阻碍。
+    client.localCoreData[CoreSlotId.scheduleWeeks] = ReadResult<List<Week>>(
+      data: const [week15, week16],
+      evidence: DataEvidence(
+        accountId: 'id',
+        origin: DataOrigin.persisted,
+        fetchedAt: monday,
+        complete: true,
+        savedForOffline: true,
+      ),
+    );
+    await session.store.reloadSqliteBackedFromLocalCache(const [
+      CoreSlotId.scheduleWeeks,
+    ]);
+    expect(session.store.scheduleWeeks.value.data?.data, [week15, week16]);
+  });
 }

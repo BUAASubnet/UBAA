@@ -122,6 +122,7 @@ BootstrapData mapBootstrapSnapshot(
   return BootstrapData(
     todaySchedule: todayResult,
     weekSchedule: weekResult,
+    currentWeek: snapshot.currentWeek,
     homeTodos: home.todos,
     homeOverlayFailure: home.overlayFailure,
     homeSources: List.unmodifiable(snapshot.homeSources.map(fromAgendaSource)),

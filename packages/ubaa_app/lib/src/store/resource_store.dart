@@ -93,6 +93,7 @@ final class ResourceStore with CoreResourceSlots {
     now: _now,
     accountId: () => _accountId,
     accountScope: () => _accountScope,
+    bootstrapCurrentWeek: () => _bootstrapCurrentWeek,
     session: _currentSession,
     refreshCoreSlot: (id, {required userInitiated, required forceRefresh}) =>
         refreshCoreSlot(
@@ -118,6 +119,8 @@ final class ResourceStore with CoreResourceSlots {
   int _sessionGeneration = 0;
   final String? _accountId;
   AccountScope _accountScope = initialAccountScope;
+  Week? _bootstrapCurrentWeek;
+  ReadResult<WeeklySchedule>? _bootstrapWeekSchedule;
   final CourseHubState courseHubState = CourseHubState();
   bool _disposed = false;
 
@@ -126,6 +129,9 @@ final class ResourceStore with CoreResourceSlots {
   int get sessionGeneration => _sessionGeneration;
   int get activeDynamicSlotCount => _dynamicRegistry.count;
   bool get isDisposed => _disposed;
+  Week? get bootstrapCurrentWeek => _bootstrapCurrentWeek;
+  ReadResult<WeeklySchedule>? get bootstrapWeekSchedule =>
+      _bootstrapWeekSchedule;
   ValueListenable<HomeTodosReadiness> get homeTodosReadiness =>
       _homeTodos.readiness;
   BridgeSessionClient? get activeBridgeClient => _client;
@@ -197,6 +203,8 @@ final class ResourceStore with CoreResourceSlots {
     final at = snapshot.fetchedAt ?? _now();
     _slotHydrator.seedFromBootstrap(snapshot);
     _accountEpoch = snapshot.accountEpoch;
+    _bootstrapCurrentWeek = snapshot.currentWeek;
+    _bootstrapWeekSchedule = snapshot.weekSchedule;
     if (snapshot.todaySchedule case final today?) {
       scheduleToday.seed(
         today,
@@ -206,7 +214,12 @@ final class ResourceStore with CoreResourceSlots {
       );
     }
     if (snapshot.weekSchedule case final week?) {
-      scheduleWeek.seed(week, updatedAt: at, stale: true, preserveNewer: true);
+      scheduleWeek.seed(
+        week,
+        updatedAt: week.evidence?.fetchedAt ?? at,
+        stale: true,
+        preserveNewer: true,
+      );
     }
     _homeTodos.seedFromBootstrap(snapshot, at);
     if (snapshot.effectiveProfile case final profile?) {
@@ -704,6 +717,8 @@ final class ResourceStore with CoreResourceSlots {
   /// 清理可淘汰业务缓存槽位，保留持久化 `user_state`（如导入课表）。
   void clearBusinessSlots() {
     _sessionGeneration++;
+    _bootstrapCurrentWeek = null;
+    _bootstrapWeekSchedule = null;
     _homeTodos.reset();
     _dynamicRegistry.clear();
     for (final entry in _coreSlots.entries) {
@@ -758,6 +773,10 @@ extension AgendaTerm on ResourceStore {
           return week.term.trim();
         }
       }
+    }
+    if (_bootstrapCurrentWeek case final week?
+        when week.term.trim().isNotEmpty) {
+      return week.term.trim();
     }
     final terms = scheduleTerms.value.data?.data;
     if (terms != null) {

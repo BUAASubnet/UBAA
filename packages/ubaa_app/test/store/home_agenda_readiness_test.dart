@@ -226,4 +226,211 @@ void main() {
     expect(next.homeTodos.value.issue, isNull);
     expect(next.homeTodosReadiness.value, HomeTodosReadiness.waiting);
   });
+
+  test('引导快照为空待办但适用来源均已完整观测时直接确认空缓存，未观测或不完整仍等待', () async {
+    AgendaSource observed(
+      AgendaFeature feature, {
+      AgendaCompleteness completeness = AgendaCompleteness.complete,
+      bool succeeded = true,
+      bool missing = false,
+      int unprojectable = 0,
+    }) => AgendaSource(
+      feature: feature,
+      observations: [
+        AgendaObservation(
+          scope: AgendaCacheScope(
+            route: ConnectionMode.direct,
+            kind: AgendaCacheKind.spocSelection,
+          ),
+          fetchedAt: 1790000000,
+          lastVerifiedAt: 1790000000,
+          lastAttemptAt: 1790000000,
+          lastAttemptSucceeded: succeeded,
+          completeness: completeness,
+        ),
+      ],
+      missingScopes: missing
+          ? [
+              AgendaCacheScope(
+                route: ConnectionMode.direct,
+                kind: AgendaCacheKind.spocSelection,
+              ),
+            ]
+          : const [],
+      unprojectableCount: unprojectable,
+    );
+
+    AgendaSource unobserved(AgendaFeature feature) => AgendaSource(
+      feature: feature,
+      observations: const [],
+      missingScopes: [
+        AgendaCacheScope(
+          route: ConnectionMode.direct,
+          kind: AgendaCacheKind.spocSelection,
+        ),
+      ],
+      unprojectableCount: 0,
+    );
+
+    final allSevenObserved = [
+      for (final feature in const [
+        AgendaFeature.bykc,
+        AgendaFeature.spoc,
+        AgendaFeature.judge,
+        AgendaFeature.cgyy,
+        AgendaFeature.signin,
+        AgendaFeature.exam,
+        AgendaFeature.ygdk,
+      ])
+        observed(feature),
+    ];
+
+    const currentWeek = Week(
+      serialNumber: 12,
+      name: '第12周',
+      startDate: '2026-12-07',
+      endDate: '2026-12-13',
+      curWeek: true,
+      term: '2026-2027-1',
+    );
+
+    // 1. 本科北京账号：缺少当前教学周时保留 waiting；7 个来源与当前周均齐备时首帧即 cached 空待办。
+    final missingWeekStore = ResourceStore(client: _Client());
+    addTearDown(missingWeekStore.dispose);
+    missingWeekStore.setAccountScope(
+      const AccountScope(
+        academic: StudentKind.undergraduate,
+        detectedCampus: CampusArea.beijing,
+        campusPreference: CampusPreference.auto,
+      ),
+    );
+    missingWeekStore.seedFromBootstrap(
+      BootstrapData(
+        homeTodos: const [],
+        homeSources: allSevenObserved,
+        mutationSeq: 1,
+        accountEpoch: 1,
+        fetchedAt: DateTime.utc(2026, 12, 8),
+      ),
+    );
+    expect(
+      missingWeekStore.homeTodosReadiness.value,
+      HomeTodosReadiness.waiting,
+    );
+
+    final client = _Client();
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
+    store.setAccountScope(
+      const AccountScope(
+        academic: StudentKind.undergraduate,
+        detectedCampus: CampusArea.beijing,
+        campusPreference: CampusPreference.auto,
+      ),
+    );
+    store.seedFromBootstrap(
+      BootstrapData(
+        currentWeek: currentWeek,
+        homeTodos: const [],
+        homeSources: allSevenObserved,
+        mutationSeq: 1,
+        accountEpoch: 1,
+        fetchedAt: DateTime.utc(2026, 12, 8),
+      ),
+    );
+    expect(store.homeTodos.value.data, isEmpty);
+    expect(store.homeTodosReadiness.value, HomeTodosReadiness.cached);
+
+    // 日程库未打开前，学校槽位刷完仍维持 cached，不提前宣称 settled；打开后才转为 settled。
+    await store.revalidateHomeOnStartup();
+    expect(store.homeTodosReadiness.value, HomeTodosReadiness.cached);
+    await _opened(store, client);
+    expect(store.homeTodosReadiness.value, HomeTodosReadiness.settled);
+
+    // 清缓存后清除引导空缓存确认。
+    store.clearBusinessSlots();
+    expect(store.homeTodos.value.hasData, isFalse);
+    expect(store.homeTodosReadiness.value, HomeTodosReadiness.waiting);
+
+    // 2. 研究生北京账号：仅适用来源（spoc/judge/signin/cgyy）观测完成，
+    // 先 seedFromBootstrap 再 setAccountScope 同样识别为 cached 空待办。
+    final gradStore = ResourceStore(client: _Client());
+    addTearDown(gradStore.dispose);
+    gradStore.seedFromBootstrap(
+      BootstrapData(
+        homeTodos: const [],
+        homeSources: [
+          observed(AgendaFeature.spoc),
+          observed(AgendaFeature.judge),
+          observed(AgendaFeature.signin),
+          observed(AgendaFeature.cgyy),
+          unobserved(AgendaFeature.exam),
+          unobserved(AgendaFeature.ygdk),
+          unobserved(AgendaFeature.bykc),
+        ],
+        mutationSeq: 1,
+        accountEpoch: 1,
+        fetchedAt: DateTime.utc(2026, 12, 8),
+      ),
+    );
+    expect(gradStore.homeTodosReadiness.value, HomeTodosReadiness.waiting);
+    gradStore.setAccountScope(
+      const AccountScope(
+        academic: StudentKind.graduate,
+        detectedCampus: CampusArea.beijing,
+        campusPreference: CampusPreference.auto,
+      ),
+    );
+    expect(gradStore.homeTodos.value.data, isEmpty);
+    expect(gradStore.homeTodosReadiness.value, HomeTodosReadiness.cached);
+
+    // 3. 新账号全无观测，或存在 partial / 失败观测 / missingScopes 时绝不误判为已确认空待办。
+    for (final invalidSources in [
+      [
+        for (final feature in const [
+          AgendaFeature.bykc,
+          AgendaFeature.spoc,
+          AgendaFeature.judge,
+          AgendaFeature.cgyy,
+          AgendaFeature.signin,
+          AgendaFeature.exam,
+          AgendaFeature.ygdk,
+        ])
+          unobserved(feature),
+      ],
+      [
+        ...allSevenObserved.take(6),
+        observed(AgendaFeature.ygdk, completeness: AgendaCompleteness.partial),
+      ],
+      [
+        ...allSevenObserved.take(6),
+        observed(AgendaFeature.ygdk, succeeded: false),
+      ],
+      [
+        ...allSevenObserved.take(6),
+        observed(AgendaFeature.ygdk, missing: true),
+      ],
+    ]) {
+      final freshStore = ResourceStore(client: _Client());
+      addTearDown(freshStore.dispose);
+      freshStore.setAccountScope(
+        const AccountScope(
+          academic: StudentKind.undergraduate,
+          detectedCampus: CampusArea.beijing,
+          campusPreference: CampusPreference.auto,
+        ),
+      );
+      freshStore.seedFromBootstrap(
+        BootstrapData(
+          homeTodos: const [],
+          homeSources: invalidSources,
+          mutationSeq: 1,
+          accountEpoch: 1,
+          fetchedAt: DateTime.utc(2026, 12, 8),
+        ),
+      );
+      expect(freshStore.homeTodos.value.data, isNull);
+      expect(freshStore.homeTodosReadiness.value, HomeTodosReadiness.waiting);
+    }
+  });
 }

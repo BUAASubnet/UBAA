@@ -386,9 +386,10 @@ final class AppSession {
       (event) => unawaited(_handleBridgeEvent(scope, event)),
       onError: (Object _) {},
     );
+    await refreshAccountScope();
+    if (_disposed || !scope.isActive) return;
     _phase.value = AppPhase.home;
     await Future.wait([
-      refreshAccountScope(),
       scope.restoreAssistant(),
       scope.restoreMailCredential(),
     ]);

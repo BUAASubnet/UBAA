@@ -365,7 +365,7 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
         store: store,
         cacheEpoch: shell._contentEpoch,
         reminder: (
-          settings: shell._effectiveReminder,
+          settings: shell._effectiveReminder ?? shell._reminderSettings,
           error: shell._reminderError,
           onChanged: host.saveYgdkReminder == null
               ? null

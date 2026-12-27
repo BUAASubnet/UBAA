@@ -454,13 +454,13 @@ class HomeViewState extends State<HomeView> {
           children: [
             UiSectionHeader(
               title: '待办',
-              subtitle: tasks.isEmpty ? '近期截止与提醒' : null,
               trailing: widget.onViewAllTodos != null && tasks.isNotEmpty
                   ? TextButton.icon(
                       key: const ValueKey('home-todos-agenda'),
                       style: TextButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                         minimumSize: const Size(0, 36),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                       onPressed: widget.onViewAllTodos,
                       iconAlignment: IconAlignment.end,

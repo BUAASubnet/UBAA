@@ -100,6 +100,7 @@ final class BootstrapData {
   const BootstrapData({
     this.todaySchedule,
     this.weekSchedule,
+    this.currentWeek,
     required this.homeTodos,
     this.homeOverlayFailure,
     this.homeSources = const <AgendaSource>[],
@@ -113,6 +114,7 @@ final class BootstrapData {
 
   final ReadResult<BridgeTodaySchedule>? todaySchedule;
   final ReadResult<WeeklySchedule>? weekSchedule;
+  final Week? currentWeek;
   final List<HomeTodo> homeTodos;
   final AgendaFailure? homeOverlayFailure;
   final List<AgendaSource> homeSources;
