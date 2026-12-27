@@ -212,6 +212,7 @@ impl CampusBackend {
         Self::stub_with_mail(stub, || MailBindingStatus {
             bound: false,
             email: None,
+            aliases: Vec::new(),
             binding_epoch: 0,
         })
     }

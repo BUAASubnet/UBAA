@@ -173,6 +173,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> Imap<'_, T> {
         parse::reply(
             &self.fetch(t, HEADERS).await?,
             &self.access.credential.email,
+            &self.access.credential.aliases,
             all,
         )
     }

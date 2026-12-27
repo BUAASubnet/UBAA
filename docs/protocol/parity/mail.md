@@ -83,6 +83,21 @@
 
 ## 专项记录
 
+### 2026-12-27：Webmail UA 重定向、`X.wmCall` 解包形态与别名同密码实证
+
+**环境与方法**：针对北航校园邮箱 Webmail 登录页、`#setting.security.altpwd` 页内调用以及公网直连 IMAP/SMTP（均开启系统证书校验）做只读与零发信探测实证。以下仅记录脱敏协议事实，不含任何真实学号、真实别名、专用密码或邮件内容。
+
+1. **Webmail 移动端 UA 重定向实证**：
+   - 使用移动端 UA 访问 `https://mail.buaa.edu.cn/` 时，服务端返回 `302 -> /coremail/xphone`；该旧手机版界面不兼容北航 2FA，且无客户端专用密码设置页。
+   - 使用桌面浏览器 UA 访问 `https://mail.buaa.edu.cn/` 时，返回 `200 OK` 直达电脑版入口。
+2. **Coremail `X.wmCall` 实证形态**：
+   - `X.wmCall('!altpwd').then(t => ...)` 返回已解包的裸数组，外层无 `{"code":"S_OK"}` 信封。
+   - `X.wmCall('user:addAppPwd', { name, logintype: 'default' }).then(s => s.pwd)` 返回已解包的对象（可直接读取 `s.pwd`），外层同样无 `{"code":"S_OK"}` 信封。
+3. **学号与别名同一专用密码实证（零发信 SMTP 探测）**：
+   - 同一把客户端专用密码下，`<学号>@buaa.edu.cn` 与 `<别名>@buaa.edu.cn` 均支持 IMAP `LOGIN OK`。
+   - 零发信 SMTP 探测（不执行 `DATA`）显示，`AUTH=学号+MAIL FROM=别名`、`AUTH=别名+MAIL FROM=别名`、`AUTH=别名+MAIL FROM=学号` 三种组合均返回 `AUTH=OK / 250 / 250`。
+   - 基于上述实证，新增别名时通过一次只读 IMAP `LOGIN` 校验归属（校验失败不吊销主邮箱绑定）；发信时以所选发件地址统一做 SMTP `AUTH`、`MAIL FROM` 与 `From:`。
+
 ### 2026-12-27：Coremail XT5/X M0 读写实证与边界定稿
 
 **环境与方法**：校外公网直连测试北航校园邮箱（Coremail XT5/X）IMAP/SMTP 端口与 Webmail 专用密码管理页面，均开启系统证书校验（`rustls-platform-verifier =0.7.1` + `aws-lc-rs`）。以下仅保留脱敏协议事实与数量级性能记录。

@@ -28,7 +28,7 @@ impl Session {
             })
             .await?;
         if let Some(saved) = saved {
-            client.set_mail_credential(saved.email, saved.password)?;
+            client.set_mail_credential(saved.email, saved.password, Vec::new())?;
         }
         Ok(())
     }

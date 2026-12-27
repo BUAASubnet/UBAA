@@ -13,7 +13,7 @@ use crate::error::{Result, UbaaError};
 use crate::features::mail::{
     MAX_BYTES, MailCredential,
     imap::Imap,
-    parse::{Stored, validate_address},
+    parse::{Stored, matching_sender, validate_address},
     smtp,
     tls::connect_mail_tls,
 };
@@ -28,7 +28,7 @@ use zeroize::Zeroizing;
 
 #[derive(Default)]
 pub(super) struct MailState {
-    credential: Option<Arc<MailCredential>>,
+    credential: Option<MailCredential>,
     mail_binding_epoch: u64,
     pub(super) bodies: VecDeque<Arc<Stored>>,
 }
@@ -43,6 +43,10 @@ impl MailState {
     fn status(&self) -> MailBindingStatus {
         MailBindingStatus {
             bound: self.credential.is_some(),
+            aliases: self
+                .credential
+                .as_ref()
+                .map_or_else(Vec::new, |c| c.aliases.clone()),
             email: self.credential.as_ref().map(|c| c.email.clone()),
             binding_epoch: self.mail_binding_epoch.cast_signed(),
         }
@@ -70,7 +74,7 @@ pub(crate) struct MailAccess<'a> {
     client: &'a UbaaClient,
     fence: AccountFence,
     epoch: u64,
-    pub(crate) credential: Arc<MailCredential>,
+    pub(crate) credential: MailCredential,
 }
 
 impl MailAccess<'_> {
@@ -111,7 +115,7 @@ impl MailAccess<'_> {
             && state
                 .credential
                 .as_ref()
-                .is_some_and(|c| Arc::ptr_eq(c, &self.credential))
+                .is_some_and(|c| Arc::ptr_eq(&c.password, &self.credential.password))
         {
             state.reset();
             if self.client.invalidate_mail(None, false).is_err() {
@@ -191,17 +195,50 @@ impl MailAccess<'_> {
         result
     }
 
-    async fn prepare_send(&self, r: &MailComposeRequest) -> Result<smtp::Prepared> {
+    pub(crate) async fn prepare_send(&self, r: &MailComposeRequest) -> Result<smtp::Prepared> {
+        let sender = resolve_sender(&self.credential, r.from.as_deref())?;
         let reply = if let Some(t) = &r.reply_to_target {
             Some(self.imap().await?.reply(t, r.reply_all).await?)
         } else {
             None
         };
-        smtp::compose(&self.credential.email, r, reply.as_ref(), false).await
+        smtp::compose(&sender, r, reply.as_ref(), false).await
     }
 }
 
-fn credential(email: String, password: Zeroizing<String>) -> Result<Arc<MailCredential>> {
+fn resolve_sender(credential: &MailCredential, from: Option<&str>) -> Result<String> {
+    let primary = &credential.email;
+    matching_sender(
+        primary,
+        &credential.aliases,
+        from.filter(|s| !s.is_empty()).unwrap_or(primary),
+    )
+    .map(str::to_owned)
+    .ok_or_else(|| UbaaError::invalid_input("发件邮箱不在已验证地址列表中"))
+}
+
+impl MailBindingStatus {
+    /// 返回已验证发件地址的标准写法。
+    #[must_use]
+    pub fn sender(&self, address: &str) -> Option<&str> {
+        matching_sender(self.email.as_deref()?, &self.aliases, address)
+    }
+}
+
+fn normalize_alias(mut alias: String) -> Result<String> {
+    validate_address(&alias)?;
+    alias.make_ascii_lowercase();
+    if !alias.ends_with("@buaa.edu.cn") {
+        return Err(UbaaError::invalid_input("请填写北航邮箱地址"));
+    }
+    Ok(alias)
+}
+
+fn credential(
+    email: String,
+    password: Zeroizing<String>,
+    aliases: Vec<String>,
+) -> Result<MailCredential> {
     validate_address(&email)?;
     if !email.to_ascii_lowercase().ends_with("@buaa.edu.cn")
         || password.is_empty()
@@ -209,7 +246,18 @@ fn credential(email: String, password: Zeroizing<String>) -> Result<Arc<MailCred
     {
         return Err(UbaaError::invalid_input("请填写北航邮箱与客户端专用密码"));
     }
-    Ok(Arc::new(MailCredential { email, password }))
+    let mut verified = Vec::new();
+    for alias in aliases {
+        let alias = normalize_alias(alias)?;
+        if !email.eq_ignore_ascii_case(&alias) && !verified.contains(&alias) {
+            verified.push(alias);
+        }
+    }
+    Ok(MailCredential {
+        email,
+        password: Arc::new(password),
+        aliases: verified,
+    })
 }
 
 impl UbaaClient {
@@ -265,7 +313,7 @@ impl UbaaClient {
     fn replace_mail(
         &self,
         state: &mut MailState,
-        next: Option<Arc<MailCredential>>,
+        next: Option<MailCredential>,
     ) -> Result<MailBindingStatus> {
         state.reset();
         self.invalidate_mail(None, false)?;
@@ -280,10 +328,11 @@ impl UbaaClient {
         &self,
         email: String,
         password: Zeroizing<String>,
+        aliases: Vec<String>,
     ) -> Result<MailBindingStatus> {
         let mut state = self.mail_state();
         self.mail_fence()?;
-        let next = credential(email, password)?;
+        let next = credential(email, password, aliases)?;
         if state
             .credential
             .as_ref()
@@ -293,6 +342,56 @@ impl UbaaClient {
         }
         state.reset();
         state.credential = Some(next);
+        Ok(state.status())
+    }
+
+    /// 用当前专用密码验证别名，保留绑定代次和邮箱快照。
+    /// # Errors
+    /// 绑定已变化、地址无效或登录失败时返回错误。
+    pub async fn verify_and_add_mail_alias(
+        &self,
+        epoch: i64,
+        alias: String,
+    ) -> Result<MailBindingStatus> {
+        self.verify_mail_alias(epoch, alias, connect_mail_tls("imap.buaa.edu.cn", 993))
+            .await
+    }
+
+    async fn verify_mail_alias<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send>(
+        &self,
+        epoch: i64,
+        alias: String,
+        connect: impl Future<Output = Result<T>>,
+    ) -> Result<MailBindingStatus> {
+        let access = self.mail_access(epoch)?;
+        let alias = normalize_alias(alias)?;
+        if matching_sender(&access.credential.email, &access.credential.aliases, &alias).is_some() {
+            access.gate().await?;
+            return Ok(access.current()?.status());
+        }
+        Imap::login_as(connect, &access, &alias).await?;
+        let mut state = access.current()?;
+        let credential = state
+            .credential
+            .as_mut()
+            .ok_or_else(UbaaError::shared_account_conflict)?;
+        if !credential.aliases.contains(&alias) {
+            credential.aliases.push(alias);
+        }
+        Ok(state.status())
+    }
+
+    /// # Errors
+    /// 绑定已变化或地址无效时返回错误。
+    pub fn remove_mail_alias(&self, epoch: i64, alias: String) -> Result<MailBindingStatus> {
+        let access = self.mail_access(epoch)?;
+        let alias = normalize_alias(alias)?;
+        let mut state = access.current()?;
+        let credential = state
+            .credential
+            .as_mut()
+            .ok_or_else(UbaaError::shared_account_conflict)?;
+        credential.aliases.retain(|a| a != &alias);
         Ok(state.status())
     }
 
@@ -314,6 +413,7 @@ impl UbaaClient {
         if self.mail_fence().is_err() {
             status.bound = false;
             status.email = None;
+            status.aliases.clear();
         }
         status
     }
@@ -326,7 +426,7 @@ impl UbaaClient {
         email: String,
         password: Zeroizing<String>,
     ) -> Result<MailBindingStatus> {
-        let candidate = credential(email, password)?;
+        let candidate = credential(email, password, Vec::new())?;
         let access = {
             let state = self.mail_state();
             MailAccess {
@@ -455,14 +555,14 @@ impl UbaaClient {
         request: &MailComposeRequest,
     ) -> Result<MailDraftSaved> {
         let access = self.mail_access(epoch)?;
+        let sender = resolve_sender(&access.credential, request.from.as_deref())?;
         let mut imap = access.imap().await?;
         let reply = if let Some(target) = &request.reply_to_target {
             Some(imap.reply(target, request.reply_all).await?)
         } else {
             None
         };
-        let prepared =
-            smtp::compose(&access.credential.email, request, reply.as_ref(), true).await?;
+        let prepared = smtp::compose(&sender, request, reply.as_ref(), true).await?;
         imap.draft(&prepared.bytes).await
     }
 
@@ -597,7 +697,7 @@ mod tests {
     fn 重启恢复和同址更新保留快照而换绑与解绑清除快照() {
         let dir = ubaa_test_support::test_temp_dir("mail_restore").unwrap();
         let bind = |c: &UbaaClient, email: &str| {
-            c.set_mail_credential(email.into(), "fixture".to_string().into())
+            c.set_mail_credential(email.into(), "fixture".to_string().into(), Vec::new())
                 .unwrap()
         };
         let first = sqlite_client(&dir);
@@ -617,12 +717,118 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn 验证和移除别名保留绑定代次与离线快照() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
+        let dir = ubaa_test_support::test_temp_dir("mail_alias").unwrap();
+        let c = sqlite_client(&dir);
+        let restore = |aliases| {
+            c.set_mail_credential(
+                "me@buaa.edu.cn".into(),
+                "fixture".to_string().into(),
+                aliases,
+            )
+        };
+        let initial = restore(vec![
+            "ME@buaa.edu.cn".into(),
+            "a@BUAA.edu.cn".into(),
+            "A@buaa.edu.cn".into(),
+        ])
+        .unwrap();
+        assert_eq!(initial.aliases, ["a@buaa.edu.cn"]);
+        let epoch = initial.binding_epoch;
+        save_inbox(&c);
+        assert!(restore(vec!["other@example.org".into()]).is_err());
+        for known in ["ME@buaa.edu.cn", "A@buaa.edu.cn"] {
+            assert_eq!(
+                c.verify_and_add_mail_alias(epoch, known.into())
+                    .await
+                    .unwrap(),
+                initial
+            );
+        }
+        for (alias, response) in [
+            ("bad", "NO [AUTHENTICATIONFAILED] denied"),
+            ("new", "OK success"),
+        ] {
+            let (a, mut b) = duplex(1024);
+            b.write_all(format!("* OK ready\r\nM1 {response}\r\n").as_bytes())
+                .await
+                .unwrap();
+            let result = c
+                .verify_mail_alias(
+                    epoch,
+                    format!("{alias}@BUAA.edu.cn"),
+                    std::future::ready(Ok(a)),
+                )
+                .await;
+            let mut command = String::new();
+            b.read_to_string(&mut command).await.unwrap();
+            assert_eq!(
+                command,
+                format!("M1 LOGIN \"{alias}@buaa.edu.cn\" \"fixture\"\r\n")
+            );
+            if alias == "bad" {
+                assert_eq!(
+                    result.unwrap_err().message,
+                    "该别名邮箱验证失败，请确认属于当前账号"
+                );
+                assert_eq!(c.mail_binding_status(), initial);
+            } else {
+                let status = result.unwrap();
+                assert_eq!(status.binding_epoch, epoch);
+                assert_eq!(status.aliases, ["a@buaa.edu.cn", "new@buaa.edu.cn"]);
+            }
+            assert!(has_inbox(&c));
+        }
+        assert!(
+            c.remove_mail_alias(epoch + 1, "new@buaa.edu.cn".into())
+                .is_err()
+        );
+        assert_eq!(
+            c.remove_mail_alias(epoch, "NEW@buaa.edu.cn".into())
+                .unwrap(),
+            initial
+        );
+        assert!(has_inbox(&c));
+    }
+
+    #[tokio::test]
+    async fn 别名验证期间重绑丢弃旧登录结果() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, duplex};
+        let dir = ubaa_test_support::test_temp_dir("mail_alias_rebind").unwrap();
+        let c = sqlite_client(&dir);
+        let bind = |email: &str| {
+            c.set_mail_credential(email.into(), "fixture".to_string().into(), vec![])
+                .unwrap()
+        };
+        let epoch = bind("me@buaa.edu.cn").binding_epoch;
+        let (a, b) = duplex(1024);
+        let (result, current) = tokio::join!(
+            c.verify_mail_alias(epoch, "alias@buaa.edu.cn".into(), std::future::ready(Ok(a))),
+            async {
+                let mut b = BufReader::new(b);
+                b.get_mut().write_all(b"* OK ready\r\n").await.unwrap();
+                b.read_line(&mut String::new()).await.unwrap();
+                let current = bind("next@buaa.edu.cn");
+                b.get_mut().write_all(b"M1 OK done\r\n").await.unwrap();
+                current
+            }
+        );
+        assert!(result.is_err());
+        assert_eq!(c.mail_binding_status(), current);
+    }
+
+    #[tokio::test]
     async fn 登录临时故障保留绑定与快照直到明确认证失败() {
         use tokio::io::{AsyncWriteExt, duplex};
         let dir = ubaa_test_support::test_temp_dir("mail_auth").unwrap();
         let c = sqlite_client(&dir);
         let binding = c
-            .set_mail_credential("me@buaa.edu.cn".into(), "fixture".to_string().into())
+            .set_mail_credential(
+                "me@buaa.edu.cn".into(),
+                "fixture".to_string().into(),
+                Vec::new(),
+            )
             .unwrap();
         save_inbox(&c);
         let access = c.mail_access(binding.binding_epoch).unwrap();
@@ -652,7 +858,11 @@ mod tests {
         let dir = ubaa_test_support::test_temp_dir("mail_clear").unwrap();
         let client = sqlite_client(&dir);
         let binding = client
-            .set_mail_credential("me@buaa.edu.cn".into(), "fixture".to_string().into())
+            .set_mail_credential(
+                "me@buaa.edu.cn".into(),
+                "fixture".to_string().into(),
+                Vec::new(),
+            )
             .unwrap();
         let cache_body = || {
             client.mail_state().insert(Arc::new(Stored {
@@ -680,7 +890,7 @@ mod tests {
         let client = sqlite_client(&dir);
         let bind = |email: &str| {
             client
-                .set_mail_credential(email.into(), "fixture".to_string().into())
+                .set_mail_credential(email.into(), "fixture".to_string().into(), Vec::new())
                 .unwrap()
                 .binding_epoch
         };

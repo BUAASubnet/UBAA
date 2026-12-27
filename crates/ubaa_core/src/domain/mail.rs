@@ -117,6 +117,10 @@ pub struct MailComposeAttachment {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Default, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MailComposeRequest {
+    #[serde(default)]
+    pub from: Option<String>,
+    #[serde(default)]
+    pub from_name: Option<String>,
     pub to: Vec<String>,
     pub cc: Vec<String>,
     pub subject: String,
@@ -129,6 +133,8 @@ pub struct MailComposeRequest {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MailReplyTemplate {
+    #[serde(default)]
+    pub suggested_from: Option<String>,
     pub to: Vec<String>,
     pub cc: Vec<String>,
     pub subject: String,
@@ -176,6 +182,8 @@ pub struct MailTrashOutcome {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MailBindingStatus {
+    #[serde(default)]
+    pub aliases: Vec<String>,
     pub bound: bool,
     pub email: Option<String>,
     pub binding_epoch: i64,

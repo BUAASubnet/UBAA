@@ -75,6 +75,14 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin + Send> Imap<'a, T> {
         connect: impl Future<Output = Result<T>>,
         access: &'a MailAccess<'a>,
     ) -> Result<Self> {
+        Self::login_as(connect, access, &access.credential.email).await
+    }
+
+    pub(crate) async fn login_as(
+        connect: impl Future<Output = Result<T>>,
+        access: &'a MailAccess<'a>,
+        email: &str,
+    ) -> Result<Self> {
         access.gate().await?;
         let mut session = Self {
             access,
@@ -95,12 +103,8 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin + Send> Imap<'a, T> {
         }
         let credential = &access.credential;
         let password = Zeroizing::new(quote(&credential.password)?);
-        let login = Zeroizing::new(format!(
-            "LOGIN {} {}",
-            quote(&credential.email)?,
-            password.as_str()
-        ));
-        session.run_command(&login).await?;
+        let login = Zeroizing::new(format!("LOGIN {} {}", quote(email)?, password.as_str()));
+        session.exchange(&login, None, Some(email)).await?;
         Ok(session)
     }
 
@@ -132,13 +136,14 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin + Send> Imap<'a, T> {
     }
 
     pub(super) async fn run_command(&mut self, command: &str) -> Result<Vec<Response<'static>>> {
-        self.exchange(command, None).await
+        self.exchange(command, None, None).await
     }
 
     async fn exchange(
         &mut self,
         command: &str,
         literal: Option<&[u8]>,
+        login_email: Option<&str>,
     ) -> Result<Vec<Response<'static>>> {
         self.access.check_current()?;
         self.sequence += 1;
@@ -166,13 +171,19 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin + Send> Imap<'a, T> {
                         return match status {
                             Status::Ok if pending.is_none() => Ok(responses),
                             Status::No
-                                if command.starts_with("LOGIN ")
+                                if let Some(email) = login_email
                                     && outcome.code.is_none()
                                     && login_rejected(
                                         outcome.information.as_deref().unwrap_or_default(),
                                     ) =>
                             {
-                                Err(self.access.auth_failed())
+                                if email.eq_ignore_ascii_case(&self.access.credential.email) {
+                                    Err(self.access.auth_failed())
+                                } else {
+                                    Err(UbaaError::business_rejected(
+                                        "该别名邮箱验证失败，请确认属于当前账号",
+                                    ))
+                                }
                             }
                             Status::No | Status::Bad => {
                                 Err(UbaaError::business_rejected("邮箱服务器拒绝了请求"))
@@ -397,7 +408,7 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin + Send> Imap<'a, T> {
 
     async fn append(&mut self, folder: &str, flags: &str, bytes: &[u8]) -> Result<()> {
         let cmd = format!("APPEND {} ({flags}) {{{}}}", quote(folder)?, bytes.len());
-        self.exchange(&cmd, Some(bytes)).await?;
+        self.exchange(&cmd, Some(bytes), None).await?;
         Ok(())
     }
 

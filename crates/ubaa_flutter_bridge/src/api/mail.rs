@@ -92,14 +92,42 @@ impl BridgeClient {
         &self,
         email: String,
         password: String,
+        aliases: Vec<String>,
     ) -> Result<MailBindingStatus, BridgeError> {
         let password = Zeroizing::new(password);
         let session = MailSession::open(self)?;
         let status = session
             .client
-            .set_mail_credential(email, password)
+            .set_mail_credential(email, password, aliases)
             .map_err(|e| BridgeError::from_core(e, None))?;
         session.check()?;
+        Ok(status)
+    }
+
+    pub async fn mail_add_alias(
+        &self,
+        binding_epoch: i64,
+        alias: String,
+    ) -> Result<MailBindingStatus, BridgeError> {
+        let session = MailSession::open(self)?;
+        let result = session
+            .client
+            .verify_and_add_mail_alias(binding_epoch, alias)
+            .await;
+        session.read(binding_epoch, result)
+    }
+
+    pub fn mail_remove_alias(
+        &self,
+        binding_epoch: i64,
+        alias: String,
+    ) -> Result<MailBindingStatus, BridgeError> {
+        let session = MailSession::open(self)?;
+        let status = session
+            .client
+            .remove_mail_alias(binding_epoch, alias)
+            .map_err(|e| BridgeError::from_core(e, None))?;
+        session.check_binding(binding_epoch)?;
         Ok(status)
     }
 
@@ -309,8 +337,7 @@ mod tests {
     use super::*;
     use ubaa_core::facade::testing::{FileSessionStore, PanicTransport, TestProbe};
 
-    #[tokio::test]
-    async fn 重绑拒绝旧目标和过期缓存且错误不含凭据() {
+    fn mailbox() -> (BridgeClient, AccountFence) {
         let dir = ubaa_test_support::test_temp_dir("bridge_mail").unwrap();
         let client = UbaaClient::with_routing(
             PanicTransport,
@@ -322,7 +349,40 @@ mod tests {
         .unwrap();
         let fence = AccountFence::new(1);
         client.bind_account_fence(Some(fence.clone()));
-        let bridge = BridgeClient::from_core(client);
+        (BridgeClient::from_core(client), fence)
+    }
+
+    #[tokio::test]
+    async fn 恢复别名和移除别名沿用当前绑定代次() {
+        let (bridge, _) = mailbox();
+        let epoch = bridge
+            .mail_set_credential(
+                "me@buaa.edu.cn".into(),
+                "synthetic-only".into(),
+                vec!["Alias@buaa.edu.cn".into()],
+            )
+            .unwrap()
+            .binding_epoch;
+        assert!(
+            bridge
+                .mail_remove_alias(epoch - 1, "alias@buaa.edu.cn".into())
+                .is_err()
+        );
+        let status = bridge
+            .mail_add_alias(epoch, "ALIAS@buaa.edu.cn".into())
+            .await
+            .unwrap();
+        assert_eq!(status.aliases, ["alias@buaa.edu.cn"]);
+        let removed = bridge
+            .mail_remove_alias(epoch, "alias@buaa.edu.cn".into())
+            .unwrap();
+        assert_eq!(removed.aliases, Vec::<String>::new());
+        assert_eq!(removed.binding_epoch, epoch);
+    }
+
+    #[tokio::test]
+    async fn 重绑拒绝旧目标和过期缓存且错误不含凭据() {
+        let (bridge, fence) = mailbox();
         let secret = "synthetic-only";
         let error = bridge
             .mail_verify_and_bind("Cookie: fixture".into(), secret.into())
@@ -338,7 +398,7 @@ mod tests {
         }
         let bind = |name: &str| {
             bridge
-                .mail_set_credential(format!("{name}@buaa.edu.cn"), secret.into())
+                .mail_set_credential(format!("{name}@buaa.edu.cn"), secret.into(), Vec::new())
                 .ok()
                 .unwrap()
                 .binding_epoch

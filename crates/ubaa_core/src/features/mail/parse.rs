@@ -66,6 +66,31 @@ pub(super) fn envelope(
     })
 }
 
+fn attachment_filename(mut name: String, content_type: &str) -> String {
+    if std::path::Path::new(&name).extension().is_some()
+        || content_type.eq_ignore_ascii_case("application/octet-stream")
+    {
+        return name;
+    }
+    let kind = content_type.to_ascii_lowercase();
+    let extension = match kind.as_str() {
+        "image/jpeg" => "jpg",
+        "image/png" => "png",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        "application/pdf" => "pdf",
+        "text/plain" => "txt",
+        "text/csv" => "csv",
+        _ => match mime_guess::get_mime_extensions_str(&kind).and_then(|exts| exts.first()) {
+            Some(ext) => ext,
+            None => return name,
+        },
+    };
+    name.push('.');
+    name.push_str(extension);
+    name
+}
+
 pub(super) fn detail(raw: &[u8], envelope: MailEnvelope) -> Result<Stored> {
     let m = MessageParser::new().parse(raw).ok_or_else(invalid)?;
     let text_body = m
@@ -135,9 +160,11 @@ pub(super) fn detail(raw: &[u8], envelope: MailEnvelope) -> Result<Stored> {
         let index = u32::try_from(files.len()).map_err(|_| invalid())?;
         detail.attachments.push(MailAttachmentMeta {
             index,
-            filename: p
-                .attachment_name()
-                .map_or_else(|| format!("附件{}", index + 1), str::to_owned),
+            filename: attachment_filename(
+                p.attachment_name()
+                    .map_or_else(|| format!("附件{}", index + 1), str::to_owned),
+                &content_type,
+            ),
             content_type,
             size_bytes: u32::try_from(bytes.len()).map_err(|_| invalid())?,
             content_id,
@@ -149,13 +176,35 @@ pub(super) fn detail(raw: &[u8], envelope: MailEnvelope) -> Result<Stored> {
     Ok(Stored { detail, files })
 }
 
-pub(super) fn reply(raw: &[u8], email: &str, all: bool) -> Result<MailReplyTemplate> {
+pub(crate) fn matching_sender<'a>(
+    primary: &'a str,
+    aliases: &'a [String],
+    address: &str,
+) -> Option<&'a str> {
+    std::iter::once(primary)
+        .chain(aliases.iter().map(String::as_str))
+        .find(|candidate| candidate.eq_ignore_ascii_case(address))
+}
+
+pub(super) fn reply(
+    raw: &[u8],
+    email: &str,
+    aliases: &[String],
+    all: bool,
+) -> Result<MailReplyTemplate> {
     let m = MessageParser::new()
         .parse_headers(raw)
         .ok_or_else(invalid)?;
+    let mut recipients = addresses(m.to());
+    recipients.extend(addresses(m.cc()));
+    let suggested_from = recipients
+        .iter()
+        .find_map(|a| matching_sender(email, aliases, &a.address))
+        .map(str::to_owned);
     let mut used = std::collections::HashSet::new();
     if all {
         used.insert(email.to_ascii_lowercase());
+        used.extend(aliases.iter().map(|a| a.to_ascii_lowercase()));
     }
     let mut unique = |a: MailAddress| {
         used.insert(a.address.to_ascii_lowercase())
@@ -167,11 +216,7 @@ pub(super) fn reply(raw: &[u8], email: &str, all: bool) -> Result<MailReplyTempl
         .collect();
     let mut cc = Vec::new();
     if all {
-        cc = addresses(m.to())
-            .into_iter()
-            .chain(addresses(m.cc()))
-            .filter_map(unique)
-            .collect();
+        cc = recipients.into_iter().filter_map(unique).collect();
         if to.is_empty() {
             std::mem::swap(&mut to, &mut cc);
         }
@@ -204,6 +249,7 @@ pub(super) fn reply(raw: &[u8], email: &str, all: bool) -> Result<MailReplyTempl
         .unwrap_or_default();
     let date = m.date().map_or_else(String::new, |d| d.to_rfc822());
     Ok(MailReplyTemplate {
+        suggested_from,
         to,
         cc,
         subject,

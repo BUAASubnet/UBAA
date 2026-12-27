@@ -12,9 +12,11 @@ use zeroize::Zeroizing;
 pub(crate) const MAX_BYTES: u32 = 20 * 1024 * 1024;
 pub(crate) const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
+#[derive(Clone)]
 pub(crate) struct MailCredential {
+    pub(crate) aliases: Vec<String>,
     pub email: String,
-    pub password: Zeroizing<String>,
+    pub password: std::sync::Arc<Zeroizing<String>>,
 }
 impl std::fmt::Debug for MailCredential {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

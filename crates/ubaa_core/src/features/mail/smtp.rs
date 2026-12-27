@@ -14,6 +14,7 @@ const MIME_LIMIT: usize = 19 * 1024 * 1024;
 pub(crate) struct Prepared {
     pub id: String,
     pub bytes: Vec<u8>,
+    sender: String,
     recipients: Vec<String>,
 }
 
@@ -28,11 +29,17 @@ pub(crate) async fn compose(
     draft: bool,
 ) -> Result<Prepared> {
     let id = format!("{}@buaa.edu.cn", uuid::Uuid::new_v4());
-    let mut builder = MessageBuilder::new()
-        .message_id(id.as_str())
-        .from(from)
-        .subject(request.subject.as_str())
-        .text_body(request.body.as_str());
+    let name = request.from_name.as_deref().unwrap_or_default();
+    if name.contains(['\r', '\n', '\0']) {
+        return Err(UbaaError::invalid_input("发件人名称无效"));
+    }
+    let builder = MessageBuilder::new().message_id(id.as_str());
+    let mut builder = match name.trim() {
+        "" => builder.from(from),
+        name => builder.from((name, from)),
+    }
+    .subject(request.subject.as_str())
+    .text_body(request.body.as_str());
     if let Some(template) = reply {
         if let Some(parent) = &template.in_reply_to {
             builder = builder.in_reply_to(parent.as_str());
@@ -96,6 +103,7 @@ pub(crate) async fn compose(
     Ok(Prepared {
         id,
         bytes,
+        sender: from.to_owned(),
         recipients,
     })
 }
@@ -132,19 +140,23 @@ pub(crate) async fn deliver<T: AsyncRead + AsyncWrite + Unpin + Send>(
         access.check_current()?;
         client
             .authenticate(
-                Credentials::new(credential.email.as_str(), credential.password.as_str()),
+                Credentials::new(message.sender.as_str(), credential.password.as_str()),
                 &caps,
             )
             .await
             .map_err(|e| match e {
                 mail_send::Error::AuthenticationFailed(r) if r.code() == 535 => {
-                    access.auth_failed()
+                    if message.sender.eq_ignore_ascii_case(&credential.email) {
+                        access.auth_failed()
+                    } else {
+                        UbaaError::business_rejected("别名邮箱认证失败，邮件未发出")
+                    }
                 }
                 other => smtp_error(&other),
             })?;
         access.check_current()?;
         client
-            .mail_from(&credential.email, &Parameters::new())
+            .mail_from(&message.sender, &Parameters::new())
             .await
             .map_err(|e| smtp_error(&e))?;
         for recipient in &message.recipients {

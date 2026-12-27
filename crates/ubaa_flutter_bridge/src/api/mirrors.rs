@@ -2408,6 +2408,8 @@ pub struct _MailComposeAttachment {
 
 #[frb(mirror(MailComposeRequest))]
 pub struct _MailComposeRequest {
+    pub from: Option<String>,
+    pub from_name: Option<String>,
     pub to: Vec<String>,
     pub cc: Vec<String>,
     pub subject: String,
@@ -2419,6 +2421,7 @@ pub struct _MailComposeRequest {
 
 #[frb(mirror(MailReplyTemplate))]
 pub struct _MailReplyTemplate {
+    pub suggested_from: Option<String>,
     pub to: Vec<String>,
     pub cc: Vec<String>,
     pub subject: String,
@@ -2460,6 +2463,7 @@ pub struct _MailTrashOutcome {
 
 #[frb(mirror(MailBindingStatus))]
 pub struct _MailBindingStatus {
+    pub aliases: Vec<String>,
     pub bound: bool,
     pub email: Option<String>,
     pub binding_epoch: i64,

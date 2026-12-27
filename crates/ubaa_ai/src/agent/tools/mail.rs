@@ -49,7 +49,10 @@ impl ToolHandler for List {
     fn read<'a>(&'a self, call: &'a Invocation<'_>) -> ToolFuture<'a, ToolProjection> {
         Box::pin(async move {
             let f: Filter = parse(&call.arguments)?;
-            call.context.binding()?.check_mail(self.0)?;
+            let status = call.context.binding()?.mail_status()?;
+            if status.binding_epoch != self.0 {
+                return Err(ToolError::stale());
+            }
             let query = MailQuery {
                 folder: f.folder.unwrap_or_else(|| "INBOX".into()),
                 keyword: f.keyword,
@@ -93,7 +96,7 @@ impl ToolHandler for List {
                 refs.push(record);
             }
             let mut output = ToolOutput::ok(
-                json!({"items":items,"folder_total_count":page.total_count,"folder_unread_count":page.unread_count,"next_before_uid":page.next_before_uid}),
+                json!({"email":status.email,"aliases":status.aliases,"items":items,"folder_total_count":page.total_count,"folder_unread_count":page.unread_count,"next_before_uid":page.next_before_uid}),
             );
             output.coverage = Some(coverage(
                 items.is_empty(),
@@ -173,6 +176,7 @@ enum Mode {
 #[serde(deny_unknown_fields)]
 struct Message {
     mode: Mode,
+    from: Option<String>,
     to: Vec<String>,
     cc: Option<Vec<String>>,
     subject: String,
@@ -188,6 +192,7 @@ impl ToolHandler for Compose {
             "mail_compose".try_into().unwrap(),
             "发送邮件或保存草稿，须用户确认。回复时用 mail_list 的 ref，空 to、空主题和省略的 cc 沿用回复模板。附件用本地文件或已通过 files_read 读取的文件引用。仅在用户明确要求发送时用 send。",
             json!({"type":"object","additionalProperties":false,"required":["mode","to","subject","body"],"properties":{
+                "from":{"type":"string","description":"可选发件邮箱，须为 mail_list 返回的主邮箱 email 或已验证别名 aliases。不填默认主邮箱，回复时优先沿用原邮件的收信地址。"},
                 "mode":{"type":"string","enum":["send","draft"]},"to":{"type":"array","items":{"type":"string"}},
                 "cc":{"type":"array","items":{"type":"string"}},"subject":{"type":"string"},"body":{"type":"string"},
                 "reply_to_ref":{"type":"string"},"reply_all":{"type":"boolean"},"attachment_refs":{"type":"array","items":{"type":"string"}}
@@ -223,10 +228,11 @@ impl ToolHandler for Compose {
             if status.binding_epoch != binding_epoch {
                 return Err(ToolError::stale());
             }
-            let sender = status.email.ok_or_else(ToolError::stale)?;
+            let primary = status.email.as_deref().ok_or_else(ToolError::stale)?;
             let mut records = call.records.iter();
             let mut cc = msg.cc;
             let mut request = MailComposeRequest {
+                from: msg.from.filter(|s| !s.is_empty()),
                 to: msg.to,
                 subject: msg.subject,
                 body: msg.body,
@@ -255,6 +261,7 @@ impl ToolHandler for Compose {
                     return Err(ToolError::unavailable());
                 };
                 request.reply_to_target = Some(target.clone());
+                request.from = request.from.or(template.suggested_from);
                 if request.to.is_empty() {
                     request.to = template.to;
                 }
@@ -263,6 +270,13 @@ impl ToolHandler for Compose {
                 }
                 cc = cc.or(Some(template.cc));
             }
+            let sender = status
+                .sender(request.from.as_deref().unwrap_or(primary))
+                .ok_or_else(|| {
+                    invalid_arg("发件邮箱不在已验证地址列表中，请用 mail_list 查看主邮箱和别名")
+                })?
+                .to_owned();
+            request.from = Some(sender.clone());
             request.cc = cc.unwrap_or_default();
             let send = msg.mode == Mode::Send;
             if send && request.to.is_empty() && request.cc.is_empty() {

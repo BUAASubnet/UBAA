@@ -115,6 +115,7 @@ fn read_mail(query: ReadQuery) -> CampusFacts {
         } => {
             assert_eq!(t, target());
             CampusFacts::MailReplyTemplate(MailReplyTemplate {
+                suggested_from: Some("alias@example.invalid".into()),
                 to: vec!["a@example.invalid".into()],
                 cc: vec!["b@example.invalid".into()],
                 subject: "回复通知".into(),
@@ -146,6 +147,7 @@ fn mailbox(
             let binding_epoch = epoch.load(Ordering::Relaxed);
             MailBindingStatus {
                 bound: binding_epoch > 0,
+                aliases: vec!["alias@example.invalid".into()],
                 email: (binding_epoch > 0).then(|| "me@example.invalid".into()),
                 binding_epoch,
             }
@@ -193,6 +195,7 @@ async fn 邮箱只读续读和附件在重绑后失效() {
     assert_eq!(row["date_unix_secs"], 123);
     assert_eq!(row["size_bytes"], 7 << 20);
     assert_eq!(list["data"]["next_before_uid"], 42);
+    assert_eq!(list["data"]["aliases"], json!(["alias@example.invalid"]));
     let id = &row["ref"];
     let detail = invoke(&tools, &turn, "item_detail", json!({"target_ref":id})).await;
     assert_eq!(detail["data"]["body"]["untrusted"], true);
@@ -273,6 +276,7 @@ async fn 邮箱回复预览与发送终态() {
                 };
                 assert_eq!(request.reply_to_target, Some(target()));
                 assert!(request.reply_all);
+                assert_eq!(request.from.as_deref(), Some("alias@example.invalid"));
                 assert_eq!(request.to, ["a@example.invalid"]);
                 assert_eq!(request.cc, ["b@example.invalid"]);
                 assert_eq!(request.subject, "回复通知");
@@ -293,7 +297,7 @@ async fn 邮箱回复预览与发送终态() {
             let card = &cards[0];
             assert!(card.consequence.contains("发送后不可撤回"));
             for value in [
-                "me@example.invalid",
+                "alias@example.invalid",
                 "a@example.invalid",
                 "b@example.invalid",
                 "回复通知",
@@ -303,7 +307,7 @@ async fn 邮箱回复预览与发送终态() {
                 assert!(card.target.contains(value));
             }
             let draft = card.mail.as_ref().unwrap();
-            assert_eq!(draft.sender, "me@example.invalid");
+            assert_eq!(draft.sender, "alias@example.invalid");
             assert_eq!(draft.binding_epoch, 7);
             assert_eq!(draft.request.body, "收到");
             assert_eq!(draft.request.attachments[0].filename, "资料.txt");
@@ -351,13 +355,14 @@ async fn 邮箱存草稿须确认且可以取消() {
         session.set_backend(
             mailbox(Arc::new(AtomicI64::new(7)), move |change| {
                 assert!(approve);
-                assert!(matches!(
-                    change,
-                    MailWriteChange::SaveDraft {
-                        binding_epoch: 7,
-                        ..
-                    }
-                ));
+                let MailWriteChange::SaveDraft {
+                    binding_epoch: 7,
+                    request,
+                } = change
+                else {
+                    panic!()
+                };
+                assert_eq!(request.from.as_deref(), Some("alias@example.invalid"));
                 CampusOutcome::MailDraftSaved
             }),
             None,
@@ -368,6 +373,8 @@ async fn 邮箱存草稿须确认且可以取消() {
             };
             let draft = cards[0].mail.as_ref().unwrap();
             assert!(!draft.send);
+            assert_eq!(draft.sender, "alias@example.invalid");
+            assert!(cards[0].target.contains("发件人：alias@example.invalid"));
             assert_eq!(draft.request.body, "草稿");
             assert_eq!(draft.request.to, Vec::<String>::new());
             AgentReply::confirm(approve)
@@ -377,7 +384,7 @@ async fn 邮箱存草稿须确认且可以取消() {
             &tools,
             &turn,
             "mail_compose",
-            json!({"mode":"draft","to":[],"subject":"","body":"草稿"}),
+            json!({"mode":"draft","from":"Alias@example.invalid","to":[],"subject":"","body":"草稿"}),
         )
         .await;
         assert_eq!(result["status"], if approve { "ok" } else { "declined" });

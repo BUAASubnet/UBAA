@@ -18,7 +18,11 @@ fn client() -> UbaaClient {
     .unwrap();
     client.bind_account_fence(Some(AccountFence::new(1)));
     client
-        .set_mail_credential("me@buaa.edu.cn".into(), "fixture".to_string().into())
+        .set_mail_credential(
+            "me@buaa.edu.cn".into(),
+            "fixture".to_string().into(),
+            vec!["alias@buaa.edu.cn".into()],
+        )
         .unwrap();
     client
 }
@@ -45,7 +49,7 @@ const NO: &str = "# NO denied\r\n";
 async fn serve(stream: DuplexStream, script: &[(&str, &str)], append: Option<&[u8]>) {
     let mut io = BufReader::new(stream);
     io.get_mut().write_all(b"* OK ready\r\n").await.unwrap();
-    let mut steps = vec![("LOGIN ", OK)];
+    let mut steps = vec![("LOGIN \"me@buaa.edu.cn\" ", OK)];
     steps.extend_from_slice(script);
     for (prefix, reply) in steps {
         let mut line = String::new();
@@ -162,13 +166,16 @@ async fn 已发送查重与追加终态() {
 #[test]
 fn 回复按地址去重并保留引用链() {
     let raw=b"From: a@example.org\r\nReply-To: r@example.org\r\nTo: ME@buaa.edu.cn, r@example.org, b@example.org\r\nCc: B@example.org, c@example.org\r\nReferences: <first@example.org>\r\nMessage-ID: <last@example.org>\r\nSubject: Re: test\r\n\r\n";
-    let reply = parse::reply(raw, "me@buaa.edu.cn", true).unwrap();
+    let reply = parse::reply(raw, "me@buaa.edu.cn", &[], true).unwrap();
+    assert_eq!(reply.suggested_from.as_deref(), Some("me@buaa.edu.cn"));
     assert_eq!(reply.to, ["r@example.org"]);
     assert_eq!(reply.cc, ["b@example.org", "c@example.org"]);
     assert_eq!(reply.subject, "Re: test");
     assert_eq!(reply.in_reply_to.as_deref(), Some("last@example.org"));
     assert_eq!(reply.references, ["first@example.org", "last@example.org"]);
-    let simple = parse::reply(b"From: a@example.org\r\n\r\n", "me@buaa.edu.cn", false).unwrap();
+    let simple =
+        parse::reply(b"From: a@example.org\r\n\r\n", "me@buaa.edu.cn", &[], false).unwrap();
+    assert!(simple.suggested_from.is_none());
     assert_eq!(simple.to, ["a@example.org"]);
     assert_eq!(simple.cc, Vec::<String>::new());
 }
@@ -226,12 +233,38 @@ fn 空白文本回退原始网页并分离内联图与附件() {
     assert_eq!(stored.files[0], b"abc");
 }
 
-async fn smtp_server(stream: DuplexStream, reply: &str) -> Vec<u8> {
+#[test]
+fn 回复优先沿用收件地址并排除所有我方地址() {
+    let aliases = ["alias@buaa.edu.cn".into(), "other@buaa.edu.cn".into()];
+    let raw = b"From: a@example.org\r\nTo: b@example.org, ALIAS@buaa.edu.cn\r\nCc: me@buaa.edu.cn, other@buaa.edu.cn, c@example.org\r\n\r\n";
+    let template = parse::reply(raw, "me@buaa.edu.cn", &aliases, true).unwrap();
+    assert_eq!(
+        template.suggested_from.as_deref(),
+        Some("alias@buaa.edu.cn")
+    );
+    assert_eq!(template.to, ["a@example.org"]);
+    assert_eq!(template.cc, ["b@example.org", "c@example.org"]);
+    let raw = b"From: a@example.org\r\nCc: OTHER@buaa.edu.cn\r\n\r\n";
+    let template = parse::reply(raw, "me@buaa.edu.cn", &aliases, false).unwrap();
+    assert_eq!(
+        template.suggested_from.as_deref(),
+        Some("other@buaa.edu.cn")
+    );
+}
+
+async fn smtp_server(stream: DuplexStream, sender: &str, reply: &str) -> Vec<u8> {
     let mut io = BufReader::new(stream);
     io.get_mut().write_all(b"220 test ready\r\n").await.unwrap();
     for (prefix, response) in [
         ("EHLO ", "250-test\r\n250 AUTH PLAIN\r\n"),
-        ("AUTH PLAIN ", "235 success\r\n"),
+        (
+            "AUTH PLAIN ",
+            if reply.starts_with("535") {
+                reply
+            } else {
+                "235 success\r\n"
+            },
+        ),
         ("MAIL FROM:", "250 ok\r\n"),
         ("RCPT TO:", "250 ok\r\n"),
         ("DATA", "354 send\r\n"),
@@ -239,7 +272,17 @@ async fn smtp_server(stream: DuplexStream, reply: &str) -> Vec<u8> {
         let mut line = String::new();
         io.read_line(&mut line).await.unwrap();
         assert!(line.starts_with(prefix), "期待命令 {prefix}");
+        if prefix == "AUTH PLAIN " {
+            use base64::{Engine as _, engine::general_purpose::STANDARD};
+            let auth = STANDARD.decode(line[prefix.len()..].trim()).unwrap();
+            assert_eq!(auth, format!("\0{sender}\0fixture").as_bytes());
+        } else if prefix == "MAIL FROM:" {
+            assert!(line.starts_with(&format!("MAIL FROM:<{sender}>")));
+        }
         io.get_mut().write_all(response.as_bytes()).await.unwrap();
+        if response.starts_with("535") {
+            return vec![];
+        }
     }
     let mut body = Vec::new();
     loop {
@@ -254,6 +297,75 @@ async fn smtp_server(stream: DuplexStream, reply: &str) -> Vec<u8> {
     io.get_mut().shutdown().await.unwrap();
     assert!(io.read_u8().await.is_err());
     body
+}
+
+#[tokio::test]
+async fn 别名发信统一认证信封和邮件头且拒绝时保留主绑定() {
+    let c = client();
+    let binding = c.mail_binding_status();
+    let epoch = binding.binding_epoch;
+    let access = c.mail_access(epoch).unwrap();
+    let mut request = MailComposeRequest {
+        from: Some("ALIAS@buaa.edu.cn".into()),
+        from_name: Some(" 张三 ".into()),
+        to: vec!["a@example.org".into()],
+        ..Default::default()
+    };
+    let message = access.prepare_send(&request).await.unwrap();
+    for reply in ["250 ok\r\n", "535 denied\r\n"] {
+        let (a, b) = duplex(4096);
+        let (body, result) = tokio::join!(
+            smtp_server(b, "alias@buaa.edu.cn", reply),
+            smtp::deliver(std::future::ready(Ok(a)), &access, &message)
+        );
+        if reply.starts_with("535") {
+            assert_eq!(result.unwrap_err().code, ErrorCode::BusinessRejected);
+            assert_eq!(c.mail_binding_status(), binding);
+        } else {
+            assert!(result.unwrap().is_none());
+            let parsed = mail_parser::MessageParser::new().parse(&body).unwrap();
+            let from = parsed.from().unwrap().first().unwrap();
+            assert_eq!(from.name(), Some("张三"));
+            assert_eq!(from.address(), Some("alias@buaa.edu.cn"));
+        }
+    }
+    request.from = Some("unknown@buaa.edu.cn".into());
+    assert_eq!(
+        c.mail_send(epoch, &request).await.unwrap_err().message,
+        "发件邮箱不在已验证地址列表中"
+    );
+    assert_eq!(
+        c.mail_save_draft(epoch, &request).await.unwrap_err().code,
+        ErrorCode::InvalidInput
+    );
+}
+
+#[tokio::test]
+async fn 发件人名称为空时仅保留邮箱并拒绝邮件头注入() {
+    let mut request = MailComposeRequest {
+        to: vec!["a@example.org".into()],
+        ..Default::default()
+    };
+    for name in [None, Some("   ")] {
+        request.from_name = name.map(str::to_owned);
+        let message = smtp::compose("me@buaa.edu.cn", &request, None, false)
+            .await
+            .unwrap();
+        let parsed = mail_parser::MessageParser::new()
+            .parse(&message.bytes)
+            .unwrap();
+        let from = parsed.from().unwrap().first().unwrap();
+        assert_eq!(from.name(), None);
+        assert_eq!(from.address(), Some("me@buaa.edu.cn"));
+    }
+    for name in ["张三\r\nBcc: a@example.org", "\r张三", "张三\n", "张\0三"] {
+        request.from_name = Some(name.into());
+        let Err(error) = smtp::compose("me@buaa.edu.cn", &request, None, false).await else {
+            panic!("应拒绝含控制字符的发件人名称");
+        };
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+        assert_eq!(error.message, "发件人名称无效");
+    }
 }
 
 #[tokio::test]
@@ -273,7 +385,7 @@ async fn 提交正文后断连与明确拒收和接受分开() {
     for reply in ["", "550 rejected\r\n", "250 ok\r\n"] {
         let (a, b) = duplex(4096);
         let (body, result) = tokio::join!(
-            smtp_server(b, reply),
+            smtp_server(b, "me@buaa.edu.cn", reply),
             smtp::deliver(std::future::ready(Ok(a)), &access, &message)
         );
         assert_eq!(body, message.bytes);
@@ -429,6 +541,7 @@ async fn 无收件人草稿使用动态物理名并保留回复头() {
     let reply = parse::reply(
         b"Message-ID: <parent@example.org>\r\n\r\n",
         "me@buaa.edu.cn",
+        &[],
         false,
     )
     .unwrap();
@@ -503,6 +616,13 @@ async fn 更新门控生效时不发送登录命令() {
         .err()
         .unwrap();
     assert_eq!(err.code, ErrorCode::UpdateRequired);
+    let status = c.mail_binding_status();
+    let err = c
+        .verify_and_add_mail_alias(status.binding_epoch, "new@buaa.edu.cn".into())
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::UpdateRequired);
+    assert_eq!(c.mail_binding_status(), status);
     assert_eq!(
         b.read_u8().await.unwrap_err().kind(),
         std::io::ErrorKind::UnexpectedEof
@@ -646,4 +766,34 @@ async fn 自定义箱名异常或统计被拒时继续列出其余文件夹() {
         assert_eq!(folders[2].display_name, "R&D");
         assert_eq!(folders[2].total_count, 3);
     });
+}
+
+#[test]
+fn 附件只为缺少扩展名且类型已知的文件补后缀() {
+    let raw = concat!(
+        "Content-Type: multipart/mixed; boundary=x\r\n\r\n",
+        "--x\r\nContent-Type: image/jpeg\r\nContent-Disposition: attachment; filename=IMG_20251227\r\n\r\na\r\n",
+        "--x\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment\r\n\r\nb\r\n",
+        "--x\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=report.pdf\r\n\r\nc\r\n",
+        "--x\r\nContent-Type: application/gzip\r\nContent-Disposition: attachment; filename=archive.tar.gz\r\n\r\nd\r\n",
+        "--x\r\nContent-Type: audio/flac\r\nContent-Disposition: attachment; filename=audio\r\n\r\nf\r\n",
+        "--x\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=data\r\n\r\ne\r\n--x--\r\n"
+    );
+    let stored = parse::detail(raw.as_bytes(), MailEnvelope::default()).unwrap();
+    assert_eq!(
+        stored
+            .detail
+            .attachments
+            .iter()
+            .map(|a| a.filename.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "IMG_20251227.jpg",
+            "附件2.pdf",
+            "report.pdf",
+            "archive.tar.gz",
+            "audio.flac",
+            "data"
+        ]
+    );
 }

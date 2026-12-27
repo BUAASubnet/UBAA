@@ -99,12 +99,20 @@ impl From<Target> for MailTarget {
     }
 }
 
+// CLI 只恢复主邮箱，保持既有 JSON 字段和架构。
+#[derive(serde::Serialize, schemars::JsonSchema)]
+struct MailBindingStatus {
+    bound: bool,
+    email: Option<String>,
+    binding_epoch: i64,
+}
+
 #[derive(serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MailAuthOutput {
     schema_version: u32,
     ok: bool,
-    data: core::MailBindingStatus,
+    data: MailBindingStatus,
     meta: UnresolvedRoutedJsonMeta,
 }
 impl MailAuthOutput {
@@ -112,7 +120,11 @@ impl MailAuthOutput {
         Self {
             schema_version: CLI_JSON_SCHEMA_VERSION,
             ok: true,
-            data,
+            data: MailBindingStatus {
+                bound: data.bound,
+                email: data.email,
+                binding_epoch: data.binding_epoch,
+            },
             meta: UnresolvedRoutedJsonMeta::new(CliFeature::Mail),
         }
     }
@@ -183,6 +195,30 @@ impl MailCommand {
             .await?
             .into())
     }
+}
+
+#[test]
+fn 绑定输出和架构保持原有字段() {
+    let output = MailAuthOutput::new(core::MailBindingStatus {
+        bound: true,
+        email: Some("me@buaa.edu.cn".into()),
+        binding_epoch: 3,
+        aliases: vec!["alias@buaa.edu.cn".into()],
+    });
+    assert_eq!(
+        serde_json::to_value(output).unwrap()["data"],
+        serde_json::json!({
+            "bound": true, "email": "me@buaa.edu.cn", "binding_epoch": 3
+        })
+    );
+    let schema: serde_json::Value = schemars::schema_for!(MailAuthOutput).into();
+    assert_eq!(
+        schema["$defs"]["MailBindingStatus"]["properties"]
+            .as_object()
+            .unwrap()
+            .len(),
+        3
+    );
 }
 
 #[test]
