@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../shared/feedback.dart' show UbaaFeedback;
 import '../bhpan/format.dart' show bhpanBytes;
 
 IconData aiFileIcon(String name, {bool isFolder = false}) {
@@ -101,9 +102,7 @@ final class ChatFiles extends ChangeNotifier {
           : error is AiException
           ? error.message
           : '无法读取所选文件，请检查文件访问权限';
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      UbaaFeedback.showError(context, message, error);
     } finally {
       if (generation == _generation) {
         picking = false;

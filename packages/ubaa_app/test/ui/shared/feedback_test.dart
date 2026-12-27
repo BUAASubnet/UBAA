@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ui.dart';
 
 void main() {
@@ -84,5 +85,46 @@ void main() {
     expect(find.byType(SnackBar), findsNothing);
     await tester.pump(const Duration(seconds: 6));
     expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('showError 对携带 issueId 的 UiError 与 AiException 均提供错误详情入口', (
+    tester,
+  ) async {
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (value) {
+              context = value;
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      ),
+    );
+
+    UbaaFeedback.showError(
+      context,
+      '下载失败',
+      const AiException('下载失败', issueId: 'UBAA-ai-1'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('下载失败'), findsOneWidget);
+    expect(find.text('错误详情'), findsOneWidget);
+
+    UbaaFeedback.showError(
+      context,
+      '导出失败',
+      const UiError(
+        code: UbaaErrorCode.internalError,
+        title: '导出失败',
+        message: '导出失败',
+        issueId: 'UBAA-ui-1',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('导出失败'), findsOneWidget);
+    expect(find.text('错误详情'), findsOneWidget);
   });
 }

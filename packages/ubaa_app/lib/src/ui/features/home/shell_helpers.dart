@@ -255,9 +255,13 @@ Future<void> importAgendaSchedule(
   }
   try {
     await join(() => save(term));
-  } on Object {
+  } on Object catch (error) {
     if (context.mounted) {
-      UbaaFeedback.show(context, '课表导入失败，请重试', kind: UbaaFeedbackKind.error);
+      UbaaFeedback.showError(
+        context,
+        error is UiError ? error.message : '课表导入失败，请重试',
+        error,
+      );
     }
   }
 }

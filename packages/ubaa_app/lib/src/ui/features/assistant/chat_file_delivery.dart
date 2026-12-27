@@ -152,7 +152,7 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
         _statusError = true;
       });
       if (mounted) {
-        UbaaFeedback.show(context, message, kind: UbaaFeedbackKind.error);
+        UbaaFeedback.showError(context, message, error);
       }
     } finally {
       task?.cancel();
@@ -265,7 +265,7 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
         _statusError = true;
       });
       if (mounted) {
-        UbaaFeedback.show(context, message, kind: UbaaFeedbackKind.error);
+        UbaaFeedback.showError(context, message, error);
       }
     } finally {
       if (_current(runId)) {
@@ -328,7 +328,7 @@ class _ChatFileDeliveryCardState extends State<ChatFileDeliveryCard> {
         _statusError = true;
       });
       if (mounted) {
-        UbaaFeedback.show(context, message, kind: UbaaFeedbackKind.error);
+        UbaaFeedback.showError(context, message, error);
       }
     } finally {
       task?.cancel();

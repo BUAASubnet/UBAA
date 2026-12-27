@@ -31,9 +31,7 @@ extension on _AiChatPageState {
       return upgraded;
     } on AiException catch (error) {
       if (mounted && current()) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
+        UbaaFeedback.showError(_feedbackContext, error.message, error);
       }
       return null;
     } finally {

@@ -17,6 +17,7 @@ final class ClassroomFixture implements ClassroomService {
   final externalUrls = <Uri>[];
   ClassroomSlides? overrideSlides;
   Future<ReadResult<ClassroomCatalog>> Function(String)? readCatalog;
+  Future<ReadResult<ClassroomSession>> Function(String, String)? readSession;
   Future<ReadResult<ClassroomSummary>> Function(String, String)? readSummary;
   Future<ReadResult<ClassroomTranscript>> Function(String, String)?
   readTranscript;
@@ -77,7 +78,7 @@ final class ClassroomFixture implements ClassroomService {
   @override
   Future<ReadResult<ClassroomSession>> session(String courseId, String subId) {
     sessionCalls.add((courseId, subId));
-    return demo.session(courseId, subId);
+    return (readSession ?? demo.session)(courseId, subId);
   }
 
   @override

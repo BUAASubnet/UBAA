@@ -5,6 +5,12 @@ import 'package:ubaa_app/domain.dart';
 import 'format.dart';
 import '../../shared/dialogs/form_page.dart';
 
+/// 本页受控的中文输入校验异常，避免底层 FormatException 英文正文暴露给用户。
+final class _AgendaInputException implements Exception {
+  const _AgendaInputException(this.message);
+  final String message;
+}
+
 /// 编辑器只收集校园时区输入，重复规则由 Core 校验和展开。
 class AgendaEditor extends StatefulWidget {
   const AgendaEditor({
@@ -92,7 +98,7 @@ class _AgendaEditorState extends State<AgendaEditor> {
     if (date == null ||
         !_dateTimeInputPattern.hasMatch(value) ||
         initialTime(null, date) != value)
-      throw const FormatException('时间格式应为 YYYY-MM-DD HH:mm');
+      throw const _AgendaInputException('时间格式应为 YYYY-MM-DD HH:mm');
     return date;
   }
 
@@ -318,7 +324,7 @@ class _AgendaEditorState extends State<AgendaEditor> {
   }
 
   String _saveError(Object error) {
-    if (error is FormatException) return error.message.toString();
+    if (error is _AgendaInputException) return error.message;
     if (error case AgendaException(failure: AgendaFailure.invalidInput)) {
       return '时间或重复规则无效，请检查后保存';
     }
@@ -337,7 +343,9 @@ class _AgendaEditorState extends State<AgendaEditor> {
         start = DateTime(start.year, start.month, start.day);
         end = DateTime(end.year, end.month, end.day);
       }
-      if (!end.isAfter(start)) throw const FormatException('结束时间必须晚于开始时间');
+      if (!end.isAfter(start)) {
+        throw const _AgendaInputException('结束时间必须晚于开始时间');
+      }
     } else if (!_undated) {
       due = parse('due');
     }
@@ -350,14 +358,20 @@ class _AgendaEditorState extends State<AgendaEditor> {
       _ => null,
     };
     final exclusions = <AgendaTime>[];
-    if (_repeat != '不重复' && anchor == null)
-      throw const FormatException('重复待办需要截止时间');
+    if (_repeat != '不重复' && anchor == null) {
+      throw const _AgendaInputException('重复待办需要截止时间');
+    }
     if (_repeat == '按教学周') {
+      final first = int.tryParse(field('first', '1').text.trim());
+      final last = int.tryParse(field('last', '18').text.trim());
+      if (first == null || last == null) {
+        throw const _AgendaInputException('请输入有效的教学周数字');
+      }
       final generated = await target.teachingWeekRule(
         TeachingWeekInput(
           monday: field('monday', '').text.trim(),
-          first: int.parse(field('first', '1').text),
-          last: int.parse(field('last', '18').text),
+          first: first,
+          last: last,
           pattern: _pattern,
           weekday: _weekday,
           hour: anchor!.hour,
@@ -386,8 +400,9 @@ class _AgendaEditorState extends State<AgendaEditor> {
       if (skips.isNotEmpty)
         for (final raw in skips.split(',')) {
           final day = DateTime.tryParse(raw.trim());
-          if (day == null || agendaDate(day) != raw.trim() || anchor == null)
-            throw const FormatException('排除日期使用 YYYY-MM-DD，以逗号分隔');
+          if (day == null || agendaDate(day) != raw.trim() || anchor == null) {
+            throw const _AgendaInputException('排除日期使用 YYYY-MM-DD，以逗号分隔');
+          }
           exclusions.add(
             agendaTime(
               DateTime(

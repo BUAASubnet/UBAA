@@ -17,9 +17,13 @@ class ScheduleRefreshError extends StatelessWidget {
   Future<void> _retry(BuildContext context) async {
     try {
       await onRefresh(term);
-    } on Object {
+    } on Object catch (error) {
       if (context.mounted) {
-        UbaaFeedback.show(context, '刷新失败，请稍后重试', kind: UbaaFeedbackKind.error);
+        UbaaFeedback.showError(
+          context,
+          error is UiError ? error.message : '刷新失败，请稍后重试',
+          error,
+        );
       }
     }
   }

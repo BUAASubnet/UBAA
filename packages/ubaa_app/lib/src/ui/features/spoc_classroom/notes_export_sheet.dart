@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/error_card.dart' show uiErrorDetailsAction;
 import 'classroom_panels.dart' show ClassroomLoad;
 
 /// 打开课堂摘要、章节与逐字稿导出弹窗（窄屏用底部面板，宽屏用居中弹窗）。
@@ -69,6 +70,7 @@ class _ClassroomNotesExportContentState
   var _includeTimestamps = true;
   var _exporting = false;
   String? _statusMessage;
+  UiError? _statusError;
   var _statusIsError = false;
 
   @override
@@ -100,6 +102,7 @@ class _ClassroomNotesExportContentState
     setState(() {
       _exporting = true;
       _statusMessage = null;
+      _statusError = null;
       _statusIsError = false;
     });
     try {
@@ -114,6 +117,7 @@ class _ClassroomNotesExportContentState
       if (receipt == null) {
         setState(() {
           _statusMessage = '已取消保存';
+          _statusError = null;
           _statusIsError = false;
         });
       } else {
@@ -123,12 +127,14 @@ class _ClassroomNotesExportContentState
       if (!mounted) return;
       setState(() {
         _statusMessage = error.message;
+        _statusError = error;
         _statusIsError = true;
       });
     } on Object {
       if (!mounted) return;
       setState(() {
         _statusMessage = '导出失败，请稍后重试';
+        _statusError = null;
         _statusIsError = true;
       });
     } finally {
@@ -262,6 +268,7 @@ class _ClassroomNotesExportContentState
                           : (value) => setState(() {
                               _includeSummary = value;
                               _statusMessage = null;
+                              _statusError = null;
                             }),
                     ),
                     FilterChip(
@@ -286,6 +293,7 @@ class _ClassroomNotesExportContentState
                           : (value) => setState(() {
                               _includeChapters = value;
                               _statusMessage = null;
+                              _statusError = null;
                             }),
                     ),
                     FilterChip(
@@ -308,6 +316,7 @@ class _ClassroomNotesExportContentState
                           : (value) => setState(() {
                               _includeTranscript = value;
                               _statusMessage = null;
+                              _statusError = null;
                             }),
                     ),
                   ],
@@ -350,6 +359,7 @@ class _ClassroomNotesExportContentState
                       : (selected) => setState(() {
                           _format = selected.first;
                           _statusMessage = null;
+                          _statusError = null;
                         }),
                 ),
                 const SizedBox(height: 10),
@@ -400,6 +410,16 @@ class _ClassroomNotesExportContentState
                           ),
                         ),
                       ),
+                      if (uiErrorDetailsAction(context, _statusError)
+                          case final onDetails?)
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          onPressed: onDetails,
+                          child: const Text('错误详情'),
+                        ),
                     ],
                   ),
                 ] else if (hint != null) ...[

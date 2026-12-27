@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../shared/feedback.dart' show UbaaFeedback;
+
 final class ChatImages extends ChangeNotifier {
   List<AiImageAttachment> items = const [];
   bool picking = false;
@@ -41,12 +43,12 @@ final class ChatImages extends ChangeNotifier {
       items = [...items, image];
     } on Object catch (error) {
       if (generation != _generation || !context.mounted) return;
-      final message = error is AiException
+      final message = error is UiError
+          ? error.message
+          : error is AiException
           ? error.message
           : '无法读取图片，请检查权限并选择不超过 12 MiB 的图片';
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      UbaaFeedback.showError(context, message, error);
     } finally {
       if (generation == _generation) {
         picking = false;

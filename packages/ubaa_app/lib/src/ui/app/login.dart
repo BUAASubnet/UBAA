@@ -4,6 +4,7 @@ import 'package:ubaa_app/domain.dart';
 import 'app_service/privacy.dart'
     show uiShowPrivacyAgreement, uiShowPrivacyPolicy;
 import '../theme.dart' show UbaaTheme;
+import '../shared/feedback.dart' show UbaaFeedback;
 import '../shared/loading.dart' show LoadingGlyph;
 import '../shared/layout/rail_identity.dart' show UiAppIcon;
 import '../common/app_links.dart' show uiShowAppLinkFailure;
@@ -91,11 +92,13 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
           return;
         }
         if (mounted) setState(() => _privacyChecked = true);
-      } on Object {
+      } on Object catch (error) {
         if (mounted) {
-          ScaffoldMessenger.of(
+          UbaaFeedback.showError(
             context,
-          ).showSnackBar(const SnackBar(content: Text('隐私政策同意未保存，请重试。')));
+            error is UiError ? error.message : '隐私政策同意未保存，请重试。',
+            error,
+          );
         }
         return;
       } finally {

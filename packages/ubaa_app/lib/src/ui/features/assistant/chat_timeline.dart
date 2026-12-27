@@ -28,7 +28,7 @@ extension _Timeline on _AiChatPageState {
         identical(widget.service, owner) &&
         ModalRoute.isCurrentOf(context) == true &&
         shell?.current() == true;
-    unawaited(openRecording(context, point, shell, _scope, current));
+    unawaited(openRecording(_feedbackContext, point, shell, _scope, current));
   }
 
   Widget _timeline() => LayoutBuilder(
@@ -139,11 +139,13 @@ extension _Timeline on _AiChatPageState {
       );
       access?.onChanged?.call();
       return true;
-    } on Object {
+    } on Object catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('撤销失败，请在日程页手动删除。')));
+        UbaaFeedback.showError(
+          _feedbackContext,
+          error is UiError ? error.message : '撤销失败，请在日程页手动删除。',
+          error,
+        );
       }
       return false;
     }

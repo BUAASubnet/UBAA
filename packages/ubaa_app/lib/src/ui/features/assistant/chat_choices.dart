@@ -165,9 +165,7 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
           : error is AiException
           ? error.message
           : '无法读取所选文件，请检查文件访问权限';
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      UbaaFeedback.showError(context, message, error);
     } finally {
       if (mounted) setState(() => _pickingFile = false);
     }

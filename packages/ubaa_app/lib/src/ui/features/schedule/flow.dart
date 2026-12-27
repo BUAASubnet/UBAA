@@ -246,12 +246,16 @@ class ScheduleFlowState extends State<ScheduleFlow> {
   Future<void> _startDownload(String term, int epoch) async {
     try {
       await widget.onSave!(term);
-    } on Object {
+    } on Object catch (error) {
       if (mounted &&
           widget.visible &&
           widget.epoch == epoch &&
           widget.term == term) {
-        UbaaFeedback.show(context, '刷新失败，请稍后重试', kind: UbaaFeedbackKind.error);
+        UbaaFeedback.showError(
+          context,
+          error is UiError ? error.message : '刷新失败，请稍后重试',
+          error,
+        );
       }
     }
   }

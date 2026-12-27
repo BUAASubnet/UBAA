@@ -271,4 +271,41 @@ void main() {
     await tapAndSettle(tester, find.text('保存文件'));
     expect(captured?.includeTranscript, isTrue);
   });
+
+  testWidgets('笔记导出失败且携带 issueId 时在弹窗内展示错误详情入口', (tester) async {
+    final fixture = await ClassroomFixture.load();
+    final capability = MemoryVideoPlaybackCapability();
+
+    setViewport(tester, width: 420, height: 900);
+    await pumpClassroom(
+      tester,
+      ClassroomPlayerPage(
+        access: fixture.access(
+          playback: capability,
+          exportNotes:
+              ({
+                required metadata,
+                summary,
+                transcript,
+                required options,
+                required isCurrent,
+              }) async => throw const UiError(
+                code: UbaaErrorCode.internalError,
+                title: '导出失败',
+                message: '无法写入目标文件',
+                issueId: 'UBAA-notes-1',
+              ),
+        ),
+        courseId: fixture.data.courseId,
+        courseTitle: fixture.data.title,
+        session: fixture.period(ClassroomStatus.replay),
+      ),
+    );
+
+    await tapAndSettle(tester, find.byTooltip('导出课堂笔记'));
+    await tapAndSettle(tester, find.text('保存文件'));
+
+    expect(find.text('无法写入目标文件'), findsOneWidget);
+    expect(find.text('错误详情'), findsOneWidget);
+  });
 }

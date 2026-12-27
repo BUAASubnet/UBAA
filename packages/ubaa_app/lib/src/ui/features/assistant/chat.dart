@@ -6,7 +6,7 @@ import 'package:ubaa_app/domain.dart';
 import '../../app/app_service/privacy.dart' show PrivacyPolicyPage;
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/scope_boundary.dart';
-import '../../shared/feedback.dart' show UbaaTopFeedbackHost;
+import '../../shared/feedback.dart' show UbaaFeedback, UbaaTopFeedbackHost;
 import '../../shared/loading.dart';
 import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../../theme.dart';
@@ -72,6 +72,8 @@ class AiChatPage extends StatefulWidget {
 
 class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
   final _input = TextEditingController();
+  final _feedbackKey = GlobalKey();
+  BuildContext get _feedbackContext => _feedbackKey.currentContext ?? context;
   final _images = ChatImages();
   final _files = ChatFiles();
   final _scroll = ScrollController();
@@ -353,9 +355,7 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
   @override
   void onSupersedeFailed() {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('未能停止上一轮，请先核对状态。')));
+    UbaaFeedback.showError(_feedbackContext, '未能停止上一轮，请先核对状态。', null);
   }
 
   Future<void> _askAgain(String prompt) async {
@@ -539,13 +539,16 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
       child: Scaffold(
         appBar: bar,
         body: UbaaTopFeedbackHost(
-          child: SafeArea(
-            top: false,
-            bottom: bottomBar == null,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 840),
-                child: _body(),
+          child: Builder(
+            key: _feedbackKey,
+            builder: (_) => SafeArea(
+              top: false,
+              bottom: bottomBar == null,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 840),
+                  child: _body(),
+                ),
               ),
             ),
           ),

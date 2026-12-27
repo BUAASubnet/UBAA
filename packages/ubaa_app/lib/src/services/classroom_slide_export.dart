@@ -289,7 +289,10 @@ final class _BridgeClassroomSlideExportSession
       return receipt;
     } on rust.BridgeError catch (error, stack) {
       await destination.discard();
-      Error.throwWithStackTrace(bridgeMapError(error), stack);
+      Error.throwWithStackTrace(
+        UbaaErrorMapper.fromObject(bridgeMapError(error)),
+        stack,
+      );
     } on PanicException catch (_, stack) {
       await destination.discard();
       Error.throwWithStackTrace(

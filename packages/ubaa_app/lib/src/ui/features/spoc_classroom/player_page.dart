@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/error_card.dart' show uiErrorDetailsAction;
 import '../../common/state_panel.dart' show UiStatePanel;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
 import '../../shared/sync_status.dart' show uiIsTouchPlatformName;
@@ -717,6 +718,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
         title: '这节课读取失败',
         detail: error?.message ?? '请稍后重试',
         primary: ('重试', _loadSession),
+        error: error,
       );
     } else if (_session == null || view.opening) {
       child = const Center(
@@ -745,6 +747,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
           '重试',
           () => _open(source, startAt: _teacherPosition.value, play: true),
         ),
+        error: view.error is UiError ? view.error as UiError : null,
         alternatives: [
           ('用外部播放器打开', _openExternally),
           for (final alternative in _session!.sources)

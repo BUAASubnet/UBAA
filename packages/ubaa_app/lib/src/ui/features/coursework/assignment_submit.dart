@@ -6,6 +6,7 @@ import '../../write_callbacks.dart'
         SpocSubmitFilePicker,
         SpocSubmitInput,
         SpocSubmitStarter;
+import '../../shared/feedback.dart' show UbaaFeedback;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/dialogs/confirmation.dart' show uiConfirmIrreversible;
 
@@ -114,9 +115,7 @@ class _SpocSubmitBlockState extends State<SpocSubmitBlock> {
     // 写入流程本身会展示结果与失败提示；这里保证界面不残留进行中状态，并兜底非 UiError 异常。
     setState(() => _busy = false);
     final message = error is UiError ? error.message : '提交失败，请稍后重试';
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(SnackBar(content: Text(message)));
+    UbaaFeedback.showError(context, message, error);
   }
 
   @override

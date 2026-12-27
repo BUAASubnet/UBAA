@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data' show Uint8List;
 
 import 'package:flutter/widgets.dart'
     show BuildContext, GlobalKey, ObjectKey, ValueNotifier, Widget;
@@ -378,11 +379,17 @@ final class HostFeatureAccess {
               }
             },
             playback: currentInputs.media.videoPlayback,
-            exportSlides: (slides, {onProgress}) => prepareClassroomSlideExport(
-              slides: slides,
-              saver: saver,
-              onProgress: onProgress,
-            ),
+            exportSlides: (slides, {onProgress}) async {
+              final session = await _auth.guard(
+                () => prepareClassroomSlideExport(
+                  slides: slides,
+                  saver: saver,
+                  onProgress: onProgress,
+                ),
+                operation: DiagnosticOperation.classroomSlides,
+              );
+              return _GuardedClassroomSlideExportSession(session, _auth);
+            },
             exportNotes:
                 ({
                   required metadata,
@@ -390,13 +397,16 @@ final class HostFeatureAccess {
                   transcript,
                   required options,
                   required isCurrent,
-                }) => exportClassroomNotes(
-                  metadata: metadata,
-                  summary: summary,
-                  transcript: transcript,
-                  options: options,
-                  saver: saver,
-                  isCurrent: isCurrent,
+                }) => _auth.guard(
+                  () => exportClassroomNotes(
+                    metadata: metadata,
+                    summary: summary,
+                    transcript: transcript,
+                    options: options,
+                    saver: saver,
+                    isCurrent: isCurrent,
+                  ),
+                  operation: DiagnosticOperation.classroomSummary,
                 ),
           );
     return (files: filesAccess, classroom: classroomAccess);
@@ -552,4 +562,39 @@ final class _SessionFinanceService implements FinanceService {
   Future<ReadResult<FinancePrivateReimbursements>>
   refreshPrivateReimbursements() =>
       _session.fetchFinancePrivateReimbursements();
+}
+
+final class _GuardedClassroomSlideExportSession
+    implements ClassroomSlideExportSession {
+  const _GuardedClassroomSlideExportSession(this._inner, this._auth);
+
+  final ClassroomSlideExportSession _inner;
+  final AuthenticatedSession _auth;
+
+  @override
+  List<ClassroomSlideExportItem> get items => _inner.items;
+
+  @override
+  int get failedCount => _inner.failedCount;
+
+  @override
+  Future<Uint8List?> readPreviewBytes(int index) =>
+      _inner.readPreviewBytes(index);
+
+  @override
+  Future<ClassroomSlidePdfReceipt?> exportPdf(
+    List<int> selectedIndices, {
+    required String suggestedFileName,
+    void Function(ClassroomSlideExportProgress progress)? onProgress,
+  }) => _auth.guard(
+    () => _inner.exportPdf(
+      selectedIndices,
+      suggestedFileName: suggestedFileName,
+      onProgress: onProgress,
+    ),
+    operation: DiagnosticOperation.classroomSlides,
+  );
+
+  @override
+  Future<void> dispose() => _inner.dispose();
 }

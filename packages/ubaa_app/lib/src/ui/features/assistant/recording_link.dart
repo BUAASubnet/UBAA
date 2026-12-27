@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../shared/dialogs/scope_boundary.dart';
+import '../../shared/feedback.dart' show UbaaFeedback;
 import '../spoc_classroom/player_page.dart';
 import 'assistant_shell.dart';
 
@@ -13,6 +14,7 @@ Future<void> openRecording(
   bool Function() current,
 ) async {
   final access = shell?.classroomAccess;
+  Object? failure;
   try {
     if (access != null && current()) {
       final courses = await access.courses();
@@ -48,12 +50,15 @@ Future<void> openRecording(
         }
       }
     }
-  } on Object {
+  } on Object catch (error) {
     if (!context.mounted) return;
+    failure = error;
   }
   if (context.mounted) {
-    ScaffoldMessenger.of(
+    UbaaFeedback.showError(
       context,
-    ).showSnackBar(const SnackBar(content: Text('无法打开录播，请核对当前账号和课节是否仍可回放。')));
+      failure is UiError ? failure.message : '无法打开录播，请核对当前账号和课节是否仍可回放。',
+      failure,
+    );
   }
 }

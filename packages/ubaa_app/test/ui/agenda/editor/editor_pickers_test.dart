@@ -122,4 +122,50 @@ void main() {
       '2026-11-07T16:30:00+08:00',
     );
   });
+
+  testWidgets('按教学周输入非法数字时展示中文提示而非底层异常文案', (tester) async {
+    phone(tester);
+    final backend = MemoryAgenda();
+    await openEditor(tester, await opened(backend));
+    await tester.enterText(find.byKey(const ValueKey('agenda-title')), '教学周测试');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+
+    final repeatField = find.widgetWithText(
+      DropdownButtonFormField<String>,
+      '重复',
+    );
+    await tester.scrollUntilVisible(
+      repeatField,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('agenda-editor-list')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.tap(repeatField);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('按教学周').last);
+    await tester.pumpAndSettle();
+
+    final firstWeek = find.byKey(const ValueKey('agenda-first'));
+    await tester.scrollUntilVisible(
+      firstWeek,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('agenda-editor-list')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.enterText(firstWeek, 'abc');
+    await saveAgendaEditor(tester);
+
+    expect(backend.items, isEmpty);
+    expect(find.text('请输入有效的教学周数字'), findsWidgets);
+    expect(find.textContaining('Invalid radix-10'), findsNothing);
+  });
 }

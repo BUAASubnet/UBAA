@@ -713,6 +713,25 @@ void main() {
     expect(find.text('请重试，或用外部播放器打开'), findsOneWidget);
   });
 
+  testWidgets('课节读取失败且携带 issueId 时在视频错误遮罩展示错误详情按钮', (tester) async {
+    final fixture = await ClassroomFixture.load();
+    fixture.readSession = (_, _) async => throw const UiError(
+      code: UbaaErrorCode.networkError,
+      title: '读取失败',
+      message: '无法获取课节信息',
+      issueId: 'UBAA-player-1',
+    );
+    await _pumpPlayer(
+      tester,
+      fixture,
+      playback: MemoryVideoPlaybackCapability(),
+    );
+
+    expect(find.text('这节课读取失败'), findsOneWidget);
+    expect(find.text('无法获取课节信息'), findsOneWidget);
+    expect(find.text('错误详情'), findsOneWidget);
+  });
+
   for (final (width, height, sideWidth) in [
     (899.0, 900.0, null),
     (900.0, 900.0, 380.0),

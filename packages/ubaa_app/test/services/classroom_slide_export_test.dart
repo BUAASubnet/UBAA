@@ -180,6 +180,58 @@ void main() {
     await session.dispose();
   });
 
+  test('导出 PDF 阶段抛 BridgeError 时映射为 UiError 并回滚目标句柄', () async {
+    final failDir = await Directory.systemTemp.createTemp(
+      'ubaa-slide-export-bridge-err-',
+    );
+    final failFile = File('${failDir.path}/0000.jpg')
+      ..writeAsBytesSync(const [9, 8]);
+    final failSaver = _MemorySaver('${failDir.path}/out.pdf');
+    final session = await prepareClassroomSlideExport(
+      slides: [slides.first],
+      saver: failSaver,
+      createStagingDir: () async => failDir,
+      prepare: ({required urls, required workDir}) async =>
+          ClassroomSlideExportPlan(
+            failedCount: 0,
+            items: [
+              ClassroomSlideExportItem(
+                index: 0,
+                localPath: failFile.path,
+                width: 1280,
+                height: 720,
+                byteLen: 2,
+                isIclassSignin: false,
+                hasOtherQr: false,
+                isDarkBlank: false,
+                duplicateOfNext: false,
+              ),
+            ],
+          ),
+      exportPdf: ({required imagePaths, required destPath}) async =>
+          throw const BridgeError(
+            code: BridgeErrorCode.internalError,
+            kind: ErrorKind.internal,
+            retryable: false,
+            message: 'pdf encode failed',
+          ),
+    );
+
+    await expectLater(
+      session.exportPdf(const [0], suggestedFileName: '讲义.pdf'),
+      throwsA(
+        isA<UiError>().having(
+          (e) => e.code,
+          'code',
+          UbaaErrorCode.internalError,
+        ),
+      ),
+    );
+    expect(failSaver.destination!.discarded, isTrue);
+    expect(failSaver.destination!.delivered, isFalse);
+    await session.dispose();
+  });
+
   test('进度轮询实时去重并释放控制柄', () async {
     var current = const ClassroomSlideExportProgress(
       phase: ClassroomSlideExportPhase.preparing,

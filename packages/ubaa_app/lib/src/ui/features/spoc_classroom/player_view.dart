@@ -72,16 +72,19 @@ class _VideoMessage extends StatelessWidget {
     required this.title,
     required this.detail,
     required this.primary,
+    this.error,
     this.alternatives = const [],
   });
   final IconData icon;
   final String title, detail;
   final (String, VoidCallback) primary;
+  final UiError? error;
   final List<(String, VoidCallback)> alternatives;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final detailsAction = uiErrorDetailsAction(context, error);
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -118,6 +121,15 @@ class _VideoMessage extends StatelessWidget {
                     ),
                     onPressed: action,
                     child: Text(label),
+                  ),
+                if (detailsAction != null)
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white54),
+                    ),
+                    onPressed: detailsAction,
+                    child: const Text('错误详情'),
                   ),
               ],
             ),

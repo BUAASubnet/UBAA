@@ -101,7 +101,16 @@ class UbaaFeedback {
         context,
         message,
         kind: UbaaFeedbackKind.error,
-        error: error is UiError ? error : null,
+        error: switch (error) {
+          UiError value => value,
+          AiException(:final issueId?) => UiError(
+            code: UbaaErrorCode.upstreamUnavailable,
+            title: '助手请求失败',
+            message: message,
+            issueId: issueId,
+          ),
+          _ => null,
+        },
       );
 
   static void showOn(

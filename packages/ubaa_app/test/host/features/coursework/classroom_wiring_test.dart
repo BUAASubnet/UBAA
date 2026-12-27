@@ -49,6 +49,86 @@ void main() {
     expect(catalog.data.courseId, '102');
   });
 
+  testWidgets('课堂 PPT 与笔记导出失败经宿主诊断记账并返回带 issueId 的 UiError', (tester) async {
+    final service = _ClassroomAndFilesService();
+    final client = FakeBridgeSessionClient(
+      accountId: 'fixture',
+      classroom: service,
+      spocFiles: service,
+    );
+    final diagnostics = LocalDiagnostics();
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: FakeBridgeAdapter(
+          openClientFactory: () => client,
+          accountClientFactory: (_, _) => client,
+        ),
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(
+            id: 'fixture',
+            username: 'fixture',
+          ),
+        ),
+        preferenceValues: acceptedPrivacyPreferences(),
+        credentialVault: MemoryCredentialVault(),
+        startupDiagnostics: diagnostics,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    final access = shell.host.classroomAccess!;
+
+    UiError? slideError;
+    try {
+      await access.exportSlides!(const []);
+    } on UiError catch (error) {
+      slideError = error;
+    }
+    expect(slideError, isNotNull);
+    expect(slideError!.issueId, isNotNull);
+    expect(
+      diagnostics.records.any(
+        (record) =>
+            record.issueId == slideError!.issueId &&
+            record.operation == DiagnosticOperation.classroomSlides,
+      ),
+      isTrue,
+    );
+
+    UiError? notesError;
+    try {
+      await access.exportNotes!(
+        metadata: const ClassroomNotesMetadata(
+          courseTitle: '测试课',
+          sessionTitle: '第1讲',
+          startSecs: 0,
+          endSecs: 60,
+        ),
+        options: const ClassroomNotesExportOptions(
+          format: ClassroomNotesFormat.markdown,
+          includeSummary: true,
+          includeChapters: false,
+          includeTranscript: false,
+          includeTimestamps: false,
+        ),
+        isCurrent: () => true,
+      );
+    } on UiError catch (error) {
+      notesError = error;
+    }
+    expect(notesError, isNotNull);
+    expect(notesError!.issueId, isNotNull);
+    expect(
+      diagnostics.records.any(
+        (record) =>
+            record.issueId == notesError!.issueId &&
+            record.operation == DiagnosticOperation.classroomSummary,
+      ),
+      isTrue,
+    );
+  });
+
   test('作业附件和课件下载清理暂存后仍向调用方抛出异常', () async {
     final service = _ClassroomAndFilesService();
     final saver = _Saver();

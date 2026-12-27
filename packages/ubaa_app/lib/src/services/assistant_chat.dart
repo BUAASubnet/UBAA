@@ -588,6 +588,7 @@ final class _AssistantChat {
                   if (transfer is! _AssistantTransferTask) {
                     throw const AiException('传输控制句柄无效');
                   }
+                  final watch = Stopwatch()..start();
                   try {
                     final result = await boundSession.downloadDeliveredFile(
                       deliveryId: deliveryId,
@@ -597,7 +598,14 @@ final class _AssistantChat {
                     );
                     return (bytes: result.bytes, batch: result.batch);
                   } on Object catch (error) {
-                    throw assistantFailure(error);
+                    final resources = owner.service.resources;
+                    throw diagnoseAssistantFailure(
+                      error,
+                      resources?.isDisposed == false
+                          ? resources?.diagnostics
+                          : null,
+                      watch.elapsed,
+                    );
                   }
                 },
             downloadBhpanZip:
@@ -611,6 +619,7 @@ final class _AssistantChat {
                   if (transfer is! _AssistantTransferTask) {
                     throw const AiException('传输控制句柄无效');
                   }
+                  final watch = Stopwatch()..start();
                   try {
                     final result = await boundSession.downloadDeliveredBhpanZip(
                       deliveryIds: deliveryIds,
@@ -621,7 +630,14 @@ final class _AssistantChat {
                     );
                     return (bytes: result.bytes, batch: result.batch);
                   } on Object catch (error) {
-                    throw assistantFailure(error);
+                    final resources = owner.service.resources;
+                    throw diagnoseAssistantFailure(
+                      error,
+                      resources?.isDisposed == false
+                          ? resources?.diagnostics
+                          : null,
+                      watch.elapsed,
+                    );
                   }
                 },
           ),
