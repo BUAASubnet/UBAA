@@ -151,11 +151,12 @@ class AgendaFileChannel(private val activity: Activity, messenger: BinaryMesseng
                     if (pending != null || target != null || folder != null) {
                         result.error("busy", "请先结束当前保存操作", null)
                     } else {
+                        val fileName = call.argument<String>("name")
                         binarySelection = call.argument<String>("kind") == "binary"
                         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
-                            type = if (binarySelection) "application/octet-stream" else "text/calendar"
-                            putExtra(Intent.EXTRA_TITLE, call.argument<String>("name"))
+                            type = if (binarySelection) mimeTypeForFileName(fileName, "*/*") else "text/calendar"
+                            putExtra(Intent.EXTRA_TITLE, fileName)
                         }
                         pending = result
                         try { activity.startActivityForResult(intent, REQUEST) }
@@ -290,8 +291,7 @@ class AgendaFileChannel(private val activity: Activity, messenger: BinaryMesseng
         val base = if (dot > 0) name.substring(0, dot) else name
         val extension = if (dot > 0) name.substring(dot) else ""
         while (candidate in names) candidate = "$base (${suffix++})$extension"
-        val mime = MimeTypeMap.getSingleton()
-            .getMimeTypeFromExtension(extension.drop(1).lowercase()) ?: "application/octet-stream"
+        val mime = mimeTypeForFileName(name, "application/octet-stream")
         val uri = requireNotNull(DocumentsContract.createDocument(resolver, directory, mime, candidate))
         try {
             File(path).inputStream().use { input ->
@@ -306,6 +306,13 @@ class AgendaFileChannel(private val activity: Activity, messenger: BinaryMesseng
                 if (it.moveToFirst()) it.getString(0) else null
             } ?: candidate
         } catch (_: Exception) { candidate }
+    }
+
+    private fun mimeTypeForFileName(name: String?, fallback: String): String {
+        val dot = name?.lastIndexOf('.') ?: -1
+        if (name == null || dot <= 0 || dot == name.lastIndex) return fallback
+        val extension = name.substring(dot + 1).lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: fallback
     }
 
     private fun discardBinary(uri: Uri) {
