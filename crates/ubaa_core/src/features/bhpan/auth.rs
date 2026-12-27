@@ -14,6 +14,46 @@ const LOGIN: &str =
 const CALLBACK: &str = "/anyshare/oauth2/login/callback";
 const SSO: &str =
     "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fbhpan.buaa.edu.cn%2Foauth2%2Fsignin";
+const OAUTH_TOKEN: &str = "client.oauth2_token";
+
+pub(crate) fn cached_oauth_token(runtime: &ClientRuntime) -> Result<Option<SecretValue>> {
+    let now = runtime.now();
+    let token = runtime.with_jar_write(|jar| jar.cookie_value_for_url(OAUTH_TOKEN, ORIGIN, now))?;
+    Ok(token
+        .filter(|value| !value.is_empty())
+        .map(SecretValue::new))
+}
+
+pub(crate) fn clear_oauth_token_if_matches(
+    runtime: &mut ClientRuntime,
+    token: &SecretValue,
+) -> Result<bool> {
+    let removed = runtime.clear_cookie_if_matches(OAUTH_TOKEN, ORIGIN, token.expose_secret())?;
+    if removed && runtime.has_local_session() {
+        runtime.refresh_authentication(&mut || {})?;
+    }
+    Ok(removed)
+}
+
+pub(crate) fn is_oauth_token_cookie(cookie: &crate::session::StoredCookie) -> bool {
+    const HOST: &str = "bhpan.buaa.edu.cn";
+    cookie.name == OAUTH_TOKEN
+        && (cookie.domain.eq_ignore_ascii_case(HOST)
+            || (!cookie.host_only
+                && HOST.ends_with(&format!(".{}", cookie.domain.to_ascii_lowercase()))))
+}
+
+pub(crate) fn clear_all_oauth_token_cookies(runtime: &mut ClientRuntime) -> Result<bool> {
+    let removed = runtime.with_jar_write(|jar| {
+        let before = jar.cookies().len();
+        jar.retain(|cookie| !is_oauth_token_cookie(cookie));
+        jar.cookies().len() != before
+    });
+    if removed && runtime.has_local_session() {
+        runtime.refresh_authentication(&mut || {})?;
+    }
+    Ok(removed)
+}
 
 pub(crate) async fn login(runtime: &mut ClientRuntime) -> Result<SecretValue> {
     if runtime.mode() != ConnectionMode::Direct {
@@ -52,19 +92,16 @@ async fn login_inner(runtime: &mut ClientRuntime) -> Result<SecretValue> {
     } else {
         return Err(parse::invalid());
     }
-    let token = runtime
-        .cookie_value("client.oauth2_token", &format!("{ORIGIN}/"))?
-        .filter(|t| !t.is_empty())
-        .ok_or_else(|| {
-            UbaaError::new(
-                crate::error::ErrorCode::PermissionDenied,
-                crate::error::ErrorKind::Authentication,
-                false,
-                "云盘回调未取得有效授权，请恢复学校登录后重新打开",
-            )
-        })?;
+    let token = cached_oauth_token(runtime)?.ok_or_else(|| {
+        UbaaError::new(
+            crate::error::ErrorCode::PermissionDenied,
+            crate::error::ErrorKind::Authentication,
+            false,
+            "云盘回调未取得有效授权，请恢复学校登录后重新打开",
+        )
+    })?;
     runtime.refresh_authentication(&mut || {})?;
-    Ok(SecretValue::new(token))
+    Ok(token)
 }
 
 async fn navigate(runtime: &mut ClientRuntime, start: &str, stop_signin: bool) -> Result<Url> {

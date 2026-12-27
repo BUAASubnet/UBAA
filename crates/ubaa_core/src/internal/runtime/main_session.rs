@@ -67,6 +67,12 @@ impl ClientRuntime {
         clear_workflow: &mut (dyn FnMut() + Send),
         verified_account: Option<&str>,
     ) -> Result<(i64, i64)> {
+        self.with_jar_write(|jar| {
+            jar.retain(|cookie| {
+                !cookie.domain.eq_ignore_ascii_case("bhpan.buaa.edu.cn")
+                    && !crate::features::bhpan::auth::is_oauth_token_cookie(cookie)
+            });
+        });
         let times = self.refresh_main_session(
             clear_workflow,
             Some(self.login_revocation(verified_account)),

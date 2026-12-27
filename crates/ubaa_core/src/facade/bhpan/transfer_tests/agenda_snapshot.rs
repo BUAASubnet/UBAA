@@ -48,6 +48,9 @@ fn locate(f: &Fixture, files: &[serde_json::Value], dirs: &[serde_json::Value]) 
         None,
         r#"[{"id":"gns://fixture/root","name":"个人"}]"#.as_bytes(),
     );
+    locate_from_root(f, files, dirs);
+}
+fn locate_from_root(f: &Fixture, files: &[serde_json::Value], dirs: &[serde_json::Value]) {
     for (path, items) in [
         (
             "/api/efast/v1/folders/gns%3A%2F%2Ffixture%2Froot/sub_objects?limit=1000",
@@ -542,7 +545,11 @@ async fn 确认上传后只将超出保留上限的本设备旧快照移入回�
             .map(|(_, entry, _)| entry.clone())
             .collect();
         before_files.push(peer_entry.clone());
-        locate(&f, &before_files, &[]);
+        if seq == 1 {
+            locate(&f, &before_files, &[]);
+        } else {
+            locate_from_root(&f, &before_files, &[]);
+        }
         // locate() 按 publisher 降序调用 file/metadata：peer_pub (u128::MAX) 在前，own_pub 在后。
         script_metadata(&f, "gns://fixture/peer-1", "peer-r1", &peer_name, peer_len);
         if let Some((prev_seq, _, prev_body)) = uploaded_entries.last() {

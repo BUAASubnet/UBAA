@@ -35,6 +35,7 @@ impl Authority {
 pub(in crate::facade) struct BhpanState {
     pub(super) binding: Option<Binding>,
     pub(super) token: Option<SecretValue>,
+    pub(super) personal_root: Option<parse::Item>,
     pub(super) items: HashMap<String, Authority>,
     item_handles: HashMap<ItemKey, String>,
     pub(super) shares: HashMap<String, (parse::Share, bool)>,
