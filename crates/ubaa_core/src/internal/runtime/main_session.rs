@@ -312,19 +312,28 @@ impl ClientRuntime {
     }
 }
 
-pub(crate) fn is_cgyy_business_cookie(cookie: &crate::session::StoredCookie) -> bool {
+pub(crate) fn is_iclass_cookie(cookie: &crate::session::StoredCookie) -> bool {
+    cookie
+        .domain
+        .trim_start_matches('.')
+        .eq_ignore_ascii_case("iclass.buaa.edu.cn")
+}
+
+pub(crate) fn is_non_persistable_business_cookie(cookie: &crate::session::StoredCookie) -> bool {
+    let domain = cookie.domain.trim_start_matches('.');
     matches!(
         cookie.name.as_str(),
         "sso_buaa_zhjs_token" | "sso_buaa_h3i_token"
-    ) || (cookie.name == "logout_flag" && cookie.domain.eq_ignore_ascii_case("buaa.edu.cn"))
-        || cookie.domain.eq_ignore_ascii_case("cgyy.buaa.edu.cn")
-        || cookie.domain.eq_ignore_ascii_case("hzsm.buaa.edu.cn")
+    ) || (cookie.name == "logout_flag" && domain.eq_ignore_ascii_case("buaa.edu.cn"))
+        || domain.eq_ignore_ascii_case("cgyy.buaa.edu.cn")
+        || domain.eq_ignore_ascii_case("hzsm.buaa.edu.cn")
+        || is_iclass_cookie(cookie)
 }
 
 fn persistable_cookies(jar: &crate::session::CookieJar) -> Vec<crate::session::StoredCookie> {
     jar.cookies()
         .iter()
-        .filter(|cookie| !is_cgyy_business_cookie(cookie))
+        .filter(|cookie| !is_non_persistable_business_cookie(cookie))
         .cloned()
         .collect()
 }

@@ -79,7 +79,7 @@ impl RouteSessionState {
             let loaded_cookies: Vec<_> = snapshot
                 .cookies
                 .iter()
-                .filter(|cookie| !super::main_session::is_cgyy_business_cookie(cookie))
+                .filter(|cookie| !super::main_session::is_non_persistable_business_cookie(cookie))
                 .cloned()
                 .collect();
             transport_hub.replace_jar(mode, loaded_cookies);

@@ -319,3 +319,47 @@ async fn 主会话持久化与加载过滤研讨室业务cookie() {
         None
     );
 }
+
+#[test]
+fn 主会话排除课堂业务_cookie_并在保存间隔内清理旧快照() {
+    let profile = SharedProfile::new(None);
+    let now = Arc::new(AtomicU64::new(1_100));
+    let (_, mut runtime) = profile.client(&now, None);
+    let sso = StoredCookie::fixture("SESSION", "fixture");
+    let cookies = vec![
+        sso.clone(),
+        StoredCookie {
+            domain: "iclass.buaa.edu.cn".into(),
+            ..StoredCookie::fixture("JSESSIONID", "old")
+        },
+        StoredCookie {
+            domain: ".iclass.buaa.edu.cn".into(),
+            host_only: false,
+            ..StoredCookie::fixture("JSESSIONID", "legacy")
+        },
+    ];
+    runtime.with_jar_write(|jar| jar.replace(cookies.clone()));
+    runtime.refresh_authentication(&mut || {}).unwrap();
+
+    let coordinator = DualSessionCoordinator::new(profile.store()).unwrap();
+    let route = coordinator.route_store(ConnectionMode::Direct);
+    let (revision, saved) = route.load_versioned().unwrap();
+    let mut snapshot = saved.unwrap();
+    assert_eq!(snapshot.cookies, std::slice::from_ref(&sso));
+    snapshot.cookies = cookies;
+    assert!(matches!(
+        route.compare_exchange(revision, Some(&snapshot)).unwrap(),
+        crate::session::DualSessionMutation::Applied { .. }
+    ));
+
+    let (_, mut reopened) = profile.client(&now, None);
+    reopened.with_jar_read(|jar| assert_eq!(jar.cookies(), std::slice::from_ref(&sso)));
+    reopened.refresh_authentication(&mut || {}).unwrap();
+    let saved = profile
+        .store()
+        .load_dual_versioned()
+        .unwrap()
+        .snapshot
+        .unwrap();
+    assert_eq!(saved.direct().unwrap().cookies, [sso]);
+}

@@ -17,7 +17,8 @@ use serde_json::Value;
 
 use crate::domain::{ActionEligibility, ConnectionMode, SigninActionResult, SigninClass, SigninQr};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
-use crate::ports::HttpRequest;
+use crate::ports::{HttpRequest, HttpResponse};
+use crate::runtime::ClientRuntime;
 
 const SIGNIN_ENTRY_URL: &str = "https://iclass.buaa.edu.cn:8346/?type=jumpMyCenter";
 const SIGNIN_LOGIN_URL: &str = "https://iclass.buaa.edu.cn:8347/app/user/login.action";
@@ -86,7 +87,35 @@ pub fn parse_today(body: &str) -> Result<Vec<SigninClass>> {
 pub(crate) async fn get_today(
     runtime: &mut crate::runtime::ClientRuntime,
 ) -> Result<Vec<SigninClass>> {
-    get_today_once(runtime, true).await
+    for attempt in 0..2 {
+        super::require_session(runtime)?;
+        let credential = current_credential(runtime).await?;
+        let request_date = crate::time::shanghai_compact_date(std::time::SystemTime::now());
+        let expected = runtime.url(SIGNIN_TODAY_URL)?;
+        let request = build_today_request(
+            &expected,
+            &credential.user_id,
+            &credential.session_id,
+            &request_date,
+        )?;
+        let response = runtime.request(request).await?;
+        super::http::check_primary_auth(runtime, &response, &expected)?;
+        if response.status != 200 {
+            return Err(upstream_error("每日课程查询服务暂时不可用"));
+        }
+        let result = parse_today(&super::body(&response))
+            .map_err(|error| error.with_http_status(response.status));
+        if matches!(&result, Err(error) if attempt == 0 && error.code == ErrorCode::UpstreamChanged)
+        {
+            runtime
+                .feature_state()
+                .signin
+                .clear_credential_if_matches(&credential);
+            continue;
+        }
+        return result;
+    }
+    unreachable!("第二次查询直接返回结果")
 }
 
 /// 只读复核唯一课程安排及其当前签到资格。
@@ -341,37 +370,6 @@ fn build_today_request(
     Ok(request)
 }
 
-async fn get_today_once(
-    runtime: &mut crate::runtime::ClientRuntime,
-    allow_retry: bool,
-) -> Result<Vec<SigninClass>> {
-    super::require_session(runtime)?;
-    let credential = current_credential(runtime).await?;
-    let request_date = crate::time::shanghai_compact_date(std::time::SystemTime::now());
-    let expected = runtime.url(SIGNIN_TODAY_URL)?;
-    let request = build_today_request(
-        &expected,
-        &credential.user_id,
-        &credential.session_id,
-        &request_date,
-    )?;
-    let response = runtime.request(request).await?;
-    super::http::check_primary_auth(runtime, &response, &expected)?;
-    if response.status != 200 {
-        return Err(upstream_error("每日课程查询服务暂时不可用"));
-    }
-    match parse_today(&super::body(&response))
-        .map_err(|error| error.with_http_status(response.status))
-    {
-        Ok(classes) => Ok(classes),
-        Err(error) if allow_retry && error.code == ErrorCode::UpstreamChanged => {
-            runtime.feature_state().signin.clear_credential();
-            Box::pin(get_today_once(runtime, false)).await
-        }
-        Err(error) => Err(error),
-    }
-}
-
 async fn current_credential(
     runtime: &mut crate::runtime::ClientRuntime,
 ) -> Result<SigninCredential> {
@@ -438,32 +436,78 @@ fn parse_login_credential(body: &[u8]) -> Result<SigninCredential> {
     })
 }
 
-async fn resolve_login_name(runtime: &mut crate::runtime::ClientRuntime) -> Result<String> {
-    let mut direct_url = SIGNIN_ENTRY_URL.to_string();
-    for _ in 0..REDIRECT_LIMIT {
-        if let Some(login_name) = login_name_from_url(&direct_url) {
-            return Ok(login_name);
-        }
-        let request_url = runtime.url(&direct_url)?;
-        let response = runtime.request(HttpRequest::get(&request_url)).await?;
-        super::http::check_primary_auth(runtime, &response, &request_url)?;
-        let final_url = crate::connection::business_redirect_target(&response.final_url, "")?;
-        ensure_login_host(&final_url)?;
-        if let Some(login_name) = login_name_from_url(final_url.as_str()) {
-            return Ok(login_name);
-        }
-        let location = response
-            .header_first("location")
-            .ok_or_else(|| upstream_error("每日课程登录跳转缺少目标地址"))?;
-        let target = crate::connection::business_redirect_target(&response.final_url, location)?;
-        ensure_login_host(&target)?;
-        direct_url = target.to_string();
+async fn request_login_hop(
+    runtime: &mut ClientRuntime,
+    lane: &mut ClientRuntime,
+    request: HttpRequest,
+) -> Result<HttpResponse> {
+    let response = lane.request(request).await;
+    runtime
+        .ctx
+        .reached_domains
+        .extend(std::mem::take(&mut lane.ctx.reached_domains));
+    if let Some(domain) = lane.ctx.network_failure_domain.take() {
+        runtime.ctx.network_failure_domain = Some(domain);
     }
-    Err(upstream_error("每日课程登录跳转次数超过限制"))
+    response
 }
 
-fn login_name_from_url(value: &str) -> Option<String> {
-    let url = url::Url::parse(value).ok()?;
+async fn resolve_login_name(runtime: &mut ClientRuntime) -> Result<String> {
+    // 8346 的会话只能跳转一次，直连引导结束后丢弃该会话，SSO 仍在主会话中轮换。
+    let mut lane = (runtime.mode() == ConnectionMode::Direct).then(|| {
+        let mut lane =
+            runtime.fork_with_cookie_filter(|cookie| !crate::runtime::is_iclass_cookie(cookie));
+        lane.ctx.cancellation = runtime.ctx.cancellation.clone();
+        lane
+    });
+    'login: for attempt in 0..2 {
+        let mut direct_url = url::Url::parse(SIGNIN_ENTRY_URL).map_err(|_| invalid_url())?;
+        for _ in 0..REDIRECT_LIMIT {
+            if let Some(login_name) = login_name_from_url(&direct_url) {
+                return Ok(login_name);
+            }
+            let request_url = runtime.url(direct_url.as_str())?;
+            let request = HttpRequest::get(&request_url);
+            let is_sso = direct_url
+                .host_str()
+                .is_some_and(|host| host.eq_ignore_ascii_case("sso.buaa.edu.cn"));
+            let response = match &mut lane {
+                Some(lane) if !is_sso => request_login_hop(runtime, lane, request).await?,
+                _ => runtime.request(request).await?,
+            };
+            super::http::check_primary_auth(runtime, &response, &request_url)?;
+            let final_url = crate::connection::business_redirect_target(&response.final_url, "")?;
+            ensure_login_host(&final_url)?;
+            if let Some(login_name) = login_name_from_url(&final_url) {
+                return Ok(login_name);
+            }
+            let Some(location) = response.header_first("location") else {
+                if runtime.mode() == ConnectionMode::WebVpn
+                    && attempt == 0
+                    && response.status == 200
+                    && crate::connection::is_valid_auth_target(
+                        &final_url,
+                        &["iclass.buaa.edu.cn"],
+                        true,
+                        &[8346],
+                    )
+                {
+                    // 取时使网关用 8347 会话覆盖已用过的 8346 会话。
+                    get_timestamp(runtime).await?;
+                    continue 'login;
+                }
+                return Err(upstream_error("每日课程登录跳转缺少目标地址"));
+            };
+            direct_url =
+                crate::connection::business_redirect_target(&response.final_url, location)?;
+            ensure_login_host(&direct_url)?;
+        }
+        return Err(upstream_error("每日课程登录跳转次数超过限制"));
+    }
+    unreachable!("第二次引导不再取时重试")
+}
+
+fn login_name_from_url(url: &url::Url) -> Option<String> {
     url.query_pairs()
         .find(|(key, _)| key.eq_ignore_ascii_case("loginName"))
         .map(|(_, value)| value.into_owned())

@@ -52,6 +52,7 @@ mod school_gate;
 
 #[path = "runtime/main_session.rs"]
 mod main_session;
+pub(crate) use main_session::is_iclass_cookie;
 mod request_batch;
 
 /// 单次调用栈上持有的路线执行句柄，借用共享 `RouteSessionState` 并在 `RequestContext`
