@@ -44,6 +44,25 @@ async fn 长度超限截断与取消均保留原文件并删除临时文件() {
 }
 
 #[tokio::test]
+async fn 分块校验文件头且不交付缺失或不完整的文件头() {
+    let root = ubaa_test_support::test_temp_dir("spoc_stream_prefix").unwrap();
+    let dest = root.join("selected.zip");
+    for tail in [b"".as_slice(), b"K\x03", b"K\x01\x02", b"K\x03\x04body"] {
+        let mut sink = StreamSink::new(&dest, 32).unwrap();
+        sink.expected_prefix = b"PK\x03\x04";
+        let chunks = stream::iter([Ok(b"P".as_slice()), Ok(tail)]);
+        let result = sink.receive(head(None), chunks).await;
+        if tail.ends_with(b"body") {
+            sink.deliver(result.unwrap()).unwrap();
+            assert_eq!(std::fs::read(&dest).unwrap(), b"PK\x03\x04body");
+        } else {
+            assert!(result.is_err());
+            assert_eq!(root.read_dir().unwrap().count(), 0);
+        }
+    }
+}
+
+#[tokio::test]
 async fn 分类返回有界正文不写文件() {
     let root = ubaa_test_support::test_temp_dir("spoc_stream_body").unwrap();
     let dest = root.join("chosen");

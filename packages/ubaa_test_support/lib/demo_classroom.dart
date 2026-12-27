@@ -215,4 +215,11 @@ final class DemoClassroomService implements ClassroomService, SpocFilesService {
     SpocCourseFile file,
     String destPath,
   ) async => throw const BackendException(UbaaErrorCode.unsupported);
+
+  @override
+  Future<ReadResult<SpocDownloadReceipt>> downloadCourseZip(
+    List<String> ids,
+    String destPath,
+    SpocZipTransfer onTransfer,
+  ) async => throw const BackendException(UbaaErrorCode.unsupported);
 }

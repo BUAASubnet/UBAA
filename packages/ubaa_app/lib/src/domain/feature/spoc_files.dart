@@ -34,6 +34,8 @@ extension SpocAttachmentX on SpocAttachment {
   String? get fileExtension => extension_;
 }
 
+typedef SpocZipTransfer = void Function(BhpanTransferTask? transfer);
+
 abstract interface class SpocFilesService {
   Future<ReadResult<List<SpocCourse>>> courses();
   Future<ReadResult<List<SpocCourseFile>>> courseFiles(
@@ -47,5 +49,10 @@ abstract interface class SpocFilesService {
   Future<ReadResult<SpocDownloadReceipt>> downloadCourseFile(
     SpocCourseFile file,
     String destPath,
+  );
+  Future<ReadResult<SpocDownloadReceipt>> downloadCourseZip(
+    List<String> ids,
+    String destPath,
+    SpocZipTransfer onTransfer,
   );
 }

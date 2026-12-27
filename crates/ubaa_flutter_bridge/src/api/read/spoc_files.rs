@@ -1,4 +1,5 @@
 use super::{BridgeReadMeta, BridgeReadMode};
+use crate::api::bhpan::BridgeBhpanTransfer;
 use crate::api::client::{BridgeClient, BridgeError};
 use crate::api::mirrors::{SpocCourse, SpocCourseFile, SpocDownloadReceipt};
 use core::SpocDownloadTarget;
@@ -29,6 +30,25 @@ impl BridgeClient {
         BridgeReadMode::Auto
             .read(&client, Some(RecoveryTarget::Spoc), || {
                 client.spoc_course_files(&course_id, folder_id.as_deref())
+            })
+            .await
+    }
+
+    pub async fn spoc_download_course_zip(
+        &self,
+        ids: Vec<String>,
+        dest_path: String,
+        transfer: &BridgeBhpanTransfer,
+    ) -> Result<(SpocDownloadReceipt, BridgeReadMeta), BridgeError> {
+        let _guard = self.register_bhpan_transfer(transfer.control.clone())?;
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, None, || {
+                client.spoc_download_course_zip(
+                    &ids,
+                    std::path::Path::new(&dest_path),
+                    &transfer.control,
+                )
             })
             .await
     }

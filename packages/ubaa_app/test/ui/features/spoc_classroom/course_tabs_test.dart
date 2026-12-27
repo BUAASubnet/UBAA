@@ -42,6 +42,7 @@ class _Files implements SpocFilesService {
             name: '讲义 $courseId',
             isFolder: false,
             downloadAllowed: false,
+            batchDownloadAllowed: false,
           ),
       ],
     );

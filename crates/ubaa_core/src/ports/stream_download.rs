@@ -1,9 +1,10 @@
 use std::{
     fs::OpenOptions,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
-use super::HttpResponse;
+use super::{HttpResponse, HttpTransferObserver};
 use crate::error::{Result, UbaaError};
 use futures_util::{Stream, TryStreamExt};
 use tokio::io::AsyncWriteExt;
@@ -18,6 +19,8 @@ pub struct StreamSink {
     limit: u64,
     pending: Option<Pending>,
     truncated: bool,
+    pub(crate) observer: Option<Arc<dyn HttpTransferObserver>>,
+    pub(crate) expected_prefix: &'static [u8],
 }
 
 struct Pending {
@@ -66,6 +69,8 @@ impl StreamSink {
             limit,
             pending: None,
             truncated: false,
+            observer: None,
+            expected_prefix: &[],
         })
     }
 
@@ -106,6 +111,12 @@ impl StreamSink {
         if expected.is_some_and(|length| length > self.limit) {
             return Err(too_large());
         }
+        if let Some(observer) = &self.observer {
+            observer.check()?;
+            if let Some(length) = expected {
+                observer.set_total(length);
+            }
+        }
         let path = self
             .destination
             .with_file_name(format!(".ubaa-download-{}.part", uuid::Uuid::new_v4()));
@@ -119,21 +130,42 @@ impl StreamSink {
         let file = options.open(&path).map_err(|_| local_error())?;
         let mut pending = Pending { path, byte_len: 0 };
         let mut file = tokio::fs::File::from_std(file);
+        let mut prefix = self.expected_prefix;
+        let invalid_format = || UbaaError::upstream_changed("下载文件格式不符");
         while let Some(chunk) = chunks.try_next().await? {
-            crate::facade::operation_control::check()?;
+            if let Some(observer) = &self.observer {
+                observer.check()?;
+            } else {
+                crate::facade::operation_control::check()?;
+            }
             let bytes = chunk.as_ref();
+            if !prefix.is_empty() {
+                let count = prefix.len().min(bytes.len());
+                prefix = prefix
+                    .strip_prefix(&bytes[..count])
+                    .ok_or_else(invalid_format)?;
+            }
             pending.byte_len = pending
                 .byte_len
                 .checked_add(bytes.len() as u64)
                 .filter(|length| *length <= self.limit)
                 .ok_or_else(too_large)?;
             file.write_all(bytes).await.map_err(|_| local_error())?;
+            if let Some(observer) = &self.observer {
+                observer.advance(bytes.len() as u64);
+            }
+        }
+        if !prefix.is_empty() {
+            return Err(invalid_format());
         }
         if expected.is_some_and(|length| length != pending.byte_len) {
             return Err(mismatch());
         }
         file.flush().await.map_err(|_| local_error())?;
         file.sync_all().await.map_err(|_| local_error())?;
+        if let Some(observer) = &self.observer {
+            observer.check()?;
+        }
         self.pending = Some(pending);
         Ok(response)
     }

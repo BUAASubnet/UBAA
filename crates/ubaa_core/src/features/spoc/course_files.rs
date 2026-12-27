@@ -54,16 +54,19 @@ struct Item {
     czsj: Option<String>,
     sfkxz: Option<String>,
 }
-impl From<Item> for SpocCourseFile {
-    fn from(item: Item) -> Self {
-        Self {
-            id: item.id,
-            name: safe_name(&item.wjmc),
-            is_folder: item.sfwjj == "1",
-            size_text: item.wjsize,
-            extension: item.wjhzm,
-            uploaded_at_text: item.czsj,
-            download_allowed: item.sfkxz.as_deref() != Some("0"),
+impl Item {
+    fn into_file(self, root: bool) -> SpocCourseFile {
+        let download_allowed = self.sfkxz.as_deref() != Some("0");
+        SpocCourseFile {
+            id: self.id,
+            name: safe_name(&self.wjmc),
+            is_folder: self.sfwjj == "1",
+            size_text: self.wjsize,
+            extension: self.wjhzm,
+            uploaded_at_text: self.czsj,
+            download_allowed,
+            batch_download_allowed: download_allowed
+                && (!root || self.sfkxz.is_some_and(|value| !value.is_empty())),
         }
     }
 }
@@ -103,7 +106,11 @@ pub(crate) async fn list(
         })
         .await;
         let page = resolve_required_spoc_result(runtime, result).await?;
-        items.extend(page.list.into_iter().map(SpocCourseFile::from));
+        items.extend(
+            page.list
+                .into_iter()
+                .map(|item| item.into_file(folder_id.is_none())),
+        );
         if !page.has_next || number >= page.pages {
             return Ok(items);
         }

@@ -121,16 +121,17 @@ class UiFileTile extends StatefulWidget {
     required this.onTap,
     required this.onLongPress,
     required this.onMore,
+    this.trailing,
     this.nameLines = 1,
     this.checkboxLabel,
   });
   final String name, meta;
   final Widget leading;
+  final Widget? trailing;
   final int nameLines;
   final String? checkboxLabel;
   final bool selecting, selected, enabled;
-  final VoidCallback? onTap, onMore;
-  final VoidCallback onLongPress;
+  final VoidCallback? onTap, onMore, onLongPress;
   @override
   State<UiFileTile> createState() => _UiFileTileState();
 }
@@ -148,8 +149,10 @@ class _UiFileTileState extends State<UiFileTile> {
   void _tap() {
     final keys = HardwareKeyboard.instance;
     // 桌面习惯：按住 ⌘/Ctrl 点击切换选中，不打开文件。
-    if (_desktop && (keys.isMetaPressed || keys.isControlPressed)) {
-      widget.onLongPress();
+    if (_desktop &&
+        widget.onLongPress != null &&
+        (keys.isMetaPressed || keys.isControlPressed)) {
+      widget.onLongPress!();
     } else {
       widget.onTap?.call();
     }
@@ -169,12 +172,13 @@ class _UiFileTileState extends State<UiFileTile> {
       :onLongPress,
       :onMore,
     ) = widget;
-    final showCheck = selecting || (_desktop && _hovering && enabled);
+    final showCheck =
+        selecting || (_desktop && _hovering && enabled && onLongPress != null);
     final check = Checkbox(
       value: selected,
       semanticLabel: widget.checkboxLabel,
       // 未进入多选时，勾选即进入多选并选中这一项。
-      onChanged: enabled
+      onChanged: enabled && onLongPress != null
           ? (_) => selecting ? onTap?.call() : onLongPress()
           : null,
     );
@@ -185,7 +189,9 @@ class _UiFileTileState extends State<UiFileTile> {
           ? colors.secondaryContainer.withValues(alpha: .6)
           : Colors.transparent,
       child: InkWell(
-        onTap: enabled && (onTap != null || _desktop) ? _tap : null,
+        onTap: enabled && (onTap != null || (_desktop && onLongPress != null))
+            ? _tap
+            : null,
         onLongPress: enabled ? onLongPress : null,
         onSecondaryTap: enabled && !selecting ? onMore : null,
         onHover: _desktop ? (value) => setState(() => _hovering = value) : null,
@@ -242,6 +248,7 @@ class _UiFileTileState extends State<UiFileTile> {
                   ],
                 ),
               ),
+              if (!selecting && widget.trailing != null) widget.trailing!,
               if (!selecting && onMore != null)
                 IconButton(
                   tooltip: '更多操作',

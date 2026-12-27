@@ -5533,6 +5533,7 @@ class SpocCourseFile {
   final String? extension_;
   final String? uploadedAtText;
   final bool downloadAllowed;
+  final bool batchDownloadAllowed;
 
   const SpocCourseFile({
     required this.id,
@@ -5542,6 +5543,7 @@ class SpocCourseFile {
     this.extension_,
     this.uploadedAtText,
     required this.downloadAllowed,
+    required this.batchDownloadAllowed,
   });
 
   @override
@@ -5552,7 +5554,8 @@ class SpocCourseFile {
       sizeText.hashCode ^
       extension_.hashCode ^
       uploadedAtText.hashCode ^
-      downloadAllowed.hashCode;
+      downloadAllowed.hashCode ^
+      batchDownloadAllowed.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -5565,7 +5568,8 @@ class SpocCourseFile {
           sizeText == other.sizeText &&
           extension_ == other.extension_ &&
           uploadedAtText == other.uploadedAtText &&
-          downloadAllowed == other.downloadAllowed;
+          downloadAllowed == other.downloadAllowed &&
+          batchDownloadAllowed == other.batchDownloadAllowed;
 }
 
 class SpocDownloadReceipt {
