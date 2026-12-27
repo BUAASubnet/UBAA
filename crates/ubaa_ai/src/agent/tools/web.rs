@@ -7,6 +7,7 @@ use dom_smoothie::Readability;
 use htmd::HtmlToMarkdown;
 use reqwest::header::{ACCEPT, CONTENT_TYPE, LOCATION};
 use rig_core::completion::ToolDefinition;
+use scraper::{Html, Selector};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -789,9 +790,7 @@ fn decode_text(body: &[u8], content_type: Option<&str>) -> String {
         let (text, _, _) = encoding.decode(body);
         return text.into_owned();
     }
-    if let Some(charset) = sniff_html_meta_charset(&body[..body.len().min(4096)])
-        && let Some(encoding) = encoding_rs::Encoding::for_label(charset.as_bytes())
-    {
+    if let Some(encoding) = html_encoding(&body[..body.len().min(4096)]) {
         let (text, _, _) = encoding.decode(body);
         return text.into_owned();
     }
@@ -808,17 +807,22 @@ fn extract_charset_param(header: &str) -> Option<&str> {
     })
 }
 
-fn sniff_html_meta_charset(head: &[u8]) -> Option<String> {
-    let text = String::from_utf8_lossy(head);
-    let lower = text.to_ascii_lowercase();
-    let idx = lower.find("charset=")?;
-    let rest = &text[idx + "charset=".len()..];
-    let rest = rest.trim_start().trim_start_matches(['"', '\'']);
-    let end = rest
-        .find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | ';' | '>' | '/'))
-        .unwrap_or(rest.len());
-    let label = rest[..end].trim();
-    (!label.is_empty()).then(|| label.to_owned())
+fn html_encoding(head: &[u8]) -> Option<&'static encoding_rs::Encoding> {
+    let document = Html::parse_document(&String::from_utf8_lossy(head));
+    let meta = Selector::parse("meta[charset], meta[http-equiv][content]").unwrap();
+    document.select(&meta).find_map(|tag| {
+        let charset = tag.attr("charset").or_else(|| {
+            if !tag
+                .attr("http-equiv")?
+                .trim()
+                .eq_ignore_ascii_case("content-type")
+            {
+                return None;
+            }
+            extract_charset_param(tag.attr("content")?)
+        })?;
+        encoding_rs::Encoding::for_label(charset.as_bytes())
+    })
 }
 
 fn html_to_markdown(html: &str) -> String {
@@ -852,178 +856,55 @@ fn normalize_whitespace(text: &str) -> String {
     out.trim().to_owned()
 }
 
-fn decode_html_entities(text: &str) -> String {
-    text.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&nbsp;", " ")
-}
-
-fn extract_html_title(html: &str) -> Option<String> {
-    let lower = html.to_ascii_lowercase();
-    let start = lower.find("<title")?;
-    let open_end = lower[start..].find('>')? + start + 1;
-    let close = lower[open_end..].find("</title>")? + open_end;
-    let title = decode_html_entities(html[open_end..close].trim());
-    let title = title.trim();
-    (!title.is_empty()).then(|| title.to_owned())
-}
-
-fn extract_head_meta(html: &str) -> (Option<String>, Option<String>) {
-    let limit = html.floor_char_boundary(html.len().min(16_384));
-    let head = &html[..limit];
-    let lower = head.to_ascii_lowercase();
-    let scope = lower.find("</head>").map_or(head, |end| &head[..end]);
-
-    let mut og_title: Option<String> = None;
-    let mut primary_desc: Option<String> = None;
-    let mut fallback_desc: Option<String> = None;
-
-    let bytes = scope.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let Some(rel) = scope[i..].find('<') else {
-            break;
-        };
-        let tag_start = i + rel;
-        let after_lt = &scope[tag_start + 1..];
-        if after_lt.starts_with("!--") {
-            if let Some(end) = after_lt.find("-->") {
-                i = tag_start + 1 + end + 3;
-                continue;
-            }
-            break;
-        }
-        if after_lt.len() < 5
-            || !after_lt.as_bytes()[..4].eq_ignore_ascii_case(b"meta")
-            || !after_lt.as_bytes()[4].is_ascii_whitespace()
-        {
-            i = tag_start + 1;
-            continue;
-        }
-        let (attrs, next_idx) = parse_meta_attrs(scope, tag_start + 5);
-        i = next_idx;
-        let content = attrs
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case("content"))
-            .map(|(_, v)| decode_html_entities(v.trim()))
-            .map(|v| v.trim().to_owned())
-            .filter(|v| !v.is_empty());
-        let Some(content) = content else {
+fn page_metadata(document: &Html) -> (Option<String>, Option<String>) {
+    let title = Selector::parse("title").unwrap();
+    let mut title = document
+        .select(&title)
+        .next()
+        .map(|tag| tag.text().collect::<String>().trim().replace('\u{a0}', " "))
+        .filter(|title| !title.is_empty());
+    let mut description = None;
+    let mut fallback = None;
+    let meta = Selector::parse("head meta[content]").unwrap();
+    for tag in document.select(&meta) {
+        let Some(key) = tag.attr("name").or_else(|| tag.attr("property")) else {
             continue;
         };
-        let key = attrs
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case("name") || k.eq_ignore_ascii_case("property"))
-            .map(|(_, v)| v.trim().to_ascii_lowercase());
-        match key.as_deref() {
-            Some("og:title" | "twitter:title") if og_title.is_none() => {
-                og_title = Some(content);
-            }
-            Some("description") if primary_desc.is_none() => {
-                primary_desc = Some(content);
-            }
-            Some("og:description" | "twitter:description") if fallback_desc.is_none() => {
-                fallback_desc = Some(content);
-            }
-            _ => {}
-        }
-    }
-    (og_title, primary_desc.or(fallback_desc))
-}
-
-fn parse_meta_attrs(html: &str, start: usize) -> (Vec<(String, String)>, usize) {
-    let bytes = html.as_bytes();
-    let mut i = start;
-    let mut attrs = Vec::new();
-    while i < bytes.len() {
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        if i >= bytes.len() {
-            break;
-        }
-        if bytes[i] == b'>' {
-            return (attrs, i + 1);
-        }
-        if bytes[i] == b'/' {
-            i += 1;
+        let content = tag.attr("content").unwrap().trim();
+        if content.is_empty() {
             continue;
         }
-        let name_start = i;
-        while i < bytes.len()
-            && !bytes[i].is_ascii_whitespace()
-            && !matches!(bytes[i], b'=' | b'>' | b'/')
-        {
-            i += 1;
-        }
-        let name = html[name_start..i].to_owned();
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        let value = if i < bytes.len() && bytes[i] == b'=' {
-            i += 1;
-            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-                i += 1;
-            }
-            if i < bytes.len() && matches!(bytes[i], b'"' | b'\'') {
-                let quote = bytes[i];
-                i += 1;
-                let val_start = i;
-                while i < bytes.len() && bytes[i] != quote {
-                    i += 1;
-                }
-                let val = html[val_start..i].to_owned();
-                if i < bytes.len() {
-                    i += 1;
-                }
-                val
-            } else {
-                let val_start = i;
-                while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
-                    i += 1;
-                }
-                html[val_start..i].to_owned()
-            }
-        } else {
-            String::new()
+        let slot = match key.trim().to_ascii_lowercase().as_str() {
+            "og:title" | "twitter:title" => &mut title,
+            "description" => &mut description,
+            "og:description" | "twitter:description" => &mut fallback,
+            _ => continue,
         };
-        if !name.is_empty() {
-            attrs.push((name, value));
-        }
+        slot.get_or_insert_with(|| content.replace('\u{a0}', " "));
     }
-    (attrs, bytes.len())
+    (title, description.or(fallback))
 }
 
-fn has_spa_mount_id(lower: &str) -> bool {
-    for id in ["app", "root", "__next", "__nuxt"] {
-        if lower.contains(&format!("id=\"{id}\"")) || lower.contains(&format!("id='{id}'")) {
-            return true;
-        }
-        let bare = format!("id={id}");
-        for (idx, _) in lower.match_indices(&bare) {
-            let next = lower.as_bytes().get(idx + bare.len()).copied();
-            if next.is_none_or(|b| b.is_ascii_whitespace() || matches!(b, b'>' | b'/')) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn looks_like_spa_shell(html: &str, extracted_len: usize) -> bool {
+fn looks_like_spa_shell(document: &Html, extracted_len: usize) -> bool {
     if extracted_len >= 80 {
         return false;
     }
-    let lower = html.to_ascii_lowercase();
-    if !lower.contains("<script") {
+    let script = Selector::parse("script").unwrap();
+    let mut scripts = document.select(&script);
+    if scripts.next().is_none() {
         return false;
     }
-    if has_spa_mount_id(&lower)
-        || lower.contains("enable javascript")
+    let mount = Selector::parse(r#"[id="app" i], [id="root" i], [id="__next" i], [id="__nuxt" i]"#)
+        .unwrap();
+    if document.select(&mount).next().is_some() {
+        return true;
+    }
+    let lower = document
+        .root_element()
+        .text()
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if lower.contains("enable javascript")
         || lower.contains("without javascript")
         || lower.contains("javascript is disabled")
         || lower.contains("need javascript")
@@ -1035,8 +916,11 @@ fn looks_like_spa_shell(html: &str, extracted_len: usize) -> bool {
         return true;
     }
     extracted_len < 20
-        && (lower.contains("<noscript")
-            || lower.match_indices("<script").count() >= 2
+        && (scripts.next().is_some()
+            || document
+                .select(&Selector::parse("noscript").unwrap())
+                .next()
+                .is_some()
             || lower.contains("location.href")
             || lower.contains("location.replace")
             || lower.contains("window.location"))
@@ -1059,8 +943,8 @@ fn extract_html(
     html: &str,
     url: &str,
 ) -> (Option<String>, Option<String>, String, Option<&'static str>) {
-    let (og_title, meta_description) = extract_head_meta(html);
-    let fallback_title = extract_html_title(html).or(og_title);
+    let document = Html::parse_document(html);
+    let (fallback_title, meta_description) = page_metadata(&document);
     let readable = Readability::new(html, Some(url), None)
         .ok()
         .and_then(|mut reader| reader.parse().ok());
@@ -1086,7 +970,7 @@ fn extract_html(
 
     let notice = if looks_like_anti_bot_wall(&markdown) {
         Some("该页面触发了人机验证或登录限制，无法直接读取，建议在浏览器查看或复制正文发给我。")
-    } else if looks_like_spa_shell(html, markdown.chars().count()) {
+    } else if looks_like_spa_shell(&document, markdown.chars().count()) {
         Some("该页面依赖浏览器脚本动态渲染，静态抓取未获取到正文。")
     } else {
         None
@@ -1129,6 +1013,33 @@ mod tests {
             let ip: IpAddr = raw.parse().unwrap();
             assert!(!is_blocked_ip(ip), "{raw} should be allowed");
         }
+    }
+
+    #[test]
+    fn 字符集只读取真实的编码声明() {
+        for meta in [
+            "<meta charset = 'gbk'>",
+            "<meta http-equiv='Content-Type' content='text/html; charset=gbk'>",
+        ] {
+            let html = format!("<!-- charset=utf-8 -->{meta}<title>选课</title>");
+            let (encoded, _, _) = encoding_rs::GBK.encode(&html);
+            assert_eq!(decode_text(&encoded, None), html);
+        }
+    }
+
+    #[test]
+    fn 页面元数据按优先级取值且忽略脚本中的挂载标记() {
+        let page = Html::parse_document(
+            r#"<title>课表&#38;通知</title>
+            <meta property="og:title" content="备用">
+            <meta property="og:description" content="备用">
+            <meta name="description" content="课程 &amp; 活动">
+            <script>let html = '<div id="app"></div>';</script>"#,
+        );
+        let (title, description) = page_metadata(&page);
+        assert_eq!(title.as_deref(), Some("课表&通知"));
+        assert_eq!(description.as_deref(), Some("课程 & 活动"));
+        assert!(!looks_like_spa_shell(&page, 0));
     }
 
     #[test]

@@ -174,9 +174,10 @@ pub(super) fn code_from_url(raw: &str) -> Option<String> {
 }
 
 pub(super) fn percent_decode(value: &str) -> String {
-    // 冻结 Ktor 解码只处理百分号，不将 + 当空格，也不将值中的 & 当分隔符。
-    let encoded = format!("value={}", value.replace('&', "%26").replace('+', "%2B"));
-    url::form_urlencoded::parse(encoded.as_bytes())
-        .next()
-        .map_or_else(|| value.to_owned(), |(_, v)| v.into_owned())
+    let decoded = percent_encoding::percent_decode_str(value);
+    decoded
+        .clone()
+        .decode_utf8()
+        .unwrap_or_else(|_| decoded.decode_utf8_lossy())
+        .into_owned()
 }

@@ -27,22 +27,17 @@ fn missing() -> UbaaError {
     .with_diagnostic(STAGE, "msa_token_missing")
 }
 fn token(raw: &str) -> Result<Arc<SecretValue>> {
-    let mut bytes = raw.bytes();
-    let mut decoded = Vec::with_capacity(raw.len());
-    while let Some(byte) = bytes.next() {
-        if byte == b'%' {
-            let pair = [
-                bytes.next().ok_or_else(missing)?,
-                bytes.next().ok_or_else(missing)?,
-            ];
-            let mut result = [0];
-            hex::decode_to_slice(pair, &mut result).map_err(|_| missing())?;
-            decoded.push(result[0]);
-        } else {
-            decoded.push(byte);
-        }
+    // percent-encoding 会原样保留非法转义，课堂凭据要求整串转义有效。
+    if raw.split('%').skip(1).any(|part| {
+        part.as_bytes()
+            .first_chunk::<2>()
+            .is_none_or(|pair| !pair.iter().all(u8::is_ascii_hexdigit))
+    }) {
+        return Err(missing());
     }
-    let value = String::from_utf8(decoded).map_err(|_| missing())?;
+    let value = percent_encoding::percent_decode_str(raw)
+        .decode_utf8()
+        .map_err(|_| missing())?;
     let captures = TOKEN.captures(&value).ok_or_else(missing)?;
     let jwt = &captures[2];
     if jwt.len() > 4096 || captures[1].parse::<usize>().ok() != Some(jwt.len()) {

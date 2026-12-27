@@ -4,6 +4,8 @@
 //! Cookie 回写到主业务会话；重定向一旦跳出 `*.buaa.edu.cn`，立刻停止携带校园凭据并
 //! 返回 [`CampusWebpageOutcome::ExternalRedirect`] 交由调用方走无 Cookie 公网通道。
 
+use scraper::{ElementRef, Html, Selector};
+use std::sync::LazyLock;
 use url::Url;
 
 use super::super::types::Operation;
@@ -16,6 +18,11 @@ use crate::routing::domains::{
     OFF_CAMPUS_WEBVPN_DOMAINS, is_allowed_domain, is_direct_only_domain,
 };
 use crate::runtime::ClientRuntime;
+
+static META_REFRESH: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("head meta[http-equiv][content]").unwrap());
+static INLINE_SCRIPT: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("script:not([src])").unwrap());
 
 const MAX_REDIRECTS: usize = 8;
 const MAX_CAMPUS_WEBPAGE_BYTES: usize = 4 * 1024 * 1024;
@@ -118,18 +125,49 @@ pub fn extract_html_redirect_url(body: &[u8], content_type: Option<&str>) -> Opt
     }
     let head_slice = &body[..body.len().min(8192)];
     let text = String::from_utf8_lossy(head_slice);
-    let cleaned = strip_html_comments(&text);
-
-    let meta_scope =
-        find_ascii_ci(&cleaned, "</head>").map_or(cleaned.as_str(), |end| &cleaned[..end]);
-    if let Some(target) = extract_meta_refresh_target(meta_scope) {
-        return Some(target);
+    let document = Html::parse_document(&text);
+    for tag in document.select(&META_REFRESH) {
+        if tag
+            .attr("http-equiv")?
+            .trim()
+            .eq_ignore_ascii_case("refresh")
+            && let Some(target) = parse_refresh_content(tag.attr("content")?)
+        {
+            return Some(target);
+        }
     }
 
-    if body.len() <= 4096 && visible_text_chars(&cleaned) < 40 {
-        return extract_unconditional_script_redirect(&cleaned);
+    if body.len() > 4096 {
+        return None;
     }
-    None
+    let visible = document.root_element().descendants().filter_map(|node| {
+        let text = node.value().as_text()?;
+        let hidden = node
+            .ancestors()
+            .filter_map(ElementRef::wrap)
+            .any(|ancestor| {
+                matches!(
+                    ancestor.value().name(),
+                    "script" | "style" | "title" | "noscript"
+                )
+            });
+        (!hidden).then_some(text.chars())
+    });
+    if visible
+        .flatten()
+        .filter(|ch| !ch.is_whitespace())
+        .take(40)
+        .count()
+        == 40
+    {
+        return None;
+    }
+
+    let mut targets = document
+        .select(&INLINE_SCRIPT)
+        .filter_map(|tag| parse_simple_location_script(&tag.text().collect::<String>()));
+    let target = targets.next()?;
+    targets.next().is_none().then_some(target)
 }
 
 fn looks_like_html_response(body: &[u8], content_type: Option<&str>) -> bool {
@@ -151,132 +189,6 @@ fn looks_like_html_response(body: &[u8], content_type: Option<&str>) -> bool {
         || prefix.contains("<meta")
         || prefix.contains("<script")
         || prefix.contains("<body")
-}
-
-fn find_ascii_ci(haystack: &str, needle_lower: &str) -> Option<usize> {
-    let h = haystack.as_bytes();
-    let n = needle_lower.as_bytes();
-    if n.is_empty() || h.len() < n.len() {
-        return None;
-    }
-    h.windows(n.len())
-        .position(|window| window.eq_ignore_ascii_case(n))
-}
-
-fn strip_html_comments(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(start) = rest.find("<!--") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 4..];
-        if let Some(end) = after.find("-->") {
-            rest = &after[end + 3..];
-        } else {
-            return out;
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-fn extract_meta_refresh_target(html: &str) -> Option<String> {
-    let bytes = html.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let Some(rel) = html[i..].find('<') else {
-            break;
-        };
-        let tag_start = i + rel;
-        let after_lt = &html[tag_start + 1..];
-        if after_lt.len() < 5
-            || !after_lt.as_bytes()[..4].eq_ignore_ascii_case(b"meta")
-            || !after_lt.as_bytes()[4].is_ascii_whitespace()
-        {
-            i = tag_start + 1;
-            continue;
-        }
-        let (attrs, next_idx) = parse_tag_attrs(html, tag_start + 5);
-        i = next_idx;
-        let is_refresh = attrs.iter().any(|(k, v)| {
-            k.eq_ignore_ascii_case("http-equiv") && v.trim().eq_ignore_ascii_case("refresh")
-        });
-        if !is_refresh {
-            continue;
-        }
-        if let Some((_, content)) = attrs
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case("content"))
-            && let Some(target) = parse_refresh_content(content)
-        {
-            return Some(target);
-        }
-    }
-    None
-}
-
-fn parse_tag_attrs(html: &str, start: usize) -> (Vec<(String, String)>, usize) {
-    let bytes = html.as_bytes();
-    let mut i = start;
-    let mut attrs = Vec::new();
-    while i < bytes.len() {
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        if i >= bytes.len() {
-            break;
-        }
-        if bytes[i] == b'>' {
-            return (attrs, i + 1);
-        }
-        if bytes[i] == b'/' {
-            i += 1;
-            continue;
-        }
-        let name_start = i;
-        while i < bytes.len()
-            && !bytes[i].is_ascii_whitespace()
-            && bytes[i] != b'='
-            && bytes[i] != b'>'
-            && bytes[i] != b'/'
-        {
-            i += 1;
-        }
-        let name = html[name_start..i].to_owned();
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        let value = if i < bytes.len() && bytes[i] == b'=' {
-            i += 1;
-            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-                i += 1;
-            }
-            if i < bytes.len() && matches!(bytes[i], b'"' | b'\'') {
-                let quote = bytes[i];
-                i += 1;
-                let val_start = i;
-                while i < bytes.len() && bytes[i] != quote {
-                    i += 1;
-                }
-                let val = html[val_start..i].to_owned();
-                if i < bytes.len() {
-                    i += 1;
-                }
-                val
-            } else {
-                let val_start = i;
-                while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
-                    i += 1;
-                }
-                html[val_start..i].to_owned()
-            }
-        } else {
-            String::new()
-        };
-        if !name.is_empty() {
-            attrs.push((name, value));
-        }
-    }
-    (attrs, bytes.len())
 }
 
 fn parse_refresh_content(content: &str) -> Option<String> {
@@ -314,95 +226,8 @@ fn parse_refresh_content(content: &str) -> Option<String> {
 }
 
 fn clean_redirect_literal(raw: &str) -> Option<String> {
-    let decoded = raw.replace("&amp;", "&").trim().to_owned();
-    if decoded.is_empty() || decoded.chars().any(char::is_control) {
-        return None;
-    }
-    Some(decoded)
-}
-
-fn visible_text_chars(html: &str) -> usize {
-    let mut in_tag = false;
-    let mut skip_until: Option<&'static str> = None;
-    let mut count = 0usize;
-    let bytes = html.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if let Some(close) = skip_until {
-            if let Some(pos) = find_ascii_ci(&html[i..], close) {
-                i += pos + close.len();
-                skip_until = None;
-                continue;
-            }
-            break;
-        }
-        if bytes[i] == b'<' {
-            let tail = &html[i + 1..];
-            if starts_with_tag(tail, "script") {
-                skip_until = Some("</script>");
-            } else if starts_with_tag(tail, "style") {
-                skip_until = Some("</style>");
-            } else if starts_with_tag(tail, "title") {
-                skip_until = Some("</title>");
-            } else if starts_with_tag(tail, "noscript") {
-                skip_until = Some("</noscript>");
-            }
-            in_tag = true;
-            i += 1;
-            continue;
-        }
-        if bytes[i] == b'>' {
-            in_tag = false;
-            i += 1;
-            continue;
-        }
-        if in_tag {
-            i += 1;
-        } else {
-            let ch = html[i..].chars().next().unwrap_or(' ');
-            if !ch.is_whitespace() {
-                count += 1;
-            }
-            i += ch.len_utf8();
-        }
-    }
-    count
-}
-
-fn starts_with_tag(after_lt: &str, name: &str) -> bool {
-    let bytes = after_lt.as_bytes();
-    let n = name.as_bytes();
-    bytes.len() > n.len()
-        && bytes[..n.len()].eq_ignore_ascii_case(n)
-        && (bytes[n.len()].is_ascii_whitespace() || matches!(bytes[n.len()], b'>' | b'/'))
-}
-
-fn extract_unconditional_script_redirect(html: &str) -> Option<String> {
-    let mut rest = html;
-    let mut candidate: Option<String> = None;
-    while let Some(open) = find_ascii_ci(rest, "<script") {
-        let after_open = &rest[open + 7..];
-        let Some(gt) = after_open.find('>') else {
-            break;
-        };
-        let attrs = &after_open[..gt];
-        let body_start = &after_open[gt + 1..];
-        let Some(close) = find_ascii_ci(body_start, "</script>") else {
-            break;
-        };
-        let body = &body_start[..close];
-        rest = &body_start[close + 9..];
-        if find_ascii_ci(attrs, "src=").is_some() {
-            continue;
-        }
-        if let Some(url) = parse_simple_location_script(body) {
-            if candidate.is_some() {
-                return None;
-            }
-            candidate = Some(url);
-        }
-    }
-    candidate
+    let target = raw.trim();
+    (!target.is_empty() && !target.chars().any(char::is_control)).then(|| target.to_owned())
 }
 
 fn parse_simple_location_script(script: &str) -> Option<String> {
@@ -438,7 +263,7 @@ fn parse_simple_location_script(script: &str) -> Option<String> {
         "document.location",
         "location",
     ] {
-        if let Some(pos) = find_ascii_ci(compact, prefix) {
+        if let Some(pos) = lower.find(prefix) {
             let after = compact[pos + prefix.len()..].trim_start();
             let rhs = if prefix.ends_with("replace") || prefix.ends_with("assign") {
                 after.strip_prefix('(')?.trim_start()
@@ -452,7 +277,13 @@ fn parse_simple_location_script(script: &str) -> Option<String> {
             if tail.starts_with('+') {
                 return None;
             }
-            return clean_redirect_literal(&after_quote[..end_quote]);
+            // script 是原始文本，跳转字面量中的 HTML 实体需要单独解码。
+            let literal = &after_quote[..end_quote];
+            if literal.contains("&amp;") {
+                let fragment = Html::parse_fragment(literal);
+                return clean_redirect_literal(&fragment.root_element().text().collect::<String>());
+            }
+            return clean_redirect_literal(literal);
         }
     }
     None
@@ -717,6 +548,25 @@ mod tests {
 
         let uc_spa = br"<!DOCTYPE html><html><head><title></title><script>function readTextFile(f, cb){ if(true){ cb(); } }</script></head><body><div id=app></div><script src=/static/js/app.js></script></body></html>";
         assert_eq!(extract_html_redirect_url(uc_spa, Some("text/html")), None);
+    }
+
+    #[test]
+    fn 脚本跳转仅接受短页面中唯一的内联目标() {
+        let page = |count| {
+            format!(
+                r#"<html><title>{}</title><body>{}<script src = "app.js">location='/ignored'</script>
+            <script>location='/next'</script></body></html>"#,
+                "标题".repeat(30),
+                "文".repeat(count)
+            )
+        };
+        assert_eq!(
+            extract_html_redirect_url(page(39).as_bytes(), None).as_deref(),
+            Some("/next")
+        );
+        assert_eq!(extract_html_redirect_url(page(40).as_bytes(), None), None);
+        let multiple = b"<script>location='/a'</script><script>location='/b'</script>";
+        assert_eq!(extract_html_redirect_url(multiple, None), None);
     }
 
     #[test]

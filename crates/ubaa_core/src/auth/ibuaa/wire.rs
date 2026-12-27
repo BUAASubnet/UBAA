@@ -1,6 +1,9 @@
 //! 原生帧和受限的 Protobuf wire 类型。
 
 use super::{NativeError::Invalid, NativeResult};
+use prost::encoding::{
+    DecodeContext, WireType, decode_key, decode_varint, encode_key, encode_varint, skip_field,
+};
 use std::collections::BTreeMap;
 
 pub(super) const MAX_BYTES: usize = 1024 * 1024;
@@ -8,34 +11,10 @@ const MAX_FIELDS: usize = 256;
 pub(super) const PLAIN: u8 = 0x1f;
 pub(super) const ENCRYPTED: u8 = 0x2f;
 
-fn varint(mut value: u64, destination: &mut Vec<u8>) {
-    while value >= 128 {
-        destination.push(value.to_le_bytes()[0] | 0x80);
-        value >>= 7;
-    }
-    destination.push(value.to_le_bytes()[0]);
-}
-
-fn read_varint(data: &mut &[u8]) -> NativeResult<u64> {
-    let mut result = 0;
-    for shift in (0..64).step_by(7) {
-        let (&byte, rest) = data.split_first().ok_or(Invalid)?;
-        *data = rest;
-        if shift == 63 && byte > 1 {
-            return Err(Invalid);
-        }
-        result |= u64::from(byte & 0x7f) << shift;
-        if byte < 128 {
-            return Ok(result);
-        }
-    }
-    Err(Invalid)
-}
-
 pub(super) fn uint(field: u32, value: u64) -> Vec<u8> {
     let mut bytes = Vec::new();
-    varint(u64::from(field) << 3, &mut bytes);
-    varint(value, &mut bytes);
+    encode_key(field, WireType::Varint, &mut bytes);
+    encode_varint(value, &mut bytes);
     bytes
 }
 
@@ -46,8 +25,8 @@ pub(super) fn blob(field: u32, value: impl AsRef<[u8]>) -> Vec<u8> {
 }
 
 pub(super) fn append_blob(bytes: &mut Vec<u8>, field: u32, value: &[u8]) {
-    varint((u64::from(field) << 3) | 2, bytes);
-    varint(value.len() as u64, bytes);
+    encode_key(field, WireType::LengthDelimited, bytes);
+    encode_varint(value.len() as u64, bytes);
     bytes.extend_from_slice(value);
 }
 
@@ -57,58 +36,38 @@ enum Field<'a> {
     Fixed,
 }
 
-fn fields(mut data: &[u8]) -> NativeResult<impl Iterator<Item = NativeResult<(u32, Field<'_>)>>> {
+pub(super) struct Message<'a>(BTreeMap<u32, Field<'a>>);
+
+pub(super) fn message(mut data: &[u8]) -> NativeResult<Message<'_>> {
     if data.len() > MAX_BYTES {
         return Err(Invalid);
     }
-    let mut count = 0;
-    Ok(std::iter::from_fn(move || {
+    let mut fields = BTreeMap::new();
+    for _ in 0..MAX_FIELDS {
         if data.is_empty() {
-            return None;
+            break;
         }
-        count += 1;
-        let field = if count <= MAX_FIELDS {
-            read_field(&mut data)
-        } else {
-            Err(Invalid)
+        let (number, wire_type) = decode_key(&mut data).map_err(|_| Invalid)?;
+        let field = match wire_type {
+            WireType::Varint => Field::Uint(decode_varint(&mut data).map_err(|_| Invalid)?),
+            WireType::LengthDelimited => {
+                let len = decode_varint(&mut data).map_err(|_| Invalid)?;
+                let len = usize::try_from(len).map_err(|_| Invalid)?;
+                Field::Blob(data.split_off(..len).ok_or(Invalid)?)
+            }
+            WireType::ThirtyTwoBit | WireType::SixtyFourBit => {
+                skip_field(wire_type, number, &mut data, DecodeContext::default())
+                    .map_err(|_| Invalid)?;
+                Field::Fixed
+            }
+            WireType::StartGroup | WireType::EndGroup => return Err(Invalid),
         };
-        if field.is_err() {
-            data = &[];
-        }
-        Some(field)
-    }))
-}
-
-fn read_field<'a>(data: &mut &'a [u8]) -> NativeResult<(u32, Field<'a>)> {
-    let tag = read_varint(data)?;
-    let number = u32::try_from(tag >> 3).map_err(|_| Invalid)?;
-    if !(1..=(1 << 29) - 1).contains(&number) {
+        fields.insert(number, field);
+    }
+    if !data.is_empty() {
         return Err(Invalid);
     }
-    let wire_type = tag & 7;
-    let size = match wire_type {
-        0 => return Ok((number, Field::Uint(read_varint(data)?))),
-        1 => 8,
-        2 => usize::try_from(read_varint(data)?).map_err(|_| Invalid)?,
-        5 => 4,
-        _ => return Err(Invalid),
-    };
-    let (value, rest) = data.split_at_checked(size).ok_or(Invalid)?;
-    *data = rest;
-    Ok((
-        number,
-        if wire_type == 2 {
-            Field::Blob(value)
-        } else {
-            Field::Fixed
-        },
-    ))
-}
-
-pub(super) struct Message<'a>(BTreeMap<u32, Field<'a>>);
-
-pub(super) fn message(data: &[u8]) -> NativeResult<Message<'_>> {
-    fields(data)?.collect::<NativeResult<_>>().map(Message)
+    Ok(Message(fields))
 }
 
 impl<'a> Message<'a> {

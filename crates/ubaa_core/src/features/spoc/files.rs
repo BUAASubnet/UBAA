@@ -114,10 +114,12 @@ pub(super) fn safe_name(value: &str) -> String {
 }
 
 fn decoded_name(value: &str) -> String {
-    let encoded = format!("name={}", value.replace('&', "%26"));
-    url::form_urlencoded::parse(encoded.as_bytes())
-        .next()
-        .map_or_else(String::new, |(_, name)| name.into_owned())
+    let decoded = percent_encoding::percent_decode_str(value);
+    decoded
+        .clone()
+        .decode_utf8()
+        .unwrap_or_else(|_| decoded.decode_utf8_lossy())
+        .into_owned()
 }
 
 pub(crate) async fn download(
@@ -285,4 +287,9 @@ async fn receive(
                 .with_response(&response.body, Some(response.status)))
         }
     }
+}
+
+#[test]
+fn 文件名保留加号并只解码一次() {
+    assert_eq!(decoded_name("C++%20A%2BB%2520.pdf"), "C++ A+B%20.pdf");
 }

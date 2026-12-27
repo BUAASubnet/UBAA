@@ -53,19 +53,12 @@ const SHANGHAI_OFFSET_SECONDS: i32 = 8 * 60 * 60;
 
 /// 将当前时刻格式化为校园接口使用的 `yyyy-mm-dd` 日期。
 pub(crate) fn shanghai_date(now: SystemTime) -> String {
-    let seconds = now
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |value| value.as_secs())
-        + SHANGHAI_OFFSET_SECONDS as u64;
-    let days = seconds / 86_400;
-    let days = i64::try_from(days).unwrap_or(i64::MAX);
-    let (year, month, day) = civil_date(days);
-    format!("{year:04}-{month:02}-{day:02}")
+    shanghai_now(now).format("%Y-%m-%d").to_string()
 }
 
 /// 将当前时刻格式化为签到缓存使用的 `yyyymmdd` 日期。
 pub(crate) fn shanghai_compact_date(now: SystemTime) -> String {
-    shanghai_date(now).replace('-', "")
+    shanghai_now(now).format("%Y%m%d").to_string()
 }
 
 /// 按固定的东八区偏移返回完整带时区的 `DateTime<FixedOffset>`。
@@ -89,24 +82,21 @@ pub(crate) fn format_shanghai_timestamp(seconds: i64, format: &str) -> Option<St
         .map(|value| value.format(format).to_string())
 }
 
-fn civil_date(days_since_epoch: i64) -> (i64, i64, i64) {
-    let z = days_since_epoch + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let year = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = mp + if mp < 10 { 3 } else { -9 };
-    let year = year + i64::from(month <= 2);
-    (year, month, day)
-}
-
 #[cfg(test)]
 mod tests {
     use super::RealTimestamp;
     use std::time::{Duration, Instant, SystemTime};
+
+    #[test]
+    fn 上海日期在东八区午夜切换() {
+        let midnight = SystemTime::UNIX_EPOCH + Duration::from_hours(16);
+        assert_eq!(
+            super::shanghai_date(midnight - Duration::from_secs(1)),
+            "1970-01-01"
+        );
+        assert_eq!(super::shanghai_date(midnight), "1970-01-02");
+        assert_eq!(super::shanghai_compact_date(midnight), "19700102");
+    }
 
     #[test]
     fn 清醒时以较长的经过时间判断到期边界() {

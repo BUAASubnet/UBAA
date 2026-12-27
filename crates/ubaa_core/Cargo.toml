@@ -36,6 +36,8 @@ tract-onnx = { workspace = true, optional = true }
 icalendar.workspace = true
 lopdf.workspace = true
 md-5.workspace = true
+percent-encoding.workspace = true
+prost.workspace = true
 crc32fast = "=1.5.6"
 regex = "1.13.2"
 rand.workspace = true
