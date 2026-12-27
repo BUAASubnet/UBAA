@@ -142,6 +142,7 @@ void main() {
       UiDestination.agenda,
       UiDestination.me,
       UiDestination.settings,
+      UiDestination.about,
     ]) {
       expect(destination.features, isEmpty, reason: destination.name);
     }
@@ -177,10 +178,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.state(find.byType(UbaaMainShell)), same(state));
       for (final label in UiDestination.values.map((item) => item.label)) {
-        if (label == '我的' || (width < 600 && label == '设置')) {
+        if (label == '我的' ||
+            (width < 600 && (label == '设置' || label == '关于'))) {
           await openUtility(tester, label);
           expect(find.widgetWithText(AppBar, label), findsOneWidget);
-          if (width < 600 && label == '设置') {
+          if (width < 600 && (label == '设置' || label == '关于')) {
             expect(find.byType(NavigationBar), findsNothing);
             await tester.tap(find.byTooltip('返回'));
             await tester.pumpAndSettle();

@@ -11,7 +11,6 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
     int? bykcChosenRecordId,
   }) {
     final feature = target.feature;
-    if (_wideAbout) _updateShell(() => _wideAbout = false);
     _navigationGeneration++;
     _widgetAgendaDate = null;
     if (recordVisit) {

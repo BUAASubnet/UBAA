@@ -4,6 +4,7 @@ import 'package:ubaa_app/domain.dart';
 import '../../shared/dialogs/date_range.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/dialogs/sheet.dart';
+import '../course_hub/navigation.dart' show CourseHubPage;
 import '../spoc_classroom/classroom_format.dart';
 import '../spoc_classroom/player_page.dart';
 
@@ -132,7 +133,7 @@ class AssistantActions implements AssistantHostActions {
             now.courses.any(
               (c) => c.key == course.key && c.name == course.name,
             )) {
-          pages.openCourse(course.key);
+          shell.openCourseHub(CourseHubPage.course, course.key);
         }
       },
     );

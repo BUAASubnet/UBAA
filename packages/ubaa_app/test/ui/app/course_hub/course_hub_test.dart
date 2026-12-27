@@ -5,6 +5,8 @@ import 'package:ubaa_app/ubaa_app.dart' show ResourceStore, SpocDetailKey;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/features/agenda/view.dart';
 import 'package:ubaa_app/src/ui/features/course_hub/entries.dart';
+import 'package:ubaa_app/src/ui/features/course_hub/navigation.dart'
+    show CourseHubPage;
 import 'package:ubaa_app/src/ui/features/course_hub/study_landing.dart';
 import 'package:ubaa_app/src/ui/features/schedule/detail.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -303,7 +305,105 @@ void main() {
     );
   });
 
-  testWidgets('首次从日程跨标签打开未挂载的学习课程主页不丢失路由', (tester) async {
+  testWidgets('从日程原地打开课程主页并返回日程，课程中心可见性回调准确', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(402, 874);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final hub = ValueNotifier(snapshot);
+    addTearDown(hub.dispose);
+    var enters = 0, leaves = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: ShellFixture(
+          initialDestination: UiDestination.agenda,
+          courseHub: hub,
+          onNeedCourseHub: () => enters++,
+          onLeaveCourseHub: () => leaves++,
+        ).build(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(enters, 0);
+    expect(leaves, 0);
+
+    final entries = CourseHubEntries.of(
+      tester.element(find.byType(AgendaView)),
+    );
+    expect(entries, isNotNull);
+    entries!.open('code:A');
+    await tester.pumpAndSettle();
+    expect(find.byType(CourseHubCoursePage), findsOneWidget);
+    expect(find.widgetWithText(AppBar, '合成课程'), findsOneWidget);
+    expect(enters, 1);
+    expect(leaves, 0);
+
+    // 点返回应直接回到日程标签页，不切换至学习标签页。
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CourseHubCoursePage), findsNothing);
+    expect(find.byType(AgendaView).hitTestable(), findsOneWidget);
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      UiDestination.agenda.index,
+    );
+    expect(leaves, 1);
+  });
+
+  testWidgets('学习页进入课程主页不误触发离开回调，进入作业详情后离开、返回再恢复', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(402, 874);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final hub = ValueNotifier(snapshot);
+    addTearDown(hub.dispose);
+    final store = ResourceStore(client: FakeBridgeSessionClient());
+    addTearDown(store.dispose);
+    var enters = 0, leaves = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: ShellFixture(
+          store: store,
+          initialDestination: UiDestination.study,
+          courseHub: hub,
+          onNeedCourseHub: () => enters++,
+          onLeaveCourseHub: () => leaves++,
+        ).build(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(enters, 1);
+    expect(leaves, 0);
+
+    await tester.tap(find.text('其他课程（1）'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('合成课程'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CourseHubCoursePage), findsOneWidget);
+    expect(enters, 1);
+    expect(leaves, 0);
+
+    // 从课程主页进入作业详情（非 CourseHubRouteInfo），触发离开回调。
+    await tester.tap(find.text('合成练习'));
+    await tester.pumpAndSettle();
+    expect(leaves, 1);
+
+    // 返回课程主页时重新触发进入回调，再返回学习根页保持活跃不误离开。
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(CourseHubCoursePage), findsOneWidget);
+    expect(enters, 2);
+    expect(leaves, 1);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(CourseHubLanding), findsOneWidget);
+    expect(leaves, 1);
+  });
+
+  testWidgets('助手打开全部作业、按来源浏览和课程主页均切到学习标签，返回回到学习根页', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(402, 874);
     addTearDown(tester.view.resetPhysicalSize);
@@ -314,20 +414,53 @@ void main() {
       MaterialApp(
         theme: UbaaTheme.light(),
         home: ShellFixture(
-          initialDestination: UiDestination.agenda,
+          initialDestination: UiDestination.home,
           courseHub: hub,
         ).build(),
       ),
     );
     await tester.pumpAndSettle();
-    final entries = CourseHubEntries.of(
-      tester.element(find.byType(AgendaView)),
+    final shellState = tester.state<WidgetNavigationState>(
+      find.byType(UbaaMainShell),
     );
-    expect(entries, isNotNull);
-    entries!.open('code:A');
+
+    shellState.assistantDevice()!.destination('assignments')!.open();
+    await tester.pumpAndSettle();
+    expect(find.byType(CourseHubAssignmentsPage), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      UiDestination.study.index,
+    );
+
+    await tester.tap(
+      find.byType(NavigationDestination).at(UiDestination.campus.index),
+    );
+    await tester.pumpAndSettle();
+    shellState.assistantDevice()!.destination('sources')!.open();
+    await tester.pumpAndSettle();
+    expect(find.byType(CourseHubSourcesPage), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      UiDestination.study.index,
+    );
+
+    await tester.tap(
+      find.byType(NavigationDestination).at(UiDestination.home.index),
+    );
+    await tester.pumpAndSettle();
+    shellState.assistantDevice()!.openCourseHub(CourseHubPage.course, 'code:A');
     await tester.pumpAndSettle();
     expect(find.byType(CourseHubCoursePage), findsOneWidget);
-    expect(find.widgetWithText(AppBar, '合成课程'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      UiDestination.study.index,
+    );
   });
 
   testWidgets('学习页来源警告在单/多来源失败时提供内联错误详情入口', (tester) async {

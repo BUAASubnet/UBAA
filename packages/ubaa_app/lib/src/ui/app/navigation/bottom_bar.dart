@@ -22,7 +22,7 @@ Widget uiShellBottomBar(
     height: _navBarHeight(context),
     selectedIndex: selectedIndex < UiDestination.settings.index
         ? selectedIndex
-        : 0,
+        : UiDestination.me.index,
     onDestinationSelected: onSelectTab,
     destinations: UiDestination.values.take(UiDestination.settings.index).map((
       tab,

@@ -5,19 +5,81 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   TabRouteObserver get _activeObserver => _tabObservers[_activeTab]!;
   NavigatorState? get _activeNavigator => _tabNavKeys[_activeTab]?.currentState;
   TabRouteInfo? get _activeRouteInfo => _activeObserver.topInfo;
-  FeatureId? get _activeFeature => _wideAbout
-      ? null
-      : switch (_activeRouteInfo) {
-          final FeatureRouteInfo info => info.feature,
-          _ => null,
-        };
-  ShellUtility? get _activeUtility => _wideAbout
-      ? ShellUtility.about
-      : switch (_activeRouteInfo) {
-          final UtilityRouteInfo info => info.utility,
-          _ => null,
-        };
-  bool get _atActiveRoot => !_wideAbout && _activeObserver.depth.value <= 1;
+  FeatureId? get _activeFeature => switch (_activeRouteInfo) {
+    final FeatureRouteInfo info => info.feature,
+    _ => null,
+  };
+  ShellUtility? get _activeUtility => switch (_activeRouteInfo) {
+    final UtilityRouteInfo info => info.utility,
+    _ => null,
+  };
+  bool get _atActiveRoot => _activeObserver.depth.value <= 1;
+
+  ShellUtility? _wideUtilityForTab(UiDestination tab) => switch (tab) {
+    UiDestination.settings => ShellUtility.settings,
+    UiDestination.about => ShellUtility.about,
+    _ => null,
+  };
+
+  UiDestination? _wideTabForUtility(ShellUtility utility) => switch (utility) {
+    ShellUtility.settings => UiDestination.settings,
+    ShellUtility.about => UiDestination.about,
+    _ => null,
+  };
+
+  ShellUtility? _demotableWideUtility() {
+    if (!_shellRouteCurrent ||
+        _activeObserver.depth.value != 1 ||
+        _activeObserver.hasPopup) {
+      return null;
+    }
+    return _wideUtilityForTab(_activeTab);
+  }
+
+  ({Route<dynamic> route, UiDestination targetTab})? _promotableWideUtility() {
+    if (!_shellRouteCurrent ||
+        _selectedIndex != UiDestination.me.index ||
+        _activeObserver.depth.value < 2 ||
+        _activeObserver.hasPopup) {
+      return null;
+    }
+    final topRoute = _activeObserver.currentRoute;
+    if (topRoute == null || topRoute.isFirst) return null;
+    final targetTab = switch (topRoute.settings.arguments) {
+      UtilityRouteInfo(:final utility) => _wideTabForUtility(utility),
+      _ => null,
+    };
+    return targetTab == null ? null : (route: topRoute, targetTab: targetTab);
+  }
+
+  bool _needsBreakpointSync(bool wide) {
+    if (_writeBusy) return false;
+    return wide
+        ? _promotableWideUtility() != null
+        : _demotableWideUtility() != null;
+  }
+
+  void _syncWideUtilityLayout(bool wide) {
+    if (_breakpointSyncScheduled || !_needsBreakpointSync(wide)) return;
+    _breakpointSyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _breakpointSyncScheduled = false;
+      if (!mounted || _writeBusy) return;
+      final currentWide = MediaQuery.sizeOf(context).width >= 600;
+      if (!currentWide) {
+        final utility = _demotableWideUtility();
+        if (utility == null) return;
+        _selectTab(UiDestination.me.index, ensureMeLoaded: false);
+        _openUtility(utility);
+        return;
+      }
+      final promotable = _promotableWideUtility();
+      if (promotable == null) return;
+      final meNav = _activeNavigator;
+      _selectTab(promotable.targetTab.index);
+      meNav?.removeRoute(promotable.route);
+    });
+  }
 
   void _runOnTabNavigator(
     UiDestination tab,
@@ -37,9 +99,8 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   }
 
   void _applyNavNotifiers() {
-    final nextBottomBar = !_wideAbout && _activeObserver.depth.value <= 1;
-    final canReturnToHome =
-        _wideAbout || _selectedIndex != UiDestination.home.index;
+    final nextBottomBar = _activeObserver.depth.value <= 1;
+    final canReturnToHome = _selectedIndex != UiDestination.home.index;
     final nextCanPop =
         !_writeBusy && !_activeObserver.canPop && !canReturnToHome;
     if (_bottomBarVisible.value != nextBottomBar) {
@@ -50,6 +111,9 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     }
     _navRevision.value = _navRevision.value + 1;
     _syncActiveRouteEffects();
+    if (mounted) {
+      _syncWideUtilityLayout(MediaQuery.sizeOf(context).width >= 600);
+    }
   }
 
   void _syncNavNotifiers() {
@@ -116,21 +180,22 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       unawaited(navigator.maybePop());
       return;
     }
-    if (_wideAbout) {
-      _updateShell(() => _wideAbout = false);
-      return;
-    }
     if (_selectedIndex != UiDestination.home.index) {
       _selectTab(UiDestination.home.index);
     }
   }
 
-  void _selectTab(int index, {DateTime? agendaDate, bool popToRoot = false}) {
+  void _selectTab(
+    int index, {
+    DateTime? agendaDate,
+    bool popToRoot = false,
+    bool ensureMeLoaded = true,
+  }) {
     if (_writeBusy) return;
     _navigationGeneration++;
     _widgetAgendaDate = agendaDate;
     final targetTab = _UbaaMainShellState._tabs[index];
-    final reselectingActiveTab = index == _selectedIndex && !_wideAbout;
+    final reselectingActiveTab = index == _selectedIndex;
     if (popToRoot || reselectingActiveTab) {
       final targetNav = _tabNavKeys[targetTab]?.currentState;
       if (targetNav != null && targetNav.canPop()) {
@@ -139,10 +204,11 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     }
     _updateShell(() {
       _selectedIndex = index;
-      _wideAbout = false;
       _visitedTabs.add(targetTab);
     });
-    if (index == UiDestination.me.index) _ensureCampusAccountLoaded();
+    if (ensureMeLoaded && index == UiDestination.me.index) {
+      _ensureCampusAccountLoaded();
+    }
   }
 
   DateTime? _takeAgendaDate() {
@@ -157,21 +223,19 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   void _openUtility(ShellUtility page) {
     if (_writeBusy) return;
     final wide = MediaQuery.sizeOf(context).width >= 600;
-    if (page == ShellUtility.settings && wide) {
-      _selectTab(UiDestination.settings.index);
-      return;
-    }
-    if (page == ShellUtility.about && wide) {
-      _navigationGeneration++;
-      _widgetAgendaDate = null;
-      _updateShell(() => _wideAbout = true);
+    final wideTab = _wideTabForUtility(page);
+    if (wide && wideTab != null) {
+      _selectTab(wideTab.index);
       return;
     }
     _navigationGeneration++;
     _widgetAgendaDate = null;
-    if (_wideAbout) _updateShell(() => _wideAbout = false);
     final tab = _activeTab;
     _runOnTabNavigator(tab, (navigator) {
+      if (wideTab != null && MediaQuery.sizeOf(context).width >= 600) {
+        _selectTab(wideTab.index);
+        return;
+      }
       if (_tabObservers[tab]?.topInfo case UtilityRouteInfo(
         :final utility,
       ) when utility == page) {
@@ -234,7 +298,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       return () => _refreshFeature(feature);
     }
     if (_activeUtility case final page?) {
-      if (_wideAbout || _activeObserver.hasPopup) return null;
+      if (_activeObserver.hasPopup) return null;
       final topRoute = _activeObserver.topRoute.value;
       if (topRoute == null) return null;
       if (topRoute.settings.arguments case UtilityRouteInfo(
@@ -247,12 +311,10 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       }
       return null;
     }
-    if (_selectedIndex == 0) return _refreshHome;
+    if (_hubVisible) return _courseHubRefreshAction;
+    if (_selectedIndex == UiDestination.home.index) return _refreshHome;
     if (_onMeTab && _host.campusAccountService != null) {
       return _refreshCampusAccount;
-    }
-    if (_selectedIndex == UiDestination.study.index) {
-      return _courseHubRefreshAction;
     }
     return null;
   }
@@ -292,7 +354,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
                     )
                   : null,
             ),
-      body: _buildTabPage(context, tab.index),
+      body: _buildTabPage(context, tab),
     );
     return Material(
       color: Theme.of(context).scaffoldBackgroundColor,
@@ -321,30 +383,6 @@ extension UbaaShellNavigation on _UbaaMainShellState {
                 ),
               ],
             ),
-    );
-  }
-
-  Widget _buildWideAboutPane(BuildContext context, {required bool wide}) {
-    final touchRefresh = uiIsTouchPlatform(context);
-    return Material(
-      color: Theme.of(context).scaffoldBackgroundColor,
-      child: uiShellPane(
-        maxWidth: UbaaTheme.pageMaxWidth,
-        wide: wide,
-        header: _buildHeaderSpec(touchRefresh: touchRefresh).build(
-          context,
-          wide: wide,
-          atRoot: true,
-          feature: null,
-          rootTitle: ShellUtility.about.title,
-          refreshAction: null,
-        ),
-        body: AboutView(
-          loadVersion: _host.loadAppVersion,
-          openLink: _host.openAppLink,
-          updateControls: _host.appUpdate,
-        ),
-      ),
     );
   }
 
@@ -558,26 +596,35 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     );
   }
 
-  Widget _buildTabPage(BuildContext context, int index) => switch (index) {
-    0 => _buildHomeTab(context),
-    2 => _buildAgendaTab(),
-    1 => _buildStudyRoot(),
-    3 => _buildCampusTab(context),
-    4 => PullToRefresh(
-      onRefresh: () => _pull(_refreshCampusAccount),
-      enabled:
-          (_host.campusAccountService != null ||
-              _host.campusOverview != null) &&
-          !_writeBusy,
-      child: _host.campusOverview != null
-          ? ValueListenableBuilder<CampusAccountOverview>(
-              valueListenable: _host.campusOverview!,
-              builder: (_, overview, _) => _buildMeView(context, overview),
-            )
-          : _buildMeView(context, _campusOverview),
-    ),
-    _ => _buildProfile(dataOnly: false, settingsOnly: true),
-  };
+  Widget _buildTabPage(BuildContext context, UiDestination tab) =>
+      switch (tab) {
+        UiDestination.home => _buildHomeTab(context),
+        UiDestination.study => _buildStudyRoot(),
+        UiDestination.agenda => _buildAgendaTab(),
+        UiDestination.campus => _buildCampusTab(context),
+        UiDestination.me => PullToRefresh(
+          onRefresh: () => _pull(_refreshCampusAccount),
+          enabled:
+              (_host.campusAccountService != null ||
+                  _host.campusOverview != null) &&
+              !_writeBusy,
+          child: _host.campusOverview != null
+              ? ValueListenableBuilder<CampusAccountOverview>(
+                  valueListenable: _host.campusOverview!,
+                  builder: (_, overview, _) => _buildMeView(context, overview),
+                )
+              : _buildMeView(context, _campusOverview),
+        ),
+        UiDestination.settings => _buildProfile(
+          dataOnly: false,
+          settingsOnly: true,
+        ),
+        UiDestination.about => AboutView(
+          loadVersion: _host.loadAppVersion,
+          openLink: _host.openAppLink,
+          updateControls: _host.appUpdate,
+        ),
+      };
 
   Widget _withUpdateBadge(Widget Function(bool hasBadge) builder) {
     final update = _host.appUpdate;
@@ -698,17 +745,12 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     (hasBadge) => uiShellRail(
       context,
       selectedIndex: _selectedIndex,
-      utilityPage: _activeUtility,
-      featureOpen: _activeFeature != null,
       hasUpdateBadge: hasBadge,
       leading: (extended) => uiRailIdentity(
         context,
         extended,
         user: _host.user,
-        selected:
-            _selectedIndex == UiDestination.me.index &&
-            !_wideAbout &&
-            _activeUtility != ShellUtility.about,
+        selected: _selectedIndex == UiDestination.me.index,
         onTap: () => _selectTab(UiDestination.me.index),
       ),
       assistant: (extended) => AssistantEntry.railButton(
@@ -717,7 +759,6 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         key: const ValueKey('assistant-entry-rail'),
       ),
       onSelectTab: _selectTab,
-      onOpenAbout: () => _openUtility(ShellUtility.about),
     ),
   );
 

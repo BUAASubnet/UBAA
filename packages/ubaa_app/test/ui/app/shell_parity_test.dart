@@ -307,6 +307,9 @@ void main() {
   });
   testWidgets('从独立设置页回到底栏，宽窄切换后仍显示所选分组', (tester) async {
     await mount(tester, tab: UiDestination.settings);
+    expect(find.widgetWithText(AppBar, '设置'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
     await tester.tap(
       find.byType(NavigationDestination).at(UiDestination.campus.index),
     );
@@ -489,7 +492,7 @@ void main() {
     expect(find.widgetWithText(AppBar, '学习'), findsOneWidget);
   });
 
-  testWidgets('宽屏处于独立设置标签时缩窄窗口自动归位至我的标签', (tester) async {
+  testWidgets('设置页在600px宽窄断点之间对称衔接且不遗留脏栈', (tester) async {
     await mount(tester);
     tester.view.physicalSize = const Size(900, 874);
     await tester.pumpAndSettle();
@@ -497,8 +500,46 @@ void main() {
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, '设置'), findsOneWidget);
+    expect(find.byTooltip('返回'), findsNothing);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byWidgetPredicate((w) => w is IconButton && w.tooltip == '设置'),
+          )
+          .isSelected,
+      isTrue,
+    );
 
+    // 宽 -> 窄：保留设置页并压入「我的」栈顶，带返回按钮。
     tester.view.physicalSize = const Size(402, 874);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '设置'), findsOneWidget);
+    expect(find.byTooltip('返回'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+
+    // 窄 -> 宽（展开侧栏）：弹出「我的」二级设置路由并切回独立设置标签。
+    tester.view.physicalSize = const Size(1024, 874);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '设置'), findsOneWidget);
+    expect(find.byTooltip('返回'), findsNothing);
+    expect(
+      tester.widget<ListTile>(find.widgetWithText(ListTile, '设置')).selected,
+      isTrue,
+    );
+
+    // 切到「我的」应直接处于根页，不留双实例/脏栈。
+    await tester.tap(find.text('synthetic').first);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '我的'), findsOneWidget);
+    expect(find.byTooltip('返回'), findsNothing);
+
+    // 缩窄后从「我的」进入设置再点返回，正常回到「我的」底栏根页。
+    tester.view.physicalSize = const Size(402, 874);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '设置'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, '我的'), findsOneWidget);
     expect(

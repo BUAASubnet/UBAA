@@ -5,7 +5,7 @@ extension UbaaShellSync on _UbaaMainShellState {
       _host.campusOverview?.value ?? _campusLoader.overview;
 
   bool get _onMeTab =>
-      !_wideAbout && _atActiveRoot && _selectedIndex == UiDestination.me.index;
+      _atActiveRoot && _selectedIndex == UiDestination.me.index;
 
   void _resetCampusAccount({bool keepContent = false}) =>
       _campusLoader.bind(_host.campusAccountService, keepContent: keepContent);
@@ -67,11 +67,15 @@ extension UbaaShellSync on _UbaaMainShellState {
       pulling: _pulling != 0,
       userRefreshing:
           _activeUtility == null &&
-          _refreshes.containsKey(UiDestination.values[_selectedIndex]),
+          _refreshes.containsKey(
+            _activeRouteInfo is CourseHubRouteInfo
+                ? UiDestination.study
+                : UiDestination.values[_selectedIndex],
+          ),
       home: _effectiveHomeState,
       homeListenable: _host.homeStateListenable,
       homeActivity: _host.homeActivity,
-      showHome: _activeUtility == null && _selectedIndex == 0,
+      showHome: _atActiveRoot && _selectedIndex == UiDestination.home.index,
       showCampus:
           _onMeTab &&
           (_host.campusAccountService != null || _host.campusOverview != null),

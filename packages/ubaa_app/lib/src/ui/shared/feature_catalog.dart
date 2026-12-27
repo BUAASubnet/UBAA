@@ -8,7 +8,8 @@ enum UiDestination {
   agenda('日程', Icons.event_outlined, Icons.event),
   campus('校园', Icons.apartment_outlined, Icons.apartment),
   me('我的', Icons.person_outline, Icons.person),
-  settings('设置', Icons.settings_outlined, Icons.settings);
+  settings('设置', Icons.settings_outlined, Icons.settings),
+  about('关于', Icons.info_outline, Icons.info);
 
   const UiDestination(this.label, this.icon, this.selectedIcon);
   final String label;

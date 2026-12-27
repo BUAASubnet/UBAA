@@ -136,57 +136,61 @@ void _registerLayoutMatrix() {
         );
         await tester.pumpAndSettle();
         for (final destination in UiDestination.values) {
-          final Finder target;
           if (destination == UiDestination.me ||
-              (width < 600 && destination == UiDestination.settings)) {
+              (width < 600 &&
+                  (destination == UiDestination.settings ||
+                      destination == UiDestination.about))) {
             await openUtility(tester, destination.label);
             expect(
               find.widgetWithText(AppBar, destination.label),
               findsOneWidget,
             );
             expect(tester.takeException(), isNull);
-            continue;
-          }
-          if (width < 600) {
-            target = find.byType(NavigationDestination).at(destination.index);
-          } else if (width < 1000) {
-            target = find.byTooltip(destination.label);
           } else {
-            target = find.widgetWithText(ListTile, destination.label);
+            final Finder target;
+            if (width < 600) {
+              target = find.byType(NavigationDestination).at(destination.index);
+            } else if (width < 1000) {
+              target = find.byTooltip(destination.label);
+            } else {
+              target = find.widgetWithText(ListTile, destination.label);
+            }
+            await tester.ensureVisible(target);
+            await tester.tap(target);
+            await tester.pumpAndSettle();
+            if (destination == UiDestination.agenda) {
+              final title = find.descendant(
+                of: find.byType(AgendaView),
+                matching: find.byKey(const ValueKey('agenda-range-picker')),
+              );
+              expect(title.hitTestable(), findsOneWidget);
+              final titleSemantics = tester
+                  .getSemantics(title)
+                  .getSemanticsData();
+              expect(titleSemantics.label, contains('日程'));
+              expect(titleSemantics.flagsCollection.isHeader, isTrue);
+              expect(
+                tester.widget<AgendaView>(find.byType(AgendaView)).visible,
+                isTrue,
+              );
+            } else {
+              expect(
+                find.widgetWithText(AppBar, destination.label),
+                findsOneWidget,
+              );
+            }
+            final failure = tester.takeException();
+            expect(failure, isNull, reason: destination.label);
           }
-          await tester.ensureVisible(target);
-          await tester.tap(target);
-          await tester.pumpAndSettle();
-          if (destination == UiDestination.agenda) {
-            final title = find.descendant(
-              of: find.byType(AgendaView),
-              matching: find.byKey(const ValueKey('agenda-range-picker')),
-            );
-            expect(title.hitTestable(), findsOneWidget);
-            final titleSemantics = tester
-                .getSemantics(title)
-                .getSemanticsData();
-            expect(titleSemantics.label, contains('日程'));
-            expect(titleSemantics.flagsCollection.isHeader, isTrue);
-            expect(
-              tester.widget<AgendaView>(find.byType(AgendaView)).visible,
-              isTrue,
-            );
-          } else {
-            expect(
-              find.widgetWithText(AppBar, destination.label),
-              findsOneWidget,
-            );
+          if (destination == UiDestination.settings) {
+            final theme = find.byType(SegmentedButton<ThemeMode>);
+            await tester.ensureVisible(theme);
+            await tester.tap(find.text('深色').last);
+            await tester.pumpAndSettle();
+            expect(changes, [ThemeMode.dark]);
+            expect(tester.takeException(), isNull);
           }
-          final failure = tester.takeException();
-          expect(failure, isNull, reason: destination.label);
         }
-        final theme = find.byType(SegmentedButton<ThemeMode>);
-        await tester.ensureVisible(theme);
-        await tester.tap(find.text('深色').last);
-        await tester.pumpAndSettle();
-        expect(changes, [ThemeMode.dark]);
-        expect(tester.takeException(), isNull);
       } finally {
         semantics.dispose();
       }

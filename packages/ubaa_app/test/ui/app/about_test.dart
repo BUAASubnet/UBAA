@@ -81,7 +81,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('宽屏打开关于后缩窄窗口显示底栏且清除宽屏关于状态', (tester) async {
+  testWidgets('关于页在600px宽窄断点之间对称衔接且不遗留脏栈', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(900, 900);
     addTearDown(tester.view.resetPhysicalSize);
@@ -90,17 +90,56 @@ void main() {
     await _open(tester);
     expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.widgetWithText(AppBar, '关于'), findsOneWidget);
+    expect(find.byTooltip('返回'), findsNothing);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byWidgetPredicate((w) => w is IconButton && w.tooltip == '关于'),
+          )
+          .isSelected,
+      isTrue,
+    );
+
+    // 宽 -> 窄：保留关于页并压入「我的」栈顶，带返回按钮。
     tester.view.physicalSize = const Size(402, 900);
-    await tester.pump();
-    expect(find.byType(NavigationRail), findsNothing);
-    expect(find.byType(NavigationBar), findsOneWidget);
     await tester.pumpAndSettle();
-    expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.widgetWithText(AppBar, '关于'), findsNothing);
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.widgetWithText(AppBar, '关于'), findsOneWidget);
+    expect(find.byTooltip('返回'), findsOneWidget);
+
+    // 窄 -> 宽：弹出「我的」二级关于路由并切回独立关于标签，侧栏高亮且无返回按钮。
     tester.view.physicalSize = const Size(900, 900);
     await tester.pumpAndSettle();
     expect(find.byType(NavigationRail), findsOneWidget);
-    expect(find.widgetWithText(AppBar, '关于'), findsNothing);
+    expect(find.widgetWithText(AppBar, '关于'), findsOneWidget);
+    expect(find.byTooltip('返回'), findsNothing);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byWidgetPredicate((w) => w is IconButton && w.tooltip == '关于'),
+          )
+          .isSelected,
+      isTrue,
+    );
+
+    // 切到「我的」应直接位于根页，不残留关于二级路由。
+    await openUtility(tester, '我的');
+    expect(find.widgetWithText(AppBar, '我的'), findsOneWidget);
+    expect(find.byTooltip('返回'), findsNothing);
+
+    // 再次缩窄并从「我的」进入关于后点返回，回到「我的」底栏根页。
+    tester.view.physicalSize = const Size(402, 900);
+    await tester.pumpAndSettle();
+    await _open(tester);
+    expect(find.widgetWithText(AppBar, '关于'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '我的'), findsOneWidget);
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      UiDestination.me.index,
+    );
   });
 }
 

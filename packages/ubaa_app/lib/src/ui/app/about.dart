@@ -64,7 +64,7 @@ class _AboutViewState extends State<AboutView> {
     }
     if (!mounted) return;
     setState(() => opening = false);
-    if (opened) return;
+    if (opened || !TickerMode.valuesOf(context).enabled) return;
     await uiShowAppLinkFailure(context, link);
   }
 
@@ -80,12 +80,12 @@ class _AboutViewState extends State<AboutView> {
     }
     if (snapshot.stage == AppUpdateUiStage.checking) return;
     await controls.onCheckNow();
-    if (!mounted) return;
+    if (!mounted || !TickerMode.valuesOf(context).enabled) return;
     final after = controls.state;
     if (!after.isAvailable && !after.isReadyToInstall) return;
     if (controls.isHarmonyStore && controls.onShowStoreUpdateDialog != null) {
       final shown = await controls.onShowStoreUpdateDialog!();
-      if (shown || !mounted) return;
+      if (shown || !mounted || !TickerMode.valuesOf(context).enabled) return;
     }
     await uiShowUpdateDialog(context, controls: controls);
   }

@@ -2,19 +2,24 @@ part of 'shell.dart';
 
 extension _ShellCourseHub on _UbaaMainShellState {
   bool get _hubVisible =>
-      !_wideAbout &&
-      _selectedIndex == UiDestination.study.index &&
-      _atActiveRoot;
+      (_selectedIndex == UiDestination.study.index && _atActiveRoot) ||
+      _activeRouteInfo is CourseHubRouteInfo;
 
-  void _openHub(CourseHubPage page, [String? key]) {
+  void _openHub(CourseHubPage page, [String? key, UiDestination? targetTab]) {
     final hub = _host.courseHub;
     if (_writeBusy || hub == null) return;
     if (page == CourseHubPage.course && (key == null || key.isEmpty)) return;
     final snapshot = hub.value;
     if (key != null && !snapshot.courses.any((item) => item.key == key)) return;
     final term = snapshot.termCode;
-    _selectTab(UiDestination.study.index);
-    _runOnTabNavigator(UiDestination.study, (navigator) {
+    if (targetTab != null) {
+      _selectTab(targetTab.index, popToRoot: true);
+    } else {
+      _navigationGeneration++;
+      _widgetAgendaDate = null;
+    }
+    final tab = targetTab ?? _activeTab;
+    _runOnTabNavigator(tab, (navigator) {
       if (_host.courseHub == null) return;
       unawaited(
         navigator.push(

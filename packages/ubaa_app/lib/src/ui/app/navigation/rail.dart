@@ -2,18 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../../features/home/shell_helpers.dart' show homeRailButtonStyle;
 import '../../shared/feature_catalog.dart' show UiDestination;
-import 'shell_utility.dart' show ShellUtility;
 
 /// 宽屏侧边导航：窄于 1000 时为图标栏，更宽时为带文字的抽屉式列表。
 Widget uiShellRail(
   BuildContext context, {
   required int selectedIndex,
-  required ShellUtility? utilityPage,
-  required bool featureOpen,
   required Widget Function(bool extended) leading,
   Widget? Function(bool extended)? assistant,
   required ValueChanged<int> onSelectTab,
-  required VoidCallback onOpenAbout,
   bool hasUpdateBadge = false,
 }) {
   final extended = MediaQuery.sizeOf(context).width >= 1000;
@@ -28,9 +24,7 @@ Widget uiShellRail(
         return NavigationRail(
           scrollable: true,
           minWidth: 88,
-          selectedIndex: selectedIndex < 4 && utilityPage != ShellUtility.about
-              ? selectedIndex
-              : null,
+          selectedIndex: selectedIndex < 4 ? selectedIndex : null,
           onDestinationSelected: onSelectTab,
           labelType: short
               ? NavigationRailLabelType.none
@@ -53,10 +47,8 @@ Widget uiShellRail(
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
-                  tooltip: '设置',
-                  isSelected:
-                      selectedIndex == UiDestination.settings.index &&
-                      utilityPage != ShellUtility.about,
+                  tooltip: UiDestination.settings.label,
+                  isSelected: selectedIndex == UiDestination.settings.index,
                   style: railButtonStyle,
                   onPressed: () => onSelectTab(UiDestination.settings.index),
                   icon: Icon(UiDestination.settings.icon),
@@ -64,17 +56,17 @@ Widget uiShellRail(
                 ),
                 SizedBox(height: short ? 4 : 8),
                 IconButton(
-                  tooltip: '关于',
-                  isSelected: utilityPage == ShellUtility.about && !featureOpen,
+                  tooltip: UiDestination.about.label,
+                  isSelected: selectedIndex == UiDestination.about.index,
                   style: railButtonStyle,
-                  onPressed: onOpenAbout,
+                  onPressed: () => onSelectTab(UiDestination.about.index),
                   icon: Badge(
                     isLabelVisible: hasUpdateBadge,
-                    child: const Icon(Icons.info_outline),
+                    child: Icon(UiDestination.about.icon),
                   ),
                   selectedIcon: Badge(
                     isLabelVisible: hasUpdateBadge,
-                    child: const Icon(Icons.info),
+                    child: Icon(UiDestination.about.selectedIcon),
                   ),
                 ),
               ],
@@ -107,16 +99,25 @@ Widget uiShellRail(
       },
     );
   }
-  Widget entry(UiDestination tab) {
-    final selected =
-        selectedIndex == tab.index && utilityPage != ShellUtility.about;
+  Widget entry(
+    UiDestination tab, {
+    bool? badge,
+    EdgeInsetsGeometry padding = const EdgeInsets.symmetric(
+      horizontal: 12,
+      vertical: 3,
+    ),
+  }) {
+    final selected = selectedIndex == tab.index;
+    final icon = Icon(selected ? tab.selectedIcon : tab.icon);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      padding: padding,
       child: ListTile(
         selected: selected,
         selectedTileColor: colors.secondaryContainer,
         selectedColor: colors.onSecondaryContainer,
-        leading: Icon(selected ? tab.selectedIcon : tab.icon),
+        leading: badge == null
+            ? icon
+            : Badge(isLabelVisible: badge, child: icon),
         title: Text(tab.label),
         onTap: () => onSelectTab(tab.index),
       ),
@@ -153,23 +154,10 @@ Widget uiShellRail(
               ),
             ),
             entry(UiDestination.settings),
-            Padding(
+            entry(
+              UiDestination.about,
+              badge: hasUpdateBadge,
               padding: const EdgeInsets.fromLTRB(12, 3, 12, 16),
-              child: ListTile(
-                selected: utilityPage == ShellUtility.about && !featureOpen,
-                selectedTileColor: colors.secondaryContainer,
-                selectedColor: colors.onSecondaryContainer,
-                leading: Badge(
-                  isLabelVisible: hasUpdateBadge,
-                  child: Icon(
-                    utilityPage == ShellUtility.about
-                        ? Icons.info
-                        : Icons.info_outline,
-                  ),
-                ),
-                title: const Text('关于'),
-                onTap: onOpenAbout,
-              ),
             ),
           ],
         ),

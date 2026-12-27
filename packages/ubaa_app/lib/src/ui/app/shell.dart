@@ -279,7 +279,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
         context: context,
         courseHub: _host.courseHub,
         onRefreshCourseHub: _host.refreshCourseHub,
-        openHub: _openHub,
+        openHub: (page, [key]) => _openHub(page, key, UiDestination.study),
         diagnostics: _host.readDiagnostics,
         data: _buildProfile(
           dataOnly: false,
@@ -339,7 +339,6 @@ class _UbaaMainShellState extends WidgetNavigationState {
         final nav =
             target.navigation ?? await target.scheduleNavigation(weekOn);
         if (!current()) return;
-        _wideAbout = false;
         if (nav != null) {
           _openHomeNavigation(nav, replaceTopFeature: true);
         } else {
@@ -430,7 +429,6 @@ class _UbaaMainShellState extends WidgetNavigationState {
   }
 
   late int _selectedIndex;
-  bool _wideAbout = false;
   late Set<UiDestination> _visitedTabs;
   late Map<UiDestination, GlobalKey<NavigatorState>> _tabNavKeys;
   late Map<UiDestination, TabRouteObserver> _tabObservers;
@@ -445,6 +443,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
   final _bottomBarVisible = ValueNotifier<bool>(true);
   final _rootCanPop = ValueNotifier<bool>(true);
   bool _navSyncScheduled = false;
+  bool _breakpointSyncScheduled = false;
   int _envRevision = 0;
   final _appBarSlot = ValueNotifier<Map<FeatureId, Widget>>(const {});
   final _utilitySync = ValueNotifier<Map<Object, UiUtilitySyncState>>(const {});
@@ -562,7 +561,6 @@ class _UbaaMainShellState extends WidgetNavigationState {
       _disposeNavObservers();
       _navEpoch++;
       _selectedIndex = widget.initialDestination.index;
-      _wideAbout = false;
       _visitedTabs = {widget.initialDestination};
       _pageStorage.clear();
       _examFilter = ExamFilter.all;
@@ -642,23 +640,15 @@ class _UbaaMainShellState extends WidgetNavigationState {
   int _agendaTodoRequest = 0;
   DateTime? _widgetAgendaDate;
   int _widgetDateRequest = 0;
+  bool _shellRouteCurrent = true;
   static const _tabs = UiDestination.values;
 
   @override
   Widget build(BuildContext context) {
     _envRevision++;
+    _shellRouteCurrent = ModalRoute.isCurrentOf(context) ?? true;
     final wide = MediaQuery.sizeOf(context).width >= 600;
-    if (!wide &&
-        (_wideAbout || _selectedIndex == UiDestination.settings.index)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || MediaQuery.sizeOf(context).width >= 600) return;
-        if (_selectedIndex == UiDestination.settings.index) {
-          _selectTab(UiDestination.me.index);
-        } else if (_wideAbout) {
-          _updateShell(() => _wideAbout = false);
-        }
-      });
-    }
+    _syncWideUtilityLayout(wide);
     final touchRefresh = uiIsTouchPlatform(context);
     final reauthReason = _host.needsInteractionReason?.trim();
     final completeLogin = _host.onCompleteLogin;
@@ -666,34 +656,20 @@ class _UbaaMainShellState extends WidgetNavigationState {
         reauthReason != null &&
         reauthReason.isNotEmpty &&
         completeLogin != null;
-    final pagesStack = Stack(
-      fit: StackFit.expand,
+    final pagesStack = IndexedStack(
+      key: ValueKey<int>(_navEpoch),
+      index: _selectedIndex,
       children: [
-        Offstage(
-          offstage: wide && _wideAbout,
-          child: TickerMode(
-            enabled: !(wide && _wideAbout),
-            child: IndexedStack(
-              key: ValueKey<int>(_navEpoch),
-              index: _selectedIndex,
-              children: [
-                for (final tab in _tabs)
-                  TabNavigatorSlot(
-                    key: ValueKey<UiDestination>(tab),
-                    tab: tab,
-                    active:
-                        tab.index == _selectedIndex && !(wide && _wideAbout),
-                    visited: _visitedTabs.contains(tab),
-                    navigatorKey: _tabNavKeys[tab]!,
-                    observer: _tabObservers[tab]!,
-                    rootBuilder: (routeContext) =>
-                        _buildTabRootPane(routeContext, tab),
-                  ),
-              ],
-            ),
+        for (final tab in _tabs)
+          TabNavigatorSlot(
+            key: ValueKey<UiDestination>(tab),
+            tab: tab,
+            active: tab.index == _selectedIndex,
+            visited: _visitedTabs.contains(tab),
+            navigatorKey: _tabNavKeys[tab]!,
+            observer: _tabObservers[tab]!,
+            rootBuilder: (routeContext) => _buildTabRootPane(routeContext, tab),
           ),
-        ),
-        if (wide && _wideAbout) _buildWideAboutPane(context, wide: wide),
       ],
     );
     final shellBody = _ShellEnvScope(
@@ -766,10 +742,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
                   ),
                   // 可见底栏画在各 Tab 根路由内，确保 Android 预测性返回拖动时背景就带着底栏；
                   // 此处仅保留同高度不可交互占位，供 FAB 与 SnackBar 避让底栏且不挤压 body。
-                  bottomNavigationBar:
-                      !wide &&
-                          (showBar ||
-                              (_wideAbout && _activeObserver.depth.value <= 1))
+                  bottomNavigationBar: !wide && showBar
                       ? IgnorePointer(
                           child: ExcludeSemantics(
                             child: SizedBox(

@@ -34,10 +34,6 @@ final class AssistantPages {
   bool get hasCourseHub => courseHub != null;
   final void Function(CourseHubPage, [String?]) openHub;
   final bool data, loans;
-
-  VoidCallback hubPage(CourseHubPage page) =>
-      () => openHub(page);
-  void openCourse(String key) => openHub(CourseHubPage.course, key);
 }
 
 /// 和主界面使用同一组偏好与导航回调。没有身份、密钥、授权、同步或账号清理能力。
@@ -107,6 +103,9 @@ final class AssistantShell {
   final ValueChanged<ShellUtility>? utility;
   final Future<void> Function()? resetRoute, resetRecent, resetBoya;
 
+  void openCourseHub(CourseHubPage page, [String? key]) =>
+      pages?.openHub(page, key);
+
   Map<String, AssistantLink> get links {
     final scope = account?.scope ?? initialAccountScope;
     final destinations = <String, AssistantLink>{};
@@ -131,7 +130,9 @@ final class AssistantShell {
     }
     if (tab != null) {
       for (final page in UiDestination.values) {
-        if (page == UiDestination.settings) continue;
+        if (page == UiDestination.settings || page == UiDestination.about) {
+          continue;
+        }
         link(page.name, page.label, page.icon, () => tab!(page.index));
       }
     }
@@ -143,13 +144,13 @@ final class AssistantShell {
         'assignments',
         '全部作业',
         Icons.assignment_outlined,
-        available.hubPage(CourseHubPage.assignments),
+        () => openCourseHub(CourseHubPage.assignments),
       );
       link(
         'sources',
         '按来源浏览',
         Icons.list,
-        available.hubPage(CourseHubPage.sources),
+        () => openCourseHub(CourseHubPage.sources),
       );
     }
     if (utility != null) {
