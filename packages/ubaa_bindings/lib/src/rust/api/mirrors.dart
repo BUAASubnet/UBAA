@@ -4279,24 +4279,31 @@ class MailAttachmentMeta {
 }
 
 class MailBindingStatus {
+  final List<String> aliases;
   final bool bound;
   final String? email;
   final PlatformInt64 bindingEpoch;
 
   const MailBindingStatus({
+    required this.aliases,
     required this.bound,
     this.email,
     required this.bindingEpoch,
   });
 
   @override
-  int get hashCode => bound.hashCode ^ email.hashCode ^ bindingEpoch.hashCode;
+  int get hashCode =>
+      aliases.hashCode ^
+      bound.hashCode ^
+      email.hashCode ^
+      bindingEpoch.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is MailBindingStatus &&
           runtimeType == other.runtimeType &&
+          aliases == other.aliases &&
           bound == other.bound &&
           email == other.email &&
           bindingEpoch == other.bindingEpoch;
@@ -4327,6 +4334,8 @@ class MailComposeAttachment {
 }
 
 class MailComposeRequest {
+  final String? from;
+  final String? fromName;
   final List<String> to;
   final List<String> cc;
   final String subject;
@@ -4336,6 +4345,8 @@ class MailComposeRequest {
   final List<MailComposeAttachment> attachments;
 
   const MailComposeRequest({
+    this.from,
+    this.fromName,
     required this.to,
     required this.cc,
     required this.subject,
@@ -4347,6 +4358,8 @@ class MailComposeRequest {
 
   @override
   int get hashCode =>
+      from.hashCode ^
+      fromName.hashCode ^
       to.hashCode ^
       cc.hashCode ^
       subject.hashCode ^
@@ -4360,6 +4373,8 @@ class MailComposeRequest {
       identical(this, other) ||
       other is MailComposeRequest &&
           runtimeType == other.runtimeType &&
+          from == other.from &&
+          fromName == other.fromName &&
           to == other.to &&
           cc == other.cc &&
           subject == other.subject &&
@@ -4625,6 +4640,7 @@ class MailQuery {
 }
 
 class MailReplyTemplate {
+  final String? suggestedFrom;
   final List<String> to;
   final List<String> cc;
   final String subject;
@@ -4633,6 +4649,7 @@ class MailReplyTemplate {
   final String quotedHeader;
 
   const MailReplyTemplate({
+    this.suggestedFrom,
     required this.to,
     required this.cc,
     required this.subject,
@@ -4643,6 +4660,7 @@ class MailReplyTemplate {
 
   @override
   int get hashCode =>
+      suggestedFrom.hashCode ^
       to.hashCode ^
       cc.hashCode ^
       subject.hashCode ^
@@ -4655,6 +4673,7 @@ class MailReplyTemplate {
       identical(this, other) ||
       other is MailReplyTemplate &&
           runtimeType == other.runtimeType &&
+          suggestedFrom == other.suggestedFrom &&
           to == other.to &&
           cc == other.cc &&
           subject == other.subject &&

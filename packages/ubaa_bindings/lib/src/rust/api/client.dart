@@ -477,6 +477,11 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 客户端已销毁或 Core 注销失败时返回安全错误。
   Future<void> logout();
 
+  Future<MailBindingStatus> mailAddAlias({
+    required PlatformInt64 bindingEpoch,
+    required String alias,
+  });
+
   Future<MailBindingStatus> mailBindingStatus();
 
   Future<MailBindingStatus> mailClearCredential();
@@ -510,6 +515,11 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required MailTarget target,
   });
 
+  Future<MailBindingStatus> mailRemoveAlias({
+    required PlatformInt64 bindingEpoch,
+    required String alias,
+  });
+
   Future<MailReplyTemplate> mailReplyTemplate({
     required PlatformInt64 bindingEpoch,
     required MailTarget target,
@@ -530,6 +540,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<MailBindingStatus> mailSetCredential({
     required String email,
     required String password,
+    required List<String> aliases,
   });
 
   Future<void> mailSetFlagged({
