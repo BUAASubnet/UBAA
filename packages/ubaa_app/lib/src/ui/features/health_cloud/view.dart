@@ -234,12 +234,7 @@ class _HealthCloudViewState extends State<HealthCloudView> {
                                 allowManualRetry: true,
                                 onRetry: _load,
                               ),
-                            if (report != null) ...[
-                              if (page?.selectedYear != _year)
-                                const Text(
-                                  '以下为切换年度前的成绩',
-                                  textAlign: TextAlign.center,
-                                ),
+                            if (report != null)
                               Center(
                                 child: ConstrainedBox(
                                   constraints: const BoxConstraints(
@@ -250,8 +245,8 @@ class _HealthCloudViewState extends State<HealthCloudView> {
                                     viewport.maxHeight,
                                   ),
                                 ),
-                              ),
-                            ] else if (!_loading && _issue == null)
+                              )
+                            else if (!_loading && _issue == null)
                               const UiStatePanel(
                                 key: ValueKey('health-empty'),
                                 icon: Icons.fitness_center_outlined,
