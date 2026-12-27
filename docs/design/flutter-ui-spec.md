@@ -1,6 +1,6 @@
 # Flutter UI 规格
 
-本文供修改共享界面（`packages/ubaa_app/lib/src/ui/`）的开发者使用，说明导航、页面状态、写入口和无障碍规则。首页预览与磁贴见[首页规格](home-layout.md)，浅深色角色见[配色规格](color-system.md)。
+本文供修改共享界面（`packages/ubaa_app/lib/src/ui/`）的开发者使用，说明导航、页面状态、写入口和无障碍规则。首页预览与磁贴见[首页规格](home-layout.md)，浅深色角色见[配色规格](color-system.md)，设计变量、断点与共享组件选型见[UI 布局与组件使用规范](ui-layout-and-components.md)。
 
 本规格只描述用户可见状态。上游 URL、Cookie、令牌和原始响应不进入页面模型；页面直接消费 `packages/ubaa_app` 内的 mirrored/领域模型，并通过原生 `ValueListenable<T>` / `ValueListenableBuilder` 局部订阅状态。
 

@@ -112,6 +112,18 @@ Rust Core 负责协议事实、路由、会话/Cookie 作用域、密码学、�
 - **原生集成精简边界**：`scripts/integration-tests.json` 仅保留 `platform/credentials/`、`platform/plugins_test.dart`、`platform/orientation/rotation_test.dart`、`synthetic/cache/` 和 `synthetic/app/smoke_test.dart` 四类真实底线，合成登录到首页由 `apps/ubaa_flutter/test/app/smoke_test.dart` 覆盖。需要保存 iOS 截图时显式使用 `UBAA_UI_EVIDENCE_DIR` 指向 `.ubaa_local/` 子目录。
 - **桌面单实例与诊断**：桌面单实例启动（macOS AppDelegate / Windows 互斥量 / Linux GApplication）需在各平台手动验证；诊断测试核对最终导出安全字段而非仅断言文案长度。
 
+### UI 视觉无头自检
+
+仅适用于**新增页面或较明显的布局、交互与组件改版**（纯文案与小样式微调不要求）。`flutter analyze` 与 Widget 测试无法发现视觉违和、按钮比例失调或提示框遮挡，完成改动后应先无头出图并自行看图核对：
+
+- **渲染方式**：复用 `apps/ubaa_flutter/store/screenshots_test.dart` 的无头真字体渲染链路（`loadStoreFonts` + `UbaaTheme.debugFontFamily` + `debugDisableShadows = false` + `FakeBridgeAdapter` 合成数据），覆盖手机竖屏（含上下安全区）与桌面宽屏、明暗主题，以及关键界面态（常规多数据、空态、错误态、触发操作提示框）。
+- **落盘隔离**：预览 PNG 与临时脚本统一输出到 `.ubaa_local/<任务>/`（权限 `0700`），不写入 `dist/`，不暂存、不提交。
+- **看图核对要点**：
+  1. 优先复用全站通用组件（`UbaaTheme.groupedRowDecoration`、`UiEntryList`、`UiFormScaffold`、`UiSearchField`、`DetailField`、`file_tile.dart`、`create_button.dart`、`UbaaTopFeedbackHost` 等），不重复手搓独立描边大胶囊；
+  2. 顶栏不叠多余工具行，按钮高度与留白比例协调；
+  3. 短提示框、FAB 与底部操作栏或系统安全区互不遮挡（带底部栏或输入区的页面应接入 `UbaaTopFeedbackHost`）；
+  4. 明暗主题下主次层级、对比度与长文本截断自然清晰。
+
 ## 助手与共享账号
 
 按[助手架构](../architecture/assistant.md#校园能力和执行条件)选取受影响业务，核对模型请求、工具入参、实际提交次数、回执和最终数据：

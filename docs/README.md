@@ -21,7 +21,7 @@
 - 了解分层和请求流转，并定位代码。[架构概览](architecture/overview.md) · [架构决策记录](adr/README.md)
 - 核对助手的工具、权限和数据流。[内置助手架构](architecture/assistant.md) · [用户场景与测试](development/engineering-and-testing.md#助手与共享账号)
 - 查阅日程、云盘和命令模式的设计。[产品设计](design/)
-- 查阅导航、响应式布局和操作反馈的规格。[Flutter UI 规格](design/flutter-ui-spec.md)
+- 查阅导航、响应式布局和操作反馈的规格。[Flutter UI 规格](design/flutter-ui-spec.md) · [UI 布局与组件规范](design/ui-layout-and-components.md)
 - 查阅功能、平台及验证现状。[项目现状](project/status.md)
 
 ## 维护者

@@ -25,15 +25,15 @@
 
 | 用途 | 浅色 | 深色 |
 |---|---|---|
-| 页面底色 | `#FCFDFF` | `#111C29` |
-| 卡片 | `#FFFFFF` | `#1C2B3D` |
-| 导航底色 | `#EAF3FC` | `#14283D` |
-| 主要文字 | `#242424` | `#EAF3FC` |
-| 次要文字 | `#596B7E` | `#B8C7D9` |
-| 品牌蓝／主操作 | `#1976D2` | `#83BEF7` |
-| 来源标签底色／前景 | `#E3F0FC`／`#125EA7` | `#183F64`／`#B8DAFC` |
-| 普通状态底色 | `#F1F4F7` | `#27374A` |
-| 装饰边界 | `#DBE5EF` | `#364B62` |
+| 页面底色（`surface`） | `#FCFDFF` | `#0E1114` |
+| 卡片（`surfaceContainerLow`） | `#FFFFFF` | `#1F2226` |
+| 导航底色（`surfaceContainer`） | `#EAF3FC` | `#24282D` |
+| 主要文字（`onSurface`） | `#242424` | `#E7EAED` |
+| 次要文字（`onSurfaceVariant`） | `#596B7E` | `#B7BEC8` |
+| 品牌蓝／主操作（`primary`） | `#1976D2` | `#83BEF7` |
+| 来源标签底色／前景（`primaryContainer` / `onPrimaryContainer`） | `#E3F0FC`／`#125EA7` | `#183F64`／`#B8DAFC` |
+| 普通状态底色（`surfaceContainerHigh`） | `#F1F4F7` | `#2D3136` |
+| 装饰边界（`outlineVariant`） | `#DBE5EF` | `#3F444B` |
 
 待办图标采用品牌蓝，来源与课程简称采用浅蓝标签，时间使用同色系深蓝；普通状态标签使用低强调底色，课程说明保持次要文字。常用功能恢复蓝色图标底座。文本按钮与描边按钮文字采用 onPrimaryContainer，保证浅蓝背景上的可读性。错误、课程区别色和空教室空闲绿色保留原有语义。
 
