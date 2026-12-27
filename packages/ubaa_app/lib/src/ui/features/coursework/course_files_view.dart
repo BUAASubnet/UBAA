@@ -175,7 +175,16 @@ class _CourseFilesViewState extends State<CourseFilesView> {
           return;
         }
         if (task == null) {
-          _transfer.reset(cancelTask: false);
+          final prev = _transfer.progress;
+          final active = _transfer.task;
+          _transfer.complete(
+            BhpanTransferProgress(
+              phase: BhpanTransferPhase.finalizing,
+              bytes: prev?.bytes ?? 0,
+              total: prev?.total ?? 0,
+            ),
+          );
+          if (active != null) _transfer.finish(active);
         } else {
           _transfer.start(task, label: '课程文件.zip', upload: false);
         }

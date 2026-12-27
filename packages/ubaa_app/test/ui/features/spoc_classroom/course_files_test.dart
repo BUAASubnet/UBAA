@@ -252,4 +252,31 @@ void main() {
     await _tap(tester, '错误详情');
     expect(find.textContaining('spoc-zip-001'), findsOneWidget);
   });
+
+  testWidgets('整包下载转入交付复制期间展示正在完成，不回退到准备中', (tester) async {
+    final task = _Transfer();
+    final deliver = Completer<void>();
+    await _mount(tester, (items, current, onTransfer) async {
+      onTransfer(task);
+      await Future<void>.delayed(const Duration(milliseconds: 170));
+      onTransfer(null);
+      await deliver.future;
+      return _receipt;
+    });
+    await _tap(tester, '多选');
+    await _tap(tester, '全选');
+    await tester.tap(find.text('下载 ZIP'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 180));
+    await tester.pump();
+    expect(find.text('正在完成'), findsOneWidget);
+    expect(find.text('准备中'), findsNothing);
+    final cancelButton = tester.widget<IconButton>(
+      find.widgetWithIcon(IconButton, Icons.close),
+    );
+    expect(cancelButton.onPressed, isNull);
+    deliver.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已保存'), findsOneWidget);
+  });
 }

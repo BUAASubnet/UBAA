@@ -165,7 +165,9 @@ class _UiZoomableImageState extends State<UiZoomableImage> {
     Widget viewer = LayoutBuilder(
       builder: (context, constraints) {
         final controller = _controller;
-        controller._viewport = constraints.biggest;
+        if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
+          controller._viewport = constraints.biggest;
+        }
         final child =
             widget.fillViewport &&
                 constraints.hasBoundedWidth &&
@@ -176,25 +178,43 @@ class _UiZoomableImageState extends State<UiZoomableImage> {
                 child: content,
               )
             : content;
-        return GestureDetector(
-          onDoubleTapDown: (details) =>
-              _doubleTapPosition = details.localPosition,
-          onDoubleTap: () => controller.toggleDoubleTap(
-            _doubleTapPosition,
-            maxScale: widget.maxScale,
-          ),
-          child: InteractiveViewer(
-            transformationController: controller,
-            minScale: widget.minScale,
-            maxScale: widget.maxScale,
-            trackpadScrollCausesScale: true,
-            onInteractionEnd: (_) {
-              if (controller.value.getMaxScaleOnAxis() <= 1.001) {
-                controller.reset();
+        return Builder(
+          builder: (gestureContext) {
+            void syncViewport() {
+              if (!gestureContext.mounted) return;
+              final box = gestureContext.findRenderObject();
+              if (box is RenderBox && box.hasSize && box.size.isFinite) {
+                controller._viewport = box.size;
               }
-            },
-            child: child,
-          ),
+            }
+
+            WidgetsBinding.instance.addPostFrameCallback((_) => syncViewport());
+            return GestureDetector(
+              onDoubleTapDown: (details) {
+                syncViewport();
+                _doubleTapPosition = details.localPosition;
+              },
+              onDoubleTap: () {
+                syncViewport();
+                controller.toggleDoubleTap(
+                  _doubleTapPosition,
+                  maxScale: widget.maxScale,
+                );
+              },
+              child: InteractiveViewer(
+                transformationController: controller,
+                minScale: widget.minScale,
+                maxScale: widget.maxScale,
+                trackpadScrollCausesScale: true,
+                onInteractionEnd: (_) {
+                  if (controller.value.getMaxScaleOnAxis() <= 1.001) {
+                    controller.reset();
+                  }
+                },
+                child: child,
+              ),
+            );
+          },
         );
       },
     );
@@ -219,12 +239,8 @@ Future<void> showUiImageViewer(
   double minScale = 1,
   double maxScale = 5,
   Color? backgroundColor,
-  bool evictOnDispose = false,
   Future<void> Function(BuildContext dialogContext)? onSave,
   Key? saveButtonKey,
-  String saveLabel = '保存图片',
-  String savingLabel = '保存中…',
-  List<Widget> actions = const [],
 }) {
   assert(image != null || child != null);
   return showDialog<void>(
@@ -237,12 +253,8 @@ Future<void> showUiImageViewer(
       minScale: minScale,
       maxScale: maxScale,
       backgroundColor: backgroundColor ?? Colors.black.withValues(alpha: .92),
-      evictOnDispose: evictOnDispose,
       onSave: onSave,
       saveButtonKey: saveButtonKey,
-      saveLabel: saveLabel,
-      savingLabel: savingLabel,
-      actions: actions,
       child: child,
     ),
   );
@@ -258,12 +270,8 @@ class _UiFullscreenImageDialog extends StatefulWidget {
     required this.minScale,
     required this.maxScale,
     required this.backgroundColor,
-    required this.evictOnDispose,
     this.onSave,
     this.saveButtonKey,
-    required this.saveLabel,
-    required this.savingLabel,
-    required this.actions,
   });
 
   final ImageProvider? image;
@@ -274,12 +282,8 @@ class _UiFullscreenImageDialog extends StatefulWidget {
   final double minScale;
   final double maxScale;
   final Color backgroundColor;
-  final bool evictOnDispose;
   final Future<void> Function(BuildContext dialogContext)? onSave;
   final Key? saveButtonKey;
-  final String saveLabel;
-  final String savingLabel;
-  final List<Widget> actions;
 
   @override
   State<_UiFullscreenImageDialog> createState() =>
@@ -319,7 +323,6 @@ class _UiFullscreenImageDialogState extends State<_UiFullscreenImageDialog> {
                     icon: const Icon(Icons.close),
                   ),
                   const Spacer(),
-                  ...widget.actions,
                   if (widget.onSave != null)
                     FilledButton.tonalIcon(
                       key: widget.saveButtonKey,
@@ -337,25 +340,21 @@ class _UiFullscreenImageDialogState extends State<_UiFullscreenImageDialog> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.download_outlined, size: 18),
-                      label: Text(
-                        _saving ? widget.savingLabel : widget.saveLabel,
-                      ),
+                      label: Text(_saving ? '保存中…' : '保存图片'),
                     ),
                 ],
               ),
             ),
             Expanded(
-              child: Center(
-                child: UiZoomableImage(
-                  image: widget.image,
-                  semanticLabel: widget.semanticLabel,
-                  errorText: widget.errorText,
-                  errorStyle: const TextStyle(color: Colors.white),
-                  minScale: widget.minScale,
-                  maxScale: widget.maxScale,
-                  evictOnDispose: widget.evictOnDispose,
-                  child: widget.child,
-                ),
+              child: UiZoomableImage(
+                image: widget.image,
+                semanticLabel: widget.semanticLabel,
+                errorText: widget.errorText,
+                errorStyle: const TextStyle(color: Colors.white),
+                minScale: widget.minScale,
+                maxScale: widget.maxScale,
+                fillViewport: true,
+                child: widget.child,
               ),
             ),
           ],

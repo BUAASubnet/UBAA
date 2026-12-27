@@ -100,14 +100,16 @@ class _ShareFormState extends State<_ShareForm> {
   }
 
   String? get _expiresAt {
-    final now = uiCampusNow();
+    String after(Duration duration) => _campusRfc3339(
+      DateTime.now().toUtc().add(const Duration(hours: 8)).add(duration),
+    );
     DateTime endOf(DateTime day) =>
         DateTime(day.year, day.month, day.day, 23, 59, 59);
     return switch (_expiry) {
       _Expiry.never => bhpanNeverExpires,
-      _Expiry.day => _campusRfc3339(now.add(const Duration(days: 1))),
-      _Expiry.week => _campusRfc3339(now.add(const Duration(days: 7))),
-      _Expiry.month => _campusRfc3339(now.add(const Duration(days: 30))),
+      _Expiry.day => after(const Duration(days: 1)),
+      _Expiry.week => after(const Duration(days: 7)),
+      _Expiry.month => after(const Duration(days: 30)),
       _Expiry.custom =>
         _customDay == null ? null : _campusRfc3339(endOf(_customDay!)),
     };

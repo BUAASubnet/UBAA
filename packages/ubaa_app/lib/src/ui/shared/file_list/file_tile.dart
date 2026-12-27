@@ -7,11 +7,21 @@ import '../../theme.dart';
 (IconData, Color) _fileTypeVisual(
   String fileName,
   bool isFolder,
-  ColorScheme? colors,
-) {
+  ColorScheme? colors, {
+  String? extension,
+}) {
   if (isFolder) return (Icons.folder_rounded, const Color(0xFFF2B53A));
-  final rawExt = p.extension(fileName).toLowerCase();
-  final ext = rawExt.isEmpty ? '' : rawExt.substring(1);
+  final explicit = extension?.trim().toLowerCase().replaceFirst(
+    RegExp(r'^\.+'),
+    '',
+  );
+  final String ext;
+  if (explicit != null && explicit.isNotEmpty) {
+    ext = explicit;
+  } else {
+    final rawExt = p.extension(fileName).toLowerCase();
+    ext = rawExt.isEmpty ? '' : rawExt.substring(1);
+  }
   return switch (ext) {
     'pdf' => (Icons.picture_as_pdf_rounded, const Color(0xFFE5483B)),
     'doc' ||
@@ -75,9 +85,9 @@ import '../../theme.dart';
   };
 }
 
-/// 按文件名（或扩展名）返回共享文件类型图标，供紧凑列表/芯片/附件行复用。
-IconData uiFileIcon(String name, {bool isFolder = false}) =>
-    _fileTypeVisual(name, isFolder, null).$1;
+/// 按文件名（或显式扩展名）返回共享文件类型图标，供紧凑列表/芯片/附件行复用。
+IconData uiFileIcon(String name, {bool isFolder = false, String? extension}) =>
+    _fileTypeVisual(name, isFolder, null, extension: extension).$1;
 
 class UiFileTypeIcon extends StatelessWidget {
   const UiFileTypeIcon({

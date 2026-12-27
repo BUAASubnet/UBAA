@@ -109,10 +109,6 @@ class _FileRowState extends State<_FileRow> {
     final name = uiNonBlank(widget.file.fileName) ?? '未命名的文件';
     final canDownload = widget.access?.downloadFile != null;
     final meta = widget.meta;
-    final iconTarget = switch (uiNonBlank(widget.fileExtension)) {
-      final ext? => '.${ext.replaceFirst('.', '')}',
-      null => name,
-    };
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: canDownload && !_busy ? _download : null,
@@ -121,7 +117,7 @@ class _FileRowState extends State<_FileRow> {
         child: Row(
           children: [
             Icon(
-              uiFileIcon(iconTarget),
+              uiFileIcon(name, extension: uiNonBlank(widget.fileExtension)),
               size: 22,
               color: colors.onSurfaceVariant,
             ),

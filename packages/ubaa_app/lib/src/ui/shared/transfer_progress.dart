@@ -41,6 +41,7 @@ final class TransferProgressTracker extends ChangeNotifier {
   bool _pollFailed = false;
   bool _cancelled = false;
   bool _disposed = false;
+  int _epoch = 0;
   Timer? _pollTimer;
   Timer? _hideTimer;
   void Function(Object error)? _onPollError;
@@ -70,8 +71,10 @@ final class TransferProgressTracker extends ChangeNotifier {
     bool cancelOnPollError = false,
   }) {
     if (_disposed) return;
+    ++_epoch;
     _pollTimer?.cancel();
     _hideTimer?.cancel();
+    _hideTimer = null;
     _task = task;
     _label = label;
     _upload = upload;
@@ -88,17 +91,18 @@ final class TransferProgressTracker extends ChangeNotifier {
   Future<void> poll([BhpanTransferTask? expected]) async {
     final target = expected ?? _task;
     if (_disposed || target == null || !identical(_task, target)) return;
+    final epoch = _epoch;
     try {
       final next = await target.progress();
-      if (_disposed || !identical(_task, target)) return;
+      if (_disposed || _epoch != epoch || !identical(_task, target)) return;
       if (_progress != next || _pollFailed) {
         _progress = next;
         _pollFailed = false;
         notifyListeners();
       }
     } on Object catch (error) {
+      if (_disposed || _epoch != epoch || !identical(_task, target)) return;
       if (_cancelOnPollError) target.cancel();
-      if (_disposed || !identical(_task, target)) return;
       if (!_pollFailed) {
         _pollFailed = true;
         notifyListeners();
@@ -114,6 +118,11 @@ final class TransferProgressTracker extends ChangeNotifier {
   }) {
     if (_disposed) return;
     if (expected != null && !identical(_task, expected)) return;
+    ++_epoch;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _hideTimer?.cancel();
+    _hideTimer = null;
     _progress = finalProgress;
     _pollFailed = false;
     notifyListeners();
@@ -126,12 +135,14 @@ final class TransferProgressTracker extends ChangeNotifier {
     bool clear = false,
   }) {
     if (_disposed || !identical(_task, task)) return;
+    final epoch = ++_epoch;
     _pollTimer?.cancel();
     _pollTimer = null;
+    _task = null;
+    _onPollError = null;
     if (clear) {
       _hideTimer?.cancel();
       _hideTimer = null;
-      _task = null;
       _progress = null;
       _label = null;
       _pollFailed = false;
@@ -145,12 +156,13 @@ final class TransferProgressTracker extends ChangeNotifier {
             phase == BhpanTransferPhase.cancelled)) {
       _hideTimer?.cancel();
       _hideTimer = Timer(autoHideAfter, () {
-        if (!_disposed && identical(_task, task)) {
+        if (!_disposed && _epoch == epoch) {
           _progress = null;
           notifyListeners();
         }
       });
     }
+    notifyListeners();
   }
 
   void cancel() {
@@ -162,6 +174,7 @@ final class TransferProgressTracker extends ChangeNotifier {
 
   void dismiss() {
     if (_disposed) return;
+    ++_epoch;
     _hideTimer?.cancel();
     _hideTimer = null;
     _progress = null;
@@ -171,6 +184,7 @@ final class TransferProgressTracker extends ChangeNotifier {
   /// 清空当前跟踪状态（如账号切换或页面重载），默认取消在途任务。
   void reset({bool cancelTask = true}) {
     if (_disposed) return;
+    ++_epoch;
     if (cancelTask) _task?.cancel();
     _pollTimer?.cancel();
     _pollTimer = null;
@@ -188,6 +202,7 @@ final class TransferProgressTracker extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    ++_epoch;
     _task?.cancel();
     _pollTimer?.cancel();
     _hideTimer?.cancel();

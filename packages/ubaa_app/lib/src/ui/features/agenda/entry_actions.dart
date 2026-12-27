@@ -185,14 +185,11 @@ Future<bool> agendaEditLocalEntry(
   required AgendaEntry entry,
   required AgendaService Function() service,
   required ValueListenable<int> generation,
-  ValueListenable<int>? editorGeneration,
   required bool Function() isCurrent,
-  bool Function()? isEditorCurrent,
   required DateTime now,
   required AgendaQuery Function(DateTime start, DateTime end)
   buildConflictQuery,
   ValueListenable<CourseHubSnapshot>? courseHub,
-  ValueListenable<int>? tick,
 }) async {
   final local = entry.local;
   if (local == null) return false;
@@ -210,9 +207,9 @@ Future<bool> agendaEditLocalEntry(
   return agendaOpenEditor(
     context,
     service: service,
-    editorGeneration: editorGeneration ?? generation,
+    editorGeneration: generation,
     dialogGeneration: generation,
-    isCurrent: isEditorCurrent ?? isCurrent,
+    isCurrent: isCurrent,
     isConflictCurrent: (_) => isCurrent(),
     now: now,
     buildConflictQuery: buildConflictQuery,
@@ -220,7 +217,6 @@ Future<bool> agendaEditLocalEntry(
     occurrence: local,
     scope: scope,
     courseHub: courseHub,
-    tick: tick,
   );
 }
 
