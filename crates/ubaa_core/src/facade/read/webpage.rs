@@ -280,8 +280,7 @@ fn parse_simple_location_script(script: &str) -> Option<String> {
             // script 是原始文本，跳转字面量中的 HTML 实体需要单独解码。
             let literal = &after_quote[..end_quote];
             if literal.contains("&amp;") {
-                let fragment = Html::parse_fragment(literal);
-                return clean_redirect_literal(&fragment.root_element().text().collect::<String>());
+                return clean_redirect_literal(&literal.replace("&amp;", "&"));
             }
             return clean_redirect_literal(literal);
         }

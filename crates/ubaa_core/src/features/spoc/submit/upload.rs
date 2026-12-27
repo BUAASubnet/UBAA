@@ -67,7 +67,7 @@ fn response_json(
 pub(super) async fn upload(
     runtime: &mut ClientRuntime,
     source: &Source,
-    file: &mut File,
+    file: &File,
     progress: &BhpanTransfer,
 ) -> Result<(String, SpocCredential)> {
     let mut probe = url::Url::parse(&runtime.url(UPLOAD)?).map_err(|_| invalid())?;

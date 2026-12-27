@@ -76,19 +76,7 @@ pub(super) fn redirect(
         )
     })?;
     if url.scheme() != "https" {
-        let wrapped = response.header_first("location").is_some_and(|location| {
-            Url::parse(&response.final_url)
-                .and_then(|base| base.join(location))
-                .is_ok_and(|raw| http::is_gateway_host(&raw))
-        });
-        return Err(changed(
-            stage,
-            if wrapped {
-                "redirect_target_scheme"
-            } else {
-                "redirect_location_untrusted"
-            },
-        ));
+        return Err(changed(stage, "redirect_target_scheme"));
     }
     Ok(url)
 }

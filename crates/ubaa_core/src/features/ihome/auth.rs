@@ -50,7 +50,6 @@ pub(super) fn callback(raw: &str) -> Result<(url::Url, Option<String>)> {
     } else {
         None
     };
-    http::upgrade_sso_http(&mut url);
     if url.scheme() == "http" {
         url.set_scheme("https").map_err(|()| invalid())?;
     }

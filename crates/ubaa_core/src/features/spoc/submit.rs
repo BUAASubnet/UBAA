@@ -97,8 +97,8 @@ pub(crate) async fn submit(
     runtime.begin_non_idempotent_operation();
     let progress = &transfer;
     let result = async {
-        let mut file = source.verify(progress).await?;
-        let (id, credential) = upload::upload(runtime, &source, &mut file, progress).await?;
+        let file = source.verify(progress).await?;
+        let (id, credential) = upload::upload(runtime, &source, &file, progress).await?;
         progress.ensure_active()?;
         progress.set(Phase::Submitting, source.size, source.size);
         submit_and_verify(

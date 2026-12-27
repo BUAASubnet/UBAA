@@ -117,7 +117,7 @@ pub(crate) async fn get(
         requested.clone(),
         &[],
         10,
-        |_| Ok(()),
+        ClientRuntime::ensure_session_revision,
         |target, expected, response| {
             if response.final_url != expected {
                 return Err(invalid());

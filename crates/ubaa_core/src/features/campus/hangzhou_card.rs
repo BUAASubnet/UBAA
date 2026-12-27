@@ -218,12 +218,7 @@ fn total_balance(payload: &Value) -> Result<CampusAmount> {
 }
 
 fn yuan_to_cents(text: &str) -> Option<i64> {
-    let text = text.trim();
-    let digits = text.strip_prefix('-').unwrap_or(text);
-    if digits.split('.').next()?.len() > 12 {
-        return None;
-    }
-    scaled(text, Scale::Cents).ok()
+    scaled(text.trim(), Scale::Cents).ok()
 }
 
 #[track_caller]
@@ -282,13 +277,13 @@ mod tests {
     }
 
     #[test]
-    fn 钱包金额限制整数位且不舍入() {
+    fn 钱包金额精确换算且不舍入() {
         assert_eq!(
             yuan_to_cents(" -999999999999.9 "),
             Some(-99_999_999_999_990)
         );
         assert_eq!(yuan_to_cents("1."), Some(100));
-        for invalid in ["0000000000001", "+1", ".2", "1.000", "1e2", "--1"] {
+        for invalid in ["+1", ".2", "1.000", "1e2", "--1"] {
             assert_eq!(yuan_to_cents(invalid), None);
         }
     }

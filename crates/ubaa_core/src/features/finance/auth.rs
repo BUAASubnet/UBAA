@@ -53,7 +53,7 @@ fn required() -> UbaaError {
 pub(super) fn target(raw: &str, mode: ConnectionMode) -> Result<Url> {
     let url = http::unwrap_route_target(raw, mode).map_err(|reason| match reason {
         RedirectReject::InvalidUrl => failure("redirect", "url_invalid"),
-        _ => redirect_error(reason, mode, false),
+        _ => redirect_error(reason, mode),
     })?;
     validate_target(url)
 }
@@ -85,7 +85,6 @@ fn validate_target(mut url: Url) -> Result<Url> {
         return Err(failure("redirect", "target_path_unexpected"));
     }
     // Direct 已观察到同路径 HTTP→HTTPS 跳转；CAS service 字符串保持原值。
-    http::upgrade_sso_http(&mut url);
     if url.scheme() == "http" {
         url.set_scheme("https")
             .map_err(|()| failure("redirect", "scheme_invalid"))?;
@@ -119,7 +118,7 @@ pub(super) async fn ensure(runtime: &mut ClientRuntime) -> Result<FinanceCredent
             .with_response(&response.body, Some(response.status)));
     }
     let location = http::response_redirect_url(&response, runtime.mode(), false)
-        .map_err(|reason| redirect_error(reason, runtime.mode(), false))?;
+        .map_err(|reason| redirect_error(reason, runtime.mode()))?;
     let location = validate_target(location)?;
     if location.host_str() != Some("chaxun.icw.buaa.edu.cn")
         || location.path() != "/gxzhcxzhb/login"
@@ -180,11 +179,9 @@ pub(super) async fn ensure(runtime: &mut ClientRuntime) -> Result<FinanceCredent
     Ok(credential)
 }
 
-fn redirect_error(reason: RedirectReject, mode: ConnectionMode, portal: bool) -> UbaaError {
+fn redirect_error(reason: RedirectReject, mode: ConnectionMode) -> UbaaError {
     let reason = match reason {
-        RedirectReject::MissingLocation if portal => "portal_location_missing",
         RedirectReject::MissingLocation => "location_missing",
-        RedirectReject::InvalidUrl if portal => "portal_location_invalid",
         RedirectReject::InvalidUrl => "location_invalid",
         RedirectReject::InvalidGateway if mode == ConnectionMode::Direct => {
             "webvpn_route_unexpected"
@@ -226,7 +223,7 @@ async fn portal(runtime: &mut ClientRuntime, generation: u64) -> Result<()> {
                     .with_response(&response.body, Some(response.status)));
             }
             let next = http::response_redirect_url(response, mode, false)
-                .map_err(|reason| redirect_error(reason, mode, true))?;
+                .map_err(|reason| redirect_error(reason, mode))?;
             validate_target(next).map(Continue)
         },
     )

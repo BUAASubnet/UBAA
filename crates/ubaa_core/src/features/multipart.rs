@@ -3,11 +3,8 @@
 use crate::ports::{HttpFileRange, HttpRequest};
 use percent_encoding::percent_encode_byte;
 use rand::{RngExt as _, distr::Alphanumeric};
-use std::io::{self, SeekFrom, Write as _};
-use tokio::{
-    fs::File,
-    io::{AsyncReadExt as _, AsyncSeekExt as _},
-};
+use std::io::{self, Write as _};
+use tokio::fs::File;
 
 pub(super) struct Multipart<'a, T> {
     pub before: &'a [(&'a str, T)],
@@ -31,31 +28,16 @@ fn quoted(value: &str) -> String {
 }
 
 impl<T: AsRef<str>> Multipart<'_, T> {
-    fn boundary(&self, bytes: &[u8]) -> String {
-        loop {
-            let boundary: String = rand::rng()
-                .sample_iter(Alphanumeric)
-                .take(48)
-                .map(char::from)
-                .collect();
-            let mut fields = self.before.iter().chain(self.after);
-            if fields.any(|(_, value)| value.as_ref().contains(&boundary))
-                || self.filename.contains(&boundary)
-            {
-                continue;
-            }
-            // 字母数字串是正则字面量，按字节搜索无需将二进制文件转成文本。
-            if !regex::bytes::Regex::new(&boundary)
-                .expect("字母数字边界")
-                .is_match(bytes)
-            {
-                return boundary;
-            }
-        }
+    fn boundary() -> String {
+        rand::rng()
+            .sample_iter(Alphanumeric)
+            .take(48)
+            .map(char::from)
+            .collect()
     }
 
-    fn frame(&self, url: String, bytes: &[u8]) -> (HttpRequest, Vec<u8>, Vec<u8>) {
-        let boundary = self.boundary(bytes);
+    fn frame(&self, url: String) -> (HttpRequest, Vec<u8>, Vec<u8>) {
+        let boundary = Self::boundary();
         let fields = |out: &mut Vec<u8>, fields: &[(&str, T)]| {
             for (key, value) in fields {
                 let value = value.as_ref();
@@ -80,7 +62,7 @@ impl<T: AsRef<str>> Multipart<'_, T> {
     }
 
     pub(super) fn post(&self, url: String, bytes: &[u8]) -> HttpRequest {
-        let (mut request, mut body, tail) = self.frame(url, bytes);
+        let (mut request, mut body, tail) = self.frame(url);
         body.reserve_exact(bytes.len() + tail.len());
         body.extend_from_slice(bytes);
         body.extend_from_slice(&tail);
@@ -91,15 +73,11 @@ impl<T: AsRef<str>> Multipart<'_, T> {
     pub(super) async fn file_part(
         &self,
         url: String,
-        file: &mut File,
+        file: &File,
         offset: u64,
         length: u64,
     ) -> io::Result<(HttpRequest, HttpFileRange)> {
-        // 仅检查当前分片的边界，发送仍由传输层按文件区间流式读取。
-        file.seek(SeekFrom::Start(offset)).await?;
-        let mut bytes = vec![0; usize::try_from(length).map_err(io::Error::other)?];
-        file.read_exact(&mut bytes).await?;
-        let (request, head, tail) = self.frame(url, &bytes);
+        let (request, head, tail) = self.frame(url);
         Ok((
             request,
             HttpFileRange {

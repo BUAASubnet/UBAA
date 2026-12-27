@@ -75,18 +75,26 @@ impl UbaaClient {
         transfer
             .claim()
             .map_err(|error| crate::facade::routing::routed_error(error, resolution.resolution))?;
-        let (resolution, result) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            tokio::select! {
-                biased;
-                error = transfer.cancelled() => Err(error),
-                result = async {
-                    files::download_course_zip(&mut self.runtime_for(resolution.mode), ids, dest_path, transfer).await
-                } => result,
+        let initial_resolution = resolution.resolution;
+        let result = tokio::select! {
+            biased;
+            error = transfer.cancelled() => {
+                Err(crate::facade::routing::routed_error(error, initial_resolution))
             }
-        );
-        let result = self.finish_routed(resolution, result);
+            (resolution, result) = async {
+                crate::facade::routing::read_with_fallback!(
+                    self,
+                    resolution,
+                    files::download_course_zip(
+                        &mut self.runtime_for(resolution.mode),
+                        ids,
+                        dest_path,
+                        transfer,
+                    )
+                    .await
+                )
+            } => self.finish_routed(resolution, result),
+        };
         let progress = transfer.progress();
         if progress.phase != BhpanTransferPhase::Cancelled {
             let phase = if result.is_ok() {

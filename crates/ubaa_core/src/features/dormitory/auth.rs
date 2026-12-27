@@ -92,9 +92,6 @@ pub(super) fn next_target(current_raw: &str, location: &str, mode: ConnectionMod
     let mut upstream = http::resolve_auth_redirect_url(current_raw, location, mode, false)
         .map_err(|reason| match reason {
             RedirectReject::InvalidGateway => failure("dormitory_redirect", "gateway_invalid"),
-            RedirectReject::InvalidUrl if Url::parse(current_raw).is_err() => {
-                failure("dormitory_oauth", "current_url_invalid")
-            }
             _ => failure("dormitory_oauth", "location_invalid"),
         })?;
     http::upgrade_sso_http(&mut upstream);
