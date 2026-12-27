@@ -159,15 +159,26 @@ mod tests {
 
     #[tokio::test]
     async fn 只读恢复失败保留首次错误和路线() {
-        let (_temp, client, transport) = 命令客户端(true).await;
-        *transport.mode.lock().unwrap() = Some("transient");
-        transport.faults.lock().unwrap().extend([认证过期()]);
-        let (code, value) = 执行命令(&client, &CommandControl::default(), 资料查询).await;
-        assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
-        assert!(!transport.checks.lock().unwrap().is_empty());
-        assert_eq!(code, 3);
-        assert_eq!(value["error"]["code"], "authentication_required");
-        assert_eq!(value["meta"]["resolvedRoute"], "direct");
+        for (mode, expected_exit, expected_code, retained) in [
+            // 验票明确失效（401）时保留首次业务认证错误且不二次恢复；
+            // 验票遇到瞬时上游故障（503）时自 088c796f8 起原样透传 upstream_unavailable 并保留本地会话。
+            (None, 3, "authentication_required", false),
+            (Some("transient"), 5, "upstream_unavailable", true),
+        ] {
+            let (_temp, client, transport) = 命令客户端(true).await;
+            *transport.mode.lock().unwrap() = mode;
+            transport.faults.lock().unwrap().extend([认证过期()]);
+            let (code, value) = 执行命令(&client, &CommandControl::default(), 资料查询).await;
+            assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
+            assert_eq!(*transport.checks.lock().unwrap(), [ConnectionMode::Direct]);
+            assert_eq!(code, expected_exit);
+            assert_eq!(value["error"]["code"], expected_code);
+            assert_eq!(value["meta"]["resolvedRoute"], "direct");
+            assert_eq!(
+                client.active_routes().contains(&ConnectionMode::Direct),
+                retained
+            );
+        }
     }
 
     #[tokio::test]
