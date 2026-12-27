@@ -1,8 +1,11 @@
 //! 严格限制主机和路径的业务 CAS 认证。
 use super::parser::invalid;
-use crate::connection::from_webvpn_url;
+use crate::domain::ConnectionMode;
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
-use crate::ports::HttpRequest;
+use crate::features::http::{
+    self,
+    AuthRedirectStep::{Continue, Done},
+};
 use crate::runtime::ClientRuntime;
 
 pub(super) fn check_generation(runtime: &ClientRuntime, generation: u64) -> Result<()> {
@@ -22,13 +25,13 @@ fn auth_error() -> UbaaError {
     )
 }
 pub(super) fn callback(raw: &str) -> Result<(url::Url, Option<String>)> {
-    let mut url = url::Url::parse(&from_webvpn_url(raw)?).map_err(|_| invalid())?;
-    if !matches!(url.host_str(), Some("sso.buaa.edu.cn" | "i.buaa.edu.cn"))
-        || !matches!(url.scheme(), "http" | "https")
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.port().is_some_and(|p| p != 80 && p != 443)
-    {
+    let mut url = http::unwrap_route_target(raw, ConnectionMode::WebVpn).map_err(|_| invalid())?;
+    if !crate::connection::is_valid_auth_target(
+        &url,
+        &["sso.buaa.edu.cn", "i.buaa.edu.cn"],
+        false,
+        &[],
+    ) {
         return Err(auth_error());
     }
     let token = if url.host_str() == Some("i.buaa.edu.cn") && url.path() == "/web/" {
@@ -47,8 +50,10 @@ pub(super) fn callback(raw: &str) -> Result<(url::Url, Option<String>)> {
     } else {
         None
     };
-    url.set_scheme("https").map_err(|()| invalid())?;
-    url.set_port(None).map_err(|()| invalid())?;
+    http::upgrade_sso_http(&mut url);
+    if url.scheme() == "http" {
+        url.set_scheme("https").map_err(|()| invalid())?;
+    }
     url.set_fragment(None);
     Ok((url, token))
 }
@@ -60,40 +65,31 @@ pub(super) async fn ensure_token(runtime: &mut ClientRuntime) -> Result<String> 
     if let Some(token) = cached {
         return Ok(token);
     }
-    let mut next =
-        "https://sso.buaa.edu.cn/login?service=http%3A%2F%2Fi.buaa.edu.cn%2Fapi%2FauthLogin"
-            .to_owned();
-    for _ in 0..12 {
-        check_generation(runtime, generation)?;
-        let (url, token) = callback(&next)?;
-        if let Some(token) = token {
-            if state.ihome.store(generation, token.clone()) {
-                return Ok(token);
+    let initial = url::Url::parse(
+        "https://sso.buaa.edu.cn/login?service=http%3A%2F%2Fi.buaa.edu.cn%2Fapi%2FauthLogin",
+    )
+    .map_err(|_| invalid())?;
+    let mode = runtime.mode();
+    let token = http::follow_auth_redirects(
+        runtime,
+        initial,
+        &[],
+        12,
+        |r| check_generation(r, generation),
+        |_, expected, response| {
+            if response.final_url != expected || !http::is_redirect_status(response.status) {
+                return Err(auth_error());
             }
-            return Err(auth_error());
-        }
-        let request_url = runtime.url(url.as_str())?;
-        let response = runtime
-            .request_with_pre_send_check(HttpRequest::get(&request_url), |r| {
-                check_generation(r, generation)
-            })
-            .await?;
-        check_generation(runtime, generation)?;
-        if response.final_url != request_url {
-            return Err(auth_error());
-        }
-        crate::features::http::check_primary_auth(runtime, &response, &request_url)?;
-        if !(300..400).contains(&response.status) {
-            return Err(auth_error());
-        }
-        let location = response
-            .header_first("location")
-            .ok_or_else(|| auth_error())?;
-        next = url::Url::parse(&response.final_url)
-            .map_err(|_| invalid())?
-            .join(location)
-            .map_err(|_| invalid())?
-            .to_string();
+            let target =
+                http::response_redirect_url(response, mode, false).map_err(|_| auth_error())?;
+            let (url, token) = callback(target.as_str())?;
+            Ok(token.map_or(Continue(url), Done))
+        },
+    )
+    .await?
+    .ok_or_else(auth_error)?;
+    if !state.ihome.store(generation, token.clone()) {
+        return Err(auth_error());
     }
-    Err(auth_error())
+    Ok(token)
 }

@@ -2,6 +2,11 @@
 use super::parser::failure;
 use crate::domain::{ConnectionMode, SecretValue};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::features::http::{
+    self,
+    AuthRedirectStep::{Continue, Done},
+    RedirectReject,
+};
 use crate::internal::route_state::FinanceCredential;
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
@@ -22,17 +27,16 @@ pub(super) fn check_response(
     generation: u64,
 ) -> Result<()> {
     check(runtime, generation)?;
+    check_http_response(response, expected)?;
+    http::check_primary_auth(runtime, response, expected)
+}
+
+fn check_http_response(response: &HttpResponse, expected: &str) -> Result<()> {
     if response.final_url != expected {
         return Err(failure("redirect", "final_url_unexpected"));
     }
     if matches!(response.status, 408 | 429 | 500..=599) {
-        return Err(crate::features::http::http_status_error(response, "财务"));
-    }
-    // 网关缺少会话时会用自己的登录页拦截业务请求；不向登录页转发原请求。
-    if crate::features::http::is_webvpn_gateway_login_redirect(runtime, response, expected) {
-        return Err(required()
-            .with_main_session_invalidated()
-            .with_diagnostic_default("authentication", "gateway_session_required"));
+        return Err(http::http_status_error(response, "财务"));
     }
     Ok(())
 }
@@ -47,13 +51,14 @@ fn required() -> UbaaError {
     )
 }
 pub(super) fn target(raw: &str, mode: ConnectionMode) -> Result<Url> {
-    let parsed = Url::parse(raw).map_err(|_| failure("redirect", "url_invalid"))?;
-    if parsed.host_str() == Some("d.buaa.edu.cn") && mode != ConnectionMode::WebVpn {
-        return Err(failure("redirect", "webvpn_route_unexpected"));
-    }
-    let direct = crate::connection::from_webvpn_url(raw)
-        .map_err(|e| e.with_diagnostic("redirect", "webvpn_url_invalid"))?;
-    let mut url = Url::parse(&direct).map_err(|_| failure("redirect", "url_invalid"))?;
+    let url = http::unwrap_route_target(raw, mode).map_err(|reason| match reason {
+        RedirectReject::InvalidUrl => failure("redirect", "url_invalid"),
+        _ => redirect_error(reason, mode, false),
+    })?;
+    validate_target(url)
+}
+
+fn validate_target(mut url: Url) -> Result<Url> {
     if !crate::connection::is_valid_auth_target(
         &url,
         &[
@@ -80,10 +85,11 @@ pub(super) fn target(raw: &str, mode: ConnectionMode) -> Result<Url> {
         return Err(failure("redirect", "target_path_unexpected"));
     }
     // Direct 已观察到同路径 HTTP→HTTPS 跳转；CAS service 字符串保持原值。
-    url.set_scheme("https")
-        .map_err(|()| failure("redirect", "scheme_invalid"))?;
-    url.set_port(None)
-        .map_err(|()| failure("redirect", "port_invalid"))?;
+    http::upgrade_sso_http(&mut url);
+    if url.scheme() == "http" {
+        url.set_scheme("https")
+            .map_err(|()| failure("redirect", "scheme_invalid"))?;
+    }
     Ok(url)
 }
 async fn get(runtime: &mut ClientRuntime, url: &Url, generation: u64) -> Result<HttpResponse> {
@@ -112,18 +118,9 @@ pub(super) async fn ensure(runtime: &mut ClientRuntime) -> Result<FinanceCredent
         return Err(failure("query_jump", "jump_status_invalid")
             .with_response(&response.body, Some(response.status)));
     }
-    let location = target(
-        Url::parse(&response.final_url)
-            .map_err(|_| failure("redirect", "final_url_invalid"))?
-            .join(
-                response
-                    .header_first("location")
-                    .ok_or_else(|| failure("redirect", "location_missing"))?,
-            )
-            .map_err(|_| failure("redirect", "location_invalid"))?
-            .as_str(),
-        runtime.mode(),
-    )?;
+    let location = http::response_redirect_url(&response, runtime.mode(), false)
+        .map_err(|reason| redirect_error(reason, runtime.mode(), false))?;
+    let location = validate_target(location)?;
     if location.host_str() != Some("chaxun.icw.buaa.edu.cn")
         || location.path() != "/gxzhcxzhb/login"
     {
@@ -183,41 +180,56 @@ pub(super) async fn ensure(runtime: &mut ClientRuntime) -> Result<FinanceCredent
     Ok(credential)
 }
 
+fn redirect_error(reason: RedirectReject, mode: ConnectionMode, portal: bool) -> UbaaError {
+    let reason = match reason {
+        RedirectReject::MissingLocation if portal => "portal_location_missing",
+        RedirectReject::MissingLocation => "location_missing",
+        RedirectReject::InvalidUrl if portal => "portal_location_invalid",
+        RedirectReject::InvalidUrl => "location_invalid",
+        RedirectReject::InvalidGateway if mode == ConnectionMode::Direct => {
+            "webvpn_route_unexpected"
+        }
+        RedirectReject::InvalidGateway | RedirectReject::InvalidWrapper => "webvpn_url_invalid",
+    };
+    failure("redirect", reason)
+}
+
 async fn portal(runtime: &mut ClientRuntime, generation: u64) -> Result<()> {
-    let mut next = target(
+    let mode = runtime.mode();
+    let initial = target(
         "https://sso.buaa.edu.cn/login?service=http%3A%2F%2Ficw.buaa.edu.cn%2Fcheckbuaa.aspx",
-        runtime.mode(),
+        mode,
     )?;
-    let mut ready = false;
-    for _ in 0..12 {
-        let response = get(runtime, &next, generation).await?;
-        if response.status == 200 {
-            if next.host_str() == Some("sso.buaa.edu.cn") {
-                return Err(required()
-                    .with_main_session_invalidated()
-                    .with_diagnostic_default("authentication", "portal_login_required"));
+    http::follow_auth_redirects(
+        runtime,
+        initial,
+        &[],
+        12,
+        |r| check(r, generation),
+        |current, expected, response| {
+            check_http_response(response, expected)?;
+            if response.status == 200 {
+                if current.host_str() == Some("sso.buaa.edu.cn") {
+                    return Err(required()
+                        .with_main_session_invalidated()
+                        .with_diagnostic_default("authentication", "portal_login_required"));
+                }
+                if current.host_str() == Some("icw.buaa.edu.cn")
+                    && current.path() == "/Newindex.aspx"
+                {
+                    return Ok(Done(()));
+                }
+                return Err(failure("redirect", "portal_target_missing"));
             }
-            ready = next.host_str() == Some("icw.buaa.edu.cn") && next.path() == "/Newindex.aspx";
-            break;
-        }
-        if !matches!(response.status, 301 | 302 | 303 | 307 | 308) {
-            return Err(failure("portal_login", "portal_status_invalid")
-                .with_response(&response.body, Some(response.status)));
-        }
-        let location = response
-            .header_first("location")
-            .ok_or_else(|| failure("redirect", "portal_location_missing"))?;
-        next = target(
-            Url::parse(&response.final_url)
-                .map_err(|_| failure("redirect", "portal_final_url_invalid"))?
-                .join(location)
-                .map_err(|_| failure("redirect", "portal_location_invalid"))?
-                .as_str(),
-            runtime.mode(),
-        )?;
-    }
-    if !ready {
-        return Err(failure("redirect", "portal_target_missing"));
-    }
-    Ok(())
+            if !http::is_redirect_status(response.status) {
+                return Err(failure("portal_login", "portal_status_invalid")
+                    .with_response(&response.body, Some(response.status)));
+            }
+            let next = http::response_redirect_url(response, mode, false)
+                .map_err(|reason| redirect_error(reason, mode, true))?;
+            validate_target(next).map(Continue)
+        },
+    )
+    .await?
+    .ok_or_else(|| failure("redirect", "portal_target_missing"))
 }

@@ -92,7 +92,13 @@ async fn chain(
         } else {
             &mut *lane
         };
-        let response = runtime.request(HttpRequest::get(&url)).await?;
+        let response = runtime
+            .request_with_pre_send_check(
+                HttpRequest::get(&url),
+                ClientRuntime::ensure_session_revision,
+            )
+            .await?;
+        runtime.ensure_session_revision()?;
         if response.final_url != url {
             return Err(changed(STAGE, "auth_final_target"));
         }

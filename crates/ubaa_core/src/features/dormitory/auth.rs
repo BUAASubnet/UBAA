@@ -2,6 +2,11 @@
 
 use crate::domain::{ConnectionMode, SecretValue};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::features::http::{
+    self,
+    AuthRedirectStep::{Continue, Done},
+    RedirectReject,
+};
 use crate::internal::route_state::DormitoryCredential;
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
@@ -54,26 +59,7 @@ pub(super) fn check_response(
             failure("dormitory_redirect", "final_url_unexpected").with_http_status(response.status)
         );
     }
-    // WebVPN 网关缺少会话时会用 302 /login 拦截业务请求；识别为主会话失效以便自动恢复。
-    if runtime.mode() == ConnectionMode::WebVpn
-        && response.status == 302
-        && response.header_first("location").is_some_and(|location| {
-            Url::parse(expected)
-                .and_then(|base| base.join(location))
-                .is_ok_and(|url| {
-                    crate::connection::is_valid_webvpn_gateway(&url)
-                        && url.path() == "/login"
-                        && url.query().is_none()
-                        && url.fragment().is_none()
-                })
-        })
-    {
-        return Err(required()
-            .with_main_session_invalidated()
-            .with_diagnostic("authentication", "gateway_session_required")
-            .with_http_status(response.status));
-    }
-    Ok(())
+    http::check_primary_auth(runtime, response, expected)
 }
 
 fn validate_request_target(url: &Url) -> Result<()> {
@@ -103,30 +89,15 @@ fn validate_request_target(url: &Url) -> Result<()> {
 }
 
 pub(super) fn next_target(current_raw: &str, location: &str, mode: ConnectionMode) -> Result<Url> {
-    let current =
-        Url::parse(current_raw).map_err(|_| failure("dormitory_oauth", "current_url_invalid"))?;
-    let joined = current
-        .join(location)
-        .map_err(|_| failure("dormitory_oauth", "location_invalid"))?;
-    if joined
-        .host_str()
-        .is_some_and(|host| host.eq_ignore_ascii_case("d.buaa.edu.cn"))
-        && (mode != ConnectionMode::WebVpn || !crate::connection::is_valid_webvpn_gateway(&joined))
-    {
-        return Err(failure("dormitory_redirect", "gateway_invalid"));
-    }
-    let mut upstream = crate::connection::business_redirect_target(current_raw, location)
-        .map_err(|_| failure("dormitory_oauth", "location_invalid"))?;
-    if upstream.scheme() == "http"
-        && upstream
-            .host_str()
-            .is_some_and(|host| host.eq_ignore_ascii_case("sso.buaa.edu.cn"))
-        && upstream.port_or_known_default() == Some(80)
-    {
-        upstream
-            .set_scheme("https")
-            .map_err(|()| failure("dormitory_redirect", "scheme_invalid"))?;
-    }
+    let mut upstream = http::resolve_auth_redirect_url(current_raw, location, mode, false)
+        .map_err(|reason| match reason {
+            RedirectReject::InvalidGateway => failure("dormitory_redirect", "gateway_invalid"),
+            RedirectReject::InvalidUrl if Url::parse(current_raw).is_err() => {
+                failure("dormitory_oauth", "current_url_invalid")
+            }
+            _ => failure("dormitory_oauth", "location_invalid"),
+        })?;
+    http::upgrade_sso_http(&mut upstream);
     Ok(upstream)
 }
 
@@ -138,57 +109,64 @@ async fn oauth(runtime: &mut ClientRuntime, generation: u64) -> Result<()> {
         .append_pair("redirect", OAUTH_CALLBACK)
         .append_pair("appid", APP_ID)
         .append_pair("state", "STATE");
-    for _ in 0..REDIRECT_LIMIT {
-        validate_request_target(&current)?;
-        let expected = runtime.url(current.as_str())?;
-        let response = runtime
-            .request_with_pre_send_check(HttpRequest::get(expected.clone()), |runtime| {
-                check(runtime, generation)
-            })
-            .await?;
-        check_response(runtime, &response, &expected, generation)?;
-        if response.status == 401
-            || (response.status == 200
+    let mode = runtime.mode();
+    validate_request_target(&current)?;
+    http::follow_auth_redirects(
+        runtime,
+        current,
+        &[],
+        REDIRECT_LIMIT,
+        |r| check(r, generation),
+        |current, expected, response| {
+            if response.final_url != expected {
+                return Err(failure("dormitory_redirect", "final_url_unexpected")
+                    .with_http_status(response.status));
+            }
+            if response.status == 401 {
+                return Err(business_expired("dormitory_oauth", "http_unauthorized")
+                    .with_http_status(response.status));
+            }
+            if response.status == 200
                 && (current.host_str() == Some("sso.buaa.edu.cn")
                     || (current.host_str() == Some("app.buaa.edu.cn")
-                        && current.path() == "/uc/wap/login")))
-        {
-            return Err(required()
-                .with_main_session_invalidated()
-                .with_diagnostic("authentication", "sso_login_required")
-                .with_http_status(response.status));
-        }
-        if !matches!(response.status, 301 | 302 | 303 | 307 | 308) {
-            return Err(crate::features::http::http_status_error(
-                &response,
-                "宿舍查询",
-            ));
-        }
-        let location = response
-            .header_first("location")
-            .ok_or_else(|| failure("dormitory_oauth", "location_missing"))?;
-        let next = next_target(&response.final_url, location, runtime.mode())?;
-        if current.host_str() == Some("gy.buaa.edu.cn")
-            && current.path() == "/appsys/buaaCASLogin/oauthLogin"
-        {
-            let query = current
-                .query_pairs()
-                .collect::<std::collections::BTreeMap<_, _>>();
-            if query.get("state").map(AsRef::as_ref) != Some("STATE")
-                || query.get("code").is_none_or(|value| value.is_empty())
+                        && current.path() == "/uc/wap/login"))
             {
-                return Err(failure("dormitory_oauth", "callback_query_invalid"));
+                return Err(required()
+                    .with_main_session_invalidated()
+                    .with_diagnostic("authentication", "sso_login_required")
+                    .with_http_status(response.status));
             }
-            if crate::connection::is_valid_auth_target(&next, &["gy.buaa.edu.cn"], true, &[])
-                && next.path() == "/wxweb/"
+            if !http::is_redirect_status(response.status) {
+                return Err(http::http_status_error(response, "宿舍查询"));
+            }
+            let location = response
+                .header_first("location")
+                .ok_or_else(|| failure("dormitory_oauth", "location_missing"))?;
+            let next = next_target(&response.final_url, location, mode)?;
+            if current.host_str() == Some("gy.buaa.edu.cn")
+                && current.path() == "/appsys/buaaCASLogin/oauthLogin"
             {
-                return Ok(());
+                let query = current
+                    .query_pairs()
+                    .collect::<std::collections::BTreeMap<_, _>>();
+                if query.get("state").map(AsRef::as_ref) != Some("STATE")
+                    || query.get("code").is_none_or(|value| value.is_empty())
+                {
+                    return Err(failure("dormitory_oauth", "callback_query_invalid"));
+                }
+                if crate::connection::is_valid_auth_target(&next, &["gy.buaa.edu.cn"], true, &[])
+                    && next.path() == "/wxweb/"
+                {
+                    return Ok(Done(()));
+                }
+                return Err(failure("dormitory_oauth", "callback_target_invalid"));
             }
-            return Err(failure("dormitory_oauth", "callback_target_invalid"));
-        }
-        current = next;
-    }
-    Err(failure("dormitory_oauth", "redirect_limit"))
+            validate_request_target(&next)?;
+            Ok(Continue(next))
+        },
+    )
+    .await?
+    .ok_or_else(|| failure("dormitory_oauth", "redirect_limit"))
 }
 
 pub(super) async fn ensure_credential(runtime: &mut ClientRuntime) -> Result<DormitoryCredential> {

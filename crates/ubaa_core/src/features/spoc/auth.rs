@@ -1,8 +1,14 @@
 //! SPOC CAS 引导、路线约束与业务凭据重试。
 
+use crate::domain::ConnectionMode;
+use crate::features::http::{
+    self,
+    AuthRedirectStep::{Continue, Done},
+};
 use crate::session::business_cache::{BusinessMaterial, BusinessScope};
 use std::future::Future;
 use std::pin::Pin;
+use url::Url;
 
 use super::SpocCredential;
 use super::parser::{parse_optional_envelope, resolve_role_code, spoc_auth_error};
@@ -171,75 +177,53 @@ async fn resolve_spoc_business_authentication_failure<T>(
 async fn fetch_login_token(
     runtime: &mut crate::runtime::ClientRuntime,
 ) -> crate::error::Result<String> {
-    let mut current = runtime.url(CAS_URL)?;
-    for _ in 0..8 {
-        if let Some(token) = extract_login_token(&current, runtime.mode()) {
-            return Ok(token);
-        }
-        let response = crate::features::get_with_headers(runtime, current.clone(), &[]).await?;
-        if let Some(token) = extract_login_token(&response.final_url, runtime.mode()) {
-            return Ok(token);
-        }
-        check_gateway_redirect(runtime, &response)?;
-        if response.status == 401 {
-            return Err(spoc_auth_error());
-        }
-        if !(300..400).contains(&response.status) {
-            crate::features::check_response(&response, "spoc")?;
-            return Err(spoc_auth_error());
-        }
-        let location = response
-            .header_first("location")
-            .ok_or_else(|| spoc_auth_error())?;
-        if let Some(token) = extract_login_token(location, runtime.mode()) {
-            return Ok(token);
-        }
-        current = resolve_login_redirect(&response.final_url, location, runtime.mode())?;
-    }
-    Err(spoc_auth_error())
-}
-
-fn resolve_login_redirect(
-    current: &str,
-    location: &str,
-    mode: crate::domain::ConnectionMode,
-) -> crate::error::Result<String> {
-    let routed_base = url::Url::parse(current).map_err(|_| spoc_auth_error())?;
-    let routed_target = if location.starts_with("//") {
-        url::Url::parse(&format!("{}:{location}", routed_base.scheme()))
-            .map_err(|_| spoc_auth_error())?
-    } else {
-        routed_base.join(location).map_err(|_| spoc_auth_error())?
-    };
-    let routed_is_gateway = routed_target
-        .host_str()
-        .is_some_and(|host| host.eq_ignore_ascii_case("d.buaa.edu.cn"));
-    if routed_is_gateway
-        && (mode == crate::domain::ConnectionMode::Direct
-            || !crate::connection::is_valid_webvpn_gateway(&routed_target))
-    {
-        return Err(spoc_auth_error());
-    }
-    let direct = crate::connection::from_webvpn_url(routed_target.as_str())
-        .map_err(|_| spoc_auth_error())?;
-    let direct_target = url::Url::parse(&direct).map_err(|_| spoc_auth_error())?;
-    if !crate::connection::is_valid_auth_target(
-        &direct_target,
-        &["spoc.buaa.edu.cn", "sso.buaa.edu.cn"],
-        true,
+    let initial = Url::parse(CAS_URL).expect("固定 SPOC 登录地址");
+    let mode = runtime.mode();
+    let state = runtime.feature_state();
+    let generation = state.spoc.generation();
+    http::follow_auth_redirects(
+        runtime,
+        initial,
         &[],
-    ) {
-        return Err(spoc_auth_error());
-    }
-    if mode == crate::domain::ConnectionMode::WebVpn {
-        if routed_is_gateway {
-            Ok(routed_target.to_string())
-        } else {
-            crate::connection::to_webvpn_url(direct_target.as_str()).map_err(|_| spoc_auth_error())
-        }
-    } else {
-        Ok(direct_target.to_string())
-    }
+        8,
+        |r| {
+            r.ensure_session_revision()?;
+            if state.spoc.generation() != generation {
+                return Err(spoc_auth_error());
+            }
+            Ok(())
+        },
+        |_, expected, response| {
+            if response.final_url != expected {
+                return extract_login_token(&response.final_url, mode)
+                    .map(Done)
+                    .ok_or_else(spoc_auth_error);
+            }
+            if response.status == 401 {
+                return Err(spoc_auth_error());
+            }
+            if !http::is_redirect_status(response.status) {
+                crate::features::check_response(response, "spoc")?;
+                return Err(spoc_auth_error());
+            }
+            let next = http::response_redirect_url(response, mode, false)
+                .map_err(|_| spoc_auth_error())?;
+            if !crate::connection::is_valid_auth_target(
+                &next,
+                &["spoc.buaa.edu.cn", "sso.buaa.edu.cn"],
+                true,
+                &[],
+            ) {
+                return Err(spoc_auth_error());
+            }
+            if let Some(token) = token_from_callback(&next) {
+                return Ok(Done(token));
+            }
+            Ok(Continue(next))
+        },
+    )
+    .await?
+    .ok_or_else(spoc_auth_error)
 }
 
 #[track_caller]
@@ -268,58 +252,29 @@ fn is_ambiguous_spoc_server_error(error: &crate::error::UbaaError) -> bool {
         && diag.response_kind.as_deref() == Some("json_object")
 }
 
-fn check_gateway_redirect(
-    runtime: &crate::runtime::ClientRuntime,
-    response: &crate::ports::HttpResponse,
-) -> crate::error::Result<()> {
-    if crate::features::http::is_webvpn_gateway_login_redirect(
-        runtime,
-        response,
-        &response.final_url,
-    ) && url::Url::parse(&response.final_url)
-        .is_ok_and(|url| crate::connection::is_valid_webvpn_gateway(&url))
-    {
-        return Err(
-            crate::error::UbaaError::authentication_required("WebVPN 网关会话需要恢复")
-                .with_main_session_invalidated()
-                .with_diagnostic("authentication", "gateway_session_required")
-                .with_http_status(response.status),
-        );
-    }
-    Ok(())
-}
-
 #[track_caller]
 pub(super) fn check_business_response(
     runtime: &crate::runtime::ClientRuntime,
     response: &crate::ports::HttpResponse,
 ) -> crate::error::Result<()> {
-    check_gateway_redirect(runtime, response)?;
+    http::check_primary_auth(runtime, response, &response.final_url)?;
     if crate::connection::response_location_targets_sso(response) {
         return Err(spoc_auth_error());
     }
     crate::features::check_response(response, "spoc")
 }
 
-pub(super) fn extract_login_token(
-    candidate: &str,
-    mode: crate::domain::ConnectionMode,
-) -> Option<String> {
-    let raw = url::Url::parse(candidate).ok()?;
-    let raw_is_gateway = raw
-        .host_str()
-        .is_some_and(|host| host.eq_ignore_ascii_case("d.buaa.edu.cn"));
-    if (mode == crate::domain::ConnectionMode::Direct && raw_is_gateway)
-        || (mode == crate::domain::ConnectionMode::WebVpn && !raw_is_gateway)
-    {
+pub(super) fn extract_login_token(candidate: &str, mode: ConnectionMode) -> Option<String> {
+    let raw = Url::parse(candidate).ok()?;
+    if (mode == ConnectionMode::WebVpn) != http::is_gateway_host(&raw) {
         return None;
     }
-    if raw_is_gateway && !crate::connection::is_valid_webvpn_gateway(&raw) {
-        return None;
-    }
-    let direct = crate::connection::from_webvpn_url(candidate).ok()?;
-    let parsed = url::Url::parse(&direct).ok()?;
-    if !crate::connection::is_valid_auth_target(&parsed, &["spoc.buaa.edu.cn"], true, &[])
+    let parsed = http::unwrap_route_target(candidate, mode).ok()?;
+    token_from_callback(&parsed)
+}
+
+fn token_from_callback(parsed: &Url) -> Option<String> {
+    if !crate::connection::is_valid_auth_target(parsed, &["spoc.buaa.edu.cn"], true, &[])
         || parsed.path() != "/spocnew/cas"
     {
         return None;

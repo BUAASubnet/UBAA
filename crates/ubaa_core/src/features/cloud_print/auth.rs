@@ -74,7 +74,7 @@ pub(crate) async fn login(
                 Err(invalid())
             };
         }
-        if !matches!(response.status, 301 | 302 | 303 | 307 | 308) {
+        if !crate::features::http::is_redirect_status(response.status) {
             return Err(invalid());
         }
         let mut next = redirect_target(

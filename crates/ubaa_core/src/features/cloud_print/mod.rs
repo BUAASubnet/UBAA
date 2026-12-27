@@ -50,12 +50,7 @@ pub(crate) fn unknown() -> UbaaError {
 }
 
 fn https_origin(url: &Url, host: &str) -> bool {
-    url.scheme() == "https"
-        && url.host_str() == Some(host)
-        && url.port_or_known_default() == Some(443)
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.fragment().is_none()
+    crate::connection::is_valid_auth_target(url, &[host], true, &[]) && url.fragment().is_none()
 }
 
 pub(crate) fn endpoint(path: &str) -> Url {
@@ -87,18 +82,11 @@ pub(crate) async fn request(
 }
 
 fn redirect_target(mode: ConnectionMode, base: &str, location: &str) -> Result<Url> {
-    if mode == ConnectionMode::WebVpn {
-        crate::connection::business_redirect_target(base, location).map_err(|_| invalid())
-    } else {
-        Url::parse(base)
-            .and_then(|url| url.join(location))
-            .map_err(|_| invalid())
-    }
+    super::http::resolve_auth_redirect_url(base, location, mode, false).map_err(|_| invalid())
 }
 
 fn auth_target(mode: ConnectionMode, raw: &str) -> Result<Url> {
-    Url::parse(raw).map_err(|_| invalid())?;
-    redirect_target(mode, PAGE, raw)
+    super::http::unwrap_route_target(raw, mode).map_err(|_| invalid())
 }
 
 fn integer(value: &Value) -> Option<i64> {

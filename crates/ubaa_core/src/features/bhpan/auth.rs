@@ -4,6 +4,7 @@ use super::{
 };
 use crate::domain::{ConnectionMode, SecretValue};
 use crate::error::{ErrorCode, Result, UbaaError};
+use crate::features::http;
 use crate::ports::HttpRequest;
 use crate::runtime::ClientRuntime;
 use url::Url;
@@ -75,9 +76,11 @@ async fn navigate(runtime: &mut ClientRuntime, start: &str, stop_signin: bool) -
                 ClientRuntime::ensure_session_revision,
             )
             .await?;
+        runtime.ensure_session_revision()?;
         if response.final_url != current.as_str() {
             return Err(parse::invalid());
         }
+        http::check_primary_auth(runtime, &response, current.as_str())?;
         if (200..=299).contains(&response.status) {
             if current.host_str() == Some("sso.buaa.edu.cn") {
                 return Err(UbaaError::authentication_required(
@@ -86,7 +89,7 @@ async fn navigate(runtime: &mut ClientRuntime, start: &str, stop_signin: bool) -
             }
             return Ok(current);
         }
-        if !matches!(response.status, 301 | 302 | 303 | 307 | 308) {
+        if !http::is_redirect_status(response.status) {
             wire::status(&response, false)?;
             return Err(parse::invalid());
         }
@@ -112,11 +115,12 @@ pub(crate) fn requires_main_session(error: &UbaaError) -> bool {
 
 pub(crate) fn checked(raw: &str) -> Result<Url> {
     let u = Url::parse(raw).map_err(|_| parse::invalid())?;
-    if u.scheme() != "https"
-        || u.port_or_known_default() != Some(443)
-        || !u.username().is_empty()
-        || u.password().is_some()
-        || u.fragment().is_some()
+    if !crate::connection::is_valid_auth_target(
+        &u,
+        &["bhpan.buaa.edu.cn", "sso.buaa.edu.cn"],
+        true,
+        &[],
+    ) || u.fragment().is_some()
     {
         return Err(parse::invalid());
     }

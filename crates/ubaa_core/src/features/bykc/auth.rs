@@ -8,6 +8,11 @@ use super::parser::{envelope, rejected};
 use super::{BykcCredential, error};
 use crate::domain::ConnectionMode;
 use crate::error::{Result, UbaaError};
+use crate::features::http::{
+    self,
+    AuthRedirectStep::{Continue, Done},
+    RedirectReject,
+};
 use crate::ports::HttpRequest;
 
 pub(super) const BASE_URL: &str = "https://bykc.buaa.edu.cn";
@@ -27,56 +32,61 @@ pub(crate) async fn ensure_login(
         return Ok(value);
     }
     let generation = state.bykc.generation();
-    let store = |token| {
-        let value = BykcCredential { token };
-        if !state.bykc.store_credential(generation, value.clone()) {
-            return Err(UbaaError::replaced_session());
-        }
-        Ok(value)
-    };
-    let mut current = runtime.url(LOGIN_URL)?;
+    let initial = url::Url::parse(LOGIN_URL).expect("固定博雅登录地址");
     let mode = runtime.mode();
-    for _ in 0..8 {
-        let response = runtime.request(HttpRequest::get(current.clone())).await?;
-        crate::features::http::check_primary_auth(runtime, &response, &current)?;
-        let final_target = resolve_login_target(&response.final_url, "")?;
-        validate_login_target(&final_target, mode)?;
-        if let Some(token) = token_from_valid_target(&final_target, mode) {
-            return store(token);
-        }
-        let location = response
-            .header_first("location")
-            .ok_or_else(|| error("博雅登录跳转缺少目标地址"))?;
-        let routed_base =
-            url::Url::parse(&response.final_url).map_err(|_| error("博雅登录跳转地址无效"))?;
-        let routed_target = routed_base
-            .join(location)
-            .map_err(|_| error("博雅登录跳转地址无效"))?;
-        if !crate::connection::is_safe_redirect_authority(&routed_target)
-            && !crate::connection::is_valid_webvpn_gateway(&routed_target)
-        {
-            return Err(error("博雅登录跳转地址包含不安全的用户信息或端口"));
-        }
-        let target = resolve_login_target(&response.final_url, location)?;
-        validate_login_target(&target, mode)?;
-        if let Some(token) = token_from_valid_target(&target, mode) {
-            return store(token);
-        }
-        // 业务跳转必须继续沿用当前路线，WebVPN 模式不能回落到直连地址。
-        current = runtime.url(&target)?;
+    let token = http::follow_auth_redirects(
+        runtime,
+        initial,
+        &[],
+        8,
+        |r| {
+            r.ensure_session_revision()?;
+            if state.bykc.generation() != generation {
+                return Err(UbaaError::replaced_session());
+            }
+            Ok(())
+        },
+        |_, expected, response| {
+            if response.final_url != expected {
+                let target = resolve_login_target(&response.final_url, "")?;
+                validate_login_target(&target, mode)?;
+                if let Some(token) = token_from_valid_target(&target, mode) {
+                    return Ok(Done(token));
+                }
+            }
+            if !http::is_redirect_status(response.status) {
+                return Err(error("博雅登录跳转缺少目标地址"));
+            }
+            // 博雅直连也可能收到网关包装的 Location，下一跳仍按当前路线发送。
+            let target =
+                http::response_redirect_url(response, mode, true).map_err(
+                    |reason| match reason {
+                        RedirectReject::MissingLocation => error("博雅登录跳转缺少目标地址"),
+                        RedirectReject::InvalidGateway => {
+                            error("博雅登录跳转地址包含不安全的用户信息或端口")
+                        }
+                        _ => error("博雅登录跳转地址无效"),
+                    },
+                )?;
+            validate_login_target(target.as_str(), mode)?;
+            if let Some(token) = token_from_valid_target(target.as_str(), mode) {
+                return Ok(Done(token));
+            }
+            Ok(Continue(target))
+        },
+    )
+    .await?
+    .ok_or_else(|| error("博雅登录跳转次数超过限制"))?;
+    let value = BykcCredential { token };
+    if !state.bykc.store_credential(generation, value.clone()) {
+        return Err(UbaaError::replaced_session());
     }
-    Err(error("博雅登录跳转次数超过限制"))
+    Ok(value)
 }
 
 pub(super) fn token_from_valid_target(raw: &str, mode: ConnectionMode) -> Option<String> {
     let parsed = url::Url::parse(raw).ok()?;
-    if (mode == ConnectionMode::Direct
-        && parsed
-            .host_str()
-            .is_some_and(|host| host.eq_ignore_ascii_case("d.buaa.edu.cn")))
-        || !parsed
-            .host_str()
-            .is_some_and(|host| host.eq_ignore_ascii_case("bykc.buaa.edu.cn"))
+    if (mode == ConnectionMode::Direct && http::is_gateway_host(&parsed))
         || !crate::connection::is_valid_auth_target(&parsed, &["bykc.buaa.edu.cn"], true, &[])
         || parsed.path() != "/cas-login"
     {
@@ -90,21 +100,13 @@ pub(super) fn token_from_valid_target(raw: &str, mode: ConnectionMode) -> Option
 }
 
 pub(super) fn validate_login_target(raw: &str, mode: ConnectionMode) -> Result<()> {
-    let parsed = url::Url::parse(raw).map_err(|_| error("博雅登录跳转地址无效"))?;
-    let is_gateway = parsed
-        .host_str()
-        .is_some_and(|host| host.eq_ignore_ascii_case("d.buaa.edu.cn"));
-    let valid = if is_gateway {
-        mode == ConnectionMode::WebVpn && crate::connection::is_valid_webvpn_gateway(&parsed)
-    } else {
-        crate::connection::is_valid_auth_target(
-            &parsed,
-            &["sso.buaa.edu.cn", "bykc.buaa.edu.cn"],
-            true,
-            &[],
-        )
-    };
-    if valid {
+    let parsed = http::unwrap_route_target(raw, mode).map_err(|_| error("博雅登录跳转地址无效"))?;
+    if crate::connection::is_valid_auth_target(
+        &parsed,
+        &["sso.buaa.edu.cn", "bykc.buaa.edu.cn"],
+        true,
+        &[],
+    ) {
         Ok(())
     } else {
         Err(error("博雅登录跳转到未允许的主机、协议或端口"))
@@ -112,8 +114,9 @@ pub(super) fn validate_login_target(raw: &str, mode: ConnectionMode) -> Result<(
 }
 
 pub(super) fn resolve_login_target(final_url: &str, location: &str) -> Result<String> {
-    crate::connection::business_redirect_target(final_url, location)
-        .map(|target| target.to_string())
+    http::resolve_auth_redirect_url(final_url, location, ConnectionMode::Direct, true)
+        .map(String::from)
+        .map_err(|_| error("博雅登录跳转地址无效"))
 }
 
 pub(super) async fn request_api(
