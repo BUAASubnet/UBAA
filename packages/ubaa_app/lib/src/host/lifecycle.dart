@@ -32,6 +32,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   late final _appearance = HostAppearance(
     initialThemeMode: widget.initialThemeMode,
     initialAccent: widget.initialAccent,
+    initialAdjustMidnightDeadline: widget.initialAdjustMidnightDeadline,
     nativeTheme: widget.nativeThemeSync ?? NativeThemeSync(),
     isDisposed: () => _disposed,
     onChanged: () {

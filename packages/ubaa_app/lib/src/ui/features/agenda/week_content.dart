@@ -2,6 +2,7 @@ import 'package:clock/clock.dart' show clock;
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import '../../theme.dart' show UiDisplayPreferencesScope;
 import 'calendar/entry_chip.dart';
 import '../../shared/layout/seven_day_grid.dart';
 import 'calendar_values.dart';
@@ -159,12 +160,15 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
       height: 1.2,
       color: fg.withValues(alpha: .85),
     );
+    final adjustMidnight = UiDisplayPreferencesScope.adjustMidnightDeadlineOf(
+      context,
+    );
     final rawTitle = agendaTitle(entry);
     return Padding(
       padding: const EdgeInsets.all(1),
       child: Tooltip(
         message:
-            '$rawTitle · ${agendaWhen(entry)}${conflict ? ' · 与课程重叠' : ''}',
+            '$rawTitle · ${agendaWhen(entry, adjustMidnight: adjustMidnight)}${conflict ? ' · 与课程重叠' : ''}',
         child: Material(
           color: color,
           shape: RoundedRectangleBorder(
@@ -593,10 +597,13 @@ class _AllDayRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final adjustMidnight = UiDisplayPreferencesScope.adjustMidnightDeadlineOf(
+      context,
+    );
     final days = List.generate(7, (_) => <AgendaEntry>[]);
     final undated = <AgendaEntry>[];
     for (final entry in entries) {
-      final date = agendaEntryDate(entry);
+      final date = agendaEntryDate(entry, adjustMidnight: adjustMidnight);
       if (date == null) {
         undated.add(entry);
       } else {
@@ -671,19 +678,26 @@ class _AllDayRow extends StatelessWidget {
   }
 
   /// 窄列只放标题；宽列在截止事项前加时刻，时间待定的加「待定」。
-  String _label(AgendaEntry entry) {
+  String _label(AgendaEntry entry, {required bool adjustMidnight}) {
     final title = agendaTitle(entry);
     final timing = entry.timing;
     if (timing.kind == AgendaTimingKind.period) return '待定 $title';
     if (column < 90) return title;
-    if (timing.kind == AgendaTimingKind.deadline && timing.due != null)
-      return '${timing.due!.rfc3339.substring(11, 16)} $title';
+    if (timing.kind == AgendaTimingKind.deadline) {
+      final due = agendaDisplayDue(entry, adjustMidnight: adjustMidnight);
+      if (due != null) return '${agendaHm(due)} $title';
+    }
     return title;
   }
 
   Widget _pill(BuildContext context, AgendaEntry entry) => AgendaEntryChip(
     entry: entry,
-    label: _label(entry),
+    label: _label(
+      entry,
+      adjustMidnight: UiDisplayPreferencesScope.adjustMidnightDeadlineOf(
+        context,
+      ),
+    ),
     conflict: conflictIndex.forEntry(entry).isNotEmpty,
     // 手机列宽只放得下三四个字，窄列允许两行。
     wrap: column < 90,

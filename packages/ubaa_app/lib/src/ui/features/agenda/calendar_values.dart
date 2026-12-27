@@ -25,9 +25,9 @@ String agendaEntryKey(AgendaEntry entry) => switch (entry.local) {
   null => 'school:${entry.school!.key.source}:${entry.school!.key.upstreamId}',
 };
 
-DateTime? agendaEntryDate(AgendaEntry entry) =>
+DateTime? agendaEntryDate(AgendaEntry entry, {bool adjustMidnight = false}) =>
     agendaCachedStart(entry) ??
-    agendaCachedValue(entry.timing.due) ??
+    agendaDisplayDue(entry, adjustMidnight: adjustMidnight) ??
     agendaCachedEnd(entry);
 
 bool agendaOverlaps(
@@ -37,13 +37,17 @@ bool agendaOverlaps(
   DateTime otherEnd,
 ) => start.isBefore(otherEnd) && end.isAfter(otherStart);
 
-bool agendaOnDay(AgendaEntry entry, DateTime day) {
+bool agendaOnDay(
+  AgendaEntry entry,
+  DateTime day, {
+  bool adjustMidnight = false,
+}) {
   final start = agendaCachedStart(entry), end = agendaCachedEnd(entry);
   final date = agendaDay(day);
   if (start != null && end != null && end.isAfter(start)) {
     return agendaOverlaps(start, end, date, date.add(const Duration(days: 1)));
   }
-  final point = agendaEntryDate(entry);
+  final point = agendaEntryDate(entry, adjustMidnight: adjustMidnight);
   return point != null && agendaDay(point) == date;
 }
 
@@ -51,8 +55,9 @@ bool agendaOnDay(AgendaEntry entry, DateTime day) {
 Map<DateTime, List<AgendaEntry>> agendaEntriesByDay(
   Iterable<AgendaEntry> entries,
   DateTime first,
-  int days,
-) {
+  int days, {
+  bool adjustMidnight = false,
+}) {
   final from = agendaDay(first);
   final until = from.add(Duration(days: days));
   final groups = <DateTime, List<AgendaEntry>>{};
@@ -66,7 +71,10 @@ Map<DateTime, List<AgendaEntry>> agendaEntriesByDay(
         day = day.add(const Duration(days: 1));
       }
     } else {
-      final point = start ?? agendaCachedValue(entry.timing.due) ?? end;
+      final point =
+          start ??
+          agendaDisplayDue(entry, adjustMidnight: adjustMidnight) ??
+          end;
       if (point == null) continue;
       final day = agendaDay(point);
       if (!day.isBefore(from) && day.isBefore(until))

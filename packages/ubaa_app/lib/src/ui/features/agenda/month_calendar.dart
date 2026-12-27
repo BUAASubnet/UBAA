@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import '../../theme.dart' show UiDisplayPreferencesScope;
 import 'calendar_values.dart';
 import 'format.dart';
 
@@ -51,7 +52,14 @@ class AgendaMonthCalendar extends StatelessWidget {
                 DateUtils.getDaysInMonth(date.year, date.month) +
                 6) ~/
             7);
-    final byDay = agendaEntriesByDay(entries, first, days);
+    final byDay = agendaEntriesByDay(
+      entries,
+      first,
+      days,
+      adjustMidnight: UiDisplayPreferencesScope.adjustMidnightDeadlineOf(
+        context,
+      ),
+    );
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     return LayoutBuilder(
       builder: (context, constraints) => Column(
@@ -205,7 +213,14 @@ class AgendaDateStrip extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final monday = agendaWeekStart(date);
-    final byDay = agendaEntriesByDay(entries, monday, 7);
+    final byDay = agendaEntriesByDay(
+      entries,
+      monday,
+      7,
+      adjustMidnight: UiDisplayPreferencesScope.adjustMidnightDeadlineOf(
+        context,
+      ),
+    );
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onHorizontalDragEnd: onSwipe == null

@@ -15,16 +15,18 @@ void markStartupAppearanceResolved(Object diagnostics) {
 bool isStartupAppearanceResolved(Object diagnostics) =>
     _resolvedStartupAppearances[diagnostics] != null;
 
-/// 宿主主题模式与主题色状态及持久化协调器。
+/// 宿主主题模式、主题色与展示偏好状态及持久化协调器。
 final class HostAppearance {
   HostAppearance({
     required ThemeMode initialThemeMode,
     required UbaaAccent initialAccent,
+    bool initialAdjustMidnightDeadline = false,
     required NativeThemeSync nativeTheme,
     required bool Function() isDisposed,
     required VoidCallback onChanged,
   }) : _themeMode = initialThemeMode,
        _accent = initialAccent,
+       _adjustMidnightDeadline = initialAdjustMidnightDeadline,
        _nativeTheme = nativeTheme,
        _isDisposed = isDisposed,
        _onChanged = onChanged;
@@ -38,15 +40,19 @@ final class HostAppearance {
   ThemeMode _themeMode;
   int _accentRevision = 0;
   UbaaAccent _accent;
+  int _midnightRevision = 0;
+  bool _adjustMidnightDeadline;
 
   ThemeMode get themeMode => _themeMode;
   UbaaAccent get accent => _accent;
+  bool get adjustMidnightDeadline => _adjustMidnightDeadline;
 
   void attach(ThemePreferenceStore store, {required bool startupResolved}) {
     _themeStore = store;
     if (!startupResolved) {
       unawaited(_restoreTheme());
       unawaited(_restoreAccent());
+      unawaited(_restoreAdjustMidnightDeadline());
     } else {
       unawaited(_nativeTheme.apply(_themeMode.name));
     }
@@ -66,6 +72,27 @@ final class HostAppearance {
     _accent = value;
     _onChanged();
     unawaited(_themeStore.writeAccent(value.name).catchError((Object _) {}));
+  }
+
+  void setAdjustMidnightDeadline(bool value) {
+    if (value == _adjustMidnightDeadline) return;
+    _midnightRevision++;
+    _adjustMidnightDeadline = value;
+    _onChanged();
+    unawaited(
+      _themeStore.writeAdjustMidnightDeadline(value).catchError((Object _) {}),
+    );
+  }
+
+  Future<void> _restoreAdjustMidnightDeadline() async {
+    final revision = _midnightRevision;
+    final value = await _themeStore.readAdjustMidnightDeadline();
+    if (!_isDisposed() &&
+        revision == _midnightRevision &&
+        value != _adjustMidnightDeadline) {
+      _adjustMidnightDeadline = value;
+      _onChanged();
+    }
   }
 
   Future<void> _restoreAccent() async {
@@ -92,13 +119,13 @@ final class HostAppearance {
   }
 }
 
-Future<(ThemeMode, UbaaAccent, bool)> readStartupAppearance(
+Future<(ThemeMode, UbaaAccent, bool, bool)> readStartupAppearance(
   PreferenceValues preferences,
   Future<ThemeMode> Function()? readThemeMode,
   Future<UbaaAccent> Function()? readAccent,
 ) async {
   final themeStore = ThemePreferenceStore(values: preferences);
-  final (theme, accent) = await (
+  final (theme, accent, midnight) = await (
     _readStartupPreference(
       readThemeMode ??
           () async => ThemeMode.values.byName(await themeStore.read()),
@@ -108,8 +135,14 @@ Future<(ThemeMode, UbaaAccent, bool)> readStartupAppearance(
       readAccent ?? () async => UbaaAccent.parse(await themeStore.readAccent()),
       UbaaAccent.blue,
     ),
+    _readStartupPreference(themeStore.readAdjustMidnightDeadline, false),
   ).wait;
-  return (theme.value, accent.value, theme.resolved && accent.resolved);
+  return (
+    theme.value,
+    accent.value,
+    midnight.value,
+    theme.resolved && accent.resolved && midnight.resolved,
+  );
 }
 
 Future<({T value, bool resolved})> _readStartupPreference<T>(

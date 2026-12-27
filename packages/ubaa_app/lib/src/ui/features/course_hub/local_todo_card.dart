@@ -13,8 +13,8 @@ import '../../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/when.dart'
-    show uiCampusNow, uiClock, uiDay, uiDeadlineHint;
-import '../../theme.dart' show UbaaTheme;
+    show uiCampusNow, uiClock, uiDay, uiDeadlineHint, uiDisplayDeadline;
+import '../../theme.dart' show UbaaTheme, UiDisplayPreferencesScope;
 import '../agenda/calendar_values.dart' show agendaContentConflicts;
 import '../agenda/detail_content.dart' show AgendaDetailContent;
 import '../agenda/editor.dart' show AgendaEditor;
@@ -85,7 +85,16 @@ class CourseHubLocalTodoCard extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(4, 12, 16, 12),
                   child: Row(
                     children: [
-                      Expanded(child: _buildDetails(theme, content)),
+                      Expanded(
+                        child: _buildDetails(
+                          theme,
+                          content,
+                          adjustMidnight:
+                              UiDisplayPreferencesScope.adjustMidnightDeadlineOf(
+                                context,
+                              ),
+                        ),
+                      ),
                       if (onTap != null) ...[
                         const SizedBox(width: 4),
                         Icon(
@@ -105,12 +114,19 @@ class CourseHubLocalTodoCard extends StatelessWidget {
     );
   }
 
-  Widget _buildDetails(ThemeData theme, AgendaContent content) {
+  Widget _buildDetails(
+    ThemeData theme,
+    AgendaContent content, {
+    required bool adjustMidnight,
+  }) {
     final scheme = theme.colorScheme;
     final due = agendaCachedValue(content.due);
+    final displayDue = due == null
+        ? null
+        : uiDisplayDeadline(due, adjustMidnight: adjustMidnight);
     final hint = due == null || entry.completed
         ? null
-        : uiDeadlineHint(due, now: now);
+        : uiDeadlineHint(due, now: now, adjustMidnight: adjustMidnight);
     final overdue = due != null && !entry.completed && !due.isAfter(now);
     final dueSoon =
         due != null &&
@@ -140,9 +156,9 @@ class CourseHubLocalTodoCard extends StatelessWidget {
           TextSpan(
             children: [
               TextSpan(
-                text: due == null
+                text: displayDue == null
                     ? '无日期'
-                    : '截止 ${uiDay(due, now: now)} ${uiClock(due)}',
+                    : '截止 ${uiDay(displayDue, now: now)} ${uiClock(displayDue)}',
               ),
               if (hint != null)
                 TextSpan(

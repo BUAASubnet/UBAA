@@ -213,12 +213,23 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
     );
   }
 
+  bool _adjustMidnight = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _syncFilterScope();
     _tickerEnabled = TickerMode.of(context);
     _updateSigninTick();
+    final next = UiDisplayPreferencesScope.adjustMidnightDeadlineOf(context);
+    if (next != _adjustMidnight) {
+      final enabled = next && !_adjustMidnight;
+      _adjustMidnight = next;
+      // 开启 00:00 前移后，窗口末日次日 00:00 的截止事项需要纳入查询范围。
+      if (enabled && widget.visible && available && result != null) {
+        unawaited(load(silent: true));
+      }
+    }
   }
 
   AgendaService get service => widget.service!;
@@ -444,12 +455,16 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
         DateTime.utc(focusDate.year, focusDate.month),
       );
       final monthEnd = month.add(const Duration(days: 42));
+      final baseEnd = customRange ? to : (to.isAfter(monthEnd) ? to : monthEnd);
+      final queryEnd = _adjustMidnight
+          ? baseEnd.add(const Duration(days: 1))
+          : baseEnd;
       final value = await service.query(
         customRange
-            ? query(hidden: true, at: queryNow)
+            ? query(end: queryEnd, hidden: true, at: queryNow)
             : query(
                 start: from.isBefore(month) ? from : month,
-                end: to.isAfter(monthEnd) ? to : monthEnd,
+                end: queryEnd,
                 hidden: true,
                 at: queryNow,
               ),
@@ -654,15 +669,17 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
 
   Widget toolbar({required bool wide}) => _buildToolbar(wide: wide);
 
-  List<AgendaEntry> _visibleEntries(List<AgendaEntry> filtered) =>
-      filtered.where((entry) {
-        final date = agendaEntryDate(entry);
-        if (date == null) return true;
-        final end = agendaCachedEnd(entry), start = agendaCachedStart(entry);
-        return start != null && end != null
-            ? agendaOverlaps(start, end, from, to)
-            : !date.isBefore(from) && date.isBefore(to);
-      }).toList();
+  List<AgendaEntry> _visibleEntries(
+    List<AgendaEntry> filtered, {
+    required bool adjustMidnight,
+  }) => filtered.where((entry) {
+    final date = agendaEntryDate(entry, adjustMidnight: adjustMidnight);
+    if (date == null) return true;
+    final end = agendaCachedEnd(entry), start = agendaCachedStart(entry);
+    return start != null && end != null
+        ? agendaOverlaps(start, end, from, to)
+        : !date.isBefore(from) && date.isBefore(to);
+  }).toList();
 
   String get rangeLabel {
     if (mode == AgendaViewMode.month)
@@ -790,14 +807,25 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
         );
         final wide = constraints.maxWidth >= 1000 * scale;
         final detailPane = constraints.maxWidth >= 1420 * scale;
+        final adjustMidnight =
+            UiDisplayPreferencesScope.adjustMidnightDeadlineOf(context);
         final all = result?.entries ?? <AgendaEntry>[];
         final filtered = all.where(accepts).toList();
-        final visible = _visibleEntries(filtered);
+        final visible = _visibleEntries(
+          filtered,
+          adjustMidnight: adjustMidnight,
+        );
         final list = mode == AgendaViewMode.month
             ? visible
                   .where(
                     (e) =>
-                        agendaEntryDate(e) == null || agendaOnDay(e, focusDate),
+                        agendaEntryDate(e, adjustMidnight: adjustMidnight) ==
+                            null ||
+                        agendaOnDay(
+                          e,
+                          focusDate,
+                          adjustMidnight: adjustMidnight,
+                        ),
                   )
                   .toList()
             : visible;

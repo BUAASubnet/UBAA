@@ -51,11 +51,8 @@ Future<void> bootstrapUbaaHost({
   final recorder = HostTelemetryRecorder(diagnostics, startup: startup);
   final handlers = DartCrashHandlers.install(recorder.crash);
   unawaited(readDiagnosticVersion(diagnostics, information));
-  final (themeMode, accent, resolvedAppearance) = await readStartupAppearance(
-    preferences,
-    readThemeMode,
-    readAccent,
-  );
+  final (themeMode, accent, adjustMidnightDeadline, resolvedAppearance) =
+      await readStartupAppearance(preferences, readThemeMode, readAccent);
   if (resolvedAppearance) markStartupAppearanceResolved(diagnostics);
   final navigatorKey = GlobalKey<NavigatorState>();
   var stage = DiagnosticInitializationStage.sdk;
@@ -72,6 +69,7 @@ Future<void> bootstrapUbaaHost({
         media: _platformMedia(capabilities),
         initialThemeMode: themeMode,
         initialAccent: accent,
+        initialAdjustMidnightDeadline: adjustMidnightDeadline,
         preferenceValues: preferences,
         appInformation: information,
         navigatorKey: navigatorKey,
@@ -160,6 +158,7 @@ class UbaaAppHost extends StatefulWidget {
     this.bhpanFilePreviewer = const SystemBhpanFilePreviewer(),
     this.initialThemeMode = ThemeMode.system,
     this.initialAccent = UbaaAccent.blue,
+    this.initialAdjustMidnightDeadline = false,
     this.nativeThemeSync,
     this.telemetry,
     this.reminderStore,
@@ -198,6 +197,7 @@ class UbaaAppHost extends StatefulWidget {
   final BhpanFilePreviewer bhpanFilePreviewer;
   final ThemeMode initialThemeMode;
   final UbaaAccent initialAccent;
+  final bool initialAdjustMidnightDeadline;
   final NativeThemeSync? nativeThemeSync;
   final TelemetryClient? telemetry;
   final YgdkReminderStore? reminderStore;

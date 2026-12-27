@@ -50,6 +50,20 @@ String uiDay(DateTime t, {DateTime? now}) {
       : '${t.year}年${t.month}月${t.day}日';
 }
 
+/// 判断时刻是否为当日 00:00（秒与亚秒均为 0）。
+bool uiIsMidnight(DateTime time) =>
+    time.hour == 0 &&
+    time.minute == 0 &&
+    time.second == 0 &&
+    time.millisecond == 0 &&
+    time.microsecond == 0;
+
+/// 按偏好将 00:00 截止时间显示为前一天 23:59；仅用于展示，不改真实截止判定。
+DateTime uiDisplayDeadline(DateTime deadline, {bool adjustMidnight = false}) =>
+    adjustMidnight && uiIsMidnight(deadline)
+    ? deadline.subtract(const Duration(minutes: 1))
+    : deadline;
+
 /// 去掉秒并改成“11月8日 23:59”；无法解析时原样返回。
 String uiShortDateTime(String raw, {DateTime? now, DateTime? parsed}) {
   final trimmed = raw.trim();
@@ -57,6 +71,24 @@ String uiShortDateTime(String raw, {DateTime? now, DateTime? parsed}) {
   if (t == null) return trimmed;
   final day = _dateTime.hasMatch(trimmed) ? uiDay(t, now: now) : null;
   return [?day, if (_hasClock(trimmed)) uiClock(t)].join(' ');
+}
+
+/// 截止时间短格式：开启 [adjustMidnight] 且原时间带 00:00 钟点时显示为前一天 23:59。
+String uiShortDeadline(
+  String raw, {
+  DateTime? now,
+  DateTime? parsed,
+  bool adjustMidnight = false,
+}) {
+  final trimmed = raw.trim();
+  final t = parsed ?? uiParseCampusTime(trimmed, day: now);
+  if (t == null) return trimmed;
+  final hasClock = _hasClock(trimmed);
+  final display = hasClock
+      ? uiDisplayDeadline(t, adjustMidnight: adjustMidnight)
+      : t;
+  final day = _dateTime.hasMatch(trimmed) ? uiDay(display, now: now) : null;
+  return [?day, if (hasClock) uiClock(display)].join(' ');
 }
 
 /// 时间段：同一天只写一次日期，例如“11月7日 19:00–20:00”。
@@ -86,16 +118,22 @@ String? uiShortRange(
 }
 
 /// 截止提示：“已截止”“今天截止”“明天截止”“还有 N 天”。
-String? uiDeadlineHint(DateTime deadline, {DateTime? now}) {
+/// 逾期判定始终依据真实 [deadline]，日历天差按 [adjustMidnight] 显示日期计算。
+String? uiDeadlineHint(
+  DateTime deadline, {
+  DateTime? now,
+  bool adjustMidnight = false,
+}) {
   final current = now ?? uiCampusNow();
   if (!deadline.isAfter(current)) return '已截止';
+  final display = uiDisplayDeadline(deadline, adjustMidnight: adjustMidnight);
   final days = DateTime(
-    deadline.year,
-    deadline.month,
-    deadline.day,
+    display.year,
+    display.month,
+    display.day,
   ).difference(DateTime(current.year, current.month, current.day)).inDays;
   return switch (days) {
-    0 => '今天截止',
+    <= 0 => '今天截止',
     1 => '明天截止',
     _ => '还有 $days 天',
   };

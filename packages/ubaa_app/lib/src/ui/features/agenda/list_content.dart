@@ -104,8 +104,14 @@ List<Widget> agendaListSlivers({
   }
   final groups = <String, List<AgendaEntry>>{};
   final dates = <AgendaEntry, DateTime?>{};
+  final adjustMidnight = UiDisplayPreferencesScope.adjustMidnightDeadlineOf(
+    context,
+  );
   for (final entry in entries) {
-    final date = dates[entry] = agendaEntryDate(entry);
+    final date = dates[entry] = agendaEntryDate(
+      entry,
+      adjustMidnight: adjustMidnight,
+    );
     final overdue =
         !entry.completed &&
         entry.timing.kind == AgendaTimingKind.deadline &&
@@ -370,6 +376,12 @@ class AgendaEntryTile extends StatelessWidget {
         : entry.school?.statusLabel;
     final start = agendaCachedStart(entry), end = agendaCachedEnd(entry);
     final due = agendaCachedValue(entry.timing.due);
+    final displayDue = agendaDisplayDue(
+      entry,
+      adjustMidnight: UiDisplayPreferencesScope.adjustMidnightDeadlineOf(
+        context,
+      ),
+    );
     final ended =
         now != null &&
         (entry.completed ||
@@ -384,7 +396,10 @@ class AgendaEntryTile extends StatelessWidget {
             entry.school?.navigation.feature == AgendaFeature.exam);
     final (String top, String? bottom) = switch (entry.timing.kind) {
       AgendaTimingKind.allDay => ('全天', null),
-      AgendaTimingKind.deadline when due != null => (agendaHm(due), '截止'),
+      AgendaTimingKind.deadline when displayDue != null => (
+        agendaHm(displayDue),
+        '截止',
+      ),
       _ when start != null => (
         agendaHm(start),
         end == null ? null : agendaHm(end),

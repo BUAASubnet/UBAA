@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import '../../../theme.dart' show UiDisplayPreferencesScope;
 import '../calendar_values.dart';
 import 'entry_chip.dart';
 import '../format.dart';
@@ -25,11 +26,18 @@ class AgendaMonthGrid extends StatelessWidget {
   static const _chipHeight = 21.0;
 
   /// 格子够宽时在标题前加时刻；窄格只放标题。
-  String _label(AgendaEntry entry, {required bool timed}) {
+  String _label(
+    AgendaEntry entry, {
+    required bool timed,
+    required bool adjustMidnight,
+  }) {
     final title = agendaTitle(entry);
     if (!timed) return title;
     final start = switch (entry.timing.kind) {
-      AgendaTimingKind.deadline => agendaCachedValue(entry.timing.due),
+      AgendaTimingKind.deadline => agendaDisplayDue(
+        entry,
+        adjustMidnight: adjustMidnight,
+      ),
       AgendaTimingKind.period => agendaCachedValue(entry.timing.start),
       AgendaTimingKind.allDay || AgendaTimingKind.undated => null,
     };
@@ -40,6 +48,9 @@ class AgendaMonthGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final adjustMidnight = UiDisplayPreferencesScope.adjustMidnightDeadlineOf(
+      context,
+    );
     final month = DateTime.utc(date.year, date.month);
     final first = agendaWeekStart(month);
     final weeks =
@@ -48,7 +59,12 @@ class AgendaMonthGrid extends StatelessWidget {
             6) ~/
         7;
     final line = BorderSide(color: colors.outlineVariant.withValues(alpha: .6));
-    final byDay = agendaEntriesByDay(entries, first, weeks * 7);
+    final byDay = agendaEntriesByDay(
+      entries,
+      first,
+      weeks * 7,
+      adjustMidnight: adjustMidnight,
+    );
     final conflictIndex = AgendaCourseConflictIndex(allEntries);
     final selectedDay = agendaDay(date), todayDay = agendaDay(today);
     return Column(
@@ -122,9 +138,13 @@ class AgendaMonthGrid extends StatelessWidget {
     final colors = theme.colorScheme;
     final inMonth = day.month == date.month;
     final isToday = day == today, isSelected = day == selected;
+    final adjustMidnight = UiDisplayPreferencesScope.adjustMidnightDeadlineOf(
+      context,
+    );
     // 与列表一致：签到并入对应课程。
     final ordered = [
-      for (final entry in entries) (entry, agendaEntryDate(entry) ?? day),
+      for (final entry in entries)
+        (entry, agendaEntryDate(entry, adjustMidnight: adjustMidnight) ?? day),
     ]..sort((a, b) => a.$2.compareTo(b.$2));
     final items = [
       for (final (entry, _) in agendaAttachSignins(
@@ -198,6 +218,7 @@ class AgendaMonthGrid extends StatelessWidget {
                           label: _label(
                             entry,
                             timed: constraints.maxWidth >= 120,
+                            adjustMidnight: adjustMidnight,
                           ),
                           conflict: conflictIndex.forEntry(entry).isNotEmpty,
                           onTap: () => onOpen(entry),

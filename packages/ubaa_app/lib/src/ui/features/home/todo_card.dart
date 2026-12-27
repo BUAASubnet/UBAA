@@ -3,6 +3,7 @@ import 'package:ubaa_app/domain.dart';
 import '../../common/tag.dart';
 import '../../common/agenda_colors.dart';
 import '../../shared/feature_catalog.dart' show uiFeatureIcon;
+import '../../shared/when.dart' show uiClock, uiDisplayDeadline, uiIsMidnight;
 import '../coursework/signin_qr_button.dart';
 import '../../theme.dart';
 import 'todo_grid.dart' show HomeTodoGridScope;
@@ -76,8 +77,12 @@ class HomeTodoCard extends StatelessWidget {
             SigninPhase.completedOpen => item.statusLabel,
           };
     final subtitle = item.subtitle.trim();
+    final adjustMidnight = UiDisplayPreferencesScope.adjustMidnightDeadlineOf(
+      context,
+    );
     final remaining = uiHomeTodoRemaining(item, now);
     final urgent = uiHomeTodoUrgent(item, now);
+    final timeLabel = _displayTimeLabel(adjustMidnight: adjustMidnight);
     final stretch = HomeTodoGridScope.stretchOf(context);
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -120,7 +125,7 @@ class HomeTodoCard extends StatelessWidget {
                         const SizedBox(height: 2),
                       ],
                     ),
-                    _buildTimeText(theme, remaining, urgent),
+                    _buildTimeText(theme, timeLabel, remaining, urgent),
                   ],
                 ),
               ),
@@ -132,27 +137,47 @@ class HomeTodoCard extends StatelessWidget {
     );
   }
 
-  Widget _buildTimeText(ThemeData theme, String? remaining, bool urgent) =>
-      Text.rich(
-        TextSpan(
-          text: item.timeLabel,
-          children: [
-            if (remaining != null)
-              TextSpan(
-                text: ' · $remaining',
-                style: TextStyle(
-                  color: urgent ? null : theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
-          ],
-        ),
-        style: theme.textTheme.labelLarge?.copyWith(
-          color: urgent
-              ? UbaaTheme.warning(theme.colorScheme)
-              : theme.colorScheme.onPrimaryContainer,
-        ),
-      );
+  String _displayTimeLabel({required bool adjustMidnight}) {
+    final due = item.deadline;
+    if (due == null || !adjustMidnight || !uiIsMidnight(due)) {
+      return item.timeLabel;
+    }
+    final display = uiDisplayDeadline(due, adjustMidnight: true);
+    final date = DateTime.utc(display.year, display.month, display.day);
+    final today = DateTime.utc(now.year, now.month, now.day);
+    final prefix = switch (date.difference(today).inDays) {
+      0 => '今天',
+      1 => '明天',
+      _ => '${display.month}月${display.day}日',
+    };
+    return '$prefix ${uiClock(display)} 截止';
+  }
+
+  Widget _buildTimeText(
+    ThemeData theme,
+    String timeLabel,
+    String? remaining,
+    bool urgent,
+  ) => Text.rich(
+    TextSpan(
+      text: timeLabel,
+      children: [
+        if (remaining != null)
+          TextSpan(
+            text: ' · $remaining',
+            style: TextStyle(
+              color: urgent ? null : theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w400,
+            ),
+          ),
+      ],
+    ),
+    style: theme.textTheme.labelLarge?.copyWith(
+      color: urgent
+          ? UbaaTheme.warning(theme.colorScheme)
+          : theme.colorScheme.onPrimaryContainer,
+    ),
+  );
 
   Widget _buildMetaRow(
     ThemeData theme,

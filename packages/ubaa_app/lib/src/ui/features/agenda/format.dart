@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:ubaa_app/domain.dart';
 
+import '../../shared/when.dart' show uiDisplayDeadline;
+
 export 'package:ubaa_app/domain.dart'
     show
         campusDate,
@@ -62,11 +64,29 @@ String agendaSource(AgendaEntry e) => e.local != null
         AgendaFeature.cgyy => '研讨室',
         AgendaFeature.ygdk => '阳光打卡',
       };
-String agendaWhen(AgendaEntry e) => switch (e.timing.kind) {
+
+/// 按展示偏好返回日程截止时间（开启 [adjustMidnight] 且为 00:00 时返回前一天 23:59）。
+DateTime? agendaDisplayDue(AgendaEntry entry, {bool adjustMidnight = false}) {
+  final due = agendaCachedValue(entry.timing.due);
+  if (due == null) return null;
+  return entry.timing.kind == AgendaTimingKind.deadline
+      ? uiDisplayDeadline(due, adjustMidnight: adjustMidnight)
+      : due;
+}
+
+String agendaWhen(
+  AgendaEntry e, {
+  bool adjustMidnight = false,
+}) => switch (e.timing.kind) {
   AgendaTimingKind.undated => '无日期',
   AgendaTimingKind.allDay => '全天',
-  AgendaTimingKind.deadline =>
-    '${e.timing.due?.rfc3339.substring(11, 16) ?? '时间待定'} 截止',
+  AgendaTimingKind.deadline => switch (agendaDisplayDue(
+    e,
+    adjustMidnight: adjustMidnight,
+  )) {
+    final due? => '${agendaHm(due)} 截止',
+    null => '时间待定 截止',
+  },
   AgendaTimingKind.period => switch (e.timing.start) {
     null => '时间待定',
     final start =>

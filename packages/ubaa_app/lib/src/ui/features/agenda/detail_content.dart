@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import '../../theme.dart' show UiDisplayPreferencesScope;
 import 'calendar_values.dart';
 import 'format.dart';
 import '../../shared/dialogs/sheet.dart';
@@ -45,10 +46,10 @@ class _AgendaDetailContentState extends State<AgendaDetailContent> {
   late String note = savedNote;
   late bool editingNote = savedNote.isNotEmpty;
 
-  String when(AgendaEntry entry) {
+  String when(AgendaEntry entry, {required bool adjustMidnight}) {
     final start = agendaCachedStart(entry), end = agendaCachedEnd(entry);
     if (entry.timing.kind != AgendaTimingKind.period || start == null)
-      return agendaWhen(entry);
+      return agendaWhen(entry, adjustMidnight: adjustMidnight);
     return '${agendaHm(start)} — ${end == null ? '结束时间待定' : agendaHm(end)}';
   }
 
@@ -77,7 +78,10 @@ class _AgendaDetailContentState extends State<AgendaDetailContent> {
     final entry = widget.entry, school = entry.school;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final date = agendaEntryDate(entry);
+    final adjustMidnight = UiDisplayPreferencesScope.adjustMidnightDeadlineOf(
+      context,
+    );
+    final date = agendaEntryDate(entry, adjustMidnight: adjustMidnight);
     final course = entry.local?.content.courseName?.trim();
     final location = entry.local?.content.location ?? school?.location;
     final (weeks, teacher, other) = school == null
@@ -101,7 +105,7 @@ class _AgendaDetailContentState extends State<AgendaDetailContent> {
           icon: Icons.schedule,
           text: [
             date == null ? '无日期' : agendaMonthDayWeek(date),
-            when(entry),
+            when(entry, adjustMidnight: adjustMidnight),
           ].join(' · '),
         ),
         if (course != null && course.isNotEmpty)

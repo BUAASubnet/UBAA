@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../../shared/dialogs/sheet.dart' show showUiSheet, UiSheetBody;
+import '../../../theme.dart' show UiDisplayPreferencesScope;
 import '../format.dart';
 import '../list_content.dart' show agendaSourceColor;
 
@@ -29,11 +30,14 @@ class AgendaEntryChip extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final source = agendaSourceColor(entry, colors);
+    final adjustMidnight = UiDisplayPreferencesScope.adjustMidnightDeadlineOf(
+      context,
+    );
     return Padding(
       padding: const EdgeInsets.all(1),
       child: Tooltip(
         message:
-            '${agendaTitle(entry)} · ${agendaWhen(entry)}${conflict ? ' · 与课程重叠' : ''}',
+            '${agendaTitle(entry)} · ${agendaWhen(entry, adjustMidnight: adjustMidnight)}${conflict ? ' · 与课程重叠' : ''}',
         child: Material(
           color: Color.alphaBlend(
             source.withValues(alpha: entry.completed ? .1 : .22),
@@ -95,7 +99,13 @@ Future<void> showAgendaEntryList(
             color: agendaSourceColor(entry, Theme.of(sheet).colorScheme),
           ),
           title: Text(agendaTitle(entry)),
-          subtitle: Text(agendaWhen(entry)),
+          subtitle: Text(
+            agendaWhen(
+              entry,
+              adjustMidnight:
+                  UiDisplayPreferencesScope.adjustMidnightDeadlineOf(sheet),
+            ),
+          ),
           onTap: () {
             Navigator.pop(sheet);
             onOpen(entry);

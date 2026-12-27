@@ -6,7 +6,12 @@ import '../../common/detail_fields.dart' show DetailField;
 import '../../common/tag.dart';
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/when.dart'
-    show uiCampusNow, uiDeadlineHint, uiParseCampusTime, uiShortDateTime;
+    show
+        uiCampusNow,
+        uiDeadlineHint,
+        uiParseCampusTime,
+        uiShortDateTime,
+        uiShortDeadline;
 import '../../write_callbacks.dart'
     show SpocSubmitFilePicker, SpocSubmitStarter;
 import '../course_hub/entries.dart';
@@ -243,8 +248,11 @@ class AssignmentCard extends StatelessWidget {
     final canOpen = onTap != null;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final adjustMidnight = UiDisplayPreferencesScope.adjustMidnightDeadlineOf(
+      context,
+    );
     final (:label, :tone, :deadline, :now, :hint, :overdue, :dueSoon) =
-        _cardStatus(state, statusText, due);
+        _cardStatus(state, statusText, due, adjustMidnight: adjustMidnight);
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: scheme.onSurfaceVariant,
     );
@@ -298,7 +306,7 @@ class AssignmentCard extends StatelessWidget {
                     TextSpan(
                       text: uiNonBlank(due) == null
                           ? '截止时间未提供'
-                          : '截止 ${uiShortDateTime(due!, now: now, parsed: deadline)}',
+                          : '截止 ${uiShortDeadline(due!, now: now, parsed: deadline, adjustMidnight: adjustMidnight)}',
                     ),
                     if (hint != null)
                       TextSpan(
@@ -339,7 +347,12 @@ class AssignmentCard extends StatelessWidget {
     bool overdue,
     bool dueSoon,
   })
-  _cardStatus(_CardSubmissionState state, String status, String? due) {
+  _cardStatus(
+    _CardSubmissionState state,
+    String status,
+    String? due, {
+    required bool adjustMidnight,
+  }) {
     final label = switch (state) {
       _CardSubmissionState.submitted =>
         agendaCompleted == false ? '本地待办' : '已提交',
@@ -351,7 +364,9 @@ class AssignmentCard extends StatelessWidget {
     };
     final deadline = uiParseCampusTime(due);
     final now = uiCampusNow();
-    final hint = deadline == null ? null : uiDeadlineHint(deadline, now: now);
+    final hint = deadline == null
+        ? null
+        : uiDeadlineHint(deadline, now: now, adjustMidnight: adjustMidnight);
     final pending =
         agendaCompleted != true &&
         (agendaCompleted == false || state != _CardSubmissionState.submitted);
@@ -531,7 +546,13 @@ class SpocAssignmentDetailContent extends StatelessWidget {
             label: '截止时间',
             value: uiNonBlank(detail.dueTime) == null
                 ? '未知'
-                : uiShortDateTime(detail.dueTime!),
+                : uiShortDeadline(
+                    detail.dueTime!,
+                    adjustMidnight:
+                        UiDisplayPreferencesScope.adjustMidnightDeadlineOf(
+                          context,
+                        ),
+                  ),
           ),
           if (uiNonBlank(detail.score) case final score?)
             DetailField(label: '分值', value: score),
@@ -619,7 +640,13 @@ class JudgeAssignmentDetailContent extends StatelessWidget {
           label: '截止时间',
           value: uiNonBlank(detail.dueTime) == null
               ? '未知'
-              : uiShortDateTime(detail.dueTime!),
+              : uiShortDeadline(
+                  detail.dueTime!,
+                  adjustMidnight:
+                      UiDisplayPreferencesScope.adjustMidnightDeadlineOf(
+                        context,
+                      ),
+                ),
         ),
         if (detail.totalProblems > 0)
           DetailField(

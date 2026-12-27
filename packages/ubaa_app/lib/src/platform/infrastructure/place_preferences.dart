@@ -139,6 +139,8 @@ final class ThemePreferenceStore {
   final PreferenceValues _values;
   static const _key = 'flutter.ubaa.preferences.theme';
   static const _accentKey = 'flutter.ubaa.preferences.accent';
+  static const _adjustMidnightDeadlineKey =
+      'flutter.ubaa.preferences.adjust_midnight_deadline';
   static const _modes = {'system', 'light', 'dark'};
   // 平台层不认识具体预设，只校验标识形状；未知预设由界面回落默认。
   static final _accentName = RegExp(r'^[a-z]{1,32}$');
@@ -175,6 +177,19 @@ final class ThemePreferenceStore {
     }
     return _enqueue(_accentKey, name);
   }
+
+  /// 是否将 00:00 截止时间按前一天 23:59 显示；缺失或异常时默认关闭。
+  Future<bool> readAdjustMidnightDeadline() async {
+    try {
+      return await _values.read(_adjustMidnightDeadlineKey) == 'true';
+    } on Exception catch (error) {
+      debugPrint('adjustMidnightDeadline read failed: ${error.runtimeType}');
+      return false;
+    }
+  }
+
+  Future<void> writeAdjustMidnightDeadline(bool value) =>
+      _enqueue(_adjustMidnightDeadlineKey, value ? 'true' : 'false');
 
   Future<void> _enqueue(String key, String value) {
     final next = _tail.then((_) => _values.write(key, value));

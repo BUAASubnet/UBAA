@@ -44,7 +44,7 @@ enum UbaaAccent {
   }
 }
 
-/// 设备外观偏好与修改回调：宿主持有并保存，设置页只展示和回调。
+/// 设备外观与展示偏好与修改回调：宿主持有并保存，设置页只展示和回调。
 @immutable
 class UiAppearanceSettings {
   const UiAppearanceSettings({
@@ -52,11 +52,36 @@ class UiAppearanceSettings {
     this.onThemeModeChanged,
     this.accent = UbaaAccent.blue,
     this.onAccentChanged,
+    this.adjustMidnightDeadline = false,
+    this.onAdjustMidnightDeadlineChanged,
   });
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode>? onThemeModeChanged;
   final UbaaAccent accent;
   final ValueChanged<UbaaAccent>? onAccentChanged;
+  final bool adjustMidnightDeadline;
+  final ValueChanged<bool>? onAdjustMidnightDeadlineChanged;
+}
+
+/// 向界面子树提供展示偏好（例如将 00:00 截止时间显示为前一天 23:59）。
+class UiDisplayPreferencesScope extends InheritedWidget {
+  const UiDisplayPreferencesScope({
+    super.key,
+    required this.adjustMidnightDeadline,
+    required super.child,
+  });
+
+  final bool adjustMidnightDeadline;
+
+  static bool adjustMidnightDeadlineOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<UiDisplayPreferencesScope>()
+          ?.adjustMidnightDeadline ??
+      false;
+
+  @override
+  bool updateShouldNotify(UiDisplayPreferencesScope oldWidget) =>
+      adjustMidnightDeadline != oldWidget.adjustMidnightDeadline;
 }
 
 /// 共享 Material 3 设计变量；宿主选择亮度与主题色，不在此持久化偏好。
