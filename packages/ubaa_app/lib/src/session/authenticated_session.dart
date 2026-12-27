@@ -164,6 +164,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
       return await mailService.setCredential(
         email: saved.email,
         password: saved.password,
+        aliases: saved.aliases,
       );
     } on Object {
       // 邮箱凭据读取或恢复失败不影响校园登录与离线基线。

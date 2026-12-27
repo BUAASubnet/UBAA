@@ -496,9 +496,14 @@ final class _Mail implements MailService {
   Future<MailBindingStatus> setCredential({
     required String email,
     required String password,
+    List<String> aliases = const [],
   }) => scope.run(
     DiagnosticOperation.mailBind,
-    () => service.setCredential(email: email, password: password),
+    () => service.setCredential(
+      email: email,
+      password: password,
+      aliases: aliases,
+    ),
   );
 
   @override
@@ -508,6 +513,24 @@ final class _Mail implements MailService {
   }) => scope.write(
     DiagnosticOperation.mailBind,
     () => service.verifyAndBind(email: email, password: password),
+  );
+
+  @override
+  Future<MailBindingStatus> addAlias({
+    required int bindingEpoch,
+    required String alias,
+  }) => scope.write(
+    DiagnosticOperation.mailBind,
+    () => service.addAlias(bindingEpoch: bindingEpoch, alias: alias),
+  );
+
+  @override
+  Future<MailBindingStatus> removeAlias({
+    required int bindingEpoch,
+    required String alias,
+  }) => scope.write(
+    DiagnosticOperation.mailBind,
+    () => service.removeAlias(bindingEpoch: bindingEpoch, alias: alias),
   );
 
   @override

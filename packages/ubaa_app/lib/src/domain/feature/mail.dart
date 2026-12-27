@@ -40,16 +40,29 @@ export 'package:ubaa_bindings/ubaa_bindings.dart'
 abstract interface class MailService {
   Future<MailBindingStatus> bindingStatus();
 
-  /// 恢复当前账号安全存储中的专用密码到 Core 内存，不发起网络请求也不清缓存。
+  /// 恢复当前账号安全存储中的专用密码与已验证别名到 Core 内存，不发起网络请求也不清缓存。
   Future<MailBindingStatus> setCredential({
     required String email,
     required String password,
+    List<String> aliases = const [],
   });
 
   /// 验证专用密码并绑定邮箱，成功后递增 `bindingEpoch`。
   Future<MailBindingStatus> verifyAndBind({
     required String email,
     required String password,
+  });
+
+  /// 使用当前已保存专用密码验证并添加一个同账号北航邮箱别名。
+  Future<MailBindingStatus> addAlias({
+    required int bindingEpoch,
+    required String alias,
+  });
+
+  /// 移除一个已保存的北航邮箱别名。
+  Future<MailBindingStatus> removeAlias({
+    required int bindingEpoch,
+    required String alias,
   });
 
   /// 清除 Core 内存中的邮箱专用密码与正文 LRU，递增 `bindingEpoch`。

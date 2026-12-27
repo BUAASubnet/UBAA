@@ -480,7 +480,11 @@ final class HostFeatureAccess {
         if (credentials != null) {
           try {
             await credentials.save(
-              MailCredential(email: email, password: password),
+              MailCredential(
+                email: status.email ?? email,
+                password: password,
+                aliases: status.aliases,
+              ),
             );
           } on Object catch (error, stack) {
             try {
@@ -506,6 +510,100 @@ final class HostFeatureAccess {
           }
         }
         return status;
+      },
+      addAlias: (alias) async {
+        _auth.checkCurrent();
+        final current = await service.bindingStatus();
+        final status = await service.addAlias(
+          bindingEpoch: current.bindingEpoch,
+          alias: alias,
+        );
+        final credentials = _auth.mailCredentials;
+        if (credentials != null) {
+          try {
+            await credentials.updateAliases(status.aliases);
+          } on Object catch (error, stack) {
+            final normalizedAlias = alias.trim().toLowerCase();
+            final existedBefore = current.aliases.any(
+              (item) => item.trim().toLowerCase() == normalizedAlias,
+            );
+            if (!existedBefore) {
+              try {
+                await service.removeAlias(
+                  bindingEpoch: status.bindingEpoch,
+                  alias: alias,
+                );
+              } on Object {
+                // 尽力回滚 Core 内存中的新增别名，避免与安全存储不一致。
+              }
+            }
+            if (error is UiError) rethrow;
+            Error.throwWithStackTrace(
+              error is LocalAccountConflict
+                  ? const UiError(
+                      code: UbaaErrorCode.operationConflict,
+                      title: '账号状态已变化',
+                      message: '当前账号状态已变化，请刷新后重试',
+                    )
+                  : const UiError(
+                      code: UbaaErrorCode.internalError,
+                      title: '保存邮箱别名失败',
+                      message: '别名验证已通过，但无法写入本机安全存储，请稍后重试',
+                    ),
+              stack,
+            );
+          }
+        }
+        return status;
+      },
+      removeAlias: (alias) async {
+        _auth.checkCurrent();
+        final normalized = normalizeBuaaMailAddress(alias) ?? alias.trim();
+        final current = await service.bindingStatus();
+        final credentials = _auth.mailCredentials;
+        final nextAliases = current.aliases
+            .where((item) => item.toLowerCase() != normalized.toLowerCase())
+            .toList(growable: false);
+        var persisted = false;
+        if (current.bound &&
+            credentials != null &&
+            nextAliases.length != current.aliases.length) {
+          try {
+            await credentials.updateAliases(nextAliases);
+            persisted = true;
+          } on Object catch (error, stack) {
+            if (error is UiError) rethrow;
+            Error.throwWithStackTrace(
+              error is LocalAccountConflict
+                  ? const UiError(
+                      code: UbaaErrorCode.operationConflict,
+                      title: '账号状态已变化',
+                      message: '当前账号状态已变化，请刷新后重试',
+                    )
+                  : const UiError(
+                      code: UbaaErrorCode.internalError,
+                      title: '更新邮箱别名失败',
+                      message: '无法将别名变更写入本机安全存储，请稍后重试',
+                    ),
+              stack,
+            );
+          }
+        }
+        try {
+          return await service.removeAlias(
+            bindingEpoch: current.bindingEpoch,
+            alias: normalized,
+          );
+        } on Object {
+          if (persisted && credentials != null) {
+            try {
+              await credentials.updateAliases(current.aliases);
+            } on Object {
+              // 尽力回滚安全存储别名列表。
+            }
+          }
+          rethrow;
+        }
       },
       unbind: () async {
         _auth.checkCurrent();
@@ -559,6 +657,10 @@ final class HostFeatureAccess {
         () => _auth.isActive,
       ).select(name, isCurrent),
       defaultEmail: defaultMailAddressForUser(_session.user.value),
+      defaultSenderName: switch (_session.user.value?.displayName?.trim()) {
+        final name? when name.isNotEmpty => name,
+        _ => null,
+      },
       onMailboxMutated: () {
         if (_auth.isActive) {
           _auth.store.campusMetrics.markStale();

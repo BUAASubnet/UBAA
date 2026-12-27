@@ -30,13 +30,25 @@ void main() {
     const cred = MailCredential(
       email: '20260001@buaa.edu.cn',
       password: 'fixture-app-password',
+      aliases: ['alice@buaa.edu.cn'],
     );
     expect(cred.toString(), isNot(contains('fixture-app-password')));
     expect(cred.toString(), isNot(contains('20260001')));
+    expect(cred.toString(), isNot(contains('alice@buaa.edu.cn')));
     expect(store.toString(), isNot(contains(accountId)));
 
     await store.save(cred);
     expect(await store.read(), cred);
+
+    await store.updateAliases(['alice@buaa.edu.cn', 'bob@buaa.edu.cn']);
+    expect(
+      await store.read(),
+      const MailCredential(
+        email: '20260001@buaa.edu.cn',
+        password: 'fixture-app-password',
+        aliases: ['alice@buaa.edu.cn', 'bob@buaa.edu.cn'],
+      ),
+    );
     expect(
       await materials.read(LocalAccountStateStore.mailCredentialKey(accountId)),
       isNotNull,
@@ -124,7 +136,44 @@ void main() {
     await expectLater(store.clear(), throwsA(isA<SecureMaterialException>()));
   });
 
-  test('AppSession 冷启动恢复邮箱凭据且退号时清除凭据、Core 内存与 WebView 数据', () async {
+  test('MailCredentialStore 兼容不含 aliases 字段的旧版 JSON 记录', () async {
+    final root = await Directory.systemTemp.createTemp('mail-legacy-json-');
+    addTearDown(() => root.delete(recursive: true));
+    final transport = _MemoryMaterialTransport();
+    final materials = SecureMaterialStore(
+      transport: transport,
+      configDirectory: root.path,
+    );
+    await materials.probe();
+
+    final accounts = LocalAccountStateStore(materials);
+    final activated = await accounts.activate(
+      '20260005',
+      retainSession: true,
+      directory: root.path,
+    );
+    final accountId = activated.owner!.id;
+    final snapshot = (await accounts.capture())!;
+    final store = MailCredentialStore.fromSnapshot(accounts, snapshot);
+
+    // 写入旧版本 JSON（不含 aliases 字段）
+    await materials.write(
+      LocalAccountStateStore.mailCredentialKey(accountId),
+      '{"email":"20260005@buaa.edu.cn","password":"legacy-app-password"}',
+    );
+    final loaded = await store.read();
+    expect(
+      loaded,
+      const MailCredential(
+        email: '20260005@buaa.edu.cn',
+        password: 'legacy-app-password',
+        aliases: [],
+      ),
+    );
+    expect(loaded!.aliases, isEmpty);
+  });
+
+  test('AppSession 冷启动恢复邮箱凭据与别名且退号时清除凭据、Core 内存与 WebView 数据', () async {
     final root = await Directory.systemTemp.createTemp('mail-session-');
     addTearDown(() => root.delete(recursive: true));
     final transport = _MemoryMaterialTransport();
@@ -143,8 +192,9 @@ void main() {
     final snap = (await accounts.capture())!;
     await MailCredentialStore.fromSnapshot(accounts, snap).save(
       const MailCredential(
-        email: 'alias@buaa.edu.cn',
+        email: '20260002@buaa.edu.cn',
         password: 'fixture-secret-pwd',
+        aliases: ['alias@buaa.edu.cn'],
       ),
     );
 
@@ -163,9 +213,10 @@ void main() {
 
     await session.bootstrap(triggerStartupRevalidation: false);
     expect(session.phase.value, AppPhase.home);
-    expect(fakeMail.restoredCredentials, [
-      (email: 'alias@buaa.edu.cn', password: 'fixture-secret-pwd'),
-    ]);
+    expect(fakeMail.restoredCredentials, hasLength(1));
+    expect(fakeMail.restoredCredentials.single.email, '20260002@buaa.edu.cn');
+    expect(fakeMail.restoredCredentials.single.password, 'fixture-secret-pwd');
+    expect(fakeMail.restoredCredentials.single.aliases, ['alias@buaa.edu.cn']);
 
     var webViewCleared = 0;
     session.authenticated!.clearPlatformState = () async {
@@ -203,10 +254,12 @@ final class _MemoryMaterialTransport implements SecureMaterialTransport {
 
 final class _RecordingMailService implements MailService {
   MailBindingStatus _status = const MailBindingStatus(
+    aliases: [],
     bound: false,
     bindingEpoch: 0,
   );
-  final List<({String email, String password})> restoredCredentials = [];
+  final List<({String email, String password, List<String> aliases})>
+  restoredCredentials = [];
   int clearCalls = 0;
 
   @override
@@ -216,9 +269,15 @@ final class _RecordingMailService implements MailService {
   Future<MailBindingStatus> setCredential({
     required String email,
     required String password,
+    List<String> aliases = const [],
   }) async {
-    restoredCredentials.add((email: email, password: password));
+    restoredCredentials.add((
+      email: email,
+      password: password,
+      aliases: List<String>.of(aliases),
+    ));
     _status = MailBindingStatus(
+      aliases: List<String>.of(aliases),
       bound: true,
       email: email,
       bindingEpoch: _status.bindingEpoch + 1,
@@ -230,6 +289,7 @@ final class _RecordingMailService implements MailService {
   Future<MailBindingStatus> clearCredential() async {
     clearCalls++;
     _status = MailBindingStatus(
+      aliases: const [],
       bound: false,
       bindingEpoch: _status.bindingEpoch + 1,
     );

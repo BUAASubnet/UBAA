@@ -65,8 +65,14 @@ final class LiveMailService implements MailService {
   Future<MailBindingStatus> setCredential({
     required String email,
     required String password,
-  }) =>
-      _call(() => _client.mailSetCredential(email: email, password: password));
+    List<String> aliases = const [],
+  }) => _call(
+    () => _client.mailSetCredential(
+      email: email,
+      password: password,
+      aliases: aliases,
+    ),
+  );
 
   @override
   Future<MailBindingStatus> verifyAndBind({
@@ -74,6 +80,22 @@ final class LiveMailService implements MailService {
     required String password,
   }) =>
       _call(() => _client.mailVerifyAndBind(email: email, password: password));
+
+  @override
+  Future<MailBindingStatus> addAlias({
+    required int bindingEpoch,
+    required String alias,
+  }) => _call(
+    () => _client.mailAddAlias(bindingEpoch: bindingEpoch, alias: alias),
+  );
+
+  @override
+  Future<MailBindingStatus> removeAlias({
+    required int bindingEpoch,
+    required String alias,
+  }) => _call(
+    () => _client.mailRemoveAlias(bindingEpoch: bindingEpoch, alias: alias),
+  );
 
   @override
   Future<MailBindingStatus> clearCredential() =>

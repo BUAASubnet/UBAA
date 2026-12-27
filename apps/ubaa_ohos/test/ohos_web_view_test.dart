@@ -43,6 +43,7 @@ void main() {
     await pumpEventQueue();
 
     expect(fakeController.javaScriptMode, JavaScriptMode.unrestricted);
+    expect(fakeController.userAgents, isEmpty);
     expect(fakeController.loadedUris, [initialUrl]);
 
     capturedDelegate!.onPageStarted?.call('https://mail.buaa.edu.cn/');
@@ -73,6 +74,56 @@ void main() {
     expect(await controller.currentUrl(), isNull);
   });
 
+  test('传入 userAgent 时先调用 setUserAgent 再调用 loadRequest，未传时不调用', () async {
+    final withUaController = _FakeWebViewController();
+    final capabilityWithUa = OhosWebViewCapability(
+      createWebViewController: () => withUaController,
+      createNavigationDelegate:
+          ({
+            onPageStarted,
+            onPageFinished,
+            onProgress,
+            onWebResourceError,
+            onUrlChange,
+          }) => _FakeNavigationDelegate(),
+    );
+
+    const desktopUa = 'Desktop-Test-UA/1.0';
+    final url = Uri.https('mail.buaa.edu.cn', '/');
+    capabilityWithUa.createController(initialUrl: url, userAgent: desktopUa);
+    await pumpEventQueue();
+
+    expect(withUaController.userAgents, [desktopUa]);
+    expect(withUaController.initSequence, [
+      'setJavaScriptMode',
+      'setNavigationDelegate',
+      'setUserAgent:$desktopUa',
+      'loadRequest:$url',
+    ]);
+
+    final withoutUaController = _FakeWebViewController();
+    final capabilityWithoutUa = OhosWebViewCapability(
+      createWebViewController: () => withoutUaController,
+      createNavigationDelegate:
+          ({
+            onPageStarted,
+            onPageFinished,
+            onProgress,
+            onWebResourceError,
+            onUrlChange,
+          }) => _FakeNavigationDelegate(),
+    );
+    capabilityWithoutUa.createController(initialUrl: url);
+    await pumpEventQueue();
+
+    expect(withoutUaController.userAgents, isEmpty);
+    expect(withoutUaController.initSequence, [
+      'setJavaScriptMode',
+      'setNavigationDelegate',
+      'loadRequest:$url',
+    ]);
+  });
+
   test('OhosWebViewCapability.clearAllData 清理 Cookie、缓存与本地存储', () async {
     final fakeController = _FakeWebViewController();
     final fakeCookies = _FakeCookieManager();
@@ -90,6 +141,8 @@ void main() {
 
 final class _FakeWebViewController extends Fake implements WebViewController {
   JavaScriptMode? javaScriptMode;
+  final List<String?> userAgents = [];
+  final List<String> initSequence = [];
   final List<Uri> loadedUris = [];
   final List<String> executedScripts = [];
   int cacheCleared = 0;
@@ -98,10 +151,19 @@ final class _FakeWebViewController extends Fake implements WebViewController {
   @override
   Future<void> setJavaScriptMode(JavaScriptMode mode) async {
     javaScriptMode = mode;
+    initSequence.add('setJavaScriptMode');
   }
 
   @override
-  Future<void> setNavigationDelegate(NavigationDelegate delegate) async {}
+  Future<void> setNavigationDelegate(NavigationDelegate delegate) async {
+    initSequence.add('setNavigationDelegate');
+  }
+
+  @override
+  Future<void> setUserAgent(String? userAgent) async {
+    userAgents.add(userAgent);
+    initSequence.add('setUserAgent:$userAgent');
+  }
 
   @override
   Future<void> loadRequest(
@@ -111,6 +173,7 @@ final class _FakeWebViewController extends Fake implements WebViewController {
     Uint8List? body,
   }) async {
     loadedUris.add(uri);
+    initSequence.add('loadRequest:$uri');
   }
 
   @override

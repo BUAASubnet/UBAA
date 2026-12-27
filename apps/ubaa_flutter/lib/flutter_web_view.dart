@@ -46,6 +46,7 @@ final class FlutterWebViewCapability implements PlatformWebViewCapability {
   @override
   PlatformWebViewController createController({
     required Uri initialUrl,
+    String? userAgent,
     ValueChanged<String>? onPageStarted,
     ValueChanged<String>? onPageFinished,
     ValueChanged<String>? onUrlChanged,
@@ -54,6 +55,7 @@ final class FlutterWebViewCapability implements PlatformWebViewCapability {
   }) => _FlutterWebViewController(
     controller: (createWebViewController ?? WebViewController.new)(),
     initialUrl: initialUrl,
+    userAgent: userAgent,
     createNavigationDelegate:
         createNavigationDelegate ?? _defaultNavigationDelegate,
     buildWidget: buildWebViewWidget ?? _defaultWebViewWidget,
@@ -116,6 +118,7 @@ final class _FlutterWebViewController implements PlatformWebViewController {
   _FlutterWebViewController({
     required this._controller,
     required Uri initialUrl,
+    String? userAgent,
     required WebViewNavigationDelegateFactory createNavigationDelegate,
     required this._buildWidget,
     this._onPageStarted,
@@ -124,7 +127,7 @@ final class _FlutterWebViewController implements PlatformWebViewController {
     this._onProgress,
     this._onWebResourceError,
   }) {
-    unawaited(_initialize(initialUrl, createNavigationDelegate));
+    unawaited(_initialize(initialUrl, userAgent, createNavigationDelegate));
   }
 
   final WebViewController _controller;
@@ -138,6 +141,7 @@ final class _FlutterWebViewController implements PlatformWebViewController {
 
   Future<void> _initialize(
     Uri initialUrl,
+    String? userAgent,
     WebViewNavigationDelegateFactory createNavigationDelegate,
   ) async {
     try {
@@ -169,6 +173,10 @@ final class _FlutterWebViewController implements PlatformWebViewController {
       );
       await _controller.setNavigationDelegate(delegate);
       if (_disposed) return;
+      if (userAgent != null && userAgent.isNotEmpty) {
+        await _controller.setUserAgent(userAgent);
+        if (_disposed) return;
+      }
       await _controller.loadRequest(initialUrl);
     } on Object catch (error) {
       if (!_disposed) {

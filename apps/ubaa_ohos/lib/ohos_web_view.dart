@@ -37,6 +37,7 @@ final class OhosWebViewCapability implements PlatformWebViewCapability {
   @override
   PlatformWebViewController createController({
     required Uri initialUrl,
+    String? userAgent,
     ValueChanged<String>? onPageStarted,
     ValueChanged<String>? onPageFinished,
     ValueChanged<String>? onUrlChanged,
@@ -45,6 +46,7 @@ final class OhosWebViewCapability implements PlatformWebViewCapability {
   }) => _OhosWebViewController(
     controller: (createWebViewController ?? WebViewController.new)(),
     initialUrl: initialUrl,
+    userAgent: userAgent,
     createNavigationDelegate:
         createNavigationDelegate ?? _defaultNavigationDelegate,
     buildWidget: buildWebViewWidget ?? _defaultWebViewWidget,
@@ -107,6 +109,7 @@ final class _OhosWebViewController implements PlatformWebViewController {
   _OhosWebViewController({
     required this._controller,
     required Uri initialUrl,
+    String? userAgent,
     required OhosWebViewNavigationDelegateFactory createNavigationDelegate,
     required this._buildWidget,
     this._onPageStarted,
@@ -115,7 +118,7 @@ final class _OhosWebViewController implements PlatformWebViewController {
     this._onProgress,
     this._onWebResourceError,
   }) {
-    unawaited(_initialize(initialUrl, createNavigationDelegate));
+    unawaited(_initialize(initialUrl, userAgent, createNavigationDelegate));
   }
 
   final WebViewController _controller;
@@ -129,6 +132,7 @@ final class _OhosWebViewController implements PlatformWebViewController {
 
   Future<void> _initialize(
     Uri initialUrl,
+    String? userAgent,
     OhosWebViewNavigationDelegateFactory createNavigationDelegate,
   ) async {
     try {
@@ -160,6 +164,10 @@ final class _OhosWebViewController implements PlatformWebViewController {
       );
       await _controller.setNavigationDelegate(delegate);
       if (_disposed) return;
+      if (userAgent != null && userAgent.isNotEmpty) {
+        await _controller.setUserAgent(userAgent);
+        if (_disposed) return;
+      }
       await _controller.loadRequest(initialUrl);
     } on Object catch (error) {
       if (!_disposed) {

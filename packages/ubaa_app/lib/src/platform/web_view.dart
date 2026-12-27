@@ -11,6 +11,7 @@ abstract interface class PlatformWebViewCapability {
   /// 创建并初始化一个内嵌 WebView 控制器，开始加载 [initialUrl]。
   PlatformWebViewController createController({
     required Uri initialUrl,
+    String? userAgent,
     ValueChanged<String>? onPageStarted,
     ValueChanged<String>? onPageFinished,
     ValueChanged<String>? onUrlChanged,
@@ -59,6 +60,7 @@ final class UnavailableWebViewCapability implements PlatformWebViewCapability {
   @override
   PlatformWebViewController createController({
     required Uri initialUrl,
+    String? userAgent,
     ValueChanged<String>? onPageStarted,
     ValueChanged<String>? onPageFinished,
     ValueChanged<String>? onUrlChanged,
