@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/chip_strip.dart';
 import '../../common/search_field.dart';
 import '../../common/state_panel.dart';
 import '../../shared/app_bar_slot.dart'
     show UiUtilitySyncScope, UiUtilitySyncState;
-import '../../shared/create_button.dart' show ubaaPositionedCreateButton;
+import '../../shared/create_button.dart'
+    show ubaaCreateButton, ubaaCreateButtonMargin;
 import '../../shared/dialogs/confirmation.dart' show uiConfirmIrreversible;
 import '../../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
@@ -120,6 +122,18 @@ class _MailInboxPageState extends State<MailInboxPage> {
     if (found != null) return mailFolderTitle(found);
     return _currentFolder.toUpperCase() == 'INBOX' ? '收件箱' : _currentFolder;
   }
+
+  List<MailFolder> get _displayFolders => _folders.isNotEmpty
+      ? _folders
+      : [
+          MailFolder(
+            name: _currentFolder,
+            displayName: _activeFolderLabel,
+            kind: _currentKind,
+            unreadCount: 0,
+            totalCount: _items.length,
+          ),
+        ];
 
   Future<void> _initialLoad() async {
     final revision = ++_revision;
@@ -312,73 +326,143 @@ class _MailInboxPageState extends State<MailInboxPage> {
   }
 
   Future<void> _openFolderSheet() async {
-    final folders = _folders.isNotEmpty
-        ? _folders
-        : [
-            MailFolder(
-              name: _currentFolder,
-              displayName: _activeFolderLabel,
-              kind: _currentKind,
-              unreadCount: 0,
-              totalCount: _items.length,
-            ),
-          ];
+    final folders = _displayFolders;
     final selected = await showUiSheet<MailFolder>(
       context,
       builder: (sheetContext) {
         final theme = Theme.of(sheetContext);
         final colors = theme.colorScheme;
         return UiSheetBody(
-          title: '选择文件夹',
-          subtitle: widget.binding.email,
+          title: '全部文件夹',
+          subtitle: _binding.email,
           children: [
-            for (final folder in folders)
-              ListTile(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+            for (final (index, folder) in folders.indexed)
+              DecoratedBox(
+                decoration: UbaaTheme.groupedRowDecoration(
+                  colors,
+                  first: index == 0,
+                  last: index == folders.length - 1,
                 ),
-                selected: folder.name == _currentFolder,
-                leading: Icon(mailFolderIcon(folder.kind)),
-                title: Text(mailFolderTitle(folder)),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (folder.unreadCount > 0)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.primaryContainer,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '${folder.unreadCount}',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.onPrimaryContainer,
-                            fontWeight: FontWeight.w600,
+                child: Material(
+                  color: folder.name == _currentFolder
+                      ? colors.primaryContainer.withValues(alpha: 0.45)
+                      : Colors.transparent,
+                  borderRadius: UbaaTheme.groupedRowRadius(
+                    first: index == 0,
+                    last: index == folders.length - 1,
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    selected: folder.name == _currentFolder,
+                    leading: Icon(
+                      mailFolderIcon(folder.kind),
+                      color: folder.name == _currentFolder
+                          ? colors.primary
+                          : colors.onSurfaceVariant,
+                    ),
+                    title: Text(
+                      mailFolderTitle(folder),
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: folder.name == _currentFolder
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (folder.unreadCount > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.primaryContainer,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '${folder.unreadCount}',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colors.onPrimaryContainer,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    if (folder.totalCount > 0) ...[
-                      const SizedBox(width: 8),
-                      Text(
-                        '${folder.totalCount}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ],
+                        if (folder.totalCount > 0) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            '${folder.totalCount}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    onTap: () => Navigator.pop(sheetContext, folder),
+                  ),
                 ),
-                onTap: () => Navigator.pop(sheetContext, folder),
               ),
           ],
         );
       },
     );
     if (selected != null && mounted) _selectFolder(selected);
+  }
+
+  Future<void> _openEnvelopeActions(MailEnvelope item) async {
+    final isTrash = _currentKind == MailFolderKind.trash;
+    final action = await showUiSheet<String>(
+      context,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        final colors = theme.colorScheme;
+        return UiSheetBody(
+          title: mailSubjectDisplay(item.subject),
+          subtitle:
+              '${mailSenderSummary(item.from)} · ${mailDateFull(item.dateUnixSecs)}',
+          children: [
+            ListTile(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+              ),
+              leading: Icon(
+                item.seen
+                    ? Icons.mark_email_unread_outlined
+                    : Icons.mark_email_read_outlined,
+              ),
+              title: Text(item.seen ? '标为未读' : '标为已读'),
+              onTap: () => Navigator.pop(sheetContext, 'seen'),
+            ),
+            ListTile(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+              ),
+              leading: Icon(
+                item.flagged ? Icons.star_rounded : Icons.star_border_rounded,
+                color: item.flagged ? UbaaTheme.warning(colors) : null,
+              ),
+              title: Text(item.flagged ? '取消星标' : '添加星标'),
+              onTap: () => Navigator.pop(sheetContext, 'flag'),
+            ),
+            if (!isTrash)
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+                ),
+                leading: Icon(Icons.delete_outline, color: colors.error),
+                title: Text('移至回收站', style: TextStyle(color: colors.error)),
+                onTap: () => Navigator.pop(sheetContext, 'trash'),
+              ),
+          ],
+        );
+      },
+    );
+    if (action == null || !mounted) return;
+    if (action == 'seen') unawaited(_toggleSeen(item));
+    if (action == 'flag') unawaited(_toggleFlagged(item));
+    if (action == 'trash') unawaited(_moveToTrash(item));
   }
 
   void _applySearch(String value) {
@@ -621,8 +705,184 @@ class _MailInboxPageState extends State<MailInboxPage> {
 
   String _cacheTimestampLabel() {
     final at = _snapshotFetchedAt?.toLocal();
-    if (at == null) return '当前显示离线缓存快照';
+    if (at == null) return '离线缓存快照';
     return '离线快照 · ${at.month}月${at.day}日 ${uiClock(at)}';
+  }
+
+  Widget _buildAccountMenu(ThemeData theme, ColorScheme colors) =>
+      PopupMenuButton<String>(
+        key: const ValueKey('mail-account-menu'),
+        tooltip: '邮箱设置',
+        padding: EdgeInsets.zero,
+        onSelected: (action) {
+          if (action == 'aliases') unawaited(_openAliasDialog());
+          if (action == 'rebind') widget.onRebind();
+          if (action == 'unbind') unawaited(_confirmUnbind());
+        },
+        itemBuilder: (_) => [
+          if (_binding.email case final email?) ...[
+            PopupMenuItem<String>(
+              enabled: false,
+              height: 54,
+              child: Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: colors.primaryContainer,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.mail_outline_rounded,
+                      size: 16,
+                      color: colors.onPrimaryContainer,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          email,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.onSurface,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          _binding.aliases.isEmpty
+                              ? '北航校园邮箱'
+                              : '已添加 ${_binding.aliases.length} 个发件别名',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const PopupMenuDivider(height: 1),
+          ],
+          PopupMenuItem<String>(
+            value: 'aliases',
+            child: Row(
+              children: [
+                Icon(
+                  Icons.alternate_email_rounded,
+                  size: 18,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 10),
+                const Text('管理发件邮箱（学号 / 别名）'),
+              ],
+            ),
+          ),
+          PopupMenuItem<String>(
+            value: 'rebind',
+            child: Row(
+              children: [
+                Icon(
+                  Icons.vpn_key_outlined,
+                  size: 18,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 10),
+                const Text('重新绑定专用密码'),
+              ],
+            ),
+          ),
+          PopupMenuItem<String>(
+            value: 'unbind',
+            child: Row(
+              children: [
+                Icon(Icons.link_off_rounded, size: 18, color: colors.error),
+                const SizedBox(width: 10),
+                Text('解绑校园邮箱', style: TextStyle(color: colors.error)),
+              ],
+            ),
+          ),
+        ],
+        child: Container(
+          width: UiSearchField.height,
+          height: UiSearchField.height,
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHigh,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(Icons.more_vert_rounded, color: colors.onSurfaceVariant),
+        ),
+      );
+
+  Widget _buildFolderBar(ThemeData theme, ColorScheme colors) {
+    final folders = _displayFolders;
+    return Row(
+      children: [
+        Expanded(
+          child: UiChipStrip(
+            spacing: 8,
+            bleed: false,
+            children: [
+              for (final folder in folders)
+                _buildFolderChip(theme, colors, folder),
+            ],
+          ),
+        ),
+        const SizedBox(width: 6),
+        IconButton(
+          key: const ValueKey('mail-folder-switcher'),
+          tooltip: '全部文件夹',
+          visualDensity: VisualDensity.compact,
+          onPressed: _openFolderSheet,
+          icon: Icon(
+            Icons.folder_copy_outlined,
+            size: 19,
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFolderChip(
+    ThemeData theme,
+    ColorScheme colors,
+    MailFolder folder,
+  ) {
+    final selected = folder.name == _currentFolder;
+    return ChoiceChip(
+      selected: selected,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      avatar: Icon(
+        mailFolderIcon(folder.kind),
+        size: 16,
+        color: selected ? colors.onPrimaryContainer : colors.onSurfaceVariant,
+      ),
+      label: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(mailFolderTitle(folder)),
+          if (folder.unreadCount > 0) ...[
+            const SizedBox(width: 5),
+            Text(
+              '${folder.unreadCount}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: selected ? colors.primary : colors.primary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ],
+      ),
+      onSelected: (_) => _selectFolder(folder),
+    );
   }
 
   @override
@@ -641,163 +901,137 @@ class _MailInboxPageState extends State<MailInboxPage> {
     }
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final activeFolder = _activeFolderObj;
-    final unread = activeFolder?.unreadCount ?? 0;
+    final gutter = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
 
     return Stack(
       children: [
         Column(
           children: [
             Padding(
-              padding: UbaaTheme.pageInsets(context, top: 8, bottom: 4),
+              padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 6),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
                     children: [
-                      FilledButton.tonalIcon(
-                        key: const ValueKey('mail-folder-switcher'),
-                        onPressed: _openFolderSheet,
-                        icon: Icon(mailFolderIcon(_currentKind), size: 18),
-                        label: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(_activeFolderLabel),
-                            if (unread > 0) ...[
-                              const SizedBox(width: 6),
-                              Text(
-                                '$unread',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: colors.primary,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                            const SizedBox(width: 2),
-                            const Icon(Icons.arrow_drop_down, size: 18),
-                          ],
+                      Expanded(
+                        child: UiSearchField(
+                          controller: _search,
+                          hintText: '搜索「$_activeFolderLabel」…',
+                          onSubmitted: _applySearch,
+                          onClear: () {
+                            _search.clear();
+                            _applySearch('');
+                          },
                         ),
                       ),
-                      const Spacer(),
-                      if (!hasScope)
-                        IconButton(
-                          key: const ValueKey('mail-refresh'),
-                          tooltip: '刷新',
-                          onPressed: _refreshing || widget.connecting
-                              ? null
-                              : () => _refreshLive(),
-                          icon: _refreshing
-                              ? const LoadingGlyph()
-                              : const Icon(Icons.refresh),
-                        ),
-                      PopupMenuButton<String>(
-                        key: const ValueKey('mail-account-menu'),
-                        tooltip: '邮箱设置',
-                        onSelected: (action) {
-                          if (action == 'aliases')
-                            unawaited(_openAliasDialog());
-                          if (action == 'rebind') widget.onRebind();
-                          if (action == 'unbind') unawaited(_confirmUnbind());
-                        },
-                        itemBuilder: (_) => [
-                          if (_binding.email case final email?)
-                            PopupMenuItem<String>(
-                              enabled: false,
-                              child: Text(
-                                _binding.aliases.isEmpty
-                                    ? email
-                                    : '$email（含 ${_binding.aliases.length} 个别名）',
-                                style: theme.textTheme.bodySmall,
-                              ),
-                            ),
-                          const PopupMenuItem<String>(
-                            value: 'aliases',
-                            child: Text('管理发件邮箱（学号 / 别名）'),
-                          ),
-                          const PopupMenuItem<String>(
-                            value: 'rebind',
-                            child: Text('重新绑定专用密码'),
-                          ),
-                          const PopupMenuItem<String>(
-                            value: 'unbind',
-                            child: Text('解绑校园邮箱'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  UiSearchField(
-                    controller: _search,
-                    hintText: '搜索当前文件夹主题、发件人…',
-                    onSubmitted: _applySearch,
-                    onClear: () {
-                      _search.clear();
-                      _applySearch('');
-                    },
-                  ),
-                  if (_isCachedSnapshot) ...[
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.offline_pin_outlined,
-                          size: 15,
-                          color: colors.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            _cacheTimestampLabel(),
-                            key: const ValueKey('mail-cached-notice'),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.onSurfaceVariant,
+                      if (!hasScope) ...[
+                        const SizedBox(width: 8),
+                        SizedBox.square(
+                          dimension: UiSearchField.height,
+                          child: Material(
+                            color: colors.surfaceContainerHigh,
+                            shape: const CircleBorder(),
+                            clipBehavior: Clip.antiAlias,
+                            child: IconButton(
+                              key: const ValueKey('mail-refresh'),
+                              tooltip: '刷新',
+                              onPressed: _refreshing || widget.connecting
+                                  ? null
+                                  : () => _refreshLive(),
+                              icon: _refreshing
+                                  ? const LoadingGlyph(dimension: 18)
+                                  : Icon(
+                                      Icons.refresh_rounded,
+                                      color: colors.onSurfaceVariant,
+                                    ),
                             ),
                           ),
                         ),
                       ],
+                      const SizedBox(width: 8),
+                      _buildAccountMenu(theme, colors),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  _buildFolderBar(theme, colors),
+                  if (_isCachedSnapshot) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainerHigh.withValues(
+                          alpha: 0.7,
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.offline_pin_outlined,
+                            size: 15,
+                            color: colors.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              _cacheTimestampLabel(),
+                              key: const ValueKey('mail-cached-notice'),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                   if (_bindingRevoked) ...[
-                    const SizedBox(height: 8),
-                    Card(
+                    const SizedBox(height: 10),
+                    Container(
                       key: const ValueKey('mail-rebind-banner'),
-                      color: colors.errorContainer,
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: BorderRadius.all(
-                          Radius.circular(UbaaTheme.cardRadius),
+                      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                      decoration: BoxDecoration(
+                        color: colors.errorContainer,
+                        borderRadius: BorderRadius.circular(
+                          UbaaTheme.cardRadius,
                         ),
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.vpn_key_off_outlined,
-                              color: colors.onErrorContainer,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                '邮箱专用密码已失效，请重新绑定（不会影响学校账号登录）。',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colors.onErrorContainer,
-                                ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.vpn_key_off_outlined,
+                            size: 20,
+                            color: colors.onErrorContainer,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '邮箱专用密码已失效，请重新绑定（不会影响学校账号登录）。',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onErrorContainer,
+                                height: 1.4,
                               ),
                             ),
-                            TextButton(
-                              style: TextButton.styleFrom(
-                                foregroundColor: colors.onErrorContainer,
-                              ),
-                              onPressed: widget.onRebind,
-                              child: const Text('重新绑定'),
+                          ),
+                          const SizedBox(width: 4),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              foregroundColor: colors.onErrorContainer,
+                              visualDensity: VisualDensity.compact,
                             ),
-                          ],
-                        ),
+                            onPressed: widget.onRebind,
+                            child: const Text('重新绑定'),
+                          ),
+                        ],
                       ),
                     ),
                   ] else if (_error != null && _items.isNotEmpty) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     UiInlineRetry(
                       message: _error!.message,
                       error: _error,
@@ -824,7 +1058,12 @@ class _MailInboxPageState extends State<MailInboxPage> {
                       onRefresh: () => _refreshLive(),
                       enabled: !widget.connecting,
                       child: ListView(
-                        padding: UbaaTheme.pageInsets(context, top: 24),
+                        padding: EdgeInsets.fromLTRB(
+                          gutter,
+                          24,
+                          gutter,
+                          96 + bottomInset,
+                        ),
                         children: [
                           UiStatePanel(
                             icon: mailFolderIcon(_currentKind),
@@ -842,14 +1081,10 @@ class _MailInboxPageState extends State<MailInboxPage> {
                       enabled: !widget.connecting,
                       child: ListView.builder(
                         padding: EdgeInsets.fromLTRB(
-                          UbaaTheme.pagePadding(
-                            MediaQuery.sizeOf(context).width,
-                          ),
+                          gutter,
                           4,
-                          UbaaTheme.pagePadding(
-                            MediaQuery.sizeOf(context).width,
-                          ),
-                          88,
+                          gutter,
+                          96 + bottomInset,
                         ),
                         itemCount: _items.length + 1,
                         itemBuilder: (context, index) {
@@ -857,13 +1092,14 @@ class _MailInboxPageState extends State<MailInboxPage> {
                             return _buildFooter(theme, colors);
                           }
                           final item = _items[index];
-                          return _MailEnvelopeTile(
+                          return _MailEnvelopeRow(
                             item: item,
-                            isTrash: _currentKind == MailFolderKind.trash,
+                            first: index == 0,
+                            last: index == _items.length - 1,
                             onTap: () => _openDetail(item),
                             onToggleFlagged: () => _toggleFlagged(item),
-                            onToggleSeen: () => _toggleSeen(item),
-                            onMoveToTrash: () => _moveToTrash(item),
+                            onShowActions: () =>
+                                unawaited(_openEnvelopeActions(item)),
                           );
                         },
                       ),
@@ -872,22 +1108,30 @@ class _MailInboxPageState extends State<MailInboxPage> {
           ],
         ),
         if (!_bindingRevoked)
-          ubaaPositionedCreateButton(
-            key: const ValueKey('mail-compose-fab'),
-            tooltip: '写信',
-            onPressed: _openCompose,
+          Positioned(
+            right: ubaaCreateButtonMargin,
+            bottom: ubaaCreateButtonMargin + bottomInset,
+            child: ubaaCreateButton(
+              key: const ValueKey('mail-compose-fab'),
+              tooltip: '写信',
+              onPressed: _openCompose,
+            ),
           ),
       ],
     );
   }
 
   Widget _buildFooter(ThemeData theme, ColorScheme colors) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 16),
+    padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
     child: Column(
       children: [
         if (_nextBeforeUid != null) ...[
           OutlinedButton(
             key: const ValueKey('mail-load-more'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(148, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+            ),
             onPressed: _loadingMore ? null : _loadMore,
             child: Text(_loadingMore ? '加载中…' : '加载更多邮件'),
           ),
@@ -896,8 +1140,9 @@ class _MailInboxPageState extends State<MailInboxPage> {
         Text(
           mailImapLimitHint,
           textAlign: TextAlign.center,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: colors.onSurfaceVariant,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: colors.onSurfaceVariant.withValues(alpha: 0.85),
+            height: 1.45,
           ),
         ),
       ],
@@ -905,137 +1150,167 @@ class _MailInboxPageState extends State<MailInboxPage> {
   );
 }
 
-class _MailEnvelopeTile extends StatelessWidget {
-  const _MailEnvelopeTile({
+class _MailEnvelopeRow extends StatelessWidget {
+  const _MailEnvelopeRow({
     required this.item,
-    required this.isTrash,
+    required this.first,
+    required this.last,
     required this.onTap,
     required this.onToggleFlagged,
-    required this.onToggleSeen,
-    required this.onMoveToTrash,
+    required this.onShowActions,
   });
 
   final MailEnvelope item;
-  final bool isTrash;
+  final bool first;
+  final bool last;
   final VoidCallback onTap;
   final VoidCallback onToggleFlagged;
-  final VoidCallback onToggleSeen;
-  final VoidCallback onMoveToTrash;
+  final VoidCallback onShowActions;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
     final unread = !item.seen;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 6, right: 8),
-                child: Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: unread ? colors.primary : Colors.transparent,
+    final radius = UbaaTheme.groupedRowRadius(first: first, last: last);
+
+    return DecoratedBox(
+      decoration: UbaaTheme.groupedRowDecoration(
+        colors,
+        first: first,
+        last: last,
+      ),
+      child: Material(
+        color: unread
+            ? colors.primary.withValues(alpha: dark ? 0.065 : 0.032)
+            : Colors.transparent,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          onLongPress: onShowActions,
+          onSecondaryTap: onShowActions,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: MailSenderAvatar(
+                    address: item.from.firstOrNull,
+                    size: 38,
+                    muted: item.seen,
                   ),
                 ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            mailSenderSummary(item.from),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: unread
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (unread) ...[
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: colors.primary,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Expanded(
+                            child: Text(
+                              mailSenderSummary(item.from),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: unread
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                                color: unread
+                                    ? colors.onSurface
+                                    : colors.onSurface.withValues(alpha: 0.88),
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        if (item.hasAttachments) ...[
-                          Icon(
-                            Icons.attach_file,
-                            size: 15,
-                            color: colors.onSurfaceVariant,
+                          const SizedBox(width: 8),
+                          if (item.hasAttachments) ...[
+                            Icon(
+                              Icons.attach_file_rounded,
+                              size: 14,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(
+                            mailDateShort(item.dateUnixSecs),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                              fontWeight: unread
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: unread
+                                  ? colors.primary
+                                  : colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              mailSubjectDisplay(item.subject),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontSize: 13.5,
+                                height: 1.38,
+                                fontWeight: unread
+                                    ? FontWeight.w500
+                                    : FontWeight.w400,
+                                color: unread
+                                    ? colors.onSurface
+                                    : colors.onSurfaceVariant,
+                              ),
+                            ),
                           ),
                           const SizedBox(width: 4),
-                        ],
-                        Text(
-                          mailDateShort(item.dateUnixSecs),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: unread
-                                ? colors.primary
-                                : colors.onSurfaceVariant,
+                          Tooltip(
+                            message: item.flagged ? '取消星标' : '添加星标',
+                            child: InkResponse(
+                              radius: 18,
+                              onTap: onToggleFlagged,
+                              child: Padding(
+                                padding: const EdgeInsets.all(4),
+                                child: Icon(
+                                  item.flagged
+                                      ? Icons.star_rounded
+                                      : Icons.star_border_rounded,
+                                  size: 19,
+                                  color: item.flagged
+                                      ? UbaaTheme.warning(colors)
+                                      : colors.outline.withValues(alpha: 0.55),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      mailSubjectDisplay(item.subject),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: unread ? FontWeight.w600 : null,
-                        color: unread
-                            ? colors.onSurface
-                            : colors.onSurfaceVariant,
+                        ],
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: item.flagged ? '取消星标' : '添加星标',
-                visualDensity: VisualDensity.compact,
-                onPressed: onToggleFlagged,
-                icon: Icon(
-                  item.flagged ? Icons.star_rounded : Icons.star_border_rounded,
-                  size: 20,
-                  color: item.flagged
-                      ? UbaaTheme.warning(colors)
-                      : colors.onSurfaceVariant,
-                ),
-              ),
-              PopupMenuButton<String>(
-                tooltip: '更多操作',
-                onSelected: (action) {
-                  if (action == 'seen') onToggleSeen();
-                  if (action == 'flag') onToggleFlagged();
-                  if (action == 'trash') onMoveToTrash();
-                },
-                itemBuilder: (_) => [
-                  PopupMenuItem<String>(
-                    value: 'seen',
-                    child: Text(item.seen ? '标为未读' : '标为已读'),
+                    ],
                   ),
-                  PopupMenuItem<String>(
-                    value: 'flag',
-                    child: Text(item.flagged ? '取消星标' : '添加星标'),
-                  ),
-                  if (!isTrash)
-                    const PopupMenuItem<String>(
-                      value: 'trash',
-                      child: Text('移至回收站'),
-                    ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

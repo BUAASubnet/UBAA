@@ -520,15 +520,15 @@ void main() {
     expect(opened, [Uri.parse('https://mail.buaa.edu.cn/')]);
 
     // 直接输入不含域名的学号/别名，提交时自动规范化补全 @buaa.edu.cn
-    await tester.enterText(
-      find.byKey(const ValueKey('mail-setup-email')),
-      'alice_alias',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey('mail-setup-password')),
-      'fixture-app-pwd',
-    );
-    await tester.tap(find.byKey(const ValueKey('mail-setup-submit')));
+    final emailField = find.byKey(const ValueKey('mail-setup-email'));
+    await tester.ensureVisible(emailField);
+    await tester.enterText(emailField, 'alice_alias');
+    final pwdField = find.byKey(const ValueKey('mail-setup-password'));
+    await tester.ensureVisible(pwdField);
+    await tester.enterText(pwdField, 'fixture-app-pwd');
+    final submitBtn = find.byKey(const ValueKey('mail-setup-submit'));
+    await tester.ensureVisible(submitBtn);
+    await tester.tap(submitBtn);
     await tester.pumpAndSettle();
 
     expect(bound?.bound, isTrue);
@@ -797,16 +797,28 @@ void main() {
       expect(prefill, contains('"20260001"'));
       expect(prefill, contains("new Event('input'"));
       expect(prefill, contains("new Event('change'"));
+      expect(prefill, contains('MutationObserver'));
+      expect(prefill, contains('e.isTrusted'));
       expect(prefill.toLowerCase(), isNot(contains('password')));
       expect(prefill.toLowerCase(), isNot(contains('submit')));
       expect(prefill.toLowerCase(), isNot(contains('click')));
 
-      // 再次触发登录页 finished 不重复预填
+      // 再次触发同一登录页 finished 不重复预填
       controller.simulateNavigation('https://mail.buaa.edu.cn/');
       await tester.pumpAndSettle();
       expect(
         controller.executedJs.where((s) => s.contains("querySelector('#uid')")),
         hasLength(1),
+      );
+
+      // 重定向至 /coremail/index.jsp 新登录页文档时应再次注入预填脚本
+      controller.simulateNavigation(
+        'https://mail.buaa.edu.cn/coremail/index.jsp',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        controller.executedJs.where((s) => s.contains("querySelector('#uid')")),
+        hasLength(2),
       );
 
       // 3. 进入门户页后一键生成：防重名选 UBAA-2，官方裸对象解包，静默保存 alice 别名且忽略 broken 失败

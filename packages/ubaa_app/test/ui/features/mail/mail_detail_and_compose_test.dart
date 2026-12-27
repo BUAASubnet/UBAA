@@ -1094,7 +1094,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('mail-contact-chip-from-0')));
     await tester.pumpAndSettle();
     expect(find.byType(CircleAvatar), findsOneWidget);
-    expect(find.text('教'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(CircleAvatar), matching: find.text('教')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('mail-contact-card-address')),
       findsOneWidget,

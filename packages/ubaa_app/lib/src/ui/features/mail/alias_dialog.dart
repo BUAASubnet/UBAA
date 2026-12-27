@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/tag.dart';
+import '../../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
 import '../../shared/loading.dart' show LoadingGlyph;
 import '../../theme.dart';
 import 'access.dart';
 import 'format.dart';
 
-/// 打开「管理发件邮箱（学号 / 别名）」弹窗。
+/// 打开「管理发件邮箱（学号 / 别名）」面板（窄屏底部弹出，宽屏居中对话框）。
 ///
 /// 使用本机已保存的同一把专用密码验证北航邮箱别名，无需重登网页；
 /// 验证失败明确报错且绝不解绑主邮箱。
@@ -16,13 +18,14 @@ Future<MailBindingStatus?> showMailAliasDialog(
   required MailAccess access,
   required MailBindingStatus binding,
   ValueChanged<MailBindingStatus>? onChanged,
-}) => showDialog<MailBindingStatus>(
-  context: context,
+}) => showUiSheet<MailBindingStatus>(
+  context,
+  dialogWidth: 460,
   builder: (_) =>
       MailAliasDialog(access: access, binding: binding, onChanged: onChanged),
 );
 
-/// 管理已验证发件邮箱（主邮箱 + 别名）对话框。
+/// 管理已验证发件邮箱（主邮箱 + 别名）面板。
 class MailAliasDialog extends StatefulWidget {
   const MailAliasDialog({
     super.key,
@@ -121,158 +124,162 @@ class _MailAliasDialogState extends State<MailAliasDialog> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final primaryEmail = _binding.email?.trim() ?? '';
-    return AlertDialog(
+    final entries = <({String address, bool primary})>[
+      if (primaryEmail.isNotEmpty) (address: primaryEmail, primary: true),
+      for (final alias in _binding.aliases) (address: alias, primary: false),
+    ];
+
+    return UiSheetBody(
       key: const ValueKey('mail-alias-dialog'),
-      title: const Text('管理发件邮箱'),
-      content: SizedBox(
-        width: 400,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      title: '管理发件邮箱',
+      subtitle: '沿用当前专用密码直接验证别名，无需重新登录网页',
+      actions: [
+        OutlinedButton(
+          key: const ValueKey('mail-alias-done'),
+          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+          onPressed: _busy ? null : () => Navigator.of(context).pop(_binding),
+          child: const Text('完成'),
+        ),
+      ],
+      children: [
+        if (entries.isNotEmpty)
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                '将使用本机已保存的同一把客户端专用密码验证别名，无需重新登录网页或生成新密码。',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (primaryEmail.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
+              for (final (index, entry) in entries.indexed)
+                DecoratedBox(
+                  decoration: UbaaTheme.groupedRowDecoration(
+                    colors,
+                    first: index == 0,
+                    last: index == entries.length - 1,
                   ),
-                  decoration: BoxDecoration(
-                    color: UbaaTheme.insetFill(colors),
-                    borderRadius: BorderRadius.circular(
-                      UbaaTheme.controlRadius,
-                    ),
-                    border: Border.all(
-                      color: colors.outlineVariant.withValues(alpha: .6),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          primaryEmail,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.primaryContainer,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '主邮箱',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.onPrimaryContainer,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 8),
-              if (_binding.aliases.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Text(
-                    '暂未添加发件别名',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                )
-              else
-                for (final alias in _binding.aliases)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 6),
-                    padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
-                    decoration: BoxDecoration(
-                      color: UbaaTheme.insetFill(colors),
-                      borderRadius: BorderRadius.circular(
-                        UbaaTheme.controlRadius,
-                      ),
-                      border: Border.all(
-                        color: colors.outlineVariant.withValues(alpha: .5),
-                      ),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      14,
+                      entry.primary ? 12 : 6,
+                      entry.primary ? 14 : 6,
+                      entry.primary ? 12 : 6,
                     ),
                     child: Row(
                       children: [
-                        Expanded(
-                          child: Text(alias, style: theme.textTheme.bodyMedium),
+                        Icon(
+                          entry.primary
+                              ? Icons.mail_outline_rounded
+                              : Icons.alternate_email_rounded,
+                          size: 18,
+                          color: entry.primary
+                              ? colors.primary
+                              : colors.onSurfaceVariant,
                         ),
-                        if (_removingAlias == alias)
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            entry.address,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: entry.primary
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (entry.primary)
+                          const UiTag('主邮箱', tone: UiTagTone.primary)
+                        else if (_removingAlias == entry.address)
                           const Padding(
                             padding: EdgeInsets.all(8),
                             child: LoadingGlyph(dimension: 16),
                           )
                         else
                           IconButton(
-                            key: ValueKey('mail-alias-remove-$alias'),
+                            key: ValueKey('mail-alias-remove-${entry.address}'),
                             tooltip: '移除别名',
                             visualDensity: VisualDensity.compact,
-                            onPressed: _busy ? null : () => _removeAlias(alias),
-                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: _busy
+                                ? null
+                                : () => _removeAlias(entry.address),
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
                       ],
                     ),
                   ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('mail-alias-input'),
-                controller: _input,
-                enabled: !_busy,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _addAlias(),
-                decoration: const InputDecoration(
-                  labelText: '添加邮箱别名',
-                  hintText: '输入别名，可省略 @buaa.edu.cn',
-                  border: OutlineInputBorder(),
-                  isDense: true,
+                ),
+            ],
+          ),
+        if (_binding.aliases.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8, left: 2),
+            child: Text(
+              '暂未添加发件别名，可在下方输入同账号北航别名地址。',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ),
+        const SizedBox(height: 16),
+        Text(
+          '添加新别名',
+          style: theme.textTheme.labelLarge?.copyWith(
+            color: colors.onSurfaceVariant,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: const ValueKey('mail-alias-input'),
+          controller: _input,
+          enabled: !_busy,
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _addAlias(),
+          decoration: const InputDecoration(
+            labelText: '添加邮箱别名',
+            hintText: '输入别名，可省略 @buaa.edu.cn',
+            prefixIcon: Icon(Icons.alternate_email_rounded, size: 18),
+            isDense: true,
+          ),
+        ),
+        if (_errorMessage case final error?) ...[
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.error_outline_rounded,
+                  size: 15,
+                  color: colors.error,
                 ),
               ),
-              if (_errorMessage case final error?) ...[
-                const SizedBox(height: 8),
-                Text(
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
                   error,
                   key: const ValueKey('mail-alias-error'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.error,
                   ),
                 ),
-              ],
-              const SizedBox(height: 10),
-              FilledButton.tonalIcon(
-                key: const ValueKey('mail-alias-add'),
-                onPressed: _busy ? null : _addAlias,
-                icon: _adding
-                    ? const LoadingGlyph(dimension: 15)
-                    : const Icon(Icons.add_rounded, size: 18),
-                label: Text(_adding ? '正在验证并添加…' : '验证并添加'),
               ),
             ],
           ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          key: const ValueKey('mail-alias-done'),
-          onPressed: _busy ? null : () => Navigator.of(context).pop(_binding),
-          child: const Text('完成'),
+        ],
+        const SizedBox(height: 12),
+        FilledButton.tonalIcon(
+          key: const ValueKey('mail-alias-add'),
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+          onPressed: _busy ? null : _addAlias,
+          icon: _adding
+              ? const LoadingGlyph(dimension: 15)
+              : const Icon(Icons.add_rounded, size: 18),
+          label: Text(_adding ? '正在验证并添加…' : '验证并添加'),
         ),
       ],
     );

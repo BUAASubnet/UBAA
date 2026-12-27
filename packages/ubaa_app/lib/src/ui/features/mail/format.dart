@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../shared/when.dart' show uiClock;
+import '../../theme.dart';
 
 /// 原始附件总大小预警线（14 MiB；终审由 Core 按编码后 ≤19 MiB MIME 字节数校验）。
 const int mailRawAttachmentWarnBytes = 14 * 1024 * 1024;
@@ -136,3 +137,89 @@ bool isMailAuthFailure(Object error) =>
     ((error.code == UbaaErrorCode.businessRejected &&
             error.diagnostic?.reason == 'mail_authentication_failed') ||
         error.code == UbaaErrorCode.invalidCredentials);
+
+/// 发件人/联系人首字提取（优先展示名，回退邮箱地址）。
+String mailAvatarInitial(MailAddress? address) {
+  if (address == null) return '?';
+  final source = mailAddressShort(address).trim();
+  if (source.isEmpty) return '?';
+  return source.characters.first.toUpperCase();
+}
+
+const List<Color> _mailAvatarPalette = <Color>[
+  Color(0xFF1976D2), // 蓝
+  Color(0xFF00838F), // 青碧
+  Color(0xFF2E7D4F), // 松绿
+  Color(0xFF7B4FC2), // 紫罗兰
+  Color(0xFFC25E00), // 琥珀
+  Color(0xFF3F51B5), // 靛蓝
+  Color(0xFFB82E8A), // 玫红
+  Color(0xFF546E7A), // 蓝灰
+];
+
+/// 按发件人地址稳定映射柔和语义色，确保同一联系人跨列表与详情颜色一致。
+Color mailAvatarColor(MailAddress? address, ColorScheme colors) {
+  final seed =
+      (address?.address.trim().isNotEmpty == true
+              ? address!.address
+              : address?.name ?? '')
+          .trim()
+          .toLowerCase();
+  if (seed.isEmpty) return colors.primary;
+  var hash = 0;
+  for (final codeUnit in seed.codeUnits) {
+    hash = (hash * 31 + codeUnit) & 0x7FFFFFFF;
+  }
+  return UbaaTheme.category(
+    _mailAvatarPalette[hash % _mailAvatarPalette.length],
+    colors,
+  );
+}
+
+/// 轻量发件人圆形首字头像（使用 Container 绘制，避免干扰弹窗内 CircleAvatar 语义）。
+class MailSenderAvatar extends StatelessWidget {
+  const MailSenderAvatar({
+    super.key,
+    required this.address,
+    this.size = 38,
+    this.muted = false,
+  });
+
+  final MailAddress? address;
+  final double size;
+  final bool muted;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final accent = mailAvatarColor(address, colors);
+    final bgAlpha = muted ? (dark ? 0.14 : 0.09) : (dark ? 0.22 : 0.14);
+    final fgColor = muted
+        ? accent.withValues(alpha: dark ? 0.85 : 0.8)
+        : accent;
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: accent.withValues(alpha: bgAlpha),
+        border: Border.all(
+          color: accent.withValues(alpha: dark ? 0.26 : 0.18),
+          width: 0.75,
+        ),
+      ),
+      child: Text(
+        mailAvatarInitial(address),
+        style: theme.textTheme.titleSmall?.copyWith(
+          fontSize: size * 0.41,
+          height: 1.0,
+          fontWeight: FontWeight.w600,
+          color: fgColor,
+        ),
+      ),
+    );
+  }
+}

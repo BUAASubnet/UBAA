@@ -52,10 +52,15 @@ final class MailAccess {
     this.clearStoredCredential,
     this.pickAttachmentFile,
     this.pickDownloadDestination,
-    this.defaultEmail,
-    this.defaultSenderName,
+    String? defaultEmail,
+    String? Function()? defaultEmailResolver,
+    String? defaultSenderName,
+    String? Function()? defaultSenderNameResolver,
     this.onMailboxMutated,
-  });
+  }) : _defaultEmail = defaultEmail,
+       _defaultEmailResolver = defaultEmailResolver,
+       _defaultSenderName = defaultSenderName,
+       _defaultSenderNameResolver = defaultSenderNameResolver;
 
   final MailService service;
 
@@ -90,11 +95,17 @@ final class MailAccess {
   )?
   pickDownloadDestination;
 
-  /// 预填的默认北航邮箱地址。
-  final String? defaultEmail;
+  final String? _defaultEmail;
+  final String? Function()? _defaultEmailResolver;
+  final String? _defaultSenderName;
+  final String? Function()? _defaultSenderNameResolver;
+
+  /// 预填的默认北航邮箱地址（优先动态读取当前会话账号，避免启动初期缓存空值）。
+  String? get defaultEmail => _defaultEmailResolver?.call() ?? _defaultEmail;
 
   /// 预填的默认发件人显示名（来自当前登录账号姓名，可为空）。
-  final String? defaultSenderName;
+  String? get defaultSenderName =>
+      _defaultSenderNameResolver?.call() ?? _defaultSenderName;
 
   /// 发信、标已读等可能影响未读数的操作完成后的轻量通知。
   final VoidCallback? onMailboxMutated;

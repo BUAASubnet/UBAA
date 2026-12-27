@@ -7,7 +7,9 @@ import 'package:ubaa_app/host.dart' show UbaaHostMedia;
 import 'package:ubaa_app/platform.dart'
     show PlatformWebViewCapability, PlatformWebViewController;
 
-import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
+import '../../shared/feedback.dart'
+    show UbaaFeedback, UbaaFeedbackKind, UbaaTopFeedbackHost;
+import '../../shared/loading.dart' show LoadingGlyph;
 import 'access.dart';
 import 'format.dart';
 
@@ -166,7 +168,7 @@ class _MailWebViewAuthPageState extends State<MailWebViewAuthPage> {
   String _currentUrl = _mailWebmailEntryUri.toString();
   int _progress = 0;
   bool _inPortal = false;
-  bool _prefilledUid = false;
+  String? _prefilledLoginUrl;
   bool _navigatedToAltpwd = false;
   bool _busy = false;
   bool _addSubmitted = false;
@@ -262,11 +264,13 @@ class _MailWebViewAuthPageState extends State<MailWebViewAuthPage> {
 
   void _onPageFinished(String url) {
     _onUrlUpdated(url);
-    if (!mounted || _prefilledUid || _inPortal) return;
+    if (!mounted || _inPortal) return;
     if (!isMailWebmailOrigin(url) || isMailCoremailPortalUrl(url)) return;
+    final normalizedUrl = url.trim();
+    if (_prefilledLoginUrl == normalizedUrl) return;
     final uid = extractMailWebmailLoginUid(widget.initialEmail);
     if (uid == null || uid.isEmpty) return;
-    _prefilledUid = true;
+    _prefilledLoginUrl = normalizedUrl;
     unawaited(_prefillLoginUid(uid));
   }
 
@@ -274,16 +278,101 @@ class _MailWebViewAuthPageState extends State<MailWebViewAuthPage> {
     final controller = _controller;
     if (controller == null) return;
     final uidJson = jsonEncode(uid);
+    // 北航邮箱登录页的 #uid 位于 JS 模板 asideTpl，由异步加载的 login chunk 动态渲染进 DOM；
+    // 因此通过有界 MutationObserver + 短轮询等待节点挂载，并在首次填入后监听页面初始化重置，
+    // 任一时刻检测到用户手动输入或超出 8 秒即彻底清理退出，绝不触碰其他表单控件。
     final prefillJs =
         '''
 (function() {
   try {
     if (window.location.origin !== '$_mailWebmailOrigin') return;
-    var input = document.querySelector('#uid') || document.querySelector('input[name="uid"]');
-    if (!input || typeof input.value !== 'string' || input.value.trim() !== '') return;
-    input.value = $uidJson;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.dispatchEvent(new Event('change', { bubbles: true }));
+    if (typeof window.__ubaaMailPrefillCleanup === 'function') {
+      try { window.__ubaaMailPrefillCleanup(); } catch (_) {}
+    }
+    var uid = $uidJson;
+    var done = false;
+    var filled = false;
+    var userTouched = false;
+    var boundInput = null;
+    var observer = null;
+    var pollTimer = null;
+    var verifyTimer = null;
+    var deadlineTimer = null;
+    var onUserEdit = function(e) {
+      if (e && e.isTrusted) {
+        userTouched = true;
+        cleanup();
+      }
+    };
+    var cleanup = function() {
+      if (done) return;
+      done = true;
+      if (observer) { try { observer.disconnect(); } catch (_) {} observer = null; }
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      if (verifyTimer) { clearTimeout(verifyTimer); verifyTimer = null; }
+      if (deadlineTimer) { clearTimeout(deadlineTimer); deadlineTimer = null; }
+      if (boundInput) {
+        try {
+          boundInput.removeEventListener('input', onUserEdit);
+          boundInput.removeEventListener('keydown', onUserEdit);
+        } catch (_) {}
+        boundInput = null;
+      }
+      if (window.__ubaaMailPrefillCleanup === cleanup) {
+        try { delete window.__ubaaMailPrefillCleanup; } catch (_) {}
+      }
+    };
+    window.__ubaaMailPrefillCleanup = cleanup;
+    var applyValue = function(input) {
+      input.value = uid;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    var tryFill = function() {
+      if (done || userTouched) return;
+      if (window.location.origin !== '$_mailWebmailOrigin') {
+        cleanup();
+        return;
+      }
+      var input = document.querySelector('#uid') || document.querySelector('input[name="uid"]');
+      if (!input || typeof input.value !== 'string') return;
+      if (boundInput !== input) {
+        if (boundInput) {
+          try {
+            boundInput.removeEventListener('input', onUserEdit);
+            boundInput.removeEventListener('keydown', onUserEdit);
+          } catch (_) {}
+        }
+        boundInput = input;
+        input.addEventListener('input', onUserEdit);
+        input.addEventListener('keydown', onUserEdit);
+      }
+      if (input.value.trim() !== '') {
+        if (!filled) cleanup();
+        return;
+      }
+      applyValue(input);
+      if (!filled) {
+        filled = true;
+        verifyTimer = setTimeout(function() {
+          if (done || userTouched) return;
+          var current = document.querySelector('#uid') || document.querySelector('input[name="uid"]');
+          if (current && typeof current.value === 'string' && current.value.trim() === '') {
+            applyValue(current);
+          }
+          cleanup();
+        }, 400);
+      }
+    };
+    tryFill();
+    if (!done) {
+      if (typeof MutationObserver === 'function' && document.documentElement) {
+        observer = new MutationObserver(tryFill);
+        observer.observe(document.documentElement, { childList: true, subtree: true });
+      }
+      pollTimer = setInterval(tryFill, 150);
+      deadlineTimer = setTimeout(cleanup, 8000);
+    }
   } catch (_) {}
 })();
 ''';
@@ -695,7 +784,28 @@ class _MailWebViewAuthPageState extends State<MailWebViewAuthPage> {
             onPressed: _closePage,
             icon: const Icon(Icons.close),
           ),
-          title: const Text('网页登录生成专用密码'),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('网页登录生成专用密码'),
+              Row(
+                children: [
+                  Icon(
+                    Icons.lock_outline_rounded,
+                    size: 12,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'mail.buaa.edu.cn',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
           actions: [
             if (_inPortal)
               IconButton(
@@ -711,123 +821,158 @@ class _MailWebViewAuthPageState extends State<MailWebViewAuthPage> {
                 )
               : null,
         ),
-        body: controller == null
-            ? const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text('当前平台不支持内嵌网页引导，请返回使用浏览器手动获取专用密码。'),
-                ),
-              )
-            : Column(
-                children: [
-                  if (_bannerMessage case final message?)
-                    Container(
-                      key: const ValueKey('mail-webview-banner'),
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      color: _bannerIsError
-                          ? colors.errorContainer
-                          : colors.secondaryContainer,
-                      child: Text(
-                        message,
-                        style: theme.textTheme.bodySmall?.copyWith(
+        body: UbaaTopFeedbackHost(
+          child: controller == null
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('当前平台不支持内嵌网页引导，请返回使用浏览器手动获取专用密码。'),
+                  ),
+                )
+              : Column(
+                  children: [
+                    if (_bannerMessage case final message?)
+                      Container(
+                        key: const ValueKey('mail-webview-banner'),
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
                           color: _bannerIsError
-                              ? colors.onErrorContainer
-                              : colors.onSecondaryContainer,
+                              ? colors.errorContainer
+                              : colors.secondaryContainer,
+                          border: Border(
+                            bottom: BorderSide(
+                              color: colors.outlineVariant.withValues(
+                                alpha: 0.6,
+                              ),
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(top: 1),
+                              child: Icon(
+                                _bannerIsError
+                                    ? Icons.error_outline_rounded
+                                    : Icons.info_outline_rounded,
+                                size: 17,
+                                color: _bannerIsError
+                                    ? colors.onErrorContainer
+                                    : colors.onSecondaryContainer,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                message,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: _bannerIsError
+                                      ? colors.onErrorContainer
+                                      : colors.onSecondaryContainer,
+                                  height: 1.45,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
+                    Expanded(
+                      child: controller.buildView(
+                        key: const ValueKey('mail-webview-surface'),
+                      ),
                     ),
-                  Expanded(
-                    child: controller.buildView(
-                      key: const ValueKey('mail-webview-surface'),
-                    ),
-                  ),
-                  SafeArea(
-                    top: false,
-                    child: Container(
+                    Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
                       decoration: BoxDecoration(
-                        color: colors.surfaceContainerHigh,
+                        color: colors.surfaceContainerLow,
                         border: Border(
                           top: BorderSide(color: colors.outlineVariant),
                         ),
                       ),
-                      child: _inPortal
-                          ? Row(
-                              children: [
-                                Expanded(
-                                  child: _addUncertain
-                                      ? OutlinedButton.icon(
-                                          key: const ValueKey(
-                                            'mail-webview-recheck',
-                                          ),
-                                          onPressed: _refreshAltPwdListReadOnly,
-                                          icon: const Icon(Icons.refresh),
-                                          label: const Text('刷新列表核对'),
-                                        )
-                                      : FilledButton.icon(
-                                          key: const ValueKey(
-                                            'mail-webview-generate',
-                                          ),
-                                          onPressed: _busy
-                                              ? null
-                                              : _generateAndBind,
-                                          icon: _busy
-                                              ? SizedBox(
-                                                  width: 16,
-                                                  height: 16,
-                                                  child:
-                                                      CircularProgressIndicator(
-                                                        strokeWidth: 2,
-                                                        color: colors.onPrimary,
-                                                      ),
-                                                )
-                                              : const Icon(
-                                                  Icons.vpn_key_outlined,
-                                                  size: 18,
-                                                ),
-                                          label: Text(
-                                            _busy
-                                                ? '正在生成并绑定…'
-                                                : '一键生成 UBAA 专用密码',
-                                          ),
-                                        ),
-                                ),
-                                if (_addUncertain) ...[
-                                  const SizedBox(width: 8),
-                                  FilledButton(
-                                    onPressed: _closePage,
-                                    child: const Text('去手动输入'),
-                                  ),
-                                ],
-                              ],
-                            )
-                          : Row(
-                              children: [
-                                Icon(
-                                  Icons.shield_outlined,
-                                  size: 18,
-                                  color: colors.primary,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    '请在上方完成北航邮箱登录与二次验证，App 不触碰邮箱主密码；关闭后将自动清空网页登录态。',
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: colors.onSurfaceVariant,
+                      child: SafeArea(
+                        top: false,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                          child: _inPortal
+                              ? Row(
+                                  children: [
+                                    Expanded(
+                                      child: _addUncertain
+                                          ? OutlinedButton.icon(
+                                              key: const ValueKey(
+                                                'mail-webview-recheck',
+                                              ),
+                                              onPressed:
+                                                  _refreshAltPwdListReadOnly,
+                                              icon: const Icon(
+                                                Icons.refresh_rounded,
+                                                size: 18,
+                                              ),
+                                              label: const Text('刷新列表核对'),
+                                            )
+                                          : FilledButton.icon(
+                                              key: const ValueKey(
+                                                'mail-webview-generate',
+                                              ),
+                                              onPressed: _busy
+                                                  ? null
+                                                  : _generateAndBind,
+                                              icon: _busy
+                                                  ? LoadingGlyph(
+                                                      dimension: 16,
+                                                      color: colors.onPrimary,
+                                                    )
+                                                  : const Icon(
+                                                      Icons.vpn_key_outlined,
+                                                      size: 18,
+                                                    ),
+                                              label: Text(
+                                                _busy
+                                                    ? '正在生成并绑定…'
+                                                    : '一键生成 UBAA 专用密码',
+                                              ),
+                                            ),
                                     ),
-                                  ),
+                                    if (_addUncertain) ...[
+                                      const SizedBox(width: 10),
+                                      FilledButton(
+                                        onPressed: _closePage,
+                                        child: const Text('去手动输入'),
+                                      ),
+                                    ],
+                                  ],
+                                )
+                              : Row(
+                                  children: [
+                                    Icon(
+                                      Icons.shield_outlined,
+                                      size: 18,
+                                      color: colors.primary,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        '请在上方完成北航邮箱登录与二次验证，App 不触碰邮箱主密码；关闭后将自动清空网页登录态。',
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color: colors.onSurfaceVariant,
+                                              height: 1.4,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
+                        ),
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
+        ),
       ),
     );
   }

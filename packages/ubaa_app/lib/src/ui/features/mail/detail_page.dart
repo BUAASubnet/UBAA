@@ -9,10 +9,11 @@ import 'package:path_provider/path_provider.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../common/state_panel.dart';
+import '../../common/tag.dart';
 import '../../shared/dialogs/confirmation.dart' show uiConfirmIrreversible;
 import '../../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
-import '../../shared/file_list/file_tile.dart' show uiFileIcon;
+import '../../shared/file_list/file_tile.dart' show UiFileTypeIcon;
 import '../../shared/layout/sub_page_scaffold.dart';
 import '../../shared/loading.dart' show LoadingGlyph, LoadingPlaceholder;
 import '../../theme.dart';
@@ -63,6 +64,12 @@ class _MailDetailPageState extends State<MailDetailPage> {
   bool _hasBlockedRemoteImages = false;
   final Set<int> _downloadingIndices = <int>{};
   UiError? _error;
+  BuildContext? _feedbackContext;
+
+  BuildContext get _toastContext =>
+      (_feedbackContext != null && _feedbackContext!.mounted)
+      ? _feedbackContext!
+      : context;
 
   @override
   void initState() {
@@ -201,7 +208,7 @@ class _MailDetailPageState extends State<MailDetailPage> {
     if (uri == null ||
         !const {'http', 'https', 'mailto'}.contains(uri.scheme.toLowerCase())) {
       if (mounted) {
-        UbaaFeedback.show(context, '不支持打开此链接');
+        UbaaFeedback.show(_toastContext, '不支持打开此链接');
       }
       return true;
     }
@@ -241,12 +248,12 @@ class _MailDetailPageState extends State<MailDetailPage> {
       if (!mounted) return;
       _updateEnvelope(seen: nextSeen);
       widget.access.onMailboxMutated?.call();
-      UbaaFeedback.show(context, nextSeen ? '已标为已读' : '已标为未读');
+      UbaaFeedback.show(_toastContext, nextSeen ? '已标为已读' : '已标为未读');
     } on Object catch (error) {
       await _handlePotentialAuthFailure(error);
       if (!mounted) return;
       final issue = mailUiError(error, '更新已读状态失败');
-      UbaaFeedback.showError(context, issue.message, issue);
+      UbaaFeedback.showError(_toastContext, issue.message, issue);
     } finally {
       if (mounted) setState(() => _busyAction = false);
     }
@@ -268,7 +275,7 @@ class _MailDetailPageState extends State<MailDetailPage> {
       await _handlePotentialAuthFailure(error);
       if (!mounted) return;
       final issue = mailUiError(error, '更新星标状态失败');
-      UbaaFeedback.showError(context, issue.message, issue);
+      UbaaFeedback.showError(_toastContext, issue.message, issue);
     } finally {
       if (mounted) setState(() => _busyAction = false);
     }
@@ -307,7 +314,7 @@ class _MailDetailPageState extends State<MailDetailPage> {
           }
         case MailTrashStatus.failedBeforeCopy:
           UbaaFeedback.show(
-            context,
+            _toastContext,
             '移至回收站失败，原邮件未被移动',
             kind: UbaaFeedbackKind.error,
           );
@@ -334,7 +341,7 @@ class _MailDetailPageState extends State<MailDetailPage> {
       await _handlePotentialAuthFailure(error);
       if (!mounted) return;
       final issue = mailUiError(error, '移至回收站失败');
-      UbaaFeedback.showError(context, issue.message, issue);
+      UbaaFeedback.showError(_toastContext, issue.message, issue);
     } finally {
       if (mounted) setState(() => _busyAction = false);
     }
@@ -365,7 +372,7 @@ class _MailDetailPageState extends State<MailDetailPage> {
         delivered = true;
         if (!mounted) return;
         UbaaFeedback.show(
-          context,
+          _toastContext,
           '附件已保存：$safeName',
           kind: UbaaFeedbackKind.success,
         );
@@ -380,7 +387,7 @@ class _MailDetailPageState extends State<MailDetailPage> {
         );
         if (!mounted) return;
         UbaaFeedback.show(
-          context,
+          _toastContext,
           '附件已下载至：$destPath',
           kind: UbaaFeedbackKind.success,
         );
@@ -389,7 +396,7 @@ class _MailDetailPageState extends State<MailDetailPage> {
       await _handlePotentialAuthFailure(error);
       if (!mounted) return;
       final issue = mailUiError(error, '下载附件失败，请稍后重试');
-      UbaaFeedback.showError(context, issue.message, issue);
+      UbaaFeedback.showError(_toastContext, issue.message, issue);
     } finally {
       if (destination != null && !delivered) {
         try {
@@ -486,7 +493,7 @@ class _MailDetailPageState extends State<MailDetailPage> {
       await _handlePotentialAuthFailure(error);
       if (!mounted) return;
       final issue = mailUiError(error, '生成回复内容失败');
-      UbaaFeedback.showError(context, issue.message, issue);
+      UbaaFeedback.showError(_toastContext, issue.message, issue);
     } finally {
       if (mounted) setState(() => _busyAction = false);
     }
@@ -496,7 +503,7 @@ class _MailDetailPageState extends State<MailDetailPage> {
     final detail = _detail;
     if (_busyAction || detail == null) return;
     if (detail.truncatedDueToSize) {
-      UbaaFeedback.show(context, '请先点击「加载完整邮件」后再转发，避免丢失正文或附件');
+      UbaaFeedback.show(_toastContext, '请先点击「加载完整邮件」后再转发，避免丢失正文或附件');
       return;
     }
     setState(() => _busyAction = true);
@@ -559,7 +566,7 @@ class _MailDetailPageState extends State<MailDetailPage> {
       await _handlePotentialAuthFailure(error);
       if (!mounted) return;
       final issue = mailUiError(error, '准备转发附件失败，请稍后重试');
-      UbaaFeedback.showError(context, issue.message, issue);
+      UbaaFeedback.showError(_toastContext, issue.message, issue);
     } finally {
       if (mounted) setState(() => _busyAction = false);
     }
@@ -569,7 +576,7 @@ class _MailDetailPageState extends State<MailDetailPage> {
     final detail = _detail;
     if (_busyAction || detail == null) return;
     if (detail.truncatedDueToSize) {
-      UbaaFeedback.show(context, '请先点击「加载完整邮件」后再继续编辑草稿，避免丢失正文或附件');
+      UbaaFeedback.show(_toastContext, '请先点击「加载完整邮件」后再继续编辑草稿，避免丢失正文或附件');
       return;
     }
     setState(() => _busyAction = true);
@@ -629,7 +636,7 @@ class _MailDetailPageState extends State<MailDetailPage> {
       await _handlePotentialAuthFailure(error);
       if (!mounted) return;
       final issue = mailUiError(error, '加载草稿附件失败，请稍后重试');
-      UbaaFeedback.showError(context, issue.message, issue);
+      UbaaFeedback.showError(_toastContext, issue.message, issue);
     } finally {
       if (mounted) setState(() => _busyAction = false);
     }
@@ -728,7 +735,11 @@ class _MailDetailPageState extends State<MailDetailPage> {
       case _ContactCardAction.copy:
         await Clipboard.setData(ClipboardData(text: address.address));
         if (!mounted) return;
-        UbaaFeedback.show(context, '已复制邮箱地址', kind: UbaaFeedbackKind.success);
+        UbaaFeedback.show(
+          _toastContext,
+          '已复制邮箱地址',
+          kind: UbaaFeedbackKind.success,
+        );
       case _ContactCardAction.compose:
         await Navigator.of(context).push<bool>(
           MaterialPageRoute(
@@ -835,6 +846,7 @@ class _MailDetailPageState extends State<MailDetailPage> {
     final isTrash = widget.folderKind == MailFolderKind.trash;
 
     return UiSubPageScaffold(
+      topFeedbackHost: true,
       appBar: AppBar(
         title: const Text('邮件详情'),
         actions: [
@@ -867,128 +879,253 @@ class _MailDetailPageState extends State<MailDetailPage> {
         ],
       ),
       maxWidth: UbaaTheme.pageMaxWidth,
-      body: _loading
-          ? const LoadingPlaceholder()
-          : _error != null && detail == null
-          ? UiStatePanel(
+      body: Builder(
+        builder: (bodyContext) {
+          _feedbackContext = bodyContext;
+          if (_loading) return const LoadingPlaceholder();
+          if (_error != null && detail == null) {
+            return UiStatePanel(
               icon: Icons.error_outline,
               title: '无法读取邮件',
               detail: _error!.message,
               error: _error,
               action: '重试',
               onAction: () => _loadDetail(allowLarge: false),
-            )
-          : ListView(
-              padding: UbaaTheme.pageInsets(context, top: 12),
-              children: [
-                Text(
-                  mailSubjectDisplay(_envelope.subject),
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+            );
+          }
+          return ListView(
+            padding: UbaaTheme.pageInsets(context, top: 12, bottom: 24),
+            children: [
+              Text(
+                mailSubjectDisplay(_envelope.subject),
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  height: 1.35,
                 ),
-                const SizedBox(height: 12),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _ContactMetaRow(
-                          label: '发件人',
-                          role: 'from',
-                          addresses: _envelope.from,
-                          onTapAddress: _busyAction ? null : _showContactCard,
-                        ),
-                        const SizedBox(height: 6),
-                        _ContactMetaRow(
-                          label: '收件人',
-                          role: 'to',
-                          addresses: _envelope.to,
-                          onTapAddress: _busyAction ? null : _showContactCard,
-                        ),
-                        if (detail != null && detail.cc.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          _ContactMetaRow(
-                            label: '抄送',
-                            role: 'cc',
-                            addresses: detail.cc,
-                            onTapAddress: _busyAction ? null : _showContactCard,
+              ),
+              if (isDraft || nonInlineAttachments.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    if (isDraft)
+                      const UiTag(
+                        '草稿',
+                        tone: UiTagTone.warning,
+                        icon: Icons.drafts_outlined,
+                      ),
+                    if (nonInlineAttachments.isNotEmpty)
+                      UiTag(
+                        '${nonInlineAttachments.length} 个附件',
+                        tone: UiTagTone.neutral,
+                        icon: Icons.attach_file_rounded,
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 14),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          MailSenderAvatar(
+                            address: _envelope.from.firstOrNull,
+                            size: 40,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _envelope.from.isEmpty
+                                    ? Text(
+                                        '未知发件人',
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                      )
+                                    : Wrap(
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        children: [
+                                          for (final (index, address)
+                                              in _envelope.from.indexed)
+                                            _ContactChip(
+                                              key: ValueKey(
+                                                'mail-contact-chip-from-$index',
+                                              ),
+                                              address: address,
+                                              emphasize: true,
+                                              onTap: _busyAction
+                                                  ? null
+                                                  : () => _showContactCard(
+                                                      address,
+                                                    ),
+                                            ),
+                                        ],
+                                      ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  mailDateFull(_envelope.dateUnixSecs),
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
-                        const SizedBox(height: 6),
-                        _MetaLine(
-                          label: '时间',
-                          value: mailDateFull(_envelope.dateUnixSecs),
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 10),
+                        child: Divider(height: 1),
+                      ),
+                      _ContactMetaRow(
+                        label: '收件人',
+                        role: 'to',
+                        addresses: _envelope.to,
+                        onTapAddress: _busyAction ? null : _showContactCard,
+                      ),
+                      if (detail != null && detail.cc.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        _ContactMetaRow(
+                          label: '抄送',
+                          role: 'cc',
+                          addresses: detail.cc,
+                          onTapAddress: _busyAction ? null : _showContactCard,
                         ),
                       ],
-                    ),
+                    ],
                   ),
                 ),
-                if (detail != null && detail.truncatedDueToSize) ...[
-                  const SizedBox(height: 12),
-                  Card(
-                    key: const ValueKey('mail-truncated-card'),
+              ),
+              if (detail != null && detail.truncatedDueToSize) ...[
+                const SizedBox(height: 12),
+                Container(
+                  key: const ValueKey('mail-truncated-card'),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
                     color: colors.surfaceContainerHigh,
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.all(
-                        Radius.circular(UbaaTheme.cardRadius),
-                      ),
+                    borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
+                    border: Border.all(
+                      color: colors.outlineVariant.withValues(alpha: 0.7),
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Row(
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
-                            Icons.unfold_more_rounded,
-                            color: colors.primary,
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1),
+                            child: Icon(
+                              Icons.unfold_more_rounded,
+                              size: 20,
+                              color: colors.primary,
+                            ),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               '此邮件体积较大（${formatByteSize(detail.rawSizeBytes)}），当前仅展示摘要；转发或继续编辑草稿前请先加载完整邮件。',
-                              style: theme.textTheme.bodySmall,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                height: 1.45,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          FilledButton.tonal(
-                            key: const ValueKey('mail-load-full'),
-                            onPressed: _loadingFull
-                                ? null
-                                : () => _loadDetail(allowLarge: true),
-                            child: Text(_loadingFull ? '加载中…' : '加载完整邮件'),
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                ],
-                if (nonInlineAttachments.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    '附件（${nonInlineAttachments.length}）',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  for (final att in nonInlineAttachments)
-                    Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        dense: true,
-                        leading: Icon(
-                          uiFileIcon(att.filename),
-                          color: colors.primary,
+                      const SizedBox(height: 10),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: FilledButton.tonal(
+                          key: const ValueKey('mail-load-full'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 38),
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                          ),
+                          onPressed: _loadingFull
+                              ? null
+                              : () => _loadDetail(allowLarge: true),
+                          child: Text(_loadingFull ? '加载中…' : '加载完整邮件'),
                         ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (detail != null) ...[
+                const SizedBox(height: 12),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: _buildBodyContent(detail, theme),
+                  ),
+                ),
+              ],
+              if (nonInlineAttachments.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.attach_file_rounded,
+                      size: 16,
+                      color: colors.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '附件（${nonInlineAttachments.length}）',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                for (final (index, att) in nonInlineAttachments.indexed)
+                  DecoratedBox(
+                    decoration: UbaaTheme.groupedRowDecoration(
+                      colors,
+                      first: index == 0,
+                      last: index == nonInlineAttachments.length - 1,
+                    ),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      borderRadius: UbaaTheme.groupedRowRadius(
+                        first: index == 0,
+                        last: index == nonInlineAttachments.length - 1,
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.fromLTRB(14, 2, 6, 2),
+                        leading: UiFileTypeIcon(name: att.filename, size: 36),
                         title: Text(
                           att.filename,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
-                        subtitle: Text(formatByteSize(att.sizeBytes)),
+                        subtitle: Text(
+                          formatByteSize(att.sizeBytes),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
                         trailing: _downloadingIndices.contains(att.index)
-                            ? const LoadingGlyph(dimension: 20)
+                            ? const Padding(
+                                padding: EdgeInsets.all(10),
+                                child: LoadingGlyph(dimension: 18),
+                              )
                             : IconButton(
                                 key: ValueKey('mail-download-att-${att.index}'),
                                 tooltip: '下载附件',
@@ -998,64 +1135,138 @@ class _MailDetailPageState extends State<MailDetailPage> {
                         onTap: () => _downloadAttachment(att),
                       ),
                     ),
-                ],
-                const SizedBox(height: 16),
-                if (detail != null) _buildBodyContent(detail, theme),
-                const SizedBox(height: 24),
+                  ),
               ],
-            ),
+            ],
+          );
+        },
+      ),
       bottomNavigationBar: detail == null
           ? null
-          : SafeArea(
-              top: false,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
+          : Container(
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                border: Border(
+                  top: BorderSide(
+                    color: colors.outlineVariant.withValues(alpha: 0.75),
+                  ),
                 ),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  border: Border(top: BorderSide(color: colors.outlineVariant)),
-                ),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    if (isDraft)
-                      FilledButton.icon(
-                        key: const ValueKey('mail-continue-draft'),
-                        onPressed: _busyAction ? null : _continueDraft,
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        label: const Text('继续编辑'),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: UbaaTheme.pageMaxWidth,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
                       ),
-                    FilledButton.tonalIcon(
-                      key: const ValueKey('mail-reply'),
-                      onPressed: _busyAction
-                          ? null
-                          : () => _openReply(replyAll: false),
-                      icon: const Icon(Icons.reply_rounded, size: 18),
-                      label: const Text('回复'),
+                      child: _buildBottomActionBar(
+                        isDraft: isDraft,
+                        wide: MediaQuery.sizeOf(context).width >= 600,
+                      ),
                     ),
-                    OutlinedButton.icon(
-                      key: const ValueKey('mail-reply-all'),
-                      onPressed: _busyAction
-                          ? null
-                          : () => _openReply(replyAll: true),
-                      icon: const Icon(Icons.reply_all_rounded, size: 18),
-                      label: const Text('回复全部'),
-                    ),
-                    OutlinedButton.icon(
-                      key: const ValueKey('mail-forward'),
-                      onPressed: _busyAction ? null : _openForward,
-                      icon: const Icon(Icons.forward_rounded, size: 18),
-                      label: const Text('转发'),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
     );
+  }
+
+  Widget _buildBottomActionBar({required bool isDraft, required bool wide}) {
+    final compactFilled = FilledButton.styleFrom(
+      minimumSize: const Size(0, 40),
+      padding: EdgeInsets.symmetric(horizontal: wide ? 20 : 14),
+    );
+    final compactOutlined = OutlinedButton.styleFrom(
+      minimumSize: const Size(0, 40),
+      padding: EdgeInsets.symmetric(horizontal: wide ? 18 : 12),
+    );
+    Widget wrapSlot(Widget child, {int flex = 1}) =>
+        wide ? child : Expanded(flex: flex, child: child);
+    final row = isDraft
+        ? Row(
+            mainAxisSize: wide ? MainAxisSize.min : MainAxisSize.max,
+            children: [
+              wrapSlot(
+                FilledButton.icon(
+                  key: const ValueKey('mail-continue-draft'),
+                  style: compactFilled,
+                  onPressed: _busyAction ? null : _continueDraft,
+                  icon: const Icon(Icons.edit_outlined, size: 17),
+                  label: const Text('继续编辑'),
+                ),
+                flex: 2,
+              ),
+              SizedBox(width: wide ? 10 : 8),
+              wrapSlot(
+                OutlinedButton.icon(
+                  key: const ValueKey('mail-reply'),
+                  style: compactOutlined,
+                  onPressed: _busyAction
+                      ? null
+                      : () => _openReply(replyAll: false),
+                  icon: const Icon(Icons.reply_rounded, size: 17),
+                  label: const Text('回复'),
+                ),
+              ),
+              SizedBox(width: wide ? 10 : 8),
+              wrapSlot(
+                OutlinedButton.icon(
+                  key: const ValueKey('mail-forward'),
+                  style: compactOutlined,
+                  onPressed: _busyAction ? null : _openForward,
+                  icon: const Icon(Icons.forward_rounded, size: 17),
+                  label: const Text('转发'),
+                ),
+              ),
+            ],
+          )
+        : Row(
+            mainAxisSize: wide ? MainAxisSize.min : MainAxisSize.max,
+            children: [
+              wrapSlot(
+                FilledButton.tonalIcon(
+                  key: const ValueKey('mail-reply'),
+                  style: compactFilled,
+                  onPressed: _busyAction
+                      ? null
+                      : () => _openReply(replyAll: false),
+                  icon: const Icon(Icons.reply_rounded, size: 17),
+                  label: const Text('回复'),
+                ),
+              ),
+              SizedBox(width: wide ? 10 : 8),
+              wrapSlot(
+                OutlinedButton.icon(
+                  key: const ValueKey('mail-reply-all'),
+                  style: compactOutlined,
+                  onPressed: _busyAction
+                      ? null
+                      : () => _openReply(replyAll: true),
+                  icon: const Icon(Icons.reply_all_rounded, size: 17),
+                  label: const Text('回复全部'),
+                ),
+              ),
+              SizedBox(width: wide ? 10 : 8),
+              wrapSlot(
+                OutlinedButton.icon(
+                  key: const ValueKey('mail-forward'),
+                  style: compactOutlined,
+                  onPressed: _busyAction ? null : _openForward,
+                  icon: const Icon(Icons.forward_rounded, size: 17),
+                  label: const Text('转发'),
+                ),
+              ),
+            ],
+          );
+    return wide
+        ? Align(alignment: Alignment.centerRight, heightFactor: 1, child: row)
+        : row;
   }
 }
 
@@ -1121,23 +1332,31 @@ class _ContactMetaRow extends StatelessWidget {
 }
 
 class _ContactChip extends StatelessWidget {
-  const _ContactChip({super.key, required this.address, required this.onTap});
+  const _ContactChip({
+    super.key,
+    required this.address,
+    required this.onTap,
+    this.emphasize = false,
+  });
 
   final MailAddress address;
   final VoidCallback? onTap;
+  final bool emphasize;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Material(
-      color: colors.secondaryContainer.withValues(alpha: .55),
-      borderRadius: BorderRadius.circular(999),
+      color: emphasize
+          ? colors.primaryContainer.withValues(alpha: 0.72)
+          : colors.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(8),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 220),
             child: Text(
@@ -1145,43 +1364,15 @@ class _ContactChip extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.labelMedium?.copyWith(
-                color: colors.onSecondaryContainer,
-                fontWeight: FontWeight.w500,
+                color: emphasize
+                    ? colors.onPrimaryContainer
+                    : colors.onSurfaceVariant,
+                fontWeight: emphasize ? FontWeight.w600 : FontWeight.w500,
               ),
             ),
           ),
         ),
       ),
-    );
-  }
-}
-
-class _MetaLine extends StatelessWidget {
-  const _MetaLine({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 48,
-          child: Text(
-            label,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colors.onSurfaceVariant,
-            ),
-          ),
-        ),
-        Expanded(
-          child: SelectableText(value, style: theme.textTheme.bodySmall),
-        ),
-      ],
     );
   }
 }

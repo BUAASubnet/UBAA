@@ -656,11 +656,13 @@ final class HostFeatureAccess {
         _inputs().bhpanFileSaver,
         () => _auth.isActive,
       ).select(name, isCurrent),
-      defaultEmail: defaultMailAddressForUser(_session.user.value),
-      defaultSenderName: switch (_session.user.value?.displayName?.trim()) {
-        final name? when name.isNotEmpty => name,
-        _ => null,
-      },
+      defaultEmailResolver: () =>
+          defaultMailAddressForUser(_session.user.value),
+      defaultSenderNameResolver: () =>
+          switch (_session.user.value?.displayName?.trim()) {
+            final name? when name.isNotEmpty => name,
+            _ => null,
+          },
       onMailboxMutated: () {
         if (_auth.isActive) {
           _auth.store.campusMetrics.markStale();
