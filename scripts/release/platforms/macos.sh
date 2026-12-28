@@ -45,5 +45,15 @@ xcrun stapler validate "$app"
 mkdir -p "$output/image"
 ditto "$app" "$output/image/UBAA.app"
 ln -s /Applications "$output/image/Applications"
-hdiutil create -volname UBAA -srcfolder "$output/image" -ov -format UDZO \
-  "$repo_root/dist/release/public/UBAA-${RELEASE_VERSION}-macos-${arch}.dmg"
+dmg="$repo_root/dist/release/public/UBAA-${RELEASE_VERSION}-macos-${arch}.dmg"
+for attempt in 1 2 3 4 5; do
+  rm -f "$dmg"
+  if hdiutil create -volname UBAA -srcfolder "$output/image" -ov -format UDZO "$dmg"; then
+    break
+  fi
+  if [[ "$attempt" == 5 ]]; then
+    exit 1
+  fi
+  printf 'hdiutil 创建 DMG 遇忙，5 秒后重试（%s/5）\n' "$attempt" >&2
+  sleep 5
+done
