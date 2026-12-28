@@ -4,7 +4,7 @@ PODS:
     - FlutterMacOS
   - media_kit_video (0.0.1):
     - FlutterMacOS
-  - ubaa_bindings (2.4.0):
+  - ubaa_bindings (2.4.1):
     - FlutterMacOS
 
 DEPENDENCIES:
@@ -27,7 +27,7 @@ SPEC CHECKSUMS:
   FlutterMacOS: c232990155153907050900a2e175c7773903ba4e
   media_kit_libs_macos_video: 85a23e549b5f480e72cae3e5634b5514bc692f65
   media_kit_video: fa6564e3799a0a28bff39442334817088b7ca758
-  ubaa_bindings: 9799b4f90d80e69e29aa519862da44be775f4ccd
+  ubaa_bindings: 869451464d7c85c430e859445caece67db61554c
 
 PODFILE CHECKSUM: 50bc863f1588478e737dcfaf63861895c3c4713a
 
