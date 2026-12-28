@@ -259,3 +259,15 @@ UI 在同账号服务重新绑定后，通过原文档库入口和目录列表�
 2026-11-16 的真实只读验证中，Direct 通过个人根目录读取。WebVPN 在访问业务接口之前拒绝，并以 `route_unverified` 标记原因。既有路线约束保持不变。
 
 沿[认证、读取和写入矩阵](#北航云盘协议来源对照)重核两来源：旧版同协议只覆盖发布上传工具所列操作，固定示例 `api/cloud/{opt,core,data}.rs` 的覆盖和差异仍逐项以矩阵为准。诊断分类沿原 OAuth、终点、Bearer 作用域、请求方法/参数/头/编码、加密、DTO 和缓存规则。JSON 解码的语法和类型错误分别记录；原接口拒绝、认证与结果未知的控制流保持，HTTP 状态和安全结构随错误保留。任何下载、文件副本和对象存储内容均不进入诊断。
+
+### 大文件分片合并响应的空分段头（2026-12-28）
+
+2026-12-28 获维护者授权，在 Direct 路线使用合成 `100 MiB + 1 KiB`（6 片）文件执行大文件分片上传实证，核对 `POST /api/efast/v1/file/oscompleteupload` 的真实 `multipart/form-data` 响应结构（其余九项协议列均沿用上文 `upload_big` 基线，不新增端点、参数或重试）：
+
+- 响应头为 `Content-Type: multipart/form-data;boundary=<boundary>`。
+- 响应正文各分段采用 RFC 2046 **空分段头**形态，且尾边界后无多余 `\r\n`：
+  - `--<boundary>\r\n\r\n<CompleteMultipartUpload><Part><PartNumber>...</PartNumber><ETag>...</ETag></Part>...</CompleteMultipartUpload>\r\n`
+  - `--<boundary>\r\n\r\n{"authrequest":["POST","https://...","Authorization: ...","Content-Type: ...","x-amz-date: ..."]}\r\n`
+  - `--<boundary>--`
+- 原 `object::completion()` 用 `trim_start_matches("\r\n")` 贪婪剥离所有前导 `\r\n`，导致空分段头的分隔空行丢失并触发 `split_once("\r\n\r\n")` 失败。修复为按边界行仅剥离单个 `\r\n`，随后同时接受空分段头（再剥离单个 `\r\n`）与带分段头（`split_once("\r\n\r\n")`），并要求存在明确的结束边界（`--` 或 `--\r\n`）且恰好包含 1 份 XML 与 1 份合法 `POST` `authrequest` JSON。
+- WebVPN 路线云盘仍处于未验证/不可用状态（本次仅验证 Direct；待 WebVPN 云盘链路独立获授权并解阻后再另行验证）。

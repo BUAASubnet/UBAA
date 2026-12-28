@@ -115,7 +115,7 @@ async fn 分片按20_mi_b编号顺序上传并验证每片_etag合并和最终�
     }
     f.transport.add(HttpMethod::Post,"/api/efast/v1/file/osuploadpart",Some(json!({"docid":"gns://fixture/created","rev":"upload-revision","uploadid":"upload-id","parts":"1-6"})),serde_json::to_vec(&json!({"authrequests":auth})).unwrap().as_slice());
     let response = format!(
-        "--fixture\r\nContent-Type: application/xml\r\n\r\n<Complete>part-with-hyphen</Complete>\r\n--fixture\r\nContent-Type: application/json\r\n\r\n{{\"authrequest\":[\"POST\",\"{OBJECT}\",\"Authorization: object-only\"]}}\r\n--fixture--\r\n"
+        "--fixture\r\n\r\n<Complete>part-with-hyphen</Complete>\r\n--fixture\r\n\r\n{{\"authrequest\":[\"POST\",\"{OBJECT}\",\"Authorization: object-only\"]}}\r\n--fixture--"
     );
     f.transport.add(HttpMethod::Post,"/api/efast/v1/file/oscompleteupload",Some(json!({"docid":"gns://fixture/created","rev":"upload-revision","uploadid":"upload-id","partinfo":partinfo})),response.as_bytes());
     f.transport.push_object(ObjectStep::ok(0));

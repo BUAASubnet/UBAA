@@ -104,14 +104,24 @@ pub(crate) fn completion(bytes: &[u8]) -> Result<(HttpRequest, Vec<u8>)> {
     let delimiter = format!("\r\n{boundary}");
     let mut xml = None;
     let mut auth = None;
+    let mut closed = false;
     for part in text[boundary.len()..].split(&delimiter) {
-        let part = part.trim_start_matches("\r\n");
-        if part == "--\r\n" || part == "--" || part.is_empty() {
+        if closed {
+            return Err(parse::invalid());
+        }
+        if part == "--\r\n" || part == "--" {
+            closed = true;
             continue;
         }
-        let (_, body) = part
-            .split_once("\r\n\r\n")
-            .ok_or_else(|| parse::invalid())?;
+        let part = part.strip_prefix("\r\n").ok_or_else(|| parse::invalid())?;
+        let body = if let Some(body) = part.strip_prefix("\r\n") {
+            body
+        } else {
+            let (_, body) = part
+                .split_once("\r\n\r\n")
+                .ok_or_else(|| parse::invalid())?;
+            body
+        };
         if body.starts_with('<') && xml.is_none() {
             xml = Some(body.as_bytes().to_vec());
         } else if body.starts_with('{') && auth.is_none() {
@@ -123,6 +133,9 @@ pub(crate) fn completion(bytes: &[u8]) -> Result<(HttpRequest, Vec<u8>)> {
         } else {
             return Err(parse::invalid());
         }
+    }
+    if !closed {
+        return Err(parse::invalid());
     }
     Ok((
         auth.ok_or_else(|| parse::invalid())?,
@@ -181,12 +194,23 @@ mod tests {
         }
     }
     #[test]
-    fn 完成multipart保留_xml连字符且要求_xml与授权各一份() {
-        let bytes=b"--fixture\r\nContent-Type: application/xml\r\n\r\n<Complete><ETag>part-with-hyphen</ETag></Complete>\r\n--fixture\r\nContent-Type: application/json\r\n\r\n{\"authrequest\":[\"POST\",\"https://object.invalid/complete\"]}\r\n--fixture--\r\n";
-        let (request, xml) = completion(bytes).unwrap();
-        assert_eq!(request.method, HttpMethod::Post);
-        assert!(xml.windows(16).any(|value| value == b"part-with-hyphen"));
-        assert!(completion(b"missing multipart").is_err());
+    fn 完成multipart保留_xml连字符且支持空分段头与带头格式() {
+        for bytes in [
+            b"--fixture\r\nContent-Type: application/xml\r\n\r\n<Complete><ETag>part-with-hyphen</ETag></Complete>\r\n--fixture\r\nContent-Type: application/json\r\n\r\n{\"authrequest\":[\"POST\",\"https://object.invalid/complete\"]}\r\n--fixture--\r\n".as_slice(),
+            b"--fixture\r\n\r\n<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>part-with-hyphen</ETag></Part></CompleteMultipartUpload>\r\n--fixture\r\n\r\n{\"authrequest\":[\"POST\",\"https://object.invalid/complete\",\"Authorization: object-value\",\"Content-Type: application/xml\",\"x-amz-date: synthetic\"]}\r\n--fixture--".as_slice(),
+        ] {
+            let (request, xml) = completion(bytes).unwrap();
+            assert_eq!(request.method, HttpMethod::Post);
+            assert!(xml.windows(16).any(|value| value == b"part-with-hyphen"));
+        }
+        for invalid in [
+            b"missing multipart".as_slice(),
+            b"--fixture\r\n\r\n<Complete/>\r\n--fixture\r\n\r\n{\"authrequest\":[\"POST\",\"https://object.invalid/complete\"]}".as_slice(),
+            b"--fixture\r\n<Complete/>\r\n--fixture\r\n{\"authrequest\":[\"POST\",\"https://object.invalid/complete\"]}\r\n--fixture--".as_slice(),
+            b"--fixture\r\n\r\n\r\n<Complete/>\r\n--fixture\r\n\r\n{\"authrequest\":[\"POST\",\"https://object.invalid/complete\"]}\r\n--fixture--".as_slice(),
+        ] {
+            assert!(completion(invalid).is_err());
+        }
     }
 }
 
