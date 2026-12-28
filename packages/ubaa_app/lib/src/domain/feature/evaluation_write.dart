@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show immutable;
 import 'package:ubaa_bindings/ubaa_bindings.dart'
     show
         ActionEligibility,
@@ -10,6 +11,33 @@ import '../write/models.dart';
 
 export 'package:ubaa_bindings/ubaa_bindings.dart'
     show EvaluationCourse, EvaluationCoursesResponse, EvaluationProgress;
+
+/// 批量评教实时进度（由 Core 逐门推送）。
+@immutable
+final class EvaluationSubmitProgress {
+  const EvaluationSubmitProgress({
+    required this.completed,
+    required this.total,
+    this.currentCourse,
+  });
+
+  final int completed;
+  final int total;
+  final String? currentCourse;
+
+  double? get fraction =>
+      total > 0 ? (completed / total).clamp(0.0, 1.0) : null;
+
+  @override
+  bool operator ==(Object other) =>
+      other is EvaluationSubmitProgress &&
+      other.completed == completed &&
+      other.total == total &&
+      other.currentCourse == currentCourse;
+
+  @override
+  int get hashCode => Object.hash(completed, total, currentCourse);
+}
 
 EvaluationSubmitTarget? _canonicalEvaluationSubmitTarget(
   EvaluationSubmitTarget? target,

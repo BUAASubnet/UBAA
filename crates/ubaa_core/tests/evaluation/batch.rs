@@ -335,3 +335,41 @@ fn 校园网提示按每门课程的最终提交边界停止批次() {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+fn 批量评教逐门发出有序进度事件() {
+    use ubaa_core::facade::CoreEvent;
+    let transport = EvaluationMock::new(two_courses());
+    let (client, root) = route_client("eval-progress-events", transport);
+    let mut events = client.subscribe_events();
+
+    let result = runtime()
+        .block_on(client.evaluation_submit_courses(two_course_request()))
+        .unwrap()
+        .data;
+    assert!(result.success);
+
+    let mut progress = Vec::new();
+    while let Some(event) = events.try_recv() {
+        if let CoreEvent::EvaluationSubmitProgress {
+            completed,
+            total,
+            current_course,
+        } = event
+        {
+            progress.push((completed, total, current_course));
+        }
+    }
+    assert_eq!(
+        progress,
+        vec![
+            (0, 2, None),
+            (0, 2, Some("课程 course-1".into())),
+            (1, 2, None),
+            (1, 2, Some("课程 course-2".into())),
+            (2, 2, None),
+        ]
+    );
+    drop(client);
+    let _ = std::fs::remove_dir_all(root);
+}

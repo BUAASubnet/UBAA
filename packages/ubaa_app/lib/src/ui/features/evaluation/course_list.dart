@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
@@ -18,6 +19,7 @@ class EvaluationCourseList extends StatefulWidget {
     required this.canExecuteWrites,
     this.filter = '',
     this.writeBusy = false,
+    this.submitProgress,
     this.header,
     this.onSubmit,
   });
@@ -26,6 +28,7 @@ class EvaluationCourseList extends StatefulWidget {
   final String filter;
   final bool canExecuteWrites;
   final bool writeBusy;
+  final ValueListenable<EvaluationSubmitProgress?>? submitProgress;
   final Widget? header;
   final EvaluationSubmitStarter? onSubmit;
 
@@ -145,34 +148,12 @@ class _EvaluationCourseListState extends State<EvaluationCourseList> {
               top: false,
               child: Padding(
                 padding: UbaaTheme.pageInsets(context, top: 10, bottom: 10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: widget.writeBusy
-                          ? Row(
-                              children: [
-                                SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: colors.primary,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    '正在提交评教…',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            )
-                          : Text(
+                child: widget.writeBusy
+                    ? _buildSubmitProgress(context)
+                    : Row(
+                        children: [
+                          Expanded(
+                            child: Text(
                               hasSelection
                                   ? '已选 ${selected.length} 门'
                                   : '待评 ${targets.length} 门',
@@ -185,49 +166,122 @@ class _EvaluationCourseListState extends State<EvaluationCourseList> {
                                     : colors.onSurfaceVariant,
                               ),
                             ),
-                    ),
-                    TextButton(
-                      onPressed: !controlsEnabled
-                          ? null
-                          : () => setState(() {
-                              if (allSelected) {
-                                _selected.clear();
-                              } else {
-                                _selected
-                                  ..clear()
-                                  ..addAll(
-                                    targets.map(
-                                      (target) => target.selectionKey,
-                                    ),
-                                  );
-                              }
-                            }),
-                      child: Text(allSelected ? '取消全选' : '全选'),
-                    ),
-                    const SizedBox(width: 8),
-                    hasSelection
-                        ? FilledButton(
-                            onPressed: !controlsEnabled
-                                ? null
-                                : () => _submit(submitTargets),
-                            child: Text(
-                              selected.length == 1
-                                  ? '提交评教'
-                                  : '提交 ${selected.length} 门',
-                            ),
-                          )
-                        : FilledButton.icon(
-                            onPressed: !controlsEnabled
-                                ? null
-                                : () => _submit(submitTargets),
-                            icon: const Icon(Icons.bolt_rounded, size: 18),
-                            label: const Text('一键评教'),
                           ),
-                  ],
-                ),
+                          TextButton(
+                            onPressed: !controlsEnabled
+                                ? null
+                                : () => setState(() {
+                                    if (allSelected) {
+                                      _selected.clear();
+                                    } else {
+                                      _selected
+                                        ..clear()
+                                        ..addAll(
+                                          targets.map(
+                                            (target) => target.selectionKey,
+                                          ),
+                                        );
+                                    }
+                                  }),
+                            child: Text(allSelected ? '取消全选' : '全选'),
+                          ),
+                          const SizedBox(width: 8),
+                          hasSelection
+                              ? FilledButton(
+                                  onPressed: !controlsEnabled
+                                      ? null
+                                      : () => _submit(submitTargets),
+                                  child: Text(
+                                    selected.length == 1
+                                        ? '提交评教'
+                                        : '提交 ${selected.length} 门',
+                                  ),
+                                )
+                              : FilledButton.icon(
+                                  onPressed: !controlsEnabled
+                                      ? null
+                                      : () => _submit(submitTargets),
+                                  icon: const Icon(
+                                    Icons.bolt_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text('一键评教'),
+                                ),
+                        ],
+                      ),
               ),
             ),
           ),
+      ],
+    );
+  }
+
+  Widget _buildSubmitProgress(BuildContext context) {
+    final listenable = widget.submitProgress;
+    if (listenable == null) {
+      return _progressContent(context, null);
+    }
+    return ValueListenableBuilder<EvaluationSubmitProgress?>(
+      valueListenable: listenable,
+      builder: (context, progress, _) => _progressContent(context, progress),
+    );
+  }
+
+  Widget _progressContent(
+    BuildContext context,
+    EvaluationSubmitProgress? progress,
+  ) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final current = progress?.currentCourse?.trim();
+    final label = switch (progress) {
+      null => '正在提交评教…',
+      final p when current != null && current.isNotEmpty => '正在评教：$current',
+      final p when p.total > 0 && p.completed >= p.total => '正在核对评教结果…',
+      _ => '正在准备评教…',
+    };
+    final countText = progress != null && progress.total > 0
+        ? '${progress.completed} / ${progress.total}'
+        : null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            if (countText != null) ...[
+              const SizedBox(width: 12),
+              Text(
+                countText,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: colors.primary,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: LinearProgressIndicator(
+            value: progress?.fraction,
+            minHeight: 6,
+            color: colors.primary,
+            backgroundColor: colors.surfaceContainerHighest,
+          ),
+        ),
       ],
     );
   }

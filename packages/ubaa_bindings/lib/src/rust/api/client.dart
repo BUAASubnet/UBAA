@@ -29,7 +29,7 @@ import 'write/signin.dart';
 
 // These functions are ignored because they are not marked as `pub`: `account_fence`, `begin_logout`, `current_client`, `end_local_session`, `expected_identity`, `from_core_at`, `from_core`, `from_routed`, `invalidate_generation`, `local_cache`, `local_diagnostic`, `local`, `login_without_handle`, `parse_l0b_request_id`, `with_diagnostic`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `LogoutFence`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>>
 abstract class BridgeClient implements RustOpaqueInterface {
@@ -1102,6 +1102,31 @@ enum BridgeErrorCode {
   outcomeUnknown,
 }
 
+class BridgeEvaluationSubmitProgress {
+  final int completed;
+  final int total;
+  final String? currentCourse;
+
+  const BridgeEvaluationSubmitProgress({
+    required this.completed,
+    required this.total,
+    this.currentCourse,
+  });
+
+  @override
+  int get hashCode =>
+      completed.hashCode ^ total.hashCode ^ currentCourse.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeEvaluationSubmitProgress &&
+          runtimeType == other.runtimeType &&
+          completed == other.completed &&
+          total == other.total &&
+          currentCourse == other.currentCourse;
+}
+
 /// Core/Bridge 单向推送事件载荷。
 class BridgeEvent {
   final BridgeEventKind kind;
@@ -1114,6 +1139,7 @@ class BridgeEvent {
   final ConnectionMode? route;
   final bool? authenticated;
   final BridgeScheduleImportProgress? scheduleImport;
+  final BridgeEvaluationSubmitProgress? evaluationSubmit;
 
   const BridgeEvent({
     required this.kind,
@@ -1126,6 +1152,7 @@ class BridgeEvent {
     this.route,
     this.authenticated,
     this.scheduleImport,
+    this.evaluationSubmit,
   });
 
   @override
@@ -1139,7 +1166,8 @@ class BridgeEvent {
       reason.hashCode ^
       route.hashCode ^
       authenticated.hashCode ^
-      scheduleImport.hashCode;
+      scheduleImport.hashCode ^
+      evaluationSubmit.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1155,7 +1183,8 @@ class BridgeEvent {
           reason == other.reason &&
           route == other.route &&
           authenticated == other.authenticated &&
-          scheduleImport == other.scheduleImport;
+          scheduleImport == other.scheduleImport &&
+          evaluationSubmit == other.evaluationSubmit;
 }
 
 /// Core/Bridge 单向推送事件类型。
@@ -1167,6 +1196,7 @@ enum BridgeEventKind {
   sessionChanged,
   accountInvalidated,
   scheduleImportProgress,
+  evaluationSubmitProgress,
 }
 
 /// 聚合登录结果。

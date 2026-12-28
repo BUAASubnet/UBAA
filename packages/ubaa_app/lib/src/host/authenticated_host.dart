@@ -601,6 +601,9 @@ final class _HostShellAdapter implements UbaaShellHost {
   @override
   EvaluationSubmitExecutor? get evaluationSubmit => _features.evaluationSubmit;
   @override
+  ValueListenable<EvaluationSubmitProgress?>? get evaluationSubmitProgress =>
+      _auth.evaluationSubmitProgress;
+  @override
   SpocFilesAccess? get spocFiles => _features.spocFiles;
   @override
   SpocClassroomAccess? get classroomAccess => _features.classroomAccess;

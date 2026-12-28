@@ -69,6 +69,17 @@ final class ScheduleImportProgressEvent extends AppBridgeEvent {
   final int completedWeeks, totalWeeks;
 }
 
+final class EvaluationSubmitProgressEvent extends AppBridgeEvent {
+  const EvaluationSubmitProgressEvent({
+    required this.completed,
+    required this.total,
+    this.currentCourse,
+  });
+  final int completed;
+  final int total;
+  final String? currentCourse;
+}
+
 final class RequestL0bCredentialEvent extends AppBridgeEvent {
   const RequestL0bCredentialEvent({required this.requestId});
 

@@ -342,6 +342,7 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
           forceRefresh: false,
         ),
         onSubmit: shell._hasWriteCommands ? shell._startEvaluation : null,
+        submitProgress: host.evaluationSubmitProgress,
         writeBusy: shell._writeBusy,
         onRegisterRefresh: _registerRefresh,
         onSyncSlotChanged: _setSyncSlot,

@@ -715,6 +715,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeError dco_decode_box_autoadd_bridge_error(dynamic raw);
 
   @protected
+  BridgeEvaluationSubmitProgress
+  dco_decode_box_autoadd_bridge_evaluation_submit_progress(dynamic raw);
+
+  @protected
   BridgeFileDeliveryCard dco_decode_box_autoadd_bridge_file_delivery_card(
     dynamic raw,
   );
@@ -1419,6 +1423,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeEvaluationBatchResult dco_decode_bridge_evaluation_batch_result(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeEvaluationSubmitProgress dco_decode_bridge_evaluation_submit_progress(
     dynamic raw,
   );
 
@@ -2646,6 +2655,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeError? dco_decode_opt_box_autoadd_bridge_error(dynamic raw);
+
+  @protected
+  BridgeEvaluationSubmitProgress?
+  dco_decode_opt_box_autoadd_bridge_evaluation_submit_progress(dynamic raw);
 
   @protected
   BridgeFileDeliveryCard? dco_decode_opt_box_autoadd_bridge_file_delivery_card(
@@ -4265,6 +4278,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeError sse_decode_box_autoadd_bridge_error(SseDeserializer deserializer);
 
   @protected
+  BridgeEvaluationSubmitProgress
+  sse_decode_box_autoadd_bridge_evaluation_submit_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeFileDeliveryCard sse_decode_box_autoadd_bridge_file_delivery_card(
     SseDeserializer deserializer,
   );
@@ -5221,6 +5240,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeEvaluationBatchResult sse_decode_bridge_evaluation_batch_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeEvaluationSubmitProgress sse_decode_bridge_evaluation_submit_progress(
     SseDeserializer deserializer,
   );
 
@@ -6766,6 +6790,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeError? sse_decode_opt_box_autoadd_bridge_error(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeEvaluationSubmitProgress?
+  sse_decode_opt_box_autoadd_bridge_evaluation_submit_progress(
     SseDeserializer deserializer,
   );
 
@@ -8759,6 +8789,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_evaluation_submit_progress(
+    BridgeEvaluationSubmitProgress self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_bridge_file_delivery_card(
     BridgeFileDeliveryCard self,
     SseSerializer serializer,
@@ -9934,6 +9970,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_evaluation_batch_result(
     BridgeEvaluationBatchResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_evaluation_submit_progress(
+    BridgeEvaluationSubmitProgress self,
     SseSerializer serializer,
   );
 
@@ -11934,6 +11976,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_error(
     BridgeError? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_evaluation_submit_progress(
+    BridgeEvaluationSubmitProgress? self,
     SseSerializer serializer,
   );
 

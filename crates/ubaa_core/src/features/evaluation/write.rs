@@ -10,6 +10,7 @@ use crate::domain::{
     EvaluationSubmitCoursesRequest, EvaluationSubmitPreflight, EvaluationSubmitTarget,
 };
 use crate::error::{ErrorCode, Result, UbaaError};
+use crate::events::{CoreEvent, CoreEventBus};
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
 
@@ -74,13 +75,54 @@ pub(crate) async fn preflight_submit_courses(
     })
 }
 
+fn emit_progress(
+    events: Option<&CoreEventBus>,
+    completed: usize,
+    total: usize,
+    current_course: Option<String>,
+) {
+    if let Some(bus) = events {
+        bus.emit(CoreEvent::EvaluationSubmitProgress {
+            completed,
+            total,
+            current_course,
+        });
+    }
+}
+
+fn campus_only_item(
+    target: &EvaluationSubmitTarget,
+    course_name: String,
+    error: UbaaError,
+) -> (EvaluationCourseResult, &'static str) {
+    let (outcome, stop_message, message) = if error.code == ErrorCode::OutcomeUnknown {
+        (
+            EvaluationCourseOutcome::OutcomeUnknown,
+            "前序课程结果未知且服务仅限校园网访问，本课程未尝试",
+            error.message,
+        )
+    } else {
+        (
+            EvaluationCourseOutcome::Unattempted,
+            "未尝试：该服务当前仅限校园网访问",
+            "未尝试：该服务当前仅限校园网访问，请连接校园网或在可用网络环境下重试".into(),
+        )
+    };
+    let mut item = course_result(target, Some(course_name), outcome);
+    item.message = message;
+    (item, stop_message)
+}
+
 pub(crate) async fn submit_courses(
     runtime: &mut ClientRuntime,
     request: EvaluationSubmitCoursesRequest,
+    events: Option<&CoreEventBus>,
 ) -> Result<EvaluationBatchResult> {
     validate_submit_courses_request(&request)?;
+    let total = request.targets.len();
+    emit_progress(events, 0, total, None);
     let snapshot = read_authority(runtime).await?;
-    let mut items = Vec::with_capacity(request.targets.len());
+    let mut items = Vec::with_capacity(total);
     let mut confirmed_patterns = HashSet::<(String, String)>::new();
     let mut stop_message = None;
     let mut interruption = None;
@@ -92,6 +134,7 @@ pub(crate) async fn submit_courses(
                 snapshot.course_name_for(target),
                 message,
             ));
+            emit_progress(events, items.len(), total, None);
             continue;
         }
         let Some((course, authority)) = snapshot.unique_allowed(target) else {
@@ -100,10 +143,12 @@ pub(crate) async fn submit_courses(
                 snapshot.course_name_for(target),
                 EvaluationCourseOutcome::Failure,
             ));
+            emit_progress(events, items.len(), total, None);
             continue;
         };
         let course_name = course.kcmc.clone();
         let authority = authority.clone();
+        emit_progress(events, items.len(), total, Some(course_name.clone()));
         let mut sent = false;
         let outcome = match submit_one_course(
             runtime,
@@ -115,20 +160,10 @@ pub(crate) async fn submit_courses(
         {
             Err(error) if error.is_campus_network_required() => {
                 interruption = Some(error.clone());
-                let outcome = if error.code == ErrorCode::OutcomeUnknown {
-                    stop_message = Some("前序课程结果未知且服务仅限校园网访问，本课程未尝试");
-                    EvaluationCourseOutcome::OutcomeUnknown
-                } else {
-                    stop_message = Some("未尝试：该服务当前仅限校园网访问");
-                    EvaluationCourseOutcome::Unattempted
-                };
-                let mut item = course_result(target, Some(course_name), outcome);
-                item.message = if outcome == EvaluationCourseOutcome::Unattempted {
-                    "未尝试：该服务当前仅限校园网访问，请连接校园网或在可用网络环境下重试".into()
-                } else {
-                    error.message
-                };
+                let (item, reason) = campus_only_item(target, course_name, error);
+                stop_message = Some(reason);
                 items.push(item);
+                emit_progress(events, items.len(), total, None);
                 continue;
             }
             Err(error) if sent => {
@@ -136,11 +171,11 @@ pub(crate) async fn submit_courses(
                 EvaluationCourseOutcome::OutcomeUnknown
             }
             Err(error) if error.code == ErrorCode::UpdateRequired && runtime.has_sent_write() => {
-                // 已发出的课程结果仍需交付；剩余课程未尝试，不可自动重放。
                 let message = "请先更新客户端，本课程未尝试";
                 interruption = Some(error);
                 stop_message = Some(message);
                 items.push(unattempted(target, Some(course_name), message));
+                emit_progress(events, items.len(), total, None);
                 continue;
             }
             Err(error)
@@ -161,6 +196,7 @@ pub(crate) async fn submit_courses(
             stop_message = Some("前序课程结果未知，本课程未尝试");
         }
         items.push(item);
+        emit_progress(events, items.len(), total, None);
     }
 
     let success = items

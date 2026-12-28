@@ -187,6 +187,7 @@ fn spoc_notifications(mut events: CoreEventReceiver) -> Vec<(bool, Option<u64>)>
             | CoreEvent::RequestL0bCredential { .. }
             | CoreEvent::AuthNeedsInteraction { .. }
             | CoreEvent::ScheduleImportProgress { .. }
+            | CoreEvent::EvaluationSubmitProgress { .. }
             | CoreEvent::SessionChanged { .. } => {}
         }
     }

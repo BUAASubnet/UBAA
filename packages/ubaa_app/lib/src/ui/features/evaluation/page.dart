@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart' show clock;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
@@ -21,6 +22,7 @@ class EvaluationPage extends StatefulWidget {
     required this.onRefresh,
     this.onEnsureLoaded,
     this.onSubmit,
+    this.submitProgress,
     this.writeBusy = false,
     this.onRegisterRefresh,
     this.onSyncSlotChanged,
@@ -30,6 +32,7 @@ class EvaluationPage extends StatefulWidget {
   final Future<void> Function() onRefresh;
   final Future<void> Function()? onEnsureLoaded;
   final EvaluationSubmitStarter? onSubmit;
+  final ValueListenable<EvaluationSubmitProgress?>? submitProgress;
   final bool writeBusy;
   final ValueChanged<Future<void> Function()?>? onRegisterRefresh;
   final ValueChanged<ResourceSlot<dynamic>?>? onSyncSlotChanged;
@@ -202,6 +205,7 @@ class _EvaluationPageState extends State<EvaluationPage> {
                     ),
                     canExecuteWrites: state.canExecuteWrites,
                     writeBusy: widget.writeBusy,
+                    submitProgress: widget.submitProgress,
                     onSubmit: widget.onSubmit,
                   ),
                 );

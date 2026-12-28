@@ -67,6 +67,9 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   final mutationEpoch = ValueNotifier<int>(0);
   final featureMutations = <FeatureId, int>{};
   final scheduleImportProgress = ValueNotifier<ScheduleImportProgress?>(null);
+  final evaluationSubmitProgress = ValueNotifier<EvaluationSubmitProgress?>(
+    null,
+  );
   @override
   void markMutationCommitted(FeatureId? feature) {
     if (!isActive || feature == null) return;
@@ -340,6 +343,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
         store.dispose();
         mutationEpoch.dispose();
         scheduleImportProgress.dispose();
+        evaluationSubmitProgress.dispose();
         try {
           final agenda = _agenda;
           _agenda = null;

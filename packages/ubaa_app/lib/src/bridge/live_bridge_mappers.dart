@@ -46,6 +46,18 @@ AppBridgeEvent mapBridgeEvent(BridgeEvent event) => switch (event.kind) {
       retryable: false,
     ),
   },
+  BridgeEventKind.evaluationSubmitProgress => switch (event.evaluationSubmit) {
+    final progress? => EvaluationSubmitProgressEvent(
+      completed: progress.completed,
+      total: progress.total,
+      currentCourse: progress.currentCourse,
+    ),
+    null => throw const BackendException(
+      UbaaErrorCode.internalError,
+      kind: UbaaErrorKind.internal,
+      retryable: false,
+    ),
+  },
   BridgeEventKind.accountInvalidated => AccountInvalidatedEvent(
     reason: event.reason ?? 'account_invalidated',
   ),
