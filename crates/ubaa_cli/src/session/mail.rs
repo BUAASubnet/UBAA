@@ -1,13 +1,15 @@
 //! 邮箱密码仅随当前账号的安全材料保存。
 use super::{Result, Session, state::AccountState};
-use crate::{command::mail::MailAuth, vault::Error};
-use ubaa_core::facade::{MailBindingStatus, UbaaClient, UbaaError};
+use crate::vault::Error;
+use ubaa_core::facade::{MailBindingStatus, UbaaClient};
 use zeroize::Zeroizing;
 
 #[derive(serde::Deserialize, serde::Serialize)]
 struct Credential {
     email: String,
     password: Zeroizing<String>,
+    #[serde(default)]
+    aliases: Vec<String>,
 }
 
 fn key(state: &AccountState) -> crate::vault::Result<String> {
@@ -16,6 +18,18 @@ fn key(state: &AccountState) -> crate::vault::Result<String> {
         .filter(|_| state.can_restore)
         .ok_or(Error::InvalidInput)?;
     Ok(format!("mail-credential.{}", owner.data_id))
+}
+
+// 在同一把 Vault 锁下先发布代次。凭据写入失败时，长驻客户端也会重新读取实际保存的材料。
+fn advance(
+    tx: &mut crate::vault::Transaction<'_>,
+    state: &mut AccountState,
+) -> crate::vault::Result<()> {
+    state.mail_revision = state
+        .mail_revision
+        .checked_add(1)
+        .ok_or(Error::Unavailable)?;
+    super::materials::save(tx, state)
 }
 
 impl Session {
@@ -28,44 +42,64 @@ impl Session {
             })
             .await?;
         if let Some(saved) = saved {
-            client.set_mail_credential(saved.email, saved.password, Vec::new())?;
+            client.set_mail_credential(saved.email, saved.password, saved.aliases)?;
         }
         Ok(())
     }
 
-    pub(crate) async fn mail_auth(
+    /// 保存 Core 核验后的别名，保留当前邮箱的专用密码。
+    /// # Errors
+    /// 邮箱不匹配、账号已变化或安全存储不可用时失败。
+    pub async fn save_mail_aliases(&self, status: &MailBindingStatus) -> Result<()> {
+        let email = status.email.clone().ok_or(super::Error::Conflict)?;
+        let aliases = status.aliases.clone();
+        self.transaction(move |tx, state| {
+            let key = key(state)?;
+            let raw = tx.read(&key)?.ok_or(Error::InvalidInput)?;
+            let mut saved: Credential =
+                serde_json::from_str(&raw).map_err(|_| Error::Unavailable)?;
+            if !saved.email.eq_ignore_ascii_case(&email) {
+                return Err(Error::InvalidInput);
+            }
+            saved.aliases = aliases;
+            let raw =
+                Zeroizing::new(serde_json::to_string(&saved).map_err(|_| Error::Unavailable)?);
+            advance(tx, state)?;
+            tx.write(&key, &raw)
+        })
+        .await
+    }
+
+    pub(crate) async fn clear_mail(&self, client: &UbaaClient) -> Result<MailBindingStatus> {
+        self.transaction(|tx, state| {
+            advance(tx, state)?;
+            tx.delete(&key(state)?)
+        })
+        .await?;
+        Ok(client.clear_mail_credential()?)
+    }
+
+    pub(crate) async fn bind_mail(
         &self,
         client: &UbaaClient,
-        action: &MailAuth,
-        input: &[u8],
+        email: String,
+        password: Zeroizing<String>,
     ) -> Result<MailBindingStatus> {
-        match action {
-            MailAuth::Status => Ok(client.mail_binding_status()),
-            MailAuth::Clear => {
-                self.transaction(|tx, state| tx.delete(&key(state)?))
-                    .await?;
-                Ok(client.clear_mail_credential()?)
-            }
-            MailAuth::Set { email, .. } => {
-                let text = std::str::from_utf8(input)
-                    .map_err(|_| UbaaError::invalid_input("专用密码必须为 UTF-8"))?;
-                let password = Zeroizing::new(text.trim_end_matches(['\n', '\r']).to_owned());
-                let status = client
-                    .verify_and_bind_mail_credential(email.clone(), password.clone())
-                    .await?;
-                let saved = Credential {
-                    email: email.clone(),
-                    password,
-                };
-                self.transaction(move |tx, state| {
-                    let raw = Zeroizing::new(
-                        serde_json::to_string(&saved).map_err(|_| Error::Unavailable)?,
-                    );
-                    tx.write(&key(state)?, &raw)
-                })
-                .await?;
-                Ok(status)
-            }
-        }
+        let status = client
+            .verify_and_bind_mail_credential(email.clone(), password.clone())
+            .await?;
+        let saved = Credential {
+            email,
+            password,
+            aliases: status.aliases.clone(),
+        };
+        self.transaction(move |tx, state| {
+            let raw =
+                Zeroizing::new(serde_json::to_string(&saved).map_err(|_| Error::Unavailable)?);
+            advance(tx, state)?;
+            tx.write(&key(state)?, &raw)
+        })
+        .await?;
+        Ok(status)
     }
 }

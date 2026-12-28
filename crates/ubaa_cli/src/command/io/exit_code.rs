@@ -1,12 +1,10 @@
 //! CLI 进程退出码及错误到退出策略的映射。
 
 use ubaa_core::facade::ErrorCode;
-use ubaa_core::facade::SafeError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(i32)]
 pub(crate) enum ExitCode {
-    Success = 0,
     InvalidInput = 2,
     Authentication = 3,
     Network = 5,
@@ -34,8 +32,4 @@ pub(crate) const fn exit_code(code: ErrorCode) -> ExitCode {
         ErrorCode::InternalError => ExitCode::Internal,
         ErrorCode::UpdateRequired => ExitCode::UpdateRequired,
     }
-}
-
-pub(crate) fn safe_error_exit_code(error: &SafeError) -> i32 {
-    exit_code(error.code) as i32
 }

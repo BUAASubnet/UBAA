@@ -1,56 +1,32 @@
-use crate::command::{
-    CommandClass, CommandControl, CommandPlan, PreparedCommand, ResultHandle, StopReason,
-    agenda::{LocalError, SharedAgendaResult, sync::AgendaSyncCommandResult},
-};
 use crate::{
-    input,
+    app_service,
+    command::{
+        self, CommandControl, StopReason,
+        io::schema::{CliJsonEnvelope, OpSchemaEntry},
+    },
+    input, mcp,
+    ops::{self, OpError, OpKind, OpSpec, OperationContext},
     output::{self, Destination},
+    session::{self, Session},
+};
+use clap::{
+    ArgMatches,
+    error::{ContextKind, ErrorKind},
 };
 use std::{
     ffi::OsString,
-    future::Future,
     io::{self, BufRead, Write},
-    sync::{Arc, Mutex},
+    path::PathBuf,
+    sync::{Arc, OnceLock},
+    time::Duration,
 };
-use ubaa_core::facade::{AccountFence, ErrorCode, ErrorKind, UbaaError, bhpan::BhpanTransfer};
-
-/// 一次命令的全部执行资源。命令共用同一客户端、控制柄和传输槽。
-pub struct Request {
-    pub plan: CommandPlan,
-    pub prepared: PreparedCommand,
-    pub control: CommandControl,
-    pub transfer: Arc<Mutex<Option<BhpanTransfer>>>,
-}
-
-/// 账号层只返回类型化结果，不直接操作标准流。
-pub enum Outcome {
-    Command(ResultHandle),
-    MailAuth(crate::command::mail::MailAuthOutput),
-    Agenda(Box<SharedAgendaResult>),
-    AgendaSync(AgendaSyncCommandResult),
-    LocalError(LocalError),
-    Error(UbaaError),
-}
-
-/// 需要固定账号的输出绑定执行时的守卫，交付时不重新选择账号。
-pub struct Delivery {
-    pub outcome: Outcome,
-    pub scope: Option<AccountFence>,
-}
-impl Delivery {
-    #[must_use]
-    pub fn new(outcome: Outcome) -> Self {
-        Self {
-            outcome,
-            scope: None,
-        }
-    }
-}
+use ubaa_core::facade::app_service::ConfirmedAccount;
 
 /// 每次调用独占一组输入输出。注入的输入流不改变系统终端设置。
 pub struct Streams {
     input: Box<dyn BufRead + Send>,
     terminal: bool,
+    pub(crate) interactive: bool,
     stdout: Destination,
     stderr: Destination,
 }
@@ -63,6 +39,7 @@ impl Streams {
         Self {
             input: Box::new(input),
             terminal: false,
+            interactive: false,
             stdout: Destination::new(stdout),
             stderr: Destination::new(stderr),
         }
@@ -72,144 +49,255 @@ impl Streams {
         use io::IsTerminal;
         let mut streams = Self::new(io::BufReader::new(io::stdin()), io::stdout(), io::stderr());
         streams.terminal = io::stdin().is_terminal();
+        streams.interactive = streams.terminal && io::stderr().is_terminal();
         streams
     }
 }
 
-pub(super) fn internal(message: &'static str) -> UbaaError {
-    UbaaError::new(
-        ErrorCode::InternalError,
-        ErrorKind::Internal,
-        false,
-        message,
-    )
+enum Action {
+    Print(String),
+    Schema(Option<&'static OpSpec>),
+    Serve,
+    Operation(&'static OpSpec, ArgMatches),
+    Invalid(&'static str, OpError),
 }
 
-/// `argv` 含程序名。调用者在进程启动时建立总期限，并用同一控制柄通知取消。
-/// 帮助、版本和输入错误不调用 `execute`。回调负责账号绑定及业务，返回后只交付一次。
-pub async fn run_with<F: Future<Output = Delivery>>(
-    argv: Vec<OsString>,
-    control: CommandControl,
-    streams: Streams,
-    execute: impl FnOnce(Request) -> F,
-) -> i32 {
-    run_once(parse(argv), control, streams, execute)
-        .await
-        .map_or(7, |(code, _)| code)
+pub(super) struct Parsed {
+    json: bool,
+    root: Option<PathBuf>,
+    action: Action,
 }
 
-type Parsed = Result<CommandPlan, (crate::command::runtime::ParseFailure, bool)>;
-
-pub(super) fn parse(mut argv: Vec<OsString>) -> Parsed {
-    if argv.len() == 1 {
-        argv.push("--help".into());
+fn leaf(mut args: ArgMatches) -> (Vec<String>, ArgMatches) {
+    let mut path = Vec::new();
+    while let Some((name, next)) = args.remove_subcommand() {
+        path.push(name);
+        args = next;
     }
-    let root_help = matches!(argv.as_slice(), [_, flag] if flag == "--help" || flag == "-h");
-    crate::command::parse(argv).map_err(|error| (error, root_help))
+    (path, args)
+}
+fn operation(path: &[String]) -> Option<&'static OpSpec> {
+    ops::catalog().iter().find(|spec| spec.cli_path == path)
 }
 
-// 只有两条标准流均已交付才允许启动安装级收尾，业务退出码 7 与断管必须区分。
-pub(super) async fn run_once<F: Future<Output = Delivery>>(
+pub(super) fn parse(mut words: Vec<OsString>) -> Parsed {
+    if words.len() == 1 {
+        words.push("--help".into());
+    }
+    let mut args = match command::cli().try_get_matches_from(&words) {
+        Ok(args) => args,
+        Err(e) if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) => {
+            return Parsed {
+                json: false,
+                root: None,
+                action: Action::Print(e.to_string()),
+            };
+        }
+        Err(e) => {
+            // Clap 的原始错误可能包含密码、内联 JSON 或未识别的参数值。
+            let path = command::cli()
+                .ignore_errors(true)
+                .try_get_matches_from(&words)
+                .map_or_else(|_| Vec::new(), |m| leaf(m).0);
+            let op = operation(&path).map_or("cli", |s| s.id);
+            let message = match e.kind() {
+                ErrorKind::ArgumentConflict => "参数重复或相互冲突，请查看 --help".into(),
+                ErrorKind::InvalidValue | ErrorKind::ValueValidation => {
+                    let field = e
+                        .get(ContextKind::InvalidArg)
+                        .map_or_else(String::new, ToString::to_string);
+                    format!("参数 {field} 的值无效，请查看 --help 中的类型和可选值")
+                }
+                _ => "命令或参数无效，请使用 --help 查看用法".into(),
+            };
+            return Parsed {
+                json: words.iter().any(|a| a == "--json"),
+                root: None,
+                action: Action::Invalid(op, OpError::invalid(&message)),
+            };
+        }
+    };
+    let json = args.get_flag("json");
+    let root = args.remove_one::<PathBuf>("config-dir");
+    let (path, mut args) = leaf(args);
+    let action = if root.as_ref().is_some_and(|p| !p.is_absolute()) {
+        Action::Invalid(
+            operation(&path).map_or("cli", |s| s.id),
+            OpError::invalid("--config-dir 必须是绝对路径"),
+        )
+    } else if path == ["schema"] {
+        match args.remove_one::<String>("OP_ID") {
+            None => Action::Schema(None),
+            Some(id) => match ops::find_by_id(&id).or_else(|| ops::find_by_mcp_name(&id)) {
+                Some(spec) => Action::Schema(Some(spec)),
+                None => Action::Invalid("schema", OpError::invalid("未知操作 ID 或 MCP 工具名")),
+            },
+        }
+    } else if path == ["mcp", "serve"] {
+        Action::Serve
+    } else if let Some(spec) = operation(&path) {
+        Action::Operation(spec, args)
+    } else {
+        Action::Invalid("cli", OpError::invalid("缺少操作名称"))
+    };
+    Parsed { json, root, action }
+}
+
+fn schema(out: &mut impl Write, spec: Option<&OpSpec>) -> io::Result<()> {
+    match spec {
+        Some(spec) => serde_json::to_writer_pretty(&mut *out, &OpSchemaEntry::from(spec))?,
+        None => serde_json::to_writer_pretty(&mut *out, &command::cli_json_schema())?,
+    }
+    writeln!(out)
+}
+
+type Init = Result<OperationContext, session::Error>;
+
+pub(super) async fn run_once<F: Future<Output = Init>>(
     parsed: Parsed,
     control: CommandControl,
     streams: Streams,
-    execute: impl FnOnce(Request) -> F,
-) -> Result<(i32, Option<std::path::PathBuf>), ()> {
+    open: impl FnOnce(Option<PathBuf>) -> F,
+    confirmed: &mut Option<ConfirmedAccount>,
+) -> Result<(i32, Option<PathBuf>), ()> {
+    let Parsed { json, root, action } = parsed;
     let Streams {
         input,
         terminal,
+        interactive,
         stdout,
         stderr,
     } = streams;
-    let plan = match parsed {
-        Ok(plan) => plan,
-        Err((early, root_help)) => {
-            return output::deliver(&control, stdout, stderr, None, false, move |out, err| {
-                let code = early.render(out, err);
-                if root_help && code == 0 && writeln!(out, "\n{}", crate::mcp::HELP).is_err() {
-                    return 7;
-                }
-                code
+    let delivery = Arc::new(OnceLock::new());
+    let (op, result) = match action {
+        Action::Serve => {
+            let code = tokio::select! {
+                code=mcp::desktop(root) => code,
+                ()=control.cancelled()=>7,
+            };
+            return Ok((code, None));
+        }
+        Action::Print(text) => {
+            return output::deliver(&control, stdout, stderr, None, move |out, _| {
+                if write!(out, "{text}").is_ok() { 0 } else { 7 }
             })
             .await
             .map(|code| (code, None));
         }
-    };
-    if matches!(plan.cli().command, crate::command::Command::Schema) {
-        return output::deliver(&control, stdout, stderr, None, true, |out, _| {
-            let schema = crate::command::cli_json_schema();
-            if writeln!(out, "{schema:#}").is_ok() {
-                0
-            } else {
-                7
+        Action::Schema(spec) => {
+            return output::deliver(&control, stdout, stderr, None, move |out, _| {
+                if schema(out, spec).is_ok() { 0 } else { 7 }
+            })
+            .await
+            .map(|code| (code, None));
+        }
+        Action::Invalid(op, error) => (op, Err(error)),
+        Action::Operation(spec, args) => {
+            let prepare = async {
+                let (data, reader) = input::prepare(spec, args, input, terminal, &stderr).await?;
+                let mut ctx = open(root.clone()).await?;
+                if interactive && spec.id == "auth.login" {
+                    ctx.login_prompt =
+                        Some(Arc::new(std::sync::Mutex::new(Some(input::LoginPrompt {
+                            reader,
+                            stderr: stderr.clone(),
+                        }))));
+                }
+                Ok::<_, OpError>((
+                    ctx.with_control(control.clone())
+                        .with_delivery(delivery.clone()),
+                    data,
+                ))
+            };
+            // 调度器自行处理在途写入的停止原因，外层取消不能覆盖结果未知。
+            let result = match control.run(prepare).await {
+                Ok(Ok((ctx, data))) => ops::dispatch_json(Arc::new(ctx), spec.id, data).await,
+                Ok(Err(e)) => Err(e),
+                Err(reason) => Err(reason.into()),
+            };
+            if result.as_ref().is_ok_and(|r| r.partial_error.is_none())
+                && matches!(spec.kind, OpKind::Auth | OpKind::SchoolWrite)
+                && let Some(session) = delivery.get()
+                && let (Some(guard), Some(owner)) = (session.guard(), session.username())
+            {
+                *confirmed = Some(ConfirmedAccount::from_bound_account(
+                    guard,
+                    owner.to_owned(),
+                ));
             }
+            (spec.id, result)
+        }
+    };
+    let scope = delivery
+        .get()
+        .filter(|_| result.is_ok())
+        .and_then(Session::guard);
+    let (envelope, code) = CliJsonEnvelope::new(op, result);
+    output::deliver(&control, stdout, stderr, scope, move |out, err| {
+        if output::render(&envelope, json, out, err).is_ok() {
+            code
+        } else {
+            7
+        }
+    })
+    .await
+    .map(|code| (code, root))
+}
+
+/// 仅在操作参数就绪后调用上下文工厂。argv 包含程序名。
+pub async fn run_with<F: Future<Output = Init>>(
+    words: Vec<OsString>,
+    control: CommandControl,
+    streams: Streams,
+    open: impl FnOnce(Option<PathBuf>) -> F,
+) -> i32 {
+    run_once(parse(words), control, streams, open, &mut None)
+        .await
+        .map_or(7, |(code, _)| code)
+}
+
+/// 桌面命令共用进程期限。仅在操作输出交付后启动安装级收尾。
+pub async fn run_desktop(words: Vec<OsString>, control: CommandControl, streams: Streams) -> i32 {
+    let parsed = parse(words);
+    let Action::Operation(spec, _) = &parsed.action else {
+        return run_once(
+            parsed,
+            control,
+            streams,
+            |_| async { unreachable!() },
+            &mut None,
+        )
+        .await
+        .map_or(7, |(code, _)| code);
+    };
+    let local = !spec.kind.is_open_world();
+    let execution = control.clone();
+    let mut command = tokio::spawn(async move {
+        let mut confirmed = None;
+        let gate = execution.clone();
+        let result = run_once(
+            parsed,
+            execution.clone(),
+            streams,
+            move |root| async move {
+                Session::desktop(root.as_deref(), move || gate.check().is_ok())
+                    .await
+                    .map(OperationContext::new)
+            },
+            &mut confirmed,
+        )
+        .await;
+        app_service::after_output(&execution, result, |root, deadline| {
+            app_service::upload(root, confirmed, execution.clone(), deadline)
         })
         .await
-        .map(|code| (code, None));
+    });
+    tokio::select! {
+        result = &mut command => result.unwrap_or(7),
+        stopped = control.run(std::future::pending::<()>()) => {
+            let fallback = if !local && stopped == Err(StopReason::Deadline) { 5 } else { 7 };
+            tokio::time::timeout(Duration::from_secs(2), &mut command)
+                .await.map_or_else(|_| {command.abort(); fallback}, |result| result.unwrap_or(7))
+        }
     }
-    let requirements = plan.requirements();
-    let local = requirements.class == CommandClass::Local;
-    let transfer = Arc::new(Mutex::new(None));
-    let mut dispatched = false;
-    let work = async {
-        let prepared = match input::prepare(plan.clone(), &control, input, terminal, &stderr).await
-        {
-            Ok(input) => input,
-            Err(error) => return Ok(Delivery::new(Outcome::Error(error))),
-        };
-        control.check().map_err(|_| ())?;
-        dispatched = true;
-        let request = Request {
-            plan: plan.clone(),
-            prepared,
-            control: control.clone(),
-            transfer: transfer.clone(),
-        };
-        let work = execute(request);
-        if requirements.has_transfer {
-            output::with_progress(work, &transfer, &stderr).await
-        } else {
-            Ok(work.await)
-        }
-    };
-    let delivery = match control.run(work).await {
-        Ok(Ok(result)) => result,
-        failure => {
-            if let Some(active) = transfer
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .as_ref()
-            {
-                active.cancel();
-            }
-            let Err(reason) = failure else {
-                control.cancel();
-                return Err(());
-            };
-            let message = if dispatched && requirements.class == CommandClass::SchoolWrite {
-                format!(
-                    "{}，学校写入可能已经发送，请先只读核对，禁止自动重试",
-                    reason.message()
-                )
-            } else {
-                reason.message().to_owned()
-            };
-            let (code, kind) = match reason {
-                StopReason::Deadline => (ErrorCode::Timeout, ErrorKind::Network),
-                StopReason::Cancelled => (ErrorCode::InternalError, ErrorKind::Internal),
-            };
-            Delivery::new(Outcome::Error(UbaaError::new(code, kind, false, message)))
-        }
-    };
-    let render_control = control.clone();
-    output::deliver(
-        &control,
-        stdout,
-        stderr,
-        delivery.scope,
-        local,
-        move |out, err| output::render(delivery.outcome, &plan, &render_control, out, err),
-    )
-    .await
-    .map(|code| (code, requirements.config_dir))
 }

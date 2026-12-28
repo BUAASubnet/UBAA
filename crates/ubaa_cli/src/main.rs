@@ -1,6 +1,6 @@
 use std::io;
 use ubaa_cli::command::CommandControl;
-use ubaa_cli::{Streams, mcp, run_desktop};
+use ubaa_cli::{Streams, run_desktop};
 
 #[cfg(unix)]
 fn signals() -> io::Result<impl Future<Output = ()>> {
@@ -32,19 +32,6 @@ fn signals() -> io::Result<impl Future<Output = ()>> {
 async fn run(control: CommandControl) -> io::Result<i32> {
     let signal = signals()?;
     let argv: Vec<_> = std::env::args_os().collect();
-    let service = match argv.as_slice() {
-        [_, name, words @ ..] if name == "mcp" => Some((None, words)),
-        [_, flag, root, name, words @ ..] if flag == "--config-dir" && name == "mcp" => {
-            Some((Some(std::path::Path::new(root)), words))
-        }
-        _ => None,
-    };
-    if let Some((root, words)) = service {
-        return tokio::select! {
-            result = mcp::run(words, root) => result,
-            () = signal => Ok(7),
-        };
-    }
     let command = run_desktop(argv, control.clone(), Streams::stdio());
     tokio::pin!(command);
     Ok(tokio::select! {
