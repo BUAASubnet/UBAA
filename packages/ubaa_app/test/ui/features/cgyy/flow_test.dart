@@ -125,11 +125,12 @@ void main() {
 
   testWidgets('研讨室用途按原key选择且返回保留选择', (tester) async {
     var calls = 0;
+    final queries = <CgyyKey>[];
     CgyySubmitInput? input;
     await _open(
       tester,
       day: _dayInfo,
-      queries: [],
+      queries: queries,
       loadPurposes: (_) async {
         calls++;
         return _purposes;
@@ -162,6 +163,7 @@ void main() {
     }
     await tester.tap(find.text('返回修改时段'));
     await tester.pumpAndSettle();
+    expect(queries.whereType<CgyyDayKey>(), isEmpty);
     await tester.tap(find.text('下一步'));
     await tester.pumpAndSettle();
     expect(find.text('合成研讨乙'), findsOneWidget);
@@ -254,14 +256,47 @@ void main() {
     expect(queries.whereType<CgyyDayKey>(), isEmpty);
   });
 
-  testWidgets('研讨室时段表提交期间按钮展示加载动画且禁用返回，完成后立即关闭表单', (tester) async {
+  testWidgets('研讨室提交中禁用返回，成功后立即关闭表单并刷新当前时段表', (tester) async {
     final submitGate = Completer<ActionResult>();
     final refreshGate = Completer<void>();
+    final queries = <CgyyKey>[];
     var submitCalls = 0;
-    await _open(
+    final store = await _open(
       tester,
       day: _dayInfo,
-      queries: [],
+      queries: queries,
+      refreshedDay: CgyyDayInfo(
+        venueSiteId: _dayInfo.venueSiteId,
+        reservationDate: _dayInfo.reservationDate,
+        availableDates: _dayInfo.availableDates,
+        timeSlots: _dayInfo.timeSlots,
+        spaces: const [
+          CgyySpaceAvailability(
+            spaceId: 4,
+            spaceName: '合成研讨室',
+            venueSiteId: 7,
+            slots: [
+              CgyySlotStatus(
+                timeId: 9,
+                reservationEligibility: ActionEligibility.denied,
+              ),
+              CgyySlotStatus(
+                timeId: 3,
+                reservationStatus: 1,
+                reservationEligibility: ActionEligibility.allowed,
+                reservationTarget: CgyyReservationTarget(
+                  venueSiteId: 7,
+                  reservationDate: '2026-09-04',
+                  spaceId: 4,
+                  timeId: 3,
+                  venueSpaceGroupId: null,
+                  timeOrdinal: 1,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
       loadPurposes: (_) async => _purposes,
       submit: (_) {
         submitCalls++;
@@ -269,6 +304,8 @@ void main() {
       },
       onWriteCompleted: (_) => refreshGate.future,
     );
+    await tester.tap(find.text('只看可预约'));
+    await tester.pumpAndSettle();
     await _form(tester);
     for (final entry in {
       '联系电话': 'synthetic-phone',
@@ -303,6 +340,8 @@ void main() {
     await tester.pump();
     expect(find.text('填写预约信息'), findsOneWidget);
 
+    // 会话在提交成功、表单尚未关闭时使预约数据失效。
+    store.invalidateDynamicMatching('cgyy');
     submitGate.complete(
       const ActionResult(
         operation: WriteOperation.cgyySubmitReservation,
@@ -314,6 +353,17 @@ void main() {
 
     expect(find.text('填写预约信息'), findsNothing);
     expect(find.text('研讨室预约已提交'), findsOneWidget);
+    expect(queries, [
+      CgyyDayKey(
+        siteId: _dayInfo.venueSiteId,
+        date: homeDateKey(homeCampusTime(clock.now())),
+      ),
+    ]);
+    expect(find.text('下一步'), findsNothing);
+    await tester.tap(_slot('合成研讨室', '09:00–10:00'));
+    await tester.pumpAndSettle();
+    expect(find.text('下一步'), findsOneWidget);
+    expect(submitCalls, 1);
     refreshGate.complete();
     await tester.pumpAndSettle();
   });
@@ -476,10 +526,11 @@ const _unavailableDay = CgyyDayInfo(
   ],
 );
 
-Future<void> _open(
+Future<ResourceStore> _open(
   WidgetTester tester, {
   List<CgyyVenueSite>? sites,
   CgyyDayInfo? day,
+  CgyyDayInfo? refreshedDay,
   required List<CgyyKey> queries,
   Future<ReadResult<CgyyPurposeTypes>> Function(bool)? loadPurposes,
   bool cached = false,
@@ -518,7 +569,7 @@ Future<void> _open(
                 savedForOffline: true,
               )
             : null,
-        data: day,
+        data: refreshedDay ?? day,
       ),
       _ => client.defaultDynamicValue(key),
     };
@@ -578,6 +629,7 @@ Future<void> _open(
   );
   await tester.pumpAndSettle();
   await openFeature(tester, FeatureId.cgyy);
+  return store;
 }
 
 Future<void> _form(WidgetTester tester) async {

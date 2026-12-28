@@ -95,6 +95,7 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
   _CgyyDayIndex? _dayIndex;
   int _generation = 0;
   bool _pending = false;
+  bool _visible = true;
   final _headerTimes = ScrollController();
   final _bodyTimes = ScrollController();
   bool _syncingTimes = false;
@@ -174,6 +175,22 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
     widget.onRegisterRefresh?.call(refresh);
     _restoreFromStorage();
     _initData();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 整页表单遮住时段表时，提交成功只会标记数据过期。
+    final visible = TickerMode.valuesOf(context).enabled;
+    final key = _dayKey;
+    if (visible &&
+        !_visible &&
+        key != null &&
+        _daySlot!.value.stale &&
+        !_busy) {
+      unawaited(_refreshDaySlot(key, userInitiated: false, forceRefresh: true));
+    }
+    _visible = visible;
   }
 
   void _initData() {
