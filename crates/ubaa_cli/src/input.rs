@@ -1,14 +1,19 @@
-use crate::command::mail::{MailAuth, MailCommand};
-use crate::command::{
-    AuthArgs, AuthCommand, Command, CommandControl, CommandPlan, PreparedCommand, prepare_input,
+use crate::{
+    ops::{OpError, OpSpec},
+    output::Destination,
+    terminal::Echo,
 };
-use crate::{output::Destination, runtime::internal, terminal::Echo};
-use std::io::{BufRead, Cursor, Read};
-use ubaa_core::facade::{Result, UbaaError};
+use clap::ArgMatches;
+use serde_json::{Map, Value};
+use std::{
+    io::{BufRead, BufReader, Read},
+    path::{Path, PathBuf},
+};
 use zeroize::Zeroizing;
 
+type Result<T> = std::result::Result<T, OpError>;
 const LIMIT: u64 = 1_048_576;
-type Reader = Box<dyn BufRead + Send>;
+pub(crate) type Reader = Box<dyn BufRead + Send>;
 
 async fn read(mut input: Reader, line: bool, limit: u64) -> Result<(Reader, Zeroizing<Vec<u8>>)> {
     tokio::task::spawn_blocking(move || {
@@ -19,14 +24,14 @@ async fn read(mut input: Reader, line: bool, limit: u64) -> Result<(Reader, Zero
         } else {
             part.read_to_end(&mut bytes)
         }
-        .map_err(|_| internal("无法读取命令输入"))?;
+        .map_err(|_| OpError::internal("无法读取命令输入"))?;
         if n as u64 > limit {
-            return Err(UbaaError::invalid_input("命令输入过大"));
+            return Err(OpError::invalid("命令输入过大"));
         }
         Ok((input, bytes))
     })
     .await
-    .map_err(|_| internal("无法读取命令输入"))?
+    .map_err(|_| OpError::internal("无法读取命令输入"))?
 }
 
 async fn line(
@@ -38,7 +43,7 @@ async fn line(
 ) -> Result<(Reader, Zeroizing<Vec<u8>>)> {
     // 回显守卫留在可取消的任务中，阻塞读取即使尚未返回也能恢复终端。
     let echo = if secret {
-        Some(Echo::hide().map_err(|_| internal("无法关闭终端回显"))?)
+        Some(Echo::hide().map_err(|_| OpError::internal("无法关闭终端回显"))?)
     } else {
         None
     };
@@ -46,76 +51,313 @@ async fn line(
         stderr
             .message(prompt.to_owned())
             .await
-            .map_err(|()| internal("无法写入提示"))?;
+            .map_err(|()| OpError::internal("无法写入提示"))?;
     }
     let result = read(input, true, limit).await;
     if let Some(echo) = echo {
-        echo.restore().map_err(|_| internal("无法恢复终端回显"))?;
+        echo.restore()
+            .map_err(|_| OpError::internal("无法恢复终端回显"))?;
         stderr
             .message("\n".into())
             .await
-            .map_err(|()| internal("无法写入提示"))?;
+            .map_err(|()| OpError::internal("无法写入提示"))?;
     }
     result
 }
 
+fn object(bytes: &[u8]) -> Result<Map<String, Value>> {
+    serde_json::from_slice(bytes).map_err(|_| OpError::invalid("输入必须是有效的 JSON 对象"))
+}
+
+fn field_value(values: clap::parser::Values<Value>) -> Value {
+    let mut values = values;
+    let mut first = values.next().unwrap_or_default();
+    if let Value::Array(items) = &mut first {
+        for value in values {
+            if let Value::Array(rest) = value {
+                items.extend(rest);
+            }
+        }
+    }
+    first
+}
+
+fn text(bytes: &[u8]) -> Result<Value> {
+    let s = std::str::from_utf8(bytes).map_err(|_| OpError::invalid("输入必须为 UTF-8"))?;
+    Ok(Value::String(s.trim_end_matches(['\r', '\n']).to_owned()))
+}
+
 pub(super) async fn prepare(
-    plan: CommandPlan,
-    control: &CommandControl,
+    spec: &OpSpec,
+    mut args: ArgMatches,
     mut input: Reader,
     terminal: bool,
     stderr: &Destination,
-) -> Result<PreparedCommand> {
-    let plan = tokio::task::spawn_blocking(move || {
-        plan.validate_configuration()?;
-        plan.validate_local_arguments()?;
-        Ok::<_, UbaaError>(plan)
-    })
-    .await
-    .map_err(|_| internal("无法验证命令参数"))??;
-    let mut bytes = Zeroizing::new(Vec::new());
-    if let Command::Auth(AuthArgs {
-        command: AuthCommand::Login(args),
-    }) = &plan.cli().command
-    {
-        if args.username_stdin || args.username.is_none() {
-            let prompt = if args.username_stdin {
-                ""
+) -> Result<(Value, Reader)> {
+    let schema = (spec.input_schema)();
+    let Some(props) = schema["properties"].as_object().filter(|p| !p.is_empty()) else {
+        return Ok((serde_json::json!({}), input));
+    };
+    let login = spec.id == "auth.login";
+    let username_stdin = login && args.get_flag("username-stdin");
+    let password = props.contains_key("password");
+    let password_stdin = password && args.get_flag("password-stdin");
+    let mut data = if let Some(path) = args.remove_one::<PathBuf>("input") {
+        let bytes;
+        if path == Path::new("-") {
+            if username_stdin || password_stdin {
+                return Err(OpError::invalid(
+                    "--input - 不能与单独读取用户名或密码的选项共用标准输入",
+                ));
+            }
+            let _echo = if terminal && password {
+                Some(Echo::hide().map_err(|_| OpError::internal("无法关闭终端回显"))?)
             } else {
-                "用户名："
+                None
             };
-            (input, bytes) = line(input, prompt, false, LIMIT, stderr).await?;
-            if std::str::from_utf8(&bytes).map_or(true, |s| s.trim().is_empty()) {
-                return Err(UbaaError::invalid_input("用户名不能为空且必须为 UTF-8"));
+            (input, bytes) = read(input, false, LIMIT).await?;
+        } else {
+            let file = tokio::task::spawn_blocking(move || std::fs::File::open(path))
+                .await
+                .map_err(|_| OpError::internal("无法打开输入文件"))?
+                .map_err(|_| OpError::invalid("无法打开输入文件"))?;
+            (_, bytes) = read(Box::new(BufReader::new(file)), false, LIMIT).await?;
+        }
+        object(&bytes)?
+    } else if let Some(json) = args.remove_one::<String>("input-json") {
+        object(json.as_bytes())?
+    } else {
+        Map::new()
+    };
+    for key in props.keys() {
+        if let Some(values) = args.remove_many::<Value>(key) {
+            data.insert(key.clone(), field_value(values));
+        }
+    }
+    if username_stdin || (login && terminal && !data.contains_key("username") && !password_stdin) {
+        let prompt = if username_stdin { "" } else { "用户名：" };
+        let bytes;
+        (input, bytes) = line(input, prompt, false, LIMIT, stderr).await?;
+        data.insert("username".into(), text(&bytes)?);
+    }
+    let required_password = schema["required"]
+        .as_array()
+        .is_some_and(|fields| fields.iter().any(|v| v == "password"));
+    if password_stdin || (required_password && terminal && !data.contains_key("password")) {
+        let prompt = if password_stdin { "" } else { "密码：" };
+        let bytes;
+        (input, bytes) = line(input, prompt, terminal, LIMIT, stderr).await?;
+        let value = text(&bytes)?;
+        if value == "" && password_stdin {
+            return Err(OpError::invalid("未读取到密码"));
+        }
+        if value != "" {
+            data.insert("password".into(), value);
+        }
+    }
+    if let Some(required) = schema["required"].as_array() {
+        for key in required.iter().filter_map(Value::as_str) {
+            if data.get(key).is_none_or(Value::is_null) {
+                return Err(OpError::invalid(&format!(
+                    "缺少必填参数 --{}",
+                    key.replace('_', "-")
+                )));
             }
         }
-        let prompt = if args.password_stdin { "" } else { "密码：" };
-        let (_, password) = line(input, prompt, terminal, LIMIT, stderr).await?;
-        bytes.extend_from_slice(&password);
-    } else if let Command::Mail(MailCommand::Auth {
-        command: MailAuth::Set { password_stdin, .. },
-    }) = &plan.cli().command
-    {
-        if !terminal && !password_stdin {
-            return Err(UbaaError::invalid_input(
-                "非交互环境请使用 --password-stdin",
-            ));
-        }
-        let prompt = if *password_stdin {
-            ""
-        } else {
-            "邮箱客户端专用密码："
-        };
-        (_, bytes) = line(input, prompt, terminal, 4096, stderr).await?;
-    } else if matches!(&plan.cli().command,Command::Bhpan(args) if args.command.password_stdin()) {
-        (_, bytes) = line(input, "", terminal, 4096, stderr).await?;
-    } else if plan.requirements().stdin {
-        (_, bytes) = read(input, false, LIMIT).await?;
     }
-    let control = control.clone();
-    tokio::task::spawn_blocking(move || {
-        prepare_input(plan, &mut Cursor::new(bytes.as_slice()), &control)
-    })
-    .await
-    .map_err(|_| internal("无法准备命令输入"))?
+    Ok((Value::Object(data), input))
+}
+
+pub(crate) struct LoginPrompt {
+    pub reader: Reader,
+    pub stderr: Destination,
+}
+
+struct CaptchaFile(PathBuf);
+impl Drop for CaptchaFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+impl LoginPrompt {
+    pub async fn answer(
+        self,
+        route: ubaa_core::facade::ConnectionMode,
+        frame: &ubaa_core::facade::CaptchaFrame,
+    ) -> Result<(Self, ubaa_core::facade::SecretValue)> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        use std::io::Write;
+        let path = std::env::temp_dir().join(format!("ubaa-{}.html", uuid::Uuid::new_v4()));
+        let mut options = std::fs::OpenOptions::new();
+        options.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
+            .open(&path)
+            .map_err(|_| OpError::internal("无法创建验证码文件"))?;
+        let image = CaptchaFile(path);
+        // Core 提供 RGBA 像素，由本机浏览器直接显示，不发起网络请求。
+        write!(
+            file,
+            r#"<!doctype html><meta charset="utf-8"><title>验证码</title>
+<canvas id="image" width="{}" height="{}" style="width: min(80vw,480px)"></canvas>
+<script>
+const canvas = document.getElementById("image");
+const pixels = Uint8ClampedArray.from(atob("{}"), ch => ch.charCodeAt(0));
+canvas.getContext("2d").putImageData(new ImageData(pixels, canvas.width), 0, 0);
+</script>"#,
+            frame.width,
+            frame.height,
+            STANDARD.encode(&frame.rgba)
+        )
+        .map_err(|_| OpError::internal("无法保存验证码"))?;
+        drop(file);
+        let prompt = format!(
+            "请用浏览器打开 {}\n输入 {route:?} 验证码：",
+            image.0.display()
+        );
+        let (reader, bytes) = line(self.reader, &prompt, false, 1024, &self.stderr).await?;
+        let answer = std::str::from_utf8(&bytes)
+            .map_err(|_| OpError::invalid("验证码必须为 UTF-8"))?
+            .trim();
+        if answer.is_empty() {
+            return Err(OpError::invalid("未输入验证码"));
+        }
+        Ok((
+            Self {
+                reader,
+                stderr: self.stderr,
+            },
+            ubaa_core::facade::SecretValue::new(answer),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::io::Cursor;
+
+    async fn parse(id: &str, flags: &[&str], stdin: &'static [u8]) -> Value {
+        parse_with_terminal(id, flags, stdin, false).await
+    }
+    async fn parse_with_terminal(
+        id: &str,
+        flags: &[&str],
+        stdin: &'static [u8],
+        terminal: bool,
+    ) -> Value {
+        let spec = crate::ops::find_by_id(id).unwrap();
+        let argv = std::iter::once("ubaa-cli")
+            .chain(spec.cli_path.iter().copied())
+            .chain(flags.iter().copied());
+        let mut matches = crate::command::cli().try_get_matches_from(argv).unwrap();
+        while let Some((_, sub)) = matches.remove_subcommand() {
+            matches = sub;
+        }
+        prepare(
+            spec,
+            matches,
+            Box::new(Cursor::new(stdin)),
+            terminal,
+            &Destination::new(std::io::sink()),
+        )
+        .await
+        .unwrap()
+        .0
+    }
+
+    #[tokio::test]
+    async fn 单项覆盖保留字段类型和未传入的默认值() {
+        let data = parse(
+            "agenda.overlay.set",
+            &[
+                "--input-json",
+                r#"{"source":"course","upstream_id":"1","hidden":true}"#,
+                "--hidden=false",
+                "--completion",
+                "inherit",
+            ],
+            b"",
+        )
+        .await;
+        assert_eq!(
+            data,
+            json!({"source":"course","upstream_id":"1","hidden":false,"completion":"inherit"})
+        );
+        let data = parse(
+            "bykc.sign_in",
+            &["--input", "-", "--course-id", "4", "--lat", "-1.25"],
+            br#"{"course_id":1,"lng":2.0}"#,
+        )
+        .await;
+        assert_eq!(data, json!({"course_id":4,"lat":-1.25,"lng":2.0}));
+        let data = parse(
+            "bhpan.download",
+            &[
+                "--paths",
+                "a",
+                "--paths",
+                r#"["b","c"]"#,
+                "--output-path",
+                "dir",
+                "--overwrite",
+            ],
+            b"",
+        )
+        .await;
+        assert_eq!(
+            data,
+            json!({"paths":["a","b","c"],"output_path":"dir","overwrite":true})
+        );
+    }
+
+    #[tokio::test]
+    async fn 可选分享密码在终端不提示() {
+        let input = parse_with_terminal(
+            "bhpan.upload",
+            &["--parent", "/", "--file", "test", "--name", "test"],
+            b"",
+            true,
+        )
+        .await;
+        assert!(input.get("password").is_none());
+    }
+
+    #[tokio::test]
+    async fn 方括号开头的照片路径按字面读取() {
+        let input = parse("repair.create",&["--input-json",r#"{"kind":"repair","campus_id":"a","community_id":"b","building_id":"c","room":"d","phone":"e","content":"f"}"#,"--photo-paths","[现场]漏水.jpg"], b"").await;
+        assert_eq!(input["photo_paths"], json!(["[现场]漏水.jpg"]));
+    }
+
+    #[tokio::test]
+    async fn 对象数组和密码分行读取() {
+        let data = parse(
+            "auth.interactive.submit",
+            &[
+                "--session-id",
+                "test",
+                "--answers",
+                r#"[{"route":"direct","answer":"abc","revision":1}]"#,
+                "--password-stdin",
+            ],
+            b" synthetic-only \r\n",
+        )
+        .await;
+        assert_eq!(data["answers"][0]["revision"], 1);
+        assert_eq!(data["password"], " synthetic-only ");
+        let login = parse(
+            "auth.login",
+            &["--username-stdin", "--password-stdin"],
+            b"fixture\r\nsynthetic-only\r\n",
+        )
+        .await;
+        assert_eq!(login["username"], "fixture");
+        assert_eq!(login["password"], "synthetic-only");
+    }
 }

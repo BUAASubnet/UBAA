@@ -235,6 +235,7 @@ fn map_core_event(event: ubaa_core::facade::CoreEvent) -> BridgeEvent {
             route: None,
             authenticated: None,
             schedule_import: None,
+            evaluation_submit: None,
         },
         ubaa_core::facade::CoreEvent::ResourceUpdated {
             scope_key,
@@ -260,6 +261,28 @@ fn map_core_event(event: ubaa_core::facade::CoreEvent) -> BridgeEvent {
                 term,
                 completed_weeks: u32::try_from(completed_weeks).unwrap_or(u32::MAX),
                 total_weeks: u32::try_from(total_weeks).unwrap_or(u32::MAX),
+            }),
+            evaluation_submit: None,
+        },
+        ubaa_core::facade::CoreEvent::EvaluationSubmitProgress {
+            completed,
+            total,
+            current_course,
+        } => BridgeEvent {
+            kind: super::BridgeEventKind::EvaluationSubmitProgress,
+            resource: Some("evaluation".into()),
+            scope_key: None,
+            mutation_seq: None,
+            batch_final: None,
+            request_id: None,
+            reason: None,
+            route: None,
+            authenticated: None,
+            schedule_import: None,
+            evaluation_submit: Some(super::BridgeEvaluationSubmitProgress {
+                completed: u32::try_from(completed).unwrap_or(u32::MAX),
+                total: u32::try_from(total).unwrap_or(u32::MAX),
+                current_course,
             }),
         },
         ubaa_core::facade::CoreEvent::SessionChanged {

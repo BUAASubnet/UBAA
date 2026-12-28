@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::Notify;
-/// 停止原因只投影到既有 v13 错误，不增加取消退出码。
+/// 命令停止原因。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StopReason {
     Cancelled,
@@ -46,6 +46,15 @@ impl CommandControl {
         self.cancelled.get_or_init(Instant::now);
         self.notify.notify_waiters();
     }
+    // MCP 进程保持长驻，只有单次工具调用受两分钟期限限制。
+    pub(crate) async fn cancelled(&self) {
+        let notified = self.notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if self.cancelled.get().is_none() {
+            notified.await;
+        }
+    }
     #[must_use]
     pub fn remaining(&self) -> Duration {
         self.deadline.saturating_duration_since(Instant::now())
@@ -72,20 +81,10 @@ impl CommandControl {
         cleanup.deadline = cleanup.deadline.min(stopped + Duration::from_secs(2));
         cleanup
     }
-    pub(crate) fn earlier(&self, other: &Self) -> Self {
-        if self.deadline <= other.deadline {
-            self.clone()
-        } else {
-            other.clone()
-        }
-    }
     /// 在整条命令的剩余预算内执行；停止时丢弃本次等待。
     /// # Errors
     /// 取消或期限到达时返回停止原因。
     pub async fn run<T>(&self, work: impl Future<Output = T>) -> Result<T, StopReason> {
-        let cancelled = self.notify.notified();
-        tokio::pin!(cancelled);
-        cancelled.as_mut().enable();
         self.check()?;
         let control = self.clone();
         let work = ubaa_core::facade::with_operation_control(
@@ -106,7 +105,7 @@ impl CommandControl {
             work,
         );
         tokio::select! { biased;
-            () = cancelled => Err(self.check().err().unwrap_or(StopReason::Cancelled)),
+            () = self.cancelled() => Err(self.check().err().unwrap_or(StopReason::Cancelled)),
             () = tokio::time::sleep_until(self.deadline.into()) => Err(StopReason::Deadline),
             value = work => { self.check()?; Ok(value) }
         }

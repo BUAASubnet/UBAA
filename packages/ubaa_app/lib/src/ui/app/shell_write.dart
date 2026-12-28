@@ -176,8 +176,8 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       operation: WriteOperation.evaluationSubmitCourses,
       confirmFirst: () => uiConfirmIrreversible(
         context,
-        title: targets.length == 1 ? '提交评教？' : '提交 ${targets.length} 门课程的评教？',
-        message: '评教提交后不可修改。',
+        title: targets.length == 1 ? '提交评教？' : '一键提交 ${targets.length} 门评教？',
+        message: '将按默认好评方案自动填写并提交，提交后不可修改。',
         action: '确认提交',
       ),
     );

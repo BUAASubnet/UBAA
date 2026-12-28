@@ -98,6 +98,9 @@ impl Session {
     fn bind(&self, client: &UbaaClient) -> Result<()> {
         let snapshot = self.bound()?;
         client.activate_account_fence(&snapshot.guard, self.username().map(str::to_owned))?;
+        if let Some(pref) = snapshot.campus_preference {
+            client.set_campus_preference(pref);
+        }
         Ok(())
     }
     fn ticket(&self, client: &UbaaClient, key: Option<&Key>) -> Result<()> {
@@ -141,6 +144,14 @@ impl Session {
     ) -> Result<Option<OfflineCache>> {
         self.bind(client)?;
         self.restore_mail(client).await?;
+        self.bind_cache(client, mode).await
+    }
+
+    pub(crate) async fn bind_cache(
+        &self,
+        client: &UbaaClient,
+        mode: Binding,
+    ) -> Result<Option<OfflineCache>> {
         let key = match self.key().await {
             Ok(key) => key,
             Err(Error::MissingKey) if mode != Binding::Write => {

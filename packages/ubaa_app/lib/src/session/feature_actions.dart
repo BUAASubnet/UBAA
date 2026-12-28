@@ -190,10 +190,22 @@ extension FeatureActions on AuthenticatedSession {
   Future<ActionResult> submitEvaluations(
     List<EvaluationSubmitTarget> targets,
   ) async {
-    final result = await evaluationSubmitCourses(targets);
-    if (result.evaluationResult?.stoppedForUpdate == true) {
-      reportSchoolError(UbaaErrorMapper.fromCode(UbaaErrorCode.updateRequired));
+    evaluationSubmitProgress.value = EvaluationSubmitProgress(
+      completed: 0,
+      total: targets.length,
+    );
+    try {
+      final result = await evaluationSubmitCourses(targets);
+      if (result.evaluationResult?.stoppedForUpdate == true) {
+        reportSchoolError(
+          UbaaErrorMapper.fromCode(UbaaErrorCode.updateRequired),
+        );
+      }
+      return result;
+    } finally {
+      if (isActive) {
+        evaluationSubmitProgress.value = null;
+      }
     }
-    return result;
   }
 }

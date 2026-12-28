@@ -21,6 +21,8 @@ pub(super) const QUESTIONNAIRES_URL: &str =
     "https://spoc.buaa.edu.cn/pjxt/evaluationMethodSix/getQuestionnaireListToTask";
 pub(super) const COURSES_URL: &str =
     "https://spoc.buaa.edu.cn/pjxt/evaluationMethodSix/getRequiredReviewsData";
+pub(super) const CONFIRM_PATTERN_URL: &str =
+    "https://spoc.buaa.edu.cn/pjxt/evaluationMethodSix/confirmQuestionnairePattern";
 pub(super) const REVISE_URL: &str =
     "https://spoc.buaa.edu.cn/pjxt/evaluationMethodSix/reviseQuestionnairePattern";
 pub(super) const TOPIC_URL: &str =

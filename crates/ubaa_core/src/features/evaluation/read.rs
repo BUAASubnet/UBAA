@@ -84,10 +84,13 @@ pub(super) fn course_context(
     rwid: &str,
     wjid: String,
 ) -> CourseContext {
+    let msid = canonical_string(form, "msid");
+    let has_pattern = msid.is_some() || canonical_string(form, "msmc").is_some();
     CourseContext {
         rwid: rwid.to_owned(),
         wjid,
-        msid: canonical_string(form, "msid").unwrap_or_default(),
+        msid,
+        has_pattern,
     }
 }
 
@@ -173,15 +176,15 @@ pub(super) fn course_rows_complete(value: &Value, context: &CourseContext) -> bo
                         .get("ypjcs")
                         .and_then(Value::as_i64)
                         .is_some_and(|v| v >= 0)
-                    && [
-                        ("rwid", &context.rwid),
-                        ("wjid", &context.wjid),
-                        ("msid", &context.msid),
-                    ]
-                    .iter()
-                    .all(|(key, expected)| {
-                        !row.contains_key(*key)
-                            || canonical_string(row, key).as_ref() == Some(*expected)
+                    && [("rwid", &context.rwid), ("wjid", &context.wjid)]
+                        .iter()
+                        .all(|(key, expected)| {
+                            !row.contains_key(*key)
+                                || canonical_string(row, key).as_ref() == Some(*expected)
+                        })
+                    && context.msid.as_ref().is_none_or(|expected| {
+                        !row.contains_key("msid")
+                            || canonical_string(row, "msid").as_ref() == Some(expected)
                     })
             })
         })

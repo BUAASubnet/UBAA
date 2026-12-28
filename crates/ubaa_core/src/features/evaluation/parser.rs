@@ -16,7 +16,8 @@ use super::upstream_error;
 pub(super) struct CourseContext {
     pub(super) rwid: String,
     pub(super) wjid: String,
-    pub(super) msid: String,
+    pub(super) msid: Option<String>,
+    pub(super) has_pattern: bool,
 }
 
 /// 最终 topic GET 所需的完整字段；该结构不会越过 Core。
@@ -25,7 +26,8 @@ pub(super) struct EvaluationCourseAuthority {
     pub(super) target: EvaluationSubmitTarget,
     pub(super) course_name: String,
     pub(super) teacher_name: String,
-    pub(super) msid: String,
+    pub(super) msid: Option<String>,
+    pub(super) has_pattern: bool,
     pub(super) zdmc: String,
     pub(super) ypjcs: i32,
     pub(super) xypjcs: i32,
@@ -39,6 +41,7 @@ pub(super) struct EvaluationCourseAuthority {
     pub(super) pjlxid: String,
     pub(super) sfksqbpj: String,
     pub(super) yxsfktjst: String,
+    pub(super) ctyxdm: String,
 }
 
 #[derive(Clone, Debug)]
@@ -119,10 +122,13 @@ pub fn parse_courses(body: &str) -> Result<EvaluationCoursesResponse> {
         let Some(object) = row.as_object() else {
             continue;
         };
+        let msid = canonical_string(object, "msid");
+        let has_pattern = msid.is_some() || canonical_string(object, "msmc").is_some();
         let context = CourseContext {
             rwid: canonical_string(object, "rwid").unwrap_or_default(),
             wjid: canonical_string(object, "wjid").unwrap_or_default(),
-            msid: canonical_string(object, "msid").unwrap_or_default(),
+            msid,
+            has_pattern,
         };
         entries.push(parse_course_entry(object, &context));
     }
@@ -190,10 +196,13 @@ fn parse_course_entry(row: &Map<String, Value>, context: &CourseContext) -> Auth
     let row_conflicts = [
         ("rwid", context.rwid.as_str()),
         ("wjid", context.wjid.as_str()),
-        ("msid", context.msid.as_str()),
     ]
     .into_iter()
-    .any(|(key, expected)| supplied_string_conflicts(row, key, expected));
+    .any(|(key, expected)| supplied_string_conflicts(row, key, expected))
+        || context
+            .msid
+            .as_deref()
+            .is_some_and(|expected| supplied_string_conflicts(row, "msid", expected));
     let kcdm = canonical_string(row, "kcdm").unwrap_or_default();
     let bpdm = canonical_optional_identity(row, "bpdm");
     // 冲突行仍参与父级确定的目标去重，避免另一重复行错误获得唯一资格。
@@ -210,34 +219,40 @@ fn parse_course_entry(row: &Map<String, Value>, context: &CourseContext) -> Auth
     let course_name = canonical_string(row, "kcmc").unwrap_or_else(|| "未知课程".into());
     let teacher_name = canonical_string(row, "bpmc").unwrap_or_else(|| "未知教师".into());
     let ypjcs = canonical_i32(row, "ypjcs");
+    let lsjgzt = canonical_string(row, "lsjgzt");
+    // 官网前端：lsjgzt=1(已放弃)/2(已评价)/4(未结课) 均不可提交评价。
+    let lsjgzt_denied = matches!(lsjgzt.as_deref(), Some("1" | "2" | "4"));
 
     let authority = identity.as_ref().and_then(|target| {
-        if row_conflicts {
+        if row_conflicts || lsjgzt_denied {
             return None;
         }
         let authority = EvaluationCourseAuthority {
             target: target.clone(),
             course_name: canonical_string(row, "kcmc")?,
             teacher_name: canonical_string(row, "bpmc")?,
-            msid: canonical_nonempty_owned(&context.msid)?,
+            msid: context.msid.clone(),
+            has_pattern: context.has_pattern,
             zdmc: canonical_string_or_default(row, "zdmc", "STID")?,
             ypjcs: ypjcs?,
             xypjcs: canonical_i32_or_default(row, "xypjcs", 1)?,
             sxz: canonical_string(row, "sxz")?,
             pjrdm: canonical_string(row, "pjrdm")?,
             pjrmc: canonical_string(row, "pjrmc")?,
-            rwh: canonical_string(row, "rwh")?,
-            xn: canonical_string(row, "xn")?,
-            xq: canonical_string(row, "xq")?,
+            rwh: canonical_string_or_default(row, "rwh", "")?,
+            xn: canonical_string_or_default(row, "xn", "")?,
+            xq: canonical_string_or_default(row, "xq", "")?,
             xnxq: canonical_string(row, "xnxq")?,
             pjlxid: canonical_string_or_default(row, "pjlxid", "2")?,
             sfksqbpj: canonical_string_or_default(row, "sfksqbpj", "1")?,
-            yxsfktjst: canonical_string(row, "yxsfktjst")?,
+            yxsfktjst: canonical_string_or_default(row, "yxsfktjst", "")?,
+            ctyxdm: canonical_string_or_default(row, "ctyxdm", "")?,
         };
         (authority.ypjcs == 0).then_some(authority)
     });
     let submit_eligibility = match ypjcs {
         Some(value) if value > 0 => ActionEligibility::Denied,
+        Some(0) if lsjgzt_denied => ActionEligibility::Denied,
         Some(0) if authority.is_some() => ActionEligibility::Allowed,
         _ => ActionEligibility::Unknown,
     };
@@ -281,10 +296,6 @@ pub(super) fn canonical_string(map: &Map<String, Value>, key: &str) -> Option<St
         .filter(|value| !value.is_empty() && value == value.trim())
 }
 
-fn canonical_nonempty_owned(value: &str) -> Option<String> {
-    (!value.is_empty() && value == value.trim()).then(|| value.to_owned())
-}
-
 fn canonical_optional_identity(
     map: &Map<String, Value>,
     key: &str,
@@ -316,6 +327,7 @@ fn canonical_string_or_default(
 ) -> Option<String> {
     match map.get(key) {
         None | Some(Value::Null) => Some(default.to_owned()),
+        Some(Value::String(value)) if value.is_empty() => Some(default.to_owned()),
         Some(_) => canonical_string(map, key),
     }
 }

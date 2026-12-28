@@ -478,6 +478,9 @@ final class _FixtureShellHost implements UbaaShellHost {
   @override
   EvaluationSubmitExecutor? get evaluationSubmit => _f.onEvaluationSubmit;
   @override
+  ValueListenable<EvaluationSubmitProgress?>? get evaluationSubmitProgress =>
+      null;
+  @override
   SpocFilesAccess? get spocFiles => _f.spocFiles;
   @override
   SpocClassroomAccess? get classroomAccess => _f.classroomAccess;

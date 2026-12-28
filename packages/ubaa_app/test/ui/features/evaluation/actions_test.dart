@@ -124,12 +124,7 @@ void _registerEvaluationWriteTests() {
     await openFeature(tester, FeatureId.evaluation);
     await tester.pumpAndSettle();
     expect(find.byType(DataTable), findsNothing);
-    expect(
-      tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '提交评教'))
-          .onPressed,
-      isNull,
-    );
+    expect(find.text('一键评教'), findsOneWidget);
     await tester.tap(find.byTooltip('课程详情'));
     await tester.pumpAndSettle();
     expect(find.text('教师 A'), findsWidgets);
@@ -149,14 +144,12 @@ void _registerEvaluationWriteTests() {
     await tester.tap(find.widgetWithText(FilledButton, '提交评教'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('确认提交'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
     expect(submitCalls, 1);
-    expect(
-      tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '提交评教'))
-          .onPressed,
-      isNull,
-    );
+    expect(find.text('正在提交评教…'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsWidgets);
+    expect(find.widgetWithText(FilledButton, '提交评教'), findsNothing);
     submit.complete(
       const ActionResult(
         operation: WriteOperation.evaluationSubmitCourses,
@@ -220,12 +213,7 @@ void _registerEvaluationWriteTests() {
     await tester.pumpAndSettle();
 
     expect(find.text('待评 2 门'), findsWidgets);
-    expect(
-      tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '提交评教'))
-          .onPressed,
-      isNull,
-    );
+    expect(find.text('一键评教'), findsOneWidget);
     final first = find.byKey(
       ValueKey<String>('evaluation-${firstTarget.selectionKey}'),
     );
@@ -242,7 +230,8 @@ void _registerEvaluationWriteTests() {
     await tester.pumpAndSettle();
     expect(submitCalls, 0);
     await tester.tap(find.text('确认提交'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
     expect(submitCalls, 1);
     expect(find.text('评教结果已提交，请刷新确认'), findsOneWidget);
   });
@@ -302,6 +291,7 @@ void _registerEvaluationWriteTests() {
     await tester.pumpAndSettle();
 
     expect(find.text('提交评教'), findsNothing);
+    expect(find.text('一键评教'), findsNothing);
     expect(submitCalls, 0);
   });
 
@@ -500,14 +490,11 @@ void main() {
             .canExecuteWrites,
         allowed,
       );
-      expect(
-        find.widgetWithText(FilledButton, '提交评教'),
-        allowed ? findsOneWidget : findsNothing,
-      );
+      expect(find.text('一键评教'), allowed ? findsOneWidget : findsNothing);
     }
   });
 
-  testWidgets('评教底栏未选禁用、全选提交两门且已评分组可展开', (tester) async {
+  testWidgets('评教底栏支持一键评教全部待评、全选与已评分组展开', (tester) async {
     const targets = [
       EvaluationSubmitTarget(rwid: 'a', wjid: 'qa', kcdm: 'ca'),
       EvaluationSubmitTarget(rwid: 'b', wjid: 'qb', kcdm: 'cb'),
@@ -546,13 +533,22 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final submit = find.widgetWithText(FilledButton, '提交评教');
-    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    final oneClick = find.text('一键评教');
+    expect(oneClick, findsOneWidget);
     expect(find.text('待评 2 门'), findsWidgets);
     expect(find.text('已评课程'), findsNothing);
     await tester.tap(find.text('已评 1 门'));
     await tester.pumpAndSettle();
     expect(find.text('已评课程'), findsOneWidget);
+    // 未勾选时直接点击一键评教，应提交全部 2 门待评课程。
+    await tester.tap(oneClick);
+    await tester.pumpAndSettle();
+    expect(
+      submitted.single.map((t) => t.selectionKey),
+      targets.map((t) => t.selectionKey),
+    );
+    submitted.clear();
+    // 勾选后切换为提交已选，取消全选后恢复一键评教。
     await tester.tap(find.widgetWithText(TextButton, '全选'));
     await tester.pumpAndSettle();
     final batch = find.widgetWithText(FilledButton, '提交 2 门');
@@ -560,7 +556,7 @@ void main() {
     expect(find.text('已选 2 门'), findsOneWidget);
     await tester.tap(find.widgetWithText(TextButton, '取消全选'));
     await tester.pumpAndSettle();
-    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    expect(find.text('一键评教'), findsOneWidget);
     expect(submitted, isEmpty);
     await tester.tap(find.widgetWithText(TextButton, '全选'));
     await tester.pumpAndSettle();
@@ -571,6 +567,80 @@ void main() {
       targets.map((t) => t.selectionKey),
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('评教提交中底栏实时展示当前课程与进度条', (tester) async {
+    const targets = [
+      EvaluationSubmitTarget(rwid: 'a', wjid: 'qa', kcdm: 'ca'),
+      EvaluationSubmitTarget(rwid: 'b', wjid: 'qb', kcdm: 'cb'),
+    ];
+    final progress = ValueNotifier<EvaluationSubmitProgress?>(
+      const EvaluationSubmitProgress(
+        completed: 0,
+        total: 2,
+        currentCourse: '编译技术',
+      ),
+    );
+    addTearDown(progress.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: EvaluationCourseList(
+            canExecuteWrites: true,
+            writeBusy: true,
+            submitProgress: progress,
+            onSubmit: (_) async => null,
+            response: EvaluationCoursesResponse(
+              failedScopes: const [],
+              progress: const EvaluationProgress(
+                totalCourses: 2,
+                evaluatedCourses: 0,
+                pendingCourses: 2,
+              ),
+              courses: [
+                _course('编译技术', '教师A', target: targets[0]),
+                _course('操作系统', '教师B', target: targets[1]),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('正在评教：编译技术'), findsOneWidget);
+    expect(find.text('0 / 2'), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      0.0,
+    );
+
+    progress.value = const EvaluationSubmitProgress(
+      completed: 1,
+      total: 2,
+      currentCourse: '操作系统',
+    );
+    await tester.pump();
+    expect(find.text('正在评教：操作系统'), findsOneWidget);
+    expect(find.text('1 / 2'), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      0.5,
+    );
+
+    progress.value = const EvaluationSubmitProgress(completed: 2, total: 2);
+    await tester.pump();
+    expect(find.text('正在核对评教结果…'), findsOneWidget);
+    expect(find.text('2 / 2'), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      1.0,
+    );
   });
 
   _registerEvaluationWriteTests();

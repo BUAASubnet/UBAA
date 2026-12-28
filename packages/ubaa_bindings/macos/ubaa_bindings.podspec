@@ -4,7 +4,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'ubaa_bindings'
-  s.version          = '2.4.0'
+  s.version          = '2.4.1'
   s.summary          = 'UBAA Flutter Rust bridge.'
   s.description      = <<-DESC
 UBAA Flutter Rust bridge generated bindings.

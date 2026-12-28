@@ -82,6 +82,7 @@ impl BridgeEvent {
             route: None,
             authenticated: None,
             schedule_import: None,
+            evaluation_submit: None,
         }
     }
 
@@ -97,6 +98,7 @@ impl BridgeEvent {
             route: None,
             authenticated: None,
             schedule_import: None,
+            evaluation_submit: None,
         }
     }
 
@@ -112,6 +114,7 @@ impl BridgeEvent {
             route: None,
             authenticated: None,
             schedule_import: None,
+            evaluation_submit: None,
         }
     }
 
@@ -127,6 +130,7 @@ impl BridgeEvent {
             route,
             authenticated: Some(authenticated),
             schedule_import: None,
+            evaluation_submit: None,
         }
     }
 
@@ -142,6 +146,7 @@ impl BridgeEvent {
             route: None,
             authenticated: None,
             schedule_import: None,
+            evaluation_submit: None,
         }
     }
 }

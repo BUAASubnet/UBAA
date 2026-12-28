@@ -31,6 +31,7 @@ pub struct Scenario {
     pub course_rounds: Vec<Vec<Value>>,
     pub task_repetitions: usize,
     pub form_repetitions: usize,
+    pub form_msid: Option<String>,
     pub revise_replies: Vec<ReviseReply>,
     pub topic_failures: HashSet<String>,
     pub campus_topic: Option<String>,
@@ -44,6 +45,7 @@ impl Scenario {
             course_rounds: vec![vec![course_row("course-1", Some("teacher-1"), &json!(0))]],
             task_repetitions: 1,
             form_repetitions: 1,
+            form_msid: Some("mode-1".into()),
             revise_replies: vec![ReviseReply::Success],
             topic_failures: HashSet::new(),
             campus_topic: None,
@@ -117,8 +119,13 @@ impl HttpTransport for EvaluationMock {
                 )
             }
             "/pjxt/evaluationMethodSix/getQuestionnaireListToTask" => {
+                let msid = state
+                    .scenario
+                    .form_msid
+                    .as_deref()
+                    .map_or(Value::Null, |value| Value::String(value.to_owned()));
                 let rows = (0..state.scenario.form_repetitions)
-                    .map(|_| json!({"wjid":"form-1","wjmc":"问卷","msid":"mode-1"}))
+                    .map(|_| json!({"wjid":"form-1","wjmc":"问卷","msid":msid,"msmc":Value::Null}))
                     .collect::<Vec<_>>();
                 response(
                     &request,
@@ -141,7 +148,8 @@ impl HttpTransport for EvaluationMock {
                     &json!({"code":200,"result":courses}).to_string(),
                 )
             }
-            "/pjxt/evaluationMethodSix/reviseQuestionnairePattern" => {
+            "/pjxt/evaluationMethodSix/confirmQuestionnairePattern"
+            | "/pjxt/evaluationMethodSix/reviseQuestionnairePattern" => {
                 let reply = state
                     .scenario
                     .revise_replies

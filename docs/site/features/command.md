@@ -1,12 +1,12 @@
 ---
-description: 在终端使用 UBAA 桌面版附带的 ubaa-cli 命令查询校园信息、操作云盘和管理本机日程。
+description: 在终端使用 UBAA 桌面版附带的 ubaa-cli 命令查询校园信息、办理校园业务和管理本机日程。
 ---
 
 # 桌面命令模式
 
 本页帮你在终端里使用 UBAA：找到 `ubaa-cli` 命令、完成常用查询，以及在脚本中安全地调用。
 
-`ubaa-cli` 可以查询校园信息、操作云盘和管理本机日程。它使用独立的资料目录与系统安全存储（与图形界面互不共享登录态、缓存和本机日程），适合在终端使用或写脚本调用。
+`ubaa-cli` 可以查询校园信息、办理校园业务和管理本机日程。它使用独立的资料目录与系统安全存储（与图形界面互不共享登录态、缓存和本机日程），适合在终端使用或写脚本调用。
 
 ## 找到命令
 
@@ -31,7 +31,7 @@ exec "/Applications/UBAA.app/Contents/MacOS/UBAA" --command "$@"
 
 ```bash
 ubaa-cli --help
-ubaa-cli auth login --username YOUR_USERNAME
+ubaa-cli auth login --username YOUR_USERNAME --password-stdin
 ubaa-cli auth status
 ubaa-cli schedule terms
 ubaa-cli grades list --term 2025-2026-1
@@ -40,49 +40,36 @@ ubaa-cli finance reimbursements
 ubaa-cli dormitory info
 ubaa-cli dormitory electricity
 ubaa-cli agenda list --from 2026-11-01 --to 2026-11-08
-ubaa-cli agenda export --from 2026-11-01 --to 2026-11-08 --output ./agenda.ics
+ubaa-cli agenda export --from 2026-11-01 --to 2026-11-08 --output-path ./agenda.ics
 ```
 
-- 密码通过不回显输入或标准输入提供，不放在命令参数中。
+- 用 `--password-stdin` 从标准输入读取密码，避免把密码写进命令历史。登录时切换账号默认会清除原账号的本机数据。
 - `finance incomes` 查学生收入，`finance reimbursements` 查报销款，也可简写为 `finance reimburse`。核账时只合计成功且金额已知的报销款，和收入分开统计。财务记录不代表银行实际到账。
 - `dormitory info` 仅查宿舍位置，`dormitory electricity` 查空调与照明电表的剩余电量、预估电费和单价（`dormitory` 可简写为 `dorm`，`electricity` 可简写为 `elec`）。
 - 本机日程的查询和导出不请求学校服务。
 - 命令结束只关闭当前进程，退出账号使用 `ubaa-cli auth logout`。
 
-## 为本机 MCP 客户端授权
+## 接入本机 MCP 客户端 {#为本机-mcp-客户端授权}
 
-使用带有 `mcp` 子命令的桌面版。先在终端通过 `ubaa-cli auth login` 登录，确认当前账号允许恢复会话。UBAA 不需要配置模型，也不会沿用校园助手的模型授权。
+在可信的客户端中选择标准流（stdio），命令填 `ubaa-cli` 或其完整路径，参数依次填 `mcp`、`serve`。客户端会启动 `ubaa-cli mcp serve`，无需配置端口或模型。
 
-请由可信的本机操作员在独立终端运行 `grant`，不要交给 MCP 客户端代办。例如，同时允许查询日程和沙河校区的空教室：
-
-```bash
-ubaa-cli mcp grant --agenda-read --spaces --campus 沙河
-ubaa-cli mcp status
-```
-
-核对终端中的账号、工具和校区，输入“确认授权”。可以只保留 `--agenda-read` 或 `--spaces --campus 沙河`，校区可选学院路、沙河或杭州。重新授权会替换旧范围。管道输入不能批准授权。
-
-**授权不限定某个客户端。** 同一系统账户下能启动 `ubaa-cli` 的程序都能使用已授权工具。只给客户端 `mcp serve` 的标准流（stdio）访问权，协议不能调用 `grant` 或执行命令。能以该账户运行任意 Shell 命令并控制终端的程序与本机操作员属于同一信任域，也能代答确认。
-
-客户端可能把结果发送到外部服务。只向可信客户端开放必要的工具：
-
-- `campus_agenda` 读取本机个人安排的时间和已有学校缓存。可按需返回课程、考试或作业名称及上课、考试地点，个人标题默认隐藏，需另加 `--include-personal-titles` 并由客户端明确请求。查询日期包含首尾两天，最多 31 天。缓存不完整或已过期时，不能据此断言没有安排。
-- 调用 `campus_spaces` 并指定 `scope: "free_classrooms"`，即可使用已有登录查询授权校区的空教室。跨节候选不保证课间开放。登录过期时，请先通过 `ubaa-cli auth login` 重新登录并授权。
-
-- `--spaces` 还允许查询该校区的场馆、图书馆座位和我的预约。`--academic`、`--loans`、`--campus-info`、`--files`、`--recordings` 分别开放学业、借阅、校园信息（含学生收入、报销款、宿舍位置与电表）、文件与录播。`--all-readonly --campus 沙河` 一次开放所有只读域，包含成绩、财务和受限文件正文，不含个人标题。
-- `--agenda-write` 允许客户端直接增删改本机日程、修改完成状态和校内事项的本地显示。仅写本机日程，若已开启日程云同步则可能随后自动同步至北航云盘。客户端不能办理校内业务或访问个人记忆。
-
-在客户端选择标准流（stdio），命令填 `ubaa-cli` 或其完整路径，参数依次填 `mcp`、`serve`。由客户端启动进程，无需配置端口、密钥或后台服务。
-
-运行 `ubaa-cli mcp revoke` 撤销授权，不会退出学校账号。退出账号、切换账号或重新授权后，旧连接无法继续查询；新授权需要重新连接。清除账号数据会删除该账号的授权记录。撤销无法收回客户端已经收到的数据。
+**MCP 客户端能执行与命令行相同的全部读写操作。** 例如，`ubaa_schedule_terms` 查询课表学期，`ubaa_mail_send` 直接发信。UBAA 不提供分域授权或写入前的二次确认。客户端可能把结果发给外部服务，接入前请检查客户端的工具调用和数据发送设置。
 
 ## 修改与脚本调用
 
-- 学校写操作需要加 `--confirm-write`，本机日程修改需要加 `--confirm-local-write`。先用对应子命令的 `--help` 核对输入与目标。
-- 操作结果未知时，先查询记录，不要自动重复提交。
-- `--json` 返回结构化结果，例如 `ubaa-cli --json agenda unsynced`。脚本应同时检查退出码和返回内容里的业务结果，进程正常退出不等于提交成功。
+运行 `ubaa-cli schema` 可离线查看 CLI JSON Schema v29 和全部核心读写操作。用操作 ID 或 MCP 工具名查看单项输入、输出和命令路径。
 
-运行 `ubaa-cli schema` 可在本机查看完整的 JSON 输出格式，无需登录或联网。
+```bash
+ubaa-cli schema agenda.list
+ubaa-cli schema ubaa_agenda_list
+ubaa-cli --json agenda list --input-json '{"from":"2026-11-01","to":"2026-11-08"}'
+```
+
+上例查询 11 月 1 日至 7 日的日程。也可以用 `--input 文件路径` 读取 JSON 对象，或用 `--input -` 从标准输入读取。单独指定的参数优先于 JSON 中的同名字段。
+
+- 写入会直接执行。调用前用子命令的 `--help` 核对账号、目标和参数。
+- 使用 `--json` 时同时检查退出码、`ok` 和业务结果。部分失败时，`data` 和 `error` 可以同时出现。
+- CLI 和 MCP 都不会自动重试写入。若 CLI 返回的 `error.outcomeUnknown` 为 `true`，先查询记录核对结果，脚本不要自动重发。
 
 ## 资料目录
 

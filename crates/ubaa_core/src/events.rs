@@ -35,6 +35,12 @@ pub enum CoreEvent {
         completed_weeks: usize,
         total_weeks: usize,
     },
+    /// 批量评教提交进度（仅包含完成计数、总数与当前课程展示名）。
+    EvaluationSubmitProgress {
+        completed: usize,
+        total: usize,
+        current_course: Option<String>,
+    },
     /// 写入可能改变了业务状态，宿主需撤下旧操作并只读核对。
     ResourceNeedsRefresh {
         resource: String,

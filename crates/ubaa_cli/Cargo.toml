@@ -10,7 +10,7 @@ version.workspace = true
 [dependencies]
 async-trait.workspace = true
 chrono.workspace = true
-clap.workspace = true
+clap = { workspace = true, features = ["string"] }
 futures-util.workspace = true
 rmcp = { version = "=3.13.0", default-features = false, features = ["server", "transport-io"] }
 serde.workspace = true

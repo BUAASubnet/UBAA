@@ -1,9 +1,8 @@
 //! 命令只读取已保存的更新门控。安装级统计和删除重试在完成输出后执行。
-use crate::command::{CommandClass, CommandControl, StopReason};
+use crate::command::CommandControl;
 use crate::session::Session;
-use crate::{Streams, dispatch, runtime::run_once};
+
 use std::{
-    ffi::OsString,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -49,7 +48,7 @@ pub(super) fn record(service: &AppService, account: Option<&ConfirmedAccount>) -
         .unwrap_or(false)
 }
 
-async fn upload(
+pub(super) async fn upload(
     root: Option<PathBuf>,
     account: Option<ConfirmedAccount>,
     control: CommandControl,
@@ -102,50 +101,4 @@ pub(super) async fn after_output<F: Future<Output = Result<(), ()>>>(
             .await;
     }
     code
-}
-
-/// 使用同一总期限完成桌面命令和可选的安装级收尾。收尾不得改变已交付结果。
-pub async fn run_desktop(argv: Vec<OsString>, control: CommandControl, streams: Streams) -> i32 {
-    let parsed = crate::runtime::parse(argv);
-    let schema = parsed
-        .as_ref()
-        .is_ok_and(|plan| matches!(plan.cli().command, crate::command::Command::Schema));
-    let local = parsed
-        .as_ref()
-        .is_ok_and(|plan| plan.requirements().class == CommandClass::Local);
-    let execution = control.clone();
-    let mut command = tokio::spawn(async move {
-        let mut confirmed = None;
-        let account = &mut confirmed;
-        let result = Box::pin(run_once(
-            parsed,
-            execution.clone(),
-            streams,
-            move |request| async move {
-                let session = dispatch::desktop_session(
-                    request.plan.requirements().config_dir,
-                    request.control.clone(),
-                )
-                .await;
-                dispatch::execute(request, session, dispatch::open_client, account).await
-            },
-        ))
-        .await;
-        if schema {
-            return result.map_or(7, |(code, _)| code);
-        }
-        after_output(&execution, result, |root, deadline| {
-            upload(root, confirmed, execution.clone(), deadline)
-        })
-        .await
-    });
-    // 同步写管道可能一直不返回。进程兜底与输出层使用同一份解析结果。
-    tokio::select! {
-        result = &mut command => result.unwrap_or(7),
-        stopped = control.run(std::future::pending::<()>()) => {
-            let fallback = if !local && stopped == Err(StopReason::Deadline) { 5 } else { 7 };
-            tokio::time::timeout(Duration::from_secs(2), &mut command)
-                .await.map_or_else(|_| {command.abort(); fallback}, |result| result.unwrap_or(7))
-        }
-    }
 }

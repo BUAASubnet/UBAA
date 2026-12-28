@@ -1,5 +1,3 @@
-#[cfg(unix)]
-use std::io::Read;
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
@@ -50,33 +48,22 @@ fn 无参数和显式帮助相同且版本只写标准输出() {
 }
 
 #[test]
-fn 参数和写入确认错误不读取输入且不回显参数() {
+fn 无效参数不回显原值() {
     for args in [
         vec!["--json", "--unknown-synthetic"],
-        vec!["--json", "cgyy", "submit", "--request-stdin"],
+        vec![
+            "--json",
+            "cgyy",
+            "reserve",
+            "--input-json",
+            "unknown-synthetic",
+        ],
         vec!["--json", "auth", "login"],
     ] {
         let output = cli().args(args).output().unwrap();
         json_error(&output, 2, "invalid_input");
         assert!(!String::from_utf8_lossy(&output.stdout).contains("unknown-synthetic"));
     }
-}
-
-#[test]
-fn 用户名无效时在密码提示前拒绝() {
-    let mut child = cli()
-        .args(["auth", "login"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.as_mut().unwrap().write_all(b"  \n").unwrap();
-    let result = child.wait_with_output().unwrap();
-    assert_eq!(result.status.code(), Some(2));
-    let err = String::from_utf8(result.stderr).unwrap();
-    assert!(err.contains("用户名："));
-    assert!(!err.contains("密码："));
 }
 
 fn wait_with_open_input(mut child: std::process::Child) -> Output {
@@ -119,35 +106,97 @@ fn 登录输入两行后无需等待管道关闭() {
     assert!(!String::from_utf8_lossy(&output.stdout).contains("fixture-a"));
 }
 
-#[cfg(unix)]
 #[test]
-fn 终止信号能中断等待密码的进程() {
-    for signal in ["-INT", "-TERM"] {
-        let mut child = cli()
-            .args(["auth", "login", "--username", "fixture-a"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut prompt = [0; "密码：".len()];
-        child
-            .stderr
-            .as_mut()
-            .unwrap()
-            .read_exact(&mut prompt)
-            .unwrap();
-        assert_eq!(prompt, "密码：".as_bytes());
-        assert!(
-            Command::new("kill")
-                .arg(signal)
-                .arg(child.id().to_string())
-                .status()
-                .unwrap()
-                .success()
-        );
-        let result = wait_with_open_input(child);
-        assert_eq!(result.status.code(), Some(7));
-        assert!(String::from_utf8_lossy(&result.stderr).contains("取消"));
+fn 按操作标识和工具名查询同一架构() {
+    let mut entries = vec![];
+    for id in ["libbook.reserve", "ubaa_libbook_reserve"] {
+        let output = cli().args(["schema", id]).output().unwrap();
+        assert!(output.status.success());
+        let entry: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(entry["id"], "libbook.reserve");
+        assert_eq!(entry["kind"], "school_write");
+        entries.push(entry);
     }
+    assert_eq!(entries[0], entries[1]);
+}
+#[test]
+fn 别名定位同一命令并拒绝过期入口() {
+    for (alias, canonical) in [
+        (["dorm", "elec"], ["dormitory", "electricity"]),
+        (["schedule", "current"], ["schedule", "week"]),
+        (["finance", "reimburse"], ["finance", "reimbursements"]),
+    ] {
+        let help = |args| {
+            let out = cli().args(args).arg("--help").output().unwrap();
+            assert!(out.status.success());
+            out.stdout
+        };
+        assert_eq!(help(alias), help(canonical));
+    }
+    for args in [
+        vec!["mcp", "grant"],
+        vec!["mcp", "revoke"],
+        vec!["mcp", "status"],
+        vec!["agenda", "clear", "--confirm-local-write"],
+        vec!["bykc", "select", "--confirm-write"],
+        vec!["schema", "unknown"],
+    ] {
+        json_error(
+            &cli().arg("--json").args(args).output().unwrap(),
+            2,
+            "invalid_input",
+        );
+    }
+}
+#[test]
+fn 标准流服务在打开账号前支持握手和列举() {
+    let mut child = cli()
+        .args(["mcp", "serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = std::io::BufReader::new(child.stdout.take().unwrap());
+    let mut receive = || {
+        use std::io::BufRead;
+        let mut line = String::new();
+        output.read_line(&mut line).unwrap();
+        serde_json::from_str::<serde_json::Value>(&line).unwrap()
+    };
+    writeln!(
+        input,
+        "{}",
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-11-25",
+                "capabilities": {},
+                "clientInfo": {"name": "fixture", "version": "1"}
+            }
+        })
+    )
+    .unwrap();
+    assert!(receive()["result"]["capabilities"]["tools"].is_object());
+    writeln!(
+        input,
+        "{}",
+        serde_json::json!({"jsonrpc":"2.0","method":"notifications/initialized"})
+    )
+    .unwrap();
+    writeln!(
+        input,
+        "{}",
+        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}})
+    )
+    .unwrap();
+    assert_eq!(
+        receive()["result"]["tools"].as_array().unwrap().len(),
+        ubaa_cli::ops::catalog().len()
+    );
+    drop(input);
+    assert!(child.wait().unwrap().success());
 }

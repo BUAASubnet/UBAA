@@ -694,6 +694,12 @@ final class AppSession {
           finished: false,
           route: null,
         );
+      case EvaluationSubmitProgressEvent():
+        scope.evaluationSubmitProgress.value = EvaluationSubmitProgress(
+          completed: event.completed,
+          total: event.total,
+          currentCourse: event.currentCourse,
+        );
       case RequestL0bCredentialEvent():
         await _handleL0bCredentialRequest(scope, event.requestId);
       case AuthNeedsInteractionEvent():

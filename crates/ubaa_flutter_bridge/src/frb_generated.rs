@@ -19920,6 +19920,20 @@ impl SseDecode for crate::api::write::BridgeEvaluationBatchResult {
     }
 }
 
+impl SseDecode for crate::api::client::BridgeEvaluationSubmitProgress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_completed = <u32>::sse_decode(deserializer);
+        let mut var_total = <u32>::sse_decode(deserializer);
+        let mut var_currentCourse = <Option<String>>::sse_decode(deserializer);
+        return crate::api::client::BridgeEvaluationSubmitProgress {
+            completed: var_completed,
+            total: var_total,
+            current_course: var_currentCourse,
+        };
+    }
+}
+
 impl SseDecode for crate::api::client::BridgeEvent {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -19934,6 +19948,8 @@ impl SseDecode for crate::api::client::BridgeEvent {
         let mut var_authenticated = <Option<bool>>::sse_decode(deserializer);
         let mut var_scheduleImport =
             <Option<crate::api::client::BridgeScheduleImportProgress>>::sse_decode(deserializer);
+        let mut var_evaluationSubmit =
+            <Option<crate::api::client::BridgeEvaluationSubmitProgress>>::sse_decode(deserializer);
         return crate::api::client::BridgeEvent {
             kind: var_kind,
             resource: var_resource,
@@ -19945,6 +19961,7 @@ impl SseDecode for crate::api::client::BridgeEvent {
             route: var_route,
             authenticated: var_authenticated,
             schedule_import: var_scheduleImport,
+            evaluation_submit: var_evaluationSubmit,
         };
     }
 }
@@ -19961,6 +19978,7 @@ impl SseDecode for crate::api::client::BridgeEventKind {
             4 => crate::api::client::BridgeEventKind::SessionChanged,
             5 => crate::api::client::BridgeEventKind::AccountInvalidated,
             6 => crate::api::client::BridgeEventKind::ScheduleImportProgress,
+            7 => crate::api::client::BridgeEventKind::EvaluationSubmitProgress,
             _ => unreachable!("Invalid variant for BridgeEventKind: {}", inner),
         };
     }
@@ -25766,6 +25784,19 @@ impl SseDecode for Option<crate::api::client::BridgeError> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::client::BridgeError>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::client::BridgeEvaluationSubmitProgress> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <crate::api::client::BridgeEvaluationSubmitProgress>::sse_decode(deserializer),
+            );
         } else {
             return None;
         }
@@ -33099,6 +33130,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::write::BridgeEvaluationBatchR
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::client::BridgeEvaluationSubmitProgress {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.completed.into_into_dart().into_dart(),
+            self.total.into_into_dart().into_dart(),
+            self.current_course.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::client::BridgeEvaluationSubmitProgress
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::client::BridgeEvaluationSubmitProgress>
+    for crate::api::client::BridgeEvaluationSubmitProgress
+{
+    fn into_into_dart(self) -> crate::api::client::BridgeEvaluationSubmitProgress {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::client::BridgeEvent {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -33112,6 +33165,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::client::BridgeEvent {
             self.route.into_into_dart().into_dart(),
             self.authenticated.into_into_dart().into_dart(),
             self.schedule_import.into_into_dart().into_dart(),
+            self.evaluation_submit.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -33138,6 +33192,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::client::BridgeEventKind {
             Self::SessionChanged => 4.into_dart(),
             Self::AccountInvalidated => 5.into_dart(),
             Self::ScheduleImportProgress => 6.into_dart(),
+            Self::EvaluationSubmitProgress => 7.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -42319,6 +42374,15 @@ impl SseEncode for crate::api::write::BridgeEvaluationBatchResult {
     }
 }
 
+impl SseEncode for crate::api::client::BridgeEvaluationSubmitProgress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.completed, serializer);
+        <u32>::sse_encode(self.total, serializer);
+        <Option<String>>::sse_encode(self.current_course, serializer);
+    }
+}
+
 impl SseEncode for crate::api::client::BridgeEvent {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -42333,6 +42397,10 @@ impl SseEncode for crate::api::client::BridgeEvent {
         <Option<bool>>::sse_encode(self.authenticated, serializer);
         <Option<crate::api::client::BridgeScheduleImportProgress>>::sse_encode(
             self.schedule_import,
+            serializer,
+        );
+        <Option<crate::api::client::BridgeEvaluationSubmitProgress>>::sse_encode(
+            self.evaluation_submit,
             serializer,
         );
     }
@@ -42350,6 +42418,7 @@ impl SseEncode for crate::api::client::BridgeEventKind {
                 crate::api::client::BridgeEventKind::SessionChanged => 4,
                 crate::api::client::BridgeEventKind::AccountInvalidated => 5,
                 crate::api::client::BridgeEventKind::ScheduleImportProgress => 6,
+                crate::api::client::BridgeEventKind::EvaluationSubmitProgress => 7,
                 _ => {
                     unimplemented!("");
                 }
@@ -46688,6 +46757,16 @@ impl SseEncode for Option<crate::api::client::BridgeError> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::client::BridgeError>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::client::BridgeEvaluationSubmitProgress> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::client::BridgeEvaluationSubmitProgress>::sse_encode(value, serializer);
         }
     }
 }

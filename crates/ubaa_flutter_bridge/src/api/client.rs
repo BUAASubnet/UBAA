@@ -135,6 +135,7 @@ pub enum BridgeEventKind {
     SessionChanged,
     AccountInvalidated,
     ScheduleImportProgress,
+    EvaluationSubmitProgress,
 }
 
 /// Core/Bridge 单向推送事件载荷。
@@ -150,6 +151,7 @@ pub struct BridgeEvent {
     pub route: Option<ConnectionMode>,
     pub authenticated: Option<bool>,
     pub schedule_import: Option<BridgeScheduleImportProgress>,
+    pub evaluation_submit: Option<BridgeEvaluationSubmitProgress>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -157,6 +159,13 @@ pub struct BridgeScheduleImportProgress {
     pub term: String,
     pub completed_weeks: u32,
     pub total_weeks: u32,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BridgeEvaluationSubmitProgress {
+    pub completed: u32,
+    pub total: u32,
+    pub current_course: Option<String>,
 }
 
 /// FRB opaque client。内部 Core、Session 和路线 runtime 不对 Dart 可见。

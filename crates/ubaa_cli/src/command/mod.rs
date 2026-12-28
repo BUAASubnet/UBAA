@@ -1,56 +1,79 @@
-//! UBAA Core 的命令行解析与输出展示。
+//! 从操作目录生成命令树，参数名称与 JSON 字段一一对应。
+mod fields;
+pub mod io;
+mod runtime;
+pub(crate) use io::exit_code::exit_code;
+pub use io::schema::{CLI_JSON_SCHEMA_VERSION, cli_json_schema};
+pub use runtime::{CommandControl, StopReason};
+pub(crate) use runtime::{OutputReader, OutputWriter, bounded_output};
 
-pub mod agenda;
-pub mod bhpan;
-pub mod mail;
-pub use args::{
-    BhpanArgs, BhpanCommand, BhpanLibraryKind, BhpanRecycleCommand, BhpanShareCommand,
-    BhpanShareOptions, bhpan_password,
-};
-mod args;
-pub use args::{
-    AgendaArgs, AgendaCommand, AgendaCompletion, AgendaCompletionOverride, AgendaOverlayCommand,
-    AgendaScope, AuthArgs, AuthCommand, BykcArgs, BykcCommand, CgyyArgs, CgyyCommand,
-    ClassroomArgs, ClassroomCommand, Cli, CliConnectionMode, Command, EvaluationArgs,
-    EvaluationCommand, ExamArgs, ExamCommand, GradesArgs, GradesCommand, JudgeArgs,
-    JudgeAssignmentCommand, JudgeCommand, LibBookArgs, LibBookCommand, LoginArgs, ScheduleArgs,
-    ScheduleCommand, SigninArgs, SigninCommand, SpocArgs, SpocAssignmentCommand, SpocCommand,
-    UserArgs, UserCommand, YgdkArgs, YgdkCommand,
-};
-pub use args::{NetworkArgs, NetworkCommand, PortalArgs, PortalCommand};
-mod execute;
-mod io;
-pub use io::error::CliJsonError;
-pub use io::render::render_startup_error;
-pub use io::schema::{
-    AggregateJsonEnvelope, AggregateJsonMeta, AggregateLogoutData, CLI_JSON_SCHEMA_VERSION,
-    CliFeature, ResolvedRoutedJsonMeta, RoutedJsonEnvelope, UnresolvedRoutedJsonMeta,
-    cli_json_schema,
-};
+use crate::ops::{self, OpSpec};
+use clap::{Arg, ArgAction, Command};
+use std::path::PathBuf;
 
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-    use ubaa_core::facade::CgyyLockCode;
-
-    use crate::command::io::human::mask_sensitive;
-
-    #[test]
-    fn sensitive_mask_handles_unicode_without_byte_slicing() {
-        assert_eq!(mask_sensitive("ABCD1234"), "AB****34");
-        assert_eq!(mask_sensitive("北航用户甲乙"), "北航**甲乙");
-    }
-
-    #[test]
-    fn lock_code_cli_projection_does_not_expose_opaque_payload() {
-        let value = serde_json::to_value(CgyyLockCode { available: true }).unwrap();
-        assert_eq!(value, json!({"available": true}));
+fn group(name: &'static str, path: &[&str]) -> Command {
+    let cmd = Command::new(name)
+        .subcommand_required(true)
+        .arg_required_else_help(true);
+    match (path, name) {
+        ([], "dormitory") => cmd.visible_alias("dorm"),
+        (["dormitory"], "electricity") => cmd.visible_alias("elec"),
+        (["finance"], "reimbursements") => cmd.visible_alias("reimburse"),
+        (["schedule"], "week") => cmd.visible_alias("current"),
+        _ => cmd,
     }
 }
 
-pub mod runtime;
-pub use runtime::{
-    AttemptOutcome, CommandClass, CommandControl, CommandPlan, CommandRequirements,
-    PreparedCommand, ResultHandle, StopReason, execute_attempt, execute_auth_attempt, parse,
-    prepare_input,
-};
+fn insert(mut cmd: Command, spec: &OpSpec, depth: usize) -> Command {
+    let Some(&name) = spec.cli_path.get(depth) else {
+        return fields::arguments(
+            cmd.subcommand_required(false)
+                .arg_required_else_help(false)
+                .about(spec.summary),
+            spec,
+        );
+    };
+    if cmd.find_subcommand(name).is_none() {
+        cmd = cmd.subcommand(group(name, &spec.cli_path[..depth]));
+    }
+    cmd.mut_subcommand(name, |sub| insert(sub, spec, depth + 1))
+}
+
+#[must_use]
+pub fn cli() -> Command {
+    let root = Command::new("ubaa-cli")
+        .version(env!("CARGO_PKG_VERSION"))
+        .about("UBAA 校园服务命令行")
+        .disable_help_subcommand(true)
+        .subcommand_required(true)
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .global(true)
+                .action(ArgAction::SetTrue)
+                .help("以 JSON 输出操作结果"),
+        )
+        .arg(
+            Arg::new("config-dir")
+                .long("config-dir")
+                .global(true)
+                .value_name("DIR")
+                .value_parser(clap::value_parser!(PathBuf))
+                .help("资料目录的绝对路径"),
+        )
+        .subcommand(
+            Command::new("schema")
+                .about("输出完整契约或指定操作的架构")
+                .arg(Arg::new("OP_ID").help("操作 ID 或 MCP 工具名")),
+        )
+        .subcommand(
+            Command::new("mcp")
+                .about("MCP 服务")
+                .subcommand_required(true)
+                .arg_required_else_help(true)
+                .subcommand(Command::new("serve").about("通过标准输入输出运行 MCP 服务")),
+        );
+    ops::catalog()
+        .iter()
+        .fold(root, |cmd, spec| insert(cmd, spec, 0))
+}

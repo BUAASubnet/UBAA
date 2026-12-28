@@ -6,7 +6,7 @@
 
 ### 概念
 
-GUI 和桌面命令共用账号材料和会话恢复策略，通过 Core facade 登录、注销、核验会话和读取用户资料。Core 持有传输、认证运行时和持久会话；宿主只管理用户确认和平台安全材料。接口以[认证 facade](../../crates/ubaa_core/src/facade/auth.rs)、[交互认证](../../crates/ubaa_core/src/facade/interactive_auth/)和 `ubaa-cli schema` 输出的 JSON Schema 为准。学校请求依据见[认证与会话对照](../protocol/parity/auth-session.md)。
+GUI 和桌面命令分别保存账号材料，复用 Core 的会话恢复策略，通过 Core facade 登录、注销、核验会话和读取用户资料。Core 持有传输、认证运行时和持久会话；宿主管理各自的平台安全材料。接口以[认证 facade](../../crates/ubaa_core/src/facade/auth.rs)、[交互认证](../../crates/ubaa_core/src/facade/interactive_auth/)和 `ubaa-cli schema` 输出的 JSON Schema 为准。学校请求依据见[认证与会话对照](../protocol/parity/auth-session.md)。
 
 ### 不变量
 
@@ -15,7 +15,7 @@ GUI 和桌面命令共用账号材料和会话恢复策略，通过 Core facade 
 - **挑战绑定当前准备。** 普通非交互入口不暴露验证码。交互调用使用同一路线、同一次准备对应的短期挑战，不能跨路线复用或在提交前重取登录页替换准备状态。静默尝试耗尽后仅交接仍有效的挑战；更换账号、客户端、会话或路线后重新准备。风险确认不自动循环。
 - **图片验证码识别。** `ubaa-core` 默认启用 `ocr` 在本机识别图片；关闭 `ocr` 后，自动登录遇到首个图片挑战即保留当前页面和图片并返回需人工输入错误。`ubaa-bhpan-publish` 关闭该功能，不打包识别模型。
 - **登录许可与会话所有权独立。** `canRestore` 约束重启和其他进程的恢复；不记住密码仍允许当前控制器使用已核验的本次会话，不允许后台读取密码重登。主动退出先撤销共享恢复许可，再清理槽位。持久冲突不能用外部新版本重试覆盖。
-- **稳定输出。** CLI 成功、部分成功、失败和参数错误使用同一版本化输出约定，版本、状态及退出码以[命令输出实现](../../crates/ubaa_cli/src/command/io/)及 `ubaa-cli schema` 为准（当前 CLI JSON schema 版本见 `crates/ubaa_cli/src/command/io/schema.rs` 的 `CLI_JSON_SCHEMA_VERSION`）。调用方按结构和稳定码判断，不解析文案；密码和登录临时状态不得进入正常输出。
+- **稳定输出。** CLI JSON Schema v29 的 `ok` 表示操作是否成功，部分失败时保留 `data` 和 `error`。调用方按退出码和结构化字段判断结果。见[命令输出实现](../../crates/ubaa_cli/src/command/io/)和 `ubaa-cli schema [op_id]`。
 
 ### 错误语义
 
@@ -116,7 +116,7 @@ Core 持有统一仓储 `Repository`（SQLite v9 加密持久化 + `MemoryOnlySt
 
 ### 概念
 
-CLI、Bridge 和界面通过 [Core 只读 facade](../../crates/ubaa_core/src/facade/read/) 访问学校功能；命令及参数以[命令定义](../../crates/ubaa_cli/src/command/args/)为准，JSON 格式以 `ubaa-cli schema` 为准。
+CLI、MCP 和 Bridge 通过 [Core 只读 facade](../../crates/ubaa_core/src/facade/read/) 查询学校信息。CLI 子命令与 MCP 工具共用[操作目录](../../crates/ubaa_cli/src/ops/)，可用 `ubaa-cli schema [op_id]` 查看参数和结果。
 
 ### 不变量
 
@@ -124,7 +124,7 @@ CLI、Bridge 和界面通过 [Core 只读 facade](../../crates/ubaa_core/src/fac
 - **精确范围与来源。** 成功空结果须有有效响应依据；静态用途兜底标明来源。学业身份按门户在线身份分流，不用学号或缓存推断。成绩统计统一由 Core `domain/gpa.rs` 计算 BUAA GPA，无有效分母时保持未知。
 - **账户指标与流量。** 独立指标互不影响，有效零值区别于缺失；新在线免费剩余含套餐。云盘剩余指标不授予云盘操作权限。
 - **作业与校园服务。** 作业保留目标身份、完整度和未知提交状态。iHome 公开、本人、关注范围保持区分。
-- **图书馆当前借阅。** `current_library_loans()` 通过独立 `library` 路线键服务待还图书页，目前无对应 CLI 命令；协议见[当前借阅与续借](../protocol/parity/campus.md#当前借阅与续借)。
+- **图书馆当前借阅。** `current_library_loans()` 通过独立 `library` 路线键服务待还图书页，对应命令为 `ubaa-cli library loans`；协议见[当前借阅与续借](../protocol/parity/campus.md#当前借阅与续借)。
 
 ### 财务收入
 
@@ -135,7 +135,7 @@ CLI、Bridge 和界面通过 [Core 只读 facade](../../crates/ubaa_core/src/fac
 ### 部分读取
 
 - 网络失败可按[路由策略](#路由策略)恢复只读操作；权限、业务拒绝、上游结构变化和解析错误分别上报。
-- CLI JSON 中评教待评与希冀作业在部分读取时仍输出已成功条目，stderr 给出失败范围；评教提交继续要求完整本次读取及逐课程资格。
+- CLI JSON 中评教待评与希冀作业在部分读取时仍输出已成功条目，错误信息随结果返回；评教提交继续要求完整本次读取及逐课程资格。
 
 ## 日程
 
@@ -145,7 +145,7 @@ Core 管理本机事项、重复展开、学校事项投影、本机覆盖、范
 
 ### App 日程命令
 
-查询、修改、清除和范围导出均为本机操作；仅显式同步访问云盘。命令签名见[命令定义](../../crates/ubaa_cli/src/command/args/agenda.rs)，机器输出以 `ubaa-cli schema` 为准。
+查询、修改、清除和范围导出均为本机操作；仅显式同步访问云盘。命令签名见[命令定义](../../crates/ubaa_cli/src/ops/agenda.rs)，机器输出以 `ubaa-cli schema` 为准。
 
 ### 不变量
 
@@ -178,14 +178,14 @@ Core 管理本机事项、重复展开、学校事项投影、本机覆盖、范
 
 ### 概念
 
-GUI、App 命令和日程同步复用 Core 的云盘认证、目录、分享、文件管理与传输能力；未取得来源依据的全文检索、在线编辑、版本管理、预览和持久断点续传不作为可用能力。实现见[云盘 facade](../../crates/ubaa_core/src/facade/bhpan/)、[领域类型](../../crates/ubaa_core/src/domain/bhpan/)、[Bridge API](../../crates/ubaa_flutter_bridge/src/api/bhpan/)和[命令定义](../../crates/ubaa_cli/src/command/args/bhpan.rs)，证据见[云盘对照](../protocol/parity/bhpan.md)。
+GUI、App 命令和日程同步复用 Core 的云盘认证、目录、分享、文件管理与传输能力；未取得来源依据的全文检索、在线编辑、版本修改、预览和持久断点续传不作为可用能力。实现见[云盘 facade](../../crates/ubaa_core/src/facade/bhpan/)、[领域类型](../../crates/ubaa_core/src/domain/bhpan/)、[Bridge API](../../crates/ubaa_flutter_bridge/src/api/bhpan/)和[命令定义](../../crates/ubaa_cli/src/ops/bhpan.rs)，证据见[云盘对照](../protocol/parity/bhpan.md)。
 
 ### 不变量
 
 - **作用域独立。** 个人授权绑定当前账号和实际路线；分享授权绑定特定分享及后代对象，不能回退为个人 Token。分享密码留在 Core，只有用户明确请求的分享链接进入专用输出。
 - **句柄与路线绑定。** 对象、确认及传输由 Core 以不透明句柄绑定客户端、账号、实际路线、会话和用途。只开放已有证据的 Direct 能力；WebVPN 未验证，不将网页回退用于文件和对象传输。
 - **只用当次传输授权。** 动态 HTTPS 地址与对象存储头来自当次响应，由 Core 校验并消费；对象传输隔离学校 Cookie、个人和分享 Bearer，不接受宿主任意地址、不跟重定向。
-- **单次确认、分阶段发送。** 写入绑定当前目标与实际路线；每个可能产生效果的阶段至多发送一次。批次逐项交付，出现未知后停止后续写。永久删除、移入回收站和取消分享分别确认。
+- **分阶段发送。** GUI 宿主对永久删除、移入回收站和取消分享分别要求用户确认。CLI 和 MCP 不进行交互式确认。所有入口的写入都绑定当前目标与实际路线，每个可能产生效果的阶段至多发送一次。批次逐项交付，结果未知时停止后续写入。
 - **本机交付。** 只缓存允许的元数据，不保存授权、写资格或传输正文。文件目的地由用户明确选择，既有同名文件不被隐式覆盖。
 
 ### 云盘错误语义

@@ -103,6 +103,7 @@ async fn 标准流刷新后才开始统计且断管与取消跳过收尾() {
             control.clone(),
             streams,
             |_| async { panic!("版本不打开材料") },
+            &mut None,
         ))
         .await;
         if cancelled {

@@ -38,9 +38,6 @@ struct State {
     in_flight: bool,
     failed: bool,
     producer: ProducerState,
-    published: bool,
-    cleanup: Option<CommandControl>,
-    read_grace: Option<CommandControl>,
 }
 struct Shared {
     state: Mutex<State>,
@@ -62,9 +59,6 @@ pub fn bounded_output(control: CommandControl) -> (OutputWriter, OutputReader) {
             in_flight: false,
             failed: false,
             producer: ProducerState::Open,
-            published: false,
-            cleanup: None,
-            read_grace: None,
         }),
         changed: Condvar::new(),
         control,
@@ -78,12 +72,7 @@ impl Write for OutputWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let mut state = self.0.state.lock().map_err(|_| failure())?;
         while state.chunks.len() + usize::from(state.in_flight) >= CAPACITY && !state.failed {
-            state
-                .cleanup
-                .as_ref()
-                .unwrap_or(&self.0.control)
-                .check()
-                .map_err(|_| failure())?;
+            self.0.control.check().map_err(|_| failure())?;
             state = self
                 .0
                 .changed
@@ -94,12 +83,7 @@ impl Write for OutputWriter {
         if state.failed {
             return Err(failure());
         }
-        state
-            .cleanup
-            .as_ref()
-            .unwrap_or(&self.0.control)
-            .check()
-            .map_err(|_| failure())?;
+        self.0.control.check().map_err(|_| failure())?;
         let limit = bytes.len().min(CHUNK);
         let count = match std::str::from_utf8(&bytes[..limit]) {
             Err(error) if error.error_len().is_none() && error.valid_up_to() > 0 => {
@@ -108,7 +92,6 @@ impl Write for OutputWriter {
             _ => limit,
         };
         if count > 0 {
-            state.published = true;
             state.chunks.push_back(bytes[..count].to_vec());
             self.0.changed.notify_all();
         }
@@ -117,12 +100,7 @@ impl Write for OutputWriter {
     fn flush(&mut self) -> io::Result<()> {
         let mut state = self.0.state.lock().map_err(|_| failure())?;
         while (!state.chunks.is_empty() || state.in_flight) && !state.failed {
-            state
-                .cleanup
-                .as_ref()
-                .unwrap_or(&self.0.control)
-                .check()
-                .map_err(|_| failure())?;
+            self.0.control.check().map_err(|_| failure())?;
             state = self
                 .0
                 .changed
@@ -130,22 +108,8 @@ impl Write for OutputWriter {
                 .map_err(|_| failure())?
                 .0;
         }
-        state
-            .cleanup
-            .as_ref()
-            .unwrap_or(&self.0.control)
-            .check()
-            .map_err(|_| failure())?;
+        self.0.control.check().map_err(|_| failure())?;
         if state.failed { Err(failure()) } else { Ok(()) }
-    }
-}
-impl OutputWriter {
-    /// 只用于已停止命令的错误交付，沿用停止时刻后的两秒总收尾预算。
-    /// # Errors
-    /// 收尾期限已到达或输出通道已损坏时失败。
-    pub fn allow_cleanup(&mut self) -> io::Result<()> {
-        let cleanup = self.0.control.cleanup();
-        self.begin_cleanup(&cleanup)
     }
 }
 impl Drop for OutputWriter {
@@ -166,20 +130,7 @@ impl OutputReader {
             return Err(io::Error::other("前一输出块尚未确认"));
         }
         loop {
-            if self.0.control.check().is_err() && state.cleanup.is_none() && !state.published {
-                state
-                    .read_grace
-                    .get_or_insert_with(|| self.0.control.cleanup())
-                    .check()
-                    .map_err(|_| failure())?;
-            } else {
-                state
-                    .cleanup
-                    .as_ref()
-                    .unwrap_or(&self.0.control)
-                    .check()
-                    .map_err(|_| failure())?;
-            }
+            self.0.control.check().map_err(|_| failure())?;
             if state.failed {
                 return Err(failure());
             }
@@ -222,26 +173,5 @@ impl Drop for OutputReader {
         if !complete {
             self.fail();
         }
-    }
-}
-impl OutputWriter {
-    /// 尚未交付任何字节时，允许一次至多两秒的停止诊断交付。
-    /// # Errors
-    /// 已有输出或队列发生故障时禁止追加诊断。
-    pub(crate) fn begin_cleanup(&mut self, cleanup: &CommandControl) -> io::Result<()> {
-        let mut state = self.0.state.lock().map_err(|_| failure())?;
-        if state.published || state.failed {
-            return Err(failure());
-        }
-        if state.cleanup.is_none() {
-            state.cleanup = Some(
-                state
-                    .read_grace
-                    .as_ref()
-                    .map_or_else(|| cleanup.clone(), |grace| grace.earlier(cleanup)),
-            );
-        }
-        self.0.changed.notify_all();
-        Ok(())
     }
 }

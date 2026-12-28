@@ -1,113 +1,66 @@
-use std::io::Write;
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
 };
-use ubaa_cli::command::{
-    Cli, CommandControl, PreparedCommand, execute_auth_attempt, prepare_input,
+use ubaa_core::facade::{
+    self as core, UbaaError,
+    testing::{
+        HttpRequest, HttpResponse, HttpTransport, from_webvpn_url, sso_fixture_response,
+        sso_fixture_ticket,
+    },
 };
-use ubaa_core::facade::testing::{
-    FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport, sso_fixture_ticket,
-};
-use ubaa_core::facade::{ErrorCode, ErrorKind, Result, UbaaClient, UbaaError};
 
-#[derive(Clone)]
-struct LoginTransport {
-    username: &'static str,
-    posts: Arc<AtomicUsize>,
+#[derive(Default, Clone)]
+pub struct LoginTransport {
+    pub reads: Arc<AtomicUsize>,
+    pub writes: Arc<AtomicUsize>,
+    pub faults: Arc<Mutex<std::collections::VecDeque<UbaaError>>>,
+    pub block_user: bool,
 }
-
 #[async_trait::async_trait]
 impl HttpTransport for LoginTransport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        let url = &request.url;
-        if let Some(response) = sso_fixture_ticket(&request) {
-            return Ok(response);
+    async fn execute(&self, request: HttpRequest) -> core::Result<HttpResponse> {
+        if let Some(ticket) = sso_fixture_ticket(&request) {
+            return Ok(ticket);
         }
-        if url.starts_with("https://sso.buaa.edu.cn/serviceValidate?") {
-            let body = serde_json::json!({
-                "user": self.username,
-                "attributes": {"employeeNumber": ["TEST-0001"], "name": ["Fixture User"]},
-            });
-            return Ok(HttpResponse::new(200, url, body.to_string().into_bytes()));
-        }
-        if url == "https://sso.buaa.edu.cn/login" {
-            if request.method == HttpMethod::Post {
-                assert!(String::from_utf8_lossy(&request.body).contains(self.username));
-                self.posts.fetch_add(1, Ordering::SeqCst);
-                let mut response = HttpResponse::new(302, url, Vec::new());
-                response
-                    .headers
-                    .insert("Location".into(), vec!["https://uc.buaa.edu.cn/".into()]);
-                return Ok(response);
-            }
-            return Ok(HttpResponse::new(200, url, br#"<form action="login"><input type="hidden" name="execution" value="fixture-execution"></form>"#.to_vec()));
-        }
-        if url == "https://uc.buaa.edu.cn/" {
-            return Err(UbaaError::new(
-                ErrorCode::NetworkError,
-                ErrorKind::Network,
-                true,
-                "合成用户中心不可达",
+        let url = from_webvpn_url(&request.url).unwrap_or_else(|_| request.url.clone());
+        let path = url.split('?').next().unwrap();
+        let (status, body) = if path.ends_with("/sscv/cas/login") {
+            return Ok(HttpResponse::new(
+                302,
+                "https://bykc.buaa.edu.cn/cas-login?token=fixture-ticket",
+                Vec::new(),
             ));
-        }
-        panic!("未安排的合成登录请求");
-    }
-}
-
-pub(crate) struct LoginFixture {
-    pub(crate) client: UbaaClient,
-    posts: Arc<AtomicUsize>,
-    _temp: ubaa_test_support::TestTempDir,
-}
-
-impl LoginFixture {
-    pub(crate) fn new(username: &'static str) -> Self {
-        let temp = ubaa_test_support::test_temp_dir("ubaa_cli_command_login").unwrap();
-        let posts = Arc::new(AtomicUsize::new(0));
-        let transport = LoginTransport {
-            username,
-            posts: posts.clone(),
+        } else if path.ends_with("/sscv/queryCourseById") {
+            (200,br#"{"status":"0","data":{"id":42,"courseName":"fixture","courseStartDate":"2999-01-01 00:00:00","courseSelectStartDate":"2000-01-01 00:00:00","courseSelectEndDate":"2999-01-01 00:00:00","courseCurrentCount":1,"courseMaxCount":10,"selected":false}}"#.to_vec())
+        } else if path.ends_with("/sscv/choseCourse") {
+            self.writes.fetch_add(1, Ordering::SeqCst);
+            (503, vec![])
+        } else if url.ends_with("/login") && url.contains("sso.buaa.edu.cn") {
+            (302, vec![])
+        } else if url.contains("/serviceValidate?") || url.contains("/api/uc/userinfo") {
+            if url.contains("/api/uc/userinfo") {
+                self.reads.fetch_add(1, Ordering::SeqCst);
+                if self.block_user {
+                    eprintln!("已进入模拟查询");
+                    return std::future::pending().await;
+                }
+                if let Some(err) = self.faults.lock().unwrap().pop_front() {
+                    return Err(err);
+                }
+            }
+            (
+                200,
+                include_bytes!("../../../../../fixtures/auth/userinfo-success.json").to_vec(),
+            )
+        } else if url.contains("/api/login")
+            || url.contains("/wengine-vpn/cookie")
+            || url.ends_with("/logout")
+        {
+            (200, vec![])
+        } else {
+            panic!("未登记的合成请求")
         };
-        let client = UbaaClient::with_transports(
-            transport,
-            ubaa_core::facade::testing::MockTransport::new([]),
-            FileSessionStore::new(temp.path()).unwrap(),
-        )
-        .unwrap();
-        Self {
-            client,
-            posts,
-            _temp: temp,
-        }
-    }
-
-    pub(crate) fn posts(&self) -> usize {
-        self.posts.load(Ordering::SeqCst)
-    }
-
-    pub(crate) async fn run(
-        &mut self,
-        cli: Cli,
-        mut input: &[u8],
-        stdout: &mut impl Write,
-        stderr: &mut impl Write,
-    ) -> i32 {
-        let control = CommandControl::default();
-        let prepared = prepare_input(cli.into(), &mut input, &control).unwrap();
-        self.execute(&prepared, &control, stdout, stderr).await
-    }
-
-    pub(crate) async fn execute(
-        &mut self,
-        prepared: &PreparedCommand,
-        control: &CommandControl,
-        stdout: &mut impl Write,
-        stderr: &mut impl Write,
-    ) -> i32 {
-        execute_auth_attempt(prepared, &self.client, control)
-            .await
-            .into_result()
-            .render(control, stdout, stderr)
+        Ok(sso_fixture_response(status, request.url, body))
     }
 }

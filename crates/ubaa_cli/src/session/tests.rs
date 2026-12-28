@@ -1,8 +1,6 @@
 use crate::session::{Snapshot, state::AccountState};
 use ubaa_test_support::test_temp_dir;
 
-use crate::mcp::McpScope;
-
 #[test]
 fn 自定义目录隔离同名材料并在重开后恢复() {
     use super::paths::profile;
@@ -108,59 +106,4 @@ fn 业务目录优先显式参数且环境配置必须绝对() {
         crate::session::paths::resolve(None, root.path().to_str()).unwrap(),
         root.path()
     );
-}
-
-#[tokio::test]
-async fn 授权默认关闭且撤销重授与切号不能复活旧许可() {
-    use crate::session::{Session, materials};
-    use std::sync::Arc;
-    let root = test_temp_dir("mcp_grants").unwrap();
-    let vault = Arc::new(crate::vault::Vault::memory(root.join("coord")).unwrap());
-    let register = |username| {
-        vault
-            .coordinate(|tx| {
-                let mut index = materials::load(tx, root.path())?.unwrap_or_default();
-                if index.owner.is_some() {
-                    materials::clear(tx, root.path(), &mut index)?;
-                }
-                materials::register(tx, &mut index, username)?;
-                materials::save(tx, &index)
-            })
-            .unwrap();
-    };
-    let open = || Session::open(root.to_path_buf(), vault.clone(), || true);
-    register("fixture-a");
-    let a = open().await.unwrap();
-    assert!(a.mcp_grant().await.unwrap().is_none());
-    a.revoke_mcp().await.unwrap();
-    let scope = McpScope {
-        agenda_read: true,
-        agenda_write: true,
-        ..Default::default()
-    };
-    a.grant_mcp(scope.clone()).await.unwrap();
-    let old = a.mcp_grant().await.unwrap().unwrap();
-    let other = open().await.unwrap();
-    assert!(other.mcp_grant().await.unwrap().as_ref() == Some(&old));
-    other.revoke_mcp().await.unwrap();
-    assert!(a.mcp_grant().await.unwrap().is_none());
-    other.grant_mcp(scope.clone()).await.unwrap();
-    assert!(a.mcp_grant().await.unwrap().as_ref() != Some(&old));
-    assert!(
-        a.with_mcp_agenda(old, |_| panic!("旧授权不能落库"))
-            .await
-            .is_err()
-    );
-    register("fixture-b");
-    assert!(a.mcp_grant().await.is_err());
-    assert!(a.grant_mcp(scope.clone()).await.is_err());
-    assert!(open().await.unwrap().mcp_grant().await.unwrap().is_none());
-    register("fixture-a");
-    let mut again = open().await.unwrap();
-    assert!(again.mcp_grant().await.unwrap().is_none());
-    again.grant_mcp(scope).await.unwrap();
-    let stale = again.clone();
-    again.revoke().await.unwrap();
-    assert!(stale.mcp_grant().await.is_err());
-    assert!(again.mcp_grant().await.unwrap().is_none());
 }

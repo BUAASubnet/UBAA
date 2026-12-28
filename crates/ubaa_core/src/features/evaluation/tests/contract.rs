@@ -61,21 +61,7 @@ fn positive_canonical_evaluation_count_is_denied_and_evaluated() {
 #[test]
 fn every_required_fresh_authority_field_fails_closed_when_missing() {
     for key in [
-        "rwid",
-        "wjid",
-        "msid",
-        "kcdm",
-        "kcmc",
-        "bpmc",
-        "ypjcs",
-        "sxz",
-        "pjrdm",
-        "pjrmc",
-        "rwh",
-        "xn",
-        "xq",
-        "xnxq",
-        "yxsfktjst",
+        "rwid", "wjid", "kcdm", "kcmc", "bpmc", "ypjcs", "sxz", "pjrdm", "pjrmc", "xnxq",
     ] {
         let mut row = course_row(&serde_json::json!(0));
         row.as_object_mut().unwrap().remove(key);
@@ -87,6 +73,21 @@ fn every_required_fresh_authority_field_fails_closed_when_missing() {
         );
         assert!(response.courses[0].submit_target.is_none(), "缺少 {key}");
     }
+}
+
+#[test]
+fn nullable_upstream_fields_still_grant_submit_authority() {
+    let mut row = course_row(&serde_json::json!(0));
+    let obj = row.as_object_mut().unwrap();
+    for key in ["msid", "rwh", "xn", "xq", "yxsfktjst", "ctyxdm"] {
+        obj.insert(key.into(), serde_json::Value::Null);
+    }
+    let response = parse_courses(&complete_course_envelope(&[row])).unwrap();
+    assert_eq!(
+        response.courses[0].submit_eligibility,
+        ActionEligibility::Allowed
+    );
+    assert!(response.courses[0].submit_target.is_some());
 }
 
 #[test]
@@ -117,7 +118,8 @@ fn conflicting_parent_fields_do_not_hide_a_duplicate_typed_identity() {
     let context = CourseContext {
         rwid: "task-1".into(),
         wjid: "form-1".into(),
-        msid: "mode-1".into(),
+        msid: Some("mode-1".into()),
+        has_pattern: true,
     };
     for key in ["msid", "rwid", "wjid"] {
         let valid = course_row(&serde_json::json!(0));

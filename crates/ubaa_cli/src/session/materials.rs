@@ -96,6 +96,7 @@ pub(super) fn register(
 pub(super) fn clear(tx: &mut Transaction<'_>, root: &Path, state: &mut AccountState) -> Result<()> {
     cache_key(tx, state)?;
     state.revoke()?;
+    state.campus_preference = None;
     state.pending = Some(PendingTransition::Clearing);
     save(tx, state)?;
     resume(tx, root, state)
@@ -115,7 +116,6 @@ fn resume(tx: &mut Transaction<'_>, root: &Path, state: &mut AccountState) -> Re
                 }
             }
         }
-        crate::mcp::grant::clear(tx)?;
         tx.delete(CREDENTIAL)?;
         tx.delete(&format!("mail-credential.{id}"))?;
         state.pending = Some(PendingTransition::RemovingKey);

@@ -119,7 +119,8 @@ fn count_refreshes(events: &mut ubaa_core::facade::CoreEventReceiver) -> usize {
             CoreEvent::RequestL0bCredential { .. }
             | CoreEvent::AuthNeedsInteraction { .. }
             | CoreEvent::SessionChanged { .. }
-            | CoreEvent::ScheduleImportProgress { .. } => {}
+            | CoreEvent::ScheduleImportProgress { .. }
+            | CoreEvent::EvaluationSubmitProgress { .. } => {}
         }
     }
     readbacks

@@ -63,6 +63,7 @@ impl UbaaClient {
         expected_route: Option<ConnectionMode>,
     ) -> RoutedResult<EvaluationBatchResult> {
         let req = normalized_request(&request)?;
+        let events = std::sync::Arc::clone(&self.events);
         self.execute_command_write_classified(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Evaluation),
@@ -75,9 +76,10 @@ impl UbaaClient {
             expected_route,
             move |rt| {
                 let req = req.clone();
+                let events = std::sync::Arc::clone(&events);
                 Box::pin(async move {
                     rt.begin_non_idempotent_operation();
-                    crate::features::evaluation::submit_courses(rt, req).await
+                    crate::features::evaluation::submit_courses(rt, req, Some(&events)).await
                 })
             },
             evaluation_cache_effect,
