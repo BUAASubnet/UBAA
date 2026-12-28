@@ -484,9 +484,9 @@ struct WorkDir(PathBuf);
 impl WorkDir {
     fn new() -> Result<Self, OpError> {
         let path = std::env::temp_dir().join(format!("ubaa-slides-{}", uuid::Uuid::new_v4()));
-        let mut builder = fs::DirBuilder::new();
+        let builder = &mut fs::DirBuilder::new();
         #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        std::os::unix::fs::DirBuilderExt::mode(builder, 0o700);
         builder
             .create(&path)
             .map_err(|_| OpError::internal("无法创建幻灯片临时目录"))?;
