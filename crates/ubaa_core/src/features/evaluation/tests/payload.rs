@@ -62,6 +62,85 @@ fn topic_form_identity_must_match_commit_fresh_course() {
     assert!(build_evaluation_payload(&authority(Some("teacher-1")), &mismatched, 0).is_err());
 }
 
+#[test]
+fn weighted_questionnaire_picks_minimal_drop_choice_and_skips_empty_college_template() {
+    let school_template = json!({
+        "wjssrwid": "assignment-1",
+        "bprdm": "teacher-1",
+        "bprmc": "教师 one",
+        "kcdm": "course-1",
+        "kcmc": "课程 one",
+        "pjfs": "1",
+        "pjid": "eval-school",
+        "pjlx": "2",
+        "pjrdm": "reviewer-1",
+        "pjrjsdm": "student-role-1",
+        "pjrxm": "评价人",
+        "xnxq": "2026-2027-1",
+        "sfxxpj": "1"
+    });
+    let mut college_template = school_template.clone();
+    college_template["pjid"] = json!("eval-college");
+    college_template["sfxxpj"] = json!("2");
+
+    let mut tklist = Vec::new();
+    for i in 1..=5 {
+        tklist.push(json!({
+            "tmlx": "1",
+            "tmid": format!("q{i}"),
+            "tmxxlist": [
+                {"tmxxid": format!("q{i}-a"), "xxfz": 9.5},
+                {"tmxxid": format!("q{i}-b"), "xxfz": 7.5}
+            ]
+        }));
+    }
+    tklist.push(json!({
+        "tmlx": "1",
+        "tmid": "q6",
+        "tmxxlist": [
+            {"tmxxid": "q6-a", "xxfz": 47.5},
+            {"tmxxid": "q6-b", "xxfz": 37.5}
+        ]
+    }));
+    for i in 7..=8 {
+        tklist.push(json!({
+            "tmlx": "6",
+            "tmid": format!("q{i}"),
+            "tmxxlist": [{"tmxxid": format!("q{i}-text"), "xxfz": 0}]
+        }));
+    }
+
+    let topic = json!({
+        "pjmap": {"source": "fixture"},
+        "pjxtPjjgPjjgckb": [school_template, college_template],
+        "pjxtWjWjbReturnEntity": {
+            "sfatmsf": "0",
+            "wjzblist": [{"sfcyjs": "1", "tklist": tklist}],
+            "yxwjzblist": []
+        }
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+
+    for idx in 0..16 {
+        let payload = build_evaluation_payload(&authority(Some("teacher-1")), &topic, idx).unwrap();
+        assert_eq!(payload.len(), 1, "空 yxwjzblist 不得提交 sfxxpj=2 模板");
+        assert_eq!(payload[0]["pjid"], "eval-school");
+        assert_eq!(payload[0]["sfxxpj"], "1");
+        assert_eq!(payload[0]["pjdf"], 93);
+        let answers = payload[0]["pjxxlist"].as_array().unwrap();
+        assert_eq!(answers.len(), 8);
+        let downgraded = (0..5)
+            .filter(|&q| answers[q]["xxdalist"] == json!([format!("q{}-b", q + 1)]))
+            .count();
+        assert_eq!(downgraded, 1, "每次必须且仅降档一道 9.5/7.5 单选题");
+        assert_eq!(answers[5]["xxdalist"], json!(["q6-a"]));
+        assert_eq!(answers[6]["xxdalist"], json!([]));
+        assert_eq!(answers[7]["xxdalist"], json!([]));
+    }
+}
+
 fn authority(bpdm: Option<&str>) -> EvaluationCourseAuthority {
     EvaluationCourseAuthority {
         target: EvaluationSubmitTarget {
@@ -72,7 +151,8 @@ fn authority(bpdm: Option<&str>) -> EvaluationCourseAuthority {
         },
         course_name: "课程 one".into(),
         teacher_name: "教师 one".into(),
-        msid: "mode-1".into(),
+        msid: Some("mode-1".into()),
+        has_pattern: true,
         zdmc: "STID".into(),
         ypjcs: 0,
         xypjcs: 1,
@@ -86,6 +166,7 @@ fn authority(bpdm: Option<&str>) -> EvaluationCourseAuthority {
         pjlxid: "2".into(),
         sfksqbpj: "1".into(),
         yxsfktjst: "0".into(),
+        ctyxdm: String::new(),
     }
 }
 

@@ -17,8 +17,8 @@ use super::parser::{EvaluationCourseAuthority, result_value};
 use super::payload::{build_evaluation_payload, build_submit_body};
 use super::read::read_authority;
 use super::{
-    REVISE_URL, SUBMIT_URL, TOPIC_URL, authority_error, invalid_input, must_propagate,
-    upstream_error,
+    CONFIRM_PATTERN_URL, REVISE_URL, SUBMIT_URL, TOPIC_URL, authority_error, invalid_input,
+    must_propagate, upstream_error,
 };
 
 const UNKNOWN_MESSAGE: &str = "评教提交结果未知，请刷新课程后核对，勿重复提交";
@@ -81,6 +81,7 @@ pub(crate) async fn submit_courses(
     validate_submit_courses_request(&request)?;
     let snapshot = read_authority(runtime).await?;
     let mut items = Vec::with_capacity(request.targets.len());
+    let mut confirmed_patterns = HashSet::<(String, String)>::new();
     let mut stop_message = None;
     let mut interruption = None;
 
@@ -104,7 +105,14 @@ pub(crate) async fn submit_courses(
         let course_name = course.kcmc.clone();
         let authority = authority.clone();
         let mut sent = false;
-        let outcome = match submit_one_course(runtime, &authority, &mut sent).await {
+        let outcome = match submit_one_course(
+            runtime,
+            &authority,
+            &mut confirmed_patterns,
+            &mut sent,
+        )
+        .await
+        {
             Err(error) if error.is_campus_network_required() => {
                 interruption = Some(error.clone());
                 let outcome = if error.code == ErrorCode::OutcomeUnknown {
@@ -186,9 +194,10 @@ fn unknown_interruption(mut error: UbaaError) -> UbaaError {
 async fn submit_one_course(
     runtime: &mut ClientRuntime,
     course: &EvaluationCourseAuthority,
+    confirmed_patterns: &mut HashSet<(String, String)>,
     sent: &mut bool,
 ) -> Result<EvaluationCourseOutcome> {
-    revise_questionnaire_pattern(runtime, course).await?;
+    ensure_questionnaire_pattern(runtime, course, confirmed_patterns).await?;
     let topic = match fetch_questionnaire_topic(runtime, course).await {
         Ok(topic) => topic,
         Err(error)
@@ -209,17 +218,34 @@ async fn submit_one_course(
     submit_final(runtime, &payload, sent).await
 }
 
-async fn revise_questionnaire_pattern(
+async fn ensure_questionnaire_pattern(
     runtime: &mut ClientRuntime,
     course: &EvaluationCourseAuthority,
+    confirmed_patterns: &mut HashSet<(String, String)>,
 ) -> Result<()> {
+    let key = (course.target.rwid.clone(), course.target.wjid.clone());
+    if !course.has_pattern && confirmed_patterns.contains(&key) {
+        return Ok(());
+    }
+    let (direct_url, target_msid) = if course.has_pattern {
+        (
+            REVISE_URL,
+            course
+                .msid
+                .as_deref()
+                .filter(|value| *value != "2")
+                .unwrap_or("1"),
+        )
+    } else {
+        (CONFIRM_PATTERN_URL, "1")
+    };
     let body = serde_json::to_vec(&serde_json::json!({
         "rwid": course.target.rwid,
         "wjid": course.target.wjid,
-        "msid": course.msid,
+        "msid": target_msid,
     }))
     .map_err(|_| upstream_error("评教模式切换正文无法编码"))?;
-    let request = HttpRequest::post(runtime.url(REVISE_URL)?, body)
+    let request = HttpRequest::post(runtime.url(direct_url)?, body)
         .with_header("Content-Type", "application/json");
     let expected = request.url.clone();
     let result = async {
@@ -228,6 +254,9 @@ async fn revise_questionnaire_pattern(
             .map_err(crate::error::UbaaError::with_main_session_invalidated)?;
         if response.final_url != expected {
             return Err(upstream_error("评教模式切换终点无效"));
+        }
+        if !course.has_pattern && (200..300).contains(&response.status) {
+            confirmed_patterns.insert(key);
         }
         Ok(())
     }
@@ -267,7 +296,7 @@ async fn fetch_questionnaire_topic(
         ("pjlxid", course.pjlxid.clone()),
         ("sfksqbpj", course.sfksqbpj.clone()),
         ("yxsfktjst", course.yxsfktjst.clone()),
-        ("yxdm", String::new()),
+        ("yxdm", course.ctyxdm.clone()),
     ];
     url.query_pairs_mut()
         .extend_pairs(params.iter().map(|(key, value)| (*key, value.as_str())));

@@ -138,6 +138,90 @@ fn absent_bpdm_is_an_empty_topic_query_and_remains_part_of_the_typed_identity() 
     let _ = std::fs::remove_dir_all(root);
 }
 
+#[test]
+fn unconfirmed_pattern_and_null_optional_course_fields_are_allowed_and_confirm_once() {
+    let mut row1 = super::evaluation_support::course_row("course-1", Some("teacher-1"), &json!(0));
+    let mut row2 = super::evaluation_support::course_row("course-2", Some("teacher-2"), &json!(0));
+    for row in [&mut row1, &mut row2] {
+        row["xn"] = Value::Null;
+        row["xq"] = Value::Null;
+        row["yxsfktjst"] = Value::Null;
+        row["ctyxdm"] = json!("06");
+        row["lsjgzt"] = json!("0");
+    }
+    let mut unended =
+        super::evaluation_support::course_row("course-unended", Some("teacher-3"), &json!(0));
+    unended["xn"] = Value::Null;
+    unended["xq"] = Value::Null;
+    unended["yxsfktjst"] = Value::Null;
+    unended["lsjgzt"] = json!("4");
+
+    let mut scenario = Scenario::one_course();
+    scenario.form_msid = None;
+    scenario.course_rounds = vec![vec![row1, row2, unended]];
+    scenario.final_replies = vec![
+        super::evaluation_support::FinalReply::Success,
+        super::evaluation_support::FinalReply::Success,
+    ];
+    let transport = EvaluationMock::new(scenario);
+    let (client, root) = route_client("null-msid-confirm", transport.clone());
+
+    let scanned = runtime().block_on(client.evaluation_all()).unwrap().data;
+    assert_eq!(scanned.courses.len(), 3);
+    assert_eq!(
+        scanned.courses[0].submit_eligibility,
+        ubaa_core::facade::ActionEligibility::Allowed
+    );
+    assert_eq!(
+        scanned.courses[1].submit_eligibility,
+        ubaa_core::facade::ActionEligibility::Allowed
+    );
+    assert_eq!(
+        scanned.courses[2].submit_eligibility,
+        ubaa_core::facade::ActionEligibility::Denied
+    );
+
+    let result = runtime()
+        .block_on(
+            client.evaluation_submit_courses(EvaluationSubmitCoursesRequest {
+                targets: vec![
+                    target("course-1", Some("teacher-1")),
+                    target("course-2", Some("teacher-2")),
+                ],
+            }),
+        )
+        .unwrap()
+        .data;
+    assert!(result.success);
+
+    let requests = transport.requests();
+    let confirm_reqs = requests
+        .iter()
+        .filter(|request| request.url.contains("confirmQuestionnairePattern"))
+        .collect::<Vec<_>>();
+    assert_eq!(confirm_reqs.len(), 1);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&confirm_reqs[0].body).unwrap(),
+        json!({"rwid": "task-1", "wjid": "form-1", "msid": "1"})
+    );
+    assert!(
+        !requests
+            .iter()
+            .any(|request| request.url.contains("reviseQuestionnairePattern"))
+    );
+    let topic_reqs = requests
+        .iter()
+        .filter(|request| request.url.contains("getQuestionnaireTopic"))
+        .collect::<Vec<_>>();
+    assert_eq!(topic_reqs.len(), 2);
+    let q = query(topic_reqs[0]);
+    assert_eq!(q.get("xn").map(String::as_str), Some(""));
+    assert_eq!(q.get("xq").map(String::as_str), Some(""));
+    assert_eq!(q.get("yxsfktjst").map(String::as_str), Some(""));
+    assert_eq!(q.get("yxdm").map(String::as_str), Some("06"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
 fn assert_query(request: &ubaa_core::facade::testing::HttpRequest, pairs: &[(&str, &str)]) {
     assert_eq!(
         query(request),

@@ -381,3 +381,18 @@ Direct 与 WebVPN 均未获本次实测授权。获得对应路线的只读授�
 | 探测、分片、合并 | 沿用 SPOC CAS 和角色初始化，文件服务不新增引导 | 保持实际路线、文件服务响应检查和精确终点 | 沿现有 `Token`，Direct 不带浏览 Cookie。只淘汰仍匹配的 SPOC 凭据 | 沿基线探测 GET、分片 POST、合并 POST 及原字段 | 探测无正文，分片 multipart，合并沿 UTF-8 表单 | 沿基线分片标识和原有摘要。不增加签名 | 保持 HTTP 403 加 JSON `code=0` 及现有认证型拒绝分类，普通 403 仍为权限拒绝 | 探测可刷新业务凭据后重读一次。分片与合并认证失败立即停止 | 公开认证错误保持，保留主会话。任一终止分支不再发送下一分片、合并或最终提交 |
 
 待真实验证（Direct、WebVPN）。`spoc` 仅核对业务认证及作业列表与详情。探测缺独立只读入口，待可单独执行已证 GET 后按只读授权验证。分片和合并 POST 需要维护者逐次授权具体作业、路线与时间。
+
+### 2026-12-28 评教首次模式确认、可空课程字段与题目载荷对齐
+
+依据：2026-12-28 在 Direct 路线通过浏览器会话只读观察 `https://spoc.buaa.edu.cn/pjxt/` 的页面脚本（`studentEvaluationObjectPage/pc`、`selectEvaluationListPage/pc`、`evaluationTopicPage/pc`）及 3 份问卷（共 23 门课程）的脱敏 `GET` 响应。
+
+| 对照项 | 线上实证与当前实现 |
+|---|---|
+| 问卷列表与模式确认 | `getQuestionnaireListToTask` 在未选评教模式前返回 `msid: null`、`msmc: null`。前端未选模式时调用 `POST /pjxt/evaluationMethodSix/confirmQuestionnairePattern`（JSON `{rwid,wjid,msid:"1"}`），已选模式才调用 `reviseQuestionnairePattern`。Core 在读取时不再要求 `msid` 非空，并在提交前按是否已有模式分别调用 `confirmQuestionnairePattern`（同批同问卷确认成功后去重）或 `reviseQuestionnairePattern`（模式二也切回 `"1"`）。 |
+| 课程列表可空字段与状态 | `getRequiredReviewsData` 返回的课程记录中 `xn`、`xq`、`yxsfktjst` 可为 `null`（前端序列化为空串 `""` 传给 `getQuestionnaireTopic` 正常返回 `code: "200"`），且携带开课/出题院系 `ctyxdm`（前端作为 `yxdm` 查询参数传入）。Core 将 `xn/xq/rwh/yxsfktjst/ctyxdm` 视作可空文本并默认空串，同时对 `lsjgzt` 为 `"1"`（已放弃）、`"2"`（已评价）、`"4"`（未结课）的记录直接判定为 `Denied`。 |
+| 题目模板与得分策略 | `getQuestionnaireTopic` 返回的 `pjxtPjjgPjjgckb` 包含 `sfxxpj: "1"`（学校题）与 `sfxxpj: "2"`（学院题）两条模板，而当前样本 `yxwjzblist` 为空数组 `[]`。Core 对齐前端 `submitformfn`：仅当 `wjzblist` 非空时提交 `sfxxpj: "1"`，仅当 `yxwjzblist` 非空时提交 `sfxxpj: "2"`；降档仅在多选项单选题（`tmlx: "1"`）中挑选最小正分差题（如 5 道 `9.5/7.5` 题之一），并按选中选项 `xxfz` 汇总 `pjdf`（样本为 `93`，既避免全选相同选项也不触发 `>= 95` 全优理由校验）。 |
+
+真实验证状态（2026-12-28，均获维护者逐目标逐路线授权）：
+- Direct 与 WebVPN 只读验证（`just verify-live feature=evaluation route=direct/webvpn`）：均返回全部 23 门课程且解析为 `Allowed`。
+- Direct 真实提交：单门课程预检、模式确认、提交与只读回读全部通过（进度由 0/23 变为 1/23，目标课程状态转为 `isEvaluated=true`、`Denied`）。
+- WebVPN 真实提交：单门课程预检、模式确认、提交与只读回读全部通过（进度由 1/23 变为 2/23，目标课程状态转为 `isEvaluated=true`、`Denied`）。
