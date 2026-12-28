@@ -236,7 +236,7 @@ class _EvaluationCourseListState extends State<EvaluationCourseList> {
     final current = progress?.currentCourse?.trim();
     final label = switch (progress) {
       null => '正在提交评教…',
-      final p when current != null && current.isNotEmpty => '正在评教：$current',
+      _ when current != null && current.isNotEmpty => '正在评教：$current',
       final p when p.total > 0 && p.completed >= p.total => '正在核对评教结果…',
       _ => '正在准备评教…',
     };
