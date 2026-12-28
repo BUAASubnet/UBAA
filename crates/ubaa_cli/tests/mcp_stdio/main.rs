@@ -45,10 +45,9 @@ impl Peer {
         assert_eq!(reply["id"], self.id);
         reply
     }
-    fn connect(&mut self) {
-        if self.stateless {
-            let discovery = self.request("server/discover", json!({}));
-            assert!(discovery["result"]["capabilities"]["tools"].is_object());
+    fn connect(&mut self) -> String {
+        let reply = if self.stateless {
+            self.request("server/discover", json!({}))
         } else {
             let init = self.request(
                 "initialize",
@@ -57,14 +56,19 @@ impl Peer {
                     "clientInfo":{"name":"fixture","version":"1"}
                 }),
             );
-            assert!(init["result"]["capabilities"]["tools"].is_object());
             writeln!(
                 self.input,
                 "{}",
                 json!({"jsonrpc":"2.0","method":"notifications/initialized"})
             )
             .unwrap();
-        }
+            init
+        };
+        let result = &reply["result"];
+        assert!(result["capabilities"]["tools"].is_object());
+        let instructions = result["instructions"].as_str().unwrap();
+        assert_ne!(instructions.trim(), "");
+        instructions.to_owned()
     }
 
     fn call(&mut self, name: &str, args: &Value) -> Value {
@@ -104,7 +108,10 @@ impl Peer {
             assert_eq!(entry["mcp_name"], name);
             assert_eq!(entry["input_schema"], tool["inputSchema"], "{name}");
             assert_eq!(entry["output_schema"], tool["outputSchema"], "{name}");
-            assert_eq!(tool["annotations"]["readOnlyHint"], spec.read_only_hint());
+            let flags = &tool["annotations"];
+            assert_eq!(flags["readOnlyHint"], spec.read_only_hint());
+            assert_eq!(flags["destructiveHint"], spec.destructive);
+            assert_eq!(flags["openWorldHint"], spec.kind.is_open_world());
         }
     }
     fn login(&mut self) {
@@ -184,7 +191,7 @@ impl Peer {
         }
     }
 }
-fn check(mode: &str) {
+fn check(mode: &str) -> String {
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args(["worker", mode])
         .stdin(Stdio::piped())
@@ -203,12 +210,18 @@ fn check(mode: &str) {
         id: 0,
     };
 
-    peer.connect();
+    let instructions = peer.connect();
     match mode {
         "lifecycle" => tokio::runtime::Runtime::new()
             .unwrap()
             .block_on(peer.lifecycle()),
-        "stateless" => peer.list(),
+        "stateless" => {
+            peer.list();
+            assert_eq!(
+                peer.call("ubaa_auth_status", &json!({}))["logged_in"],
+                false
+            );
+        }
         _ => {
             peer.login();
             peer.send(
@@ -229,6 +242,7 @@ fn check(mode: &str) {
     assert_eq!(child.wait().unwrap().code(), Some(0), "{mode}");
     assert_eq!(peer.output.fill_buf().unwrap().len(), 0);
     eprintln!("MCP {mode} 通过");
+    instructions
 }
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("worker") {
@@ -244,7 +258,8 @@ fn main() {
         rt.shutdown_background();
         std::process::exit(exit);
     }
-    for mode in ["lifecycle", "stateless", "cancel", "disconnect"] {
-        check(mode);
-    }
+    let instructions = check("lifecycle");
+    assert_eq!(check("stateless"), instructions);
+    check("cancel");
+    check("disconnect");
 }

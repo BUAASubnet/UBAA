@@ -103,6 +103,7 @@ fn service(ctx: &Context) -> Result<AppService, OpError> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Mark {
+    /// 取 `app_service_status` 中的公告 ID。
     id: String,
 }
 pub(super) async fn mark(ctx: Context, input: Mark) -> Output<()> {
@@ -112,6 +113,7 @@ pub(super) async fn mark(ctx: Context, input: Mark) -> Output<()> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Dismiss {
+    /// 取服务状态中的可选更新版本。
     latest_version: String,
 }
 pub(super) async fn dismiss(ctx: Context, input: Dismiss) -> Output<()> {

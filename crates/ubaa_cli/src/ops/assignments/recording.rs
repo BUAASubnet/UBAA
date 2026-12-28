@@ -12,6 +12,7 @@ use ubaa_core::facade::{
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CatalogInput {
+    /// 取 `spoc_courses` 的 `course_id`。
     kcid: String,
 }
 
@@ -101,7 +102,9 @@ pub(super) async fn catalog(ctx: Context, input: CatalogInput) -> Output<Catalog
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SessionInput {
+    /// 取 `recording_catalog` 返回的录播 `course_id`。
     course_id: String,
+    /// 取录播目录 `sessions[].sub_id`。
     sub_id: String,
 }
 
@@ -164,7 +167,9 @@ pub(super) async fn session(ctx: Context, input: SessionInput) -> Output<Session
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SummaryInput {
+    /// 取录播目录 `sessions[].sub_id`。
     sub_id: String,
+    /// 取该课节 `recording_session` 的 `sources[].resource_guid`。
     resource_guid: String,
 }
 
@@ -230,8 +235,11 @@ pub(super) async fn summary(ctx: Context, input: SummaryInput) -> Output<Summary
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct TranscriptInput {
+    /// 取录播目录 `sessions[].sub_id`。
     sub_id: String,
+    /// 取该课节 `recording_session` 的 `sources[].resource_guid`。
     resource_guid: String,
+    /// 仅保留匹配的逐字稿片段。
     keyword: Option<String>,
 }
 
@@ -287,8 +295,11 @@ pub(super) async fn transcript(ctx: Context, input: TranscriptInput) -> Output<T
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SlidesInput {
+    /// 取 `recording_catalog` 返回的录播 `course_id`。
     course_id: String,
+    /// 取录播目录 `sessions[].sub_id`。
     sub_id: String,
+    /// 取该课节 `recording_session` 的 `sources[].resource_guid`。
     resource_guid: String,
 }
 
@@ -352,17 +363,29 @@ enum Format {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct NotesInput {
+    /// 笔记展示的课程名称。
     course_name: Option<String>,
+    /// 笔记展示的教室。
     classroom: Option<String>,
+    /// 笔记展示的教师。
     teacher: Option<String>,
+    /// 取 `recording_catalog` 返回的录播 `course_id`。
     course_id: String,
+    /// 取录播目录 `sessions[].sub_id`。
     sub_id: String,
+    /// 取课节播放源的 `resource_guid`，省略时查找教师录播。
     resource_guid: Option<String>,
+    /// 笔记选 `markdown` 或 `txt`，字幕选 `srt`。
     format: Format,
+    /// 包含课堂总结，笔记默认开启。
     include_summary: Option<bool>,
+    /// 包含章节，笔记默认开启。
     include_chapters: Option<bool>,
+    /// 包含逐字稿，默认开启。
     include_transcript: Option<bool>,
+    /// 保留时间戳，默认开启。
     include_timestamps: Option<bool>,
+    /// 写入并覆盖本机文件，省略直接返回文本。
     output_path: Option<PathBuf>,
 }
 
@@ -468,12 +491,19 @@ pub(super) async fn export_notes(ctx: Context, input: NotesInput) -> Output<Note
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ExportSlides {
+    /// 取 `recording_catalog` 返回的录播 `course_id`。
     course_id: String,
+    /// 取录播目录 `sessions[].sub_id`。
     sub_id: String,
+    /// 取课节播放源的 `resource_guid`，省略时查找教师录播。
     resource_guid: Option<String>,
+    /// 本机 PDF 文件路径。
     output_path: PathBuf,
+    /// 过滤签到页。
     exclude_signin: Option<bool>,
+    /// 过滤暗色空白页。
     exclude_dark_blank: Option<bool>,
+    /// 合并重复页。
     fold_duplicates: Option<bool>,
     /// 从 1 开始，按给定顺序导出。整套导出默认启用三项过滤，指定页码时只应用显式开启的过滤。
     pages: Option<Vec<u32>>,

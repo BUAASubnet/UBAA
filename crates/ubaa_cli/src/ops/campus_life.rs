@@ -13,13 +13,13 @@ pub fn register(r: &mut OpRegistry) {
         portal.profile, ["portal", "profile"], "查询门户身份和学院", SchoolRead, false, Some(RecoveryTarget::Portal), portal_profile;
         portal.metrics, ["portal", "metrics"], "查询校园账户指标", SchoolRead, false, Some(RecoveryTarget::Portal), portal_metrics;
         network.usage, ["network", "usage"], "查询校园网流量", SchoolRead, false, Some(RecoveryTarget::Network), network_usage;
-        dormitory.info, ["dormitory", "info"], "查询宿舍信息", SchoolRead, false, Some(RecoveryTarget::Dormitory), dormitory_info;
-        dormitory.electricity, ["dormitory", "electricity"], "查询宿舍电表和剩余电量", SchoolRead, false, Some(RecoveryTarget::Dormitory), dormitory_electricity;
+        dormitory.info, ["dormitory", "info"], "查宿舍位置和房间，电量另查 electricity", SchoolRead, false, Some(RecoveryTarget::Dormitory), dormitory_info;
+        dormitory.electricity, ["dormitory", "electricity"], "查宿舍空调与照明电表的余量、单价和预估电费", SchoolRead, false, Some(RecoveryTarget::Dormitory), dormitory_electricity;
         dormitory.snapshot, ["dormitory", "snapshot"], "查询宿舍与电表快照", SchoolRead, false, Some(RecoveryTarget::Dormitory), dormitory_snapshot;
-        finance.incomes, ["finance", "incomes"], "查询个人收入", SchoolRead, false, Some(RecoveryTarget::Finance), finance_incomes;
-        finance.reimbursements, ["finance", "reimbursements"], "查询个人报销记录", SchoolRead, false, Some(RecoveryTarget::Finance), finance_reimbursements;
+        finance.incomes, ["finance", "incomes"], "查学生收入，与报销款分开统计", SchoolRead, false, Some(RecoveryTarget::Finance), finance_incomes;
+        finance.reimbursements, ["finance", "reimbursements"], "查报销记录，合计时只计成功且金额已知的款项", SchoolRead, false, Some(RecoveryTarget::Finance), finance_reimbursements;
         health_cloud.page, ["health-cloud", "page"], "查询健康云体测成绩", SchoolRead, false, Some(RecoveryTarget::HealthCloud), health_cloud_page;
-        webpage.fetch, ["webpage", "fetch"], "读取或保存校园网页", SchoolReadNoRetry, false, None, webpage_fetch, writes_local;
+        webpage.fetch, ["webpage", "fetch"], "读取或保存校园网页，遇站外跳转返回跳转信息", SchoolReadNoRetry, false, None, webpage_fetch, writes_local;
     );
 }
 
@@ -71,6 +71,7 @@ async fn finance_reimbursements(
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct HealthPage {
+    /// 先省略以查年份，再传对应的 `years[].key`。
     year: Option<String>,
 }
 
@@ -130,7 +131,9 @@ async fn health_cloud_page(ctx: Context, input: HealthPage) -> Output<HealthOutp
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Webpage {
+    /// 要读取的校园网页地址。
     url: String,
+    /// 直接写入本机文件，已有内容会被覆盖。
     output_path: Option<PathBuf>,
 }
 

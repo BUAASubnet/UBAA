@@ -13,44 +13,59 @@ use uuid::Uuid;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Prepare {
+    /// 统一认证账号。
     username: String,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Refresh {
+    /// 取本次交互登录的 `session_id`。
     session_id: String,
+    /// 需要刷新验证码的路线。
     route: ConnectionMode,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CaptchaInput {
+    /// 验证码所属路线。
     route: ConnectionMode,
+    /// 取该路线最新的 `revision`。
     revision: u64,
+    /// 该版本图片的验证码答案。
     answer: String,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Submit {
+    /// 取本次交互登录的 `session_id`。
     session_id: String,
+    /// 统一认证密码，勿记录或回显。
     password: String,
+    /// 按需要验证码的路线分别填写。
     #[serde(default)]
     answers: Vec<CaptchaInput>,
+    /// 切换账号时清除原账号本机数据，默认开启。
     #[serde(default = "default_clear")]
     clear_previous: bool,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Continue {
+    /// 取本次交互登录的 `session_id`。
     session_id: String,
+    /// 选择已就绪的认证路线。
     route: ConnectionMode,
+    /// 固定使用所选就绪路线。
     #[serde(default)]
     pin_ready_route: bool,
+    /// 切换账号时清除原账号本机数据，默认开启。
     #[serde(default = "default_clear")]
     clear_previous: bool,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Cancel {
+    /// 取本次交互登录的 `session_id`。
     session_id: String,
 }
 

@@ -19,6 +19,15 @@ use std::{
 use tokio::sync::OnceCell;
 use ubaa_core::facade::UbaaClient;
 
+const INSTRUCTIONS: &str = "\
+UBAA 提供北航校园服务。按任务查找 ubaa_ 工具。登录状态看 ubaa_auth_status 的 logged_in。\
+从列表或详情取业务 ID，勿猜编号。保留账号、日期、路线等关联条件，勿回显凭据。\
+按需读取工具定义。支持 Code Mode 时，在客户端串联查询，筛选汇总 structuredContent.data，只返回必要字段。\
+检查 isError 和 structuredContent.partialError，保留可用数据、错误与 meta.resolved_route。\
+留意分页、complete 和缺失范围，结果不全时不能据此断言不存在。\
+写入前核对目标、参数和影响，有预检先预检。仅在用户明确授权后提交一次，检查业务结果。\
+若 outcome_unknown 为真或提交后失联，只查记录核实，勿自动重试。";
+
 struct Server {
     root: Option<PathBuf>,
     context: OnceCell<OperationContext>,
@@ -79,6 +88,7 @@ impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("ubaa-cli", env!("CARGO_PKG_VERSION")))
+            .with_instructions(INSTRUCTIONS)
     }
     fn list_tools(
         &self,
