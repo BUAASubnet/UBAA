@@ -2,7 +2,7 @@
   "app": {
     "bundleName": "cn.edu.ubaa",
     "vendor": "BUAASubnet",
-    "versionCode": 2400,
+    "versionCode": 2401,
     "versionName": "2.4.0",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
