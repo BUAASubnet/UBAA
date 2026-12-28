@@ -9,9 +9,10 @@
 | `crates/ubaa_core` | 协议、认证、自动软路由、进程内账号代次围栏（`AccountFence`）与只读恢复、会话、缓存、解析和业务资格；宿主只使用 facade |
 | `crates/ubaa_flutter_bridge` | 单槽 `BridgeClient`、typed FRB 映射、单向事件流和直接写入绑定 |
 | `crates/ubaa_test_support` | 仅依赖标准库的测试临时目录 |
-| `crates/ubaa_tools` | 助手和桌面 MCP 共用的校园后端和本机日程操作，包括时间区间、教室空闲节次、日程冲突、预约核对和成绩统计 |
+| `crates/ubaa_tools` | 助手的校园查询、日程操作、预约核对和成绩统计。桌面操作目录复用其中的空档计算 |
 | `crates/ubaa_ai` | [Rig 对话与工具](assistant.md)、工具参数、候选引用、确认与执行编排、账号历史与记忆、加密快照 |
-| `crates/ubaa_cli/src/command` | 公共命令定义、参数、human/JSON 输出与退出码 |
+| `crates/ubaa_cli/src/ops` | CLI 和 MCP 共用的类型化读写操作目录、输入输出与执行函数 |
+| `crates/ubaa_cli/src/command`、`mcp/` | 根据操作目录生成 CLI 命令树、JSON Schema v29 和 MCP 标准流工具 |
 | `crates/ubaa_cli` | 桌面控制台程序、标准流、信号、命令调度、独立 CLI/MCP 会话与安全存储（`session/`、`vault/`）及桌面 MCP |
 | `tools/core_live` | 独立的只读真实验证程序 |
 | `apps/ubaa_flutter`、`apps/ubaa_ohos` | 官方五平台与 OHOS 薄宿主、原生 runner；官方宿主同时提供桌面命令模式入口 |

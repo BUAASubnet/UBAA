@@ -3,7 +3,7 @@
 本文供新增独立校园功能域或接入新上游协议时参考，列出从 Rust Core 到 Flutter、诊断、遥测、助手与桌面 CLI 的最小触点地图。小幅扩展已有功能时，优先复用原功能域的 `Feature`、`DiagnosticOperation`、通用脱敏与既有数据通道，不必为此新建枚举或跨端改写。
 
 - **随主功能一并确认**：协议与认证边界、诊断与脱敏、遥测与合同（仅新功能域）、缓存与账号隔离。
-- **按需求独立排期**（未纳入本次需求时默认不顺手改动）：校园助手（Agent）、桌面 CLI / 只读 MCP、`docs/site/` 用户文档、`tools/core_live/src/` 探针。
+- **按需求独立排期**（未纳入本次需求时默认不顺手改动）：校园助手（Agent）、桌面 CLI / MCP、`docs/site/` 用户文档、`tools/core_live/src/` 探针。
 
 ## 1. Core 模型、协议与诊断
 
@@ -49,7 +49,7 @@
 未纳入本次任务时默认不顺手改动；需求明确包含时按下列路径接入：
 
 - **校园助手（Agent）**：优先评估并入现有聚合工具（如 `campus_info`、`get_academic_info`、`get_spaces`）再考虑单开 → `crates/ubaa_tools/src/backend/` 共享后端 → `crates/ubaa_ai/src/agent/tools/mod.rs`（`register_scoped` 门控、`model_view`/`ui_cards`/`local_refs` 拆分、写入确认与 `WriteLog`）→ 需要跳页时同步 `packages/ubaa_app/lib/src/services/agent/ui_host.dart` 与 `run_app_action` → 更新[内置助手架构](../architecture/assistant.md)。
-- **桌面 CLI 与只读 MCP**：`crates/ubaa_cli/src/command/` 与 `crates/ubaa_cli/src/mcp/`（分域授权与只读脱敏投影）；变更 CLI JSON 合同时同步 `ubaa-cli schema` 并运行 `scripts/check/contract-versions.sh`。
+- **桌面 CLI 与 MCP** 共用 `crates/ubaa_cli/src/ops/`。用 `define_op!` 注册操作 ID、命令路径、操作类型、破坏性标记、恢复目标和执行函数。核对 `ubaa-cli schema [op_id]` 与对应的 `ubaa_*` 工具，覆盖写入不重试和结果未知的情况。变更 CLI JSON 合同时运行 `scripts/check/contract-versions.sh`。
 - **文档与探针**：新增功能域按需更新[本地诊断手册](../runbooks/local-diagnostics.md)定位表、[项目现状](../project/status.md)、`docs/site/` 用户文档与 `tools/core_live/src/` 只读探针。
 
 ## 6. 高价值测试与提交流程自查

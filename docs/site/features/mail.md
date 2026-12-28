@@ -73,33 +73,21 @@ UBAA 只使用**客户端专用密码**，不接受也不保存邮箱主密码�
 - 助手不提供删除邮件、移至回收站或静默标已读的能力。
 - 仅当你主动绑定邮箱并触发相关查询或撰稿时，涉及的邮件摘要、正文或附件才会按需发往你自行配置的模型服务。
 
-## 桌面命令模式与只读 MCP
+## 桌面命令模式与 MCP
 
-Windows、macOS 和 Linux 附带的 `ubaa-cli` 提供邮箱凭据管理与只读查询命令（不提供发信或删信）：
+在 Windows、macOS 和 Linux 上，可以用 `ubaa-cli` 绑定邮箱、管理别名、查信和下载附件。读取正文会保留未读状态。
 
 ```bash
-# 管理当前账号的客户端专用密码（不通过命令行参数传明文密码）
 ubaa-cli mail auth set --email YOUR_EMAIL@buaa.edu.cn --password-stdin
 ubaa-cli mail auth status
-ubaa-cli mail auth clear
-
-# 只读查询
 ubaa-cli mail folders
 ubaa-cli mail list --folder INBOX --limit 20
-ubaa-cli mail search 通知 --folder INBOX --limit 20
-ubaa-cli mail read <UID> --folder INBOX --uid-validity <UID_VALIDITY>
-ubaa-cli mail attachment <UID> --folder INBOX --uid-validity <UID_VALIDITY> --index 0 --out ./file.pdf
+ubaa-cli mail search --keyword 通知 --folder INBOX --limit 20
+ubaa-cli mail attachment download --help
+ubaa-cli schema mail.send
 ```
 
-本机只读 MCP 提供以下三个只读工具：`campus_mail_folders`、`campus_mail_list`、`campus_mail_detail`（阅读同样不会标已读）。
-
-**安全边界**：出于隐私保护，`--all-readonly` **不包含校园邮箱权限**。如需让本机 MCP 客户端读取邮箱，必须在终端显式指定 `--mail` 授权：
-
-```bash
-ubaa-cli mcp grant --mail
-```
-
-授权方式、撤销与通用安全说明见[桌面命令模式](/features/command#为本机-mcp-客户端授权)。
+[桌面 MCP](/features/command#为本机-mcp-客户端授权) 提供相同的邮箱操作，包括设置已读和星标、将邮件移至已删除文件夹、保存草稿和发信。`ubaa_mail_send` 会直接发送邮件。请分别核对投递和副本保存状态，副本保存失败时不要重复发信。
 
 ## 注意事项
 

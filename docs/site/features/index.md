@@ -157,8 +157,8 @@ description: 按应用导航查看 UBAA 的功能，了解内置助手、桌面�
 
 桌面命令和 MCP 都使用 `ubaa-cli`，无需配置内置助手的模型服务。
 
-- **自己用终端或脚本**：用[桌面命令模式](/features/command)查询校园信息、操作云盘或管理日程。例如 `ubaa-cli schedule terms` 列出课表学期。学校写入和本机日程修改使用[不同的确认参数](/features/command#修改与脚本调用)。
-- **为本机客户端授权**：按[MCP 授权步骤](/features/command#为本机-mcp-客户端授权)在独立终端确认当前账号和范围。客户端只能通过 `ubaa-cli mcp serve` 使用已授权的查询工具或修改本机日程。运行 `ubaa-cli mcp revoke` 可撤销授权。
+- **自己用终端或脚本**：用[桌面命令模式](/features/command)查询校园信息、操作云盘或管理日程。例如 `ubaa-cli schedule terms` 列出课表学期。[修改与脚本调用](/features/command#修改与脚本调用)介绍了如何用 `ubaa-cli schema` 查看 v29 操作目录和参数。
+- **接入本机 MCP 客户端**：按[接入说明](/features/command#为本机-mcp-客户端授权)配置 `ubaa-cli mcp serve`。客户端可以执行与命令行相同的全部读写操作，UBAA 在写入前不会再次确认。请只接入可信的客户端。
 
 ## 使用提醒
 

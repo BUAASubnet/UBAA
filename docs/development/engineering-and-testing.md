@@ -9,8 +9,8 @@ Rust Core 负责协议事实、路由、会话/Cookie 作用域、密码学、�
 | 层/宿主 | 位置 | 允许依赖 | 职责与边界 |
 |---|---|---|---|
 | Rust Core | `crates/ubaa_core` | domain、ports、connection、session、auth、routing、repository、features | 唯一协议/业务权威、统一 BUAA GPA（`domain/gpa.rs`）、SQLite v9 缓存、可选 `ocr` feature（默认开）；对外仅暴露 facade 与稳定 DTO |
-| 工具与助手 | `crates/ubaa_tools`、`crates/ubaa_ai` | Core facade 与公开类型 | 共享查询/计算（助手与 MCP 共用）、Rig 对话/工具/记忆/历史 |
-| 桌面命令 | `crates/ubaa_cli` | Core facade、`ubaa_tools` | 独立 CLI、只读 MCP、`ubaa-cli schema`、自有会话与安全存储命名空间 |
+| 工具与助手 | `crates/ubaa_tools`、`crates/ubaa_ai` | Core facade 与公开类型 | 校园查询与共享计算、Rig 对话/工具/记忆/历史 |
+| 桌面命令 | `crates/ubaa_cli` | Core facade、`ubaa_tools` | CLI 与 MCP 共用的读写操作目录、`ubaa-cli schema [op_id]`、自有会话与安全存储命名空间 |
 | FRB Bridge | `crates/ubaa_flutter_bridge` | Core facade、`ubaa_ai`、`ubaa_tools` | `#[frb(mirror)]` 投影、`SanitizingHandler`、`BridgeReadMode`、单向事件流；公开 DTO 零 `@freezed` / 零公开 `BigInt` |
 | 辅助工具 | `tools/core_live`、`tools/bhpan_publish` | Core facade（`bhpan_publish` 关闭 `ocr`） | 只读协议验证工具；服务器端云盘发布程序 |
 | Dart 核心包 | `packages/ubaa_app` | `ubaa_bindings` | 单一 Dart 核心包，内含 `domain`、`platform`、`bridge`、`session`、`store`、`services`、`controller`、`presentation`、`contracts`、`write`、`host`、`ui` |
@@ -24,7 +24,7 @@ Rust Core 负责协议事实、路由、会话/Cookie 作用域、密码学、�
 ## 写入与资格边界
 
 - **typed 资格是唯一依据**：`ygdk`、`libbook` 座位与预约取消、`cgyy` 预约与取消、`evaluation`、`bykc` 均只从 Core 在线读取签发的 typed `Eligibility/Target` 形成写操作；UI 不从展示文案、状态名或时间计算反推写资格。
-- **单阶段直接写入**：CLI 写操作要求 `--confirm-write`。Flutter 经共享确认弹窗与局部防重入标志后直调 `AuthenticatedSession` → Bridge → Core `CommandExecutor` 单阶段执行；仅 iClass 扫码签到、杭州预约验证码、教学评教与日程云盘同步保留轻量协议句柄。
+- **单阶段直接写入**：CLI 与 MCP 直接执行写操作，不另行确认，不自动重试。遇到 `OutcomeUnknown` 时保留结果未知状态，先只读核对。Flutter 经共享确认弹窗与局部防重入标志后直调 `AuthenticatedSession` → Bridge → Core `CommandExecutor` 单阶段执行；仅 iClass 扫码签到、杭州预约验证码、教学评教与日程云盘同步保留轻量协议句柄。
 - **发后不重试**：非幂等 POST 经 `retry::never()` 发送至多一次，禁止自动重试或跨路线切换；`outcome_unknown` 必须提示先只读核对。成功后由 Core `repo.invalidate` 推进水位并触发静默刷新。
 - **真实写入授权**：不属于普通测试或 CI，每次须经维护者明确授权具体操作、目标、路线和时间。
 
@@ -96,7 +96,7 @@ Rust Core 负责协议事实、路由、会话/Cookie 作用域、密码学、�
 | 层级 | 入口 | 保护重点 |
 |---|---|---|
 | Core / Fixture / Mock | `crates/ubaa_core`、`fixtures/` | 精确请求、解析、加密、认证、路线、SQLite v9 缓存与并发 |
-| CLI / MCP | `crates/ubaa_cli/tests`、`crates/ubaa_cli/src/command/agenda` | 参数、schema、退出码、协议 Mock、共享日程与 MCP 授权隔离 |
+| CLI / MCP | `crates/ubaa_cli/tests`、`crates/ubaa_cli/src/ops` | 参数、schema、退出码、协议 Mock、CLI 与 MCP 操作一致性、写入不重试 |
 | 内置助手 | `crates/ubaa_ai`、`packages/ubaa_app/test/services`、`test/ui/features/assistant` | 模型请求、工具范围、账号/接收方隔离、回执、历史与记忆 |
 | Core-live | `tools/core_live/tests` | 独立只读开发工具子进程边界 |
 | FRB / Bindings | `crates/ubaa_flutter_bridge`、`just flutter-codegen-check` | typed DTO、mirror、错误、`SanitizingHandler` 与生成零漂移 |
@@ -137,11 +137,11 @@ just flutter-test ubaa_app test/ui/features/assistant
 just flutter-test ubaa_app test/host/session/privacy_agreement_test.dart
 ```
 
-重点风险：开关与停用不发请求、服务授权范围（新建或改地址须确认）、模型探测不泄漏校园资料、引用与跨轮重核实、批量与多时段清单确认、`uncertain` 停发后项、周期日程原发生 ID、个人记忆（关闭或临时对话不可调用）、课堂 PPT 本机/确认外发隔离、跨进程退出代次核验以及 MCP 只读/日程授权边界。真实模型、双端操作、实体设备和真实学校验证须分开记录。
+重点风险：开关与停用不发请求、服务授权范围（新建或改地址须确认）、模型探测不泄漏校园资料、引用与跨轮重核实、批量与多时段清单确认、`uncertain` 停发后项、周期日程原发生 ID、个人记忆（关闭或临时对话不可调用）、课堂 PPT 本机/确认外发隔离、跨进程退出代次核验以及 MCP 写入结果未知时的处理。真实模型、双端操作、实体设备和真实学校验证须分开记录。
 
 ## 命令宿主替换后的覆盖
 
-`crates/ubaa_cli/tests`（`cli_contract`、`command_boundary`、`identity_lifecycle`、`process.rs`）与 `scripts/tests/platform/desktop_command.py` 承接 CLI/MCP 参数、输入准备、标准流、信号、期限、退出码与安装包分流回归；`tools/core_live` 独立承接只读协议验证边界；共享账号生命周期原生集成在 `apps/ubaa_flutter/integration_test/synthetic/cache/shared_lifecycle_test.dart`。
+`crates/ubaa_cli/tests`（`cli_contract`、`process`、`runtime`、`mcp_stdio`）与 `scripts/tests/platform/desktop_command.py` 承接 CLI/MCP 参数、输入准备、标准流、信号、期限、退出码与安装包分流回归；`tools/core_live` 独立承接只读协议验证边界；共享账号生命周期原生集成在 `apps/ubaa_flutter/integration_test/synthetic/cache/shared_lifecycle_test.dart`。
 
 ## 术语表
 
