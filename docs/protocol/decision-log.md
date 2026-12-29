@@ -2,6 +2,10 @@
 
 这里只记录仍影响维护判断的决定。逐操作来源和真实观察见[协议对照](README.md)，长期架构见 [ADR](../adr/)，被替代的方案和实施过程查 Git。
 
+## 2026-12-29 软路由校准、学段独立解析与 30 秒普通读超时
+
+基于校内与校外环境的获授权只读实测校准 `DOMAIN_POLICIES`：`uc.buaa.edu.cn` 与新登记的 `resource.msa.buaa.edu.cn` 校外直连可达，归入 `Auto`（后者不加入 `SpocClassroom` 目标列表）；`print.lib.buaa.edu.cn` 校外 TCP 建连超时，移至 `OffCampusWebvpn`。同时收紧回退记忆与路线边界：WebVPN 读回退仅记忆实际失败的 `fallback_domain`，避免把同链路触达的所有域名一并写入回退缓存；网页打开按目标主机选路，`Grades` 移除非直接依赖的 `it.buaa.edu.cn` 与 `byxt.buaa.edu.cn`。为消除业务读取内的跨域名隐式依赖，`StudentKind` 改为经 `Portal` 路线独立解析并在同一已核验账号内跨 Direct / WebVPN 安全复用（保留原始租约时间戳与严格跨账号隔离）。此外，`exams.do` 与 `buaascore` 在校内直连也超过 12s，故将 `ClientProfile::ORDINARY` 的 `read_timeout` 及 Linux/Android/Fuchsia `tcp_user_timeout` 统一提升至 30s（保持 `connect_timeout: 8s` 与 `fast_connect: 1500ms`）。详见[认证与会话对照](parity/auth-session.md#2026-12-29-域名软路由校准精准回退记忆与-30-秒读超时)与[门户身份分流](parity/gsmis.md#门户身份分流与研究生成绩考试2026-11-08)。
+
 ## 2026-12-12 SPOC 秒传后的成功判据
 
 [文件提交基线](parity/write-actions.md#spoc-作业文件提交2026-11-24)原先只要求状态非空，但[详情](parity/coursework.md#spoc-详情)中的“未提交”也非空。[提交核对](parity/write-actions.md#2026-12-12-spoc-文件作业提交核对)沿用详情的已提交状态（`1`、`已做`、`已提交`）。秒传复用旧文件标识，或[预检已提交但缺文件标识](../../crates/ubaa_core/tests/facade/home_cache.rs)时，还须看到实际提交次数增加或提交时间变晚。仅补齐文件标识不能证明新增了一次提交。两者都不能证明记录更新时，保留结果未知，不把旧记录当成本次回执。

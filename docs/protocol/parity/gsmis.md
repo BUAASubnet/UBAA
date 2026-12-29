@@ -70,7 +70,7 @@ Core 与 Bridge 继续保留 GSMIS 的完整节次方案和课程时间。Dart �
 
 #### 门户身份分流与研究生成绩、考试（2026-11-08）
 
-本次按用户要求采用门户 `d.info.identity` 选择学业数据源，替换本科失败后尝试 GSMIS 的规则。门户协议与既有 HAR 对照见[校园账户来源](campus.md#门户资料账户指标与网费流量接入)。`本科生` 对应本科；`研究生`、`硕士研究生`、`博士研究生` 对应 GSMIS。这些标签是应用接受的精确分类，未知标签明确返回不支持，不按学号、子串或请求失败推断身份。身份仅缓存于当前路线和认证代次，注销、重新认证和会话清理后重新读取。
+本次按用户要求采用门户 `d.info.identity` 选择学业数据源，替换本科失败后尝试 GSMIS 的规则。门户协议与既有 HAR 对照见[校园账户来源](campus.md#门户资料账户指标与网费流量接入)。`本科生` 对应本科；`研究生`、`硕士研究生`、`博士研究生` 对应 GSMIS。这些标签是应用接受的精确分类，未知标签明确返回不支持，不按学号、子串或请求失败推断身份。`UbaaClient` 门面通过独立 `Portal` 目标路线解析学段，并将已核验的 `StudentKind`（连同其原始租约时间戳）在同一已核验账号内跨 Direct / WebVPN 安全复用，不再在常规 `byxt` / `app` / `gsmis` 业务读取内部隐式拉取；会话所有权与 `RouteFeatureState` 仍严格按路线与账号隔离，底层 `features::academic::identity` 在未预填时仍保留兜底检查，注销、换号或清理后重新读取。
 
 已对照冻结旧版 `LocalGradeApi.kt`、`GradeApi.kt`、`Grade.kt`、`LocalConnectionAuth.kt`、`GraduateScheduleUpstream.kt` 与现有 GSMIS 测试；固定 buaa-api 的 `api/app/{core,opt,data}.rs`、`api/aas/{core,opt,data}.rs`、`api/user/auth.rs`、`request.rs`、`store/{cookies,cred}.rs`。两个冻结来源均无研究生成绩和考试协议，在这些操作上不适用。新增操作取自用户指定的 [PR #98](https://github.com/BUAASubnet/UBAA/pull/98)，固定提交 `72e46968445b1357b880b53042f1c1ce90ad27db` 的 `features/gsmis/{mod,academic}.rs` 与其来源记录。PR 记录的旧 APK 验证和合成测试属于历史证据，当前候选仍需真实研究生账号验证。
 

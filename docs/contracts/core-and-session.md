@@ -67,12 +67,11 @@ Core `RoutingEngine` 负责纯 `Auto` 软路由决策、校园网网关探测、
   - `space.lib.buaa.edu.cn`（图书馆借阅）；
   - `bhpan.buaa.edu.cn` 及云盘动态预签名对象传输地址；
   - 杭州校区直连域：`10.60.0.100`（网费）、`hzsso.buaa.edu.cn`（SSO）、`221.12.169.12`（校园卡）、`hzsm.buaa.edu.cn`（场馆）。
-  - *（`print.lib.buaa.edu.cn` 保留 WebVPN 能力。）*
-- **校外直接走 WebVPN 名单（`OFF_CAMPUS_WEBVPN_DOMAINS`）**：`RouteHint == PreferWebVpn` 或网关判定为 `OffCampus` 时，已知内网域名（`uc.buaa.edu.cn`、`judge.buaa.edu.cn`、`iclass.buaa.edu.cn`、`i.buaa.edu.cn`、`health_cloud`、`icw.buaa.edu.cn`、`chaxun.icw.buaa.edu.cn`）直接选用 WebVPN。依据见[认证对照](../protocol/parity/auth-session.md#2026-11-13-校外域名名单)与[当前借阅与续借](../protocol/parity/campus.md#当前借阅与续借)。
+- **校外直接走 WebVPN 名单（`DOMAIN_POLICIES` 中的 `DomainRoutePolicy::OffCampusWebvpn` 条目，由 `off_campus_prefers_webvpn` 判定）**：`RouteHint == PreferWebVpn` 或网关判定为 `OffCampus` 时，已知内网域名（`print.lib.buaa.edu.cn`、`judge.buaa.edu.cn`、`iclass.buaa.edu.cn`、`i.buaa.edu.cn`、`10.212.28.38`（`health_cloud`）、`icw.buaa.edu.cn`、`chaxun.icw.buaa.edu.cn`）直接选用 WebVPN。校准后 `uc.buaa.edu.cn` 与 `resource.msa.buaa.edu.cn` 均归入 `Auto`（前者校外直连 `user.info` 可达，后者校外直连可达且不加入 `SpocClassroom` 目标列表）。依据见[认证对照](../protocol/parity/auth-session.md#2026-12-29-域名软路由校准精准回退记忆与-30-秒读超时)与[当前借阅与续借](../protocol/parity/campus.md#当前借阅与续借)。
 - **15 分钟纯内存 `DomainRoutes` 与零字节/69 字节切换红线**：名单外域名直连尝试中，仅在以下两种情况允许切至 WebVPN：
   1. **零字节建连失败**：`direct_fast_http` 1.5s TCP Connect Timeout、`ECONNREFUSED` 或 DNS 失败（请求负载尚未写出）；
   2. **明确 69 字节校园网拦截页**（`Direct` 2xx、`body.len() <= 1024` 且去空白等于 `<html><body><h1>请在校园网环境下访问</h1></body></html>`）。
-  TCP 负载字节写出后的读取超时**严禁**切换路线重发。回退确认可用后将 `(domain, now + 900s)` 写入纯内存 `DomainRoutes`。
+  TCP 负载字节写出后的读取超时**严禁**切换路线重发（`ClientProfile::ORDINARY` 读超时与 Linux/Android/Fuchsia `tcp_user_timeout` 为 30s，`connect_timeout` 为 8s，`fast_connect` 为 1500ms）。回退确认可用后仅将实际发生 Direct 失败的域名 `(fallback_domain, now + 900s)` 写入纯内存 `DomainRoutes`，不记录整条调用链触达的所有域名。
 - **网络变化与手动重置**：`on_network_changed` 更新连接池并发起 500ms 网关探测；探测为 `Campus` 时切 `PreferDirect` 并清空 `DomainRoutes`。`reset_network_routing()` 推进路由代次、重置连接池、清空 `DomainRoutes` 并重探网关，绑定旧路由代次的准备句柄需重新取得。
 - **写入路线边界**：非 `DIRECT_ONLY` 写操作仅在 `CommandExecutor` 命令入口级遇到上述零字节失败或 69 字节拦截页时整条命令切至 WebVPN 重建执行（含重取会话绑定 Token）；POST 进入传输层后固定 `retry::never()`，绝不跨路重发。
 

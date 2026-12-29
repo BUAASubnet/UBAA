@@ -4,6 +4,22 @@
 
 ## 当前规则
 
+### 2026-12-29 域名软路由校准、精准回退记忆与 30 秒读超时
+
+2026-12-29 在校内与校外环境完成获授权的只读验证，校准 `DOMAIN_POLICIES`、回退记忆粒度、网页打开路由、成绩目标域名以及普通客户端读超时：
+
+| 对照项 | 实测结论与当前规则 |
+| --- | --- |
+| `uc.buaa.edu.cn` | 校外环境 Direct `user.info` 读取通过，由 `OffCampusWebvpn` 调整为 `Auto`。 |
+| `print.lib.buaa.edu.cn` | 校外环境 Direct TCP 建连超时，由 `Auto` 调整为 `OffCampusWebvpn`。 |
+| `resource.msa.buaa.edu.cn` | 校外环境 Direct（`spoc_classroom`）可达，登记为 `Auto`；因课件导出使用独立客户端，不加入 `SpocClassroom` 的目标域名列表。 |
+| 其余 `Auto` 域名 | `byxt.buaa.edu.cn`、`app.buaa.edu.cn`、`it.buaa.edu.cn`、`gsmis.buaa.edu.cn`、`spoc.buaa.edu.cn`、`yjapi.msa.buaa.edu.cn`、`classroom.msa.buaa.edu.cn`、`ygdk.buaa.edu.cn`、`booking.lib.buaa.edu.cn`、`bykc.buaa.edu.cn`、`cgyy.buaa.edu.cn`、`zfw.buaa.edu.cn`、`gy.buaa.edu.cn`、`shsd.buaa.edu.cn`、`xylktsd.buaa.edu.cn`、`repair.buaa.edu.cn` 经校外环境 Direct 确认可达，保持 `Auto`。 |
+| 其余 `OffCampusWebvpn` 域名 | `judge.buaa.edu.cn`、`iclass.buaa.edu.cn`、`i.buaa.edu.cn`、`10.212.28.38`（`health_cloud`）、`icw.buaa.edu.cn`、`chaxun.icw.buaa.edu.cn` 保持 `OffCampusWebvpn`。 |
+| 普通客户端读超时 | 校内 Direct 实测 `exams.do` 与 `buaascore` 超过原 12s `read_timeout`。将 `ClientProfile::ORDINARY` 的 `read_timeout` 与 Linux/Android/Fuchsia `tcp_user_timeout` 统一提升至 `30s`（与总 `timeout: 30s` 对齐），保留 `connect_timeout: 8s` 与 `fast_connect: 1500ms`。 |
+| 精准回退记忆与路线隔离 | WebVPN 读回退仅记忆实际发生 Direct 失败的 `fallback_domain`，不再记录任务级观察到的全部 `reached_domains`（`RequestContext.reached_domains` 仍保留用于单请求诊断）。校园网页打开按目标主机选路，不再借用 `Operation::User` / `Portal`。`Grades` 的目标域名移除 `it.buaa.edu.cn` 与 `byxt.buaa.edu.cn`（以实际请求的域名为准）。 |
+
+改动后已用新版 `core-live` 在校内与校外双环境复测 Direct 与 WebVPN 两条路线：`user`（`uc.buaa.edu.cn`）、`portal`、`schedule`、`spoc_classroom` 均按预期通过，`signin` 经 WebVPN 通过；`exam`（`exams.do`）与 `grades`（`buaascore`）在四组组合下均稳定等待至新的 30 秒预算后超时（当前上游两接口在超过 30 秒时仍无响应，而同主机课表与空教室均在秒级返回），未发现回归。
+
 ### 2026-12-01 i 北航原生登录与 SSO 桥接（优先通道与回退）
 
 2026-12-01 校外 Direct 和 WebVPN 真实账号只读验证覆盖脱敏客户端信息、密码登录、TGT 换取新 ST、多次原生授权、通用 SSO 桥接及身份核验。后续由维护者确认：上游 i 北航原生会话为同端互斥（Windows 端之间互斥，新的 Windows 端登录会使旧 Windows 端原生会话及 TGT 失效；不影响官方手机端）。Core 回归使用合成响应和票据。
