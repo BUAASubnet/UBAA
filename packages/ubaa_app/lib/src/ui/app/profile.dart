@@ -11,7 +11,8 @@ import 'account/account_scope.dart' show AccountScopeScope;
 import 'cache_settings.dart' show CacheSettings;
 import 'account/campus_settings.dart' show CampusSettings;
 import '../common/error_card.dart' show uiShowDiagnosticsDialog;
-import '../shared/dialogs/confirmation.dart' show uiConfirmIrreversible;
+import '../shared/dialogs/confirmation.dart'
+    show accountConfirmation, uiConfirmIrreversible;
 
 class ProfileView extends StatelessWidget {
   const ProfileView({
@@ -217,8 +218,10 @@ class ProfileView extends StatelessWidget {
     final confirmed = await uiConfirmIrreversible(
       context,
       title: '退出并清除数据？',
-      message:
-          '这会退出登录，删除当前账号在本机的全部缓存、自建日程、偏好设置、保存的密码、模型服务配置、API 密钥、AI 对话和个人记忆。学校服务器上的数据和云盘备份不受影响。',
+      message: accountConfirmation(
+        context,
+        '这会退出登录，删除当前账号在本机的全部缓存、自建日程、偏好设置、保存的密码、邮箱绑定、模型服务配置、API 密钥、AI 对话和个人记忆。学校服务器上的数据和云盘备份不受影响。',
+      ),
       action: '退出并清除',
       danger: true,
     );

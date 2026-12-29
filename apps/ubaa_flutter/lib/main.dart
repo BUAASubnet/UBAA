@@ -1,3 +1,5 @@
+import 'dart:io' as io;
+
 import 'package:flutter/widgets.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_app/host.dart';
@@ -31,6 +33,10 @@ Future<void> bootstrapUbaaFlutterApp({
   createCapabilities: (navigatorKey) async =>
       createCapabilities?.call() ??
       createDefaultPlatformCapabilities(
+        sessionCapabilities:
+            io.Platform.isWindows || io.Platform.isMacOS || io.Platform.isLinux
+            ? await desktopSessionCapabilities()
+            : null,
         videoPlayback: createMediaKitVideoPlaybackCapability(),
         qrScanner: createFlutterQrScanner(navigatorKey),
         webView: createFlutterWebViewCapability(),

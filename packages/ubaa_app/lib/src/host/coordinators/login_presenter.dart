@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 
+import '../../ui/shared/dialogs/confirmation.dart' show accountConfirmation;
+
 /// 宿主登录界面与本地重新登录面板协调器。
 final class HostLoginPresenter {
   HostLoginPresenter({
@@ -44,8 +46,11 @@ final class HostLoginPresenter {
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('切换账号并清除本机数据？'),
-            content: const Text(
-              '切换为新账号将清除原账号在本机的全部缓存、AI 对话、个人记忆、自建日程、偏好设置及保存的密码（不影响学校服务器及云盘备份），是否继续？',
+            content: Text(
+              accountConfirmation(
+                context,
+                '切换为新账号将清除原账号在本机的全部缓存、AI 对话、个人记忆、自建日程、偏好设置、邮箱绑定、模型配置和保存的密码。学校服务器上的数据和云盘备份不受影响。',
+              ),
             ),
             actions: [
               TextButton(

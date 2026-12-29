@@ -463,6 +463,7 @@ final class _SinkOrderAdapter implements BridgeAdapter {
     BridgeAppService? appService,
     required String accountId,
     required String expectedIdentity,
+    ({String directory, int generation})? authority,
     required List<int> cacheKey,
   }) => (
     client: expectedIdentity == 'sink-a' ? clientA : clientB,

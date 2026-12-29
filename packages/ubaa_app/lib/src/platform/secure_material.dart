@@ -15,7 +15,7 @@ final class SecureMaterialStore extends core.SecureMaterialStore {
   }) : super(transport: transport ?? const PlatformSecureMaterialTransport());
 }
 
-/// 全平台统一使用 flutter_secure_storage 插件合同；OHOS 由宿主注册对应插件。
+/// 使用 flutter_secure_storage 的宿主共用插件合同，桌面生产入口使用 Rust 共享存储。
 final class PlatformSecureMaterialTransport implements SecureMaterialTransport {
   const PlatformSecureMaterialTransport({this.operatingSystem});
   final String? operatingSystem;

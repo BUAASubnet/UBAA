@@ -22,14 +22,15 @@ Future<void> clearStoredAssistantData(
     if (!current()) throw const LocalAccountConflict();
   }
 
-  await profiles.validateOwner();
+  final binding = await profiles.bindOwner();
   check();
-  final history = await openHistory(
+  final history = await openAccountHistory(
+    binding: binding,
     configDir: configDir,
-    accountId: profiles.accountId,
+    openHistory: openHistory,
   );
   try {
-    final binding = await profiles.bindOwner();
+    await binding.validate();
     check();
     final memories = await openMemories(history: history);
     try {

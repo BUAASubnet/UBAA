@@ -13,7 +13,7 @@ import 'web_view.dart';
 
 /// 生产宿主的默认平台能力组合。
 ///
-/// 全平台统一使用系统安全存储插件。
+/// 桌面宿主注入与 CLI、MCP 共用的 Rust 存储，移动端使用系统安全存储插件。
 /// 尚未接通的位置能力明确不可用，不向业务层泄露插件细节。
 final class PlatformCapabilities {
   const PlatformCapabilities({

@@ -10,7 +10,8 @@ import '../../shared/app_bar_slot.dart'
     show UiUtilitySyncScope, UiUtilitySyncState;
 import '../../shared/create_button.dart'
     show ubaaCreateButton, ubaaCreateButtonMargin;
-import '../../shared/dialogs/confirmation.dart' show uiConfirmIrreversible;
+import '../../shared/dialogs/confirmation.dart'
+    show accountConfirmation, uiConfirmIrreversible;
 import '../../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
 import '../../shared/loading.dart' show LoadingGlyph, LoadingPlaceholder;
@@ -639,7 +640,10 @@ class _MailInboxPageState extends State<MailInboxPage> {
     final confirmed = await uiConfirmIrreversible(
       context,
       title: '解绑校园邮箱？',
-      message: '解绑后将清除本机保存的客户端专用密码与网页会话，不影响北航邮箱内的邮件和学校账号登录态。',
+      message: accountConfirmation(
+        context,
+        '解绑后将清除本机保存的客户端专用密码与网页会话，不影响北航邮箱内的邮件和学校账号登录态。',
+      ),
       action: '确认解绑',
       danger: true,
     );

@@ -60,18 +60,28 @@ final class LiveBridgeAdapter implements BridgeAdapter {
     BridgeAppService? appService,
     required String accountId,
     required String expectedIdentity,
+    ({String directory, int generation})? authority,
     required List<int> cacheKey,
   }) {
     configDir = configDirOverride ?? configDir;
     appService = appServiceOverride ?? appService;
     final keyCopy = Uint8List.fromList(cacheKey);
     try {
-      final (client, snapshot) = BridgeClient.openAccount(
-        configDir: configDir,
-        accountId: accountId,
-        expectedIdentity: expectedIdentity,
-        cacheKey: keyCopy,
-      );
+      final (client, snapshot) = authority == null
+          ? BridgeClient.openAccount(
+              configDir: configDir,
+              accountId: accountId,
+              expectedIdentity: expectedIdentity,
+              cacheKey: keyCopy,
+            )
+          : BridgeClient.openDesktopAccount(
+              configDir: configDir,
+              accountId: accountId,
+              expectedIdentity: expectedIdentity,
+              cacheKey: keyCopy,
+              directory: authority.directory,
+              generation: authority.generation,
+            );
       if (appService != null) {
         client.attachAppService(appService: appService);
       }
@@ -127,6 +137,7 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   final String configDir;
   String? accountId;
   bool _accountGenerationBound = false;
+  ({String directory, int generation})? _desktopAuthority;
   LiveAgendaBackend? _agendaBackend;
   bool _disposed = false;
   late final ClassroomService _classroom = BridgeClassroomService(_client);
@@ -171,6 +182,7 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
     configDir: configDir,
     client: () => _client,
     boundClient: () => _accountGenerationBound ? _client : null,
+    desktopAuthority: () => _desktopAuthority,
   );
 
   @override
@@ -314,13 +326,26 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
     required int generation,
     required bool retainSession,
     String? expectedUsername,
+    String? authorityDirectory,
   }) {
     try {
-      _client.bindAccountGeneration(
-        generation: generation,
-        retainSession: retainSession,
-        expectedDiagnosticsUsername: expectedUsername,
-      );
+      if (authorityDirectory != null) {
+        _client.bindDesktopGeneration(
+          generation: generation,
+          retainSession: retainSession,
+          expectedDiagnosticsUsername: expectedUsername!,
+          directory: authorityDirectory,
+        );
+      } else {
+        _client.bindAccountGeneration(
+          generation: generation,
+          retainSession: retainSession,
+          expectedDiagnosticsUsername: expectedUsername,
+        );
+      }
+      _desktopAuthority = authorityDirectory == null
+          ? null
+          : (directory: authorityDirectory, generation: generation);
       _accountGenerationBound = true;
       _agendaBackend?.bindClient(_client);
     } on Object catch (error, stack) {

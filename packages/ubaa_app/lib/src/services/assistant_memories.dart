@@ -2,6 +2,28 @@ import 'package:flutter/foundation.dart';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/shared_accounts.dart';
+
+Future<BridgeAiHistory> openAccountHistory({
+  required SharedAccountBinding binding,
+  required String configDir,
+  required Future<BridgeAiHistory> Function({
+    required String configDir,
+    required String accountId,
+  })
+  openHistory,
+}) {
+  final directory = binding.directory;
+  if (directory == null) {
+    return openHistory(configDir: configDir, accountId: binding.account.id);
+  }
+  return BridgeAiHistory.openDesktop(
+    configDir: configDir,
+    accountId: binding.account.id,
+    directory: directory,
+    generation: binding.generation,
+  );
+}
 
 Future<BridgeAiMemories> openAccountMemories({
   required BridgeAiHistory history,

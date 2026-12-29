@@ -769,7 +769,10 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     final confirmed = await uiConfirmIrreversible(
       context,
       title: '退出登录？',
-      message: '退出后会保留本机自建日程、偏好设置和已保存数据，下次可重新登录。',
+      message: accountConfirmation(
+        context,
+        '退出后会解除邮箱绑定，保留本机自建日程、偏好设置和其他已保存数据，下次可重新登录。',
+      ),
       action: '退出登录',
       danger: true,
     );

@@ -30,6 +30,7 @@ final class _OhosTestBridgeAdapter implements BridgeAdapter {
     Object? appService,
     required String accountId,
     required String expectedIdentity,
+    ({String directory, int generation})? authority,
     required List<int> cacheKey,
   }) => throw UnimplementedError();
 }

@@ -5,7 +5,15 @@ import 'package:path_provider/path_provider.dart';
 
 final _privateDirectory = PrivateConfigDirectory();
 
-String defaultConfigDirectory() => _privateDirectory.resolve();
+String? _desktopDirectory;
+void useDesktopConfigDirectory(String directory) {
+  if (!paths.isAbsolute(directory))
+    throw const FileSystemException('应用私有目录暂不可用');
+  _desktopDirectory = directory;
+}
+
+String defaultConfigDirectory() =>
+    _desktopDirectory ?? _privateDirectory.resolve();
 Future<void> initializePrivateDirectory() => _privateDirectory.initialize();
 
 /// 系统插件取得目录；Android 独立薄通道仅补 noBackupFilesDir。

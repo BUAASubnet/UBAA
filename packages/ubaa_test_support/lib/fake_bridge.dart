@@ -183,6 +183,7 @@ final class FakeBridgeAdapter implements BridgeAdapter {
     BridgeAppService? appService,
     required String accountId,
     required String expectedIdentity,
+    ({String directory, int generation})? authority,
     required List<int> cacheKey,
   }) {
     if (openAccountError != null) throw openAccountError!;
@@ -250,6 +251,7 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   int? boundGeneration;
   bool? boundRetainSession;
   String? boundExpectedUsername;
+  String? boundAuthorityDirectory;
   int revokeGenerationCalls = 0;
 
   final List<bool> networkChangedCalls = <bool>[];
@@ -443,10 +445,12 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     required int generation,
     required bool retainSession,
     String? expectedUsername,
+    String? authorityDirectory,
   }) {
     boundGeneration = generation;
     boundRetainSession = retainSession;
     boundExpectedUsername = expectedUsername;
+    boundAuthorityDirectory = authorityDirectory;
   }
 
   @override

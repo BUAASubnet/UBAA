@@ -134,16 +134,11 @@ final class MailCredentialStore {
         : run();
   }
 
-  String get _key => LocalAccountStateStore.mailCredentialKey(accountId);
-
-  SecureMaterialStore _materials() {
-    final accounts = _accounts;
-    if (accounts is LocalAccountStateStore) return accounts.materials;
-    throw const SecureMaterialException();
-  }
-
-  Future<MailCredential?> read() => _access((_) async {
-    final raw = await _materials().read(_key);
+  Future<MailCredential?> read() => _access((owner) async {
+    final raw = await _accounts.readAccountMaterial(
+      owner,
+      AccountMaterial.mail,
+    );
     if (raw == null) return null;
     final Object? decoded;
     try {
@@ -154,19 +149,26 @@ final class MailCredentialStore {
     return MailCredential._decode(decoded);
   });
 
-  Future<void> save(MailCredential credential) => _access((_) async {
+  Future<void> save(MailCredential credential) => _access((owner) async {
     final normalizedEmail = credential.email.trim();
     final normalized = MailCredential(
       email: normalizedEmail,
       password: credential.password,
       aliases: _normalizeAliases(credential.aliases, normalizedEmail),
     ).._validate();
-    await _materials().write(_key, jsonEncode(normalized._encode()));
+    await _accounts.writeAccountMaterial(
+      owner,
+      AccountMaterial.mail,
+      jsonEncode(normalized._encode()),
+    );
   });
 
   /// 原子更新已保存邮箱凭据中的发件别名列表，保留原有主邮箱与专用密码。
-  Future<void> updateAliases(List<String> aliases) => _access((_) async {
-    final raw = await _materials().read(_key);
+  Future<void> updateAliases(List<String> aliases) => _access((owner) async {
+    final raw = await _accounts.readAccountMaterial(
+      owner,
+      AccountMaterial.mail,
+    );
     if (raw == null) throw const SecureMaterialException();
     final Object? decoded;
     try {
@@ -180,10 +182,16 @@ final class MailCredentialStore {
       password: existing.password,
       aliases: _normalizeAliases(aliases, existing.email),
     ).._validate();
-    await _materials().write(_key, jsonEncode(updated._encode()));
+    await _accounts.writeAccountMaterial(
+      owner,
+      AccountMaterial.mail,
+      jsonEncode(updated._encode()),
+      previous: raw,
+      compare: true,
+    );
   });
 
-  Future<void> clear() => _access((_) async {
-    await _materials().delete(_key);
+  Future<void> clear() => _access((owner) async {
+    await _accounts.writeAccountMaterial(owner, AccountMaterial.mail, null);
   });
 }

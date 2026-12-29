@@ -245,6 +245,7 @@ abstract interface class BridgeSessionClient {
     required int generation,
     required bool retainSession,
     String? expectedUsername,
+    String? authorityDirectory,
   });
 
   void revokeAccountGeneration();
@@ -450,6 +451,7 @@ abstract interface class BridgeAdapter {
     BridgeAppService? appService,
     required String accountId,
     required String expectedIdentity,
+    ({String directory, int generation})? authority,
     required List<int> cacheKey,
   });
 }

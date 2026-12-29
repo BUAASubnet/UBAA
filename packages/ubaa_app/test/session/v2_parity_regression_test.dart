@@ -66,6 +66,7 @@ final class _ParityBridgeAdapter implements BridgeAdapter {
     dynamic appService,
     required String accountId,
     required String expectedIdentity,
+    ({String directory, int generation})? authority,
     required List<int> cacheKey,
   }) => (
     client: _client,

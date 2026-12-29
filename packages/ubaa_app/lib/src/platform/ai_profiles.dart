@@ -212,28 +212,14 @@ final class AiProfileStore {
         : run();
   }
 
-  String _key(AssistantMaterial slot) => switch (slot) {
-    AssistantMaterial.profiles => LocalAccountStateStore.aiProfilesKey(
-      accountId,
-    ),
-    AssistantMaterial.enabled => LocalAccountStateStore.aiEnabledKey(accountId),
-  };
-
-  Future<String?> _get(LocalAccountSnapshot owner, AssistantMaterial slot) =>
-      (_accounts as LocalAccountStateStore).materials.read(_key(slot));
-
-  Future<void> _put(
-    LocalAccountSnapshot owner,
-    AssistantMaterial slot,
-    String? previous,
-    String value,
-  ) => (_accounts as LocalAccountStateStore).materials.write(_key(slot), value);
-
   Future<void> validateOwner() => _access((_) async {});
 
   Future<({bool enabled, bool explicitlyDisabled})> assistantPreference() =>
       _access((owner) async {
-        final saved = await _get(owner, AssistantMaterial.enabled);
+        final saved = await _accounts.readAccountMaterial(
+          owner,
+          AccountMaterial.enabled,
+        );
         if (saved == '0') return (enabled: false, explicitlyDisabled: true);
         if (saved == '1') return (enabled: true, explicitlyDisabled: false);
         return (
@@ -246,7 +232,11 @@ final class AiProfileStore {
       (await assistantPreference()).enabled;
 
   Future<void> setAssistantEnabled(bool enabled) => _access((owner) async {
-    await _put(owner, AssistantMaterial.enabled, null, enabled ? '1' : '0');
+    await _accounts.writeAccountMaterial(
+      owner,
+      AccountMaterial.enabled,
+      enabled ? '1' : '0',
+    );
   });
 
   Future<List<AiProfile>> load() => _access(_read);
@@ -268,7 +258,10 @@ final class AiProfileStore {
 
   /// 错行不参与选择、授权或取钥；写入其他配置时保留原件，只有明确清除才删除。
   Future<_Rows> _rows(LocalAccountSnapshot owner) async {
-    final raw = await _get(owner, AssistantMaterial.profiles);
+    final raw = await _accounts.readAccountMaterial(
+      owner,
+      AccountMaterial.profiles,
+    );
     final rows = (
       owner: owner,
       original: raw,
@@ -310,10 +303,9 @@ final class AiProfileStore {
     String? testedId,
     AiProbeRecord? probe,
     AiProtocol? testedProtocol,
-  }) => _put(
+  }) => _accounts.writeAccountMaterial(
     rows.owner,
-    AssistantMaterial.profiles,
-    rows.original,
+    AccountMaterial.profiles,
     jsonEncode([
       for (final profile in rows.profiles)
         profile._encode(
@@ -322,6 +314,8 @@ final class AiProfileStore {
         ),
       ...rows.damaged,
     ]),
+    previous: rows.original,
+    compare: true,
   );
 
   /// 只更新发起探测时的连接，不用旧快照回写授权、名称和当前选择。
@@ -423,7 +417,7 @@ final class AiProfileStore {
 
   // 写入空列表，避免配置删除中断后触发整个账号的重置。
   Future<void> clear() => _access((owner) async {
-    await _put(owner, AssistantMaterial.profiles, null, '[]');
+    await _accounts.writeAccountMaterial(owner, AccountMaterial.profiles, '[]');
   });
 
   static int _indexOf(List<AiProfile> profiles, String id) {

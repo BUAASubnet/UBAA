@@ -207,6 +207,7 @@ final class _SwitchingAdapter implements BridgeAdapter {
     BridgeAppService? appService,
     required String accountId,
     required String expectedIdentity,
+    ({String directory, int generation})? authority,
     required List<int> cacheKey,
   }) {
     final client = expectedIdentity == 'user-a' ? clientA : clientB;
@@ -279,10 +280,12 @@ final class _PausedLocalClient implements BridgeSessionClient {
     required int generation,
     required bool retainSession,
     String? expectedUsername,
+    String? authorityDirectory,
   }) => inner.bindAccountGeneration(
     generation: generation,
     retainSession: retainSession,
     expectedUsername: expectedUsername,
+    authorityDirectory: authorityDirectory,
   );
   @override
   void revokeAccountGeneration() => inner.revokeAccountGeneration();

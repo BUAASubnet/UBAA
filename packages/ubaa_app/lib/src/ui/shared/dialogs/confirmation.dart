@@ -3,6 +3,15 @@ import 'package:flutter/material.dart';
 
 import 'scope_boundary.dart';
 
+/// 桌面三个入口共用同一资料，确认前说明影响范围。
+String accountConfirmation(BuildContext context, String message) =>
+    switch (Theme.of(context).platform) {
+      TargetPlatform.windows ||
+      TargetPlatform.macOS ||
+      TargetPlatform.linux => '$message\n\n此操作也会影响使用同一资料目录的 CLI 和 MCP。',
+      _ => message,
+    };
+
 /// 危险操作（删除、清除、退选、取消预约）的确认按钮统一使用错误色。
 ButtonStyle uiDangerButtonStyle(BuildContext context) {
   final colors = Theme.of(context).colorScheme;

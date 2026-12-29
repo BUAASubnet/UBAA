@@ -109,6 +109,7 @@ Future<void> bindSessionSharedAccountAndIbuaa({
         generation: binding.generation,
         retainSession: binding.snapshot.state.canRestore,
         expectedUsername: binding.account.username,
+        authorityDirectory: binding.directory,
       );
     }
   }

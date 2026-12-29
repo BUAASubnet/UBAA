@@ -154,7 +154,17 @@ class HostLocalData {
     try {
       await preferenceMigration;
       owner.checkCurrent();
-      final value = await _stores.campusPreferenceStore.read(owner.accountKey);
+      final accounts = owner.accounts;
+      final snapshot = owner.sharedSnapshot;
+      final desktop = accounts is DesktopAccountStore && snapshot != null;
+      var value = desktop ? snapshot.state.campusPreference : null;
+      if (value == null) {
+        value = await _stores.campusPreferenceStore.read(owner.accountKey);
+        owner.checkCurrent();
+        if (desktop && revision == _campusPreferenceRevision) {
+          value = await accounts.saveCampus(snapshot, value, migrate: true);
+        }
+      }
       owner.checkCurrent();
       if (revision == _campusPreferenceRevision && !_session.isDisposed) {
         await _session.setCampusPreference(value);
@@ -171,7 +181,13 @@ class HostLocalData {
       final write = preferenceMigration.then((_) async {
         owner.checkCurrent();
         if (revision != _campusPreferenceRevision) return;
-        await _stores.campusPreferenceStore.write(owner.accountKey, value);
+        final accounts = owner.accounts;
+        final snapshot = owner.sharedSnapshot;
+        if (accounts is DesktopAccountStore && snapshot != null) {
+          await accounts.saveCampus(snapshot, value);
+        } else {
+          await _stores.campusPreferenceStore.write(owner.accountKey, value);
+        }
         owner.checkCurrent();
         _savedCampusChoice = value;
       });

@@ -43,9 +43,11 @@ final class _LocalOnlyAdapter implements BridgeAdapter {
     BridgeAppService? appService,
     required String accountId,
     required String expectedIdentity,
+    ({String directory, int generation})? authority,
     required List<int> cacheKey,
   }) {
     final opened = _inner.openAccount(
+      authority: authority,
       configDir: configDir,
       appService: appService,
       accountId: accountId,

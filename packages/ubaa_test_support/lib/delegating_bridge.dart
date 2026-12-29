@@ -105,10 +105,12 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
     required int generation,
     required bool retainSession,
     String? expectedUsername,
+    String? authorityDirectory,
   }) => inner.bindAccountGeneration(
     generation: generation,
     retainSession: retainSession,
     expectedUsername: expectedUsername,
+    authorityDirectory: authorityDirectory,
   );
 
   @override

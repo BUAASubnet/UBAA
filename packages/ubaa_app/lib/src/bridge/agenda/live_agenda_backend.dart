@@ -33,6 +33,7 @@ final class LiveAgendaBackend
     required String configDir,
     required BridgeClient Function() client,
     BridgeClient? Function()? boundClient,
+    ({String directory, int generation})? Function()? desktopAuthority,
     @visibleForTesting
     Future<BridgeAgendaStore> Function({
           required String configDir,
@@ -43,11 +44,13 @@ final class LiveAgendaBackend
   }) : _configDir = configDir,
        _client = client,
        _boundClient = boundClient,
+       _desktopAuthority = desktopAuthority,
        _openAgendaStore = openAgendaStore;
 
   final String _configDir;
   final BridgeClient Function() _client;
   final BridgeClient? Function()? _boundClient;
+  final ({String directory, int generation})? Function()? _desktopAuthority;
   final Future<BridgeAgendaStore> Function({
     required String configDir,
     required String accountId,
@@ -109,10 +112,15 @@ final class LiveAgendaBackend
   Future<void> _openAccount(String accountId) => _call(() async {
     close();
     final opening = _opening;
-    final opened = await _openAgendaStore(
-      configDir: _configDir,
-      accountId: accountId,
-    );
+    final authority = _desktopAuthority?.call();
+    final opened = authority == null
+        ? await _openAgendaStore(configDir: _configDir, accountId: accountId)
+        : await BridgeAgendaStore.openDesktop(
+            configDir: _configDir,
+            accountId: accountId,
+            directory: authority.directory,
+            generation: authority.generation,
+          );
     final BridgeAgendaStore handle;
     try {
       if (opening != _opening) {

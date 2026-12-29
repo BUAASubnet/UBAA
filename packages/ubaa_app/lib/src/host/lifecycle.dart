@@ -232,6 +232,8 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       widget.diagnosticReportExporter,
       session: _session,
     );
+    _session.reconcileDesktopPreferences = () =>
+        _localStores.reconcilePreferences(widget.localAccountStore);
     _session.phase.addListener(_onPhase);
     _installCoordinators(appService: appService);
     if (!_wasBackgrounded) _listenNetworkChanges();

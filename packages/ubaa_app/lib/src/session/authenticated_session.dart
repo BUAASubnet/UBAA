@@ -23,7 +23,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     this.autoLoginAllowed = true,
     this.sharedSnapshot,
     AccountAssistant? assistant,
-    AccountStateStore? accounts,
+    this.accounts,
     AccountAssistant Function(AiProfileStore)? createAssistant,
     void Function()? onAssistantChanged,
   }) : _createAssistant = createAssistant,
@@ -94,6 +94,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   Future<void> Function()? finishPreferences;
 
   final LocalAccount account;
+  final AccountStateStore? accounts;
   final AccountAssistant Function(AiProfileStore)? _createAssistant;
   final void Function()? _onAssistantChanged;
   final _assistant = ValueNotifier<AccountAssistant?>(null);
@@ -150,6 +151,25 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     return task.whenComplete(() {
       if (identical(_mailRestore, task)) _mailRestore = null;
     });
+  }
+
+  /// 另一宿主更新了邮箱。只在明确解绑时清空离线快照。
+  Future<void> reloadMailCredential() async {
+    await _mailRestore;
+    final store = _mailCredentials;
+    final mail = client.mail;
+    if (!isActive || store == null || mail == null) return;
+    final saved = await store.read();
+    if (!isActive || !identical(store, _mailCredentials)) return;
+    if (saved == null) {
+      await mail.clearCredential();
+    } else {
+      await mail.setCredential(
+        email: saved.email,
+        password: saved.password,
+        aliases: saved.aliases,
+      );
+    }
   }
 
   Future<MailBindingStatus?> _restoreMailCredentialInner() async {
@@ -310,6 +330,11 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
           ? (client as LiveBridgeSessionClient).openAgendaBackend
           : null;
       if (live != null) {
+        if (accounts is DesktopAccountStore) {
+          // 旧窗口只释放句柄，失活由生命周期用新签发的撤销代次执行。
+          live.close();
+          return false;
+        }
         return await live.deactivateAndClose(expectedAccountId: accountId);
       }
       return false;

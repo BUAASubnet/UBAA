@@ -22,7 +22,13 @@ extension SessionAccountKey on LocalAccountStore {
   Future<Uint8List> sessionKey(
     LocalAccount account,
     LocalAccountSnapshot? snapshot,
-  ) => cacheKey(account);
+  ) {
+    final accounts = this;
+    if (accounts is DesktopAccountStore && snapshot != null) {
+      return accounts.boundCacheKey(snapshot);
+    }
+    return cacheKey(account);
+  }
 }
 
 final class AccountLifecycle {
@@ -53,6 +59,15 @@ final class AccountLifecycle {
     }
     final accounts = store;
     Future<bool> removeMatchingCredential() async {
+      if (accounts is DesktopAccountStore) {
+        return snapshot != null &&
+            isCurrent() &&
+            await accounts.clearRejected(
+              snapshot,
+              attempt.username,
+              attempt.password,
+            );
+      }
       if (accounts is LocalAccountStateStore &&
           (snapshot == null ||
               !await accounts.validate(
@@ -148,7 +163,7 @@ final class AccountLifecycle {
     final key =
         await store?.sessionKey(identity, binding?.snapshot) ?? Uint8List(32);
     try {
-      await _setExistingAgendaActive(identity, active: true);
+      await _setExistingAgendaActive(identity, binding, active: true);
       return await activate((account: identity, key: key, binding: binding));
     } finally {
       key.fillRange(0, key.length, 0);
@@ -179,6 +194,17 @@ final class AccountLifecycle {
     String? adoptDataId,
   }) async {
     final accounts = store;
+    if (accounts is DesktopAccountStore) {
+      final binding = await accounts.login(
+        username: username,
+        password: input.password,
+        remember: input.rememberPassword,
+        autoLogin: input.autoLogin,
+        previous: previous,
+        checkPrevious: true,
+      );
+      return (binding.account, binding);
+    }
     Future<(LocalAccount, SharedAccountBinding?)> update() async {
       if (accounts is LocalAccountStateStore) {
         final current = previous == null
@@ -290,7 +316,9 @@ final class AccountLifecycle {
         });
       }
       if (!deactivatedOpenHandle) {
-        await attempt(() => _setExistingAgendaActive(account, active: false));
+        await attempt(
+          () => _setExistingAgendaActive(account, revoked, active: false),
+        );
       }
     }
     await attempt(() => logout(revoked));
@@ -311,7 +339,9 @@ final class AccountLifecycle {
     SharedAccountBinding? revoked,
   ) async {
     final accounts = store;
-    if (accounts is LocalAccountStateStore) {
+    if (accounts is DesktopAccountStore) {
+      await accounts.clearLocal(revoked!, account.id);
+    } else if (accounts is LocalAccountStateStore) {
       await accounts.materials.coordinate(() async {
         await revoked!.validate();
         if (vault is! PlatformCredentialVault) {
@@ -354,17 +384,26 @@ final class AccountLifecycle {
   });
 
   Future<void> _setExistingAgendaActive(
-    LocalAccount account, {
+    LocalAccount account,
+    SharedAccountBinding? binding, {
     required bool active,
   }) async {
     if (!useNativeAgenda ||
         !await File('$directory/agenda/${account.id}.sqlite').exists()) {
       return;
     }
-    final agenda = await BridgeAgendaStore.open(
-      configDir: directory,
-      accountId: account.id,
-    );
+    final authority = binding?.directory;
+    final agenda = authority == null
+        ? await BridgeAgendaStore.open(
+            configDir: directory,
+            accountId: account.id,
+          )
+        : await BridgeAgendaStore.openDesktop(
+            configDir: directory,
+            accountId: account.id,
+            directory: authority,
+            generation: binding!.generation,
+          );
     try {
       await (active ? agenda.activate() : agenda.deactivate());
     } finally {

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as paths;
 import 'package:ubaa_app/platform.dart';
 
 void main() {
@@ -53,7 +54,7 @@ void main() {
       supportDirectory: () async => support,
     );
     await fresh.initialize();
-    expect(fresh.resolve(), current.path);
+    expect(paths.normalize(fresh.resolve()), paths.normalize(current.path));
 
     await legacy.create(recursive: true);
     final migrated = PrivateConfigDirectory(
@@ -62,7 +63,7 @@ void main() {
       supportDirectory: () async => support,
     );
     await migrated.initialize();
-    expect(migrated.resolve(), legacy.path);
+    expect(paths.normalize(migrated.resolve()), paths.normalize(legacy.path));
 
     await current.create(recursive: true);
     final preferred = PrivateConfigDirectory(
@@ -71,7 +72,7 @@ void main() {
       supportDirectory: () async => support,
     );
     await preferred.initialize();
-    expect(preferred.resolve(), current.path);
+    expect(paths.normalize(preferred.resolve()), paths.normalize(current.path));
   });
 
   test('Linux 在当前目录不存在且旧 ubaa_flutter 目录存在时沿用旧目录，否则使用当前目录', () async {
@@ -87,7 +88,7 @@ void main() {
       supportDirectory: () async => support,
     );
     await fresh.initialize();
-    expect(fresh.resolve(), current.path);
+    expect(paths.normalize(fresh.resolve()), paths.normalize(current.path));
 
     await legacy.create(recursive: true);
     final migrated = PrivateConfigDirectory(
@@ -96,7 +97,7 @@ void main() {
       supportDirectory: () async => support,
     );
     await migrated.initialize();
-    expect(migrated.resolve(), legacy.path);
+    expect(paths.normalize(migrated.resolve()), paths.normalize(legacy.path));
 
     await current.create(recursive: true);
     final preferred = PrivateConfigDirectory(
@@ -105,7 +106,7 @@ void main() {
       supportDirectory: () async => support,
     );
     await preferred.initialize();
-    expect(preferred.resolve(), current.path);
+    expect(paths.normalize(preferred.resolve()), paths.normalize(current.path));
 
     // 即使 path_provider_linux 因旧 ~/.local/share/UBAA 存在而回退到 BINARY_NAME，仍定位到 cn.edu.ubaa/UBAA。
     final fallbackBinaryDir = PrivateConfigDirectory(
@@ -114,7 +115,10 @@ void main() {
       supportDirectory: () async => Directory('${xdgData.path}/UBAA'),
     );
     await fallbackBinaryDir.initialize();
-    expect(fallbackBinaryDir.resolve(), current.path);
+    expect(
+      paths.normalize(fallbackBinaryDir.resolve()),
+      paths.normalize(current.path),
+    );
   });
 
   test('未知平台拒绝启动，不回退公共目录', () async {
@@ -142,7 +146,10 @@ void main() {
       );
       await directory.initialize();
       await directory.initialize();
-      expect(directory.resolve(), '/synthetic/app-support/UBAA');
+      expect(
+        paths.normalize(directory.resolve()),
+        paths.normalize('/synthetic/app-support/UBAA'),
+      );
       expect(calls, 1);
     }
   });

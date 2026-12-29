@@ -174,9 +174,10 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
   }
 
   Future<BridgeAiHistory> _openAndStoreHistory(int revision) async {
-    final db = await openHistory(
+    final db = await openAccountHistory(
+      binding: await _store.bindOwner(),
       configDir: configDir,
-      accountId: _store.accountId,
+      openHistory: openHistory,
     );
     try {
       await _validateOwner(revision);

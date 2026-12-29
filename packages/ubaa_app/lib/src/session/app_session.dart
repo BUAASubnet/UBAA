@@ -27,6 +27,8 @@ import 'authenticated_session.dart';
 import 'app_session_helpers.dart';
 import 'login_context.dart';
 
+part 'desktop_changes.dart';
+
 /// 控制启动、登录、原地重认证和异步退出。
 final class AppSession {
   AppSession({
@@ -141,6 +143,8 @@ final class AppSession {
   ResourceStore get store => current.store;
   StreamSubscription<bool>? _networkSubscription;
   bool _disposed = false;
+  _DesktopChanges? _desktopChanges;
+  Future<void> Function()? reconcileDesktopPreferences;
   bool get isDisposed => _disposed;
 
   final _assistant = ValueNotifier<AiService?>(null);
@@ -198,6 +202,9 @@ final class AppSession {
     _listenNetwork();
 
     final accounts = _localAccountStore;
+    if (accounts is DesktopAccountStore) {
+      _desktopChanges ??= _DesktopChanges(this, accounts);
+    }
     if (accounts != null) {
       LocalAccountState? state;
       try {
@@ -240,7 +247,11 @@ final class AppSession {
       final binding = await captureStoredAccount(accounts, account);
       cacheKey = await accounts.sessionKey(account, binding?.snapshot);
       if (_disposed) return false;
+      final directory = binding?.directory;
       final result = _bridge.openAccount(
+        authority: directory == null
+            ? null
+            : (directory: directory, generation: binding!.generation),
         configDir: _configDir,
         appService: _appService,
         accountId: account.id,
@@ -799,22 +810,28 @@ final class AppSession {
     bool networkChanged = false,
   }) async {
     if (_disposed) return;
-    if (online == false) {
-      _offline.value = true;
-      return;
-    }
     final scope = _activeScope;
-    if (scope == null || !scope.isActive || _phase.value != AppPhase.home) {
-      if (online == true) {
-        _offline.value = false;
-      }
+    final changes = _desktopChanges;
+    if (online == false || (online == null && _offline.value)) {
+      if (online == false) _offline.value = true;
+      if (changes != null) await changes.refresh();
       return;
     }
-    if (online == null && _offline.value) return;
+    if (scope == null || !scope.isActive || _phase.value != AppPhase.home) {
+      if (online == true) _offline.value = false;
+      if (changes != null) await changes.refresh();
+      return;
+    }
+    // 宿主会在本方法首次让出执行权后立即通知页面，需先同步恢复 Core 路由。
     scope.client.onForegroundResumed(
       backgroundDuration: backgroundDuration,
       networkChanged: networkChanged,
     );
+    if (changes != null) {
+      await changes.refresh();
+      if (_disposed || !scope.isActive || !identical(_activeScope, scope))
+        return;
+    }
     final revalidation = store.revalidateStaleVisible();
     if (online == true) {
       _offline.value = false;
@@ -924,6 +941,8 @@ final class AppSession {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    final changes = _desktopChanges;
+    if (changes != null) await changes.dispose();
     diagnostics.sessionSnapshot = null;
     _auth.invalidateAttempt();
     final exit = _signingOut;
