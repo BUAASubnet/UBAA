@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Arc};
 use ubaa_core::facade::{
     CacheCompleteness, JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary,
-    JudgeAssignmentsDiagnostics, RecoveryTarget, SigninActionResult, SigninClass, UbaaClient,
+    JudgeAssignmentsDiagnostics, RecoveryTarget, SigninActionResult, SigninAttendanceCourses,
+    SigninClass, SigninCourseAttendance, UbaaClient,
 };
 
 type Context = Arc<OperationContext>;
@@ -41,6 +42,8 @@ pub fn register(r: &mut OpRegistry) {
         judge.links.list, ["judge", "links", "list"], "查询本机已取消关联的希冀作业标识", LocalRead, false, None, judge_links;
         judge.links.set, ["judge", "links", "set"], "设置本机希冀作业关联状态", LocalWrite, false, None, judge_link;
         signin.today, ["signin", "today"], "查询今日课堂签到状态", SchoolRead, false, Some(RecoveryTarget::Signin), signin_today;
+        signin.courses, ["signin", "courses"], "查询学期列表与课程考勤目录", SchoolRead, false, Some(RecoveryTarget::Signin), signin_courses;
+        signin.attendance, ["signin", "attendance"], "查询单门课程的考勤统计与明细", SchoolRead, false, Some(RecoveryTarget::Signin), signin_attendance;
         signin.qr, ["signin", "qr"], "获取课堂签到二维码内容", SchoolRead, false, Some(RecoveryTarget::Signin), signin_qr;
         signin.decode_qr, ["signin", "decode-qr"], "本地解析课堂签到二维码，不提交签到", LocalRead, false, None, decode_qr;
         signin.scan, ["signin", "scan"], "使用二维码文本或图片提交一次扫码签到", SchoolWrite, true, None, scan;
@@ -188,6 +191,41 @@ async fn judge_link(ctx: Context, input: LinkSet) -> Output<()> {
 async fn signin_today(ctx: Context, _: Empty) -> Output<Vec<SigninClass>> {
     ctx.run_routed_read(|client| async move { Box::pin(client.signin_today()).await })
         .await
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SigninCoursesInput {
+    #[serde(default)]
+    term_code: Option<String>,
+}
+
+async fn signin_courses(
+    ctx: Context,
+    input: SigninCoursesInput,
+) -> Output<SigninAttendanceCourses> {
+    ctx.run_routed_read(|client| {
+        let term_code = input.term_code.clone();
+        async move { Box::pin(client.signin_attendance_courses(term_code)).await }
+    })
+    .await
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SigninAttendanceInput {
+    course_id: String,
+}
+
+async fn signin_attendance(
+    ctx: Context,
+    input: SigninAttendanceInput,
+) -> Output<SigninCourseAttendance> {
+    ctx.run_routed_read(|client| {
+        let course_id = input.course_id.clone();
+        async move { Box::pin(client.signin_course_attendance(course_id)).await }
+    })
+    .await
 }
 
 #[derive(Deserialize, JsonSchema)]

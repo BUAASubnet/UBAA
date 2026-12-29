@@ -96,3 +96,75 @@ fn 作业详情保留下载标识和提交限制并符合工具架构() {
         assert!(data.get(field).is_some(), "{field}");
     }
 }
+
+#[tokio::test]
+async fn 考勤查询注册为只读工具且参数符合架构() {
+    let cli = crate::command::cli();
+    for (name, flag, input, optional) in [
+        ("courses", "--term-code", json!({"term_code":"001"}), true),
+        (
+            "attendance",
+            "--course-id",
+            json!({"course_id":"001"}),
+            false,
+        ),
+    ] {
+        let spec = ops::find_by_mcp_name(&format!("ubaa_signin_{name}")).unwrap();
+        assert_eq!(spec.id, format!("signin.{name}"));
+        assert_eq!(spec.kind, ops::OpKind::SchoolRead);
+        assert!(spec.read_only_hint());
+        assert!(matches!(
+            spec.recovery_target,
+            Some(super::RecoveryTarget::Signin)
+        ));
+        let mut args = cli
+            .clone()
+            .try_get_matches_from(["ubaa-cli", "signin", name, flag, "001"])
+            .unwrap();
+        while let Some((_, sub)) = args.remove_subcommand() {
+            args = sub;
+        }
+        let (parsed, _) = crate::input::prepare(
+            spec,
+            args,
+            Box::new(std::io::empty()),
+            false,
+            &crate::output::Destination::new(std::io::sink()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(parsed, input);
+        let validator = jsonschema::validator_for(&(spec.input_schema)()).unwrap();
+        assert!(validator.is_valid(&input));
+        assert_eq!(validator.is_valid(&json!({})), optional);
+        let mut extra = input;
+        extra["unexpected"] = json!(true);
+        assert!(!validator.is_valid(&extra));
+    }
+}
+
+#[test]
+fn 考勤查询输出保留核心字段并符合工具架构() {
+    use ubaa_core::facade::{SigninAttendanceCourses, SigninCourseAttendance};
+    let courses = json!(ops::OpSuccess::new(SigninAttendanceCourses {
+        selected_term_code: "T1".into(),
+        ..Default::default()
+    }));
+    let attendance = json!(ops::OpSuccess::new(SigninCourseAttendance {
+        course_id: "001".into(),
+        ..Default::default()
+    }));
+    assert_eq!(courses["data"]["selectedTermCode"], "T1");
+    assert_eq!(attendance["data"]["courseId"], "001");
+    for (id, output) in [
+        ("signin.courses", courses),
+        ("signin.attendance", attendance),
+    ] {
+        let spec = ops::find_by_id(id).unwrap();
+        assert!(
+            jsonschema::validator_for(&(spec.output_schema)())
+                .unwrap()
+                .is_valid(&output)
+        );
+    }
+}
