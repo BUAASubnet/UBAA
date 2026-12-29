@@ -12,7 +12,6 @@ use tokio::sync::Notify;
 #[derive(Clone, Default)]
 pub(crate) struct TaskNetworkObservation {
     pub(crate) failure_domain: Option<String>,
-    pub(crate) reached_domains: BTreeSet<String>,
 }
 
 tokio::task_local! {
@@ -48,15 +47,6 @@ pub(crate) fn record_task_failure_domain(domain: &str) {
         obs.lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .failure_domain = Some(domain.to_owned());
-    });
-}
-
-pub(crate) fn record_task_reached_domain(domain: &str) {
-    let _ = TASK_OBSERVATION.try_with(|obs| {
-        obs.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .reached_domains
-            .insert(domain.to_owned());
     });
 }
 

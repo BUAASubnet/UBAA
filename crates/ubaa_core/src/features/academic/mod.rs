@@ -6,7 +6,7 @@ pub(crate) use gsmis::{exam_terms, exams, grades, is_term, require_term};
 
 pub(crate) use crate::internal::route_state::StudentKind;
 
-pub(super) fn parse_student_kind(identity: &str) -> Option<StudentKind> {
+pub(crate) fn parse_student_kind(identity: &str) -> Option<StudentKind> {
     match identity.trim() {
         "本科生" => Some(StudentKind::Undergraduate),
         "研究生" | "硕士研究生" | "博士研究生" => Some(StudentKind::Graduate),

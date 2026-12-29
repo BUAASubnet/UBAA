@@ -183,3 +183,114 @@ async fn 业务鉴权失败收尾保留其他系统的学段和令牌() {
     );
     assert_eq!(state.hz_cgyy.token().as_deref(), Some("synthetic-token"));
 }
+
+#[tokio::test]
+async fn 跨路线学段只复用已核验的同账号且保留签发时间() {
+    use crate::domain::{ConnectionMode, StudentKind};
+    use crate::session::business_cache::BusinessScope;
+
+    let directory = ubaa_test_support::test_temp_dir("academic_owner").unwrap();
+    let client = offline_client(&directory);
+    let mut direct = client.runtime_for(ConnectionMode::Direct);
+    let mut vpn = client.runtime_for(ConnectionMode::WebVpn);
+    direct.refresh_authentication(&mut || {}).unwrap();
+    vpn.refresh_authentication(&mut || {}).unwrap();
+    direct.remember_account_name(Some("user_a"));
+    client.remember_account_username("user_a");
+    let now = crate::runtime::now_seconds_at(vpn.now()).unwrap();
+    let issued_at = Some(now - 3600);
+    for owner in [None, Some("user_b"), Some("user_a")] {
+        vpn.remember_account_name(owner);
+        vpn.feature_state()
+            .seed_academic_identity_at(Some(StudentKind::Undergraduate), issued_at);
+        let result = client.grades_overview().await;
+        if owner == Some("user_a") {
+            assert!(!result.unwrap().data.graduate);
+            let ttl = BusinessScope::Identity.ttl_seconds().unwrap();
+            assert_eq!(
+                direct
+                    .feature_state()
+                    .cached_academic_identity_with_lease(now, ttl),
+                Some((StudentKind::Undergraduate, issued_at))
+            );
+        } else {
+            assert_eq!(result.unwrap_err().error.code, ErrorCode::NetworkError);
+            assert!(direct.feature_state().cached_academic_identity().is_none());
+        }
+    }
+}
+
+#[tokio::test]
+async fn 网关学段过期时使用直连学段及其原始租约() {
+    use crate::domain::{ConnectionMode, StudentKind};
+    use crate::session::business_cache::BusinessScope;
+
+    let directory = ubaa_test_support::test_temp_dir("academic_expired").unwrap();
+    let client = offline_client(&directory);
+    let mut direct = client.runtime_for(ConnectionMode::Direct);
+    let mut vpn = client.runtime_for(ConnectionMode::WebVpn);
+    for rt in [&mut direct, &mut vpn] {
+        rt.refresh_authentication(&mut || {}).unwrap();
+        rt.remember_account_name(Some("user_a"));
+    }
+    let now = crate::runtime::now_seconds_at(direct.now()).unwrap();
+    let ttl = BusinessScope::Identity.ttl_seconds().unwrap();
+    let issued_at = Some(now - 3600);
+    direct
+        .feature_state()
+        .seed_academic_identity_at(Some(StudentKind::Undergraduate), issued_at);
+    vpn.feature_state()
+        .seed_academic_identity_at(Some(StudentKind::Graduate), Some(now - ttl - 1));
+
+    let result = crate::facade::with_read_route(ConnectionMode::WebVpn, client.grades_overview())
+        .await
+        .unwrap();
+    assert!(!result.data.graduate);
+    assert_eq!(
+        vpn.feature_state()
+            .cached_academic_identity_with_lease(now, ttl),
+        Some((StudentKind::Undergraduate, issued_at))
+    );
+}
+
+#[tokio::test]
+async fn 未绑定快照核验账号后在首次学段请求恢复门户会话() {
+    use crate::domain::ConnectionMode;
+    use crate::facade::testing::{PanicTransport, sso_fixture_ticket};
+
+    let directory = ubaa_test_support::test_temp_dir("academic_portal").unwrap();
+    {
+        let client = offline_client(&directory);
+        let mut rt = client.runtime_for(ConnectionMode::Direct);
+        rt.refresh_authentication(&mut || {}).unwrap();
+        rt.remember_account_name(Some("TEST-0001"));
+        rt.set_scoped_cookie("fixture=portal; Path=/; Secure", "https://it.buaa.edu.cn/")
+            .unwrap();
+        rt.persist_business_session();
+        client.business_sessions.wait_for_pending_writes();
+    }
+    let direct = FnTransport(|request: HttpRequest| {
+        if let Some(ticket) = sso_fixture_ticket(&request) {
+            return Ok(ticket);
+        }
+        let body = if request.url.contains("/serviceValidate?") {
+            br#"{"user":"fixture-user","attributes":{"employeeNumber":["TEST-0001"]}}"#.to_vec()
+        } else {
+            assert_eq!(
+                request.url,
+                "https://it.buaa.edu.cn/personal/frontend/data/info"
+            );
+            assert_eq!(
+                request.headers.get("Cookie").map(String::as_str),
+                Some("fixture=portal")
+            );
+            r#"{"e":0,"d":{"info":{"identity":"本科生","depart":"示例学院"}}}"#
+                .as_bytes()
+                .to_vec()
+        };
+        Ok(HttpResponse::new(200, request.url, body))
+    });
+    let client = fixture_client(&directory, direct, PanicTransport);
+    assert!(client.expected_route_owner().is_none());
+    assert!(!client.grades_overview().await.unwrap().data.graduate);
+}

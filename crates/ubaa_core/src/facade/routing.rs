@@ -50,6 +50,7 @@ macro_rules! read_with_fallback {
         if $resolution.mode == crate::domain::ConnectionMode::WebVpn {
             $client.observe_webvpn_read_obs(
                 selection.target,
+                None,
                 &result,
                 confirms_success(&result),
                 &obs,
@@ -76,7 +77,7 @@ macro_rules! read_with_fallback {
             }))
             .await
             {
-                Ok(Some(_)) => {
+                Ok(Some(fallback_domain)) => {
                     $resolution.mode = crate::domain::ConnectionMode::WebVpn;
                     $resolution.diagnostic.mode = $resolution.mode;
                     $resolution.diagnostic.used_fallback = true;
@@ -87,6 +88,7 @@ macro_rules! read_with_fallback {
                         .await;
                     $client.observe_webvpn_read_obs(
                         selection.target,
+                        Some(fallback_domain.as_str()),
                         &fallback_result,
                         confirms_success(&fallback_result),
                         &vpn_obs,
@@ -174,6 +176,7 @@ impl UbaaClient {
     pub(super) fn observe_webvpn_read_obs<T>(
         &self,
         target: Operation,
+        fallback_domain: Option<&str>,
         result: &Result<T>,
         confirms_success: bool,
         obs: &crate::transport::context::TaskNetworkObservation,
@@ -181,11 +184,11 @@ impl UbaaClient {
         let failed = result
             .as_ref()
             .is_err_and(|error| error.code != ErrorCode::AuthenticationRequired);
-        if failed {
+        if !confirms_success && failed {
             self.routing.forget_target(target);
         }
         self.routing
-            .observe_webvpn_recovery(confirms_success, failed, obs);
+            .observe_webvpn_recovery(fallback_domain, confirms_success, failed, obs);
     }
 
     pub(super) async fn prepare_read_fallback_obs<T>(

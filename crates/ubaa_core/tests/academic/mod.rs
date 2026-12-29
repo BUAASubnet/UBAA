@@ -413,6 +413,15 @@ async fn readonly_input_validation_rejects_blank_terms_and_invalid_dates_before_
         .expect_err("blank term must be rejected locally");
     assert_eq!(term_error.error.code, ErrorCode::InvalidInput);
 
+    for error in [
+        client.schedule_week("20261", 0).await.unwrap_err(),
+        client.exam_arrangement(" ").await.unwrap_err(),
+        client.grades("20264").await.unwrap_err(),
+        client.scan_schedule_import(" ").await.unwrap_err(),
+    ] {
+        assert_eq!(error.error.code, ErrorCode::InvalidInput);
+    }
+
     let date_error = client
         .classroom_search(1, "2026-ab-31")
         .await
@@ -510,14 +519,25 @@ fn academic_transport(
         &url,
         r#"{"e":0,"d":{"info":{"identity":"本科生","depart":"示例学院"}}}"#,
     );
-    MockTransport::new(std::iter::once(identity).chain(steps))
+    let status = "https://sso.buaa.edu.cn/serviceValidate?service=https%3A%2F%2Fbyxt.buaa.edu.cn%2Fjwapp%2Fsys%2Fhomeapp%2Findex.do%3FcontextPath%3D%2Fjwapp&ticket=ST-fixture&format=JSON";
+    let status = if webvpn {
+        to_webvpn_url(status).unwrap()
+    } else {
+        status.into()
+    };
+    let owner = expected_get(
+        &status,
+        include_str!("../../../../fixtures/auth/userinfo-success.json"),
+    );
+    MockTransport::with_sso_checks([owner, identity].into_iter().chain(steps))
 }
 fn business_requests(transport: &MockTransport) -> Vec<ubaa_core::facade::testing::HttpRequest> {
     transport
         .requests()
         .unwrap()
         .into_iter()
-        .filter(|r| !r.url.contains("/personal/frontend/data/info"))
+        .skip_while(|r| !r.url.contains("/personal/frontend/data/info"))
+        .skip(1)
         .collect()
 }
 

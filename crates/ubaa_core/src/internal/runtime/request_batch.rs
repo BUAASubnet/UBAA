@@ -146,7 +146,6 @@ impl ClientRuntime {
         self.check_authentication_scope()?;
         let response = self.check_campus_network_page(response, request_url)?;
         if let Some(domain) = request_domain(request_url) {
-            crate::transport::context::record_task_reached_domain(&domain);
             self.ctx.reached_domains.insert(domain);
         }
         if let Some(now) = cookie_time {

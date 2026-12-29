@@ -10,13 +10,10 @@ use url::Url;
 
 use super::super::types::Operation;
 use crate::connection::from_webvpn_url;
-use crate::domain::ReadonlyFeature;
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::facade::{RoutedError, RoutedResult, UbaaClient};
 use crate::ports::{HttpRequest, HttpResponse};
-use crate::routing::domains::{
-    OFF_CAMPUS_WEBVPN_DOMAINS, is_allowed_domain, is_direct_only_domain,
-};
+use crate::routing::domains::{is_allowed_domain, is_direct_only_domain};
 use crate::runtime::ClientRuntime;
 
 static META_REFRESH: LazyLock<Selector> =
@@ -424,29 +421,14 @@ impl UbaaClient {
     /// URL 不合法或不属于北航校园域、账号/会话失效、网络错误或超过重定向/体积上限时返回错误。
     pub async fn fetch_campus_webpage(&self, url: &str) -> RoutedResult<CampusWebpageOutcome> {
         let logical = normalize_campus_url(url).map_err(RoutedError::unresolved)?;
-        let host = logical.host_str().unwrap_or_default().to_ascii_lowercase();
-        let operation = if OFF_CAMPUS_WEBVPN_DOMAINS
-            .iter()
-            .any(|candidate| candidate.eq_ignore_ascii_case(&host))
-        {
-            Operation::User
-        } else {
-            Operation::Feature(ReadonlyFeature::Portal)
-        };
-        let allow_fallback = !is_direct_only_domain(&host);
+        let operation = Operation::for_host(logical.host_str().unwrap_or_default());
         let route = self.resolve_operation(operation).await?;
-        let (route, result) = crate::facade::routing::read_with_fallback!(
-            self,
-            route,
-            |res: &Result<CampusWebpageOutcome>| res.is_ok(),
-            allow_fallback,
-            {
-                let mut isolated = self
-                    .runtime_for(route.mode)
-                    .fork_with_cookie_filter(|_| true);
-                fetch_in_isolated_runtime(&mut isolated, logical.clone()).await
-            }
-        );
+        let (route, result) = crate::facade::routing::read_with_fallback!(self, route, {
+            let mut isolated = self
+                .runtime_for(route.mode)
+                .fork_with_cookie_filter(|_| true);
+            fetch_in_isolated_runtime(&mut isolated, logical.clone()).await
+        });
         self.finish_routed(route, result)
     }
 }

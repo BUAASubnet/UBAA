@@ -2,31 +2,175 @@
 
 use std::time::SystemTime;
 
-use crate::cache::{CachePayload, CacheQuery, CacheWriteMode};
+use crate::auth::tree::SubsystemKind;
+use crate::cache::{CachePayload, CacheQuery, valid_grade_baseline_term};
 use crate::domain::{
-    ClassroomQuery, ExamArrangement, GradeData, ReadonlyFeature, Term, TodayClass, Week,
-    WeeklySchedule,
+    ClassroomQuery, ConnectionMode, ExamArrangement, GradeData, ReadonlyFeature, StudentKind, Term,
+    TodayClass, Week, WeeklySchedule,
 };
+use crate::error::{Result, UbaaError};
+use crate::features::{academic, grades, schedule};
+use crate::runtime::{ClientRuntime, now_seconds_at};
+use crate::session::business_cache::{BusinessMaterial, BusinessScope};
 
 use super::super::client::UbaaClient;
-use super::super::routing::{invalid_input, routed_error};
-use super::super::types::{Operation, RoutedResult};
+use super::super::types::{Operation, RoutedError, RoutedResult};
+
+type AcademicIdentity = (StudentKind, Option<i64>, String);
+const IDENTITY_TTL: i64 = BusinessScope::Identity
+    .ttl_seconds()
+    .expect("学段缓存有固定有效期");
 
 impl UbaaClient {
+    pub(in crate::facade) fn academic_input_error(&self, message: &str) -> RoutedError {
+        // 更新门控优先于输入错误，参数无效时仍不探测网关。
+        let error = self
+            .check_school_requests()
+            .err()
+            .unwrap_or_else(|| UbaaError::invalid_input(message));
+        RoutedError::unresolved(error.for_facade())
+    }
+
+    fn cached_academic_identity(&self, owner: &str) -> Option<AcademicIdentity> {
+        let scope = BusinessScope::Identity;
+        for state in [&self.direct_state, &self.webvpn_state] {
+            if !state.has_local_session() || state.verified_owner_matches(owner) != Some(true) {
+                continue;
+            }
+            let account = state.account_name()?;
+            let now = now_seconds_at(state.now()).ok()?;
+            if let Some((kind, issued_at)) = state
+                .feature_state
+                .cached_academic_identity_with_lease(now, IDENTITY_TTL)
+            {
+                return Some((kind, issued_at, account));
+            }
+            let (_, seeds) = self.business_sessions.seeds(&account, state.mode, now);
+            let seed = &seeds[scope as usize];
+            if let Some(BusinessMaterial::Identity(kind)) = seed.material {
+                return Some((kind, Some(seed.saved_at), account));
+            }
+        }
+        None
+    }
+
+    pub(in crate::facade) async fn resolve_academic_identity(
+        &self,
+        business_route: ConnectionMode,
+    ) -> std::result::Result<AcademicIdentity, RoutedError> {
+        // 与门户资料共用单飞锁，等待者在锁内复查两条路线。
+        let _guard = self
+            .auth_tree
+            .subsystem_gate(SubsystemKind::Portal)
+            .lock()
+            .await;
+        self.guard_latest_routed()?;
+        let owner = self
+            .expected_route_owner()
+            .or_else(|| self.state_for(business_route).account_name());
+        if let Some(owner) = owner.as_deref()
+            && let Some(identity) = self.cached_academic_identity(owner)
+        {
+            return Ok(identity);
+        }
+        let route = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Portal))
+            .await?;
+        self.read_routed(route, |runtime| {
+            self.read_portal_identity(runtime, owner.as_deref())
+        })
+        .await
+        .map(|routed| routed.data)
+    }
+
+    async fn read_portal_identity(
+        &self,
+        mut runtime: ClientRuntime,
+        owner: Option<&str>,
+    ) -> Result<AcademicIdentity> {
+        // 恢复的会话快照可能没有账号绑定，只在实际门户路线上核验 SSO。
+        match owner {
+            Some(owner) if runtime.shared.verified_owner_matches(owner) != Some(true) => {
+                self.ensure_route_owner_for(runtime.mode(), owner).await?;
+            }
+            None if runtime.account_name().is_none() => {
+                self.auth_status_route(runtime.mode()).await?;
+                runtime.check_authentication_scope()?;
+                runtime.shared.hydrate_verified_business_sessions();
+            }
+            _ => {}
+        }
+        let account = runtime
+            .account_name()
+            .ok_or_else(UbaaError::replaced_session)?;
+        // 本轮核验可能刚刚恢复了该账号的业务缓存。
+        if let Some(identity) = self.cached_academic_identity(&account) {
+            return Ok(identity);
+        }
+        let kind = academic::identity(&mut runtime).await?;
+        let (_, issued_at) = runtime
+            .feature_state()
+            .cached_academic_identity_with_lease(now_seconds_at(runtime.now())?, IDENTITY_TTL)
+            .ok_or_else(UbaaError::replaced_session)?;
+        Ok((kind, issued_at, account))
+    }
+
+    // 每次实际执行（包括重认证重放和回退）都只向已核验的同账号路线补入原租约。
+    pub(in crate::facade) async fn seed_academic_identity(
+        &self,
+        runtime: &ClientRuntime,
+        (kind, issued_at, owner): &AcademicIdentity,
+    ) -> Result<()> {
+        if runtime.shared.verified_owner_matches(owner) != Some(true) {
+            self.ensure_route_owner_for(runtime.mode(), owner).await?;
+        }
+        let state = runtime.feature_state();
+        if state
+            .cached_academic_identity_with_lease(now_seconds_at(runtime.now())?, IDENTITY_TTL)
+            .is_none()
+        {
+            state.seed_academic_identity_at(Some(*kind), *issued_at);
+        }
+        Ok(())
+    }
+
+    async fn read_academic<T: Clone, F: Future<Output = Result<T>> + Send>(
+        &self,
+        feature: ReadonlyFeature,
+        query: CacheQuery,
+        read: impl Fn(ClientRuntime) -> F,
+        payload: impl FnOnce(T) -> CachePayload,
+    ) -> RoutedResult<T> {
+        let route = self.resolve_operation(Operation::Feature(feature)).await?;
+        let identity = self
+            .resolve_academic_identity(route.resolution.mode)
+            .await?;
+        self.read_and_cache(
+            route,
+            Some(query),
+            |runtime| {
+                let (identity, read) = (&identity, &read);
+                async move {
+                    self.seed_academic_identity(&runtime, identity).await?;
+                    read(runtime).await
+                }
+            },
+            |data| (payload(data.clone()), true),
+        )
+        .await
+    }
+
     /// 通过课表路线策略读取可用学期。
     ///
     /// # Errors
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn schedule_terms(&self) -> RoutedResult<Vec<Term>> {
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Schedule))
-            .await?;
-        self.read_and_cache(
-            resolution,
-            Some(CacheQuery::ScheduleTerms),
-            |mut runtime| async move { crate::features::schedule::get_terms(&mut runtime).await },
-            |data| (CachePayload::Terms(data.clone()), true),
+        self.read_academic(
+            ReadonlyFeature::Schedule,
+            CacheQuery::ScheduleTerms,
+            |mut rt| async move { schedule::get_terms(&mut rt).await },
+            CachePayload::Terms,
         )
         .await
     }
@@ -37,16 +181,16 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn schedule_weeks(&self, term: &str) -> RoutedResult<Vec<Week>> {
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Schedule))
-            .await?;
-        self.read_and_cache(
-            resolution,
-            (!term.trim().is_empty()).then(|| CacheQuery::ScheduleWeeks {
+        if term.trim().is_empty() {
+            return Err(self.academic_input_error("学期不能为空"));
+        }
+        self.read_academic(
+            ReadonlyFeature::Schedule,
+            CacheQuery::ScheduleWeeks {
                 term: term.to_owned(),
-            }),
-            |mut runtime| async move { crate::features::schedule::get_weeks(&mut runtime, term).await },
-            |data| (CachePayload::Weeks(data.clone()), true),
+            },
+            |mut rt| async move { schedule::get_weeks(&mut rt, term).await },
+            CachePayload::Weeks,
         )
         .await
     }
@@ -57,25 +201,17 @@ impl UbaaClient {
     ///
     /// 参数无效，或路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn schedule_week(&self, term: &str, week: i32) -> RoutedResult<WeeklySchedule> {
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Schedule))
-            .await?;
         if term.trim().is_empty() || week <= 0 {
-            return Err(routed_error(
-                invalid_input("term and positive week are required"),
-                resolution.resolution,
-            ));
+            return Err(self.academic_input_error("学期不能为空，周次必须为正数"));
         }
-        self.read_and_cache(
-            resolution,
-            Some(CacheQuery::ScheduleWeek {
+        self.read_academic(
+            ReadonlyFeature::Schedule,
+            CacheQuery::ScheduleWeek {
                 term: term.to_owned(),
                 week,
-            }),
-            |mut runtime| async move {
-                crate::features::schedule::get_week(&mut runtime, term, week).await
             },
-            |data| (CachePayload::Week(data.clone()), true),
+            |mut rt| async move { schedule::get_week(&mut rt, term, week).await },
+            CachePayload::Week,
         )
         .await
     }
@@ -86,25 +222,15 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn schedule_today(&self) -> RoutedResult<Vec<TodayClass>> {
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Schedule))
-            .await?;
-        let fence = self.repository.begin_fence().ok().flatten();
-        let date = crate::time::shanghai_date(SystemTime::now());
-        let (resolution, result) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            crate::features::schedule::get_today(&mut self.runtime_for(resolution.mode)).await
-        );
-        let routed = self.finish_routed(resolution, result)?;
-        let _ = self.persist_read_cache(
-            fence.as_ref(),
-            routed.resolution.mode,
-            CacheQuery::ScheduleToday { date },
-            CachePayload::Today(routed.data.clone()),
-            CacheWriteMode::ReplaceComplete,
-        );
-        Ok(routed)
+        self.read_academic(
+            ReadonlyFeature::Schedule,
+            CacheQuery::ScheduleToday {
+                date: crate::time::shanghai_date(SystemTime::now()),
+            },
+            |mut rt| async move { schedule::get_today(&mut rt).await },
+            CachePayload::Today,
+        )
+        .await
     }
 
     /// 通过考试路线策略读取一个学期的考试安排。
@@ -113,22 +239,16 @@ impl UbaaClient {
     ///
     /// 参数无效，或路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn exam_arrangement(&self, term: &str) -> RoutedResult<ExamArrangement> {
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Exam))
-            .await?;
         if term.trim().is_empty() {
-            return Err(routed_error(
-                invalid_input("term is required"),
-                resolution.resolution,
-            ));
+            return Err(self.academic_input_error("学期不能为空"));
         }
-        self.read_and_cache(
-            resolution,
-            Some(CacheQuery::Exams {
+        self.read_academic(
+            ReadonlyFeature::Exam,
+            CacheQuery::Exams {
                 term: term.to_owned(),
-            }),
-            |mut runtime| async move { crate::features::schedule::get_exam(&mut runtime, term).await },
-            |data| (CachePayload::Exams(data.clone()), true),
+            },
+            |mut rt| async move { schedule::get_exam(&mut rt, term).await },
+            CachePayload::Exams,
         )
         .await
     }
@@ -139,16 +259,16 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn grades(&self, term: &str) -> RoutedResult<GradeData> {
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Grades))
-            .await?;
-        self.read_and_cache(
-            resolution,
-            (!term.trim().is_empty()).then(|| CacheQuery::Grades {
+        if !valid_grade_baseline_term(term) {
+            return Err(self.academic_input_error("成绩学期代码无效"));
+        }
+        self.read_academic(
+            ReadonlyFeature::Grades,
+            CacheQuery::Grades {
                 term: term.to_owned(),
-            }),
-            |mut runtime| async move { crate::features::grades::get_grades(&mut runtime, term).await },
-            |data| (CachePayload::Grades(data.clone()), true),
+            },
+            |mut rt| async move { grades::get_grades(&mut rt, term).await },
+            CachePayload::Grades,
         )
         .await
     }
@@ -157,14 +277,11 @@ impl UbaaClient {
     /// # Errors
     /// 身份、会话、路线或上游请求失败时返回错误。
     pub async fn exam_terms(&self) -> RoutedResult<Vec<Term>> {
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Exam))
-            .await?;
-        self.read_and_cache(
-            resolution,
-            Some(CacheQuery::ExamTerms),
-            |mut runtime| async move { crate::features::schedule::get_exam_terms(&mut runtime).await },
-            |data| (CachePayload::Terms(data.clone()), true),
+        self.read_academic(
+            ReadonlyFeature::Exam,
+            CacheQuery::ExamTerms,
+            |mut rt| async move { schedule::get_exam_terms(&mut rt).await },
+            CachePayload::Terms,
         )
         .await
     }
@@ -172,14 +289,11 @@ impl UbaaClient {
     /// # Errors
     /// 身份、会话、路线或上游请求失败时返回错误。
     pub async fn grades_overview(&self) -> RoutedResult<crate::domain::GradeOverview> {
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Grades))
-            .await?;
-        self.read_and_cache(
-            resolution,
-            Some(CacheQuery::GradesOverview),
-            |mut runtime| async move { crate::features::grades::get_overview(&mut runtime).await },
-            |data| (CachePayload::GradesOverview(data.clone()), true),
+        self.read_academic(
+            ReadonlyFeature::Grades,
+            CacheQuery::GradesOverview,
+            |mut rt| async move { grades::get_overview(&mut rt).await },
+            CachePayload::GradesOverview,
         )
         .await
     }

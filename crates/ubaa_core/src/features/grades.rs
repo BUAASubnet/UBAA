@@ -113,9 +113,6 @@ pub(crate) async fn get_grades(
     runtime: &mut crate::runtime::ClientRuntime,
     term_code: &str,
 ) -> Result<GradeData> {
-    if !crate::features::academic::is_term(term_code) && parse_term_code(term_code).is_err() {
-        return Err(invalid_term());
-    }
     if crate::features::academic::identity(runtime).await?
         == crate::features::academic::StudentKind::Graduate
     {

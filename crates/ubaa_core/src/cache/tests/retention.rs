@@ -523,3 +523,41 @@ fn invalidate_skips_unrelated_entry_decryption() {
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn 研究生单学期成绩可写入并重新打开读取() {
+    let root = root();
+    let mut repo = open(&root);
+    let scope = CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::Grades {
+            term: "20261".into(),
+        },
+    };
+    let fence = repo.begin_fence().unwrap();
+    let _ = repo
+        .commit_with_fence(
+            &fence,
+            &scope,
+            CachePayload::Grades(crate::domain::GradeData {
+                term_code: "20261".into(),
+                statistics: Some(crate::domain::GradeStatistics::default()),
+                undergraduate_statistics: None,
+                grades: vec![],
+            }),
+            CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
+        .unwrap();
+    drop(repo);
+    let record = open(&root).read(&scope, 101).unwrap().unwrap();
+    let CachePayload::Grades(data) = record.payload else {
+        panic!("应读取研究生成绩")
+    };
+    assert_eq!(data.term_code, "20261");
+    assert!(data.statistics.is_some());
+    std::fs::remove_dir_all(root).unwrap();
+}

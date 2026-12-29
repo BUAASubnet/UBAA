@@ -431,7 +431,15 @@ fn partial_continue_keeps_policy_and_completes_ready_route_without_reauth() {
             );
             assert_eq!(fixture.client.default_route_policy(), policy);
             assert_eq!(fixture.client.active_routes(), vec![ready]);
-            let user = fixture.client.get_user_info().await.unwrap();
+            let user = if policy == RoutePolicy::Auto && ready == ConnectionMode::WebVpn {
+                let err = fixture.client.get_user_info().await.unwrap_err();
+                assert_eq!(err.error.code, ErrorCode::AuthenticationRequired);
+                assert_eq!(err.resolution.unwrap().mode, ConnectionMode::Direct);
+                ubaa_core::facade::with_read_route(ready, fixture.client.get_user_info()).await
+            } else {
+                fixture.client.get_user_info().await
+            }
+            .unwrap();
             assert_eq!(user.resolution.mode, ready);
             assert_eq!(
                 fixture

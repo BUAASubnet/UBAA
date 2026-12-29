@@ -47,10 +47,10 @@ struct ClientProfile {
 impl ClientProfile {
     const ORDINARY: Self = Self {
         connect_timeout: Duration::from_secs(8),
-        read_timeout: Duration::from_secs(12),
+        read_timeout: Duration::from_secs(30),
         timeout: Duration::from_secs(30),
         #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
-        tcp_user_timeout: Duration::from_secs(12),
+        tcp_user_timeout: Duration::from_secs(30),
     };
 
     const IBUAA: Self = Self {

@@ -395,3 +395,35 @@ async fn 校外命令在实际直连路线核对账号并同代次复用() {
     .await;
     assert_eq!(state.identity_checks.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn 课表重认证重放沿用原学段且不再访问门户() {
+    let root = test_root("schedule_reauth");
+    let state = V2MockState::default();
+    let (client, _, _) = make_client(&root, state.clone(), NetworkState::Campus);
+    client
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap();
+    client.enable_interactive_l0b();
+    let mut events = client.subscribe_events();
+    state.direct_valid.store(false, Ordering::SeqCst);
+    state.sso_posts.store(0, Ordering::SeqCst);
+    let read = client.schedule_terms();
+    tokio::pin!(read);
+    loop {
+        tokio::select! {
+            result = &mut read => {
+                assert_eq!(result.unwrap().data.len(), 1);
+                break;
+            }
+            Some(event) = events.recv() => {
+                if let CoreEvent::RequestL0bCredential { request_id } = event {
+                    assert!(client.supply_l0b_credential(request_id, Zeroizing::new("secret-password".into())));
+                }
+            }
+        }
+    }
+    assert_eq!(state.sso_posts.load(Ordering::SeqCst), 1);
+    assert_eq!(state.portal_profile_calls.load(Ordering::SeqCst), 1);
+}
