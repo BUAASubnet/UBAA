@@ -318,7 +318,7 @@ void _failureRecoveryTests() {
       isEmpty,
     );
     expect(find.text('已填入配置'), findsOneWidget);
-    expect(find.text('OpenAI Chat'), findsOneWidget);
+    expect(find.text('OpenAI Responses'), findsOneWidget);
 
     // 改填其他地址时清除自动填入的名称
     await _fill(tester, '服务地址', 'https://relay.example.org/v1');
@@ -349,7 +349,7 @@ void _failureRecoveryTests() {
     final saved = service.saves.single.$1;
     expect(saved.name, 'DeepSeek');
     expect(saved.baseUrl, 'https://api.deepseek.com');
-    expect(saved.protocol, AiProtocol.openAiChat);
+    expect(saved.protocol, AiProtocol.openAiResponses);
     expect(saved.protocolLocked, isTrue);
     expect(saved.model, 'deepseek-chat');
     expect(service.saves.single.$2, 'deepseek-demo-key');
