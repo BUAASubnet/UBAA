@@ -72,7 +72,7 @@ impl AgendaStore {
         account: &str,
         guard: crate::facade::AccountFence,
     ) -> CacheResult<Self> {
-        guard.check().map_err(|_| CacheError::Superseded)?;
+        let _permit = guard.acquire().map_err(|_| CacheError::Superseded)?;
         let store = Self::open(root, account)?;
         Ok(store.with_account_fence(guard))
     }
@@ -103,7 +103,11 @@ impl AgendaStore {
             .repository
             .lock()
             .map_err(|_| CacheError::Unavailable)?;
-        crate::facade::AccountFence::check_delivery(self.guard.as_ref())
+        let _permit = self
+            .guard
+            .as_ref()
+            .map(crate::facade::AccountFence::acquire)
+            .transpose()
             .map_err(|_| CacheError::Superseded)?;
         let Repository { db, cached } = &mut *repository;
         if !write {

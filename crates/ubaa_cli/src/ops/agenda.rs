@@ -606,7 +606,8 @@ async fn overlay_clear(ctx: Context, input: Key) -> Output<()> {
 struct Cleared {
     cleared_unsynced: usize,
 }
-async fn clear(ctx: Context, _: Empty) -> Output<Cleared> {
+async fn clear(ctx: Context, input: super::ConfirmClear) -> Output<Cleared> {
+    input.require()?;
     Ok(OpSuccess::new(Cleared {
         cleared_unsynced: ctx.open_agenda().await?.clear_local_data()?,
     }))
@@ -927,6 +928,9 @@ async fn 本机日程可离线编辑查询导出并清除未同步记录() {
     assert_eq!(run("agenda.overlay.get", key.clone()).await["hidden"], true);
     run("agenda.overlay.clear", key).await;
     assert_eq!(run("agenda.unsynced", json!({})).await["count"], 2);
-    assert_eq!(run("agenda.clear", json!({})).await["cleared_unsynced"], 2);
+    assert_eq!(
+        run("agenda.clear", json!({"confirm_clear":true})).await["cleared_unsynced"],
+        2
+    );
     assert!(run("agenda.show", json!({"id":item["id"]})).await.is_null());
 }

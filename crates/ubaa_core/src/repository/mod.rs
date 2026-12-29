@@ -175,14 +175,22 @@ impl Repository {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         let Some(binding) = binding else {
-            AccountFence::check_delivery(guard.as_ref()).map_err(|_| CacheError::Superseded)?;
+            let _permit = guard
+                .as_ref()
+                .map(AccountFence::acquire)
+                .transpose()
+                .map_err(|_| CacheError::Superseded)?;
             return f(None);
         };
         let mut slot = binding
             .slot
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        AccountFence::check_delivery(guard.as_ref()).map_err(|_| CacheError::Superseded)?;
+        let _permit = guard
+            .as_ref()
+            .map(AccountFence::acquire)
+            .transpose()
+            .map_err(|_| CacheError::Superseded)?;
         f(Some(slot.as_mut().ok_or(CacheError::Superseded)?))
     }
 

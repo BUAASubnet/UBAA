@@ -50,6 +50,27 @@ impl BridgeAiHistory {
     }
 
     /// # Errors
+    /// 历史库的撤销作用域与客户端独立，跨进程使用同一授权版本。
+    pub async fn open_desktop(
+        config_dir: String,
+        account_id: String,
+        directory: String,
+        generation: i64,
+    ) -> Result<Self, BridgeAiError> {
+        task(move || {
+            let generation = u64::try_from(generation).map_err(|_| AiError::Cancelled)?;
+            let fence = ubaa_core::facade::AccountFence::new(generation)
+                .with_desktop_authority(directory.into());
+            let _permit = fence.acquire().map_err(|_| AiError::Cancelled)?;
+            Ok(Self {
+                inner: History::open(Path::new(&config_dir), &account_id)?
+                    .with_account_fence(fence),
+            })
+        })
+        .await
+    }
+
+    /// # Errors
     /// 准备新对话失败。
     pub async fn create(&self, service: String, title: String) -> Result<String, BridgeAiError> {
         let db = self.inner.clone();

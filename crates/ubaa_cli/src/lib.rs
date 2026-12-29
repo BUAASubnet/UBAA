@@ -6,9 +6,8 @@ pub mod mcp;
 pub mod ops;
 mod output;
 mod runtime;
-pub mod session;
+pub use ubaa_runtime::{session, vault};
 mod terminal;
-pub mod vault;
 
 pub use runtime::{Streams, run_desktop, run_with};
 #[cfg(test)]

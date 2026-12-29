@@ -188,6 +188,14 @@ impl UbaaClient {
             result => (result, first_sent),
         };
 
+        // 确认请求已经交给传输层后，其他宿主切号不能把它伪装成可重登再试的认证失败。
+        if final_sent && super::AccountFence::check_delivery(self.account_fence().as_ref()).is_err()
+        {
+            return Err(super::routing::routed_error(
+                UbaaError::outcome_unknown("账号已变化，写入结果未知，请先只读核对"),
+                resolution,
+            ));
+        }
         let effect = cache_effect(&final_res, final_sent);
         self.apply_write_cache_effect(resolution.mode, &spec, effect);
 

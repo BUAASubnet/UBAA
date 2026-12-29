@@ -84,7 +84,7 @@ fn 部分失败保留数据路线与退出码() {
     let (envelope, code) = CliJsonEnvelope::new("fixture.partial", Ok(result));
     let value = serde_json::json!(envelope);
     assert_eq!(code, 5);
-    assert_eq!(value["schemaVersion"], 29);
+    assert_eq!(value["schemaVersion"], 30);
     assert_eq!(value["ok"], false);
     assert_eq!(value["data"]["completed"][0], 1);
     assert_eq!(value["error"]["outcomeUnknown"], true);
@@ -141,4 +141,26 @@ async fn 输入错误不接触账号且不回显原始输入() {
         assert!(!value.to_string().contains("synthetic-only"));
         assert!(err.0.lock().unwrap().is_empty());
     }
+}
+
+#[tokio::test]
+async fn 账号撤销后不向慢管道交付已排队的结果() {
+    use crate::output::{Destination, deliver};
+    let guard = ubaa_core::facade::AccountFence::new(1);
+    let old = guard.clone();
+    let out = Capture::default();
+    let result = deliver(
+        &CommandControl::default(),
+        Destination::new(out.clone()),
+        Destination::new(io::sink()),
+        Some(guard),
+        move |stdout, _| {
+            old.revoke();
+            let _ = stdout.write_all(b"fixture-result");
+            0
+        },
+    )
+    .await;
+    assert!(result.is_err());
+    assert!(out.0.lock().unwrap().is_empty());
 }

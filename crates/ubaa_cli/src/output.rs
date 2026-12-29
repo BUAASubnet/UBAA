@@ -15,27 +15,29 @@ impl Destination {
     pub fn new(stream: impl Write + Send + 'static) -> Self {
         Self(Arc::new(Mutex::new(Box::new(stream))))
     }
-    fn write(&self, bytes: &[u8]) -> io::Result<()> {
+    fn write(&self, bytes: &[u8], scope: Option<&AccountFence>) -> io::Result<()> {
         let mut stream = self.0.lock().map_err(|_| io::Error::other("输出已停止"))?;
+        // 慢管道可能排队很久。逐块校验，但不能让外部管道占住账号锁。
+        AccountFence::check_delivery(scope).map_err(|_| io::Error::other("账号会话已变化"))?;
         stream.write_all(bytes)?;
         stream.flush()
     }
     pub async fn message(&self, message: String) -> Result<(), ()> {
         let dest = self.clone();
-        tokio::task::spawn_blocking(move || dest.write(message.as_bytes()))
+        tokio::task::spawn_blocking(move || dest.write(message.as_bytes(), None))
             .await
             .map_err(|_| ())?
             .map_err(|_| ())
     }
-    fn drain(self, mut reader: OutputReader) -> io::Result<()> {
+    fn drain(self, mut reader: OutputReader, scope: Option<&AccountFence>) -> io::Result<()> {
         while let Some(chunk) = reader.read()? {
-            if let Err(error) = self.write(&chunk.bytes) {
+            if let Err(error) = self.write(&chunk.bytes, scope) {
                 reader.fail();
                 return Err(error);
             }
             reader.acknowledge();
         }
-        self.write(&[])
+        self.write(&[], scope)
     }
 }
 
@@ -63,8 +65,12 @@ pub(super) async fn deliver(
         let code = render(&mut out, &mut err);
         out.flush().map(|()| code)
     });
-    let output = tokio::task::spawn_blocking(move || stdout.drain(out_reader));
-    let diag = tokio::task::spawn_blocking(move || stderr.drain(err_reader));
+    let output_scope = scope.clone();
+    let diagnostic_scope = scope.clone();
+    let output =
+        tokio::task::spawn_blocking(move || stdout.drain(out_reader, output_scope.as_ref()));
+    let diag =
+        tokio::task::spawn_blocking(move || stderr.drain(err_reader, diagnostic_scope.as_ref()));
     let done = async {
         match tokio::join!(producer, output, diag) {
             (Ok(Ok(code)), Ok(Ok(())), Ok(Ok(()))) => {

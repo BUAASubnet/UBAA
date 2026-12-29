@@ -117,6 +117,25 @@ pub struct Empty {}
 
 #[derive(serde::Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct ConfirmClear {
+    /// 确认清除 UI、CLI 和 MCP 共用的本机数据。
+    #[serde(default)]
+    confirm_clear: bool,
+}
+
+impl ConfirmClear {
+    fn require(self) -> Result<(), OpError> {
+        if !self.confirm_clear {
+            return Err(OpError::invalid(
+                "请确认清除共享数据并指定 --confirm-clear（confirm_clear=true）",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(serde::Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct WriteInput<T> {
     #[serde(flatten)]
     input: T,

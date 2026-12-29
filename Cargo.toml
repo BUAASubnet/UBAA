@@ -6,6 +6,7 @@ members = [
   "crates/ubaa_ai",
   "crates/ubaa_tools",
   "crates/ubaa_cli",
+  "crates/ubaa_runtime",
   "crates/ubaa_flutter_bridge",
   "crates/ubaa_test_support",
 ]

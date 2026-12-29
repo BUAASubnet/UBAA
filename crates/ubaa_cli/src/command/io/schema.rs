@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use ubaa_core::facade::{ConnectionMode, NetworkState};
 
-pub const CLI_JSON_SCHEMA_VERSION: u32 = 29;
+pub const CLI_JSON_SCHEMA_VERSION: u32 = 30;
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

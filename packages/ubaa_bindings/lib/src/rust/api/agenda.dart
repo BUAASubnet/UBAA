@@ -113,6 +113,21 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
     accountId: accountId,
   );
 
+  /// 在桌面登录或撤销事务后只允许同一代次打开和启停日程。
+  /// # Errors
+  /// 账号已更换或日程库失效时拒绝打开。
+  static Future<BridgeAgendaStore> openDesktop({
+    required String configDir,
+    required String accountId,
+    required String directory,
+    required PlatformInt64 generation,
+  }) => RustLib.instance.api.crateApiAgendaBridgeAgendaStoreOpenDesktop(
+    configDir: configDir,
+    accountId: accountId,
+    directory: directory,
+    generation: generation,
+  );
+
   /// 读取覆盖和删除标记。
   ///
   /// # Errors

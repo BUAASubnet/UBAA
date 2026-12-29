@@ -24,6 +24,7 @@ export 'src/rust/api/bhpan/models.dart';
 export 'src/rust/api/cache.dart';
 export 'src/rust/api/campus.dart';
 export 'src/rust/api/client.dart';
+export 'src/rust/api/desktop.dart';
 export 'src/rust/api/cloud_print.dart';
 export 'src/rust/api/dormitory.dart';
 export 'src/rust/api/finance.dart';

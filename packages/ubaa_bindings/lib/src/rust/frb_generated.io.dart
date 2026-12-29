@@ -24,6 +24,7 @@ import 'api/cache.dart';
 import 'api/campus.dart';
 import 'api/client.dart';
 import 'api/cloud_print.dart';
+import 'api/desktop.dart';
 import 'api/dormitory.dart';
 import 'api/finance.dart';
 import 'api/initialization.dart';
@@ -106,6 +107,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_BridgeClientPtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClientPtr;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_BridgeDesktopAccountsPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccountsPtr;
 
   CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_BridgeInteractiveLoginPtr => wire
@@ -231,6 +236,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeDesktopAccounts
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts(
+    dynamic raw,
+  );
+
+  @protected
   BridgeInteractiveLogin
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeInteractiveLogin(
     dynamic raw,
@@ -323,6 +334,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeClient
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeDesktopAccounts
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts(
     dynamic raw,
   );
 
@@ -425,6 +442,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeClient
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeDesktopAccounts
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts(
     dynamic raw,
   );
 
@@ -712,6 +735,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_box_autoadd_bridge_cgyy_submit_reservation_request(dynamic raw);
 
   @protected
+  BridgeDesktopCredential dco_decode_box_autoadd_bridge_desktop_credential(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeDesktopState dco_decode_box_autoadd_bridge_desktop_state(dynamic raw);
+
+  @protected
   BridgeError dco_decode_box_autoadd_bridge_error(dynamic raw);
 
   @protected
@@ -810,6 +841,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CampusArea dco_decode_box_autoadd_campus_area(dynamic raw);
+
+  @protected
+  CampusPreference dco_decode_box_autoadd_campus_preference(dynamic raw);
 
   @protected
   CaptchaFrame dco_decode_box_autoadd_captcha_frame(dynamic raw);
@@ -1126,6 +1160,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   YgdkSubmitTarget dco_decode_box_autoadd_ygdk_submit_target(dynamic raw);
 
   @protected
+  BridgeAccountMaterial dco_decode_bridge_account_material(dynamic raw);
+
+  @protected
   BridgeActionResult dco_decode_bridge_action_result(dynamic raw);
 
   @protected
@@ -1411,6 +1448,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCourseHubWeek dco_decode_bridge_course_hub_week(dynamic raw);
+
+  @protected
+  BridgeDesktopCredential dco_decode_bridge_desktop_credential(dynamic raw);
+
+  @protected
+  BridgeDesktopState dco_decode_bridge_desktop_state(dynamic raw);
 
   @protected
   BridgeDormitoryMeta dco_decode_bridge_dormitory_meta(dynamic raw);
@@ -2654,6 +2697,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeDesktopCredential? dco_decode_opt_box_autoadd_bridge_desktop_credential(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeDesktopState? dco_decode_opt_box_autoadd_bridge_desktop_state(
+    dynamic raw,
+  );
+
+  @protected
   BridgeError? dco_decode_opt_box_autoadd_bridge_error(dynamic raw);
 
   @protected
@@ -2740,6 +2793,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CampusArea? dco_decode_opt_box_autoadd_campus_area(dynamic raw);
+
+  @protected
+  CampusPreference? dco_decode_opt_box_autoadd_campus_preference(dynamic raw);
 
   @protected
   CaptchaFrame? dco_decode_opt_box_autoadd_captcha_frame(dynamic raw);
@@ -3734,6 +3790,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeDesktopAccounts
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeInteractiveLogin
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeInteractiveLogin(
     SseDeserializer deserializer,
@@ -3826,6 +3888,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeClient
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeDesktopAccounts
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts(
     SseDeserializer deserializer,
   );
 
@@ -3928,6 +3996,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeClient
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeDesktopAccounts
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts(
     SseDeserializer deserializer,
   );
 
@@ -4275,6 +4349,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeDesktopCredential sse_decode_box_autoadd_bridge_desktop_credential(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeDesktopState sse_decode_box_autoadd_bridge_desktop_state(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeError sse_decode_box_autoadd_bridge_error(SseDeserializer deserializer);
 
   @protected
@@ -4401,6 +4485,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CampusArea sse_decode_box_autoadd_campus_area(SseDeserializer deserializer);
+
+  @protected
+  CampusPreference sse_decode_box_autoadd_campus_preference(
+    SseDeserializer deserializer,
+  );
 
   @protected
   CaptchaFrame sse_decode_box_autoadd_captcha_frame(
@@ -4805,6 +4894,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   YgdkSubmitTarget sse_decode_box_autoadd_ygdk_submit_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAccountMaterial sse_decode_bridge_account_material(
     SseDeserializer deserializer,
   );
 
@@ -5224,6 +5318,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCourseHubWeek sse_decode_bridge_course_hub_week(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeDesktopCredential sse_decode_bridge_desktop_credential(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeDesktopState sse_decode_bridge_desktop_state(
     SseDeserializer deserializer,
   );
 
@@ -6789,6 +6893,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeDesktopCredential? sse_decode_opt_box_autoadd_bridge_desktop_credential(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeDesktopState? sse_decode_opt_box_autoadd_bridge_desktop_state(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeError? sse_decode_opt_box_autoadd_bridge_error(
     SseDeserializer deserializer,
   );
@@ -6897,6 +7011,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CampusArea? sse_decode_opt_box_autoadd_campus_area(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CampusPreference? sse_decode_opt_box_autoadd_campus_preference(
     SseDeserializer deserializer,
   );
 
@@ -8125,6 +8244,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts(
+    BridgeDesktopAccounts self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeInteractiveLogin(
     BridgeInteractiveLogin self,
     SseSerializer serializer,
@@ -8232,6 +8358,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
     BridgeClient self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts(
+    BridgeDesktopAccounts self,
     SseSerializer serializer,
   );
 
@@ -8351,6 +8484,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
     BridgeClient self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts(
+    BridgeDesktopAccounts self,
     SseSerializer serializer,
   );
 
@@ -8783,6 +8923,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_desktop_credential(
+    BridgeDesktopCredential self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_desktop_state(
+    BridgeDesktopState self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_bridge_error(
     BridgeError self,
     SseSerializer serializer,
@@ -8935,6 +9087,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_campus_area(
     CampusArea self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_campus_preference(
+    CampusPreference self,
     SseSerializer serializer,
   );
 
@@ -9406,6 +9564,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_ygdk_submit_target(
     YgdkSubmitTarget self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_account_material(
+    BridgeAccountMaterial self,
     SseSerializer serializer,
   );
 
@@ -9949,6 +10113,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_course_hub_week(
     BridgeCourseHubWeek self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_desktop_credential(
+    BridgeDesktopCredential self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_desktop_state(
+    BridgeDesktopState self,
     SseSerializer serializer,
   );
 
@@ -11974,6 +12150,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_desktop_credential(
+    BridgeDesktopCredential? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_desktop_state(
+    BridgeDesktopState? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_error(
     BridgeError? self,
     SseSerializer serializer,
@@ -12096,6 +12284,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_campus_area(
     CampusArea? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_campus_preference(
+    CampusPreference? self,
     SseSerializer serializer,
   );
 
@@ -13824,6 +14018,40 @@ class RustLibWire implements BaseWire {
       );
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClientPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccountsPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_ubaa_bindings_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccountsPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccountsPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_ubaa_bindings_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccounts =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeDesktopAccountsPtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void

@@ -1,4 +1,5 @@
 //! 命令账号、缓存和会话生命周期。
+mod accounts;
 mod cache;
 mod mail;
 mod materials;
@@ -53,6 +54,13 @@ struct Snapshot {
     guard: AccountFence,
 }
 impl Snapshot {
+    fn bind(tx: &mut Transaction<'_>, index: &AccountState) -> crate::vault::Result<Self> {
+        let mut snapshot = Self::new(index);
+        snapshot.guard = snapshot
+            .guard
+            .with_desktop_authority(tx.account_generation_directory(index.revision)?);
+        Ok(snapshot)
+    }
     fn new(index: &AccountState) -> Self {
         Self {
             owner: index.owner.clone(),
@@ -70,6 +78,12 @@ impl Snapshot {
     fn account(&self) -> Result<&Owner> {
         self.owner.as_ref().ok_or(Error::Conflict)
     }
+}
+
+/// 提交已核验的命令登录时，由调用者明确选择的本地操作。
+pub struct LoginOptions {
+    pub clear_previous: bool,
+    pub credential: Option<Credential>,
 }
 
 /// 一次命令持有一个固定快照。只有显式登录和退出能替换它。
@@ -98,9 +112,10 @@ impl Session {
         tokio::task::spawn_blocking(move || {
             let current = || (session.current)();
             session.snapshot = session.vault.coordinate_while(current, |tx| {
-                Ok(materials::load(tx, &session.root)?
+                materials::load(tx, &session.root)?
                     .as_ref()
-                    .map(Snapshot::new))
+                    .map(|index| Snapshot::bind(tx, index))
+                    .transpose()
             })?;
             Ok(session)
         })
@@ -125,19 +140,25 @@ impl Session {
             .as_ref()
             .is_some_and(|s| s.guard.retains_session())
     }
-    pub(crate) fn revision(&self) -> Option<u64> {
+    /// 提醒驻留的桌面宿主重新读取本地账号和数据。通知本身不签发任何许可。
+    pub fn notify_change(&self) {
+        self.vault.notify_change();
+    }
+
+    #[must_use]
+    pub fn revision(&self) -> Option<u64> {
         self.snapshot.as_ref().map(|s| s.revision)
     }
 
-    pub(crate) fn same_binding(&self, other: &Self) -> bool {
+    #[must_use]
+    pub fn same_binding(&self, other: &Self) -> bool {
         let key = |s: &Snapshot| (s.revision, s.mail_revision, s.campus_preference);
         self.snapshot.as_ref().map(key) == other.snapshot.as_ref().map(key)
     }
 
-    pub(crate) async fn save_campus(
-        &self,
-        preference: ubaa_core::facade::CampusPreference,
-    ) -> Result<()> {
+    /// # Errors
+    /// 账号发生变化或安全存储不可用时拒绝更新偏好。
+    pub async fn save_campus(&self, preference: ubaa_core::facade::CampusPreference) -> Result<()> {
         self.transaction(move |tx, state| {
             state.campus_preference = Some(preference);
             materials::save(tx, state)
@@ -145,15 +166,24 @@ impl Session {
         .await
     }
 
-    pub(crate) async fn reopen(&self) -> Result<Self> {
+    /// # Errors
+    /// 无法从同一资料目录签发新快照时失败。
+    pub async fn reopen(&self) -> Result<Self> {
         let current = self.current.clone();
         Self::open(self.root.clone(), self.vault.clone(), move || current()).await
     }
 
-    pub(crate) fn controlled(&self, control: crate::command::CommandControl) -> Self {
+    /// # Errors
+    /// 登录状态已变化或操作被撤销时拒绝交付。
+    pub async fn check_current(&self) -> Result<()> {
+        self.transaction(|_, _| Ok(())).await
+    }
+
+    #[must_use]
+    pub fn controlled(&self, valid: impl Fn() -> bool + Send + Sync + 'static) -> Self {
         let current = self.current.clone();
         Self {
-            current: Arc::new(move || current() && control.check().is_ok()),
+            current: Arc::new(move || current() && valid()),
             ..self.clone()
         }
     }
@@ -199,24 +229,26 @@ impl Session {
     /// 只接受当前客户端显式登录签发的一次性身份。
     /// # Errors
     /// 身份过期、登录期间切号、材料写入或本机激活失败时返回错误。
-    pub async fn register(&mut self, client: Arc<UbaaClient>, clear_previous: bool) -> Result<()> {
+    pub async fn register(&mut self, client: Arc<UbaaClient>, options: LoginOptions) -> Result<()> {
         let identity = client.take_verified_login_identity()?;
         let username = client.validate_login_identity(&identity)?;
         let issuer = client.clone();
-        self.register_candidate(&client, username, clear_previous, move || {
+        self.register_candidate(&client, username, options, move || {
             issuer.consume_login_identity(&identity)
         })
         .await
     }
 
     // 交互入口在 Core 内校验各路线身份，只接受这次继续操作直接返回的学号。
-    pub(crate) async fn finish_interactive(
+    /// # Errors
+    /// 登录未完成、身份失效或未经确认切号时拒绝登记。
+    pub async fn finish_interactive(
         &mut self,
         client: &UbaaClient,
         handle: &ubaa_core::facade::InteractiveLoginHandle,
         route: ubaa_core::facade::ConnectionMode,
         pin: bool,
-        clear_previous: bool,
+        options: LoginOptions,
     ) -> Result<ubaa_core::facade::LoginOutcome> {
         let outcome = client
             .continue_interactive_login_for_host(handle, route, pin)
@@ -231,7 +263,7 @@ impl Session {
             .to_owned();
         let login = handle.clone();
         let result = self
-            .register_candidate(client, username, clear_previous, move || {
+            .register_candidate(client, username, options, move || {
                 if login.is_active() {
                     Ok(())
                 } else {
@@ -250,16 +282,16 @@ impl Session {
         &mut self,
         client: &UbaaClient,
         username: String,
-        clear_previous: bool,
+        options: LoginOptions,
         consume: impl FnOnce() -> ubaa_core::facade::Result<()> + Send + 'static,
     ) -> Result<()> {
-        if !clear_previous
+        if !options.clear_previous
             && self
                 .username()
                 .is_some_and(|owner| !owner.eq_ignore_ascii_case(&username))
         {
             return Err(Error::Client(UbaaError::invalid_input(
-                "当前设置保留原账号的本机数据，无法切换账号",
+                "切号将清除原账号的日程、缓存、助手数据、偏好和凭据，请确认后指定 --clear-previous（clear_previous=true）",
             )));
         }
         let root = self.root.clone();
@@ -272,9 +304,13 @@ impl Session {
                 {
                     materials::clear(tx, &root, index)?;
                 }
-                materials::register(tx, index, &username)?;
+                materials::register(tx, &root, index, &username)?;
+                if let Some(mut credential) = options.credential {
+                    credential.username = username;
+                    accounts::save_credential(tx, &credential)?;
+                }
                 materials::save(tx, index)?;
-                Ok(Snapshot::new(index))
+                Snapshot::bind(tx, index)
             })
             .await?;
         self.replace_snapshot(snapshot);
@@ -290,7 +326,7 @@ impl Session {
                     return Err(crate::vault::Error::InvalidInput);
                 }
                 materials::clear(tx, &root, state)?;
-                Ok(Snapshot::new(state))
+                Snapshot::bind(tx, state)
             })
             .await?;
         self.replace_snapshot(snapshot);
@@ -303,14 +339,10 @@ impl Session {
         let (revoked, owner) = self
             .transaction(|tx, index| {
                 let owner = index.owner.clone();
-                if let Some(owner) = &owner {
-                    tx.delete(&format!("mail-credential.{}", owner.data_id))?;
-                }
-                index.revoke()?;
-                index.campus_preference = None;
+                materials::revoke(tx, index)?;
 
                 materials::save(tx, index)?;
-                Ok((Snapshot::new(index), owner))
+                Ok((Snapshot::bind(tx, index)?, owner))
             })
             .await?;
         self.replace_snapshot(revoked.clone());
@@ -327,6 +359,8 @@ pub struct Logout {
     cleanup: Snapshot,
 }
 
+pub use accounts::{AccountMaterial, DesktopAccounts, DesktopState, ReconcileError};
 pub use cache::Binding;
+pub use materials::Credential;
 
 pub use recovery::ClientLease;

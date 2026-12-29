@@ -5,13 +5,21 @@ use security_framework::passwords::{
 use security_framework_sys::base::errSecItemNotFound;
 use zeroize::Zeroizing;
 
-const SERVICE: &str = "cn.edu.ubaa.cli.vault";
+pub(super) struct Keychain(&'static str);
 
-pub(super) struct Keychain;
+impl Keychain {
+    pub(super) fn new(cli_layout: bool) -> Self {
+        Self(if cli_layout {
+            "cn.edu.ubaa.cli.vault"
+        } else {
+            "flutter_secure_storage_service"
+        })
+    }
+}
 
 impl Backend for Keychain {
     fn read(&self, key: &str) -> Result<Option<Zeroizing<String>>> {
-        match get_generic_password(SERVICE, key) {
+        match get_generic_password(self.0, key) {
             Ok(bytes) => {
                 let data = Zeroizing::new(bytes);
                 let text = std::str::from_utf8(&data).map_err(|_| Error::Unavailable)?;
@@ -23,11 +31,11 @@ impl Backend for Keychain {
     }
 
     fn write(&self, key: &str, value: &str) -> Result<()> {
-        set_generic_password(SERVICE, key, value.as_bytes()).map_err(|_| Error::Unavailable)
+        set_generic_password(self.0, key, value.as_bytes()).map_err(|_| Error::Unavailable)
     }
 
     fn delete(&self, key: &str) -> Result<()> {
-        match delete_generic_password(SERVICE, key) {
+        match delete_generic_password(self.0, key) {
             Ok(()) => Ok(()),
             Err(error) if error.code() == errSecItemNotFound => Ok(()),
             Err(_) => Err(Error::Unavailable),

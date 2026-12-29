@@ -1,3 +1,4 @@
+mod desktop;
 use super::UbaaClient;
 use crate::error::{Result, UbaaError};
 use crate::transport::CancellationToken;
@@ -13,6 +14,7 @@ pub struct AccountFence {
     revoked: CancellationToken,
     retain_session: bool,
     account_identity: Option<Arc<str>>,
+    desktop: Option<Arc<desktop::Authority>>,
 }
 
 impl AccountFence {
@@ -29,7 +31,21 @@ impl AccountFence {
             revoked: CancellationToken::new(),
             retain_session: true,
             account_identity: None,
+            desktop: None,
         }
+    }
+
+    /// 本机撤销事务成功后只能清理紧随本账号的撤销代次。同号重登也会中止清理。
+    #[must_use]
+    pub fn logout_fence(&self, epoch: Arc<AtomicU64>, local_generation: u64) -> Self {
+        let mut next = Self::from_epoch(epoch, local_generation).with_session_retention(false);
+        next.desktop = self.desktop.as_ref().map(|authority| {
+            Arc::new(desktop::Authority::new(
+                authority.directory.clone(),
+                self.expected.saturating_add(1),
+            ))
+        });
+        next
     }
 
     pub fn revoke(&self) {
@@ -46,13 +62,30 @@ impl AccountFence {
     /// # Errors
     /// 账号已撤销或客户端已切换代次时拒绝操作。
     pub fn check(&self) -> Result<()> {
+        self.acquire().map(drop)
+    }
+
+    /// 由系统安全存储事务签发。文件只用于撤销旧代次，不能据此登录。
+    #[must_use]
+    pub fn with_desktop_authority(mut self, directory: std::path::PathBuf) -> Self {
+        self.desktop = Some(Arc::new(desktop::Authority::new(directory, self.expected)));
+        self
+    }
+
+    /// # Errors
+    /// 持有本地读锁到同步操作完成，跨网络等待前必须释放。
+    pub fn acquire(&self) -> Result<Option<std::fs::File>> {
         let reason = if self.revoked.is_cancelled() {
             "shared_authority_revoked"
         } else if self.epoch.load(Ordering::Acquire) != self.expected {
             self.revoke();
             "shared_generation_changed"
         } else {
-            return Ok(());
+            return self
+                .desktop
+                .as_ref()
+                .map(|desktop| desktop.acquire(self))
+                .transpose();
         };
         Err(UbaaError::shared_account_conflict().with_diagnostic("shared_account", reason))
     }
@@ -66,7 +99,7 @@ impl AccountFence {
     /// # Errors
     /// 执行本地操作前检查代次，失效时返回账号冲突。
     pub fn with_current<T>(&self, operation: impl FnOnce() -> T) -> Result<T> {
-        self.check()?;
+        let _permit = self.acquire()?;
         Ok(operation())
     }
 

@@ -3,7 +3,7 @@ mod interactive;
 mod service;
 
 use super::{Empty, OpError, OpRegistry, OpSuccess, OperationContext};
-use crate::session::Binding;
+use crate::session::{Binding, Credential, LoginOptions};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -14,9 +14,9 @@ use ubaa_core::facade::{
 
 pub fn register(r: &mut OpRegistry) {
     define_op!(r;
-        auth.login, ["auth", "login"], "双路线登录，默认切号时清除原账号本机数据", Auth, true, None, login;
+        auth.login, ["auth", "login"], "登录共享账号。切号须显式确认清除原账号的本机数据", Auth, true, None, login;
         auth.status, ["auth", "status"], "查询当前登录状态和双路线认证结果", SchoolReadNoRetry, false, None, status;
-        auth.logout, ["auth", "logout"], "退出账号，可同时清除本机数据", Auth, true, None, logout;
+        auth.logout, ["auth", "logout"], "退出共享账号。只有明确确认后才清除全部本机账号数据", Auth, true, None, logout;
         auth.reauth_ibuaa, ["auth", "reauth-ibuaa"], "重新认证当前账号的 i 北航会话", Auth, true, None, reauth;
         auth.interactive.prepare, ["auth", "interactive", "prepare"], "准备交互登录，返回会话标识和两条路线的验证码", Auth, false, None, interactive::prepare;
         auth.interactive.refresh_captcha, ["auth", "interactive", "refresh-captcha"], "刷新指定路线验证码", Auth, false, None, interactive::refresh;
@@ -38,19 +38,41 @@ pub fn register(r: &mut OpRegistry) {
 
 type Context = Arc<OperationContext>;
 type Output<T> = Result<OpSuccess<T>, OpError>;
-const fn default_clear() -> bool {
-    true
-}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct Login {
+struct LoginArgs {
     username: String,
     password: String,
-    #[serde(default = "default_clear")]
+    /// 在共享系统安全存储中记住密码，默认只登记会话。
+    #[serde(default)]
+    remember_password: bool,
+    /// 允许凭据用于会话失效后的自动登录，须同时选择记住密码。
+    #[serde(default)]
+    auto_login: bool,
+    /// 确认切换账号并清除原账号在 UI、CLI 和 MCP 共用的全部本机数据，默认关闭。
+    #[serde(default)]
     clear_previous: bool,
 }
-async fn login(ctx: Context, input: Login) -> Output<LoginOutcome> {
+fn login_credential(
+    username: &str,
+    password: &str,
+    remember: bool,
+    auto_login: bool,
+) -> Result<Option<Credential>, OpError> {
+    if auto_login && !remember {
+        return Err(OpError::invalid(
+            "自动登录须同时指定 --remember-password（remember_password=true）",
+        ));
+    }
+    Ok(remember.then(|| Credential {
+        username: username.to_owned(),
+        password: zeroize::Zeroizing::new(password.to_owned()),
+        auto_login,
+    }))
+}
+
+async fn login(ctx: Context, input: LoginArgs) -> Output<LoginOutcome> {
     if input.username.trim().is_empty() || input.password.is_empty() {
         return Err(OpError::invalid("用户名和密码不能为空"));
     }
@@ -59,6 +81,15 @@ async fn login(ctx: Context, input: Login) -> Output<LoginOutcome> {
     let _lease = session.listen(client.clone(), false);
     client.check_school_requests()?;
     client.begin_login_candidate()?;
+    let options = LoginOptions {
+        clear_previous: input.clear_previous,
+        credential: login_credential(
+            &input.username,
+            &input.password,
+            input.remember_password,
+            input.auto_login,
+        )?,
+    };
     let credentials = DualLoginInput {
         username: input.username,
         password: SecretValue::new(input.password),
@@ -73,7 +104,7 @@ async fn login(ctx: Context, input: Login) -> Output<LoginOutcome> {
             &client,
             &mut session,
             credentials,
-            input.clear_previous,
+            options,
             prompt,
         ))
         .await?;
@@ -95,7 +126,7 @@ async fn login(ctx: Context, input: Login) -> Output<LoginOutcome> {
             ..OpSuccess::new(outcome)
         });
     }
-    session.register(client, input.clear_previous).await?;
+    session.register(client, options).await?;
     ctx.record_session(&session);
     Ok(OpSuccess::new(outcome))
 }
@@ -129,18 +160,29 @@ async fn status(ctx: Context, _: Empty) -> Output<Status> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Logout {
+    /// 一并清除当前共享账号的全部本机数据，需要同时确认。
     #[serde(default)]
     clear_data: bool,
+    /// 确认永久删除共享的日程、缓存、助手数据、偏好及凭据。
+    #[serde(default)]
+    confirm_clear: bool,
 }
 async fn logout(ctx: Context, input: Logout) -> Output<()> {
+    if input.clear_data != input.confirm_clear {
+        return Err(OpError::invalid(
+            "清除共享账号数据必须同时指定 --clear-data 和 --confirm-clear，普通退出请省略两项",
+        ));
+    }
     let mut session = ctx.session().await?;
     let logout = session.revoke().await?;
     ctx.interactive().clear();
     let client = ctx.client()?;
     let _lease = session.listen(client.clone(), false);
     let cleanup = logout.prepare(&client).await;
-    session.transaction(|_, _| Ok(())).await?;
+    session.check_current().await?;
     let result = Box::pin(client.logout_and_wait()).await;
+    // 失活仍会保留 SQLite 连接。Windows 删除数据库前必须先释放本次清理的句柄。
+    client.unbind_repository();
     cleanup?;
     if input.clear_data && session.username().is_some() {
         session.clear_local().await?;
@@ -233,8 +275,11 @@ async fn usage(ctx: Context, _: Empty) -> Output<Usage> {
 struct Clear {
     #[serde(default)]
     include_business_session: bool,
+    #[serde(flatten)]
+    confirmation: super::ConfirmClear,
 }
 async fn clear(ctx: Context, input: Clear) -> Output<()> {
+    input.confirmation.require()?;
     let bound = ctx.bind_online(Binding::Read).await?;
     bound.client.clear_cache()?;
     if input.include_business_session {

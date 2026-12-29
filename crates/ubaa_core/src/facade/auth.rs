@@ -563,7 +563,7 @@ impl UbaaClient {
                 .session_store_lock
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            super::AccountFence::check_delivery(cleanup)?;
+            let _permit = cleanup.map(super::AccountFence::acquire).transpose()?;
             self.clear_runtime_memory();
             for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
                 if let Ok(mut workflow) = self.auth_tree.l1_gate(route).workflow.try_lock() {

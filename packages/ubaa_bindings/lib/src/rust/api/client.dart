@@ -27,7 +27,7 @@ import 'sensitive.dart';
 import 'write.dart';
 import 'write/signin.dart';
 
-// These functions are ignored because they are not marked as `pub`: `account_fence`, `begin_logout`, `current_client`, `end_local_session`, `expected_identity`, `from_core_at`, `from_core`, `from_routed`, `invalidate_generation`, `local_cache`, `local_diagnostic`, `local`, `login_without_handle`, `parse_l0b_request_id`, `with_diagnostic`
+// These functions are ignored because they are not marked as `pub`: `account_fence`, `begin_logout`, `bind_generation`, `current_client`, `end_local_session`, `expected_identity`, `from_core_at`, `from_core`, `from_routed`, `invalidate_generation`, `local_cache`, `local_diagnostic`, `local`, `login_without_handle`, `parse_l0b_request_id`, `with_diagnostic`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `LogoutFence`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
@@ -118,6 +118,15 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required PlatformInt64 generation,
     required bool retainSession,
     String? expectedDiagnosticsUsername,
+  });
+
+  /// # Errors
+  /// 仅绑定安全存储已签发的桌面代次，失效时不激活会话。
+  void bindDesktopGeneration({
+    required PlatformInt64 generation,
+    required bool retainSession,
+    required String expectedDiagnosticsUsername,
+    required String directory,
   });
 
   /// 为当前账号绑定平台安全存储提供的密钥。两个参数均为空时解除绑定。
@@ -606,6 +615,26 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// # Errors
   /// 已销毁、路线或会话无效时返回安全错误。
   Future<BridgeCgyyLockDisplayLease> openCgyyLockDisplay();
+
+  /// 冷启动期间也保护 SQLite 打开、迁移与快照读取，过期密钥不能重建已清除的库。
+  ///
+  /// # Errors
+  /// 桌面代次失效或离线基线不可用时返回初始化错误。
+  static (BridgeClient, BridgeBootstrapSnapshot) openDesktopAccount({
+    required String configDir,
+    required String accountId,
+    required String expectedIdentity,
+    required List<int> cacheKey,
+    required String directory,
+    required PlatformInt64 generation,
+  }) => RustLib.instance.api.crateApiClientBridgeClientOpenDesktopAccount(
+    configDir: configDir,
+    accountId: accountId,
+    expectedIdentity: expectedIdentity,
+    cacheKey: cacheKey,
+    directory: directory,
+    generation: generation,
+  );
 
   /// 解析签到二维码供宿主对照当前课程。
   ///

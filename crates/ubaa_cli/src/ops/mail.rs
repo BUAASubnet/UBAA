@@ -57,7 +57,8 @@ async fn status(ctx: Context, _: Empty) -> Output<MailBindingStatus> {
     Ok(OpSuccess::new(bound.client.mail_binding_status()))
 }
 
-async fn clear(ctx: Context, _: Empty) -> Output<MailBindingStatus> {
+async fn clear(ctx: Context, input: super::ConfirmClear) -> Output<MailBindingStatus> {
+    input.require()?;
     let bound = ctx.bind_online(Binding::Read).await?;
     let status = bound.session.clear_mail(&bound.client).await?;
     Ok(OpSuccess::new(status))

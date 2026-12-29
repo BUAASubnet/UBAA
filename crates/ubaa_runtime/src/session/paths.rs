@@ -28,19 +28,22 @@ impl Session {
 pub(super) fn open_desktop(explicit: Option<&Path>) -> Result<(PathBuf, Vault)> {
     let root = Session::config_directory(explicit)?;
     let default = default_directory()?;
-    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-    let vault = Vault::desktop(&default)?;
-    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
-    let vault = Vault::desktop(&root)?;
-    if root == default
-        || root
-            .canonicalize()
-            .is_ok_and(|actual| default.canonicalize().is_ok_and(|path| path == actual))
-    {
+    let shared = same_directory(&root, &default);
+    let legacy = legacy_cli_directory()?;
+    // 默认目录必须与 Flutter 一致。旧 CLI 默认目录与自定义目录保持可显式访问。
+    let vault = Vault::desktop(if shared { &default } else { &root }, !shared)?;
+    if shared || same_directory(&root, &legacy) {
         return Ok((root, vault));
     }
     let vault = profile(vault, &root)?;
     Ok((root, vault))
+}
+
+fn same_directory(left: &Path, right: &Path) -> bool {
+    left == right
+        || left
+            .canonicalize()
+            .is_ok_and(|actual| right.canonicalize().is_ok_and(|path| path == actual))
 }
 
 pub(super) fn profile(vault: Vault, root: &Path) -> Result<Vault> {
@@ -81,39 +84,95 @@ fn absolute(root: PathBuf) -> Result<PathBuf> {
         Err(Error::Material)
     }
 }
-#[cfg(target_os = "macos")]
 fn default_directory() -> Result<PathBuf> {
+    let data = data_home()?;
+    #[cfg(windows)]
+    return Ok(data.join("cn.edu.ubaa/UBAA/UBAA"));
+    #[cfg(target_os = "macos")]
+    return choose_directory(
+        data.join("Library/Application Support/cn.edu.ubaa/UBAA"),
+        data.join(
+            "Library/Containers/cn.edu.ubaa/Data/Library/Application Support/cn.edu.ubaa/UBAA",
+        ),
+    );
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+    return linux_directory(&data);
+    #[cfg(not(any(
+        windows,
+        target_os = "macos",
+        all(target_os = "linux", not(target_env = "ohos"))
+    )))]
+    Err(Error::Material)
+}
+
+fn legacy_cli_directory() -> Result<PathBuf> {
+    let data = data_home()?;
+    #[cfg(windows)]
+    return Ok(data.join("cn.edu.ubaa/ubaa-cli"));
+    #[cfg(target_os = "macos")]
+    return Ok(data.join("Library/Application Support/cn.edu.ubaa.cli"));
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+    return Ok(data.join("cn.edu.ubaa.cli"));
+    #[cfg(not(any(
+        windows,
+        target_os = "macos",
+        all(target_os = "linux", not(target_env = "ohos"))
+    )))]
+    Err(Error::Material)
+}
+
+#[cfg(any(
+    test,
+    target_os = "macos",
+    all(target_os = "linux", not(target_env = "ohos"))
+))]
+fn choose_directory(current: PathBuf, legacy: PathBuf) -> Result<PathBuf> {
+    let exists = |path: &Path| path.try_exists().map_err(|_| Error::Material);
+    Ok(if !exists(&current)? && exists(&legacy)? {
+        legacy
+    } else {
+        current
+    })
+}
+
+#[cfg(any(test, all(target_os = "linux", not(target_env = "ohos"))))]
+fn linux_directory(data: &Path) -> Result<PathBuf> {
+    choose_directory(
+        data.join("cn.edu.ubaa/UBAA"),
+        data.join("ubaa_flutter/UBAA"),
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn data_home() -> Result<PathBuf> {
     Ok(crate::vault::user_data_root()?)
 }
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-fn default_directory() -> Result<PathBuf> {
-    let data = if let Some(path) = std::env::var_os("XDG_DATA_HOME").filter(|s| !s.is_empty()) {
-        absolute(path.into())?
+fn data_home() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("XDG_DATA_HOME").filter(|s| !s.is_empty()) {
+        absolute(path.into())
     } else {
-        crate::vault::user_data_root()?
-    };
-    Ok(linux_directory(&data))
-}
-#[cfg(any(test, all(target_os = "linux", not(target_env = "ohos"))))]
-fn linux_directory(data: &Path) -> PathBuf {
-    data.join("cn.edu.ubaa.cli")
+        Ok(crate::vault::user_data_root()?)
+    }
 }
 #[cfg(windows)]
-fn default_directory() -> Result<PathBuf> {
+fn data_home() -> Result<PathBuf> {
     use winsafe::{
         SHGetKnownFolderPath,
         co::{KF, KNOWNFOLDERID},
     };
-    let roaming = SHGetKnownFolderPath(&KNOWNFOLDERID::RoamingAppData, KF::DEFAULT, None)
-        .map_err(|_| Error::Material)?;
-    absolute(PathBuf::from(roaming).join("cn.edu.ubaa/ubaa-cli"))
+    absolute(
+        SHGetKnownFolderPath(&KNOWNFOLDERID::RoamingAppData, KF::DEFAULT, None)
+            .map_err(|_| Error::Material)?
+            .into(),
+    )
 }
 #[cfg(not(any(
     target_os = "macos",
     all(target_os = "linux", not(target_env = "ohos")),
     windows
 )))]
-fn default_directory() -> Result<PathBuf> {
+fn data_home() -> Result<PathBuf> {
     Err(Error::Material)
 }
 
@@ -122,11 +181,19 @@ mod tests {
     use super::{linux_directory, resolve};
     use ubaa_test_support::test_temp_dir;
     #[test]
-    fn 独立目录不受图形端安装影响() {
+    fn 默认资料沿用图形端并兼容旧目录() {
         let home = test_temp_dir("cli_home").unwrap();
         let data = home.join(".local/share");
         std::fs::create_dir_all(data.join("ubaa_flutter/UBAA")).unwrap();
-        assert_eq!(linux_directory(&data), data.join("cn.edu.ubaa.cli"));
+        assert_eq!(
+            linux_directory(&data).unwrap(),
+            data.join("ubaa_flutter/UBAA")
+        );
+        std::fs::create_dir_all(data.join("cn.edu.ubaa/UBAA")).unwrap();
+        assert_eq!(
+            linux_directory(&data).unwrap(),
+            data.join("cn.edu.ubaa/UBAA")
+        );
         assert!(resolve(Some(std::path::Path::new("relative")), None).is_err());
         let configured = format!("  {}  ", data.display());
         assert_eq!(resolve(None, Some(&configured)).unwrap(), data);

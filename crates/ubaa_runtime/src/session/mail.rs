@@ -12,31 +12,36 @@ struct Credential {
     aliases: Vec<String>,
 }
 
-fn key(state: &AccountState) -> crate::vault::Result<String> {
+fn key(state: &AccountState, expected: u64) -> crate::vault::Result<String> {
+    if state.mail_revision != expected {
+        return Err(Error::InvalidInput);
+    }
     let owner = state
         .active()
         .filter(|_| state.can_restore)
         .ok_or(Error::InvalidInput)?;
-    Ok(format!("mail-credential.{}", owner.data_id))
+    Ok(format!("mail-credential.v1.{}", owner.data_id))
 }
 
 // 在同一把 Vault 锁下先发布代次。凭据写入失败时，长驻客户端也会重新读取实际保存的材料。
-fn advance(
+pub(super) fn advance(
     tx: &mut crate::vault::Transaction<'_>,
     state: &mut AccountState,
 ) -> crate::vault::Result<()> {
     state.mail_revision = state
         .mail_revision
         .checked_add(1)
+        .filter(|value| i64::try_from(*value).is_ok())
         .ok_or(Error::Unavailable)?;
     super::materials::save(tx, state)
 }
 
 impl Session {
     pub(super) async fn restore_mail(&self, client: &UbaaClient) -> Result<()> {
+        let expected = self.bound()?.mail_revision;
         let saved: Option<Credential> = self
-            .transaction(|tx, state| {
-                tx.read(&key(state)?)?
+            .transaction(move |tx, state| {
+                tx.read(&key(state, expected)?)?
                     .map(|raw| serde_json::from_str(&raw).map_err(|_| Error::Unavailable))
                     .transpose()
             })
@@ -53,8 +58,9 @@ impl Session {
     pub async fn save_mail_aliases(&self, status: &MailBindingStatus) -> Result<()> {
         let email = status.email.clone().ok_or(super::Error::Conflict)?;
         let aliases = status.aliases.clone();
+        let expected = self.bound()?.mail_revision;
         self.transaction(move |tx, state| {
-            let key = key(state)?;
+            let key = key(state, expected)?;
             let raw = tx.read(&key)?.ok_or(Error::InvalidInput)?;
             let mut saved: Credential =
                 serde_json::from_str(&raw).map_err(|_| Error::Unavailable)?;
@@ -70,16 +76,22 @@ impl Session {
         .await
     }
 
-    pub(crate) async fn clear_mail(&self, client: &UbaaClient) -> Result<MailBindingStatus> {
-        self.transaction(|tx, state| {
+    /// # Errors
+    /// 账号状态已变化或无法清除材料、内存绑定时失败。
+    pub async fn clear_mail(&self, client: &UbaaClient) -> Result<MailBindingStatus> {
+        let expected = self.bound()?.mail_revision;
+        self.transaction(move |tx, state| {
+            let key = key(state, expected)?;
             advance(tx, state)?;
-            tx.delete(&key(state)?)
+            tx.delete(&key)
         })
         .await?;
         Ok(client.clear_mail_credential()?)
     }
 
-    pub(crate) async fn bind_mail(
+    /// # Errors
+    /// 邮箱校验失败、账号变化或无法保存凭据时失败。
+    pub async fn bind_mail(
         &self,
         client: &UbaaClient,
         email: String,
@@ -93,11 +105,13 @@ impl Session {
             password,
             aliases: status.aliases.clone(),
         };
+        let expected = self.bound()?.mail_revision;
         self.transaction(move |tx, state| {
+            let key = key(state, expected)?;
             let raw =
                 Zeroizing::new(serde_json::to_string(&saved).map_err(|_| Error::Unavailable)?);
             advance(tx, state)?;
-            tx.write(&key(state)?, &raw)
+            tx.write(&key, &raw)
         })
         .await?;
         Ok(status)

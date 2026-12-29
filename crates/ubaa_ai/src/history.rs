@@ -56,6 +56,25 @@ struct Database {
     drafts: HashMap<String, String>,
 }
 
+// 账号变更必须等待本地数据库操作完成，网络调用不持有这两把锁。
+struct DatabaseGuard<'a> {
+    db: MutexGuard<'a, Database>,
+    _permit: Option<std::fs::File>,
+}
+
+impl std::ops::Deref for DatabaseGuard<'_> {
+    type Target = Database;
+    fn deref(&self) -> &Database {
+        &self.db
+    }
+}
+
+impl std::ops::DerefMut for DatabaseGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Database {
+        &mut self.db
+    }
+}
+
 // 同一个库的所有活跃句柄共享首轮草稿，另一句柄的删除和清空也能阻止迟到提交。
 type OpenDatabases = HashMap<PathBuf, Weak<Mutex<Database>>>;
 static OPEN: LazyLock<Mutex<OpenDatabases>> = LazyLock::new(Mutex::default);
@@ -93,16 +112,26 @@ impl History {
     }
 
     #[must_use]
+    pub fn with_account_fence(mut self, fence: ubaa_core::facade::AccountFence) -> Self {
+        self.1 = fence;
+        self
+    }
+
+    #[must_use]
     pub fn account_fence(&self) -> &ubaa_core::facade::AccountFence {
         &self.1
     }
 
-    fn db(&self) -> Result<MutexGuard<'_, Database>, AiError> {
+    fn db(&self) -> Result<DatabaseGuard<'_>, AiError> {
         let db = self.0.lock().map_err(|_| AiError::History)?;
-        self.account_fence()
-            .check()
+        let permit = self
+            .account_fence()
+            .acquire()
             .map_err(|_| AiError::Cancelled)?;
-        Ok(db)
+        Ok(DatabaseGuard {
+            db,
+            _permit: permit,
+        })
     }
 
     /// 预建对话。首轮成功前只在活跃句柄中保留标题，可用同一 ID 重试。

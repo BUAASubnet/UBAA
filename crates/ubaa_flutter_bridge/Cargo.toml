@@ -32,6 +32,9 @@ zeroize.workspace = true
 jni.workspace = true
 rustls-platform-verifier.workspace = true
 
+[target.'cfg(any(target_os = "macos", windows, all(target_os = "linux", not(target_env = "ohos"))))'.dependencies]
+ubaa-runtime = { path = "../ubaa_runtime" }
+
 [dev-dependencies]
 ubaa-core = { path = "../ubaa_core", features = ["test-support"] }
 ubaa-tools = { path = "../ubaa_tools", features = ["test-support"] }

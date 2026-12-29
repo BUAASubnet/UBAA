@@ -1,4 +1,4 @@
-use super::{Context, OpError, OpSuccess, Output, default_clear};
+use super::{Context, OpError, OpSuccess, Output};
 use crate::ops::context::InteractiveLoginEntry as Entry;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use schemars::JsonSchema;
@@ -33,9 +33,16 @@ struct CaptchaInput {
 pub(super) struct Submit {
     session_id: String,
     password: String,
+    /// 在共享系统安全存储中记住密码，默认只登记会话。
+    #[serde(default)]
+    remember_password: bool,
+    /// 允许凭据用于会话失效后的自动登录，须同时选择记住密码。
+    #[serde(default)]
+    auto_login: bool,
     #[serde(default)]
     answers: Vec<CaptchaInput>,
-    #[serde(default = "default_clear")]
+    /// 确认切换账号并清除原账号在 UI、CLI 和 MCP 共用的全部本机数据，默认关闭。
+    #[serde(default)]
     clear_previous: bool,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -45,7 +52,8 @@ pub(super) struct Continue {
     route: ConnectionMode,
     #[serde(default)]
     pin_ready_route: bool,
-    #[serde(default = "default_clear")]
+    /// 确认切换账号并清除原账号在 UI、CLI 和 MCP 共用的全部本机数据，默认关闭。
+    #[serde(default)]
     clear_previous: bool,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -149,6 +157,7 @@ pub(super) async fn prepare(ctx: Context, input: Prepare) -> Output<Progress> {
         cancellation,
         username: input.username,
         challenges: std::sync::Mutex::default(),
+        credential: std::sync::Mutex::default(),
         revision: session.revision(),
     });
     let outcome = Box::pin(entry.client.prepare_interactive_login_for(&entry.handle)).await?;
@@ -192,6 +201,12 @@ pub(super) async fn submit(ctx: Context, input: Submit) -> Output<Progress> {
             })
             .collect::<Result<Vec<_>, OpError>>()?
     };
+    let credential = super::login_credential(
+        &entry.username,
+        &input.password,
+        input.remember_password,
+        input.auto_login,
+    )?;
     let credentials = DualLoginInput {
         username: entry.username.clone(),
         password: SecretValue::new(input.password),
@@ -202,6 +217,12 @@ pub(super) async fn submit(ctx: Context, input: Submit) -> Output<Progress> {
         answers,
     ))
     .await?;
+    if outcome.readiness != LoginReadiness::NoneReady {
+        *entry
+            .credential
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = credential;
+    }
     let ready = outcome.readiness == LoginReadiness::AllReady;
     if ready {
         complete(
@@ -226,8 +247,17 @@ async fn complete(
     clear: bool,
 ) -> Result<LoginOutcome, OpError> {
     let mut session = ctx.session().await?;
+    let options = super::LoginOptions {
+        clear_previous: clear,
+        credential: entry
+            .credential
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take(),
+    };
     let result =
-        Box::pin(session.finish_interactive(&entry.client, &entry.handle, route, pin, clear)).await;
+        Box::pin(session.finish_interactive(&entry.client, &entry.handle, route, pin, options))
+            .await;
     if result.is_ok() {
         ctx.record_session(&session);
     }
@@ -265,7 +295,7 @@ pub(super) async fn terminal(
     client: &ubaa_core::facade::UbaaClient,
     session: &mut crate::session::Session,
     credentials: DualLoginInput,
-    clear: bool,
+    options: super::LoginOptions,
     mut prompt: crate::input::LoginPrompt,
 ) -> Result<LoginOutcome, OpError> {
     use ubaa_core::facade::UbaaError;
@@ -301,7 +331,7 @@ pub(super) async fn terminal(
                     &handle,
                     ready.route,
                     false,
-                    clear,
+                    options,
                 ))
                 .await?);
             }

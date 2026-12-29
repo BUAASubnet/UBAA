@@ -1,4 +1,4 @@
-//! CLI 与 MCP 共用的安全材料。只在短本机事务内访问材料，账号策略由调用方维护。
+//! 桌面 UI、CLI 与 MCP 共用的安全材料。只在短本机事务内访问材料，账号策略由调用方维护。
 
 use std::{fmt, path::PathBuf, time::Duration};
 use zeroize::Zeroizing;
@@ -7,6 +7,8 @@ mod json_store;
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 mod linux;
 mod lock;
+mod materials;
+pub use materials::Transaction;
 #[cfg(target_os = "macos")]
 mod macos;
 mod paths;
@@ -54,14 +56,35 @@ trait Backend: Send + Sync {
 pub struct Vault {
     directory: PathBuf,
     profile: Option<String>,
+    cli_layout: bool,
     backend: Box<dyn Backend>,
 }
 
 impl Vault {
+    pub(crate) fn revision_directory(&self) -> PathBuf {
+        self.profile
+            .as_ref()
+            .map_or_else(|| self.directory.clone(), |p| self.directory.join(p))
+    }
+
     #[must_use]
     pub(crate) fn with_profile(mut self, id: [u8; 16]) -> Self {
         self.profile = Some(format!("profile.{:032x}", u128::from_be_bytes(id)));
         self
+    }
+
+    // 无账号信息的刷新提示。未启动 UI 时无需创建目录，提示失败不改变命令的真实结果。
+    pub(crate) fn notify_change(&self) {
+        let path = self.revision_directory().join("changes.v1");
+        if lock::regular_file(&path).is_ok()
+            && let Ok(file) = std::fs::File::options()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(path)
+        {
+            let _ = file.set_modified(std::time::SystemTime::now());
+        }
     }
 
     #[doc(hidden)]
@@ -77,6 +100,7 @@ impl Vault {
         Ok(Self {
             directory,
             profile: None,
+            cli_layout: false,
             backend: Box::new(json_store::Memory::default()),
         })
     }
@@ -98,69 +122,24 @@ impl Vault {
     /// 除 [`Self::coordinate`] 的错误外，失去许可时返回 [`Error::Cancelled`]。
     pub fn coordinate_while<T>(
         &self,
-        is_current: impl FnMut() -> bool,
+        mut is_current: impl FnMut() -> bool,
         action: impl FnOnce(&mut Transaction<'_>) -> Result<T>,
     ) -> Result<T> {
-        let _lock = lock::acquire(&self.directory, Duration::from_secs(5), is_current)?;
-        action(&mut Transaction { vault: self })
-    }
-}
-
-pub struct Transaction<'a> {
-    vault: &'a Vault,
-}
-
-fn material_key(vault: &Vault, key: &str) -> Result<String> {
-    if key.is_empty()
-        || key.len() > 256
-        || !key
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-    {
-        return Err(Error::InvalidInput);
-    }
-    Ok(match &vault.profile {
-        Some(profile) => format!("ubaa.cli.v1.{profile}.{key}"),
-        None => format!("ubaa.cli.v1.{key}"),
-    })
-}
-
-impl Transaction<'_> {
-    /// # Errors
-    /// 材料名无效、内容过长或后端不可用时失败。
-    pub fn read(&self, key: &str) -> Result<Option<Zeroizing<String>>> {
-        let value = self.vault.backend.read(&material_key(self.vault, key)?)?;
-        if value
+        let limit = Duration::from_secs(5);
+        let _lock = lock::acquire(&self.directory, "materials.lock", limit, &mut is_current)?;
+        // 后端文件由全局锁协调；Core 在具体资料的代次目录领取共享锁，不猜测目录结构。
+        let _profile_lock = self
+            .profile
             .as_ref()
-            .is_some_and(|raw| raw.encode_utf16().count() > 65536)
-        {
-            return Err(Error::Unavailable);
-        }
-        Ok(value)
-    }
-
-    /// # Errors
-    /// 输入无效、写入失败或回读不符时失败。
-    pub fn write(&mut self, key: &str, value: &str) -> Result<()> {
-        if value.encode_utf16().count() > 65536 {
-            return Err(Error::InvalidInput);
-        }
-        self.vault
-            .backend
-            .write(&material_key(self.vault, key)?, value)?;
-        if self.read(key)?.as_ref().map(|raw| raw.as_str()) != Some(value) {
-            return Err(Error::Unavailable);
-        }
-        Ok(())
-    }
-
-    /// # Errors
-    /// 删除或回读失败时拒绝继续。
-    pub fn delete(&mut self, key: &str) -> Result<()> {
-        self.vault.backend.delete(&material_key(self.vault, key)?)?;
-        if self.read(key)?.is_some() {
-            return Err(Error::Unavailable);
-        }
-        Ok(())
+            .map(|_| {
+                lock::acquire(
+                    &self.revision_directory(),
+                    "materials.lock",
+                    limit,
+                    is_current,
+                )
+            })
+            .transpose()?;
+        action(&mut Transaction { vault: self })
     }
 }

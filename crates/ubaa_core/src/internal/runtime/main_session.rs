@@ -152,6 +152,11 @@ impl ClientRuntime {
         if revision != self.current_session_revision() {
             return Err(UbaaError::replaced_session());
         }
+        let _permit = self
+            .account_fence
+            .as_ref()
+            .map(crate::facade::AccountFence::acquire)
+            .transpose()?;
         let result = if let Some(snapshot) = &snapshot {
             shared
                 .store
@@ -294,7 +299,11 @@ impl ClientRuntime {
             .session_store_lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        crate::facade::AccountFence::check_delivery(self.account_fence.as_ref())?;
+        let _permit = self
+            .account_fence
+            .as_ref()
+            .map(crate::facade::AccountFence::acquire)
+            .transpose()?;
         if revision != shared.current_session_revision()
             || authentication != shared.authentication_generation()
         {

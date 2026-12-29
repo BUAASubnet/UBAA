@@ -5,7 +5,7 @@ from repo import closure
 
 
 RUST_MANIFESTS = {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'}
-VAULT_NATIVE = 'crates/ubaa_cli/native/'
+VAULT_NATIVE = 'crates/ubaa_runtime/native/'
 CLI_SCHEMA = 'crates/ubaa_cli/src/command/io/schema.rs'
 
 

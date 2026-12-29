@@ -1,3 +1,4 @@
+//! 与 GUI 一样，在整个 Secret Service 按 account 查找唯一条目，只有新建才指定默认集合。
 use crate::vault::{Error, Result, json_store::Document};
 use gio::Cancellable;
 use libsecret::{
@@ -7,16 +8,29 @@ use libsecret::{
 use std::collections::HashMap;
 use zeroize::Zeroizing;
 
-pub(super) struct SecretService;
-
-fn attributes() -> HashMap<&'static str, &'static str> {
-    HashMap::from([("account", "cn.edu.ubaa.cli")])
+pub(super) struct SecretService {
+    pub(super) cli_layout: bool,
 }
 
-fn schema() -> Schema {
+fn attributes(cli_layout: bool) -> HashMap<&'static str, &'static str> {
+    HashMap::from([(
+        "account",
+        if cli_layout {
+            "cn.edu.ubaa.cli"
+        } else {
+            "cn.edu.ubaa.secureStorage"
+        },
+    )])
+}
+
+fn schema(cli_layout: bool, flags: SchemaFlags) -> Schema {
     Schema::new(
-        "cn.edu.ubaa.cli.vault",
-        SchemaFlags::NONE,
+        if cli_layout {
+            "cn.edu.ubaa.cli.vault"
+        } else {
+            "default"
+        },
+        flags,
         HashMap::from([("account", SchemaAttributeType::String)]),
     )
 }
@@ -32,7 +46,7 @@ struct Entry {
     _service: Service,
 }
 
-fn find() -> Result<Entry> {
+fn find(cli_layout: bool) -> Result<Entry> {
     let service_type = glib::Type::from_name("UbaaCommandService").ok_or(Error::Unavailable)?;
     let service = Service::open_sync(
         service_type,
@@ -55,8 +69,15 @@ fn find() -> Result<Entry> {
     // 旧条目可以在其他集合。只查默认集合会把旧条目误判为缺失并另建一份。
     let items = glib::MainContext::new()
         .block_on(service.search_future(
-            Some(&schema()),
-            attributes(),
+            Some(&schema(
+                cli_layout,
+                if cli_layout {
+                    SchemaFlags::NONE
+                } else {
+                    SchemaFlags::DONT_MATCH_NAME
+                },
+            )),
+            attributes(cli_layout),
             SearchFlags::ALL | SearchFlags::LOAD_SECRETS,
         ))
         .map_err(unavailable)?;
@@ -76,7 +97,7 @@ fn unique_unlocked<T>(mut items: Vec<T>, locked: impl FnOnce(&T) -> bool) -> Res
 
 impl Document for SecretService {
     fn load(&self) -> Result<Option<Zeroizing<Vec<u8>>>> {
-        let entry = find()?;
+        let entry = find(self.cli_layout)?;
         let Some(item) = &entry.item else {
             return Ok(None);
         };
@@ -93,7 +114,7 @@ impl Document for SecretService {
     }
 
     fn save(&self, value: &str, existed: bool) -> Result<()> {
-        let entry = find()?;
+        let entry = find(self.cli_layout)?;
         if entry.item.is_some() != existed {
             return Err(Error::Unavailable);
         }
@@ -105,9 +126,13 @@ impl Document for SecretService {
         }
         Item::create_sync(
             &entry.collection,
-            Some(&schema()),
-            attributes(),
-            "cn.edu.ubaa.cli/Vault",
+            Some(&schema(self.cli_layout, SchemaFlags::NONE)),
+            attributes(self.cli_layout),
+            if self.cli_layout {
+                "cn.edu.ubaa.cli/Vault"
+            } else {
+                "cn.edu.ubaa/FlutterSecureStorage"
+            },
             &secret,
             ItemCreateFlags::NONE,
             Cancellable::NONE,

@@ -14,7 +14,7 @@ use rmcp::{
 use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 use tokio::sync::OnceCell;
 use ubaa_core::facade::UbaaClient;
@@ -60,9 +60,25 @@ impl Server {
         });
         let context = control.run(init).await.map_err(OpError::from)??;
         let args = Value::Object(request.arguments.unwrap_or_default());
-        let result =
-            ops::dispatch_json(Arc::new(context.with_control(control)), spec.id, args).await?;
-        Ok(tool_result(&result))
+        let delivery = Arc::new(OnceLock::new());
+        let bound = context
+            .with_control(control)
+            .with_delivery(delivery.clone());
+        let result = ops::dispatch_json(Arc::new(bound), spec.id, args).await?;
+        let response = tool_result(&result);
+        // 序列化大型结果时另一宿主可能已切号。交付前仍以本次实际绑定的账号为准。
+        if let Some(guard) = delivery.get().and_then(Session::guard)
+            && guard.check().is_err()
+        {
+            if matches!(spec.kind, ops::OpKind::SchoolWrite | ops::OpKind::MailWrite) {
+                return Err(ubaa_core::facade::UbaaError::outcome_unknown(
+                    "账号已变化，写入结果未知，请先只读核对",
+                )
+                .into());
+            }
+            return Err(Error::Conflict.into());
+        }
+        Ok(response)
     }
 }
 

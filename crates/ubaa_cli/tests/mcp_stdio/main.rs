@@ -139,6 +139,16 @@ impl Peer {
             self.call("ubaa_agenda_show", &json!({"id":item["id"]})),
             item
         );
+        self.error(
+            "ubaa_auth_logout",
+            &json!({"clear_data":true}),
+            "invalid_params",
+        );
+        self.error("ubaa_agenda_clear", &json!({}), "invalid_params");
+        assert_eq!(
+            self.call("ubaa_agenda_show", &json!({"id":item["id"]})),
+            item
+        );
         let error = self.error(
             "ubaa_bykc_select",
             &json!({"course_id":42}),

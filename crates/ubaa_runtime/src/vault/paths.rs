@@ -25,29 +25,49 @@ fn system_home() -> Result<PathBuf> {
 pub(crate) fn user_data_root() -> Result<PathBuf> {
     let home = system_home()?;
     #[cfg(target_os = "macos")]
-    return Ok(home.join("Library/Application Support/cn.edu.ubaa.cli"));
+    return Ok(home);
     #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
     Ok(home.join(".local/share"))
 }
 
 impl Vault {
-    pub(crate) fn desktop(root: &std::path::Path) -> Result<Self> {
+    pub(crate) fn desktop(root: &std::path::Path, cli_layout: bool) -> Result<Self> {
         if !root.is_absolute() {
             return Err(Error::InvalidInput);
         }
         #[cfg(target_os = "macos")]
-        let backend = Box::new(super::macos::Keychain);
+        let backend = Box::new(super::macos::Keychain::new(cli_layout));
         #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-        let backend = Box::new(super::linux::SecretService);
+        let backend = Box::new(super::linux::SecretService { cli_layout });
         #[cfg(windows)]
-        let backend = Box::new(super::windows::Dpapi(root.join("vault.dpapi")));
+        let backend = Box::new(super::windows::Dpapi(if cli_layout {
+            root.join("vault.dpapi")
+        } else {
+            root.parent()
+                .ok_or(Error::InvalidInput)?
+                .join("flutter_secure_storage.dat")
+        }));
+        // Secret Service 的同一条目不随 XDG_DATA_HOME 改变。不同启动环境必须使用同一把锁。
+        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+        let directory = user_data_root()?.join(if cli_layout {
+            "cn.edu.ubaa.cli"
+        } else {
+            "UBAA/material_coordination_v2"
+        });
+        #[cfg(any(target_os = "macos", windows))]
+        let directory = if cli_layout {
+            root.to_owned()
+        } else {
+            root.join("material_coordination_v2")
+        };
         #[cfg(any(
             target_os = "macos",
             windows,
             all(target_os = "linux", not(target_env = "ohos"))
         ))]
         return Ok(Self {
-            directory: root.to_owned(),
+            directory,
+            cli_layout,
             profile: None,
             backend,
         });

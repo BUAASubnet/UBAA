@@ -75,6 +75,20 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
   );
 
   /// # Errors
+  /// 历史库的撤销作用域与客户端独立，跨进程使用同一授权版本。
+  static Future<BridgeAiHistory> openDesktop({
+    required String configDir,
+    required String accountId,
+    required String directory,
+    required PlatformInt64 generation,
+  }) => RustLib.instance.api.crateApiAiHistoryBridgeAiHistoryOpenDesktop(
+    configDir: configDir,
+    accountId: accountId,
+    directory: directory,
+    generation: generation,
+  );
+
+  /// # Errors
   /// 对话已删除或标题保存失败。
   Future<void> rename({required String id, required String title});
 

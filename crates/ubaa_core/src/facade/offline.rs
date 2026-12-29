@@ -33,7 +33,7 @@ impl OfflineCache {
         limits: CacheLimits,
         guard: super::AccountFence,
     ) -> CacheResult<Self> {
-        guard.check().map_err(|_| CacheError::Superseded)?;
+        let _permit = guard.acquire().map_err(|_| CacheError::Superseded)?;
         let cache = Self::open(root, account, identity, key, limits)?;
         Ok(cache.with_account_fence(guard))
     }
@@ -137,7 +137,11 @@ impl OfflineCache {
             .repository
             .lock()
             .map_err(|_| CacheError::Unavailable)?;
-        crate::facade::AccountFence::check_delivery(self.guard.as_ref())
+        let _permit = self
+            .guard
+            .as_ref()
+            .map(crate::facade::AccountFence::acquire)
+            .transpose()
             .map_err(|_| CacheError::Superseded)?;
         operation(repository.as_mut().ok_or(CacheError::Superseded)?)
     }

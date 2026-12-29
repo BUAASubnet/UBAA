@@ -147,7 +147,9 @@ impl Session {
         self.bind_cache(client, mode).await
     }
 
-    pub(crate) async fn bind_cache(
+    /// # Errors
+    /// 账号已变化、密钥或命令所需的缓存不可用时失败。
+    pub async fn bind_cache(
         &self,
         client: &UbaaClient,
         mode: Binding,

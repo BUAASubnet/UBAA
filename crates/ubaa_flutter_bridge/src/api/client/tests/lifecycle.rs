@@ -764,3 +764,24 @@ async fn 共享运行时关闭恢复许可时不向宿主取凭据() {
     assert!(task.await.unwrap().is_err());
     bridge.dispose().await.unwrap();
 }
+
+#[test]
+fn 桌面冷启动拒绝在已清理的代次下新建缓存() {
+    let root = ubaa_test_support::test_temp_dir("desktop_revoked").unwrap();
+    let dir = root.to_string_lossy().into_owned();
+    std::fs::write(root.join("materials.lock"), []).unwrap();
+    std::fs::write(root.join("account-generation.v1"), "UBAA1:5").unwrap();
+    let id = "0123456789abcdef0123456789abcdef";
+    assert!(
+        BridgeClient::open_desktop_account(
+            dir.clone(),
+            id.into(),
+            "fixture".into(),
+            vec![3; 32],
+            dir,
+            4,
+        )
+        .is_err()
+    );
+    assert!(!root.join(format!("business-cache/{id}.sqlite")).exists());
+}

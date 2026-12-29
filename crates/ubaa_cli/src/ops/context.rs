@@ -34,6 +34,7 @@ pub(super) struct InteractiveLoginEntry {
     pub cancellation: InteractiveLoginCancellation,
     pub username: String,
     pub challenges: Mutex<HashMap<ConnectionMode, CaptchaChallenge>>,
+    pub credential: Mutex<Option<crate::session::Credential>>,
     pub revision: Option<u64>,
     pub _lease: ClientLease,
 }
@@ -48,8 +49,21 @@ impl Drop for InteractiveLoginEntry {
 pub struct BoundClient {
     pub client: Arc<UbaaClient>,
     pub session: Session,
-    mode: Binding,
+    mode: Option<Binding>,
     _lease: Arc<ClientLease>,
+}
+
+// 长驻 MCP 只保留学校客户端及预检上下文。空闲时不占用其他宿主可能要清除的数据库。
+struct ReleaseCache<'a>(&'a AsyncMutex<Option<BoundClient>>);
+impl Drop for ReleaseCache<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut cached) = self.0.try_lock()
+            && let Some(bound) = cached.as_mut()
+            && bound.mode.take().is_some()
+        {
+            bound.client.unbind_repository();
+        }
+    }
 }
 
 struct Shared {
@@ -158,7 +172,8 @@ impl OperationContext {
             None => self.refresh().await?,
         };
         Ok(if let Some(control) = &self.control {
-            session.controlled(control.clone())
+            let control = control.clone();
+            session.controlled(move || control.check().is_ok())
         } else {
             session
         })
@@ -173,11 +188,12 @@ impl OperationContext {
         let mut started = false;
         let result = control
             .run(async {
-                let _serial = if spec.id == "auth.interactive.cancel" {
+                let serial = if spec.id == "auth.interactive.cancel" {
                     None
                 } else {
                     Some(self.shared.serial.lock().await)
                 };
+                let _cache = serial.as_ref().map(|_| ReleaseCache(&self.shared.bound));
                 let session = self.refresh().await?;
                 let ctx = Arc::new(Self {
                     shared: self.shared.clone(),
@@ -199,7 +215,7 @@ impl OperationContext {
                     } else {
                         execute.await
                     };
-                if let Err(error) = session.transaction(|_, _| Ok(())).await {
+                if let Err(error) = session.check_current().await {
                     if write
                         && (result.is_ok() || result.as_ref().is_err_and(|e| e.outcome_unknown))
                     {
@@ -213,6 +229,9 @@ impl OperationContext {
                 result
             })
             .await;
+        if started && spec.kind != OpKind::LocalRead {
+            self.shared.source.notify_change();
+        }
         match result {
             Ok(result) => result,
             Err(_) if write && started => {
@@ -234,9 +253,10 @@ impl OperationContext {
             && let Some(bound) = cached.as_mut().filter(|b| b.session.same_binding(&session))
         {
             // 预检和提交共享 Core 持有的目标、校区偏好与邮箱代次。
-            if mode == Binding::Write && bound.mode == Binding::Read {
-                session.bind_cache(&bound.client, Binding::Write).await?;
-                bound.mode = Binding::Write;
+            if bound.mode.is_none() || (mode == Binding::Write && bound.mode == Some(Binding::Read))
+            {
+                session.bind_cache(&bound.client, mode).await?;
+                bound.mode = Some(mode);
             }
             return Ok(BoundClient {
                 session,
@@ -251,7 +271,7 @@ impl OperationContext {
             _lease: Arc::new(base.listen(client.clone(), true)),
             client,
             session: base,
-            mode,
+            mode: Some(mode),
         };
         if mode != Binding::Sync {
             *cached = Some(bound.clone());

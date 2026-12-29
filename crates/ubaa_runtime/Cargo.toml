@@ -1,0 +1,48 @@
+[package]
+name = "ubaa-runtime"
+description = "UBAA 桌面共享账号、会话与安全存储"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+base64.workspace = true
+hex.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "sync"] }
+ubaa-core = { path = "../ubaa_core" }
+zeroize = { workspace = true, features = ["serde"] }
+
+[target.'cfg(any(target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))'.dependencies]
+nix = { version = "0.32.0", features = ["user"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = { version = "3.7.0" }
+security-framework-sys = { version = "2.17.0" }
+
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
+libsecret = { version = "0.9.0" }
+glib = { version = "=0.22.8" }
+gio = { version = "=0.22.8" }
+
+[target.'cfg(windows)'.dependencies]
+uuid.workspace = true
+windows-dpapi = { version = "=0.2.0" }
+winsafe = { version = "=0.0.29", features = ["advapi", "shell"] }
+
+[build-dependencies]
+cc = "1.12.0"
+pkg-config = "0.3.34"
+
+[dev-dependencies]
+ubaa-core = { path = "../ubaa_core", features = ["test-support"] }
+ubaa-test-support = { path = "../ubaa_test_support" }
+uuid.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true

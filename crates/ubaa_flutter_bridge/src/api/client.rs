@@ -228,6 +228,35 @@ impl BridgeClient {
         Self::open_account_impl(&config_dir, &account_id, &expected_identity, cache_key)
     }
 
+    /// 冷启动期间也保护 SQLite 打开、迁移与快照读取，过期密钥不能重建已清除的库。
+    ///
+    /// # Errors
+    /// 桌面代次失效或离线基线不可用时返回初始化错误。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn open_desktop_account(
+        config_dir: String,
+        account_id: String,
+        expected_identity: String,
+        mut cache_key: Vec<u8>,
+        directory: String,
+        generation: i64,
+    ) -> Result<
+        (BridgeClient, BridgeBootstrapSnapshot),
+        super::initialization::BridgeInitializationError,
+    > {
+        let guard = u64::try_from(generation)
+            .ok()
+            .filter(|&value| value > 0)
+            .map(|revision| AccountFence::new(revision).with_desktop_authority(directory.into()));
+        let Some(_permit) = guard.and_then(|guard| guard.acquire().ok().flatten()) else {
+            cache_key.fill(0);
+            return Err(super::initialization::map_cache_init_error(
+                core::CacheError::Superseded,
+            ));
+        };
+        Self::open_account_impl(&config_dir, &account_id, &expected_identity, cache_key)
+    }
+
     /// 绑定应用服务门控与事件回调。
     ///
     /// # Errors
@@ -588,8 +617,7 @@ impl BridgeClient {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let logout = client.prepare_logout();
             let generation = self.invalidate_generation(&current);
-            let cleanup = AccountFence::from_epoch(self.fence_epoch.clone(), generation)
-                .with_session_retention(false);
+            let cleanup = current.logout_fence(self.fence_epoch.clone(), generation);
             let cache = self
                 .local_cache
                 .write()
@@ -778,6 +806,39 @@ impl BridgeClient {
         retain_session: bool,
         expected_diagnostics_username: Option<String>,
     ) -> Result<(), BridgeError> {
+        self.bind_generation(
+            generation,
+            retain_session,
+            expected_diagnostics_username,
+            None,
+        )
+    }
+
+    /// # Errors
+    /// 仅绑定安全存储已签发的桌面代次，失效时不激活会话。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn bind_desktop_generation(
+        &self,
+        generation: i64,
+        retain_session: bool,
+        expected_diagnostics_username: String,
+        directory: String,
+    ) -> Result<(), BridgeError> {
+        self.bind_generation(
+            generation,
+            retain_session,
+            Some(expected_diagnostics_username),
+            Some(PathBuf::from(directory)),
+        )
+    }
+
+    fn bind_generation(
+        &self,
+        generation: i64,
+        retain_session: bool,
+        expected_diagnostics_username: Option<String>,
+        directory: Option<PathBuf>,
+    ) -> Result<(), BridgeError> {
         let generation = u64::try_from(generation)
             .ok()
             .filter(|value| *value > 0)
@@ -807,6 +868,9 @@ impl BridgeClient {
         self.fence_epoch.store(generation, Ordering::Release);
         *current = AccountFence::from_epoch(self.fence_epoch.clone(), generation)
             .with_session_retention(retain_session);
+        if let Some(path) = directory {
+            *current = current.clone().with_desktop_authority(path);
+        }
         client
             .activate_account_fence(&current, expected_diagnostics_username)
             .map_err(|error| {

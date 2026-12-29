@@ -33,7 +33,7 @@ impl Root {
                 || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test_tmp"),
                 PathBuf::from,
             )
-            .join("ubaa_cli/vault");
+            .join("ubaa_runtime/vault");
         fs::create_dir_all(&base).unwrap();
         let path = base
             .canonicalize()
@@ -46,6 +46,7 @@ impl Root {
         Vault {
             directory: self.0.clone(),
             profile: None,
+            cli_layout: false,
             backend: Box::new(backend),
         }
     }
@@ -72,14 +73,14 @@ impl Backend for Silent {
 }
 
 #[test]
-fn read_uses_cli_namespace_without_writing() {
+fn read_uses_desktop_namespace_without_writing() {
     let root = Root::new();
     let backend = Silent::default();
     let calls = backend.0.clone();
     root.vault(backend)
         .coordinate(|tx| tx.read("index"))
         .unwrap();
-    assert_eq!(*calls.lock().unwrap(), ["ubaa.cli.v1.index"]);
+    assert_eq!(*calls.lock().unwrap(), ["ubaa.material.v2.index"]);
 }
 
 #[test]
@@ -158,7 +159,7 @@ fn independent_handles_contend_and_release_without_unlinking() {
             let file = fs::File::options()
                 .read(true)
                 .write(true)
-                .open(root.0.join("vault.lock"))
+                .open(root.0.join("materials.lock"))
                 .unwrap();
             assert!(matches!(
                 file.try_lock_shared(),
@@ -177,5 +178,5 @@ fn independent_handles_contend_and_release_without_unlinking() {
         |_| panic!("不应进入事务"),
     );
     assert_eq!(cancelled, Err::<(), _>(Error::Cancelled));
-    assert!(root.0.join("vault.lock").is_file());
+    assert!(root.0.join("materials.lock").is_file());
 }

@@ -58,6 +58,28 @@ impl BridgeAgendaStore {
         })
         .await
     }
+    /// 在桌面登录或撤销事务后只允许同一代次打开和启停日程。
+    /// # Errors
+    /// 账号已更换或日程库失效时拒绝打开。
+    pub async fn open_desktop(
+        config_dir: String,
+        account_id: String,
+        directory: String,
+        generation: i64,
+    ) -> Result<Self, BridgeAgendaError> {
+        task(move || {
+            let generation =
+                u64::try_from(generation).map_err(|_| error(CacheError::InvalidInput))?;
+            let fence =
+                core::AccountFence::new(generation).with_desktop_authority(directory.into());
+            Ok(Self {
+                store: core::AgendaStore::open_shared(Path::new(&config_dir), &account_id, fence)
+                    .map_err(error)?,
+            })
+        })
+        .await
+    }
+
     /// 重新开放当前账号的日程访问。
     ///
     /// # Errors
