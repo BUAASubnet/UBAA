@@ -188,7 +188,9 @@ final class HostFeatureAccess {
           if (qrRaw == null) return null;
           _auth.checkCurrent();
           final parsed = _auth.parseSigninScanQr(qrRaw);
-          if (parsed.courseId != target && !await confirmMismatch()) {
+          if (target != null &&
+              parsed.courseId != target &&
+              !await confirmMismatch()) {
             return null;
           }
           _auth.checkCurrent();

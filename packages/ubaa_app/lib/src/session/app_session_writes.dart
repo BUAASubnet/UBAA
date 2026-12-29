@@ -204,7 +204,11 @@ mixin AppSessionWrites {
     final courses = slot.data?.data ?? const <SigninClass>[];
     for (final course in courses) {
       if (course.courseId == courseId) {
-        return course.signStatus == 1;
+        if (course.signStatus == 1) {
+          writeStore.invalidateDynamicMatching('signin');
+          return true;
+        }
+        return false;
       }
     }
     return false;

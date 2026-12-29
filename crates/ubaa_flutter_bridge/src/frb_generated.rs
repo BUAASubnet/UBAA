@@ -53,7 +53,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 862287565;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1601176597;
 
 // Section: executor
 
@@ -13259,6 +13259,127 @@ fn wire__crate__api__client__BridgeClient_set_raw_diagnostics_enabled_impl(
         },
     )
 }
+fn wire__crate__api__client__BridgeClient_signin_attendance_courses_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_signin_attendance_courses",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_term_code = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::client::BridgeError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::client::BridgeClient::signin_attendance_courses(
+                                &*api_that_guard,
+                                api_term_code,
+                            )
+                            .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_signin_course_attendance_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_signin_course_attendance",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_course_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::client::BridgeError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::client::BridgeClient::signin_course_attendance(
+                            &*api_that_guard,
+                            api_course_id,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__client__BridgeClient_signin_qr_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -16774,6 +16895,20 @@ const _: fn() = || {
         let _: String = SigninActionResult.message;
     }
     {
+        let SigninAttendanceCourses = None::<crate::api::mirrors::SigninAttendanceCourses>.unwrap();
+        let _: Vec<crate::api::mirrors::SigninTerm> = SigninAttendanceCourses.terms;
+        let _: String = SigninAttendanceCourses.selected_term_code;
+        let _: Vec<crate::api::mirrors::SigninCourse> = SigninAttendanceCourses.courses;
+    }
+    {
+        let SigninAttendanceRecord = None::<crate::api::mirrors::SigninAttendanceRecord>.unwrap();
+        let _: String = SigninAttendanceRecord.course_sched_id;
+        let _: String = SigninAttendanceRecord.teach_time;
+        let _: String = SigninAttendanceRecord.class_begin_time;
+        let _: String = SigninAttendanceRecord.class_end_time;
+        let _: Option<i32> = SigninAttendanceRecord.sign_status;
+    }
+    {
         let SigninClass = None::<crate::api::mirrors::SigninClass>.unwrap();
         let _: String = SigninClass.course_id;
         let _: String = SigninClass.course_name;
@@ -16784,9 +16919,34 @@ const _: fn() = || {
         let _: Option<String> = SigninClass.signin_target;
     }
     {
+        let SigninCourse = None::<crate::api::mirrors::SigninCourse>.unwrap();
+        let _: String = SigninCourse.course_id;
+        let _: String = SigninCourse.course_name;
+        let _: String = SigninCourse.teacher_name;
+        let _: String = SigninCourse.begin_date;
+        let _: String = SigninCourse.end_date;
+    }
+    {
+        let SigninCourseAttendance = None::<crate::api::mirrors::SigninCourseAttendance>.unwrap();
+        let _: String = SigninCourseAttendance.course_id;
+        let _: Vec<crate::api::mirrors::SigninAttendanceRecord> = SigninCourseAttendance.records;
+        let _: u32 = SigninCourseAttendance.total_count;
+        let _: u32 = SigninCourseAttendance.attended_count;
+        let _: u32 = SigninCourseAttendance.absent_count;
+        let _: u32 = SigninCourseAttendance.unknown_count;
+    }
+    {
         let SigninQr = None::<crate::api::mirrors::SigninQr>.unwrap();
         let _: String = SigninQr.content;
         let _: i64 = SigninQr.timestamp;
+    }
+    {
+        let SigninTerm = None::<crate::api::mirrors::SigninTerm>.unwrap();
+        let _: String = SigninTerm.code;
+        let _: String = SigninTerm.name;
+        let _: String = SigninTerm.begin_date;
+        let _: String = SigninTerm.end_date;
+        let _: bool = SigninTerm.is_current;
     }
     {
         let SlideTimeline = None::<crate::api::mirrors::SlideTimeline>.unwrap();
@@ -24804,6 +24964,20 @@ impl SseDecode for Vec<crate::api::mirrors::SectionTime> {
     }
 }
 
+impl SseDecode for Vec<crate::api::mirrors::SigninAttendanceRecord> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::mirrors::SigninAttendanceRecord>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::mirrors::SigninClass> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -24811,6 +24985,32 @@ impl SseDecode for Vec<crate::api::mirrors::SigninClass> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::mirrors::SigninClass>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::mirrors::SigninCourse> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::mirrors::SigninCourse>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::mirrors::SigninTerm> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::mirrors::SigninTerm>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -28199,6 +28399,36 @@ impl SseDecode
 
 impl SseDecode
     for (
+        crate::api::mirrors::SigninAttendanceCourses,
+        crate::api::read::BridgeReadMeta,
+    )
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 =
+            <crate::api::mirrors::SigninAttendanceCourses>::sse_decode(deserializer);
+        let mut var_field1 = <crate::api::read::BridgeReadMeta>::sse_decode(deserializer);
+        return (var_field0, var_field1);
+    }
+}
+
+impl SseDecode
+    for (
+        crate::api::mirrors::SigninCourseAttendance,
+        crate::api::read::BridgeReadMeta,
+    )
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 =
+            <crate::api::mirrors::SigninCourseAttendance>::sse_decode(deserializer);
+        let mut var_field1 = <crate::api::read::BridgeReadMeta>::sse_decode(deserializer);
+        return (var_field0, var_field1);
+    }
+}
+
+impl SseDecode
+    for (
         crate::api::mirrors::SigninQr,
         crate::api::read::BridgeReadMeta,
     )
@@ -28743,6 +28973,38 @@ impl SseDecode for crate::api::mirrors::SigninActionResult {
     }
 }
 
+impl SseDecode for crate::api::mirrors::SigninAttendanceCourses {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_terms = <Vec<crate::api::mirrors::SigninTerm>>::sse_decode(deserializer);
+        let mut var_selectedTermCode = <String>::sse_decode(deserializer);
+        let mut var_courses = <Vec<crate::api::mirrors::SigninCourse>>::sse_decode(deserializer);
+        return crate::api::mirrors::SigninAttendanceCourses {
+            terms: var_terms,
+            selected_term_code: var_selectedTermCode,
+            courses: var_courses,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::SigninAttendanceRecord {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_courseSchedId = <String>::sse_decode(deserializer);
+        let mut var_teachTime = <String>::sse_decode(deserializer);
+        let mut var_classBeginTime = <String>::sse_decode(deserializer);
+        let mut var_classEndTime = <String>::sse_decode(deserializer);
+        let mut var_signStatus = <Option<i32>>::sse_decode(deserializer);
+        return crate::api::mirrors::SigninAttendanceRecord {
+            course_sched_id: var_courseSchedId,
+            teach_time: var_teachTime,
+            class_begin_time: var_classBeginTime,
+            class_end_time: var_classEndTime,
+            sign_status: var_signStatus,
+        };
+    }
+}
+
 impl SseDecode for crate::api::mirrors::SigninClass {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -28766,6 +29028,45 @@ impl SseDecode for crate::api::mirrors::SigninClass {
     }
 }
 
+impl SseDecode for crate::api::mirrors::SigninCourse {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_courseId = <String>::sse_decode(deserializer);
+        let mut var_courseName = <String>::sse_decode(deserializer);
+        let mut var_teacherName = <String>::sse_decode(deserializer);
+        let mut var_beginDate = <String>::sse_decode(deserializer);
+        let mut var_endDate = <String>::sse_decode(deserializer);
+        return crate::api::mirrors::SigninCourse {
+            course_id: var_courseId,
+            course_name: var_courseName,
+            teacher_name: var_teacherName,
+            begin_date: var_beginDate,
+            end_date: var_endDate,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::SigninCourseAttendance {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_courseId = <String>::sse_decode(deserializer);
+        let mut var_records =
+            <Vec<crate::api::mirrors::SigninAttendanceRecord>>::sse_decode(deserializer);
+        let mut var_totalCount = <u32>::sse_decode(deserializer);
+        let mut var_attendedCount = <u32>::sse_decode(deserializer);
+        let mut var_absentCount = <u32>::sse_decode(deserializer);
+        let mut var_unknownCount = <u32>::sse_decode(deserializer);
+        return crate::api::mirrors::SigninCourseAttendance {
+            course_id: var_courseId,
+            records: var_records,
+            total_count: var_totalCount,
+            attended_count: var_attendedCount,
+            absent_count: var_absentCount,
+            unknown_count: var_unknownCount,
+        };
+    }
+}
+
 impl SseDecode for crate::api::mirrors::SigninQr {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -28774,6 +29075,24 @@ impl SseDecode for crate::api::mirrors::SigninQr {
         return crate::api::mirrors::SigninQr {
             content: var_content,
             timestamp: var_timestamp,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::SigninTerm {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_code = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_beginDate = <String>::sse_decode(deserializer);
+        let mut var_endDate = <String>::sse_decode(deserializer);
+        let mut var_isCurrent = <bool>::sse_decode(deserializer);
+        return crate::api::mirrors::SigninTerm {
+            code: var_code,
+            name: var_name,
+            begin_date: var_beginDate,
+            end_date: var_endDate,
+            is_current: var_isCurrent,
         };
     }
 }
@@ -29723,31 +30042,33 @@ fn pde_ffi_dispatcher_primary_impl(
 222 => wire__crate__api__client__BridgeClient_schedule_weeks_impl(port, ptr, rust_vec_len, data_len),
 223 => wire__crate__api__client__BridgeClient_set_campus_preference_impl(port, ptr, rust_vec_len, data_len),
 224 => wire__crate__api__client__BridgeClient_set_judge_link_impl(port, ptr, rust_vec_len, data_len),
-226 => wire__crate__api__client__BridgeClient_signin_qr_impl(port, ptr, rust_vec_len, data_len),
-227 => wire__crate__api__client__BridgeClient_signin_today_impl(port, ptr, rust_vec_len, data_len),
-228 => wire__crate__api__client__BridgeClient_spoc_assignment_impl(port, ptr, rust_vec_len, data_len),
-229 => wire__crate__api__client__BridgeClient_spoc_assignments_impl(port, ptr, rust_vec_len, data_len),
-230 => wire__crate__api__client__BridgeClient_spoc_classroom_catalog_impl(port, ptr, rust_vec_len, data_len),
-231 => wire__crate__api__client__BridgeClient_spoc_classroom_session_impl(port, ptr, rust_vec_len, data_len),
-232 => wire__crate__api__client__BridgeClient_spoc_classroom_slides_impl(port, ptr, rust_vec_len, data_len),
-233 => wire__crate__api__client__BridgeClient_spoc_classroom_summary_impl(port, ptr, rust_vec_len, data_len),
-234 => wire__crate__api__client__BridgeClient_spoc_classroom_transcript_impl(port, ptr, rust_vec_len, data_len),
-235 => wire__crate__api__client__BridgeClient_spoc_course_files_impl(port, ptr, rust_vec_len, data_len),
-236 => wire__crate__api__client__BridgeClient_spoc_courses_impl(port, ptr, rust_vec_len, data_len),
-237 => wire__crate__api__client__BridgeClient_spoc_download_impl(port, ptr, rust_vec_len, data_len),
-238 => wire__crate__api__client__BridgeClient_spoc_download_course_zip_impl(port, ptr, rust_vec_len, data_len),
-239 => wire__crate__api__client__BridgeClient_spoc_submit_assignment_impl(port, ptr, rust_vec_len, data_len),
-240 => wire__crate__api__client__BridgeClient_submit_interactive_login_impl(port, ptr, rust_vec_len, data_len),
-241 => wire__crate__api__client__BridgeClient_subscribe_events_impl(port, ptr, rust_vec_len, data_len),
-242 => wire__crate__api__client__BridgeClient_sync_agenda_impl(port, ptr, rust_vec_len, data_len),
-243 => wire__crate__api__client__BridgeClient_update_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
-244 => wire__crate__api__client__BridgeClient_user_profile_impl(port, ptr, rust_vec_len, data_len),
-245 => wire__crate__api__client__BridgeClient_ygdk_overview_impl(port, ptr, rust_vec_len, data_len),
-246 => wire__crate__api__client__BridgeClient_ygdk_records_impl(port, ptr, rust_vec_len, data_len),
-247 => wire__crate__api__client__BridgeClient_ygdk_submit_impl(port, ptr, rust_vec_len, data_len),
-258 => wire__crate__api__agenda__agenda_teaching_week_rule_impl(port, ptr, rust_vec_len, data_len),
-259 => wire__crate__api__ai__probe__bridge_ai_reasoning_effort_default_impl(port, ptr, rust_vec_len, data_len),
-264 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+226 => wire__crate__api__client__BridgeClient_signin_attendance_courses_impl(port, ptr, rust_vec_len, data_len),
+227 => wire__crate__api__client__BridgeClient_signin_course_attendance_impl(port, ptr, rust_vec_len, data_len),
+228 => wire__crate__api__client__BridgeClient_signin_qr_impl(port, ptr, rust_vec_len, data_len),
+229 => wire__crate__api__client__BridgeClient_signin_today_impl(port, ptr, rust_vec_len, data_len),
+230 => wire__crate__api__client__BridgeClient_spoc_assignment_impl(port, ptr, rust_vec_len, data_len),
+231 => wire__crate__api__client__BridgeClient_spoc_assignments_impl(port, ptr, rust_vec_len, data_len),
+232 => wire__crate__api__client__BridgeClient_spoc_classroom_catalog_impl(port, ptr, rust_vec_len, data_len),
+233 => wire__crate__api__client__BridgeClient_spoc_classroom_session_impl(port, ptr, rust_vec_len, data_len),
+234 => wire__crate__api__client__BridgeClient_spoc_classroom_slides_impl(port, ptr, rust_vec_len, data_len),
+235 => wire__crate__api__client__BridgeClient_spoc_classroom_summary_impl(port, ptr, rust_vec_len, data_len),
+236 => wire__crate__api__client__BridgeClient_spoc_classroom_transcript_impl(port, ptr, rust_vec_len, data_len),
+237 => wire__crate__api__client__BridgeClient_spoc_course_files_impl(port, ptr, rust_vec_len, data_len),
+238 => wire__crate__api__client__BridgeClient_spoc_courses_impl(port, ptr, rust_vec_len, data_len),
+239 => wire__crate__api__client__BridgeClient_spoc_download_impl(port, ptr, rust_vec_len, data_len),
+240 => wire__crate__api__client__BridgeClient_spoc_download_course_zip_impl(port, ptr, rust_vec_len, data_len),
+241 => wire__crate__api__client__BridgeClient_spoc_submit_assignment_impl(port, ptr, rust_vec_len, data_len),
+242 => wire__crate__api__client__BridgeClient_submit_interactive_login_impl(port, ptr, rust_vec_len, data_len),
+243 => wire__crate__api__client__BridgeClient_subscribe_events_impl(port, ptr, rust_vec_len, data_len),
+244 => wire__crate__api__client__BridgeClient_sync_agenda_impl(port, ptr, rust_vec_len, data_len),
+245 => wire__crate__api__client__BridgeClient_update_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
+246 => wire__crate__api__client__BridgeClient_user_profile_impl(port, ptr, rust_vec_len, data_len),
+247 => wire__crate__api__client__BridgeClient_ygdk_overview_impl(port, ptr, rust_vec_len, data_len),
+248 => wire__crate__api__client__BridgeClient_ygdk_records_impl(port, ptr, rust_vec_len, data_len),
+249 => wire__crate__api__client__BridgeClient_ygdk_submit_impl(port, ptr, rust_vec_len, data_len),
+260 => wire__crate__api__agenda__agenda_teaching_week_rule_impl(port, ptr, rust_vec_len, data_len),
+261 => wire__crate__api__ai__probe__bridge_ai_reasoning_effort_default_impl(port, ptr, rust_vec_len, data_len),
+266 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -29789,20 +30110,20 @@ fn pde_ffi_dispatcher_sync_impl(
 217 => wire__crate__api__client__BridgeClient_respond_l0b_credential_impl(ptr, rust_vec_len, data_len),
 218 => wire__crate__api__client__BridgeClient_revoke_account_generation_impl(ptr, rust_vec_len, data_len),
 225 => wire__crate__api__client__BridgeClient_set_raw_diagnostics_enabled_impl(ptr, rust_vec_len, data_len),
-248 => wire__crate__api__write__signin__BridgeSigninScanPreparation_cancel_impl(ptr, rust_vec_len, data_len),
-249 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_can_fallback_mirror_impl(ptr, rust_vec_len, data_len),
-250 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_code_impl(ptr, rust_vec_len, data_len),
-251 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_downloaded_bytes_impl(ptr, rust_vec_len, data_len),
-252 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_file_path_impl(ptr, rust_vec_len, data_len),
-253 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_kind_impl(ptr, rust_vec_len, data_len),
-254 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_message_impl(ptr, rust_vec_len, data_len),
-255 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_source_impl(ptr, rust_vec_len, data_len),
-256 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_speed_bytes_per_sec_impl(ptr, rust_vec_len, data_len),
-257 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_total_bytes_impl(ptr, rust_vec_len, data_len),
-260 => wire__crate__api__simple__bridge_hello_impl(ptr, rust_vec_len, data_len),
-261 => wire__crate__api__read__cgyy_order_state_impl(ptr, rust_vec_len, data_len),
-262 => wire__crate__api__read__combine_graduate_grade_statistics_impl(ptr, rust_vec_len, data_len),
-263 => wire__crate__api__read__combine_undergraduate_grade_statistics_impl(ptr, rust_vec_len, data_len),
+250 => wire__crate__api__write__signin__BridgeSigninScanPreparation_cancel_impl(ptr, rust_vec_len, data_len),
+251 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_can_fallback_mirror_impl(ptr, rust_vec_len, data_len),
+252 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_code_impl(ptr, rust_vec_len, data_len),
+253 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_downloaded_bytes_impl(ptr, rust_vec_len, data_len),
+254 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_file_path_impl(ptr, rust_vec_len, data_len),
+255 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_kind_impl(ptr, rust_vec_len, data_len),
+256 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_message_impl(ptr, rust_vec_len, data_len),
+257 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_source_impl(ptr, rust_vec_len, data_len),
+258 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_speed_bytes_per_sec_impl(ptr, rust_vec_len, data_len),
+259 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_total_bytes_impl(ptr, rust_vec_len, data_len),
+262 => wire__crate__api__simple__bridge_hello_impl(ptr, rust_vec_len, data_len),
+263 => wire__crate__api__read__cgyy_order_state_impl(ptr, rust_vec_len, data_len),
+264 => wire__crate__api__read__combine_graduate_grade_statistics_impl(ptr, rust_vec_len, data_len),
+265 => wire__crate__api__read__combine_undergraduate_grade_statistics_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -39116,6 +39437,52 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::SigninAct
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::SigninAttendanceCourses> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.terms.into_into_dart().into_dart(),
+            self.0.selected_term_code.into_into_dart().into_dart(),
+            self.0.courses.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::SigninAttendanceCourses>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::SigninAttendanceCourses>>
+    for crate::api::mirrors::SigninAttendanceCourses
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::SigninAttendanceCourses> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::SigninAttendanceRecord> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.course_sched_id.into_into_dart().into_dart(),
+            self.0.teach_time.into_into_dart().into_dart(),
+            self.0.class_begin_time.into_into_dart().into_dart(),
+            self.0.class_end_time.into_into_dart().into_dart(),
+            self.0.sign_status.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::SigninAttendanceRecord>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::SigninAttendanceRecord>>
+    for crate::api::mirrors::SigninAttendanceRecord
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::SigninAttendanceRecord> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::SigninClass> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -39142,6 +39509,55 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::SigninCla
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::SigninCourse> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.course_id.into_into_dart().into_dart(),
+            self.0.course_name.into_into_dart().into_dart(),
+            self.0.teacher_name.into_into_dart().into_dart(),
+            self.0.begin_date.into_into_dart().into_dart(),
+            self.0.end_date.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::SigninCourse>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::SigninCourse>>
+    for crate::api::mirrors::SigninCourse
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::SigninCourse> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::SigninCourseAttendance> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.course_id.into_into_dart().into_dart(),
+            self.0.records.into_into_dart().into_dart(),
+            self.0.total_count.into_into_dart().into_dart(),
+            self.0.attended_count.into_into_dart().into_dart(),
+            self.0.absent_count.into_into_dart().into_dart(),
+            self.0.unknown_count.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::SigninCourseAttendance>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::SigninCourseAttendance>>
+    for crate::api::mirrors::SigninCourseAttendance
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::SigninCourseAttendance> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::SigninQr> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -39159,6 +39575,30 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::SigninQr>
     for crate::api::mirrors::SigninQr
 {
     fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::SigninQr> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::SigninTerm> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.code.into_into_dart().into_dart(),
+            self.0.name.into_into_dart().into_dart(),
+            self.0.begin_date.into_into_dart().into_dart(),
+            self.0.end_date.into_into_dart().into_dart(),
+            self.0.is_current.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::SigninTerm>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::SigninTerm>>
+    for crate::api::mirrors::SigninTerm
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::SigninTerm> {
         self.into()
     }
 }
@@ -45990,12 +46430,42 @@ impl SseEncode for Vec<crate::api::mirrors::SectionTime> {
     }
 }
 
+impl SseEncode for Vec<crate::api::mirrors::SigninAttendanceRecord> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::mirrors::SigninAttendanceRecord>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::mirrors::SigninClass> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::mirrors::SigninClass>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::mirrors::SigninCourse> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::mirrors::SigninCourse>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::mirrors::SigninTerm> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::mirrors::SigninTerm>::sse_encode(item, serializer);
         }
     }
 }
@@ -48881,6 +49351,32 @@ impl SseEncode
 
 impl SseEncode
     for (
+        crate::api::mirrors::SigninAttendanceCourses,
+        crate::api::read::BridgeReadMeta,
+    )
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::mirrors::SigninAttendanceCourses>::sse_encode(self.0, serializer);
+        <crate::api::read::BridgeReadMeta>::sse_encode(self.1, serializer);
+    }
+}
+
+impl SseEncode
+    for (
+        crate::api::mirrors::SigninCourseAttendance,
+        crate::api::read::BridgeReadMeta,
+    )
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::mirrors::SigninCourseAttendance>::sse_encode(self.0, serializer);
+        <crate::api::read::BridgeReadMeta>::sse_encode(self.1, serializer);
+    }
+}
+
+impl SseEncode
+    for (
         crate::api::mirrors::SigninQr,
         crate::api::read::BridgeReadMeta,
     )
@@ -49302,6 +49798,26 @@ impl SseEncode for crate::api::mirrors::SigninActionResult {
     }
 }
 
+impl SseEncode for crate::api::mirrors::SigninAttendanceCourses {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::mirrors::SigninTerm>>::sse_encode(self.terms, serializer);
+        <String>::sse_encode(self.selected_term_code, serializer);
+        <Vec<crate::api::mirrors::SigninCourse>>::sse_encode(self.courses, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::SigninAttendanceRecord {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.course_sched_id, serializer);
+        <String>::sse_encode(self.teach_time, serializer);
+        <String>::sse_encode(self.class_begin_time, serializer);
+        <String>::sse_encode(self.class_end_time, serializer);
+        <Option<i32>>::sse_encode(self.sign_status, serializer);
+    }
+}
+
 impl SseEncode for crate::api::mirrors::SigninClass {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -49315,11 +49831,45 @@ impl SseEncode for crate::api::mirrors::SigninClass {
     }
 }
 
+impl SseEncode for crate::api::mirrors::SigninCourse {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.course_id, serializer);
+        <String>::sse_encode(self.course_name, serializer);
+        <String>::sse_encode(self.teacher_name, serializer);
+        <String>::sse_encode(self.begin_date, serializer);
+        <String>::sse_encode(self.end_date, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::SigninCourseAttendance {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.course_id, serializer);
+        <Vec<crate::api::mirrors::SigninAttendanceRecord>>::sse_encode(self.records, serializer);
+        <u32>::sse_encode(self.total_count, serializer);
+        <u32>::sse_encode(self.attended_count, serializer);
+        <u32>::sse_encode(self.absent_count, serializer);
+        <u32>::sse_encode(self.unknown_count, serializer);
+    }
+}
+
 impl SseEncode for crate::api::mirrors::SigninQr {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.content, serializer);
         <i64>::sse_encode(self.timestamp, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::SigninTerm {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.code, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.begin_date, serializer);
+        <String>::sse_encode(self.end_date, serializer);
+        <bool>::sse_encode(self.is_current, serializer);
     }
 }
 

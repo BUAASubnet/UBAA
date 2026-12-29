@@ -17,6 +17,10 @@ FakeBridgeAdapter featureAdapter({
   FutureOr<ReadResult<YgdkRecordsPage>> Function(YgdkRecordsKey)?
   readYgdkRecords,
   FutureOr<ReadResult<List<SigninClass>>> Function()? readSigninToday,
+  FutureOr<ReadResult<SigninAttendanceCourses>> Function(String? termCode)?
+  readSigninAttendanceCourses,
+  FutureOr<ReadResult<SigninCourseAttendance>> Function(String courseId)?
+  readSigninCourseAttendance,
   FutureOr<Object> Function(CgyyKey)? readCgyy,
   FutureOr<ReadResult<List<BykcChosenCourse>>> Function()? readBykcChosen,
   FutureOr<Object> Function(BykcKey)? readBykc,
@@ -163,6 +167,12 @@ FakeBridgeAdapter featureAdapter({
             client.defaultDynamicValue(key),
       GradesOverviewKey() =>
         readGradesOverview?.call() ?? client.defaultDynamicValue(key),
+      SigninAttendanceCoursesKey(:final termCode) =>
+        readSigninAttendanceCourses?.call(termCode) ??
+            client.defaultDynamicValue(key),
+      SigninCourseAttendanceKey(:final courseId) =>
+        readSigninCourseAttendance?.call(courseId) ??
+            client.defaultDynamicValue(key),
     };
     configure?.call(client);
     return client;

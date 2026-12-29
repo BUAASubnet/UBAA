@@ -45,6 +45,33 @@ void main() {
     expect(client.handle.calls, 1);
   });
 
+  testWidgets('独立扫码签到不传入目标课程时跳过不匹配确认并直接提交', (tester) async {
+    final client = _ScanClient()..handle.success = true;
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(
+            id: 'id',
+            username: 'fixture-user',
+          ),
+        ),
+        preferenceValues: acceptedPrivacyPreferences(),
+        qrScanner: MemoryQrScanner(value: 'PRIVATE'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    var confirmed = false;
+    final result = await shell.host.signin.scan!(null, () async {
+      confirmed = true;
+      return false;
+    });
+    expect(confirmed, isFalse);
+    expect(result?.success, isTrue);
+    expect(client.handle.calls, 1);
+  });
+
   testWidgets('扫码成功但刷新超时仍返回成功，错误详情指向读回阶段', (tester) async {
     final client = _ScanClient()..handle.success = true;
     final log = LocalDiagnostics();

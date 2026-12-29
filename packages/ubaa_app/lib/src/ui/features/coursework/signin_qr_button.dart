@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:ubaa_app/domain.dart'
-    show ActionResult, SigninPhase, UbaaErrorCode, UiError;
+import 'package:ubaa_app/domain.dart' show ActionResult, SigninPhase;
 
 import '../../common/tag.dart';
-import '../../common/error_card.dart' show uiErrorDetailsAction;
 import '../../shared/dialogs/confirmation.dart';
-import '../../shared/feedback.dart';
+import '../signin/scan_button.dart' show runSigninScanWithFeedback;
 
 class SigninQrButton extends StatefulWidget {
   const SigninQrButton({
@@ -30,53 +28,19 @@ class _SigninQrButtonState extends State<SigninQrButton> {
   Future<void> _scan() async {
     final scan = widget.onScan;
     if (_scanning || scan == null || widget.phase != SigninPhase.open) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final overlay = Navigator.maybeOf(context)?.overlay;
-    void report(String message, UiError? error, UbaaFeedbackKind kind) {
-      if (messenger == null || !messenger.mounted) return;
-      UbaaFeedback.showOn(
-        messenger,
-        message,
-        kind: kind,
-        error: error,
-        onDetails: overlay != null && overlay.mounted
-            ? uiErrorDetailsAction(overlay.context, error)
-            : null,
-      );
-    }
-
     setState(() => _scanning = true);
     try {
-      final result = await scan(() async {
-        if (!mounted) return false;
-        return uiConfirmIrreversible(
-          context,
-          title: '确认签到课程',
-          message: '该二维码对应另一门课程。仍要为二维码对应的课程签到吗？',
-          action: '仍要签到',
-        );
-      });
-      if (result == null) return;
-      final issue = result.issue;
-      if (!result.success) {
-        report(
-          issue?.message ?? '扫码签到未完成，请刷新核对签到状态',
-          issue,
-          UbaaFeedbackKind.error,
-        );
-      } else if (issue != null) {
-        report('签到已成功，课程状态暂未更新，请刷新查看。', issue, UbaaFeedbackKind.warning);
-      } else {
-        report('签到成功', null, UbaaFeedbackKind.success);
-      }
-    } catch (error) {
-      final issue = error is UiError ? error : null;
-      report(
-        issue?.message ?? '扫码签到失败',
-        issue,
-        issue?.code == UbaaErrorCode.outcomeUnknown
-            ? UbaaFeedbackKind.warning
-            : UbaaFeedbackKind.error,
+      await runSigninScanWithFeedback(
+        context,
+        () => scan(() async {
+          if (!mounted) return false;
+          return uiConfirmIrreversible(
+            context,
+            title: '确认签到课程',
+            message: '该二维码对应另一门课程。仍要为二维码对应的课程签到吗？',
+            action: '仍要签到',
+          );
+        }),
       );
     } finally {
       if (mounted) setState(() => _scanning = false);

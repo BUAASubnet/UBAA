@@ -85,6 +85,8 @@ Enum _dynamic(DynamicResourceKey key) => switch (key) {
   SpocDetailKey() => FeatureId.spoc,
   JudgeDetailKey() || JudgeSummariesKey() => FeatureId.judge,
   YgdkRecordsKey() => FeatureId.ygdk,
+  SigninAttendanceCoursesKey() ||
+  SigninCourseAttendanceKey() => FeatureId.signin,
   LibraryLoansKey() => DiagnosticOperation.libraryLoans,
 };
 

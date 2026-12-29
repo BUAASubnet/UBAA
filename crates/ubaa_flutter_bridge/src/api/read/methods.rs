@@ -5,8 +5,9 @@ use crate::api::mirrors::{
     BykcStatistics, BykcUserProfile, CampusArea, CgyyDayInfo, CgyyOrder, CgyyOrdersPage,
     CgyyPurposeTypes, CgyyVenueSite, ConnectionMode, ExamArrangement, GradeData, GradeOverview,
     JudgeAssignmentDetail, JudgeAssignmentKey, LibBookArea, LibBookAreaSchedule,
-    LibBookBookingsPage, LibBookLibrary, LibBookSeat, LibraryLoans, SigninClass, SigninQr,
-    SpocAssignmentDetail, Term, UserProfile, Week, WeeklySchedule, YgdkOverview, YgdkRecordsPage,
+    LibBookBookingsPage, LibBookLibrary, LibBookSeat, LibraryLoans, SigninAttendanceCourses,
+    SigninClass, SigninCourseAttendance, SigninQr, SpocAssignmentDetail, Term, UserProfile, Week,
+    WeeklySchedule, YgdkOverview, YgdkRecordsPage,
 };
 use ubaa_core::facade::{self as core, CachePayload, CacheQuery, RecoveryTarget};
 
@@ -403,6 +404,30 @@ impl BridgeClient {
         let client = self.current_client()?;
         BridgeReadMode::Auto
             .read(&client, None, || client.signin_qr(&course_id, offset_ms))
+            .await
+    }
+
+    pub async fn signin_attendance_courses(
+        &self,
+        term_code: Option<String>,
+    ) -> Result<(SigninAttendanceCourses, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::Signin), || {
+                client.signin_attendance_courses(term_code.clone())
+            })
+            .await
+    }
+
+    pub async fn signin_course_attendance(
+        &self,
+        course_id: String,
+    ) -> Result<(SigninCourseAttendance, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::Signin), || {
+                client.signin_course_attendance(course_id.clone())
+            })
             .await
     }
 

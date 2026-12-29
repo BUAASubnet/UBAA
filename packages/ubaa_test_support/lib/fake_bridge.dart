@@ -782,6 +782,27 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       data: <Week>[],
       resolvedRoute: ConnectionMode.direct,
     ),
+    SigninAttendanceCoursesKey(:final termCode) =>
+      ReadResult<SigninAttendanceCourses>(
+        data: SigninAttendanceCourses(
+          terms: const <SigninTerm>[],
+          selectedTermCode: termCode ?? '',
+          courses: const <SigninCourse>[],
+        ),
+        resolvedRoute: ConnectionMode.direct,
+      ),
+    SigninCourseAttendanceKey(:final courseId) =>
+      ReadResult<SigninCourseAttendance>(
+        data: SigninCourseAttendance(
+          courseId: courseId,
+          records: const <SigninAttendanceRecord>[],
+          totalCount: 0,
+          attendedCount: 0,
+          absentCount: 0,
+          unknownCount: 0,
+        ),
+        resolvedRoute: ConnectionMode.direct,
+      ),
   };
 
   List<SpocCourse>? remoteSpocCourses;

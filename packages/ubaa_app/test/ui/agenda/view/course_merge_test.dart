@@ -70,7 +70,7 @@ void main() {
       ).school!,
     ]);
     final service = await opened(backend);
-    final reads = <String>[], scans = <String>[];
+    final reads = <String>[], scans = <String?>[];
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 760);
     addTearDown(tester.view.resetDevicePixelRatio);

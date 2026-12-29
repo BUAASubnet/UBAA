@@ -55,13 +55,14 @@ pub use ubaa_core::facade::{
     RepairField, RepairImage, RepairKind, RepairListQuery, RepairOption, RepairPage, RepairPhoto,
     RepairPhotoUpload, RepairProgress, RepairRecord, RepairRequestForm, RepairReviewInput,
     RepairReviewState, RepairReviewTarget, RepairReviewView, RepairScores, RouteLoginState,
-    ScannedSigninQr, SchoolAgendaKey, SectionTime, SigninActionResult, SigninClass, SigninQr,
-    SlideTimeline, SpocAssignmentDetail, SpocAssignmentSummary, SpocAssignments, SpocAttachment,
-    SpocCourse, SpocCourseFile, SpocDownloadReceipt, SpocSubmissionStatus, SpocSubmitAction,
-    SpocSubmitReceipt, SpocSubmittedFile, StudentKind, TeachingWeekPattern, Term, TodayClass,
-    Transcript, TranscriptSegment, UndergraduateGradeStatistics, UserProfile, Week, WeeklySchedule,
-    YgdkClockinSubmitRequest, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage,
-    YgdkSubmitTarget, YgdkTermSummary,
+    ScannedSigninQr, SchoolAgendaKey, SectionTime, SigninActionResult, SigninAttendanceCourses,
+    SigninAttendanceRecord, SigninClass, SigninCourse, SigninCourseAttendance, SigninQr,
+    SigninTerm, SlideTimeline, SpocAssignmentDetail, SpocAssignmentSummary, SpocAssignments,
+    SpocAttachment, SpocCourse, SpocCourseFile, SpocDownloadReceipt, SpocSubmissionStatus,
+    SpocSubmitAction, SpocSubmitReceipt, SpocSubmittedFile, StudentKind, TeachingWeekPattern, Term,
+    TodayClass, Transcript, TranscriptSegment, UndergraduateGradeStatistics, UserProfile, Week,
+    WeeklySchedule, YgdkClockinSubmitRequest, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord,
+    YgdkRecordsPage, YgdkSubmitTarget, YgdkTermSummary,
 };
 pub use ubaa_core::facade::{
     MailAddress, MailAttachmentMeta, MailBindingStatus, MailComposeAttachment, MailComposeRequest,
@@ -755,6 +756,50 @@ pub struct _SigninClass {
 pub struct _SigninQr {
     pub content: String,
     pub timestamp: i64,
+}
+
+#[frb(mirror(SigninTerm))]
+pub struct _SigninTerm {
+    pub code: String,
+    pub name: String,
+    pub begin_date: String,
+    pub end_date: String,
+    pub is_current: bool,
+}
+
+#[frb(mirror(SigninCourse))]
+pub struct _SigninCourse {
+    pub course_id: String,
+    pub course_name: String,
+    pub teacher_name: String,
+    pub begin_date: String,
+    pub end_date: String,
+}
+
+#[frb(mirror(SigninAttendanceCourses))]
+pub struct _SigninAttendanceCourses {
+    pub terms: Vec<SigninTerm>,
+    pub selected_term_code: String,
+    pub courses: Vec<SigninCourse>,
+}
+
+#[frb(mirror(SigninAttendanceRecord))]
+pub struct _SigninAttendanceRecord {
+    pub course_sched_id: String,
+    pub teach_time: String,
+    pub class_begin_time: String,
+    pub class_end_time: String,
+    pub sign_status: Option<i32>,
+}
+
+#[frb(mirror(SigninCourseAttendance))]
+pub struct _SigninCourseAttendance {
+    pub course_id: String,
+    pub records: Vec<SigninAttendanceRecord>,
+    pub total_count: u32,
+    pub attended_count: u32,
+    pub absent_count: u32,
+    pub unknown_count: u32,
 }
 
 #[frb(mirror(ActionEligibility))]

@@ -548,3 +548,32 @@ final class GradesOverviewKey extends DynamicResourceKey {
   @override
   int get hashCode => (GradesOverviewKey).hashCode;
 }
+
+final class SigninAttendanceCoursesKey extends DynamicResourceKey {
+  const SigninAttendanceCoursesKey({this.termCode});
+
+  final String? termCode;
+
+  @override
+  bool get autoRefreshOnEvent => false;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SigninAttendanceCoursesKey && other.termCode == termCode;
+
+  @override
+  int get hashCode => Object.hash(SigninAttendanceCoursesKey, termCode);
+}
+
+final class SigninCourseAttendanceKey extends DynamicResourceKey {
+  const SigninCourseAttendanceKey(this.courseId);
+
+  final String courseId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SigninCourseAttendanceKey && other.courseId == courseId;
+
+  @override
+  int get hashCode => Object.hash(SigninCourseAttendanceKey, courseId);
+}
