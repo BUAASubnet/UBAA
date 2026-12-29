@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/store/resource_keys.dart';
+import 'package:ubaa_app/src/store/resource_store.dart';
 import 'package:ubaa_app/src/ui/app/navigation/shell_utility.dart';
 import 'package:ubaa_app/src/ui/common/error_card.dart' show UiDiagnosticsScope;
 import 'package:ubaa_app/src/ui/shared/text.dart' show uiFormatYuanCents;
@@ -426,5 +428,65 @@ void main() {
     final dorm = items.singleWhere((item) => item.id == 'dormitory');
     dorm.onTap();
     expect(opened, ShellUtility.dormitory);
+  });
+
+  testWidgets('绑定槽位时重开直接展示新鲜缓存，过期时保留卡片静默重验', (tester) async {
+    var now = DateTime(2026, 12, 29, 10);
+    final store = ResourceStore(now: () => now);
+    addTearDown(store.dispose);
+    final slot = store.dynamicSlot<ReadResult<DormitorySnapshot>>(
+      const DormitoryKey(),
+    );
+    var calls = 0;
+    final pending = Completer<ReadResult<DormitorySnapshot>>();
+    Future<ReadResult<DormitorySnapshot>> read() {
+      calls++;
+      return calls == 1
+          ? Future.value(_fixture(room: 'CACHED'))
+          : pending.future;
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DormitoryView(read: read, slot: slot, store: store),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('测试03公寓 CACHED'), findsOneWidget);
+    expect(calls, 1);
+
+    // 有效期内重开直接命中缓存，零重复请求。
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DormitoryView(read: read, slot: slot, store: store),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('测试03公寓 CACHED'), findsOneWidget);
+    expect(calls, 1);
+
+    // 过期后重开保留旧卡片并后台静默重验。
+    now = now.add(const Duration(minutes: 6));
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DormitoryView(read: read, slot: slot, store: store),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('测试03公寓 CACHED'), findsOneWidget);
+    expect(find.byType(LoadingPlaceholder), findsNothing);
+    expect(calls, 2);
+
+    pending.complete(_fixture(room: 'FRESH'));
+    await tester.pumpAndSettle();
+    expect(find.text('测试03公寓 FRESH'), findsOneWidget);
   });
 }

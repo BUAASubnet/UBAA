@@ -491,6 +491,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           page: page,
           scopeKey: _pageContentScope,
           connecting: _host.connecting,
+          store: _host.store,
           bhpanBack: bhpanBack,
           bhpanAccess: BhpanAccess(
             service: _host.bhpanService,

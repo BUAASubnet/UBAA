@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/store/resource_store.dart';
 import 'package:ubaa_app/src/ui/features/health_cloud/mascot.dart';
 import 'package:ubaa_app/src/ui/features/health_cloud/switches.dart';
 import 'package:ubaa_app/src/ui/features/health_cloud/view.dart';
@@ -157,5 +158,118 @@ void main() {
       thumbColor.computeLuminance(),
       greaterThan(trackMaterial.color!.computeLuminance()),
     );
+  });
+
+  testWidgets('绑定 ResourceStore 后切换年份与重开命中缓存且不闪空', (tester) async {
+    final store = ResourceStore();
+    addTearDown(store.dispose);
+    final calls = <String?>[];
+    Future<ReadResult<HealthCloudPage>> read(String? year) async {
+      calls.add(year);
+      return year == earlier.key ? page(earlier, 64) : page(latest, 68);
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HealthCloudView(read: read, store: store, scopeKey: 'acct-1'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('体重 · 68 kg'), findsOneWidget);
+    expect(calls, [null]);
+
+    await tester.tap(find.text('2025'));
+    await tester.pumpAndSettle();
+    expect(find.text('体重 · 64 kg'), findsOneWidget);
+    expect(calls, [null, earlier.key]);
+
+    await tester.tap(find.text('2026'));
+    await tester.pump();
+    expect(find.text('体重 · 68 kg'), findsOneWidget);
+    expect(calls, [null, earlier.key]);
+
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HealthCloudView(read: read, store: store, scopeKey: 'acct-1'),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('体重 · 68 kg'), findsOneWidget);
+    expect(calls, [null, earlier.key]);
+  });
+
+  testWidgets('命中新鲜年份缓存时会作废在途的其他年份请求', (tester) async {
+    final store = ResourceStore();
+    addTearDown(store.dispose);
+    final pendingEarlier = Completer<ReadResult<HealthCloudPage>>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HealthCloudView(
+            store: store,
+            scopeKey: 'acct-1',
+            read: (year) => year == earlier.key
+                ? pendingEarlier.future
+                : Future.value(page(latest, 68)),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('体重 · 68 kg'), findsOneWidget);
+
+    // 2026 -> 2025 (在途) -> 2026 (新鲜缓存命中)
+    await tester.tap(find.text('2025'));
+    await tester.pump();
+    await tester.tap(find.text('2026'));
+    await tester.pump();
+    expect(find.text('体重 · 68 kg'), findsOneWidget);
+
+    pendingEarlier.complete(page(earlier, 99));
+    await tester.pumpAndSettle();
+    expect(find.text('体重 · 68 kg'), findsOneWidget);
+    expect(find.text('体重 · 99 kg'), findsNothing);
+  });
+
+  testWidgets('手动刷新当年后重开优先展示 yearSlot 新数据而非旧 nullSlot 数据', (tester) async {
+    final store = ResourceStore();
+    addTearDown(store.dispose);
+    var latestWeight = 68.0;
+    Future<ReadResult<HealthCloudPage>> read(String? year) async =>
+        page(latest, latestWeight);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.macOS),
+        home: Scaffold(
+          body: HealthCloudView(read: read, store: store, scopeKey: 'acct-1'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('体重 · 68 kg'), findsOneWidget);
+
+    latestWeight = 75.0;
+    await tester.tap(find.byTooltip('刷新体测成绩'));
+    await tester.pumpAndSettle();
+    expect(find.text('体重 · 75 kg'), findsOneWidget);
+
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.macOS),
+        home: Scaffold(
+          body: HealthCloudView(read: read, store: store, scopeKey: 'acct-1'),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('体重 · 75 kg'), findsOneWidget);
+    expect(find.text('体重 · 68 kg'), findsNothing);
   });
 }

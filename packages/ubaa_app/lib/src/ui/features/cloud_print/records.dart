@@ -1,8 +1,9 @@
 part of 'view.dart';
 
 class _Stations extends StatefulWidget {
-  const _Stations({required this.service});
+  const _Stations({required this.service, required this.active});
   final CloudPrintService service;
+  final bool active;
 
   @override
   State<_Stations> createState() => _StationsState();
@@ -38,15 +39,9 @@ class _StationsState extends State<_Stations> {
   }
 
   @override
-  void deactivate() {
-    UiUtilitySyncScope.publish(context, _cloudPrintSyncKey, null);
-    super.deactivate();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final hasScope = UiUtilitySyncScope.hasScope(context);
-    if (hasScope) {
+    if (hasScope && widget.active) {
       UiUtilitySyncScope.publish(
         context,
         _cloudPrintSyncKey,
@@ -129,8 +124,9 @@ class _StationsState extends State<_Stations> {
 }
 
 class _Records extends StatefulWidget {
-  const _Records({required this.service});
+  const _Records({required this.service, required this.active});
   final CloudPrintService service;
+  final bool active;
 
   @override
   State<_Records> createState() => _RecordsState();
@@ -176,12 +172,6 @@ class _RecordsState extends State<_Records> {
     _read = _load();
   });
 
-  @override
-  void deactivate() {
-    UiUtilitySyncScope.publish(context, _cloudPrintSyncKey, null);
-    super.deactivate();
-  }
-
   Future<void> _chooseDates() async {
     final range = await uiShowDateRangePicker(
       context,
@@ -205,7 +195,7 @@ class _RecordsState extends State<_Records> {
   @override
   Widget build(BuildContext context) {
     final hasScope = UiUtilitySyncScope.hasScope(context);
-    if (hasScope) {
+    if (hasScope && widget.active) {
       UiUtilitySyncScope.publish(
         context,
         _cloudPrintSyncKey,

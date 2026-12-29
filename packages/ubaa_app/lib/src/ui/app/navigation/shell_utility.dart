@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import '../../../store/resource_keys.dart';
 import '../../../store/resource_slot.dart';
+import '../../../store/resource_store.dart';
 import '../../features/bhpan/view.dart';
 import '../../features/cloud_print/access.dart';
 import '../../features/cloud_print/view.dart';
@@ -191,6 +193,7 @@ class UiShellUtilityBody extends StatelessWidget {
     required this.libraryLoans,
     required this.onLoadAppVersion,
     required this.onOpenAppLink,
+    this.store,
     this.appUpdate,
     super.key,
   });
@@ -198,6 +201,7 @@ class UiShellUtilityBody extends StatelessWidget {
   final ShellUtility page;
   final Object scopeKey;
   final bool connecting;
+  final ResourceStore? store;
   final BhpanBackHandle bhpanBack;
   final BhpanAccess bhpanAccess;
   final CloudPrintAccess? cloudPrintAccess;
@@ -217,6 +221,7 @@ class UiShellUtilityBody extends StatelessWidget {
   Widget build(BuildContext context) => switch (page) {
     ShellUtility.cloudPrint => CloudPrintView(
       key: ValueKey(scopeKey),
+      scopeKey: scopeKey,
       access: cloudPrintAccess,
       connecting: connecting,
     ),
@@ -232,6 +237,7 @@ class UiShellUtilityBody extends StatelessWidget {
       scopeKey: scopeKey,
       connecting: connecting,
       service: ihomeService,
+      store: store,
     ),
     ShellUtility.mail => MailFeatureView(
       key: ValueKey(scopeKey),
@@ -244,14 +250,25 @@ class UiShellUtilityBody extends StatelessWidget {
       scopeKey: scopeKey,
       connecting: connecting,
       access: repairAccess,
+      store: store,
       writesEnabled: writesEnabled,
     ),
-    ShellUtility.healthCloud => HealthCloudView(read: healthCloudRead),
+    ShellUtility.healthCloud => HealthCloudView(
+      key: ValueKey(scopeKey),
+      scopeKey: scopeKey,
+      connecting: connecting,
+      read: healthCloudRead,
+      store: store,
+    ),
     ShellUtility.dormitory => DormitoryView(
       key: ValueKey(scopeKey),
       scopeKey: scopeKey,
       connecting: connecting,
       read: dormitoryRead,
+      slot: store?.dynamicSlot<ReadResult<DormitorySnapshot>>(
+        const DormitoryKey(),
+      ),
+      store: store,
     ),
     ShellUtility.finance => FinanceView(
       key: ValueKey(scopeKey),

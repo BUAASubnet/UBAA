@@ -3,9 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../../store/resource_keys.dart';
+import '../../../store/resource_slot.dart';
+import '../../../store/resource_store.dart';
 import '../../common/app_links.dart' show uiShowAppLinkFailure;
 import '../../common/error_card.dart'
     show UiDiagnosticsScope, uiErrorDetailsAction;
+import '../../common/slot_visibility_scope.dart';
 import '../../common/state_panel.dart';
 import '../../shared/app_bar_slot.dart'
     show UiUtilitySyncScope, UiUtilitySyncState;
@@ -48,12 +52,16 @@ String _unitPrice(int tenThousandths) {
 class DormitoryView extends StatefulWidget {
   const DormitoryView({
     required this.read,
+    this.slot,
+    this.store,
     this.scopeKey,
     this.connecting = false,
     super.key,
   });
 
   final ReadDormitory? read;
+  final ResourceSlot<ReadResult<DormitorySnapshot>>? slot;
+  final ResourceStore? store;
   final Object? scopeKey;
   final bool connecting;
 
@@ -64,35 +72,97 @@ class DormitoryView extends StatefulWidget {
 class _DormitoryViewState extends State<DormitoryView> {
   static const _syncKey = 'dormitory';
   ReadResult<DormitorySnapshot>? _result;
+  ResourceSlot<ReadResult<DormitorySnapshot>>? _slot;
   UiError? _error;
   bool _loading = false;
   int _revision = 0;
   Future<void>? _pending;
 
+  ResourceSlot<ReadResult<DormitorySnapshot>>? _resolveSlot() =>
+      widget.slot ??
+      widget.store?.dynamicSlot<ReadResult<DormitorySnapshot>>(
+        const DormitoryKey(),
+      );
+
+  DateTime Function() _nowReader() =>
+      widget.store?.currentTimestamp ?? DateTime.now;
+
+  void _onSlotChanged() {
+    if (!mounted) return;
+    final slot = _slot;
+    if (slot == null || slot.isDisposed) return;
+    if (slot.value.data case final data?) {
+      if (!identical(data, _result)) {
+        setState(() => _result = data);
+      }
+    }
+  }
+
+  void _attachSlot(ResourceSlot<ReadResult<DormitorySnapshot>>? next) {
+    if (!identical(_slot, next)) {
+      _slot?.removeListener(_onSlotChanged);
+      _slot = next;
+      _slot?.addListener(_onSlotChanged);
+    }
+  }
+
+  void _seedFromSlot() {
+    final slot = _slot;
+    if (slot == null || slot.isDisposed) return;
+    if (slot.value.data case final data?) {
+      _result = data;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    _attachSlot(_resolveSlot());
+    _seedFromSlot();
     if (widget.read != null && !widget.connecting) {
-      _loading = true;
-      unawaited(_startFetch());
+      final slot = _slot;
+      final fresh =
+          slot != null &&
+          !slot.isDisposed &&
+          slot.value.hasData &&
+          !slot.isStale(_nowReader()());
+      if (!fresh) {
+        _loading = true;
+        unawaited(_startFetch());
+      }
     }
   }
 
   @override
   void didUpdateWidget(covariant DormitoryView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final slotChanged =
+        !identical(oldWidget.slot, widget.slot) ||
+        !identical(oldWidget.store, widget.store);
     final scopeChanged = oldWidget.scopeKey != widget.scopeKey;
     final readerChanged = oldWidget.read != widget.read;
     final reconnected = oldWidget.connecting && !widget.connecting;
-    if (scopeChanged || readerChanged || reconnected) {
+    if (slotChanged || scopeChanged || readerChanged || reconnected) {
       final sameAccount = widget.scopeKey != null && !scopeChanged;
       _revision++;
       _pending = null;
       if (!sameAccount) _result = null;
+      _attachSlot(_resolveSlot());
+      if (!sameAccount || slotChanged) _seedFromSlot();
       _error = null;
       if (widget.read != null && !widget.connecting) {
-        _loading = true;
-        unawaited(_startFetch());
+        final slot = _slot;
+        final fresh =
+            slot != null &&
+            !slot.isDisposed &&
+            slot.value.hasData &&
+            !slot.isStale(_nowReader()());
+        if (!fresh) {
+          _loading = true;
+          unawaited(_startFetch());
+        } else {
+          _loading = false;
+        }
       } else {
         _loading = false;
       }
@@ -108,40 +178,78 @@ class _DormitoryViewState extends State<DormitoryView> {
   @override
   void dispose() {
     _revision++;
+    _slot?.removeListener(_onSlotChanged);
     super.dispose();
   }
 
   /// 下拉、按钮与重试复用同一次进行中的读取，避免重复请求。
-  Future<void> _load() {
+  Future<void> _load({bool forceRefresh = true}) {
     if (_pending case final pending?) return pending;
     if (widget.read == null || widget.connecting) return Future.value();
     setState(() {
       _loading = true;
       _error = null;
     });
-    return _startFetch();
+    return _startFetch(forceRefresh: forceRefresh);
   }
 
-  Future<void> _startFetch() {
+  Future<void> _startFetch({bool forceRefresh = false}) {
     late final Future<void> task;
-    task = _fetch().whenComplete(() {
+    task = _fetch(forceRefresh: forceRefresh).whenComplete(() {
       if (identical(_pending, task)) _pending = null;
     });
     return _pending = task;
   }
 
-  Future<void> _fetch() async {
+  Future<void> _fetch({bool forceRefresh = false}) async {
     final read = widget.read;
     if (read == null || widget.connecting) return;
     final revision = ++_revision;
     bool current() => mounted && revision == _revision;
     try {
-      final result = await read();
-      if (!current()) return;
-      setState(() {
-        _result = result;
-        _error = null;
-      });
+      final slot = _slot;
+      final store = widget.store;
+      if (store != null && store.activeBridgeClient != null) {
+        await store.refreshDynamicSlot<ReadResult<DormitorySnapshot>>(
+          const DormitoryKey(),
+          userInitiated: forceRefresh,
+          forceRefresh: forceRefresh,
+        );
+        if (!current()) return;
+        final activeSlot = _slot;
+        if (activeSlot?.value.issue case final issue?) {
+          setState(() => _error = issue);
+        } else {
+          setState(() {
+            _result = activeSlot?.value.data;
+            _error = null;
+          });
+        }
+      } else if (slot != null && !slot.isDisposed) {
+        final now = store?.currentTimestamp ?? DateTime.now;
+        await slot.load(
+          fetcher: (_) => read(),
+          userInitiated: forceRefresh,
+          now: now,
+          forceRefresh: forceRefresh,
+        );
+        if (!current()) return;
+        if (slot.value.issue case final issue?) {
+          setState(() => _error = issue);
+        } else {
+          setState(() {
+            _result = slot.value.data;
+            _error = null;
+          });
+        }
+      } else {
+        final result = await read();
+        if (!current()) return;
+        setState(() {
+          _result = result;
+          _error = null;
+        });
+      }
     } on Object catch (error) {
       if (!current()) return;
       setState(
@@ -203,14 +311,21 @@ class _DormitoryViewState extends State<DormitoryView> {
     }
     final showInlineRefresh = !uiIsTouchPlatform(context) && !hasScope;
     final colors = Theme.of(context).colorScheme;
-    return PullToRefresh(
+    final body = PullToRefresh(
       onRefresh: _load,
       enabled: !_loading && !widget.connecting,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: UbaaTheme.pageInsets(context, top: 12),
         children: [
-          if (_loading && !hasScope) const LoadingPlaceholder(compact: true),
+          if (_loading && !hasScope)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: ClipRRect(
+                borderRadius: BorderRadius.all(Radius.circular(999)),
+                child: LinearProgressIndicator(minHeight: 2.5),
+              ),
+            ),
           if (showInlineRefresh) ...[
             Align(
               alignment: Alignment.centerRight,
@@ -254,6 +369,10 @@ class _DormitoryViewState extends State<DormitoryView> {
         ],
       ),
     );
+    final slot = _slot;
+    return slot == null
+        ? body
+        : SlotVisibilityScope(slots: [slot], child: body);
   }
 }
 
