@@ -243,6 +243,47 @@ Future<Object?> fetchLiveDynamicSlot(
                 retryable: true,
               ),
       );
+    case SigninAttendanceCoursesKey():
+      final (data, meta) = await client.signinAttendanceCourses(
+        termCode: key.termCode,
+      );
+      return ReadResult<SigninAttendanceCourses>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: DataEvidence(
+          accountId: accountId,
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: meta.complete,
+          savedForOffline: false,
+          scopeTerm: data.selectedTermCode.isEmpty
+              ? null
+              : data.selectedTermCode,
+        ),
+      );
+    case SigninCourseAttendanceKey():
+      final courseId = bridgeRequiredQueryValue(key.courseId, '课程 ID');
+      final (data, meta) = await client.signinCourseAttendance(
+        courseId: courseId,
+      );
+      return ReadResult<SigninCourseAttendance>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: DataEvidence(
+          accountId: accountId,
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: meta.complete,
+          savedForOffline: false,
+        ),
+      );
+    case RepairListKey():
+    case DormitoryKey():
+    case HealthCloudKey():
+    case IhomeConfigKey():
+      throw UnsupportedError(
+        '${key.runtimeType} is fetched through BridgeSessionClient services',
+      );
   }
 }
 

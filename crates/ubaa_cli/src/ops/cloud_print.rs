@@ -14,13 +14,13 @@ type Output<T> = Result<OpSuccess<T>, OpError>;
 
 pub fn register(r: &mut OpRegistry) {
     define_op!(r;
-        cloud_print.documents, ["cloud-print", "documents"], "列出打印文档", SchoolReadNoRetry, false, None, documents;
-        cloud_print.scans, ["cloud-print", "scans"], "列出扫描件", SchoolReadNoRetry, false, None, scans;
+        cloud_print.documents, ["cloud-print", "documents"], "列出云打印文档，用文档 ID 预览或删除", SchoolReadNoRetry, false, None, documents;
+        cloud_print.scans, ["cloud-print", "scans"], "列出扫描件，用扫描件 ID 下载、合并或删除", SchoolReadNoRetry, false, None, scans;
         cloud_print.preview, ["cloud-print", "preview"], "预览指定页，保存到文件或返回Base64", SchoolReadNoRetry, false, None, preview, writes_local;
         cloud_print.scan.download, ["cloud-print", "scan", "download"], "下载单份扫描件到绝对路径", SchoolReadNoRetry, false, None, download, writes_local;
         cloud_print.scan.export_pdf, ["cloud-print", "scan", "export-pdf"], "按顺序合并多份扫描件到指定的PDF绝对路径", SchoolReadNoRetry, false, None, export_pdf, writes_local;
-        cloud_print.upload, ["cloud-print", "upload"], "上传打印文件，按输入顺序返回每个文件的结果", SchoolWrite, false, None, upload;
-        cloud_print.delete, ["cloud-print", "delete"], "删除打印文档或扫描件，按输入顺序返回每个编号的结果", SchoolWrite, true, None, delete;
+        cloud_print.upload, ["cloud-print", "upload"], "上传云打印文件，依次核对每项结果，避免重复上传成功项", SchoolWrite, false, None, upload;
+        cloud_print.delete, ["cloud-print", "delete"], "删除所选打印文档或扫描件，按输入顺序核对各项结果", SchoolWrite, true, None, delete;
         cloud_print.stations, ["cloud-print", "stations"], "查询打印站状态和能力", SchoolReadNoRetry, false, None, stations;
         cloud_print.records, ["cloud-print", "records"], "分页查询打印、复印或扫描记录", SchoolReadNoRetry, false, None, records;
     );
@@ -77,9 +77,12 @@ const fn one() -> u32 {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Preview {
+    /// 取 `cloud_print_documents` 中的文档 ID。
     id: String,
+    /// 预览页码，从 1 开始。
     #[serde(default = "one")]
     page: u32,
+    /// 保存预览到本机，已有文件会被覆盖。
     output_path: Option<PathBuf>,
 }
 #[derive(Serialize, JsonSchema)]
@@ -117,7 +120,9 @@ async fn preview(ctx: Context, input: Preview) -> Output<PreviewResult> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Download {
+    /// 取 `cloud_print_scans` 中的扫描件 ID。
     id: String,
+    /// 本机目标文件绝对路径。
     output_path: PathBuf,
 }
 async fn download(ctx: Context, input: Download) -> Output<()> {
@@ -130,7 +135,9 @@ async fn download(ctx: Context, input: Download) -> Output<()> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Export {
+    /// 按合并顺序传入扫描件 ID。
     ids: Vec<String>,
+    /// 本机目标 PDF 绝对路径。
     output_path: PathBuf,
 }
 async fn export_pdf(ctx: Context, input: Export) -> Output<()> {
@@ -144,7 +151,9 @@ async fn export_pdf(ctx: Context, input: Export) -> Output<()> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct File {
+    /// 本机打印文件路径，单个文件不超过 32 MiB。
     path: PathBuf,
+    /// 上传文件名，默认沿用原名。
     name: Option<String>,
 }
 #[derive(Default, Deserialize, Serialize, JsonSchema)]
@@ -166,16 +175,23 @@ enum Duplex {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Upload {
+    /// 按提交顺序列出本机文件。
     files: Vec<File>,
+    /// 彩色打印，默认黑白。
     #[serde(default)]
     color: bool,
+    /// 纸张规格，默认原尺寸。
     #[serde(default)]
     paper: Paper,
+    /// 单面、长边或短边翻转。
     #[serde(default)]
     duplex: Duplex,
+    /// 打印份数。
     #[serde(default = "one")]
     copies: u32,
+    /// 起始页，与 `to_page` 同传或同省。
     from_page: Option<u32>,
+    /// 结束页，省略页码范围则打印全文。
     to_page: Option<u32>,
 }
 impl Upload {
@@ -205,7 +221,9 @@ impl Upload {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Delete {
+    /// `true` 删除扫描件，`false` 删除打印文档。
     scans: bool,
+    /// 从对应列表取 ID，不混用两类文件。
     ids: Vec<String>,
 }
 
@@ -315,7 +333,9 @@ struct Records {
     begin: String,
     /// 结束日期，格式为 YYYYMMDD。
     end: String,
+    /// 按打印、复印或扫描筛选。
     kind: Kind,
+    /// 记录页码，从 1 开始。
     #[serde(default = "one")]
     page: u32,
 }

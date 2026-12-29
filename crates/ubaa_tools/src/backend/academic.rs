@@ -1,12 +1,16 @@
 use super::{
     CampusClient, FilesView, ReadError, ReadResult, TimelineQuery,
     academic_types::{
-        AcademicPage, AcademicRequest, AcademicScope, AcademicTarget, BoyaFact, BoyaProgress,
-        CourseFact, EvaluationFact,
+        AcademicPage, AcademicRequest, AcademicScope, AcademicTarget, AttendanceCourseFact,
+        AttendanceTermFact, BoyaFact, BoyaProgress, CourseFact, EvaluationFact,
     },
     route,
 };
-use ubaa_core::facade::{ActionEligibility, BykcCourseStatus, BykcCourseSubCategory};
+use chrono::NaiveDateTime;
+use ubaa_core::facade::{
+    ActionEligibility, BykcCourseStatus, BykcCourseSubCategory, SigninAttendanceRecord,
+    SigninCourseAttendance,
+};
 pub(super) fn selection(target: &ubaa_core::facade::EvaluationSubmitTarget) -> String {
     [
         &target.rwid,
@@ -77,6 +81,22 @@ impl CampusClient {
             stale: false,
         })
     }
+    pub(super) async fn attendance_detail(&self, course_id: &str) -> ReadResult<super::Detail> {
+        let data = self
+            .client
+            .signin_course_attendance(course_id.to_owned())
+            .await?
+            .data;
+        let now = chrono::Utc::now()
+            .with_timezone(&chrono_tz::Asia::Shanghai)
+            .naive_local();
+        Ok(super::Detail {
+            file_entries: vec![],
+            body: format_course_attendance(&data, now),
+            attachments: vec![],
+            stale: false,
+        })
+    }
     pub(super) async fn academic(&self, query: AcademicRequest) -> ReadResult<AcademicPage> {
         let mut page = AcademicPage::default();
         match query.scope {
@@ -141,6 +161,9 @@ impl CampusClient {
             AcademicScope::BoyaAvailable => {
                 self.available(&mut page, query.fit_free == Some(true))
                     .await?;
+            }
+            AcademicScope::Attendance => {
+                self.attendance(&mut page, query.term).await?;
             }
         }
         Ok(page)
@@ -321,6 +344,129 @@ impl CampusClient {
         );
         Ok(())
     }
+
+    async fn attendance(&self, page: &mut AcademicPage, term: Option<String>) -> ReadResult<()> {
+        let data = self.client.signin_attendance_courses(term).await?.data;
+        let selected_term_code = non_empty(&data.selected_term_code);
+        let selected_term_name = selected_term_code.as_deref().and_then(|code| {
+            data.terms
+                .iter()
+                .find(|term| term.code == code)
+                .and_then(|term| non_empty(&term.name))
+        });
+        page.attendance_term.clone_from(&selected_term_code);
+        page.attendance_terms = (!data.terms.is_empty()).then(|| {
+            data.terms
+                .into_iter()
+                .map(|term| AttendanceTermFact {
+                    code: term.code,
+                    name: term.name,
+                    begin_date: non_empty(&term.begin_date),
+                    end_date: non_empty(&term.end_date),
+                    current: term.is_current,
+                })
+                .collect()
+        });
+        page.attendance = Some(
+            data.courses
+                .into_iter()
+                .map(|course| AttendanceCourseFact {
+                    course_id: course.course_id,
+                    name: course.course_name,
+                    teacher: non_empty(&course.teacher_name),
+                    term_code: selected_term_code.clone(),
+                    term_name: selected_term_name.clone(),
+                    begin_date: non_empty(&course.begin_date),
+                    end_date: non_empty(&course.end_date),
+                })
+                .collect(),
+        );
+        Ok(())
+    }
+}
+
+fn non_empty(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+fn parse_local_time(raw: &str) -> Option<NaiveDateTime> {
+    super::assignments::date(raw)?.parse::<NaiveDateTime>().ok()
+}
+
+fn format_attendance_span(
+    record: &SigninAttendanceRecord,
+    begin: Option<NaiveDateTime>,
+    end: Option<NaiveDateTime>,
+) -> String {
+    match (begin, end) {
+        (Some(start), Some(finish)) if start.date() == finish.date() => {
+            format!("{}-{}", start.format("%F %R"), finish.format("%R"))
+        }
+        (Some(start), Some(finish)) => {
+            format!("{} - {}", start.format("%F %R"), finish.format("%F %R"))
+        }
+        (Some(time), None) | (None, Some(time)) => time.format("%F %R").to_string(),
+        (None, None) => chrono::NaiveDate::parse_from_str(&record.teach_time, "%Y%m%d")
+            .map_or_else(|_| "时间未知".into(), |day| day.to_string()),
+    }
+}
+
+fn format_course_attendance(attendance: &SigninCourseAttendance, now: NaiveDateTime) -> String {
+    let mut record_lines = Vec::with_capacity(attendance.records.len());
+    let mut active_or_future_unsigned = 0u32;
+    for record in &attendance.records {
+        let begin = parse_local_time(&record.class_begin_time);
+        let end = parse_local_time(&record.class_end_time);
+        let status = match record.sign_status {
+            Some(1) => "出勤".to_owned(),
+            Some(0) => match (begin, end) {
+                (Some(start), _) if now < start => {
+                    active_or_future_unsigned += 1;
+                    "未签到（未开始）".to_owned()
+                }
+                (Some(start), Some(finish)) if now >= start && now <= finish => {
+                    active_or_future_unsigned += 1;
+                    "未签到（进行中）".to_owned()
+                }
+                _ => "缺勤".to_owned(),
+            },
+            None => "未知".to_owned(),
+            Some(other) => format!("未知（状态 {other}）"),
+        };
+        let when = format_attendance_span(record, begin, end);
+        record_lines.push(format!("{when}：{status}"));
+    }
+    let summary = if attendance.total_count == 0 {
+        "考勤统计：暂无考勤记录".to_owned()
+    } else {
+        let attended = attendance.attended_count;
+        let settled_absent = attendance
+            .absent_count
+            .saturating_sub(active_or_future_unsigned);
+        let settled_known = attended + settled_absent;
+        let mut parts = vec![format!(
+            "考勤统计：共 {} 次，出勤 {attended} 次，缺勤 {settled_absent} 次",
+            attendance.total_count
+        )];
+        if active_or_future_unsigned > 0 {
+            parts.push(format!("待签到/未开始 {active_or_future_unsigned} 次"));
+        }
+        if attendance.unknown_count > 0 {
+            parts.push(format!("未知 {} 次", attendance.unknown_count));
+        }
+        if settled_known == 0 {
+            parts.push("出勤率 暂无".into());
+        } else {
+            let rate = f64::from(attended) * 100.0 / f64::from(settled_known);
+            parts.push(format!("出勤率 {rate:.1}%（{attended}/{settled_known}）"));
+        }
+        parts.join("，")
+    };
+    let mut lines = Vec::with_capacity(record_lines.len() + 1);
+    lines.push(summary);
+    lines.extend(record_lines);
+    lines.join("\n")
 }
 async fn fit_free(
     rows: Vec<BoyaFact>,
@@ -447,4 +593,119 @@ fn one_timeline_filters_multiple_courses_in_beijing_time() {
     assert_eq!(calls, 1);
     assert_eq!(result.len(), 1);
     assert_eq!(result[0].start.as_deref(), Some("2099-01-02 01:00"));
+}
+
+#[test]
+fn attendance_detail_formats_summary_in_progress_and_unknown_accurately() {
+    let now = NaiveDateTime::parse_from_str("2026-09-15 10:30:00", "%F %T").unwrap();
+    let empty = SigninCourseAttendance {
+        course_id: "c1".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        format_course_attendance(&empty, now),
+        "考勤统计：暂无考勤记录"
+    );
+
+    let data = SigninCourseAttendance {
+        course_id: "c1".into(),
+        records: vec![
+            SigninAttendanceRecord {
+                course_sched_id: "s5".into(),
+                teach_time: "20260922".into(),
+                class_begin_time: "2026-09-22 10:00:00".into(),
+                class_end_time: "2026-09-22 11:40:00".into(),
+                sign_status: Some(0),
+            },
+            SigninAttendanceRecord {
+                course_sched_id: "s4".into(),
+                teach_time: "20260915".into(),
+                class_begin_time: "2026-09-15 10:00:00".into(),
+                class_end_time: "2026-09-15 11:40:00".into(),
+                sign_status: Some(0),
+            },
+            SigninAttendanceRecord {
+                course_sched_id: "s3".into(),
+                teach_time: "20260908".into(),
+                class_begin_time: "2026-09-08 10:00:00".into(),
+                class_end_time: "2026-09-08 11:40:00".into(),
+                sign_status: Some(0),
+            },
+            SigninAttendanceRecord {
+                course_sched_id: "s2".into(),
+                teach_time: "20260904".into(),
+                class_begin_time: "2026-09-04 10:00:00".into(),
+                class_end_time: "2026-09-04 11:40:00".into(),
+                sign_status: Some(2),
+            },
+            SigninAttendanceRecord {
+                course_sched_id: "s1".into(),
+                teach_time: "20260901".into(),
+                class_begin_time: "2026-09-01 10:00:00".into(),
+                class_end_time: "2026-09-01 11:40:00".into(),
+                sign_status: Some(1),
+            },
+        ],
+        total_count: 5,
+        attended_count: 1,
+        absent_count: 3,
+        unknown_count: 1,
+    };
+    let formatted = format_course_attendance(&data, now);
+    let lines: Vec<_> = formatted.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "考勤统计：共 5 次，出勤 1 次，缺勤 1 次，待签到/未开始 2 次，未知 1 次，出勤率 50.0%（1/2）",
+            "2026-09-22 10:00-11:40：未签到（未开始）",
+            "2026-09-15 10:00-11:40：未签到（进行中）",
+            "2026-09-08 10:00-11:40：缺勤",
+            "2026-09-04 10:00-11:40：未知（状态 2）",
+            "2026-09-01 10:00-11:40：出勤",
+        ]
+    );
+
+    let pending = SigninCourseAttendance {
+        records: data.records.into_iter().take(2).collect(),
+        total_count: 2,
+        absent_count: 2,
+        ..Default::default()
+    };
+    assert_eq!(
+        format_course_attendance(&pending, now).lines().next(),
+        Some("考勤统计：共 2 次，出勤 0 次，缺勤 0 次，待签到/未开始 2 次，出勤率 暂无")
+    );
+}
+
+#[test]
+fn 考勤课程隐藏内部编号且列表和明细均需在线读取() {
+    let fact = AttendanceCourseFact {
+        course_id: "secret-id".into(),
+        name: "操作系统".into(),
+        teacher: Some("张老师".into()),
+        term_code: Some("202620271".into()),
+        term_name: Some("2026秋".into()),
+        begin_date: Some("2026-09-01".into()),
+        end_date: Some("2027-01-15".into()),
+    };
+    let serialized = serde_json::to_value(&fact).unwrap();
+    assert!(serialized.get("course_id").is_none());
+    assert_eq!(serialized["name"], "操作系统");
+
+    assert!(
+        !super::ReadQuery::AttendanceDetail {
+            course_id: "c1".into(),
+        }
+        .supports_offline()
+    );
+    assert!(
+        !super::ReadQuery::Academic(AcademicRequest {
+            scope: AcademicScope::Attendance,
+            term: None,
+            all_terms: None,
+            fit_free: None,
+            folder: None,
+        })
+        .supports_offline()
+    );
 }

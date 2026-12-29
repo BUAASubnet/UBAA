@@ -393,10 +393,7 @@ impl CacheScope {
             | CacheQuery::ScheduleWeeks { term }
             | CacheQuery::Exams { term }
             | CacheQuery::JudgeLinkOverrides { term } => id(term),
-            CacheQuery::Grades { term } => {
-                id(term) && crate::features::grades::parse_term_code(term).is_ok()
-            }
-            CacheQuery::GradeScoreBaseline { term, .. } => {
+            CacheQuery::Grades { term } | CacheQuery::GradeScoreBaseline { term, .. } => {
                 id(term) && super::valid_grade_baseline_term(term)
             }
             CacheQuery::ScheduleWeek { term, week } => id(term) && *week > 0,

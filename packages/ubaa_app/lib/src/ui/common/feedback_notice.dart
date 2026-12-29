@@ -2,7 +2,16 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../theme.dart' show UbaaTheme;
+
 enum UbaaFeedbackKind { info, success, warning, error }
+
+Color _feedbackIconColor(UbaaFeedbackKind kind, ColorScheme colors) =>
+    switch (kind) {
+      UbaaFeedbackKind.error => colors.error,
+      UbaaFeedbackKind.warning => UbaaTheme.warning(colors),
+      UbaaFeedbackKind.success || UbaaFeedbackKind.info => colors.primary,
+    };
 
 /// 在带底部输入栏的页面（如对话页）内，将非持久短提示固定在内容区顶部，
 /// 避免遮挡底部输入框或最新消息的操作按钮。
@@ -109,9 +118,7 @@ class _UbaaTopFeedbackHostState extends State<UbaaTopFeedbackHost> {
                         Icon(
                           icon,
                           size: 20,
-                          color: _kind == UbaaFeedbackKind.error
-                              ? colors.error
-                              : colors.primary,
+                          color: _feedbackIconColor(_kind, colors),
                         ),
                         const SizedBox(width: 10),
                         Flexible(
@@ -177,7 +184,7 @@ void uiShowFeedbackNotice(
       ..removeCurrentMaterialBanner()
       ..showMaterialBanner(
         MaterialBanner(
-          leading: Icon(icon, color: colors.error),
+          leading: Icon(icon, color: _feedbackIconColor(kind, colors)),
           content: Text(message),
           backgroundColor: colors.errorContainer,
           actions: [
@@ -212,16 +219,14 @@ void uiShowFeedbackNotice(
         closeIconColor: colors.onSurfaceVariant,
         action: onDetails == null
             ? null
-            : SnackBarAction(label: '错误详情', onPressed: onDetails),
+            : SnackBarAction(
+                label: '错误详情',
+                textColor: colors.onPrimaryContainer,
+                onPressed: onDetails,
+              ),
         content: Row(
           children: [
-            Icon(
-              icon,
-              size: 20,
-              color: kind == UbaaFeedbackKind.error
-                  ? colors.error
-                  : colors.primary,
-            ),
+            Icon(icon, size: 20, color: _feedbackIconColor(kind, colors)),
             const SizedBox(width: 10),
             Expanded(
               child: Text(

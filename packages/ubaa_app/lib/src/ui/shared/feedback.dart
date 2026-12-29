@@ -105,6 +105,7 @@ class UbaaFeedback {
           UiError value => value,
           AiException(:final issueId?) => UiError(
             code: UbaaErrorCode.upstreamUnavailable,
+            kind: UbaaErrorKind.internal,
             title: '助手请求失败',
             message: message,
             issueId: issueId,

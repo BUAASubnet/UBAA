@@ -12,6 +12,12 @@
 - **诊断与脱敏**：失败路径按既有模式返回结构化 `ErrorDiagnostic`（`stage`、`reason`）。完整诊断的通用脱敏已覆盖认证头、Cookie 与已核验账号资料；**仅当新上游存在通用规则未覆盖的特殊敏感字段（如私有隐藏表单或票据参数）时**，才在 `crates/ubaa_core/src/ports/diagnostics/projection/{body,redact,targets}.rs` 补特例与单测，不凭猜测遮蔽排障所需的普通业务字段。
 - **缓存与写入**：按需接入 SQLite 缓存并在写后调用 `repo.invalidate`；挂在路线内存态或会话缓存上的业务凭据同步接通 `RouteFeatureState::clear_locked` / `BusinessScope` 清理。写操作使用 Core 签发的 typed 资格与目标，发后不自动重试，结果不明（`outcome_unknown`）时先只读核对。
 
+> [!IMPORTANT]
+> **软路由登记与隔离要求**
+>
+> - **逐域核查与分级登记**：新增或触及的每个校园业务域与资源域（含二级 API 和媒体/静态资源主机）都必须对照 `crates/ubaa_core/src/routing/domains.rs`（`DOMAIN_POLICIES` 与 `domains_for`），基于校外环境实测归类为 `DirectOnly` / `Auto` / `OffCampusWebvpn`。未登记的域名无法参与回退记忆；误分类的域名会在校外白等 `fast_connect` 超时，或被迫绕行不必要的 WebVPN。
+> - **禁止隐式跨域名依赖与污染**：禁止在某功能的 `read_with_fallback!` 作用域内隐式调用另一域名的前置接口；跨域名依赖应通过其自身目标路线独立解析，并在同一已核验账号内安全复用已核实缓存。`domains_for` 仅列出该功能直接请求的域名，防止单个域名回退污染其他域名的 WebVPN 路由。
+
 ## 2. 遥测与服务端合同（仅新增独立功能域时）
 
 扩展已有功能直接复用原 `Feature`，不为子页面或小功能拆新枚举。确需新增独立 `Feature` 时同步三处（合同见[应用服务合同](../contracts/app-service.md)）：

@@ -397,7 +397,7 @@ pub(crate) async fn fetch_course_details_in_chunks(
             continue;
         }
 
-        let responses = match runtime.request_judge_details(requests).await {
+        let responses = match runtime.request_readonly_details(requests).await {
             Ok(responses) => responses,
             Err(error) if is_fatal_scan_error(&error) => return Err(error),
             Err(error) => {

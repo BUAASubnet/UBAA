@@ -370,6 +370,9 @@ void main() {
     expect(todoDetailsButton, findsOneWidget);
     await tester.tap(todoDetailsButton);
     await tester.pumpAndSettle();
+    expect(find.text('这通常是学校系统或网络波动导致'), findsOneWidget);
+    await tester.tap(find.text('官网正常？查看技术信息与反馈'));
+    await tester.pumpAndSettle();
     expect(find.text('错误编号：UBAA-home-todo-1'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -395,6 +398,8 @@ void main() {
     expect(find.text('当前教学周：教学周暂不可用'), findsOneWidget);
     expect(find.text('学校教学周接口异常'), findsOneWidget);
     await tester.tap(find.text('错误详情').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('官网正常？查看技术信息与反馈'));
     await tester.pumpAndSettle();
     expect(find.text('错误编号：UBAA-home-weeks-1'), findsOneWidget);
   });

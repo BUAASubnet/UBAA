@@ -5661,6 +5661,66 @@ class SigninActionResult {
           message == other.message;
 }
 
+class SigninAttendanceCourses {
+  final List<SigninTerm> terms;
+  final String selectedTermCode;
+  final List<SigninCourse> courses;
+
+  const SigninAttendanceCourses({
+    required this.terms,
+    required this.selectedTermCode,
+    required this.courses,
+  });
+
+  @override
+  int get hashCode =>
+      terms.hashCode ^ selectedTermCode.hashCode ^ courses.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SigninAttendanceCourses &&
+          runtimeType == other.runtimeType &&
+          terms == other.terms &&
+          selectedTermCode == other.selectedTermCode &&
+          courses == other.courses;
+}
+
+class SigninAttendanceRecord {
+  final String courseSchedId;
+  final String teachTime;
+  final String classBeginTime;
+  final String classEndTime;
+  final int? signStatus;
+
+  const SigninAttendanceRecord({
+    required this.courseSchedId,
+    required this.teachTime,
+    required this.classBeginTime,
+    required this.classEndTime,
+    this.signStatus,
+  });
+
+  @override
+  int get hashCode =>
+      courseSchedId.hashCode ^
+      teachTime.hashCode ^
+      classBeginTime.hashCode ^
+      classEndTime.hashCode ^
+      signStatus.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SigninAttendanceRecord &&
+          runtimeType == other.runtimeType &&
+          courseSchedId == other.courseSchedId &&
+          teachTime == other.teachTime &&
+          classBeginTime == other.classBeginTime &&
+          classEndTime == other.classEndTime &&
+          signStatus == other.signStatus;
+}
+
 class SigninClass {
   final String courseId;
   final String courseName;
@@ -5704,6 +5764,80 @@ class SigninClass {
           signinTarget == other.signinTarget;
 }
 
+class SigninCourse {
+  final String courseId;
+  final String courseName;
+  final String teacherName;
+  final String beginDate;
+  final String endDate;
+
+  const SigninCourse({
+    required this.courseId,
+    required this.courseName,
+    required this.teacherName,
+    required this.beginDate,
+    required this.endDate,
+  });
+
+  @override
+  int get hashCode =>
+      courseId.hashCode ^
+      courseName.hashCode ^
+      teacherName.hashCode ^
+      beginDate.hashCode ^
+      endDate.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SigninCourse &&
+          runtimeType == other.runtimeType &&
+          courseId == other.courseId &&
+          courseName == other.courseName &&
+          teacherName == other.teacherName &&
+          beginDate == other.beginDate &&
+          endDate == other.endDate;
+}
+
+class SigninCourseAttendance {
+  final String courseId;
+  final List<SigninAttendanceRecord> records;
+  final int totalCount;
+  final int attendedCount;
+  final int absentCount;
+  final int unknownCount;
+
+  const SigninCourseAttendance({
+    required this.courseId,
+    required this.records,
+    required this.totalCount,
+    required this.attendedCount,
+    required this.absentCount,
+    required this.unknownCount,
+  });
+
+  @override
+  int get hashCode =>
+      courseId.hashCode ^
+      records.hashCode ^
+      totalCount.hashCode ^
+      attendedCount.hashCode ^
+      absentCount.hashCode ^
+      unknownCount.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SigninCourseAttendance &&
+          runtimeType == other.runtimeType &&
+          courseId == other.courseId &&
+          records == other.records &&
+          totalCount == other.totalCount &&
+          attendedCount == other.attendedCount &&
+          absentCount == other.absentCount &&
+          unknownCount == other.unknownCount;
+}
+
 class SigninQr {
   final String content;
   final PlatformInt64 timestamp;
@@ -5720,6 +5854,41 @@ class SigninQr {
           runtimeType == other.runtimeType &&
           content == other.content &&
           timestamp == other.timestamp;
+}
+
+class SigninTerm {
+  final String code;
+  final String name;
+  final String beginDate;
+  final String endDate;
+  final bool isCurrent;
+
+  const SigninTerm({
+    required this.code,
+    required this.name,
+    required this.beginDate,
+    required this.endDate,
+    required this.isCurrent,
+  });
+
+  @override
+  int get hashCode =>
+      code.hashCode ^
+      name.hashCode ^
+      beginDate.hashCode ^
+      endDate.hashCode ^
+      isCurrent.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SigninTerm &&
+          runtimeType == other.runtimeType &&
+          code == other.code &&
+          name == other.name &&
+          beginDate == other.beginDate &&
+          endDate == other.endDate &&
+          isCurrent == other.isCurrent;
 }
 
 class SlideTimeline {

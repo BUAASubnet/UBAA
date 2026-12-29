@@ -279,6 +279,20 @@ fn ihome_两路线认证搜索及401有界重试() {
             assert_eq!(state.lock().unwrap().requests.len(), 6);
         });
 }
+#[tokio::test]
+async fn ihome_两项配置同时失效只恢复一次登录() {
+    let (mut runtime, state, _root) = fixture(
+        ConnectionMode::Direct,
+        Scenario {
+            unauthorized: 2,
+            support_enabled: true,
+            ..Scenario::default()
+        },
+    );
+    assert!(get_config(&mut runtime).await.unwrap().support_enabled);
+    assert_eq!(state.lock().unwrap().logins, 2);
+}
+
 #[test]
 fn ihome_阻止外部登录跳转() {
     tokio::runtime::Builder::new_current_thread()

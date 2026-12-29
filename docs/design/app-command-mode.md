@@ -89,7 +89,49 @@ Rust `CommandControl` 控制异步尝试和输出队列。Core 的操作作用�
 
 本机客户端启动 `ubaa-cli mcp serve`，通过 `rmcp` 标准流交换 JSON-RPC 消息。服务不监听网络端口，也不加载 Rig 或模型配置。
 
-`tools/list` 列出目录中全部 `ubaa_*` 工具。只读、破坏性和是否访问外部系统的标记用于描述操作，不限制调用。`tools/call` 按工具名查找操作并传入 JSON 参数。成功时返回结构化的 `OpSuccess`，部分失败时保留 `partialError`。客户端接入方式见[桌面命令模式](../site/features/command.md#为本机-mcp-客户端授权)。
+`initialize`（2025-11-25）与 `server/discover`（2026-07-28）从同一份服务配置返回 `instructions`。只注册一次服务。`tools/list` 始终列出完整的 `ubaa_*` 目录，桌面服务首次执行工具时才打开账号会话。客户端可按任务检索工具，按需提供输入架构。是否缓存目录、注入哪些定义、逐项审批哪些操作由客户端决定。
+
+每次 `tools/call` 调用一个独立操作。只读、破坏性和外部访问标记供客户端判断风险。成功结果在 `structuredContent.data` 中。若 `isError` 为真，区分直接返回的错误与保留了 `data` 的 `partialError`。两者都要检查 `outcome_unknown`。接入方式见[桌面命令模式](../site/features/command.md#为本机-mcp-客户端授权)。
+
+### 客户端 Code Mode 示例
+
+下面的只读示例在客户端组合两次查询。假设服务名为 `ubaa`，客户端提供 `tools` 和 `text`。工具前缀按实际客户端调整。`areaId` 来自区域列表，`day`、`startTime`、`endTime` 来自用户指定的日期和时间。找不到唯一匹配时返回当天时段供选择。
+
+```js
+function problem(reply) {
+  const body = reply.structuredContent
+  if (body?.partialError) return body.partialError
+  if (reply.isError || body?.data == null) return body?.code ? body : "未取得有效结果"
+  return null
+}
+
+async function candidates(area_id, day, start, end) {
+  const schedule = await tools.mcp__ubaa__ubaa_libbook_area_schedule({ area_id })
+  const plan = schedule.structuredContent
+  const date = plan?.data?.days.find(d => d.day === day)
+  const slots = date?.timeSlots ?? []
+  const matches = slots.filter(t => t.start === start && t.end === end)
+  const error = problem(schedule)
+  if (error || matches.length !== 1) {
+    return { day, slots, route: plan?.meta?.resolved_route, error: error ?? "请核对日期和时段" }
+  }
+  const [slot] = matches
+  const query = { area_id, day, start_time: slot.start, end_time: slot.end }
+  const result = await tools.mcp__ubaa__ubaa_libbook_seats(query)
+  const body = result.structuredContent
+  const eligible = (body?.data ?? []).filter(s =>
+    s.reserveEligibility === "allowed" && s.reserveTarget && s.reserveTarget === s.id.trim())
+  return {
+    query, segment: slot.id, route: body?.meta?.resolved_route, error: problem(result),
+    count: eligible.length,
+    seats: eligible.slice(0, 5).map(s => ({ no: s.no, seat_id: s.reserveTarget }))
+  }
+}
+
+text(await candidates(areaId, day, startTime, endTime))
+```
+
+客户端只把候选摘要交给模型。发现错误时保留原因，不能把空候选解释为满座。选定座位后，将 `query` 的四个字段加上 `segment` 和 `seat_id` 传给 `ubaa_libbook_reserve_preflight`。预检和正式预约各自独立，服务端不执行脚本。
 
 ## macOS
 

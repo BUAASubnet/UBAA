@@ -20,22 +20,22 @@ pub fn register(r: &mut OpRegistry) {
     define_op!(r;
         bhpan.login, ["bhpan", "login"], "激活云盘会话", Auth, false, None, login;
         bhpan.capabilities, ["bhpan", "capabilities"], "查询云盘功能支持情况", LocalRead, false, None, capabilities;
-        bhpan.roots, ["bhpan", "roots"], "按分类列出云盘文档库", SchoolRead, false, Some(RecoveryTarget::Bhpan), roots;
-        bhpan.list, ["bhpan", "list"], "列出目录内容，complete为真时读取全部分页", SchoolRead, false, Some(RecoveryTarget::Bhpan), list;
+        bhpan.roots, ["bhpan", "roots"], "按分类列北航云盘文档库，按名称选库", SchoolRead, false, Some(RecoveryTarget::Bhpan), roots;
+        bhpan.list, ["bhpan", "list"], "列云盘文件夹，检查 complete 和读取范围", SchoolRead, false, Some(RecoveryTarget::Bhpan), list;
         bhpan.stat, ["bhpan", "stat"], "查询对象信息、文件数和大小", SchoolRead, false, Some(RecoveryTarget::Bhpan), stat;
         bhpan.suggest_name, ["bhpan", "suggest-name"], "建议目录下可用的名称", SchoolRead, false, Some(RecoveryTarget::Bhpan), suggest_name;
         bhpan.mkdir, ["bhpan", "mkdir"], "在指定目录创建文件夹", SchoolWrite, false, None, mkdir;
         bhpan.rename, ["bhpan", "rename"], "重命名文件或文件夹", SchoolWrite, true, None, rename;
         bhpan.move, ["bhpan", "move"], "移动文件或文件夹", SchoolWrite, true, None, move_item;
         bhpan.copy, ["bhpan", "copy"], "复制文件或文件夹", SchoolWrite, false, None, copy;
-        bhpan.delete, ["bhpan", "delete"], "将文件或文件夹移入回收站", SchoolWrite, true, None, delete;
+        bhpan.delete, ["bhpan", "delete"], "移入云盘回收站，可查 recycle_list 定位", SchoolWrite, true, None, delete;
         bhpan.recycle.list, ["bhpan", "recycle", "list"], "列出回收站内容", SchoolRead, false, Some(RecoveryTarget::Bhpan), recycle_list;
         bhpan.recycle.restore, ["bhpan", "recycle", "restore"], "按唯一名称或定位值恢复回收站对象", SchoolWrite, false, None, restore;
-        bhpan.recycle.delete_forever, ["bhpan", "recycle", "delete-forever"], "按唯一名称或定位值永久删除回收站对象", SchoolWrite, true, None, delete_forever;
+        bhpan.recycle.delete_forever, ["bhpan", "recycle", "delete-forever"], "永久删除回收站指定对象，无法恢复", SchoolWrite, true, None, delete_forever;
         bhpan.share.history, ["bhpan", "share", "history"], "列出分享历史", SchoolRead, false, Some(RecoveryTarget::Bhpan), history;
         bhpan.share.records, ["bhpan", "share", "records"], "查询指定对象的分享记录", SchoolRead, false, Some(RecoveryTarget::Bhpan), records;
-        bhpan.share.delivery, ["bhpan", "share", "delivery"], "按完整链接或唯一标题取得分享链接、提取码和元数据", SchoolReadNoRetry, false, None, delivery;
-        bhpan.share.create, ["bhpan", "share", "create"], "创建云盘分享", SchoolWrite, false, None, share_create;
+        bhpan.share.delivery, ["bhpan", "share", "delivery"], "按完整链接或唯一标题取分享信息，保护提取码", SchoolReadNoRetry, false, None, delivery;
+        bhpan.share.create, ["bhpan", "share", "create"], "创建云盘分享，先核对对象、有效期和权限", SchoolWrite, false, None, share_create;
         bhpan.share.update, ["bhpan", "share", "update"], "按完整链接更新分享设置", SchoolWrite, true, None, update;
         bhpan.share.cancel, ["bhpan", "share", "cancel"], "按完整链接取消分享", SchoolWrite, true, None, cancel;
         bhpan.share.open, ["bhpan", "share", "open"], "打开分享并查看指定路径", SchoolReadNoRetry, false, None, open;
@@ -44,7 +44,7 @@ pub fn register(r: &mut OpRegistry) {
         bhpan.upload_version, ["bhpan","upload-version"], "上传本机文件并返回云盘登记的版本", SchoolWrite, false, None, upload_version;
         bhpan.upload_fast, ["bhpan", "upload-fast"], "尝试秒传本机文件", SchoolWrite, false, None, upload_fast;
         bhpan.download, ["bhpan", "download"], "下载云盘或分享文件，多项打包保存", SchoolReadNoRetry, false, None, download, writes_local;
-        bhpan.download_prepare, ["bhpan", "download-prepare"], "获取下载准备摘要", SchoolReadNoRetry, false, None, download_prepare;
+        bhpan.download_prepare, ["bhpan", "download-prepare"], "查看云盘下载准备摘要，不保存文件", SchoolReadNoRetry, false, None, download_prepare;
         bhpan.version.show, ["bhpan", "version", "show"], "查询当前或指定的文件版本", SchoolRead, false, Some(RecoveryTarget::Bhpan), version_show;
         bhpan.version.download, ["bhpan", "version", "download"], "下载当前或指定的文件版本", SchoolReadNoRetry, false, None, version_download, writes_local;
     );
@@ -135,8 +135,10 @@ impl From<Root> for BhpanRootKind {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Library {
+    /// 文档库分类，默认个人库。
     #[serde(default)]
     root: Root,
+    /// 取 `bhpan_roots` 的文档库名称，操作时须能唯一定位。
     library: Option<String>,
 }
 fn unique<T>(items: impl IntoIterator<Item = T>) -> Result<T> {
@@ -281,8 +283,10 @@ fn slash() -> String {
 struct List {
     #[serde(flatten)]
     library: Library,
+    /// 以 / 开头的目录路径，默认根目录。
     #[serde(default = "slash")]
     path: String,
+    /// 读取完整分页，目录较大时按需开启。
     #[serde(default)]
     complete: bool,
 }
@@ -305,6 +309,7 @@ async fn list(ctx: Context, input: List) -> Output<Entries> {
 struct Path {
     #[serde(flatten)]
     library: Library,
+    /// 文档库内以 / 开头的路径，逐级匹配名称。
     path: String,
 }
 #[derive(Serialize, JsonSchema)]
@@ -329,7 +334,9 @@ async fn stat(ctx: Context, input: Path) -> Output<Stat> {
 struct Named {
     #[serde(flatten)]
     library: Library,
+    /// 以 / 开头的父目录路径。
     parent: String,
+    /// 单个名称，不含路径分隔符。
     name: String,
 }
 #[derive(Serialize, JsonSchema)]
@@ -389,7 +396,9 @@ async fn mkdir(ctx: Context, input: Named) -> Output<Receipt> {
 struct Rename {
     #[serde(flatten)]
     library: Library,
+    /// 文档库内以 / 开头的路径，逐级匹配名称。
     path: String,
+    /// 新名称，不含路径分隔符。
     name: String,
 }
 async fn rename(ctx: Context, input: Rename) -> Output<Receipt> {
@@ -407,9 +416,13 @@ async fn rename(ctx: Context, input: Rename) -> Output<Receipt> {
 struct Relocate {
     #[serde(flatten)]
     library: Library,
+    /// 文档库内以 / 开头的路径，逐级匹配名称。
     path: String,
+    /// 目标文档库内的目录路径，以 / 开头。
     destination: String,
+    /// 目标库分类，跨库时指定。
     destination_root: Option<Root>,
+    /// 目标文档库名称，两项目标库参数都省略时沿用源库。
     destination_library: Option<String>,
 }
 async fn relocate(ctx: Context, input: Relocate, moving: bool) -> Output<Receipt> {
@@ -460,6 +473,7 @@ async fn recycle_list(ctx: Context, _: Empty) -> Output<Entries> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Selector {
+    /// 取回收站条目的 `locator` 或唯一名称。
     selector: String,
 }
 async fn recycle(ctx: Context, input: Selector, permanent: bool) -> Output<Receipt> {
@@ -592,13 +606,19 @@ const fn unlimited() -> i64 {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Settings {
+    /// 非空分享标题。
     title: String,
+    /// 到期时间，带时区偏移的 RFC 3339。
     expires_at: String,
+    /// 新提取码，与 `keep_password` 互斥。
     password: Option<String>,
+    /// 仅更新时可保留原提取码。
     #[serde(default)]
     keep_password: bool,
+    /// 允许访问的次数，正数或 -1 不限。
     #[serde(default = "unlimited")]
     limited_times: i64,
+    /// 至少选一项分享权限。
     permissions: Vec<BhpanPermission>,
 }
 impl Settings {
@@ -623,7 +643,9 @@ impl Settings {
 struct CreateShare {
     #[serde(flatten)]
     library: Library,
+    /// 文档库内以 / 开头的路径，逐级匹配名称。
     path: String,
+    /// 分享的有效期、访问限制和权限。
     settings: Settings,
 }
 async fn share_create(ctx: Context, input: CreateShare) -> Output<Receipt> {
@@ -637,7 +659,9 @@ async fn share_create(ctx: Context, input: CreateShare) -> Output<Receipt> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct UpdateShare {
+    /// 完整分享链接。
     link: String,
+    /// 核对权限及是否保留原提取码。
     settings: Settings,
 }
 async fn update(ctx: Context, input: UpdateShare) -> Output<Receipt> {
@@ -651,6 +675,7 @@ async fn update(ctx: Context, input: UpdateShare) -> Output<Receipt> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Link {
+    /// 完整分享链接。
     link: String,
 }
 async fn cancel(ctx: Context, input: Link) -> Output<Receipt> {
@@ -663,8 +688,11 @@ async fn cancel(ctx: Context, input: Link) -> Output<Receipt> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Open {
+    /// 完整分享链接。
     link: String,
+    /// 该分享的提取码（如有）。
     password: Option<String>,
+    /// 分享内以 / 开头的路径，默认分享根目录。
     #[serde(default = "slash")]
     path: String,
 }
@@ -686,10 +714,14 @@ async fn open(ctx: Context, input: Open) -> Output<Entries> {
 struct Save {
     #[serde(flatten)]
     library: Library,
+    /// 完整分享链接。
     link: String,
+    /// 该分享的提取码（如有）。
     password: Option<String>,
+    /// 分享内以 / 开头的路径，默认分享根目录。
     #[serde(default = "slash")]
     path: String,
+    /// 保存到自己文档库内的目录路径，以 / 开头。
     destination: String,
 }
 async fn save(ctx: Context, input: Save) -> Output<Receipt> {
@@ -715,10 +747,15 @@ impl Drop for Transfer {
 struct Upload {
     #[serde(flatten)]
     library: Library,
+    /// 以 / 开头的目标目录路径。
     parent: String,
+    /// 要上传的本机文件路径。
     file: PathBuf,
+    /// 目标文件名，不含路径分隔符。
     name: String,
+    /// 操作分享目录时填完整链接，路径相对分享根目录。
     share_link: Option<String>,
+    /// 仅配合 `share_link` 传入提取码。
     password: Option<String>,
 }
 async fn upload(ctx: Context, input: Upload) -> Output<Receipt> {
@@ -749,8 +786,11 @@ async fn upload(ctx: Context, input: Upload) -> Output<Receipt> {
 struct LibraryUpload {
     #[serde(flatten)]
     library: Library,
+    /// 以 / 开头的目标目录路径。
     parent: String,
+    /// 要上传的本机文件路径。
     file: PathBuf,
+    /// 目标文件名，不含路径分隔符。
     name: String,
 }
 #[derive(Serialize, JsonSchema)]
@@ -821,12 +861,18 @@ fn download_name() -> String {
 struct Download {
     #[serde(flatten)]
     library: Library,
+    /// 待下载的路径列表，每项以 / 开头。
     paths: Vec<String>,
+    /// 下载任务使用的文件名。
     #[serde(default = "download_name")]
     name: String,
+    /// 操作分享目录时填完整链接，路径相对分享根目录。
     share_link: Option<String>,
+    /// 仅配合 `share_link` 传入提取码。
     password: Option<String>,
+    /// 本机目标文件路径。
     output_path: PathBuf,
+    /// 允许覆盖已有文件。
     #[serde(default)]
     overwrite: bool,
 }
@@ -835,7 +881,9 @@ struct Download {
 struct Prepare {
     #[serde(flatten)]
     library: Library,
+    /// 待下载的路径列表，每项以 / 开头。
     paths: Vec<String>,
+    /// 下载任务使用的文件名。
     #[serde(default = "download_name")]
     name: String,
 }
@@ -892,7 +940,9 @@ async fn download_prepare(ctx: Context, input: Prepare) -> Output<BhpanDownloadP
 struct VersionInput {
     #[serde(flatten)]
     library: Library,
+    /// 文档库内以 / 开头的路径，逐级匹配名称。
     path: String,
+    /// 云盘版本标识，省略取当前版本。
     revision: Option<String>,
 }
 impl VersionInput {
@@ -932,9 +982,13 @@ async fn version_show(ctx: Context, input: VersionInput) -> Output<Version> {
 struct VersionDownload {
     #[serde(flatten)]
     library: Library,
+    /// 文档库内以 / 开头的路径，逐级匹配名称。
     path: String,
+    /// 云盘版本标识，省略取当前版本。
     revision: Option<String>,
+    /// 本机目标文件路径。
     output_path: PathBuf,
+    /// 允许覆盖已有文件。
     #[serde(default)]
     overwrite: bool,
 }

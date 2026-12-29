@@ -10,21 +10,21 @@ type Output<T> = Result<OpSuccess<T>, OpError>;
 
 pub fn register(r: &mut OpRegistry) {
     define_op!(r;
-        cgyy.sites, ["cgyy", "sites"], "查询场馆列表及读取完整性", SchoolRead, false, Some(RecoveryTarget::Cgyy), cgyy_sites;
-        cgyy.purposes, ["cgyy", "purposes"], "查询场馆预约用途和数据来源", SchoolRead, false, Some(RecoveryTarget::Cgyy), cgyy_purposes;
-        cgyy.day, ["cgyy", "day"], "查询场馆当日可预约时段", SchoolRead, false, Some(RecoveryTarget::Cgyy), cgyy_day;
+        cgyy.sites, ["cgyy", "sites"], "查北京场馆和研讨室，按校区选站点后查 day", SchoolRead, false, Some(RecoveryTarget::Cgyy), cgyy_sites;
+        cgyy.purposes, ["cgyy", "purposes"], "查研讨室预约用途，注意 source 是否为静态回退", SchoolRead, false, Some(RecoveryTarget::Cgyy), cgyy_purposes;
+        cgyy.day, ["cgyy", "day"], "查北京场馆当日空间和时段，筛选预约资格为 allowed 的槽位", SchoolRead, false, Some(RecoveryTarget::Cgyy), cgyy_day;
         cgyy.orders, ["cgyy", "orders"], "查询场馆预约订单", SchoolRead, false, Some(RecoveryTarget::Cgyy), cgyy_orders;
         cgyy.detail, ["cgyy", "detail"], "查询场馆订单详情", SchoolRead, false, Some(RecoveryTarget::Cgyy), cgyy_detail;
-        cgyy.lock_code, ["cgyy", "lock-code"], "实时读取门锁码与预约信息", SchoolReadNoRetry, false, None, cgyy_lock_code;
-        cgyy.reserve_preflight, ["cgyy", "reserve-preflight"], "复核场馆预约条件", SchoolReadNoRetry, false, None, cgyy_reserve_preflight;
-        cgyy.reserve, ["cgyy", "reserve"], "提交场馆预约", SchoolWrite, true, None, cgyy_reserve;
+        cgyy.lock_code, ["cgyy", "lock-code"], "实时读取门锁码与预约信息，避免泄露门锁码", SchoolReadNoRetry, false, None, cgyy_lock_code;
+        cgyy.reserve_preflight, ["cgyy", "reserve-preflight"], "预检研讨室预约的空间、时段和用途，不提交", SchoolReadNoRetry, false, None, cgyy_reserve_preflight;
+        cgyy.reserve, ["cgyy", "reserve"], "提交研讨室预约，随后查 orders 核实", SchoolWrite, true, None, cgyy_reserve;
         cgyy.cancel_preflight, ["cgyy", "cancel-preflight"], "复核场馆订单取消条件", SchoolReadNoRetry, false, None, cgyy_cancel_preflight;
         cgyy.cancel, ["cgyy", "cancel"], "取消场馆预约", SchoolWrite, true, None, cgyy_cancel;
         cgyy.hangzhou.sites, ["cgyy", "hangzhou", "sites"], "查询杭州校区场馆列表", SchoolReadNoRetry, false, None, cgyy_hangzhou_sites;
-        cgyy.hangzhou.day, ["cgyy", "hangzhou", "day"], "查询杭州校区场馆当日可预约时段", SchoolReadNoRetry, false, None, cgyy_hangzhou_day;
+        cgyy.hangzhou.day, ["cgyy", "hangzhou", "day"], "查杭州场馆当日时段和资格，使用杭州预约流程", SchoolReadNoRetry, false, None, cgyy_hangzhou_day;
         cgyy.hangzhou.orders, ["cgyy", "hangzhou", "orders"], "查询杭州校区场馆订单", SchoolReadNoRetry, false, None, cgyy_hangzhou_orders;
         cgyy.hangzhou.captcha, ["cgyy", "hangzhou", "captcha"], "获取杭州校区场馆预约滑块验证码", SchoolReadNoRetry, false, None, cgyy_hangzhou_captcha, writes_local;
-        cgyy.hangzhou.reserve, ["cgyy", "hangzhou", "reserve"], "使用手动滑块结果提交杭州校区场馆预约", SchoolWrite, true, None, cgyy_hangzhou_reserve;
+        cgyy.hangzhou.reserve, ["cgyy", "hangzhou", "reserve"], "用手动滑块结果预约杭州场馆，核对订单及付款状态", SchoolWrite, true, None, cgyy_hangzhou_reserve;
         cgyy.hangzhou.cancel_preflight, ["cgyy", "hangzhou", "cancel-preflight"], "查询杭州校区场馆订单取消提示", SchoolReadNoRetry, false, None, cgyy_hangzhou_cancel_preflight;
         cgyy.hangzhou.cancel, ["cgyy", "hangzhou", "cancel"], "取消杭州校区场馆预约", SchoolWrite, true, None, cgyy_hangzhou_cancel;
     );
@@ -73,7 +73,9 @@ async fn cgyy_purposes(ctx: Context, _: Empty) -> Output<Purposes> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Day {
+    /// 选对应校区 `sites` 返回的场馆 `id`。
     site_id: i32,
+    /// 查询日期 YYYY-MM-DD。
     date: String,
 }
 
@@ -92,9 +94,12 @@ const fn page_size() -> i32 {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Orders {
+    /// 指定查询路线，省略则自动选择。
     route: Option<core::ConnectionMode>,
+    /// 从 0 开始，结合 `totalPages` 翻页。
     #[serde(default)]
     page: i32,
+    /// 每页订单数。
     #[serde(default = "page_size")]
     size: i32,
 }
@@ -126,7 +131,9 @@ async fn cgyy_orders(ctx: Context, input: Orders) -> Output<Page<core::CgyyOrder
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Detail {
+    /// 指定查询路线，省略则自动选择。
     route: Option<core::ConnectionMode>,
+    /// 取 `orders` 的 `content[].id`，勿用交易号。
     id: i32,
 }
 
@@ -193,8 +200,11 @@ async fn cgyy_lock_code(ctx: Context, _: Empty) -> Output<CgyyLockDisplayOutput>
     reason = "时段输入沿用 Core 的三个标识字段名"
 )]
 struct Selection {
+    /// 所选槽位的 `spaceId`。
     space_id: i32,
+    /// 同一槽位的 `timeId`，勿用序号。
     time_id: i32,
+    /// 沿用该目标的 `venueSpaceGroupId`（如有）。
     venue_space_group_id: Option<i32>,
 }
 
@@ -211,16 +221,27 @@ impl From<Selection> for core::CgyyReservationSelection {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CgyyReservationInput {
+    /// 沿用当日查询的 `venueSiteId`。
     venue_site_id: i32,
+    /// 沿用当日查询的 `reservationDate`。
     reservation_date: String,
+    /// 从可约的 `reservationTarget` 取同一空间、同组的 1 至 2 个相邻时段。
     selections: Vec<Selection>,
+    /// 预约人联系电话。
     phone: String,
+    /// 活动主题。
     theme: String,
+    /// 取 `cgyy_purposes` 返回的 `items[].key`。
     purpose_type: i32,
+    /// 实际参加人数，须为正数。
     joiner_num: i32,
+    /// 活动内容，不能为空。
     activity_content: String,
+    /// 参加人员，不能为空。
     joiners: String,
+    /// 是否涉及哲学社会科学。
     is_philosophy_social_sciences: bool,
+    /// 是否有校外人员参加。
     is_off_school_joiner: bool,
 }
 
@@ -292,6 +313,7 @@ async fn cgyy_reserve(
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Cancel {
+    /// 取对应校区 `orders` 中可取消订单的 `id`。
     order_id: i32,
 }
 
@@ -383,6 +405,7 @@ async fn cgyy_hangzhou_orders(ctx: Context, input: Orders) -> Output<Page<core::
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Captcha {
+    /// 保存验证码图片的本机目录，省略则返回 Base64。
     output_dir: Option<PathBuf>,
 }
 
@@ -461,7 +484,9 @@ async fn cgyy_hangzhou_captcha(ctx: Context, input: Captcha) -> Output<CaptchaOu
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ChallengeAnswer {
+    /// 本次验证码的 `token`。
     captcha_token: String,
+    /// 同一次响应的 `secret_key`，勿展示。
     captcha_secret_key: String,
     /// 用户拖动滑块的横向位移，按原图像素计。
     slider_offset_x: f64,
@@ -474,10 +499,15 @@ struct ChallengeAnswer {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct HangzhouReservation {
+    /// 沿用当日查询的 `venueSiteId`。
     venue_site_id: i32,
+    /// 沿用当日查询的 `reservationDate`。
     reservation_date: String,
+    /// 从杭州 `day` 选同一房间的不重复可约时段，数量受站点限制。
     selections: Vec<Selection>,
+    /// 以 1 开头的 11 位手机号。
     phone: String,
+    /// 同一验证码与用户手动拖动、点击的数据。
     user_input: ChallengeAnswer,
 }
 
@@ -541,7 +571,9 @@ async fn cgyy_hangzhou_reserve(
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct HangzhouCancel {
+    /// 取对应校区 `orders` 中可取消订单的 `id`。
     order_id: i32,
+    /// 本次取消原因。
     reason: String,
 }
 

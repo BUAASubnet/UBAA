@@ -25,7 +25,7 @@ impl ToolHandler for GetItemDetail {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "item_detail".try_into().unwrap(),
-            "读取过往对话、iHome 诉求与部门回复、平台公告、校园邮件正文与附件引用、预约详情、SPOC、Judge 作业要求和题目、博雅课程完整详情、作业附件引用，长正文按 next_offset 续读。",
+            "读历史对话、iHome诉求/部门回复/公告、邮件正文、预约、博雅详情、考勤统计明细、SPOC/Judge作业要求和题目，含邮件及作业附件引用。next_offset续读。",
             json!({"type":"object","additionalProperties":false,"required":["target_ref"],"properties":{"target_ref":{"type":"string"},"offset":{"type":"integer","minimum":0}}}),
         )
     }
@@ -71,6 +71,14 @@ impl ToolHandler for GetItemDetail {
                     if matches!(scope.as_str(), "boya_available" | "boya_enrolled") =>
                 {
                     ReadQuery::BoyaDetail(target.course_id.parse().map_err(|_| ToolError::stale())?)
+                }
+                LocalObject::Academic { scope, target } if scope == "attendance" => {
+                    if target.course_id.trim().is_empty() {
+                        return Err(ToolError::stale());
+                    }
+                    ReadQuery::AttendanceDetail {
+                        course_id: target.course_id.clone(),
+                    }
                 }
                 LocalObject::Assignment(row) => {
                     let course_id = row.course_id.clone().ok_or_else(ToolError::stale)?;

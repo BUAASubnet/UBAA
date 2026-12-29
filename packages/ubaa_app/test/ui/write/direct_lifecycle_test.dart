@@ -124,6 +124,10 @@ void main() {
       expect(find.textContaining(unknown ? '勿重复提交' : '已成功'), findsOneWidget);
       await tester.tap(find.text('错误详情'));
       await tester.pumpAndSettle();
+      if (!unknown) {
+        await tester.tap(find.text('官网正常？查看技术信息与反馈'));
+        await tester.pumpAndSettle();
+      }
       expect(
         find.textContaining(unknown ? 'UBAA-commit' : 'UBAA-read'),
         findsOneWidget,

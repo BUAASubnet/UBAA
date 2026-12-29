@@ -28,7 +28,7 @@ impl ToolStep {
         }
     }
 
-    pub(super) fn finish(&mut self, result: &Result<ToolOutput, ToolError>) {
+    pub(super) fn finish(&mut self, result: Result<&ToolOutput, &ToolError>) {
         self.state = ToolStepState::Failed;
         self.detail = Some(match result {
             Err(error) => match error.code {

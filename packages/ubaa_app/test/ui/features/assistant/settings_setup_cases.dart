@@ -60,7 +60,7 @@ void _setupTests() {
     expect(find.widgetWithText(ActionChip, 'OpenAI'), findsNothing);
     expect(find.widgetWithText(ActionChip, 'Claude'), findsNothing);
     await _fill(tester, 'API 密钥', '合成输入');
-    await _tap(tester, find.text('测试连接'));
+    await _tap(tester, find.text('测试并保存'));
     owner.value = next;
     await tester.pumpAndSettle();
     expect(former.requests.single.isCancelled, isTrue);

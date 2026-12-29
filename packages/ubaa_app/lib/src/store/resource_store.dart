@@ -122,6 +122,7 @@ final class ResourceStore with CoreResourceSlots {
   Week? _bootstrapCurrentWeek;
   ReadResult<WeeklySchedule>? _bootstrapWeekSchedule;
   final CourseHubState courseHubState = CourseHubState();
+  bool _homeLocalHydrated = false;
   bool _disposed = false;
 
   int get lastSeenMutationSeq => _slotHydrator.lastSeenMutationSeq;
@@ -143,7 +144,7 @@ final class ResourceStore with CoreResourceSlots {
   _currentSession() =>
       (client: _client, generation: _sessionGeneration, disposed: _disposed);
 
-  void setAccountScope(AccountScope scope) {
+  void setAccountScope(AccountScope scope, {bool hydrateLocal = true}) {
     if (_disposed || scope == _accountScope) return;
     final unresolved = !homeAccountScopeResolved(_accountScope);
     final previous = filterSlotsForAccountScope(
@@ -154,6 +155,7 @@ final class ResourceStore with CoreResourceSlots {
     _homeTodos.invalidateInputs();
     _homeTodos.updateReadiness();
     rebuildCourseHubSnapshot();
+    if (!hydrateLocal) return;
     final applicable = filterSlotsForAccountScope(kHomeTodoSourceSlots, scope);
     final targets = applicable
         .where(
@@ -240,6 +242,16 @@ final class ResourceStore with CoreResourceSlots {
     }
   }
 
+  /// 切入首页前纯本地回填首页 SQLite 槽位（零网络），保证首帧与后续本地重算见到完整槽位。
+  Future<void> hydrateHomeLocalCache() async {
+    if (_disposed || _client == null) return;
+    final epoch = _sessionGeneration;
+    await reloadSqliteBackedFromLocalCache(kHomeLocalHydrationSlots, true);
+    if (!_disposed && epoch == _sessionGeneration) {
+      _homeLocalHydrated = true;
+    }
+  }
+
   /// 进入首页后先从本地 SQLite 回填缓存，再触发核心首页槽位静默重验（不转圈、不闪空）。
   Future<void> revalidateHomeOnStartup() async {
     if (_disposed || _client == null) return;
@@ -259,8 +271,11 @@ final class ResourceStore with CoreResourceSlots {
     );
     final otherTasks = <Future<void>>[];
     await _homeTodos.trackHomeLoad((client, epoch) async {
-      await reloadSqliteBackedFromLocalCache(kHomeLocalHydrationSlots, true);
-      if (_disposed || epoch != _sessionGeneration) return;
+      if (!_homeLocalHydrated) {
+        await reloadSqliteBackedFromLocalCache(kHomeLocalHydrationSlots, true);
+        if (_disposed || epoch != _sessionGeneration) return;
+        _homeLocalHydrated = true;
+      }
       final silent = homeTodos.value.hasData || scheduleToday.value.hasData;
       final todoTasks = <Future<void>>[];
       if (homeAccountScopeResolved(_accountScope)) {
@@ -503,6 +518,7 @@ final class ResourceStore with CoreResourceSlots {
     DynamicResourceKey key, {
     bool userInitiated = false,
     bool forceRefresh = false,
+    bool supersedeInFlight = false,
     bool prepareRetry = true,
   }) async {
     final client = _client;
@@ -513,6 +529,7 @@ final class ResourceStore with CoreResourceSlots {
       slot,
       userInitiated: userInitiated,
       forceRefresh: forceRefresh,
+      supersedeInFlight: supersedeInFlight,
       prepareRetry: prepareRetry,
     );
   }
@@ -528,8 +545,29 @@ final class ResourceStore with CoreResourceSlots {
     bool prepareRetry = false,
   }) async {
     final slot = _coreSlots[id]!;
+    final epoch = _sessionGeneration;
+    final hadErrorBeforeHydrate = slotHasError(slot.value);
+    if (!slot.value.hasData &&
+        (!forceRefresh || userInitiated) &&
+        id.backing == ResourceBacking.sqliteBacked) {
+      await _slotHydrator.reloadOneLocalSlot(
+        client,
+        id,
+        epoch,
+        markStale: true,
+      );
+      if (_disposed ||
+          _client == null ||
+          epoch != _sessionGeneration ||
+          slot.isDisposed) {
+        return;
+      }
+    }
     await slot.loadUntyped(
-      beforeFetch: userInitiated && prepareRetry && slotHasError(slot.value)
+      beforeFetch:
+          userInitiated &&
+              prepareRetry &&
+              (hadErrorBeforeHydrate || slotHasError(slot.value))
           ? prepareManualRetry
           : null,
       fetcher: (cancel) async {
@@ -575,7 +613,7 @@ final class ResourceStore with CoreResourceSlots {
     if (_disposed || client == null) return;
     final epoch = _sessionGeneration;
     final hadErrorBeforeHydrate = slotHasError(slot.value);
-    if (!forceRefresh &&
+    if ((!forceRefresh || userInitiated) &&
         !slot.value.hasData &&
         key.backing == ResourceBacking.sqliteBacked) {
       await _slotHydrator.hydrateDynamicIfEmpty(client, key, slot, epoch);
@@ -594,7 +632,8 @@ final class ResourceStore with CoreResourceSlots {
           ? prepareManualRetry
           : null,
       fetcher: (cancel) async {
-        final read = await client.fetchDynamicSlot(
+        final read = await _fetchDynamicWithClient(
+          client,
           key,
           forceRefresh: forceRefresh,
           cancellation: cancel,
@@ -612,6 +651,40 @@ final class ResourceStore with CoreResourceSlots {
 
     if (!_disposed && epoch == _sessionGeneration) _reportSlotError(slot);
   }
+
+  Future<Object?> _fetchDynamicWithClient(
+    BridgeSessionClient client,
+    DynamicResourceKey key, {
+    required bool forceRefresh,
+    RequestCancellation? cancellation,
+  }) => switch (key) {
+    RepairListKey(:final kind, :final start, :final end) =>
+      switch (client.repair) {
+        final service? => service.list(
+          RepairListQuery(kind: kind, start: start, end: end),
+        ),
+        null => throw const UiError(
+          code: UbaaErrorCode.unsupported,
+          title: '暂不支持随手拍',
+          message: '此版本暂不支持随手拍',
+        ),
+      },
+    DormitoryKey() => client.fetchDormitorySnapshot(),
+    HealthCloudKey(:final year) => client.fetchHealthCloudPage(year: year),
+    IhomeConfigKey() => switch (client.ihome) {
+      final service? => service.config(),
+      null => throw const UiError(
+        code: UbaaErrorCode.unsupported,
+        title: '暂不支持 iHome',
+        message: '此版本暂不支持 iHome',
+      ),
+    },
+    _ => client.fetchDynamicSlot(
+      key,
+      forceRefresh: forceRefresh,
+      cancellation: cancellation,
+    ),
+  };
 
   void _reportSlotError(ResourceSlot<dynamic> slot) {
     if (updateRequiredIssue(slot) case final issue?) {
@@ -719,6 +792,7 @@ final class ResourceStore with CoreResourceSlots {
     _sessionGeneration++;
     _bootstrapCurrentWeek = null;
     _bootstrapWeekSchedule = null;
+    _homeLocalHydrated = false;
     _homeTodos.reset();
     _dynamicRegistry.clear();
     for (final entry in _coreSlots.entries) {

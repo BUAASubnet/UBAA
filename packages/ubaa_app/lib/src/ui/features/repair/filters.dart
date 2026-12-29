@@ -1,6 +1,22 @@
 part of 'view.dart';
 
 extension _RepairFilters on _RepairViewState {
+  bool _isShortRange() {
+    if (_preset == _RepairRangePreset.lastYear) return false;
+    if (_preset == _RepairRangePreset.thisMonth ||
+        _preset == _RepairRangePreset.lastThreeMonths) {
+      return true;
+    }
+    if (_kind == RepairKind.repair) {
+      final months =
+          (_repairEnd.year - _repairStart.year) * 12 +
+          (_repairEnd.month - _repairStart.month) +
+          1;
+      return months < 12;
+    }
+    return _requestEnd.difference(_requestStart).inDays < 330;
+  }
+
   String _rangeLabel() {
     if (_kind == RepairKind.repair) {
       String month(DateTime value) =>
@@ -24,7 +40,7 @@ extension _RepairFilters on _RepairViewState {
   }
 
   Future<void> _pickRange() async {
-    if (_loading || widget.connecting || _openingModal) return;
+    if (widget.connecting || _openingModal) return;
     _openingModal = true;
     final generation = _scope.value;
     final now = _day(uiCampusNow());
@@ -58,6 +74,7 @@ extension _RepairFilters on _RepairViewState {
       }
       _applyRequestRange(start, end);
     }
+    _syncActiveSlot(seed: false);
     unawaited(_load(reset: true));
   }
 }

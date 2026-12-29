@@ -51,11 +51,17 @@ void _memoryTests() {
     final memory = service.memories;
     await _mountMemories(tester, service);
     await _tap(tester, find.text('添加记忆'));
+    await _tap(tester, find.text('保存'));
+    expect(find.text('请填写记忆内容'), findsOneWidget);
     await _fill(tester, '记忆内容', '  每天上午学高数  ');
+    expect(find.text('请填写记忆内容'), findsNothing);
+    expect(find.text('7 字'), findsOneWidget);
     await _tap(tester, find.text('保存'));
     expect(memory.items.single.content, '每天上午学高数');
     final id = memory.items.single.id;
-    await _tap(tester, find.byTooltip('编辑记忆'));
+    // 点击记忆卡片正文即可进入编辑，且显示上次更新时间
+    await _tap(tester, find.text('每天上午学高数'));
+    expect(find.textContaining('上次更新'), findsOneWidget);
     await _fill(tester, '记忆内容', '改为晚上复习');
     await _tap(tester, find.text('保存'));
     expect(memory.items.single.content, '改为晚上复习');

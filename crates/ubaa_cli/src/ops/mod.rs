@@ -120,6 +120,7 @@ pub struct Empty {}
 struct WriteInput<T> {
     #[serde(flatten)]
     input: T,
+    /// 与预检或查询的 `meta.resolved_route` 一致，路线变化时阻止写入。
     expected_route: Option<ConnectionMode>,
 }
 

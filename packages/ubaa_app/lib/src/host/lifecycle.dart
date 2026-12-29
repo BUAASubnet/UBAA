@@ -1,6 +1,7 @@
 part of 'ubaa_app_host.dart';
 
 class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
+  late final DateTime _splashShownAt = widget.splashShownAt ?? clock.now();
   AppSession? _readySession;
   AppSession get _session => _readySession!;
   late HostStores _stores;

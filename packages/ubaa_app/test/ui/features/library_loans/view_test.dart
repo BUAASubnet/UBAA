@@ -4,7 +4,10 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/store/resource_keys.dart';
+import 'package:ubaa_app/src/store/resource_store.dart';
 import 'package:ubaa_app/src/ui/features/library_loans/view.dart';
+import 'package:ubaa_app/src/ui/shared/loading.dart';
 import 'package:ubaa_app/src/ui/write_callbacks.dart';
 
 LibraryLoan loan({
@@ -312,5 +315,63 @@ void main() {
     );
     expect(button.onPressed, isNull);
     expect(find.text('不可续借'), findsOneWidget);
+  });
+
+  testWidgets('槽位已有新鲜数据时直接展示且跳过重复读取，过期时保留内容刷新', (tester) async {
+    final now = DateTime(2026, 11, 17, 9);
+    await withClock(Clock.fixed(now), () async {
+      final store = ResourceStore(now: () => now);
+      addTearDown(store.dispose);
+      final slot = store.dynamicSlot<ReadResult<LibraryLoans>>(
+        const LibraryLoansKey(),
+      );
+      slot.seed(
+        loansResult([loan(title: '缓存书目')]),
+        updatedAt: now,
+        stale: false,
+      );
+      var reads = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LibraryLoansView(
+              slot: slot,
+              read: ({bool forceRefresh = false}) async {
+                reads++;
+                return loansResult([loan(title: '最新书目')]);
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('缓存书目'), findsOneWidget);
+      expect(find.byType(LoadingPlaceholder), findsNothing);
+      expect(reads, 0);
+
+      slot.markStale();
+      final pending = Completer<ReadResult<LibraryLoans>>();
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LibraryLoansView(
+              slot: slot,
+              read: ({bool forceRefresh = false}) {
+                reads++;
+                return pending.future;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('缓存书目'), findsOneWidget);
+      expect(find.byType(LoadingPlaceholder), findsNothing);
+      expect(reads, 1);
+      pending.complete(loansResult([loan(title: '最新书目')]));
+      await tester.pumpAndSettle();
+      expect(find.text('最新书目'), findsOneWidget);
+    });
   });
 }

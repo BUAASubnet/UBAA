@@ -31,6 +31,8 @@ void main() {
     expect(find.byIcon(Icons.error_outline), findsNothing);
     await tester.tap(find.text('错误详情'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('官网正常？查看技术信息与反馈'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('UBAA-readback'), findsOneWidget);
   });
   testWidgets('签到窗口内紧凑并排，二维码和扫码各自触发', (tester) async {

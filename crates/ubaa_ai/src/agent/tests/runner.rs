@@ -75,13 +75,39 @@ async fn graduate_scope_controls_prompt_and_tool_availability() {
     };
     let result = tools.batch(&turn.ctx, vec![call]).await;
     assert_eq!(
-        result[0].error.as_ref().unwrap().code,
+        result[0].output.error.as_ref().unwrap().code,
         ErrorCode::Unsupported
     );
     turn.run_message("查询", &tools).await.unwrap();
     let wire = request(&http, 0);
     let catalog = wire["tools"].to_string();
     assert!(catalog.contains("ask_user") && !catalog.contains("campus_exercise_checkin"));
+}
+
+#[tokio::test]
+async fn 工具输出被拦截时同时丢弃图片() {
+    for blocked in [false, true] {
+        let (session, http) = session([
+            response(&[json!({"action":"image","unsafe":blocked})]),
+            response(&[]),
+        ]);
+        automatic(&session, |_| panic!())
+            .run(&Example::default().registry())
+            .await
+            .unwrap();
+        let wire = request(&http, 1);
+        let messages = wire["messages"].as_array().unwrap();
+        let tool = messages.iter().find(|item| item["role"] == "tool").unwrap();
+        let text = tool["content"].as_str().unwrap();
+        assert_eq!(text.contains("image_index"), !blocked);
+        assert_eq!(text.contains("unavailable"), blocked);
+        assert!(!text.contains("本机路径"));
+        assert_eq!(
+            wire.to_string()
+                .contains("data:image/png;base64,iVBORw0KGgo="),
+            !blocked
+        );
+    }
 }
 
 #[tokio::test]
@@ -319,7 +345,9 @@ async fn streaming_summary_after_submission_uses_ledger_only() {
                 text: "测试".into(),
             },
             move |event| match event {
-                AgentEvent::DataChanged(_) | AgentEvent::ReasoningDelta(_) => panic!(),
+                AgentEvent::DataChanged(_)
+                | AgentEvent::ReasoningDelta(_)
+                | AgentEvent::WebSearchDisabled => panic!(),
                 AgentEvent::Progress(_) | AgentEvent::ToolStep(_) => (),
                 AgentEvent::Card(_) => seen.lock().unwrap().push("回执".into()),
                 AgentEvent::TextDelta(text) => seen.lock().unwrap().push(text),

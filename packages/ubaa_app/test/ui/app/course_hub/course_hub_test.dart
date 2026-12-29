@@ -512,6 +512,8 @@ void main() {
       find.descendant(of: warning, matching: find.byTooltip('错误详情')),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.text('官网正常？查看技术信息与反馈'));
+    await tester.pumpAndSettle();
     expect(find.text('错误编号：UBAA-hub-spoc-1'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -554,6 +556,8 @@ void main() {
     expect(find.text('SPOC 课程：SPOC 课程超时'), findsOneWidget);
     expect(find.text('希冀作业：希冀作业不可用'), findsOneWidget);
     await tester.tap(find.text('错误详情').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('官网正常？查看技术信息与反馈'));
     await tester.pumpAndSettle();
     expect(find.text('错误编号：UBAA-hub-judge-2'), findsOneWidget);
   });

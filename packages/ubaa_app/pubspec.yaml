@@ -2,7 +2,7 @@ name: ubaa_app
 description: UBAA Flutter 客户端的领域模型、应用状态、平台能力、宿主与界面。
 publish_to: none
 resolution: workspace
-version: 2.4.1
+version: 2.4.2
 
 environment:
   sdk: ^3.12.0

@@ -27,7 +27,7 @@ impl ToolHandler for ReadFile {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "files_read".try_into().unwrap(),
-            "按引用读取本地附件、files_list 中的云盘文件、SPOC 课件/作业附件、邮件附件、扫描件、录播 PPT、录播笔记或 web_fetch 返回的文件。overview 只看概况，页码从 1 开始，幻灯片或工作表各算一页。默认读 5 页，按原页范围用 next_offset 续读，或从 next_page 翻页。query 搜索正文。",
+            "读本地附件、云盘、SPOC课件/作业附件、邮件附件、扫描件、录播导出或web_fetch文件。overview看概况，query搜正文。每张幻灯片/工作表算一页，默认5页。原页范围用next_offset续读，next_page翻页。",
             json!({
                 "type":"object","additionalProperties":false,"required":["target_ref"],
                 "properties":{"target_ref":{"type":"string"},"overview":{"type":"boolean"},"page_start":{"type":"integer","minimum":1},"page_end":{"type":"integer","minimum":1},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":12000},"query":{"type":"string"}}
@@ -65,7 +65,7 @@ impl ToolHandler for Deliver {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "files_deliver".try_into().unwrap(),
-            "向用户展示下载卡，每项只传文件引用 target_ref（支持云盘文件/文件夹、SPOC 课件、邮件附件、录播 PPT、录播笔记、图书馆扫描件等）或链接 url 之一。用户自行选择保存位置。读取正文用 files_read。",
+            "下载卡由用户选保存位置。每项二选一，url或target_ref（云盘文件/目录、SPOC课件、邮件附件、录播导出、扫描件等）。正文用files_read。",
             json!({
                 "type":"object","required":["items"],"additionalProperties":false,
                 "properties":{"items":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"object","additionalProperties":false,"properties":{"target_ref":{"type":"string"},"url":{"type":"string"},"suggested_name":{"type":"string"}}}}}
@@ -244,7 +244,7 @@ impl ToolHandler for Submit {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "files_submit_assignment".try_into().unwrap(),
-            "提交 SPOC 作业。target_ref 来自 agenda_schedule 的 SPOC 作业或 files_list(scope=spoc_files, view=assignments)。可用 source_ref 指定文件并用 name 指定提交名，省略文件时由用户在确认卡选择。",
+            "交SPOC作业。target_ref取agenda_schedule作业或files_list(spoc_files,assignments)。name指定提交名，无source_ref在确认卡选文件。",
             json!({
                 "type":"object","required":["target_ref"],"additionalProperties":false,"properties":{"target_ref":{"type":"string"},"source_ref":{"type":"string"},"name":{"type":"string"}}
             }),

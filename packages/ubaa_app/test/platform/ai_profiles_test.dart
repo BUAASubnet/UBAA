@@ -10,12 +10,17 @@ AiProfile _profile({
   String name = '合成服务',
   String url = 'https://example.invalid/v1',
   String key = 'fixture-secret',
+  String model = 'fixture-model',
+  AiProtocol protocol = AiProtocol.openAiChat,
+  AiDialect? dialect,
 }) => AiProfile(
   consentConfirmed: true,
   id: id,
   name: name,
   baseUrl: url,
-  model: 'fixture-model',
+  model: model,
+  protocol: protocol,
+  dialect: dialect,
   apiKey: key,
 );
 
@@ -46,6 +51,81 @@ void main() {
     store = AiProfileStore(materials, account.id);
   });
   tearDown(() => root.delete(recursive: true));
+
+  test('联网搜索降级按连接保存，旧配置默认开启，重复通知不写入', () async {
+    final slot = LocalAccountStateStore.aiProfilesKey(account.id);
+    await store.save(_profile());
+    final original = (await store.load()).single;
+    expect(original.webSearchDisabled, isFalse);
+    expect(await materials.read(slot), isNot(contains('webSearchDisabled')));
+    await store.save(_profile(id: original.id, name: '新名称', key: ''));
+    await store.save(_profile());
+    await store.recordWebSearchDisabled(original);
+    final profiles = await AiProfileStore(materials, account.id).load();
+    expect(profiles.map((p) => p.webSearchDisabled), [false, true]);
+    expect(profiles.last.name, '新名称');
+    expect(
+      jsonDecode((await materials.read(slot))!).last['webSearchDisabled'],
+      isTrue,
+    );
+    await store.save(_profile(id: original.id, name: '再改名', key: ''));
+    expect((await store.load()).last.webSearchDisabled, isTrue);
+    transport.failProfileMutation = true;
+    await store.recordWebSearchDisabled(original);
+    await accounts.signOut();
+    await expectLater(store.recordWebSearchDisabled(original), conflict);
+  });
+
+  for (final change in ['模型', '地址', '密钥', '方言', '协议']) {
+    test('更换$change后重置联网搜索并拒绝旧连接的降级事件', () async {
+      const probe = (
+        streaming: AiSupport.supported,
+        tools: AiSupport.supported,
+        vision: AiSupport.supported,
+        reasoning: AiSupport.unknown,
+        nonStreaming: false,
+      );
+      await store.save(_profile());
+      final original = (await store.load()).single;
+      await store.recordWebSearchDisabled(original);
+      await store.save(
+        AiProfile(
+          id: original.id,
+          name: original.name,
+          model: change == '模型' ? 'other' : original.model,
+          baseUrl: change == '地址' ? 'https://other.invalid' : original.baseUrl,
+          apiKey: change == '密钥' || change == '地址' ? 'new-key' : '',
+          dialect: change == '方言' ? AiDialect.deepSeek : original.dialect,
+          protocol: change == '协议' ? AiProtocol.anthropic : original.protocol,
+          probe: change == '协议' ? probe : null,
+        ),
+      );
+      await store.recordWebSearchDisabled(original);
+      expect((await store.load()).single.webSearchDisabled, isFalse);
+    });
+  }
+
+  test('自动探测切换协议时清除旧协议的联网搜索降级状态', () async {
+    const probe = (
+      streaming: AiSupport.supported,
+      tools: AiSupport.supported,
+      vision: AiSupport.supported,
+      reasoning: AiSupport.unknown,
+      nonStreaming: false,
+    );
+    await store.save(_profile(protocol: AiProtocol.openAiChat));
+    final original = (await store.load()).single;
+    await store.recordWebSearchDisabled(original);
+    expect((await store.load()).single.webSearchDisabled, isTrue);
+    await store.recordProbe(
+      original,
+      probe,
+      protocol: AiProtocol.openAiResponses,
+    );
+    final updated = (await store.load()).single;
+    expect(updated.protocol, AiProtocol.openAiResponses);
+    expect(updated.webSearchDisabled, isFalse);
+  });
 
   test('同一地址切换协议后，保留密钥但清除原探测并拒绝迟到结果', () async {
     const probe = (

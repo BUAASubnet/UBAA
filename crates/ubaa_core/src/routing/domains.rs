@@ -23,7 +23,7 @@ pub(crate) enum DomainRoutePolicy {
 
 /// 全部已知校园域名的单一软路由策略声明表。
 ///
-/// `print.lib.buaa.edu.cn` 保留 `WebVPN` 能力，归类为 [`DomainRoutePolicy::Auto`]。
+/// `print.lib.buaa.edu.cn` 校外优先走 `WebVPN`。
 pub(crate) const DOMAIN_POLICIES: &[(&str, DomainRoutePolicy)] = &[
     // DirectOnly
     ("imap.buaa.edu.cn", DomainRoutePolicy::DirectOnly),
@@ -36,7 +36,10 @@ pub(crate) const DOMAIN_POLICIES: &[(&str, DomainRoutePolicy)] = &[
     ("221.12.169.12", DomainRoutePolicy::DirectOnly),
     ("hzsm.buaa.edu.cn", DomainRoutePolicy::DirectOnly),
     // OffCampusWebvpn
-    ("uc.buaa.edu.cn", DomainRoutePolicy::OffCampusWebvpn),
+    (
+        crate::features::cloud_print::HOST,
+        DomainRoutePolicy::OffCampusWebvpn,
+    ),
     ("judge.buaa.edu.cn", DomainRoutePolicy::OffCampusWebvpn),
     ("iclass.buaa.edu.cn", DomainRoutePolicy::OffCampusWebvpn),
     ("i.buaa.edu.cn", DomainRoutePolicy::OffCampusWebvpn),
@@ -53,9 +56,10 @@ pub(crate) const DOMAIN_POLICIES: &[(&str, DomainRoutePolicy)] = &[
     ("spoc.buaa.edu.cn", DomainRoutePolicy::Auto),
     ("yjapi.msa.buaa.edu.cn", DomainRoutePolicy::Auto),
     ("classroom.msa.buaa.edu.cn", DomainRoutePolicy::Auto),
+    (crate::features::msa::RESOURCE, DomainRoutePolicy::Auto),
     ("ygdk.buaa.edu.cn", DomainRoutePolicy::Auto),
     ("booking.lib.buaa.edu.cn", DomainRoutePolicy::Auto),
-    (crate::features::cloud_print::HOST, DomainRoutePolicy::Auto),
+    ("uc.buaa.edu.cn", DomainRoutePolicy::Auto),
     ("bykc.buaa.edu.cn", DomainRoutePolicy::Auto),
     ("cgyy.buaa.edu.cn", DomainRoutePolicy::Auto),
     ("it.buaa.edu.cn", DomainRoutePolicy::Auto),
@@ -66,37 +70,10 @@ pub(crate) const DOMAIN_POLICIES: &[(&str, DomainRoutePolicy)] = &[
     ("repair.buaa.edu.cn", DomainRoutePolicy::Auto),
 ];
 
-const OFF_CAMPUS_WEBVPN_DOMAIN_COUNT: usize = {
-    let mut count = 0;
-    let mut index = 0;
-    while index < DOMAIN_POLICIES.len() {
-        if matches!(DOMAIN_POLICIES[index].1, DomainRoutePolicy::OffCampusWebvpn) {
-            count += 1;
-        }
-        index += 1;
-    }
-    count
-};
-
-const OFF_CAMPUS_WEBVPN_DOMAIN_LIST: [&str; OFF_CAMPUS_WEBVPN_DOMAIN_COUNT] = {
-    let mut domains = [""; OFF_CAMPUS_WEBVPN_DOMAIN_COUNT];
-    let mut index = 0;
-    let mut out = 0;
-    while index < DOMAIN_POLICIES.len() {
-        if matches!(DOMAIN_POLICIES[index].1, DomainRoutePolicy::OffCampusWebvpn) {
-            domains[out] = DOMAIN_POLICIES[index].0;
-            out += 1;
-        }
-        index += 1;
-    }
-    domains
-};
-
-/// 校外已知直接走 `WebVPN` 的高概率内网业务域名（编译期派生自 [`DOMAIN_POLICIES`]）。
-pub(crate) const OFF_CAMPUS_WEBVPN_DOMAINS: &[&str] = &OFF_CAMPUS_WEBVPN_DOMAIN_LIST;
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RouteTarget {
+    /// 网页只匹配策略表中的目标主机，未登记的校园域名对应空切片。
+    Host(&'static [&'static str]),
     User,
     CloudPrint,
     Bhpan,
@@ -105,6 +82,16 @@ pub(crate) enum RouteTarget {
     ConnectionRecovery,
     HangzhouCgyy,
     Feature(ReadonlyFeature),
+}
+
+impl RouteTarget {
+    pub(crate) fn for_host(host: &str) -> Self {
+        let domains = DOMAIN_POLICIES
+            .iter()
+            .find(|(candidate, _)| host.eq_ignore_ascii_case(candidate))
+            .map_or(&[][..], |(name, _)| std::slice::from_ref(name));
+        Self::Host(domains)
+    }
 }
 
 /// 纯内存域名软路由表，不读写磁盘文件。
@@ -236,6 +223,7 @@ pub(crate) fn is_allowed_domain(domain: &str) -> bool {
 #[must_use]
 pub(crate) fn domains_for(target: RouteTarget) -> &'static [&'static str] {
     match target {
+        RouteTarget::Host(domains) => domains,
         RouteTarget::User => &["uc.buaa.edu.cn"],
         RouteTarget::CloudPrint => &[crate::features::cloud_print::HOST],
         RouteTarget::Bhpan => &["bhpan.buaa.edu.cn"],
@@ -247,12 +235,7 @@ pub(crate) fn domains_for(target: RouteTarget) -> &'static [&'static str] {
             ReadonlyFeature::Schedule | ReadonlyFeature::Exam => {
                 &["byxt.buaa.edu.cn", "gsmis.buaa.edu.cn"]
             }
-            ReadonlyFeature::Grades => &[
-                "byxt.buaa.edu.cn",
-                "gsmis.buaa.edu.cn",
-                "app.buaa.edu.cn",
-                "it.buaa.edu.cn",
-            ],
+            ReadonlyFeature::Grades => &["gsmis.buaa.edu.cn", "app.buaa.edu.cn"],
             ReadonlyFeature::Classroom => &["app.buaa.edu.cn"],
             ReadonlyFeature::Spoc | ReadonlyFeature::Evaluation => &["spoc.buaa.edu.cn"],
             ReadonlyFeature::SpocClassroom => &[
@@ -360,7 +343,8 @@ mod tests {
 
     fn assert_exhaustive_target(target: RouteTarget) {
         match target {
-            RouteTarget::User
+            RouteTarget::Host(_)
+            | RouteTarget::User
             | RouteTarget::CloudPrint
             | RouteTarget::Bhpan
             | RouteTarget::Authentication
@@ -373,7 +357,6 @@ mod tests {
     #[test]
     fn domain_policies_are_unique_lowercase_and_cover_all_route_targets() {
         let mut seen = BTreeSet::new();
-        let mut expected_off_campus = Vec::new();
         for &(domain, policy) in DOMAIN_POLICIES {
             assert!(!domain.is_empty(), "DOMAIN_POLICIES 包含空域名");
             assert_eq!(
@@ -394,12 +377,21 @@ mod tests {
             assert_eq!(is_allowed_domain(domain), !direct_only, "{domain}");
             assert_eq!(is_allowed_domain(&upper), !direct_only, "{domain}");
 
-            if policy == DomainRoutePolicy::OffCampusWebvpn {
-                expected_off_campus.push(domain);
-            }
+            let target = RouteTarget::for_host(&upper);
+            assert_eq!(domains_for(target), &[domain]);
+            assert_eq!(
+                off_campus_prefers_webvpn(target),
+                policy == DomainRoutePolicy::OffCampusWebvpn
+            );
         }
 
-        assert_eq!(OFF_CAMPUS_WEBVPN_DOMAINS, expected_off_campus.as_slice());
+        assert!(is_allowed_domain(crate::features::msa::RESOURCE));
+        assert!(
+            !domains_for(RouteTarget::Feature(ReadonlyFeature::SpocClassroom))
+                .contains(&crate::features::msa::RESOURCE)
+        );
+        assert!(!off_campus_prefers_webvpn(RouteTarget::User));
+        assert!(off_campus_prefers_webvpn(RouteTarget::CloudPrint));
 
         for target in all_route_targets() {
             assert_exhaustive_target(target);

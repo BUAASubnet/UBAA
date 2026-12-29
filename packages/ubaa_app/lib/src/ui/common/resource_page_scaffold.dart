@@ -275,17 +275,7 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
         if (showToolbar) _buildToolbar(context),
         if (cacheFailureMessage case final message?)
           Padding(padding: const EdgeInsets.all(12), child: Text(message)),
-        if (banner case final b?)
-          MaterialBanner(
-            content: Text(b.message),
-            leading: Icon(b.icon),
-            actions: [
-              if (uiErrorDetailsAction(context, b.error)
-                  case final showDetails?)
-                TextButton(onPressed: showDetails, child: const Text('错误详情')),
-              TextButton(onPressed: b.onAction, child: Text(b.actionLabel)),
-            ],
-          ),
+        if (banner case final b?) _buildStatusBanner(context, b),
         if (result != null && widget.overviewBuilder != null)
           widget.overviewBuilder!(context, result.data),
         Expanded(
@@ -320,6 +310,118 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
       );
     }
     return body;
+  }
+
+  Widget _buildStatusBanner(
+    BuildContext context,
+    ({
+      UiError? error,
+      IconData icon,
+      String message,
+      String actionLabel,
+      VoidCallback onAction,
+    })
+    banner,
+  ) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final error = banner.error;
+    final isError =
+        error != null &&
+        !error.isUpstreamServiceIssue &&
+        error.action != UiErrorAction.login;
+    final accent = isError ? colors.error : UbaaTheme.warning(colors);
+    final buttonStyle = TextButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      minimumSize: const Size(0, 32),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+    final showDetails = uiErrorDetailsAction(context, error);
+    final actions = <Widget>[
+      if (showDetails != null)
+        TextButton(
+          style: buttonStyle,
+          onPressed: showDetails,
+          child: const Text('错误详情'),
+        ),
+      TextButton(
+        style: buttonStyle,
+        onPressed: banner.onAction,
+        child: Text(banner.actionLabel),
+      ),
+    ];
+    final messageText = Text(
+      banner.message,
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: colors.onSurface,
+        height: 1.35,
+      ),
+    );
+    return Padding(
+      padding: UbaaTheme.pageInsets(context, top: 8, bottom: 4),
+      child: Container(
+        key: const Key('resource-status-banner'),
+        decoration: BoxDecoration(
+          color: Color.alphaBlend(
+            accent.withValues(alpha: isDark ? 0.12 : 0.06),
+            colors.surfaceContainerLow,
+          ),
+          borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+          border: Border.all(
+            color: accent.withValues(alpha: isDark ? 0.30 : 0.22),
+          ),
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final stackActions =
+                (constraints.maxWidth < 400 && showDetails != null) ||
+                MediaQuery.textScalerOf(context).scale(14) > 16;
+            if (stackActions) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 8, 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Icon(banner.icon, size: 18, color: accent),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(child: messageText),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: actions,
+                    ),
+                  ],
+                ),
+              );
+            }
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+              child: Row(
+                children: [
+                  Icon(banner.icon, size: 18, color: accent),
+                  const SizedBox(width: 10),
+                  Expanded(child: messageText),
+                  ...actions,
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
   }
 
   Widget _buildToolbar(BuildContext context) => Padding(

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../common/search_field.dart';
-import '../../common/section.dart';
 import '../../common/state_panel.dart';
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/form_page.dart';
@@ -111,25 +110,63 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
     }, item == null ? '个人记忆已清空' : null);
   }
 
-  Widget _undo(AiMemory old, {required bool deleted}) => Card(
-    margin: const EdgeInsets.only(bottom: 12),
-    child: ListTile(
-      title: Text(deleted ? '已删除一条记忆' : '已修改一条记忆'),
-      subtitle: Text(deleted ? '撤销会把原内容重新保存为一条记忆。' : '撤销会把原内容恢复到这条记忆。'),
-      trailing: TextButton(
-        onPressed: _busy
-            ? null
-            : () => _reload(() async {
-                await widget.service.save(
-                  id: deleted ? null : old.id,
-                  content: old.content,
-                );
-                _undoable = null;
-              }, '已恢复记忆'),
-        child: Text(deleted ? '撤销删除' : '撤销编辑'),
+  Widget _undo(AiMemory old, {required bool deleted}) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      color: Color.alphaBlend(
+        colors.primary.withValues(alpha: .06),
+        colors.surface,
       ),
-    ),
-  );
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
+        side: BorderSide(color: colors.primary.withValues(alpha: .28)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        child: Row(
+          children: [
+            Icon(Icons.undo_rounded, size: 18, color: colors.primary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    deleted ? '已删除一条记忆' : '已修改一条记忆',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    deleted ? '撤销会把原内容重新保存为一条记忆。' : '撤销会把原内容恢复到这条记忆。',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => _reload(() async {
+                      await widget.service.save(
+                        id: deleted ? null : old.id,
+                        content: old.content,
+                      );
+                      _undoable = null;
+                    }, '已恢复记忆'),
+              child: Text(deleted ? '撤销删除' : '撤销编辑'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Future<void> _edit([AiMemory? item]) async {
     final saved = await showUiPage<bool>(
@@ -189,11 +226,15 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
                     error: _errorDetail,
                   )
                 : const LoadingPlaceholder())
-          : _list(items),
+          : _body(items),
     );
   }
 
-  Widget _list(List<AiMemory> all) {
+  Widget _body(List<AiMemory> all) {
+    final pad = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
+    if (all.isEmpty && _error == null && _undoable == null && !_busy) {
+      return _emptyState();
+    }
     final query = _search.text.trim().toLowerCase();
     final items = query.isEmpty
         ? all
@@ -201,19 +242,9 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
               .where((item) => item.content.toLowerCase().contains(query))
               .toList();
     return ListView(
-      padding: EdgeInsets.all(
-        UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width),
-      ),
+      padding: EdgeInsets.fromLTRB(pad, 10, pad, pad),
       children: [
-        UiSectionHeader(
-          title: '本机记忆',
-          subtitle: '按账号保存在本机，助手会在对话中自动参考和维护。',
-          trailing: FilledButton.tonalIcon(
-            onPressed: _busy ? null : _edit,
-            icon: const Icon(Icons.add),
-            label: const Text('添加记忆'),
-          ),
-        ),
+        if (all.isNotEmpty) _summaryHeader(all.length),
         if (_showSearch)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -234,57 +265,188 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
           ),
         if (_undoable case final undo?) _undo(undo.item, deleted: undo.deleted),
         if (_busy) const LoadingPlaceholder(compact: true),
-        if (all.isNotEmpty && items.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 36),
-            child: Center(child: Text('没有匹配的记忆')),
-          ),
-        if (all.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 36),
-            child: Center(child: Text('还没有个人记忆')),
-          ),
+        if (all.isNotEmpty && items.isEmpty) _noSearchMatch(),
+        if (all.isEmpty) _emptyState(compact: true),
         for (final item in items) _card(item),
       ],
     );
   }
 
-  Widget _card(AiMemory item) {
+  Widget _summaryHeader(int count) {
     final theme = Theme.of(context);
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(item.content, style: theme.textTheme.bodyLarge),
-            const SizedBox(height: 8),
-            Row(
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Text(
-                    MaterialLocalizations.of(
-                      context,
-                    ).formatCompactDate(item.updatedAt),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
+                Text(
+                  '本机记忆 · $count 条',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                IconButton(
-                  tooltip: '编辑记忆',
-                  onPressed: _busy ? null : () => _edit(item),
-                  icon: const Icon(Icons.edit_outlined, size: 20),
-                ),
-                IconButton(
-                  tooltip: '删除记忆',
-                  onPressed: _busy ? null : () => _delete(item),
-                  icon: const Icon(Icons.delete_outline, size: 20),
+                const SizedBox(height: 2),
+                Text(
+                  '按账号保存在本机，对话中自动参考和维护',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
-          ],
+          ),
+          const SizedBox(width: 12),
+          FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 38),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+            ),
+            onPressed: _busy ? null : _edit,
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('添加记忆'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyState({bool compact = false}) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Center(
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: 24,
+          vertical: compact ? 36 : 24,
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer.withValues(alpha: .7),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(
+                  Icons.psychology_alt_outlined,
+                  size: 28,
+                  color: colors.primary,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                '还没有个人记忆',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '按账号保存在本机。你可以主动记录偏好、习惯或背景，助手也会在对话中自动参考和维护。',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                onPressed: _busy ? null : _edit,
+                icon: const Icon(Icons.add),
+                label: const Text('添加记忆'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _noSearchMatch() {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 40),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.search_off_rounded,
+            size: 32,
+            color: colors.onSurfaceVariant,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '没有匹配的记忆',
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _card(AiMemory item) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: InkWell(
+        onTap: _busy ? null : () => _edit(item),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 10, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                item.content,
+                style: theme.textTheme.bodyLarge?.copyWith(height: 1.5),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Icon(
+                    Icons.schedule_outlined,
+                    size: 14,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      '更新于 ${MaterialLocalizations.of(context).formatCompactDate(item.updatedAt)}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '编辑记忆',
+                    visualDensity: VisualDensity.compact,
+                    color: colors.onSurfaceVariant,
+                    onPressed: _busy ? null : () => _edit(item),
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                  ),
+                  IconButton(
+                    tooltip: '删除记忆',
+                    visualDensity: VisualDensity.compact,
+                    color: colors.onSurfaceVariant,
+                    onPressed: _busy ? null : () => _delete(item),
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

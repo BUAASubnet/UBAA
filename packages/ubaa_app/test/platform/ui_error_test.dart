@@ -141,8 +141,98 @@ void main() {
     test('云打印服务不可用与图书馆预约时段使用不同的恢复建议', () {
       final error = mapCoreError(code: UbaaErrorCode.businessUnavailable);
       expect(error.code, UbaaErrorCode.businessUnavailable);
-      expect(error.message, '当前无法使用此服务，请稍后重试');
+      expect(error.title, '学校服务暂不可用');
+      expect(error.message, '学校当前未开放或暂时无法使用此服务，请稍后重试');
       expect(error.retryable, isTrue);
+    });
+
+    test('学校上游可用性错误使用清晰归因文案与 isUpstreamServiceIssue 标记', () {
+      final network = mapCoreError(code: UbaaErrorCode.networkError);
+      expect(network.title, '无法连接学校服务');
+      expect(network.message, '请检查网络或校园网连接后重试');
+      expect(network.actionLabel, '重试');
+      expect(network.isUpstreamServiceIssue, isTrue);
+
+      final timeout = mapCoreError(code: UbaaErrorCode.timeout);
+      expect(timeout.title, '学校系统响应超时');
+      expect(timeout.message, '学校服务响应较慢，可能是高峰期拥堵或维护，请稍后重试');
+      expect(timeout.actionLabel, '重试');
+      expect(timeout.isUpstreamServiceIssue, isTrue);
+
+      final unavailable = mapCoreError(code: UbaaErrorCode.upstreamUnavailable);
+      expect(unavailable.title, '学校服务暂不可用');
+      expect(unavailable.message, '学校对应系统暂时无法访问或正在维护，请稍后重试');
+      expect(unavailable.actionLabel, '重试');
+      expect(unavailable.isUpstreamServiceIssue, isTrue);
+
+      final cacheBusy = const UiErrorMapper().fromCore(
+        CoreErrorPayload(
+          code: UbaaErrorCode.timeout,
+          kind: UbaaErrorKind.internal,
+          diagnostic: ErrorDiagnostic.parse(
+            '{"source":"crates/ubaa_core/src/cache.rs:1","stage":"cache","reason":"cache_busy"}',
+          ),
+        ),
+      );
+      expect(cacheBusy.title, '本机缓存暂时繁忙');
+      expect(cacheBusy.isUpstreamServiceIssue, isFalse);
+
+      for (final code in [
+        UbaaErrorCode.timeout,
+        UbaaErrorCode.networkError,
+        UbaaErrorCode.upstreamUnavailable,
+        UbaaErrorCode.businessUnavailable,
+      ]) {
+        expect(
+          mapCoreError(
+            code: code,
+            kind: UbaaErrorKind.internal,
+          ).isUpstreamServiceIssue,
+          isFalse,
+          reason: '${code.name} with kind=internal should not be upstream',
+        );
+      }
+
+      for (final reason in [
+        'bind_id_missing',
+        'mapping_unbound_page',
+        'outside_reservation_hours',
+      ]) {
+        final specific = const UiErrorMapper().fromCore(
+          CoreErrorPayload(
+            code: UbaaErrorCode.businessUnavailable,
+            kind: UbaaErrorKind.upstream,
+            diagnostic: ErrorDiagnostic.parse(
+              '{"source":"crates/ubaa_core/src/features/test.rs:1","stage":"response","reason":"$reason"}',
+            ),
+          ),
+        );
+        expect(
+          specific.isUpstreamServiceIssue,
+          isFalse,
+          reason: 'businessUnavailable/$reason should not be generic outage',
+        );
+      }
+
+      for (final code in [
+        UbaaErrorCode.upstreamChanged,
+        UbaaErrorCode.parseError,
+        UbaaErrorCode.internalError,
+        UbaaErrorCode.outcomeUnknown,
+        UbaaErrorCode.authenticationRequired,
+        UbaaErrorCode.invalidCredentials,
+        UbaaErrorCode.permissionDenied,
+        UbaaErrorCode.businessRejected,
+        UbaaErrorCode.invalidInput,
+        UbaaErrorCode.unsupported,
+        UbaaErrorCode.updateRequired,
+      ]) {
+        expect(
+          mapCoreError(code: code).isUpstreamServiceIssue,
+          isFalse,
+          reason: '${code.name} should not be upstream service issue',
+        );
+      }
     });
 
     test('结果未知缺少重试标记时仍默认禁止重试', () {
@@ -227,7 +317,7 @@ void main() {
       expect(uiErrorToJson(error), <String, Object?>{
         'code': 'network_error',
         'retryable': true,
-        'message': '请检查网络连接后重试',
+        'message': '请检查网络或校园网连接后重试',
         'issueId': 'issue_1',
         'kind': 'network',
       });

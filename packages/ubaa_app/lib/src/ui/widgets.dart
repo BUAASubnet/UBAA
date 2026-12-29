@@ -29,4 +29,9 @@ export 'common/error_card.dart'
 export 'features/cgyy/lock_display.dart' show UbaaCgyyLockDisplayView;
 
 export 'features/agenda/format.dart'
-    show AgendaAccess, AgendaLiveState, SystemCalendarSyncAccess;
+    show
+        AgendaAccess,
+        AgendaLiveState,
+        AgendaPreloadSnapshot,
+        SystemCalendarSyncAccess,
+        agendaDefaultListQueryWindow;

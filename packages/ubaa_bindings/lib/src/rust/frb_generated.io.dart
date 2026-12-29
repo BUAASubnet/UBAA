@@ -2404,7 +2404,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SectionTime> dco_decode_list_section_time(dynamic raw);
 
   @protected
+  List<SigninAttendanceRecord> dco_decode_list_signin_attendance_record(
+    dynamic raw,
+  );
+
+  @protected
   List<SigninClass> dco_decode_list_signin_class(dynamic raw);
+
+  @protected
+  List<SigninCourse> dco_decode_list_signin_course(dynamic raw);
+
+  @protected
+  List<SigninTerm> dco_decode_list_signin_term(dynamic raw);
 
   @protected
   List<SpocAssignmentSummary> dco_decode_list_spoc_assignment_summary(
@@ -3359,6 +3370,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_record_signin_action_result_connection_mode(dynamic raw);
 
   @protected
+  (SigninAttendanceCourses, BridgeReadMeta)
+  dco_decode_record_signin_attendance_courses_bridge_read_meta(dynamic raw);
+
+  @protected
+  (SigninCourseAttendance, BridgeReadMeta)
+  dco_decode_record_signin_course_attendance_bridge_read_meta(dynamic raw);
+
+  @protected
   (SigninQr, BridgeReadMeta) dco_decode_record_signin_qr_bridge_read_meta(
     dynamic raw,
   );
@@ -3486,10 +3505,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SigninActionResult dco_decode_signin_action_result(dynamic raw);
 
   @protected
+  SigninAttendanceCourses dco_decode_signin_attendance_courses(dynamic raw);
+
+  @protected
+  SigninAttendanceRecord dco_decode_signin_attendance_record(dynamic raw);
+
+  @protected
   SigninClass dco_decode_signin_class(dynamic raw);
 
   @protected
+  SigninCourse dco_decode_signin_course(dynamic raw);
+
+  @protected
+  SigninCourseAttendance dco_decode_signin_course_attendance(dynamic raw);
+
+  @protected
   SigninQr dco_decode_signin_qr(dynamic raw);
+
+  @protected
+  SigninTerm dco_decode_signin_term(dynamic raw);
 
   @protected
   SlideTimeline dco_decode_slide_timeline(dynamic raw);
@@ -6483,7 +6517,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SectionTime> sse_decode_list_section_time(SseDeserializer deserializer);
 
   @protected
+  List<SigninAttendanceRecord> sse_decode_list_signin_attendance_record(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SigninClass> sse_decode_list_signin_class(SseDeserializer deserializer);
+
+  @protected
+  List<SigninCourse> sse_decode_list_signin_course(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SigninTerm> sse_decode_list_signin_term(SseDeserializer deserializer);
 
   @protected
   List<SpocAssignmentSummary> sse_decode_list_spoc_assignment_summary(
@@ -7678,6 +7725,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  (SigninAttendanceCourses, BridgeReadMeta)
+  sse_decode_record_signin_attendance_courses_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (SigninCourseAttendance, BridgeReadMeta)
+  sse_decode_record_signin_course_attendance_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   (SigninQr, BridgeReadMeta) sse_decode_record_signin_qr_bridge_read_meta(
     SseDeserializer deserializer,
   );
@@ -7835,10 +7894,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SigninAttendanceCourses sse_decode_signin_attendance_courses(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SigninAttendanceRecord sse_decode_signin_attendance_record(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SigninClass sse_decode_signin_class(SseDeserializer deserializer);
 
   @protected
+  SigninCourse sse_decode_signin_course(SseDeserializer deserializer);
+
+  @protected
+  SigninCourseAttendance sse_decode_signin_course_attendance(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SigninQr sse_decode_signin_qr(SseDeserializer deserializer);
+
+  @protected
+  SigninTerm sse_decode_signin_term(SseDeserializer deserializer);
 
   @protected
   SlideTimeline sse_decode_slide_timeline(SseDeserializer deserializer);
@@ -11591,8 +11671,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_signin_attendance_record(
+    List<SigninAttendanceRecord> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_signin_class(
     List<SigninClass> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_signin_course(
+    List<SigninCourse> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_signin_term(
+    List<SigninTerm> self,
     SseSerializer serializer,
   );
 
@@ -12949,6 +13047,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_record_signin_attendance_courses_bridge_read_meta(
+    (SigninAttendanceCourses, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_signin_course_attendance_bridge_read_meta(
+    (SigninCourseAttendance, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_record_signin_qr_bridge_read_meta(
     (SigninQr, BridgeReadMeta) self,
     SseSerializer serializer,
@@ -13138,10 +13248,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_signin_attendance_courses(
+    SigninAttendanceCourses self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_signin_attendance_record(
+    SigninAttendanceRecord self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_signin_class(SigninClass self, SseSerializer serializer);
 
   @protected
+  void sse_encode_signin_course(SigninCourse self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_signin_course_attendance(
+    SigninCourseAttendance self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_signin_qr(SigninQr self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_signin_term(SigninTerm self, SseSerializer serializer);
 
   @protected
   void sse_encode_slide_timeline(SlideTimeline self, SseSerializer serializer);

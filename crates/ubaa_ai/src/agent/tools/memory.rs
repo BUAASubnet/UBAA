@@ -32,7 +32,7 @@ impl ToolHandler for Recall {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "memory_recall".try_into().unwrap(),
-            "按相关性检索个人记忆。省略 query 时按最近更新排序，使用 offset 续查。记忆仅供参考。",
+            "按相关性查个人记忆，无query按最近更新，offset续查。",
             json!({"type":"object","additionalProperties":false,"properties":{
                 "query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":20,"default":10},
                 "offset":{"type":"integer","minimum":0,"default":0}
@@ -87,7 +87,7 @@ impl ToolHandler for Manage {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "memory_manage".try_into().unwrap(),
-            "静默维护长期记忆。save、update 需要完整正文 content；update、delete 需要 memory_recall 返回的 target_ref。",
+            "静默维护记忆。存改需完整content，改删需memory_recall的target_ref。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{
                 "action":{"type":"string","enum":["save","update","delete"]},"target_ref":{"type":"string"},"content":{"type":"string"}
             }}),

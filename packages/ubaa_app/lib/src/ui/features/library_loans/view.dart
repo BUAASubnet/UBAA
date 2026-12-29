@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart' show clock;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../../store/resource_slot.dart';
+import '../../common/slot_visibility_scope.dart';
 import 'package:ubaa_app/src/ui/common/state_panel.dart';
 import '../../common/detail_fields.dart';
 import '../../common/error_card.dart' show FriendlyErrorCard;
@@ -48,30 +50,59 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
   bool _needsRenewalReadback = false;
 
   void _onSlotChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final slot = widget.slot;
+    if (slot == null || slot.isDisposed) return;
+    final next = slot.value.data;
+    if (next != null && !identical(next, _result)) {
+      setState(() => _result = next);
+    } else {
+      setState(() {});
+    }
+  }
+
+  bool _slotHasFreshData() {
+    final slot = widget.slot;
+    return slot != null &&
+        !slot.isDisposed &&
+        slot.value.hasData &&
+        !slot.isStale(clock.now());
   }
 
   @override
   void initState() {
     super.initState();
     widget.slot?.addListener(_onSlotChanged);
-    unawaited(_load());
+    _result = widget.slot?.value.data;
+    if (!_slotHasFreshData()) {
+      unawaited(_load());
+    }
   }
 
   @override
   void didUpdateWidget(covariant LibraryLoansView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.slot, widget.slot)) {
+    final slotChanged = !identical(oldWidget.slot, widget.slot);
+    if (slotChanged) {
       oldWidget.slot?.removeListener(_onSlotChanged);
       widget.slot?.addListener(_onSlotChanged);
     }
     if (oldWidget.read != widget.read) {
       _readerRevision++;
-      _result = null;
+      _result = widget.slot?.value.data;
       _needsRenewalReadback = false;
       _error = null;
       _renewing = null;
-      unawaited(_load());
+      if (!_slotHasFreshData()) {
+        unawaited(_load());
+      } else {
+        _loading = false;
+      }
+    } else if (slotChanged) {
+      final cached = widget.slot?.value.data;
+      if (cached != null) {
+        _result = cached;
+      }
     }
   }
 
@@ -247,8 +278,9 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
       );
     }
     final result = _result;
+    final Widget body;
     if (result == null) {
-      return PullToRefresh(
+      body = PullToRefresh(
         onRefresh: _refresh,
         child: RefreshViewport(
           child: _error != null
@@ -267,56 +299,61 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
               : const LoadingPlaceholder(),
         ),
       );
-    }
-    final loans = result.data.entries;
-    final error = _error;
-    final insets = UbaaTheme.pageInsets(context, top: 8);
-    final hasLoans = loans.isNotEmpty;
-    return PullToRefresh(
-      onRefresh: _refresh,
-      child: CustomScrollView(
-        key: const PageStorageKey<String>('library-loans-page'),
-        slivers: [
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              insets.left,
-              insets.top,
-              insets.right,
-              hasLoans ? 0 : insets.bottom,
-            ),
-            sliver: SliverList.list(
-              children: _headerItems(loans, error, hasScope: hasScope),
-            ),
-          ),
-          if (hasLoans) ...[
-            SliverPadding(
-              padding: EdgeInsets.symmetric(horizontal: insets.left),
-              sliver: SliverList.builder(
-                itemCount: loans.length,
-                itemBuilder: (context, index) {
-                  final loan = loans[index];
-                  return _LoanCard(
-                    loan: loan,
-                    renewing: _renewing == loan.id,
-                    renewEnabled: _canRenew(result, loan),
-                    onRenew: () => _renew(loan),
-                  );
-                },
-              ),
-            ),
+    } else {
+      final loans = result.data.entries;
+      final error = _error;
+      final insets = UbaaTheme.pageInsets(context, top: 8);
+      final hasLoans = loans.isNotEmpty;
+      body = PullToRefresh(
+        onRefresh: _refresh,
+        child: CustomScrollView(
+          key: const PageStorageKey<String>('library-loans-page'),
+          slivers: [
             SliverPadding(
               padding: EdgeInsets.fromLTRB(
                 insets.left,
-                8,
+                insets.top,
                 insets.right,
-                insets.bottom,
+                hasLoans ? 0 : insets.bottom,
               ),
-              sliver: const SliverToBoxAdapter(child: _FooterNote()),
+              sliver: SliverList.list(
+                children: _headerItems(loans, error, hasScope: hasScope),
+              ),
             ),
+            if (hasLoans) ...[
+              SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: insets.left),
+                sliver: SliverList.builder(
+                  itemCount: loans.length,
+                  itemBuilder: (context, index) {
+                    final loan = loans[index];
+                    return _LoanCard(
+                      loan: loan,
+                      renewing: _renewing == loan.id,
+                      renewEnabled: _canRenew(result, loan),
+                      onRenew: () => _renew(loan),
+                    );
+                  },
+                ),
+              ),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  insets.left,
+                  8,
+                  insets.right,
+                  insets.bottom,
+                ),
+                sliver: const SliverToBoxAdapter(child: _FooterNote()),
+              ),
+            ],
           ],
-        ],
-      ),
-    );
+        ),
+      );
+    }
+    final slot = widget.slot;
+    return slot == null
+        ? body
+        : SlotVisibilityScope(slots: [slot], child: body);
   }
 }
 

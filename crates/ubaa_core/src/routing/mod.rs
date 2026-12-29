@@ -348,15 +348,16 @@ impl RoutingEngine {
 
     pub(crate) fn observe_webvpn_recovery(
         &self,
+        fallback_domain: Option<&str>,
         confirmed: bool,
         forget_failure: bool,
         obs: &crate::transport::context::TaskNetworkObservation,
     ) {
         if confirmed {
-            for domain in &obs.reached_domains {
-                if obs.failure_domain.as_deref() != Some(domain.as_str()) {
-                    self.record_webvpn_fallback(domain);
-                }
+            if let Some(domain) = fallback_domain
+                && obs.failure_domain.as_deref() != Some(domain)
+            {
+                self.record_webvpn_fallback(domain);
             }
         } else if forget_failure && let Some(domain) = &obs.failure_domain {
             self.domain_routes.forget(domain);
@@ -436,18 +437,24 @@ mod tests {
     use std::time::Instant;
 
     #[test]
-    fn grades_remember_both_grade_hosts() {
+    fn grades_remember_only_grade_hosts() {
         let routes = DomainRoutes::new();
         let now = RealTimestamp::now();
-        for host in ["app.buaa.edu.cn", "it.buaa.edu.cn"] {
+        for (host, expected) in [
+            ("app.buaa.edu.cn", true),
+            ("gsmis.buaa.edu.cn", true),
+            ("byxt.buaa.edu.cn", false),
+            ("it.buaa.edu.cn", false),
+        ] {
             routes.clear();
             routes.remember(host, now, true);
-            assert!(
+            assert_eq!(
                 routes.prefers_webvpn(
                     RouteTarget::Feature(crate::domain::ReadonlyFeature::Grades),
                     now,
                     false
                 ),
+                expected,
                 "{host}"
             );
         }

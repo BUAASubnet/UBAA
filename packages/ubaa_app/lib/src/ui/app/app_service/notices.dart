@@ -889,6 +889,7 @@ VoidCallback? _updateErrorDetailsAction(
         context,
         UiError(
           code: UbaaErrorCode.upstreamUnavailable,
+          kind: UbaaErrorKind.internal,
           title: '应用更新失败',
           message: message,
           issueId: issueId,

@@ -106,6 +106,7 @@ extension FeatureActions on AuthenticatedSession {
   Future<UiError?> _readScanStatus(UiError? original) async {
     await store.refreshCoreSlot(CoreSlotId.signinToday, userInitiated: false);
     checkCurrent();
+    store.invalidateDynamicMatching('signin');
     final state = store.signinToday.value;
     final issue = state.issue ?? state.data?.partialError;
     if (issue != null) {

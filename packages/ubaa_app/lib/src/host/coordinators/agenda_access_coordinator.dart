@@ -17,7 +17,11 @@ final class HostAgendaAccess {
     this._bindings,
     this._fileSaver, {
     SystemCalendarSyncAccess? Function()? systemCalendar,
-  }) : _systemCalendar = systemCalendar {
+    YgdkReminderSettings? Function()? reminder,
+    ValueListenable<Object?>? reminderListenable,
+  }) : _systemCalendar = systemCalendar,
+       _reminder = reminder,
+       _reminderListenable = reminderListenable {
     final service = _session.agenda;
     if (service == null) return;
     service.onFailure = (error, stack) {
@@ -34,6 +38,8 @@ final class HostAgendaAccess {
       );
     };
     service.onRecoverAuth = (_, _, _) => _bindings.recoverAuthForAgendaSync();
+    _agendaLiveState.addListener(_schedulePrewarm);
+    _reminderListenable?.addListener(_schedulePrewarm);
     unawaited(_open(service));
   }
 
@@ -41,6 +47,8 @@ final class HostAgendaAccess {
   final HostSessionBindings _bindings;
   final AgendaFileSaver Function() _fileSaver;
   final SystemCalendarSyncAccess? Function()? _systemCalendar;
+  final YgdkReminderSettings? Function()? _reminder;
+  final ValueListenable<Object?>? _reminderListenable;
   bool get _active => !_disposed && _session.isActive;
   final ValueNotifier<
     ({AgendaService? service, AgendaFailure? failure, int revision})
@@ -69,14 +77,98 @@ final class HostAgendaAccess {
         },
       );
 
+  AgendaPreloadSnapshot? _preloaded;
+  bool _prewarmConsumed = false;
+  bool _prewarmScheduled = false;
+  int _prewarmToken = 0;
+
   ValueListenable<AgendaLiveState> get liveState => _agendaLiveState;
   int get agendaEpoch => _agendaState.value.revision;
   bool _disposed = false;
 
   void dispose() {
     _disposed = true;
+    _preloaded = null;
+    _agendaLiveState.removeListener(_schedulePrewarm);
+    _reminderListenable?.removeListener(_schedulePrewarm);
     _agendaLiveState.dispose();
     _agendaState.dispose();
+  }
+
+  void _schedulePrewarm() {
+    if (!_active || _prewarmConsumed || _prewarmScheduled) return;
+    _prewarmScheduled = true;
+    scheduleMicrotask(() {
+      _prewarmScheduled = false;
+      if (_active && !_prewarmConsumed) {
+        unawaited(_prewarm());
+      }
+    });
+  }
+
+  Future<void> _prewarm() async {
+    final live = _agendaLiveState.value;
+    final service = live.service;
+    final accountId = service?.accountId;
+    if (!_active || _prewarmConsumed || service == null || accountId == null) {
+      return;
+    }
+    final token = ++_prewarmToken;
+    final generation = service.accountGeneration;
+    final term = live.term;
+    final queryNow = _session.store.currentTimestamp();
+    final day = agendaDay(queryNow);
+    final window = agendaDefaultListQueryWindow(day, adjustMidnight: true);
+    final reminder = _reminder?.call();
+    final allowYgdk = featureAudience(
+      FeatureId.ygdk,
+    ).matches(_session.store.accountScopeSnapshot);
+    final ygdkEnabled = allowYgdk && (reminder?.enabled ?? false);
+    final ygdkTermDone = allowYgdk && reminder?.termDoneKey == term;
+    try {
+      final value = await service.query(
+        AgendaQuery(
+          route: ConnectionMode.direct,
+          term: term,
+          from: agendaDate(window.start),
+          to: agendaDate(window.end),
+          now: agendaTime(queryNow),
+          includeHidden: true,
+          ygdkEnabled: ygdkEnabled,
+          ygdkWeekDone: false,
+          ygdkTermDone: ygdkTermDone,
+        ),
+      );
+      if (!_active ||
+          _prewarmConsumed ||
+          token != _prewarmToken ||
+          service.accountId != accountId ||
+          service.accountGeneration != generation ||
+          _agendaLiveState.value.term != term) {
+        return;
+      }
+      _preloaded = AgendaPreloadSnapshot(
+        accountId: accountId,
+        accountGeneration: generation,
+        term: term,
+        day: day,
+        start: window.start,
+        end: window.end,
+        ygdkEnabled: ygdkEnabled,
+        ygdkTermDone: ygdkTermDone,
+        loadedAt: queryNow,
+        result: value,
+      );
+    } on Object {
+      // 预热失败不影响首次打开日程页时的兜底查询。
+    }
+  }
+
+  AgendaPreloadSnapshot? _takePreloadedSnapshot() {
+    _prewarmConsumed = true;
+    final snapshot = _preloaded;
+    _preloaded = null;
+    return snapshot;
   }
 
   Future<void> _open(AgendaService service) async {
@@ -117,6 +209,7 @@ final class HostAgendaAccess {
     ensureSchedule: _bindings.ensureAgendaSchedule,
     saver: _fileSaver(),
     systemCalendar: _systemCalendar?.call(),
+    takePreloadedSnapshot: _takePreloadedSnapshot,
   );
 
   Future<void>? reopenIfFailed() {
@@ -134,6 +227,7 @@ AgendaAccess agendaAccess({
   required Future<void> Function()? ensureSchedule,
   required AgendaFileSaver saver,
   SystemCalendarSyncAccess? systemCalendar,
+  AgendaPreloadSnapshot? Function()? takePreloadedSnapshot,
 }) => AgendaAccess(
   service: liveState.value.service,
   failure: liveState.value.failure,
@@ -144,4 +238,5 @@ AgendaAccess agendaAccess({
   ensureSchedule: ensureSchedule,
   saveFile: (result, name, current) => saver.save(result.ics, name, current),
   systemCalendar: systemCalendar,
+  takePreloadedSnapshot: takePreloadedSnapshot,
 );

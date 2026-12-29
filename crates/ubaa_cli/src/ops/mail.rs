@@ -22,23 +22,25 @@ pub fn register(r: &mut OpRegistry) {
         mail.alias.add, ["mail", "alias", "add"], "验证并保存邮箱别名", MailWrite, false, None, add_alias;
         mail.alias.remove, ["mail", "alias", "remove"], "移除邮箱别名", MailWrite, true, None, remove_alias;
         mail.folders, ["mail", "folders"], "列出邮件文件夹和未读数", MailRead, false, None, folders;
-        mail.list, ["mail", "list"], "按 UID 倒序列出邮件", MailRead, false, None, list;
-        mail.search, ["mail", "search"], "按关键词检索邮件", MailRead, false, None, search;
-        mail.read, ["mail", "read"], "读取邮件并保留未读状态", MailRead, false, None, read;
-        mail.reply_template, ["mail", "reply-template"], "读取回复邮件所需的收件人、主题和引用信息", MailRead, false, None, reply_template;
+        mail.list, ["mail", "list"], "按 UID 倒序列邮件，保留 items[].target 供后续操作", MailRead, false, None, list;
+        mail.search, ["mail", "search"], "按关键词搜邮件，使用 next_before_uid 翻页", MailRead, false, None, search;
+        mail.read, ["mail", "read"], "按列表中的 target 读邮件，不改变未读状态", MailRead, false, None, read;
+        mail.reply_template, ["mail", "reply-template"], "准备邮件回复的收件人、主题和引用，不发信", MailRead, false, None, reply_template;
         mail.attachment.download, ["mail", "attachment", "download"], "下载邮件附件到新文件", MailRead, false, None, download, writes_local;
         mail.mark_seen, ["mail", "mark-seen"], "设置邮件已读状态", MailWrite, false, None, mark_seen;
         mail.mark_flagged, ["mail", "mark-flagged"], "设置邮件星标", MailWrite, false, None, mark_flagged;
         mail.trash, ["mail", "trash"], "将邮件移至已删除文件夹", MailWrite, true, None, trash;
-        mail.draft, ["mail", "draft"], "保存邮件草稿", MailWrite, false, None, draft;
-        mail.send, ["mail", "send"], "发送邮件并返回投递与副本保存状态", MailWrite, true, None, send;
+        mail.draft, ["mail", "draft"], "保存邮箱草稿，不发信", MailWrite, false, None, draft;
+        mail.send, ["mail", "send"], "发送邮件，区分投递状态与副本保存结果，勿因副本失败重发", MailWrite, true, None, send;
     );
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Credential {
+    /// 北航邮箱地址。
     email: String,
+    /// 邮箱客户端专用密码，勿用统一认证密码。
     #[schemars(with = "String")]
     password: Zeroizing<String>,
 }
@@ -66,6 +68,7 @@ async fn clear(ctx: Context, _: Empty) -> Output<MailBindingStatus> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Alias {
+    /// 要验证或移除的邮箱别名地址。
     alias: String,
 }
 
@@ -102,11 +105,15 @@ const fn default_limit() -> u32 {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Page<K> {
+    /// 取 `mail_folders` 的 `name`，默认 INBOX。
     #[serde(default = "inbox")]
     folder: String,
+    /// 本次最多返回的邮件数，须为正数。
     #[serde(default = "default_limit")]
     limit: u32,
+    /// 翻页沿用上次的 `next_before_uid`。
     before_uid: Option<u32>,
+    /// 检索关键词，搜索时不能为空。
     keyword: K,
 }
 
@@ -135,8 +142,11 @@ async fn query(ctx: Context, input: Page<impl Into<Option<String>>>) -> Output<M
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Target {
+    /// 取邮件列表 `items[].target.folder`。
     folder: String,
+    /// 同一 `target` 的 `uid_validity`，文件夹变化后重新查询。
     uid_validity: u32,
+    /// 同一 `target` 的 `uid`，勿用列表序号。
     uid: u32,
 }
 
@@ -154,8 +164,11 @@ impl From<Target> for MailTarget {
 #[serde(deny_unknown_fields)]
 struct Read {
     #[serde(flatten)]
+    #[schemars(with = "Target")]
     target: MailTarget,
+    /// 自动读取字节上限，默认 5 MiB，最多 10 MiB。
     auto_fetch_limit: Option<u32>,
+    /// 允许超出自动读取上限的大邮件。
     #[serde(default)]
     allow_large: bool,
 }
@@ -177,7 +190,9 @@ async fn read(ctx: Context, input: Read) -> Output<MailDetail> {
 #[serde(deny_unknown_fields)]
 struct Reply {
     #[serde(flatten)]
+    #[schemars(with = "Target")]
     target: MailTarget,
+    /// 生成回复全部收件人的模板。
     #[serde(default)]
     reply_all: bool,
 }
@@ -194,8 +209,11 @@ async fn reply_template(ctx: Context, input: Reply) -> Output<MailReplyTemplate>
 #[serde(deny_unknown_fields)]
 struct Download {
     #[serde(flatten)]
+    #[schemars(with = "Target")]
     target: MailTarget,
+    /// 取邮件详情附件的 `index`。
     index: u32,
+    /// 本机新文件路径。
     output_path: String,
 }
 #[derive(Serialize, JsonSchema)]
@@ -225,7 +243,9 @@ async fn download(ctx: Context, input: Download) -> Output<Downloaded> {
 #[serde(deny_unknown_fields)]
 struct Seen {
     #[serde(flatten)]
+    #[schemars(with = "Target")]
     target: MailTarget,
+    /// `true` 标为已读，`false` 标为未读。
     seen: bool,
 }
 async fn mark_seen(ctx: Context, input: Seen) -> Output<()> {
@@ -239,7 +259,9 @@ async fn mark_seen(ctx: Context, input: Seen) -> Output<()> {
 #[serde(deny_unknown_fields)]
 struct Flagged {
     #[serde(flatten)]
+    #[schemars(with = "Target")]
     target: MailTarget,
+    /// `true` 添加星标，`false` 取消。
     flagged: bool,
 }
 async fn mark_flagged(ctx: Context, input: Flagged) -> Output<()> {
@@ -281,24 +303,36 @@ fn trash_result(mut result: OpSuccess<MailTrashOutcome>) -> OpSuccess<MailTrashO
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Attachment {
+    /// 收件人看到的附件名。
     filename: String,
+    /// 附件 MIME 类型。
     content_type: Option<String>,
+    /// 本机附件路径。
     path: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Compose {
+    /// 使用已绑定地址或已验证的别名。
     from: Option<String>,
+    /// 发件人显示名称。
     from_name: Option<String>,
+    /// 收件地址列表，回复时先核对回复模板。
     to: Vec<String>,
+    /// 抄送地址列表。
     #[serde(default)]
     cc: Vec<String>,
+    /// 邮件主题。
     subject: String,
+    /// 邮件正文。
     body: String,
+    /// 回复时取原邮件的完整 `target`。
     reply_to_target: Option<Target>,
+    /// 回复全部收件人。
     #[serde(default)]
     reply_all: bool,
+    /// 将随邮件上传的本机附件。
     #[serde(default)]
     attachments: Vec<Attachment>,
 }

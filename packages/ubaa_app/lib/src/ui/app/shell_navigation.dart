@@ -491,6 +491,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           page: page,
           scopeKey: _pageContentScope,
           connecting: _host.connecting,
+          store: _host.store,
           bhpanBack: bhpanBack,
           bhpanAccess: BhpanAccess(
             service: _host.bhpanService,
@@ -525,8 +526,9 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   Widget _buildAgendaTab() {
     Widget buildWithLive(
       AgendaLiveState live,
-      SlotState<ReadResult<List<SigninClass>>>? signinState,
-    ) => _courseEntries(
+      SlotState<ReadResult<List<SigninClass>>>? signinState, {
+      required bool schoolRefreshing,
+    }) => _courseEntries(
       live.term,
       AgendaView(
         signedIn: _host.user != null || _host.cacheAccountId != null,
@@ -560,23 +562,61 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           failure: live.failure,
           signinState: signinState,
           signin: _host.signin,
+          schoolRefreshing: schoolRefreshing,
           onRefreshSchool: () => _joinRefresh('home-core', _host.refresh),
           onImportSchedule: _importAgendaSchedule,
           onEnsureSchedule: _host.connecting
               ? null
               : _host.agenda.ensureSchedule,
+          takePreloadedSnapshot: _host.agenda.takePreloadedSnapshot,
         ),
       ),
     );
 
+    Widget wrapRefresh(
+      AgendaLiveState live,
+      SlotState<ReadResult<List<SigninClass>>>? signinState,
+    ) {
+      final shellRefreshing =
+          _refreshes.containsKey('home-core') ||
+          _refreshes.containsKey(UiDestination.home);
+      final activity = _host.homeActivity;
+      if (activity != null) {
+        return ValueListenableBuilder<SyncActivity>(
+          valueListenable: activity,
+          builder: (_, value, _) => buildWithLive(
+            live,
+            signinState,
+            schoolRefreshing: shellRefreshing || value != SyncActivity.idle,
+          ),
+        );
+      }
+      final homeListenable = _host.homeStateListenable;
+      if (homeListenable != null) {
+        return ValueListenableBuilder<HomeState>(
+          valueListenable: homeListenable,
+          builder: (_, state, _) => buildWithLive(
+            live,
+            signinState,
+            schoolRefreshing: shellRefreshing || state.busy,
+          ),
+        );
+      }
+      return buildWithLive(
+        live,
+        signinState,
+        schoolRefreshing: shellRefreshing || (_host.homeState?.busy ?? false),
+      );
+    }
+
     Widget wrapSignin(AgendaLiveState live) {
       final signinSlot = _host.store?.signinToday;
       if (signinSlot == null) {
-        return buildWithLive(live, null);
+        return wrapRefresh(live, null);
       }
       return ValueListenableBuilder<SlotState<ReadResult<List<SigninClass>>>>(
         valueListenable: signinSlot,
-        builder: (_, signinState, _) => buildWithLive(live, signinState),
+        builder: (_, signinState, _) => wrapRefresh(live, signinState),
       );
     }
 

@@ -344,35 +344,36 @@ impl ToolHandler for Agenda {
         if matches!(self, Self::Overlay) {
             return ToolDefinition::new(
                 "agenda_overlay".try_into().unwrap(),
-                "仅修改学校同步事项的本机标记。set 至少传 hidden、note 或 completed 一项，备注传空串可清除；clear 清除全部标记。用 agenda_schedule(status=hidden) 找回已隐藏事项。",
+                "学校同步项本机标记。set至少传hidden、note或completed之一，空串清备注。clear清全部。隐藏项见agenda_schedule(status=hidden)。",
                 json!({"type":"object","additionalProperties":false,"required":["action","target_ref"],"properties":{
                     "action":{"enum":["set","clear"]},"target_ref":{"type":"string"},
                     "hidden":{"type":"boolean"},"note":{"type":"string"},"completed":{"type":"boolean"}
                 }}),
             );
         }
-        let mut fields = json!({
-            "kind": {"enum": ["task", "event"], "description": "task 为截止型待办（传 due），event 为时间段日程（传 start 和 end）"},
-            "title": {"type": "string"},
-            "due": {"type": "string", "description": "待办截止时间，北京时间 YYYY-MM-DDTHH:MM:SS"},
-            "start": {"type": "string", "description": "日程开始时间，北京时间 YYYY-MM-DDTHH:MM:SS"},
-            "end": {"type": "string", "description": "日程结束时间，北京时间 YYYY-MM-DDTHH:MM:SS"},
-            "course_ref": {"type": "string", "description": "可选，来自 academic_query(scope=courses) 的课程引用，将待办或日程关联到对应课程"},
-            "location": {"type": "string", "description": "可选地点，更新时传空串可清除"},
-            "note": {"type": "string", "description": "更新时传空串可清除备注"},
-            "anchor_ref": {"type": "string"},
-            "offset_days": {"type": "integer"},
-            "offset_minutes": {"type": "integer"}
+        let fields = json!({
+            "kind":{"enum":["task","event"]},
+            "title":{"type":"string"},
+            "due":{"type":"string"},
+            "start":{"type":"string"},
+            "end":{"type":"string"},
+            "course_ref":{"type":"string"},
+            "location":{"type":"string"},
+            "note":{"type":"string"},
+            "anchor_ref":{"type":"string"},
+            "offset_days":{"type":"integer"},
+            "offset_minutes":{"type":"integer"},
+            "all_day":{"type":"boolean"},
+            "rrule":{"type":"string"}
         });
-        fields["all_day"] =
-            json!({"type":"boolean","description":"全天日程起止均为北京时间零点，结束日不含在内"});
-        fields["rrule"] = json!({"type":"string","description":"创建或更新的 RFC 5545 规则正文，如 FREQ=WEEKLY;COUNT=4。省略保留原规则"});
         let mut props = fields.clone();
+        props["all_day"]["description"] = json!("起止零点，结束日不含");
+        props["rrule"]["description"] =
+            json!("创建/更新用RFC 5545正文如FREQ=WEEKLY;COUNT=4，省略保留");
         props["scope"] = json!({"enum":["this","this_and_future","all"],"description":"编辑或删除重复日程必填，all 修改系列首项"});
         props["items"] = json!({
             "type": "array",
             "minItems": 1,
-            "description": "批量新建待办或日程时传入条目列表",
             "items": {"type": "object", "required": ["title"], "properties": fields, "additionalProperties": false}
         });
         props["action"] = json!({"enum":["create","update","delete","set_completion"]});
@@ -380,7 +381,7 @@ impl ToolHandler for Agenda {
         props["completed"] = json!({"type":"boolean"});
         ToolDefinition::new(
             "agenda_manage".try_into().unwrap(),
-            "管理自建待办与日程。学校 SPOC、Judge 作业、课表与考试已自动同步。用户说“记一下/加待办/提醒”且给出内容与截止时间时，直接用 action=create、kind=task、title、due 新建待办。提到课程时先用 academic_query(scope=courses) 按关键词查找 course_ref。仅在缺少截止时间或要求核查时查作业，仅在要求安排时间段或避开冲突时用 agenda_free_slots 查空档并建 kind=event（start、end）。批量新建用 items，确认卡可勾选微调。修改、删除或标记完成用 target_ref，set_completion 需传 completed。学校事项用 agenda_overlay。",
+            "自建待办/日程。记事提醒有内容和期限就直接create（kind=task，title、due），仅缺期限或要求核实时查作业。涉及课程先按关键词查academic_query(scope=courses)取course_ref。仅安排时段或避冲突时查agenda_free_slots建event（start、end）。时间YYYY-MM-DDTHH:MM:SS。批量新建用items，确认卡可勾选微调。更新时空串清location或note。修改、删除或标完成传target_ref，set_completion还需completed。课表、考试、SPOC/Judge作业自动同步，标记用agenda_overlay。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":props}),
         )
     }

@@ -50,6 +50,7 @@ pub struct V2MockState {
     pub same_alias: Arc<AtomicBool>,
     pub identity_checks: Arc<AtomicUsize>,
     pub sso_posts: Arc<AtomicUsize>,
+    pub portal_profile_calls: Arc<AtomicUsize>,
     pub uc_userinfo_calls: Arc<AtomicUsize>,
     pub direct_zero_byte_fail: Arc<AtomicBool>,
     pub direct_69_byte_campus_page: Arc<AtomicBool>,
@@ -147,6 +148,39 @@ impl HttpTransport for RouteAwareMockTransport {
         }
         if host == "uc.buaa.edu.cn" {
             return self.handle_uc(&request, &path).await;
+        }
+        if host == "it.buaa.edu.cn" && path == "/personal/frontend/data/info" {
+            self.state
+                .portal_profile_calls
+                .fetch_add(1, Ordering::SeqCst);
+            return Ok(HttpResponse::new(
+                200,
+                request.url,
+                r#"{"e":0,"d":{"info":{"identity":"本科生","depart":"示例学院"}}}"#
+                    .as_bytes()
+                    .to_vec(),
+            ));
+        }
+        if host == "byxt.buaa.edu.cn" {
+            if path.ends_with("/currentUser.do") {
+                return Ok(HttpResponse::new(
+                    200,
+                    request.url,
+                    br#"{"code":"0","datas":{"userId":"synthetic-user"}}"#.to_vec(),
+                ));
+            }
+            if path.ends_with("/schoolCalendars.do") {
+                return Ok(if self.is_valid() {
+                    HttpResponse::new(
+                        200,
+                        request.url,
+                        include_bytes!("../../../../fixtures/readonly/schedule-terms.json")
+                            .to_vec(),
+                    )
+                } else {
+                    HttpResponse::new(401, request.url, Vec::new())
+                });
+            }
         }
         if host == "cgyy.buaa.edu.cn" {
             return handle_cgyy(&self.state, &request, &path).await;

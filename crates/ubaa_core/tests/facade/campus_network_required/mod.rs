@@ -9,6 +9,7 @@ use ubaa_core::facade::{CgyyPurposeSource, ErrorKind, UbaaError};
 const PAGE: &[u8] = include_bytes!("../../../../../fixtures/readonly/campus-network-required.html");
 const BYKC_LOGIN: &str = "/sscv/cas/login";
 const BYKC_WRITE: &str = "/sscv/choseCourse";
+const PROFILE: &str = "/personal/frontend/data/info";
 const BYXT_PROBE: &str = "/jwapp/sys/homeapp/api/home/currentUser.do";
 const SSO_VALIDATE: &str = "/serviceValidate";
 const CGYY_CODES: &str = "/venue-zhjs-server/api/codes";
@@ -105,7 +106,7 @@ impl HttpTransport for Transport {
             CGYY_CODES => r#"{"code":200,"data":[{"key":99,"name":"示例类"}]}"#.as_bytes(),
             "/sscv/queryCourseById" => r#"{"status":"0","data":{"id":42,"courseName":"可选课程","courseStartDate":"2999-01-01 00:00:00","courseSelectStartDate":"2000-01-01 00:00:00","courseSelectEndDate":"2999-01-01 00:00:00","courseCurrentCount":1,"courseMaxCount":10,"selected":false}}"#.as_bytes(),
             BYKC_WRITE => br#"{"status":"0","data":null}"#,
-            "/personal/frontend/data/info" => r#"{"e":0,"d":{"info":{"identity":"本科生","depart":"示例学院"}}}"#.as_bytes(),
+            PROFILE => r#"{"e":0,"d":{"info":{"identity":"本科生","depart":"示例学院"}}}"#.as_bytes(),
             BYXT_PROBE => br#"{"code":"0","datas":{"userId":"synthetic-user"}}"#,
             "/jwapp/sys/homeapp/api/home/student/schoolCalendars.do" => include_bytes!("../../../../../fixtures/readonly/schedule-terms.json"),
             "/jwapp/sys/homeapp/index.do" => b"fixture landing",
@@ -243,6 +244,7 @@ async fn auto_教务身份探测提示触发回退并记住域名() {
         case.modes_for(BYXT_PROBE),
         [ConnectionMode::Direct, ConnectionMode::WebVpn]
     );
+    assert_eq!(case.modes_for(PROFILE), [ConnectionMode::Direct]);
     case.assert_remembered("byxt.buaa.edu.cn", started_at);
 }
 
@@ -496,4 +498,91 @@ async fn 会话检查返回的提示不可重试() {
         Some("campus_network_required")
     );
     assert!(!error.retryable);
+}
+
+#[tokio::test]
+async fn 门户回退后并发课表共享身份且仍直连教务() {
+    let case = Case::new(RoutePolicy::Auto, Some((PROFILE, Reply::Page)), None);
+    case.client.remember_account_username("fixture-user");
+    let (a, b) = tokio::join!(case.client.schedule_terms(), case.client.schedule_terms());
+    for result in [a, b] {
+        assert_eq!(result.unwrap().resolution.mode, ConnectionMode::Direct);
+    }
+    assert_eq!(
+        case.modes_for(PROFILE),
+        [ConnectionMode::Direct, ConnectionMode::WebVpn]
+    );
+    for (feature, mode) in [
+        (ReadonlyFeature::Portal, ConnectionMode::WebVpn),
+        (ReadonlyFeature::Schedule, ConnectionMode::Direct),
+        (ReadonlyFeature::Grades, ConnectionMode::Direct),
+    ] {
+        assert_eq!(
+            case.client.resolve_route_for_feature(feature).await.mode,
+            mode
+        );
+    }
+}
+
+#[tokio::test]
+async fn 校园网页只使用目标域名的策略和记忆() {
+    let case = Case::new(RoutePolicy::Auto, Some((PROFILE, Reply::Page)), None);
+    for (host, mode) in [
+        ("it.buaa.edu.cn", ConnectionMode::WebVpn),
+        ("uc.buaa.edu.cn", ConnectionMode::Direct),
+        ("print.lib.buaa.edu.cn", ConnectionMode::WebVpn),
+        ("resource.msa.buaa.edu.cn", ConnectionMode::Direct),
+        ("jiaowu.buaa.edu.cn", ConnectionMode::Direct),
+        ("it.buaa.edu.cn", ConnectionMode::WebVpn),
+    ] {
+        let path = if host == "it.buaa.edu.cn" {
+            PROFILE
+        } else {
+            BYKC_READ
+        };
+        let page = case
+            .client
+            .fetch_campus_webpage(&format!("https://{host}{path}"))
+            .await
+            .unwrap();
+        assert_eq!(page.resolution.mode, mode, "{host}");
+    }
+    assert_eq!(
+        case.modes_for(PROFILE),
+        [
+            ConnectionMode::Direct,
+            ConnectionMode::WebVpn,
+            ConnectionMode::WebVpn
+        ]
+    );
+}
+
+#[tokio::test]
+async fn 单点登录回退和显式网关读取都不改变门户偏好() {
+    let case = Case::new(RoutePolicy::Auto, Some((SSO_VALIDATE, Reply::Page)), None);
+    case.client.remember_account_username("fixture-user");
+    let profile = case.client.portal_profile().await.unwrap();
+    assert!(profile.resolution.diagnostic.used_fallback);
+    assert_eq!(case.modes_for(PROFILE), [ConnectionMode::WebVpn]);
+    assert_eq!(
+        case.client
+            .resolve_route_for_feature(ReadonlyFeature::Portal)
+            .await
+            .mode,
+        ConnectionMode::Direct
+    );
+
+    let case = Case::new(RoutePolicy::Auto, None, None);
+    let page = ubaa_core::facade::with_read_route(
+        ConnectionMode::WebVpn,
+        case.client
+            .fetch_campus_webpage("https://it.buaa.edu.cn/personal/frontend/data/info"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(page.resolution.mode, ConnectionMode::WebVpn);
+    assert_eq!(
+        case.client.portal_profile().await.unwrap().resolution.mode,
+        ConnectionMode::Direct
+    );
 }

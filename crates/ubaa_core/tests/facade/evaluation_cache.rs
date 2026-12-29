@@ -6,6 +6,8 @@ mod routes;
 struct CacheTransport {
     mode: Arc<AtomicUsize>,
     calls: Arc<AtomicUsize>,
+    in_flight: Arc<AtomicUsize>,
+    peak: Arc<[AtomicUsize; 2]>,
     clear_before_courses: Arc<std::sync::Mutex<Option<OfflineCache>>>,
 }
 #[async_trait]
@@ -24,6 +26,13 @@ impl HttpTransport for CacheTransport {
             }
         }
         let mode = self.mode.load(Ordering::SeqCst);
+        if mode == 4 && path.starts_with("/pjxt/evaluationMethodSix/") {
+            let phase = usize::from(path.ends_with("getRequiredReviewsData"));
+            let active = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+            self.peak[phase].fetch_max(active, Ordering::SeqCst);
+            tokio::task::yield_now().await;
+            self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        }
         let query: std::collections::HashMap<_, _> = url.query_pairs().collect();
         let body = match path {
             "/serviceValidate" => {
@@ -120,6 +129,8 @@ fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
         mode: Arc::new(AtomicUsize::new(0)),
         calls: Arc::new(AtomicUsize::new(0)),
         clear_before_courses: Arc::default(),
+        in_flight: Arc::default(),
+        peak: Arc::default(),
     };
     let client = UbaaClient::with_routing(
         transport.clone(),
@@ -194,6 +205,11 @@ fn 评教持久快照剥离资格且部分失败不清空旧课程() {
         } else {
             let response = result.unwrap().data;
             assert_ne!(response.failed_scopes, Vec::<String>::new());
+            if mode == 4 {
+                for peak in transport.peak.iter() {
+                    assert_eq!(peak.load(Ordering::SeqCst), 4);
+                }
+            }
             if mode == 9 {
                 assert_eq!(response.courses.len(), 1);
                 assert_eq!(response.failed_scopes, ["questionnaire:rw1:wj2"]);

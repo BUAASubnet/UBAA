@@ -985,14 +985,14 @@ packages:
       path: "../../packages/ubaa_app"
       relative: true
     source: path
-    version: "2.4.1"
+    version: "2.4.2"
   ubaa_bindings:
     dependency: "direct main"
     description:
       path: "../../packages/ubaa_bindings"
       relative: true
     source: path
-    version: "2.4.1"
+    version: "2.4.2"
   url_launcher:
     dependency: transitive
     description:

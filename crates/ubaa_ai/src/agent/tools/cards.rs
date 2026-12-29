@@ -17,7 +17,8 @@ fn read_cards_do_not_modify_model_data_or_copy_refs() {
         ("spaces_search", "library_seats", "", Kind::Seats),
         ("spaces_bookings", "", "", Kind::Bookings),
         ("academic_query", "courses", "", Kind::Academic),
-        ("academic_grades", "", "", Kind::Grades),
+        ("academic_query", "attendance", "", Kind::Academic),
+        ("academic_query", "grades", "", Kind::Grades),
         ("academic_query", "evaluations", "", Kind::Evaluations),
         ("academic_query", "boya_enrolled", "", Kind::Boya),
     ] {
@@ -40,7 +41,11 @@ impl ToolProjection {
             return;
         };
         let items = data["items"].as_array().map_or(&[][..], Vec::as_slice);
-        if name == "academic_grades" && items.is_empty() && args["summary_only"] == true {
+        if name == "academic_query"
+            && args["scope"] == "grades"
+            && items.is_empty()
+            && args["summary_only"] == true
+        {
             let summaries = data["term_summaries"]
                 .as_array()
                 .filter(|rows| !rows.is_empty())
@@ -100,7 +105,6 @@ impl ToolProjection {
                     _ => Kind::Schedule,
                 },
                 "spaces_bookings" => Kind::Bookings,
-                "academic_grades" => Kind::Grades,
                 "library_loans" => Kind::Loans,
                 "spaces_search" => match args["scope"].as_str() {
                     Some("free_classrooms") => Kind::Classrooms,
@@ -108,6 +112,7 @@ impl ToolProjection {
                     _ => Kind::Venues,
                 },
                 "academic_query" => match args["scope"].as_str() {
+                    Some("grades") => Kind::Grades,
                     Some("evaluations") => Kind::Evaluations,
                     Some("boya_available" | "boya_enrolled" | "boya_progress") => Kind::Boya,
                     _ => Kind::Academic,
@@ -369,7 +374,10 @@ fn grade_summary_cards_use_terms_or_overall_statistics() {
             json!({"items":[],"statistics":totals,"term_summaries":terms}),
         ))
         .unwrap();
-        projection.attach_read_cards("academic_grades", &json!({"summary_only":true}));
+        projection.attach_read_cards(
+            "academic_query",
+            &json!({"scope":"grades","summary_only":true}),
+        );
         let [UiCard::Read(card)] = projection.ui_cards.as_slice() else {
             panic!()
         };

@@ -386,7 +386,9 @@ final class AppSession {
       (event) => unawaited(_handleBridgeEvent(scope, event)),
       onError: (Object _) {},
     );
-    await refreshAccountScope();
+    await refreshAccountScope(hydrateLocal: false);
+    if (_disposed || !scope.isActive) return;
+    await resources.hydrateHomeLocalCache();
     if (_disposed || !scope.isActive) return;
     _phase.value = AppPhase.home;
     await Future.wait([
@@ -398,13 +400,13 @@ final class AppSession {
     }
   }
 
-  Future<void> refreshAccountScope() async {
+  Future<void> refreshAccountScope({bool hydrateLocal = true}) async {
     final scope = _activeScope;
     if (_disposed || scope == null || !scope.isActive) return;
     try {
       final value = await scope.client.accountScope();
       if (_disposed || !scope.isActive) return;
-      store.setAccountScope(value);
+      store.setAccountScope(value, hydrateLocal: hydrateLocal);
       _accountScope.value = value;
     } on Object catch (error, stack) {
       if (!_disposed && scope.isActive) {

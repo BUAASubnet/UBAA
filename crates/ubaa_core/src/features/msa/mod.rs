@@ -24,7 +24,7 @@ use serde_json::Value;
 use url::Url;
 pub(super) const CLASS: &str = "classroom.msa.buaa.edu.cn";
 const YJ: &str = "yjapi.msa.buaa.edu.cn";
-pub(super) const RESOURCE: &str = "resource.msa.buaa.edu.cn";
+pub(crate) const RESOURCE: &str = "resource.msa.buaa.edu.cn";
 #[track_caller]
 pub(super) fn changed(stage: &'static str, reason: &'static str) -> UbaaError {
     UbaaError::upstream_changed("课堂直录播上游协议变化").with_diagnostic(stage, reason)

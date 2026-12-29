@@ -7,7 +7,14 @@ import '../../write/actions.dart';
 import '../data_evidence.dart';
 import '../schedule/home.dart';
 
-export 'package:ubaa_bindings/ubaa_bindings.dart' show SigninClass;
+export 'package:ubaa_bindings/ubaa_bindings.dart'
+    show
+        SigninAttendanceCourses,
+        SigninAttendanceRecord,
+        SigninClass,
+        SigninCourse,
+        SigninCourseAttendance,
+        SigninTerm;
 
 extension SigninClassWriteX on SigninClass {
   String? get normalizedSigninTarget {

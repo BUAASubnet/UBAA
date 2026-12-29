@@ -55,6 +55,7 @@ Future<void> bootstrapUbaaHost({
       await readStartupAppearance(preferences, readThemeMode, readAccent);
   if (resolvedAppearance) markStartupAppearanceResolved(diagnostics);
   final navigatorKey = GlobalKey<NavigatorState>();
+  DateTime? splashShownAt;
   var stage = DiagnosticInitializationStage.sdk;
   Future<void> openPlatform() async {
     final capabilities = await createCapabilities(navigatorKey);
@@ -78,12 +79,18 @@ Future<void> bootstrapUbaaHost({
         startupRecorder: recorder,
         startupHandlers: handlers,
         materialRecovery: capabilities.materialRecovery,
+        splashShownAt: splashShownAt,
+        minimumSplashDuration: const Duration(milliseconds: 450),
+        splashTransitionDuration: const Duration(milliseconds: 240),
       ),
     );
   }
 
-  void showSplash() =>
-      runApplication(UbaaBootSplash(themeMode: themeMode, accent: accent));
+  void showSplash() {
+    splashShownAt ??= clock.now();
+    runApplication(UbaaBootSplash(themeMode: themeMode, accent: accent));
+  }
+
   void showFailure(Object error, StackTrace stackTrace) {
     final failure = recordStartupError(diagnostics, stage, error, stackTrace);
     runApplication(
@@ -180,6 +187,9 @@ class UbaaAppHost extends StatefulWidget {
     this.widgetLaunchChannel,
     this.urlOpener,
     this.navigatorKey,
+    this.splashShownAt,
+    this.minimumSplashDuration = Duration.zero,
+    this.splashTransitionDuration = Duration.zero,
     super.key,
   });
 
@@ -219,6 +229,9 @@ class UbaaAppHost extends StatefulWidget {
   final WidgetLaunchChannel? widgetLaunchChannel;
   final GlobalKey<NavigatorState>? navigatorKey;
   final Future<bool> Function(Uri url)? urlOpener;
+  final DateTime? splashShownAt;
+  final Duration minimumSplashDuration;
+  final Duration splashTransitionDuration;
 
   Future<bool> openExternalUrl(Uri url) =>
       (urlOpener ?? platform.openExternalUrl)(url);

@@ -86,18 +86,18 @@ impl ToolHandler for Write {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "campus_exercise_checkin".try_into().unwrap(),
-            "本人确认后提交阳光打卡。项目、时间、地点和图片可省略并自动填充，无需追问。可用 campus_info(scope=exercise_progress) 查 exercise_items，用 photo_ref 指定照片。",
+            "确认阳光打卡。项目、时间、地点和图自动补齐，无需追问。起止成对YYYY-MM-DD HH:MM。campus_info(scope=exercise_progress)查exercise_items。",
             json!({
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "item_query": {"type": "string", "description": "运动项目名称或关键词（省略则默认跑步类或首个可打卡项目）"},
-                    "place": {"type": "string", "description": "运动地点，省略默认「操场」"},
-                    "start_time": {"type": "string", "description": "开始时间，北京时间格式 YYYY-MM-DD HH:MM（须与 end_time 同时填写）"},
-                    "end_time": {"type": "string", "description": "结束时间，北京时间格式 YYYY-MM-DD HH:MM（须与 start_time 同时填写）"},
-                    "share_to_square": {"type": "boolean", "default": false, "description": "是否公开分享到运动广场"},
-                    "photo_ref": {"type": "string", "description": "可选：使用聊天图片附件、本地文件或云盘中的 PNG/JPEG 图片作为打卡照片"},
-                    "manual_form": {"type": "boolean", "default": false, "description": "仅当用户明确要求打开本地拍照或选图表单时传 true，此时不可传其他字段"}
+                    "item_query": {"type": "string", "description": "项目关键词，默认跑步类或首个可打卡项"},
+                    "place": {"type": "string", "default": "操场"},
+                    "start_time": {"type": "string"},
+                    "end_time": {"type": "string"},
+                    "share_to_square": {"type": "boolean", "default": false, "description": "公开到运动广场"},
+                    "photo_ref": {"type": "string", "description": "<attached_images>、本地或云盘PNG/JPEG引用"},
+                    "manual_form": {"type": "boolean", "default": false, "description": "仅明确要求本机拍照/选图时单传true"}
                 }
             }),
         )

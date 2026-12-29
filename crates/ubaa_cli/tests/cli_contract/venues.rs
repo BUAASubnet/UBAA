@@ -3,11 +3,12 @@ use super::{
     common::Cli,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering::SeqCst},
 };
+use ubaa_cli::ops;
 use ubaa_core::facade::testing::{HttpRequest, HttpResponse};
 
 fn seat_transport(
@@ -66,7 +67,11 @@ fn seat_transport(
                 json!({
                     "code": 1,
                     "data": {
-                        "list": [{"id": "s1", "name": "座位", "no": "001", "status": "1", "status_name": "可用"}]
+                        "list": [
+                            {"id": "busy", "no": "000", "status": 2},
+                            {"id": "s1", "name": "座位", "no": "001", "status": "1", "status_name": "可用"},
+                            {"id": "unknown", "no": "002"}
+                        ]
                     }
                 })
             }
@@ -106,14 +111,56 @@ fn seat_transport(
 async fn 座位预约和取消分别复核目标后单发() {
     let calls = Arc::new(AtomicUsize::new(0));
     let cli = Cli::new(seat_transport(calls.clone())).await;
-    let args = json!({
-        "area_id": "8",
-        "seat_id": "s1",
-        "day": "2099-05-01",
-        "segment": "t1",
-        "start_time": "08:00",
-        "end_time": "23:00"
+    let read = async |name: &str, input: Value| {
+        let spec = ops::find_by_mcp_name(name).unwrap();
+        assert!(spec.read_only_hint());
+        let result = ops::dispatch_json(Arc::new(cli.ctx.clone()), spec.id, input)
+            .await
+            .unwrap();
+        assert!(result.partial_error.is_none());
+        result
+    };
+    let day = "2099-05-01";
+    let libraries = read("ubaa_libbook_libraries", json!({"day":day}))
+        .await
+        .data;
+    let areas = read(
+        "ubaa_libbook_areas",
+        json!({
+            "day":day, "premises_id":libraries[0]["id"],
+            "storey_id":libraries[0]["storeys"][0]["id"]
+        }),
+    )
+    .await
+    .data;
+    let area = &areas[0]["id"];
+    let schedule = read("ubaa_libbook_area_schedule", json!({"area_id":area}))
+        .await
+        .data;
+    let date = schedule["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["day"] == day)
+        .unwrap();
+    let slot = &date["timeSlots"][0];
+    let mut args = json!({
+        "area_id":area, "day":day, "start_time":slot["start"], "end_time":slot["end"]
     });
+    let seats = read("ubaa_libbook_seats", args.clone()).await.data;
+    let available: Vec<_> = seats
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["reserveEligibility"] == "allowed" && s["reserveTarget"] == s["id"])
+        .collect();
+    assert_eq!(available.len(), 1);
+    args["seat_id"] = available[0]["reserveTarget"].clone();
+    args["segment"] = slot["id"].clone();
+    let check = read("ubaa_libbook_reserve_preflight", args.clone()).await;
+    assert_eq!(check.data["seatNo"], "001");
+    assert_eq!(calls.load(SeqCst), 0);
+    let route = json!(check.route_meta.unwrap().resolved_route);
     let result = cli
         .run(
             &[
@@ -122,7 +169,7 @@ async fn 座位预约和取消分别复核目标后单发() {
                 "--input-json",
                 &args.to_string(),
                 "--expected-route",
-                "direct",
+                route.as_str().unwrap(),
             ],
             0,
         )

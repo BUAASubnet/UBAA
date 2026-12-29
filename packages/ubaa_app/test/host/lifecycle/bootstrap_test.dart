@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/host.dart';
 import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/src/host/phase_home.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../support/host/fakes.dart' show fixtureCapabilities;
 
 void _registerBootstrapTests() {
@@ -233,5 +237,86 @@ void main() {
     expect(find.text('无法确认本机账号数据的完整性，请保留应用数据并联系支持'), findsOneWidget);
     expect(find.text('重试启动'), findsNothing);
     expect(apps.whereType<UbaaAppHost>(), isEmpty);
+  });
+
+  testWidgets('HostPhaseHome 保持最小启动屏停留并在就绪后平滑淡出至首页，减弱动态时跳过淡出', (tester) async {
+    Future<AppSession> createSession() async {
+      final session = AppSession(
+        configDir: '/tmp/ubaa-splash-transition',
+        bridge: FakeBridgeAdapter(
+          accountClientFactory: (_, _) => FakeBridgeSessionClient(),
+        ),
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(id: 'id', username: 'user'),
+        ),
+      );
+      addTearDown(session.dispose);
+      return session;
+    }
+
+    final session = await createSession();
+    final shownAt = clock.now();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HostPhaseHome(
+          session: session,
+          splashShownAt: shownAt,
+          minimumSplashDuration: const Duration(milliseconds: 450),
+          splashTransitionDuration: const Duration(milliseconds: 240),
+          buildLogin: () => const Text('login-body'),
+          buildShell: () => const Text('home-body'),
+        ),
+      ),
+    );
+    expect(find.byType(UbaaSplashView), findsOneWidget);
+    expect(find.text('home-body'), findsNothing);
+
+    final splashFade = find.descendant(
+      of: find.byType(HostPhaseHome),
+      matching: find.byType(FadeTransition),
+    );
+    await session.bootstrap(triggerStartupRevalidation: false);
+    await tester.pump();
+    // 首页已准备就绪挂载在底层，启动屏在最短停留期内保持遮盖且尚未开始淡出。
+    expect(find.text('home-body'), findsOneWidget);
+    expect(find.byType(UbaaSplashView), findsOneWidget);
+    expect(splashFade, findsNothing);
+
+    // 到达最短停留时间后进入平滑淡出过渡。
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(splashFade, findsOneWidget);
+    expect(find.byType(UbaaSplashView), findsOneWidget);
+
+    // 淡出完成后彻底移除启动屏覆盖层。
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump();
+    expect(find.byType(UbaaSplashView), findsNothing);
+    expect(splashFade, findsNothing);
+    expect(find.text('home-body'), findsOneWidget);
+
+    // 减弱动态下，最短停留期满后直接撤下启动屏，不播放淡出动画。
+    final reducedSession = await createSession();
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: MaterialApp(
+          home: HostPhaseHome(
+            session: reducedSession,
+            splashShownAt: clock.now(),
+            minimumSplashDuration: const Duration(milliseconds: 200),
+            splashTransitionDuration: const Duration(milliseconds: 240),
+            buildLogin: () => const Text('login-body'),
+            buildShell: () => const Text('home-body-reduced'),
+          ),
+        ),
+      ),
+    );
+    await reducedSession.bootstrap(triggerStartupRevalidation: false);
+    await tester.pump();
+    expect(find.byType(UbaaSplashView), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(splashFade, findsNothing);
+    expect(find.byType(UbaaSplashView), findsNothing);
+    expect(find.text('home-body-reduced'), findsOneWidget);
   });
 }

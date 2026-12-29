@@ -26,17 +26,17 @@ pub fn register(r: &mut OpRegistry) {
         ihome.config, ["ihome", "config"], "查询 iHome 诉求分类和附议设置", SchoolRead, false, Some(RecoveryTarget::Ihome), config;
         ihome.notices, ["ihome", "notices"], "列出 iHome 公告", SchoolRead, false, Some(RecoveryTarget::Ihome), notices;
         ihome.notice, ["ihome", "notice"], "读取 iHome 公告详情", SchoolRead, false, Some(RecoveryTarget::Ihome), notice;
-        ihome.react, ["ihome", "react"], "设置诉求的关注或附议状态", SchoolWrite, true, None, react;
+        ihome.react, ["ihome", "react"], "关注或附议 iHome 诉求，先查当前状态及配置", SchoolWrite, true, None, react;
         repair.list, ["repair", "list"], "按月份查询报修或按日期查询咨询及诉求", SchoolRead, false, Some(RecoveryTarget::Repair), repair_list;
         repair.detail, ["repair", "detail"], "读取报修或咨询诉求的详情和进度", SchoolRead, false, Some(RecoveryTarget::Repair), repair_detail;
         repair.photo, ["repair", "photo"], "将单据照片保存到新文件或返回 Base64", SchoolReadNoRetry, false, None, photo, writes_local;
-        repair.campuses, ["repair", "campuses"], "列出随手拍校区", SchoolRead, false, Some(RecoveryTarget::Repair), campuses;
+        repair.campuses, ["repair", "campuses"], "列出随手拍校区，按校区、社区、楼栋逐级查位置", SchoolRead, false, Some(RecoveryTarget::Repair), campuses;
         repair.communities, ["repair", "communities"], "列出校区内的社区", SchoolRead, false, Some(RecoveryTarget::Repair), communities;
         repair.buildings, ["repair", "buildings"], "列出社区内的楼栋", SchoolRead, false, Some(RecoveryTarget::Repair), buildings;
         repair.form, ["repair", "form"], "读取报修预约日期范围或咨询诉求选项", SchoolRead, false, Some(RecoveryTarget::Repair), form;
-        repair.create, ["repair", "create"], "提交报修或咨询诉求", SchoolWrite, true, None, create;
+        repair.create, ["repair", "create"], "按位置和表单提交报修或咨询诉求，可附照片", SchoolWrite, true, None, create;
         repair.review.show, ["repair", "review", "show"], "查看报修或咨询诉求的评价", SchoolRead, false, Some(RecoveryTarget::Repair), review;
-        repair.review.submit, ["repair", "review", "submit"], "提交报修或咨询诉求的评价", SchoolWrite, true, None, submit;
+        repair.review.submit, ["repair", "review", "submit"], "对选中单据提交评价，先查 review_show 核对状态", SchoolWrite, true, None, submit;
     );
 }
 
@@ -79,18 +79,24 @@ fn default_limit() -> i32 {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct List {
+    /// 诉求广场、我的诉求、我的关注或我的评价。
     #[serde(default)]
     #[schemars(with = "Scope")]
     scope: IhomeScope,
+    /// 页码从 1 开始，按 `last_page` 翻页。
     #[serde(default = "default_page")]
     page: i32,
+    /// 每页 1 至 100 条。
     #[serde(default = "default_limit")]
     limit: i32,
+    /// 仅筛选公开诉求，最多 200 个字符。
     #[serde(default)]
     keyword: String,
+    /// 仅公开和我的诉求可筛选，`oldest` 限公开，`reply_time` 限我的。
     #[serde(default)]
     #[schemars(with = "Filter")]
     filter: IhomeFilter,
+    /// 仅公开诉求，取 `ihome_config` 的 `categories[].id`。
     category_id: Option<i64>,
 }
 
@@ -113,7 +119,9 @@ async fn ihome_list(ctx: Context, input: List) -> Output<IhomePage> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Detail {
+    /// 取 `ihome_list` 的 `entries[].appeal.id`。
     id: i64,
+    /// 从我的诉求进入时设为 `true`。
     #[serde(default)]
     mine: bool,
 }
@@ -136,6 +144,7 @@ async fn notices(ctx: Context, _: Empty) -> Output<Vec<IhomeNotice>> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Notice {
+    /// 取 `ihome_notices` 的公告 ID。
     id: i64,
 }
 async fn notice(ctx: Context, input: Notice) -> Output<IhomeNotice> {
@@ -146,10 +155,14 @@ async fn notice(ctx: Context, input: Notice) -> Output<IhomeNotice> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct React {
+    /// 取 `ihome_list` 的 `entries[].appeal.id`。
     id: i64,
+    /// 选择关注或附议。
     #[schemars(with = "Reaction")]
     reaction: IhomeReaction,
+    /// `true` 添加，`false` 取消。
     enabled: bool,
+    /// 沿用诉求详情的实际路线。
     route: Option<ConnectionMode>,
 }
 async fn react(ctx: Context, input: React) -> Output<IhomeAppeal> {
@@ -171,6 +184,7 @@ async fn react(ctx: Context, input: React) -> Output<IhomeAppeal> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Query {
+    /// 报修或咨询及诉求，后续沿用同一类型。
     kind: RepairKind,
     /// 报修用 yyyy-MM，咨询及诉求用 yyyy-MM-dd。
     start: String,
@@ -198,8 +212,11 @@ async fn repair_list(ctx: Context, input: Query) -> Output<RepairPage> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RepairDetailInput {
+    /// 沿用 `repair_list` 的类型和起止范围。
     query: Query,
+    /// 取所选单据的 `billId`。
     bill_id: String,
+    /// 取同一单据的 `billNo`。
     bill_no: String,
 }
 async fn repair_detail(ctx: Context, input: RepairDetailInput) -> Output<RepairDetail> {
@@ -216,10 +233,15 @@ async fn repair_detail(ctx: Context, input: RepairDetailInput) -> Output<RepairD
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Photo {
+    /// 沿用 `repair_list` 的类型和起止范围。
     query: Query,
+    /// 取所选单据的 `billId`。
     bill_id: String,
+    /// 取同一单据的 `billNo`。
     bill_no: String,
+    /// 取该单据 `photos[].fileId`。
     file_id: String,
+    /// 本机新文件路径，省略则返回 Base64。
     output_path: Option<String>,
 }
 #[derive(Serialize, JsonSchema)]
@@ -282,6 +304,7 @@ async fn campuses(ctx: Context, _: Empty) -> Output<Vec<RepairOption>> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Campus {
+    /// 取 `repair_campuses` 中的校区 `id`。
     org_id: String,
 }
 async fn communities(ctx: Context, input: Campus) -> Output<Vec<RepairOption>> {
@@ -294,7 +317,9 @@ async fn communities(ctx: Context, input: Campus) -> Output<Vec<RepairOption>> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Community {
+    /// 取 `repair_campuses` 中的校区 `id`。
     org_id: String,
+    /// 取该校区 `repair_communities` 中的 `id`。
     community_id: String,
 }
 async fn buildings(ctx: Context, input: Community) -> Output<Vec<RepairOption>> {
@@ -309,6 +334,7 @@ async fn buildings(ctx: Context, input: Community) -> Output<Vec<RepairOption>> 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct FormInput {
+    /// 报修或咨询及诉求，后续沿用同一类型。
     kind: RepairKind,
 }
 #[derive(Serialize, JsonSchema)]
@@ -342,21 +368,34 @@ async fn form(ctx: Context, input: FormInput) -> Output<Form> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Create {
+    /// 报修或咨询及诉求，后续沿用同一类型。
     kind: RepairKind,
+    /// 取 `repair_campuses` 的 `id`。
     campus_id: String,
+    /// 取该校区的社区 `id`。
     community_id: String,
+    /// 取该社区 `repair_buildings` 的 `id`。
     building_id: String,
+    /// 具体房间或位置。
     room: String,
+    /// 咨询及诉求必填，取表单 `requestTypes` 中的 `id`。
     request_type: Option<String>,
+    /// 咨询及诉求按表单选择，1 投诉，2 建议。
     option_value: Option<u32>,
+    /// 仅报修，取表单日期范围内的 YYYY-MM-DD。
     appointment_date: Option<String>,
+    /// 仅报修，HH:mm，与预约日期成对填写。
     appointment_time: Option<String>,
+    /// 联系人电话。
     phone: String,
+    /// 报修时可填所在单位。
     unit: Option<String>,
+    /// 问题描述或诉求内容。
     content: String,
     /// JPEG 或 PNG，最多 9 张，每张不超过 10 MiB，合计不超过 24 MiB。
     #[serde(default)]
     photo_paths: Vec<String>,
+    /// 沿用位置或表单查询的实际路线。
     route: Option<ConnectionMode>,
 }
 
@@ -432,9 +471,12 @@ async fn create(ctx: Context, input: Create) -> Output<RepairCreated> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct ReviewTarget {
+    /// 被评价的单据类型。
     kind: RepairKind,
+    /// 评价目标的单据号。
     #[serde(alias = "bill_no")]
     bill_no: String,
+    /// 同一评价目标的客户代码。
     #[serde(alias = "client_code")]
     client_code: String,
 }
@@ -451,7 +493,9 @@ impl From<ReviewTarget> for RepairReviewTarget {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Review {
+    /// 沿用 `repair_list` 的类型和起止范围。
     query: Query,
+    /// 取单据的 `reviewTarget`，保留完整对象。
     target: ReviewTarget,
 }
 async fn review(ctx: Context, input: Review) -> Output<RepairReviewView> {
@@ -468,17 +512,25 @@ async fn review(ctx: Context, input: Review) -> Output<RepairReviewView> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Scores {
+    /// 服务态度。
     attitude: u32,
+    /// 处理效率。
     efficiency: u32,
+    /// 服务质量。
     quality: u32,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Submit {
+    /// 沿用 `repair_list` 的类型和起止范围。
     query: Query,
+    /// 取单据的 `reviewTarget`，保留完整对象。
     target: ReviewTarget,
+    /// 态度、效率、质量各 1 到 5 星。
     scores: Scores,
+    /// 评价正文。
     content: String,
+    /// 沿用评价查询的实际路线。
     route: Option<ConnectionMode>,
 }
 async fn submit(ctx: Context, input: Submit) -> Output<RepairReviewView> {

@@ -237,7 +237,7 @@ class Scenario {
   int prepares = 0, commits = 0, refreshes = 0;
   final qrTargets = <String>[],
       statusTargets = <String>[],
-      scanTargets = <String>[];
+      scanTargets = <String?>[];
 }
 
 Future<Scenario> mount(
@@ -301,7 +301,7 @@ Future<Scenario> mount(
           },
           onScanSignin: (target, _) async {
             state.scanTargets.add(target);
-            return scan?.call(target);
+            return target == null ? null : scan?.call(target);
           },
           onCheckSigninStatus: check == null
               ? null

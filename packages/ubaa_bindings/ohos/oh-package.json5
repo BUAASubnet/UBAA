@@ -1,6 +1,6 @@
 {
   "name": "ubaa_bindings",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "description": "UBAA Rust Core 的 FRB FFI plugin。",
   "main": "Index.ets",
   "author": "BUAASubnet",

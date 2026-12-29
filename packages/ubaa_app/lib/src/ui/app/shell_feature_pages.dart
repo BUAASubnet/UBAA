@@ -382,6 +382,8 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
       ),
       FeatureId.signin => SigninPage(
         slot: store.signinToday,
+        store: store,
+        cacheEpoch: shell._contentEpoch,
         onRefresh: () => store.refreshCoreSlot(
           CoreSlotId.signinToday,
           userInitiated: true,
@@ -396,6 +398,7 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
         initialFilter: widget.fromHome
             ? SigninFilter.pending
             : SigninFilter.all,
+        writesEnabled: shell._hasWriteCommands && !host.connecting,
         writeBusy: shell._writeBusy,
         onRegisterRefresh: _registerRefresh,
         onSyncSlotChanged: _setSyncSlot,

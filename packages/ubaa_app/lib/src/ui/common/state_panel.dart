@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import 'error_card.dart' show UiDiagnosticsScope, uiErrorDetailsAction;
+import 'error_card.dart'
+    show UiDiagnosticsScope, uiErrorDetailsAction, uiErrorVisualTone;
 
 /// 全应用统一的空状态与整页提示：圆形图标、标题、说明和一个可选操作。
 ///
@@ -53,6 +54,10 @@ class UiStatePanel extends StatelessWidget {
     final label = useLogin ? '重新登录' : action;
     final callback = useLogin ? () => login(context) : onAction;
     final buttonIcon = useLogin ? null : actionIcon;
+    final isDark = theme.brightness == Brightness.dark;
+    final errorAccent = error == null
+        ? null
+        : uiErrorVisualTone(error!, colors).accent;
     return Center(
       child: Padding(
         padding: EdgeInsets.all(compact ? 24 : 32),
@@ -63,10 +68,16 @@ class UiStatePanel extends StatelessWidget {
               width: size,
               height: size,
               decoration: BoxDecoration(
-                color: colors.surfaceContainerHigh,
+                color: errorAccent == null
+                    ? colors.surfaceContainerHigh
+                    : errorAccent.withValues(alpha: isDark ? 0.16 : 0.10),
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, size: size / 2, color: colors.onSurfaceVariant),
+              child: Icon(
+                icon,
+                size: size / 2,
+                color: errorAccent ?? colors.onSurfaceVariant,
+              ),
             ),
             SizedBox(height: compact ? 12 : 16),
             Text(
@@ -94,8 +105,10 @@ class UiStatePanel extends StatelessWidget {
                       label: Text(label),
                     ),
             ],
-            if (uiErrorDetailsAction(context, error) case final details?)
+            if (uiErrorDetailsAction(context, error) case final details?) ...[
+              const SizedBox(height: 4),
               TextButton(onPressed: details, child: const Text('错误详情')),
+            ],
           ],
         ),
       ),
@@ -124,9 +137,13 @@ class UiInlineRetry extends StatelessWidget {
     final useLogin = error?.action == UiErrorAction.login && login != null;
     final actionLabel = useLogin ? '重新登录' : label;
     final actionCallback = useLogin ? () => login(context) : onRetry;
+    final colors = theme.colorScheme;
+    final tone = error == null
+        ? (accent: colors.error, icon: Icons.error_outline_rounded)
+        : uiErrorVisualTone(error!, colors);
     return Row(
       children: [
-        Icon(Icons.error_outline, size: 18, color: theme.colorScheme.error),
+        Icon(tone.icon, size: 18, color: tone.accent),
         const SizedBox(width: 8),
         Expanded(child: Text(message, style: theme.textTheme.bodyMedium)),
         if (uiErrorDetailsAction(context, error) case final details?)

@@ -37,7 +37,7 @@ impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "files_list".try_into().unwrap(),
-            "按 scope 和 view 查文件。bhpan 用 directory（target_ref 进入目录）、trash 或 shares（可按文件/文件夹 target_ref 查分享类型、权限、有效期、次数、链接及提取码）。cloud_print 用 documents 查队列、scans 查扫描件。spoc_files 用 courses 查教师课件、assignments 查作业，录播课节用 recording_list。文件引用可交给 files_read、files_deliver 或文件操作的 source_ref。",
+            "bhpan查directory、trash、shares，target_ref进目录或查文件/目录分享类型、权限、期限、次数、链接和提取码。cloud_print查documents队列或scans扫描件。spoc_files查courses教师课件或assignments作业。录播用recording_list。引用供files_read、files_deliver或source_ref。",
             json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"view":{"type":"string","enum":["directory","shares","trash","documents","scans","courses","assignments"]},"target_ref":{"type":"string"}}}),
         )
     }
@@ -332,10 +332,10 @@ fn unsupported_page_message(action: &str) -> Option<&'static str> {
             Some("请用 files_submit_assignment 提交作业，或用 files_deliver 提供下载。")
         }
         "export_ppt" => {
-            Some("请用 recording_list 找到课节后，调用 recording_export_ppt 导出录播 PPT。")
+            Some("请用 recording_list 找到课节后，调用 recording_export(kind=ppt) 导出录播 PPT。")
         }
         "export_notes" | "export_transcript" | "export_summary" | "export_chapters" => Some(
-            "请用 recording_list 找到课节后，调用 recording_export_notes 导出录播摘要、章节或逐字稿。",
+            "请用 recording_list 找到课节后，调用 recording_export(kind=notes) 导出录播摘要、章节或逐字稿。",
         ),
         "copy_link" => Some(
             "请调用 files_list(scope=bhpan, view=shares)（可传对应文件或文件夹 target_ref）直接获取分享链接。",
@@ -353,7 +353,7 @@ impl ToolHandler for Drive {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "files_manage_drive".try_into().unwrap(),
-            "管理云盘。upload 和 create_folder 用 target_ref 指定文件夹，默认个人根目录。上传可用 source_ref 指向附件、聊天图片、云盘文件、SPOC 课件、录播 PPT、录播笔记或扫描件，省略时在确认卡选文件。新建目录、改名须传 name，上传可指定 name。移动、复制须给 destination_ref。上传、新建、移动、复制返回的 created_ref 可直接交给 files_manage_share，无需重查。恢复或永久删除用回收站引用。",
+            "云盘上传/建目录用target_ref指定目录，默认个人根。上传source_ref可用附件、聊天图、云盘、SPOC课件、录播导出或扫描件，省略则确认卡选文件。name上传可选，建目录/改名必填。移动/复制需destination_ref。这两项及上传/建目录返回created_ref可直传files_manage_share。恢复/永久删除用回收站引用。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{
                 "action":{"type":"string","enum":ACTIONS},
                 "target_ref":{"type":"string"},"source_ref":{"type":"string"},
@@ -410,15 +410,15 @@ impl ToolHandler for Share {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "files_manage_share".try_into().unwrap(),
-            r#"创建云盘分享用文件或文件夹引用，须指定 permissions。收作业或收集文件默认用 ["display","create"]，仅在用户明确要求时授予下载、预览或修改权限。新建默认文件名作标题、7 天有效、不限次数、无提取码。更新或取消用 files_list(scope=bhpan, view=shares) 返回的分享引用。更新只传要改的字段。成功回执含 share_link 和可用的 extract_code。"#,
+            r#"云盘分享用文件/目录引用，必传permissions。收作业/文件默认["display","create"]，预览、下载、修改仅按明确要求授权。默认文件名为题、7天、不限次、无提取码。更新/取消用files_list(bhpan,shares)分享引用，更新只传变更项。回执含share_link和可用extract_code。"#,
             json!({"type":"object","additionalProperties":false,"required":["action","target_ref"],"properties":{
                 "action":{"type":"string","enum":["create","update","cancel"]},
                 "target_ref":{"type":"string"},
-                "title":{"type":"string","description":"分享标题"},
-                "expires_at":{"type":"string","format":"date-time","description":"RFC 3339 到期时间"},
-                "limited_times":{"type":"integer","description":"访问次数上限，正整数或 -1（不限）"},
-                "permissions":{"type":"array","minItems":1,"description":"display 展示/列出，preview 在线预览，download 下载，create 向文件夹上传/新建，modify 修改/重命名/替换","items":{"enum":["display","preview","download","create","modify"]}},
-                "extract_code":{"type":"string","description":"更新时省略保留原提取码，空串清除，非空替换"}
+                "title":{"type":"string"},
+                "expires_at":{"type":"string","format":"date-time"},
+                "limited_times":{"type":"integer","description":"正整数或-1不限"},
+                "permissions":{"type":"array","minItems":1,"description":"display列出，create目录内上传/新建，modify含改名/替换","items":{"enum":["display","preview","download","create","modify"]}},
+                "extract_code":{"type":"string","description":"更新省略保留，空串清除，非空替换"}
             }}),
         )
     }
@@ -464,13 +464,13 @@ impl ToolHandler for Print {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "files_manage_print".try_into().unwrap(),
-            "图书馆云打印。submit 可传文件引用 source_ref 和文件名 name，省略引用则在确认卡选文件。默认黑白、原稿大小、单面、1 份、全部页，指定范围须同时填起止页。cancel 用打印队列引用，delete_scan 用扫描件引用，均只传 action 和 target_ref。",
+            "图书馆云打印。submit可传source_ref、name，缺引用在确认卡选文件。默认全印，指定页须成对。cancel用队列引用，delete_scan用扫描件引用，均只传action和target_ref。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{
                 "action":{"type":"string","enum":["submit","cancel","delete_scan"]},
                 "target_ref":{"type":"string"},"source_ref":{"type":"string"},"name":{"type":"string"},
-                "color":{"type":"boolean","default":false,"description":"是否彩色打印"},
+                "color":{"type":"boolean","default":false},
                 "paper":{"type":"string","enum":["original","a4","a3"],"default":"original"},
-                "duplex":{"type":"string","enum":["single","long_edge","short_edge"],"default":"single","description":"单面、双面长边翻转或短边翻转"},
+                "duplex":{"type":"string","enum":["single","long_edge","short_edge"],"default":"single"},
                 "copies":{"type":"integer","minimum":1,"maximum":999,"default":1},
                 "page_start":{"type":"integer","minimum":1},
                 "page_end":{"type":"integer","minimum":1}

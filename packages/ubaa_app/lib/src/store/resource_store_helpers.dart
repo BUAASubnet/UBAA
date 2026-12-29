@@ -249,8 +249,14 @@ bool matchesDynamicResource(
   SpocDetailKey() => resource == 'spoc',
   JudgeSummariesKey() || JudgeDetailKey() => resource == 'judge',
   YgdkRecordsKey() => resource == 'ygdk',
+  SigninAttendanceCoursesKey() ||
+  SigninCourseAttendanceKey() => resource == 'signin',
   ScheduleWeekKey(:final term) || ScheduleWeeksKey(:final term) =>
     resource == 'schedule_import' && (scopeKey == null || scopeKey == term),
+  RepairListKey() => resource == 'repair',
+  DormitoryKey() => resource == 'dormitory',
+  HealthCloudKey() => resource == 'health_cloud',
+  IhomeConfigKey() => resource == 'ihome',
   ClassroomsKey() ||
   ExamArrangementKey() ||
   GradesTermKey() ||

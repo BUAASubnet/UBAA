@@ -20,7 +20,7 @@ use super::http::{
 use super::image::normalize_upload_photos;
 use super::parser::{self, FormPage, HouseControl, SubmitValue};
 use super::read::{
-    fetch_form_page, fetch_list_with_pn, fetch_review_page, revalidate_review_target,
+    fetch_form_page, fetch_list_with_pn_post, fetch_review_page, revalidate_review_target,
     validate_content, validate_identifier, validate_review_target,
 };
 
@@ -443,7 +443,7 @@ async fn confirm_created_repair(
 ) -> Result<RepairRecord> {
     let readback = async {
         let fresh_pn = fresh_entry(runtime).await.ok()?;
-        fetch_list_with_pn(runtime, baseline_query, &fresh_pn)
+        fetch_list_with_pn_post(runtime, baseline_query, &fresh_pn)
             .await
             .ok()
     }
@@ -501,7 +501,7 @@ pub(crate) async fn create(
     let (form_pairs, baseline_query) =
         prepare_create_form(&draft, &form, &address, &photos, today, &now_time)?;
 
-    let baseline = fetch_list_with_pn(runtime, &baseline_query, &pn).await?;
+    let baseline = fetch_list_with_pn_post(runtime, &baseline_query, &pn).await?;
     if draft.kind == RepairKind::Request && !baseline.items.is_empty() {
         return Err(UbaaError::new(
             ErrorCode::BusinessUnavailable,
@@ -559,7 +559,7 @@ pub(crate) async fn review_submit(
     let content = validate_optional_comment(&input.content)?;
 
     let pn = fresh_entry(runtime).await?;
-    let page = fetch_list_with_pn(runtime, &query, &pn).await?;
+    let page = fetch_list_with_pn_post(runtime, &query, &pn).await?;
     revalidate_review_target(&page, &input.target)?;
     let kind_param = match input.target.kind {
         RepairKind::Repair => "1",

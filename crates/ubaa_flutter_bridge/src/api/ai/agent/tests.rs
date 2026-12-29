@@ -110,6 +110,7 @@ fn open_model(base_url: String) -> Arc<BridgeAgentSession> {
             },
             BridgeAgentConfig {
                 app_actions: Some(true),
+                vision_unsupported: None,
                 route: None,
                 offline: Some(true),
                 academic: None,
@@ -262,6 +263,17 @@ async fn cancel_and_supersede_invalidate_tickets() {
         let need = received.try_recv().unwrap();
         assert!(!session.reply_interaction(need.ticket, answer(&need)));
     }
+}
+
+#[test]
+fn web_search_disabled_preserves_turn_id() {
+    let event =
+        super::convert::event(7, ubaa_ai::agent::runtime::AgentEvent::WebSearchDisabled).unwrap();
+    assert_eq!(event.turn_id, 7);
+    assert!(matches!(
+        event.kind,
+        BridgeAgentEventKind::WebSearchDisabled
+    ));
 }
 
 #[test]

@@ -5,12 +5,12 @@ use std::time::SystemTime;
 use crate::cache::{CachePayload, CacheQuery, CacheWriteMode};
 use crate::domain::{
     JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary, JudgeAssignmentsDiagnostics,
-    ReadonlyFeature, SigninClass, SigninQr, SpocAssignmentDetail, SpocAssignments,
-    SpocAssignmentsDiagnostics,
+    ReadonlyFeature, SigninAttendanceCourses, SigninClass, SigninCourseAttendance, SigninQr,
+    SpocAssignmentDetail, SpocAssignments, SpocAssignmentsDiagnostics,
 };
 
 use super::super::client::UbaaClient;
-use super::super::types::{Operation, RoutedResult};
+use super::super::types::{Operation, Routed, RoutedResult};
 
 impl UbaaClient {
     /// 通过签到功能路由查询今日课堂签到状态。
@@ -28,15 +28,66 @@ impl UbaaClient {
             let mut runtime = self.runtime_for(resolution.mode);
             crate::features::signin::get_today(&mut runtime).await
         });
-        let routed = self.finish_routed(resolution, result)?;
-        let _ = self.persist_read_cache(
-            fence.as_ref(),
-            routed.resolution.mode,
-            CacheQuery::SigninToday { date },
-            CachePayload::SigninToday(routed.data.iter().cloned().map(Into::into).collect()),
-            CacheWriteMode::ReplaceComplete,
+        let Routed { data, resolution } = self.finish_routed(resolution, result)?;
+        if data.complete {
+            let _ = self.persist_read_cache(
+                fence.as_ref(),
+                resolution.mode,
+                CacheQuery::SigninToday { date },
+                CachePayload::SigninToday(data.classes.iter().cloned().map(Into::into).collect()),
+                CacheWriteMode::ReplaceComplete,
+            );
+        }
+        Ok(Routed {
+            data: data.classes,
+            resolution,
+        })
+    }
+
+    /// 查询签到学期和课程，未指定学期时优先使用当前学期。
+    ///
+    /// # Errors
+    /// 学期编号为空白、路线或会话不可用、上游查询失败时返回错误。
+    pub async fn signin_attendance_courses(
+        &self,
+        term_code: Option<String>,
+    ) -> RoutedResult<SigninAttendanceCourses> {
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Signin))
+            .await?;
+        let (resolution, result) = crate::facade::routing::read_with_fallback!(
+            self,
+            resolution,
+            crate::features::signin::get_attendance_courses(
+                &mut self.runtime_for(resolution.mode),
+                term_code.as_deref()
+            )
+            .await
         );
-        Ok(routed)
+        self.finish_routed(resolution, result)
+    }
+
+    /// 查询一门课程的考勤明细与出勤统计。
+    ///
+    /// # Errors
+    /// 课程编号为空白、路线或会话不可用、上游查询失败时返回错误。
+    pub async fn signin_course_attendance(
+        &self,
+        course_id: String,
+    ) -> RoutedResult<SigninCourseAttendance> {
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Signin))
+            .await?;
+        let (resolution, result) = crate::facade::routing::read_with_fallback!(
+            self,
+            resolution,
+            crate::features::signin::get_course_attendance(
+                &mut self.runtime_for(resolution.mode),
+                &course_id
+            )
+            .await
+        );
+        self.finish_routed(resolution, result)
     }
 
     /// 通过签到功能路由获取课堂签到二维码内容，不提交签到。

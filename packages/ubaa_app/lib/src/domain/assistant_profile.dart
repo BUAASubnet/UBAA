@@ -25,6 +25,7 @@ final class AiModelProfile {
     this.protocolLocked = false,
     this.reasoningEffort = AiReasoningEffort.auto,
     this.probe,
+    this.webSearchDisabled = false,
   }) : dialectSetting = dialect;
   final String id, name, baseUrl, model;
 
@@ -35,10 +36,11 @@ final class AiModelProfile {
   AiDialect get dialect => dialectSetting ?? AiDialect.auto;
   final AiReasoningEffort reasoningEffort;
   final AiProbeRecord? probe;
+  final bool webSearchDisabled;
 
   /// 当前连接是否命中四条内置联网搜索主干道（Responses / Anthropic / Gemini / DeepSeek）。
   bool get supportsWebSearch {
-    if (!aiEndpointRequiresKey(baseUrl)) return false;
+    if (webSearchDisabled || !aiEndpointRequiresKey(baseUrl)) return false;
     if (protocol == AiProtocol.openAiResponses ||
         protocol == AiProtocol.anthropic ||
         protocol == AiProtocol.gemini) {
@@ -85,6 +87,7 @@ final class AiModelProfile {
     AiReasoningEffort? reasoningEffort,
     bool? consentConfirmed,
     AiProbeRecord? probe,
+    bool? webSearchDisabled,
   }) {
     final nextProtocol = protocol ?? this.protocol;
     final moved =
@@ -111,6 +114,8 @@ final class AiModelProfile {
       reasoningEffort: reasoningEffort ?? this.reasoningEffort,
       consentConfirmed: !moved && (consentConfirmed ?? this.consentConfirmed),
       probe: probe ?? (sameModel ? this.probe : null),
+      webSearchDisabled:
+          webSearchDisabled ?? (sameModel && this.webSearchDisabled),
     );
   }
 }

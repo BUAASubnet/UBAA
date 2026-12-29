@@ -7,6 +7,10 @@ use crate::domain::{
 use crate::error::Result;
 use crate::ports::HttpRequest;
 use crate::runtime::ClientRuntime;
+use crate::time::RealTimestamp;
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
+use std::time::Duration;
 
 use super::http::{
     AJAX_PATH, COMMENT_PATH, DETAIL_PATH, DOWNLOAD_PATH, REPAIR_FORM_PATH, REQUEST_FORM_PATH,
@@ -44,13 +48,114 @@ fn validate_text(value: &str, message: &'static str) -> Result<String> {
     Ok(trimmed.to_owned())
 }
 
+#[derive(Default)]
+pub(crate) struct RepairState {
+    generation: u64,
+    pages: VecDeque<VerifiedPage>,
+}
+
+impl std::fmt::Debug for RepairState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RepairState").finish_non_exhaustive()
+    }
+}
+
+struct VerifiedPage {
+    query: RepairListQuery,
+    fetched_at: RealTimestamp,
+    page: Arc<RepairPage>,
+    detail_photos: BTreeMap<(String, String), Vec<String>>,
+}
+
+impl RepairState {
+    pub(crate) fn clear(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.pages.clear();
+    }
+
+    fn get(&self, query: &RepairListQuery) -> Option<&VerifiedPage> {
+        self.pages.iter().find(|entry| {
+            entry.query == *query
+                && !entry
+                    .fetched_at
+                    .is_expired_at(RealTimestamp::now(), Duration::from_mins(10))
+        })
+    }
+
+    fn store(&mut self, generation: u64, query: &RepairListQuery, page: &Arc<RepairPage>) {
+        const LIMIT: usize = 128;
+        // 写入或会话清理之前发出的慢读不得回填旧目标。
+        if generation != self.generation {
+            return;
+        }
+        self.pages.retain(|entry| entry.query != *query);
+        // 整页保留，避免截断后把重复目标误判为唯一。
+        if page.items.is_empty() || page.items.len() > LIMIT {
+            return;
+        }
+        let mut count = self
+            .pages
+            .iter()
+            .map(|entry| entry.page.items.len())
+            .sum::<usize>();
+        while count + page.items.len() > LIMIT {
+            count -= self.pages.pop_front().unwrap().page.items.len();
+        }
+        self.pages.push_back(VerifiedPage {
+            query: query.clone(),
+            fetched_at: RealTimestamp::now(),
+            page: Arc::clone(page),
+            detail_photos: BTreeMap::new(),
+        });
+    }
+
+    fn remember_photos(&mut self, page: &Arc<RepairPage>, detail: &RepairDetail) {
+        if let Some(entry) = self
+            .pages
+            .iter_mut()
+            .find(|entry| Arc::ptr_eq(&entry.page, page))
+        {
+            entry.detail_photos.insert(
+                (detail.bill_id.clone(), detail.bill_no.clone()),
+                detail
+                    .photos
+                    .iter()
+                    .map(|photo| photo.file_id.clone())
+                    .collect(),
+            );
+        }
+    }
+}
+
+async fn verified_page(
+    runtime: &mut ClientRuntime,
+    query: &RepairListQuery,
+    pn: &str,
+    accepts: impl FnOnce(&VerifiedPage) -> bool,
+) -> Result<Arc<RepairPage>> {
+    let state = runtime.feature_state();
+    let generation = {
+        let cache = state.repair();
+        if let Some(entry) = cache.get(query)
+            && accepts(entry)
+        {
+            return Ok(Arc::clone(&entry.page));
+        }
+        cache.generation
+    };
+    let page = Arc::new(fetch_list_with_pn(runtime, query, pn).await?);
+    state.repair().store(generation, query, &page);
+    Ok(page)
+}
+
 pub(crate) async fn list(
     runtime: &mut ClientRuntime,
     query: RepairListQuery,
 ) -> Result<RepairPage> {
     query.validate()?;
     let pn = super::http::fresh_entry(runtime).await?;
-    fetch_list_with_pn(runtime, &query, &pn).await
+    let page = verified_page(runtime, &query, &pn, |_| false).await?;
+    Ok(Arc::unwrap_or_clone(page))
 }
 
 pub(super) async fn fetch_list_with_pn(
@@ -58,25 +163,44 @@ pub(super) async fn fetch_list_with_pn(
     query: &RepairListQuery,
     pn: &str,
 ) -> Result<RepairPage> {
+    fetch_list_with_pn_mode(runtime, query, pn, true).await
+}
+
+pub(super) async fn fetch_list_with_pn_post(
+    runtime: &mut ClientRuntime,
+    query: &RepairListQuery,
+    pn: &str,
+) -> Result<RepairPage> {
+    fetch_list_with_pn_mode(runtime, query, pn, false).await
+}
+
+async fn fetch_list_with_pn_mode(
+    runtime: &mut ClientRuntime,
+    query: &RepairListQuery,
+    pn: &str,
+    allow_ready_shortcut: bool,
+) -> Result<RepairPage> {
     let path = list_path(query.kind);
     let page = get_business(runtime, path, &[], pn).await?;
     let html = String::from_utf8_lossy(&page.body);
-    let pairs = parser::parse_list_form(&html, query)?;
+    let pairs = match parser::parse_list_form(&html, query, allow_ready_shortcut)? {
+        parser::ListForm::Ready(page) => return Ok(page),
+        parser::ListForm::Submit(pairs) => pairs,
+    };
     let response = post_form_business(runtime, path, &pairs, pn).await?;
     let body = String::from_utf8_lossy(&response.body);
     parser::parse_list(&body, query.kind)
 }
 
 fn find_record<'a>(page: &'a RepairPage, bill_id: &str, bill_no: &str) -> Result<&'a RepairRecord> {
-    let matches: Vec<&RepairRecord> = page
+    let mut matches = page
         .items
         .iter()
-        .filter(|record| record.bill_id == bill_id && record.bill_no == bill_no)
-        .collect();
-    match matches.as_slice() {
-        [record] => Ok(*record),
-        _ => Err(invalid_target()),
-    }
+        .filter(|record| record.bill_id == bill_id && record.bill_no == bill_no);
+    matches
+        .next()
+        .filter(|_| matches.next().is_none())
+        .ok_or_else(invalid_target)
 }
 
 pub(crate) async fn detail(
@@ -92,9 +216,17 @@ pub(crate) async fn detail(
     let bill_id = validate_identifier(&bill_id, "报修单标识无效")?;
     let bill_no = validate_identifier(&bill_no, "报修单编号无效")?;
     let pn = super::http::fresh_entry(runtime).await?;
-    let page = fetch_list_with_pn(runtime, &query, &pn).await?;
+    let page = verified_page(runtime, &query, &pn, |entry| {
+        find_record(&entry.page, &bill_id, &bill_no).is_ok()
+    })
+    .await?;
     let record = find_record(&page, &bill_id, &bill_no)?;
-    fetch_detail_with_pn(runtime, record, &pn).await
+    let detail = fetch_detail_with_pn(runtime, record, &pn).await?;
+    runtime
+        .feature_state()
+        .repair()
+        .remember_photos(&page, &detail);
+    Ok(detail)
 }
 
 pub(super) async fn fetch_detail_with_pn(
@@ -169,10 +301,24 @@ pub(crate) async fn photo(
     let bill_no = validate_identifier(&bill_no, "报修单编号无效")?;
     let file_id = validate_identifier(&file_id, "照片标识无效")?;
     let pn = super::http::fresh_entry(runtime).await?;
-    let page = fetch_list_with_pn(runtime, &query, &pn).await?;
+    let mut from_detail = false;
+    let page = verified_page(runtime, &query, &pn, |entry| {
+        from_detail = entry
+            .detail_photos
+            .get(&(bill_id.clone(), bill_no.clone()))
+            .is_some_and(|ids| ids.contains(&file_id));
+        from_detail
+            || find_record(&entry.page, &bill_id, &bill_no)
+                .is_ok_and(|record| record.photos.iter().any(|photo| photo.file_id == file_id))
+    })
+    .await?;
     let record = find_record(&page, &bill_id, &bill_no)?;
-    if !record.photos.iter().any(|photo| photo.file_id == file_id) {
+    if !from_detail && !record.photos.iter().any(|photo| photo.file_id == file_id) {
         let detail = fetch_detail_with_pn(runtime, record, &pn).await?;
+        runtime
+            .feature_state()
+            .repair()
+            .remember_photos(&page, &detail);
         if !detail.photos.iter().any(|photo| photo.file_id == file_id) {
             return Err(invalid_target());
         }
@@ -285,7 +431,10 @@ pub(crate) async fn review(
     query.validate()?;
     validate_review_target(&query, &target)?;
     let pn = super::http::fresh_entry(runtime).await?;
-    let page = fetch_list_with_pn(runtime, &query, &pn).await?;
+    let page = verified_page(runtime, &query, &pn, |entry| {
+        revalidate_review_target(&entry.page, &target).is_ok()
+    })
+    .await?;
     revalidate_review_target(&page, &target)?;
     fetch_review_page(runtime, &target, &pn).await
 }

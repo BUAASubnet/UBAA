@@ -211,7 +211,8 @@ impl BridgeAgentSession {
             campus,
             academic,
             offline: std::sync::atomic::AtomicBool::new(config.offline.unwrap_or(false)),
-            inner: AgentSession::with_history(assistant, binding, history)?,
+            inner: AgentSession::with_history(assistant, binding, history)?
+                .with_vision_unsupported(config.vision_unsupported.unwrap_or(false)),
             recipient,
             session_id,
         })

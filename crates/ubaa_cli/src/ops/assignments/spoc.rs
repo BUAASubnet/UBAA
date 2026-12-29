@@ -38,6 +38,7 @@ pub(super) async fn courses(ctx: Context, _: Empty) -> Output<Vec<CourseOutput>>
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Scan {
+    /// 指定学期，省略则使用系统选中的学期。
     term_override: Option<String>,
 }
 
@@ -83,6 +84,7 @@ pub(super) async fn diagnostics(ctx: Context, _: Empty) -> Output<Diagnostics> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Show {
+    /// 从 `spoc_assignments` 的作业列表取 `assignmentId`。
     id: String,
 }
 
@@ -213,8 +215,11 @@ pub(super) async fn show(ctx: Context, input: Show) -> Output<SpocAssignmentDeta
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Submit {
+    /// 取作业详情中可用的 `submit_action.assignment_id`。
     assignment_id: String,
+    /// 本机作业文件，检查允许的扩展名。
     file_path: PathBuf,
+    /// 提交文件名，默认沿用本机文件名。
     file_name: Option<String>,
 }
 
@@ -268,7 +273,9 @@ pub(super) async fn submit(ctx: Context, input: Submit) -> Output<SubmitReceipt>
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ListFiles {
+    /// 取 `spoc_courses` 的 `course_id`。
     course_id: String,
+    /// 取文件夹条目的 `id`，省略查课程根目录。
     folder_id: Option<String>,
 }
 
@@ -319,9 +326,13 @@ enum FileKind {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Download {
+    /// 按来源选择作业文件或课程文件。
     kind: FileKind,
+    /// 作业附件或提交文件用 `file_id`，课件用文件 `id`。
     id: String,
+    /// 文件原名，课件可沿用输出文件名。
     name: Option<String>,
+    /// 本机目标文件路径。
     output_path: PathBuf,
 }
 
@@ -359,7 +370,9 @@ pub(super) async fn download(ctx: Context, input: Download) -> Output<DownloadRe
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Zip {
+    /// 取 `batch_download_allowed` 为真的课程文件 `id`。
     ids: Vec<String>,
+    /// 本机 ZIP 文件路径。
     output_path: PathBuf,
 }
 

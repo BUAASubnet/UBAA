@@ -348,23 +348,23 @@ bool _defaultRetryable(UbaaErrorCode code) => switch (code) {
     actionLabel: null,
   ),
   UbaaErrorCode.networkError => (
-    title: '网络不可用',
-    message: '请检查网络连接后重试',
+    title: '无法连接学校服务',
+    message: '请检查网络或校园网连接后重试',
     actionLabel: '重试',
   ),
   UbaaErrorCode.timeout => (
-    title: '请求超时',
-    message: '服务响应较慢，请稍后重试',
+    title: '学校系统响应超时',
+    message: '学校服务响应较慢，可能是高峰期拥堵或维护，请稍后重试',
     actionLabel: '重试',
   ),
   UbaaErrorCode.upstreamUnavailable => (
-    title: '服务暂不可用',
-    message: '服务暂时不可用，请稍后重试',
+    title: '学校服务暂不可用',
+    message: '学校对应系统暂时无法访问或正在维护，请稍后重试',
     actionLabel: '重试',
   ),
   UbaaErrorCode.businessUnavailable => (
-    title: '服务暂不可用',
-    message: '当前无法使用此服务，请稍后重试',
+    title: '学校服务暂不可用',
+    message: '学校当前未开放或暂时无法使用此服务，请稍后重试',
     actionLabel: '重试',
   ),
   UbaaErrorCode.businessRejected => (

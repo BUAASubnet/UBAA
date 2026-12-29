@@ -222,6 +222,8 @@ void main() {
     expect(find.text('成功 1 / 2'), findsOneWidget);
     await tester.tap(find.byTooltip('错误详情'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('官网正常？查看技术信息与反馈'));
+    await tester.pumpAndSettle();
     expect(find.text('错误编号：UBAA-print-upload-2'), findsOneWidget);
   });
 
@@ -343,6 +345,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.previews, [('print-job', 1)]);
   });
+
+  testWidgets('切换标签保留已挂载状态，返回待打印不重复请求列表', (tester) async {
+    final service = _CountingService();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CloudPrintView(
+            scopeKey: 'acct-1',
+            access: CloudPrintAccess(service: service),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(service.queueCalls, 1);
+    expect(find.text('queue.pdf'), findsOneWidget);
+
+    await tester.tap(find.text('扫描文档'));
+    await tester.pumpAndSettle();
+    expect(service.scanCalls, 1);
+
+    await tester.tap(find.text('待打印'));
+    await tester.pumpAndSettle();
+    expect(find.text('queue.pdf'), findsOneWidget);
+    expect(service.queueCalls, 1);
+
+    await tester.tap(find.text('扫描文档'));
+    await tester.pumpAndSettle();
+    expect(service.scanCalls, 1);
+  });
+}
+
+class _CountingService extends _Service {
+  int queueCalls = 0;
+  int scanCalls = 0;
+
+  @override
+  Future<List<PrintDocument>> documents({required bool scans}) {
+    if (scans) {
+      scanCalls++;
+    } else {
+      queueCalls++;
+    }
+    return super.documents(scans: scans);
+  }
 }
 
 class _Service implements CloudPrintService {

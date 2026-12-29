@@ -115,7 +115,6 @@ async fn 名单域名缺少网关会话时直接请求恢复且不发送直连()
     )
     .unwrap();
     for error in [
-        client.get_user_info().await.unwrap_err(),
         client.signin_today().await.unwrap_err(),
         client
             .recover_required_session(ReadonlyFeature::Finance)

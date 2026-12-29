@@ -14,6 +14,7 @@ AiModelProfile displayProfile(AiProfile p) => AiModelProfile(
   dialect: p.dialect,
   reasoningEffort: p.reasoningEffort,
   probe: p.probe,
+  webSearchDisabled: p.webSearchDisabled,
 );
 
 AiProfile storedProfile(AiModelProfile profile, String? apiKey) => AiProfile(
@@ -28,6 +29,7 @@ AiProfile storedProfile(AiModelProfile profile, String? apiKey) => AiProfile(
   dialect: profile.dialectSetting,
   reasoningEffort: profile.reasoningEffort,
   probe: profile.probe,
+  webSearchDisabled: profile.webSearchDisabled,
 );
 
 String connectionKey(

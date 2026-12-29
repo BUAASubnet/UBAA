@@ -87,6 +87,7 @@ class AgendaView extends StatefulWidget {
       school.signinState;
   SigninCallbacks get signin => school.signin;
   AgendaFailure? get failure => school.failure;
+  bool get schoolRefreshing => school.schoolRefreshing;
   Future<void> Function()? get onRefreshSchool => school.onRefreshSchool;
   AgendaSyncPrepare? get prepareSync => school.prepareSync;
   VoidCallback? get onImportSchedule => school.onImportSchedule;
@@ -159,6 +160,7 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
     error = null;
     loading = false;
     busy = false;
+    _activeExternalRefreshToken = null;
     _projectionDirty = true;
     return true;
   }
@@ -218,6 +220,7 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
   }
 
   bool _adjustMidnight = false;
+  bool _seededCoversAdjustMidnight = false;
 
   @override
   void didChangeDependencies() {
@@ -229,10 +232,16 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
     if (next != _adjustMidnight) {
       final enabled = next && !_adjustMidnight;
       _adjustMidnight = next;
-      // 开启 00:00 前移后，窗口末日次日 00:00 的截止事项需要纳入查询范围。
-      if (enabled && widget.visible && available && result != null) {
+      // 开启 00:00 前移后，窗口末日次日 00:00 的截止事项需要纳入查询范围；
+      // 预热快照已多取 1 天时无需再重复触发一次本地查询。
+      if (enabled &&
+          !_seededCoversAdjustMidnight &&
+          widget.visible &&
+          available &&
+          result != null) {
         unawaited(load(silent: true));
       }
+      _seededCoversAdjustMidnight = false;
     }
   }
 
@@ -240,6 +249,42 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
   bool get available => widget.service?.accountId != null;
   bool current(int token) =>
       mounted && token == generation.value && available && _scope == _liveScope;
+  ({bool applied, bool exact}) _seedFromPreloaded(
+    AgendaPreloadSnapshot? snapshot,
+  ) {
+    if (snapshot == null ||
+        !available ||
+        mode != AgendaViewMode.list ||
+        customRange) {
+      return (applied: false, exact: false);
+    }
+    if (snapshot.accountId != service.accountId ||
+        snapshot.accountGeneration != service.accountGeneration ||
+        snapshot.term != widget.term ||
+        snapshot.day != focusDate) {
+      return (applied: false, exact: false);
+    }
+    result = snapshot.result;
+    _loadedAt = snapshot.loadedAt;
+    final needed = agendaDefaultListQueryWindow(
+      focusDate,
+      to: to,
+      adjustMidnight: true,
+    );
+    final coversWindow =
+        !snapshot.start.isAfter(needed.start) &&
+        !snapshot.end.isBefore(needed.end);
+    _seededCoversAdjustMidnight = coversWindow;
+    final ygdkEnabled = widget.reminder?.enabled ?? true;
+    final ygdkTermDone = widget.reminder?.termDoneKey == widget.term;
+    final exact =
+        coversWindow &&
+        snapshot.ygdkEnabled == ygdkEnabled &&
+        snapshot.ygdkTermDone == ygdkTermDone &&
+        !_needsTimeRefresh(now);
+    return (applied: true, exact: exact);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -252,7 +297,12 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
     _contentAccount = widget.service?.accountId;
     _contentScope = _liveContentScope;
     _listenSync();
-    if (widget.visible) unawaited(load());
+    final seeded = _seedFromPreloaded(
+      widget.school.takePreloadedSnapshot?.call(),
+    );
+    if (widget.visible && !seeded.exact) {
+      unawaited(load(silent: seeded.applied));
+    }
     _pullSync();
     _ensureSchedule();
   }
@@ -265,6 +315,10 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
     if (becameVisible) _lastSyncKey = null;
     if (oldWidget.service != widget.service) _listenSync();
     final scopeChanged = _refreshScope();
+    final externalRefreshFinished =
+        oldWidget.schoolRefreshing &&
+        !widget.schoolRefreshing &&
+        !_localSchoolRefreshing;
     if (widget.visible &&
         widget.initialDate != null &&
         (becameVisible ||
@@ -280,8 +334,11 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
       customRange = false;
       alignRange();
       _invalidateProjection();
+    } else if (externalRefreshFinished && widget.visible && available) {
+      unawaited(_reloadAfterExternalRefresh());
     } else if (scopeChanged ||
-        oldWidget.projectionKey != widget.projectionKey) {
+        oldWidget.projectionKey != widget.projectionKey ||
+        externalRefreshFinished) {
       _invalidateProjection();
     } else if (becameVisible &&
         (_projectionDirty || result == null || _needsTimeRefresh(now))) {
@@ -462,23 +519,19 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
       });
     }
     try {
-      final month = agendaWeekStart(
-        DateTime.utc(focusDate.year, focusDate.month),
-      );
-      final monthEnd = month.add(const Duration(days: 42));
-      final baseEnd = customRange ? to : (to.isAfter(monthEnd) ? to : monthEnd);
-      final queryEnd = _adjustMidnight
-          ? baseEnd.add(const Duration(days: 1))
-          : baseEnd;
+      final window = customRange
+          ? (
+              start: from,
+              end: _adjustMidnight ? to.add(const Duration(days: 1)) : to,
+            )
+          : agendaDefaultListQueryWindow(
+              focusDate,
+              from: from,
+              to: to,
+              adjustMidnight: _adjustMidnight,
+            );
       final value = await service.query(
-        customRange
-            ? query(end: queryEnd, hidden: true, at: queryNow)
-            : query(
-                start: from.isBefore(month) ? from : month,
-                end: queryEnd,
-                hidden: true,
-                at: queryNow,
-              ),
+        query(start: window.start, end: window.end, hidden: true, at: queryNow),
       );
       if (queryCurrent()) {
         _projectionDirty = false;
@@ -658,17 +711,37 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
     }
   }
 
-  bool schoolRefreshing = false;
+  bool _localSchoolRefreshing = false;
+  int _externalRefreshToken = 0;
+  int? _activeExternalRefreshToken;
+
+  bool get schoolRefreshing =>
+      _localSchoolRefreshing ||
+      widget.schoolRefreshing ||
+      _activeExternalRefreshToken != null;
+
+  Future<void> _reloadAfterExternalRefresh() async {
+    final token = ++_externalRefreshToken;
+    _activeExternalRefreshToken = token;
+    _projectionDirty = true;
+    try {
+      await load(silent: result != null, reportError: true);
+    } finally {
+      if (mounted && _activeExternalRefreshToken == token) {
+        setState(() => _activeExternalRefreshToken = null);
+      }
+    }
+  }
 
   Future<void> refreshSchool() async {
     if (widget.onRefreshSchool case final action?) {
-      if (schoolRefreshing) return;
-      setState(() => schoolRefreshing = true);
+      if (_localSchoolRefreshing) return;
+      setState(() => _localSchoolRefreshing = true);
       try {
         await action();
         if (mounted) await load();
       } finally {
-        if (mounted) setState(() => schoolRefreshing = false);
+        if (mounted) setState(() => _localSchoolRefreshing = false);
       }
     } else {
       importSchedule();

@@ -80,7 +80,7 @@ async fn partial_selection_and_inline_edit_in_single_confirmation() {
     };
     let output = tools.batch(&turn.ctx, vec![call]).await;
     // Item 0 was deselected (Declined), Item 1 was edited and submitted (Succeeded)
-    assert_eq!(output[0].status, Status::Declined);
+    assert_eq!(output[0].output.status, Status::Declined);
     let rows = submitted.lock().unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["title"], "小组讨论（修改后）");

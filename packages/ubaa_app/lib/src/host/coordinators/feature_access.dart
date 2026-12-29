@@ -92,6 +92,8 @@ final class HostFeatureAccess {
     _bindings,
     () => _inputs().agendaFileSaver,
     systemCalendar: () => _systemCalendar.access,
+    reminder: () => widgetReminder.value.settings,
+    reminderListenable: widgetReminder,
   );
   late final SystemCalendarSyncCoordinator _systemCalendar =
       SystemCalendarSyncCoordinator(
@@ -188,7 +190,9 @@ final class HostFeatureAccess {
           if (qrRaw == null) return null;
           _auth.checkCurrent();
           final parsed = _auth.parseSigninScanQr(qrRaw);
-          if (parsed.courseId != target && !await confirmMismatch()) {
+          if (target != null &&
+              parsed.courseId != target &&
+              !await confirmMismatch()) {
             return null;
           }
           _auth.checkCurrent();

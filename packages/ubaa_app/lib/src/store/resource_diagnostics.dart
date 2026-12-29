@@ -85,7 +85,13 @@ Enum _dynamic(DynamicResourceKey key) => switch (key) {
   SpocDetailKey() => FeatureId.spoc,
   JudgeDetailKey() || JudgeSummariesKey() => FeatureId.judge,
   YgdkRecordsKey() => FeatureId.ygdk,
+  SigninAttendanceCoursesKey() ||
+  SigninCourseAttendanceKey() => FeatureId.signin,
   LibraryLoansKey() => DiagnosticOperation.libraryLoans,
+  RepairListKey() => DiagnosticOperation.repairList,
+  DormitoryKey() => DiagnosticOperation.dormitoryRead,
+  HealthCloudKey() => DiagnosticOperation.healthCloudRead,
+  IhomeConfigKey() => DiagnosticOperation.ihomeConfig,
 };
 
 /// 部分成功的响应继续展示可用数据，只给失败部分补上编号。

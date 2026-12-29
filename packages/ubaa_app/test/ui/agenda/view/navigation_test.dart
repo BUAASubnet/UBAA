@@ -5,6 +5,7 @@ import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ubaa_app.dart' show ResourceStore, SpocDetailKey;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/features/agenda/view.dart';
+import 'package:ubaa_app/src/ui/shared/loading.dart' show LoadingPlaceholder;
 import 'package:clock/clock.dart';
 import 'package:ubaa_test_support/home_todos.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -272,4 +273,114 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(find.text('今日待办事项')).dx, closeTo(steadyX, 0.01));
   });
+
+  testWidgets('命中后台预热快照时首次打开日程首帧同步渲染，无空白页和加载条闪烁', (tester) async {
+    final backend = _CountingMemoryAgenda();
+    final service = await opened(backend);
+    final now = DateTime.utc(2026, 11, 5, 9);
+    final time = AgendaTime(
+      rfc3339: '2026-11-05T14:00:00+08:00',
+      timezone: 'Asia/Shanghai',
+    );
+    await service.create(
+      AgendaDraft(
+        content: AgendaContent(
+          kind: AgendaKind.task,
+          title: '预热好的日程事项',
+          allDay: false,
+          due: time,
+        ),
+        exdates: const [],
+      ),
+      time,
+    );
+    final day = agendaDay(now);
+    final window = agendaDefaultListQueryWindow(day, adjustMidnight: true);
+    final preloadedResult = await service.query(
+      AgendaQuery(
+        route: ConnectionMode.direct,
+        term: '2026-2027-1',
+        from: agendaDate(window.start),
+        to: agendaDate(window.end),
+        now: agendaTime(now),
+        includeHidden: true,
+        ygdkEnabled: true,
+        ygdkWeekDone: false,
+        ygdkTermDone: false,
+      ),
+    );
+    final snapshot = AgendaPreloadSnapshot(
+      accountId: service.accountId!,
+      accountGeneration: service.accountGeneration,
+      term: '2026-2027-1',
+      day: day,
+      start: window.start,
+      end: window.end,
+      ygdkEnabled: true,
+      ygdkTermDone: false,
+      loadedAt: now,
+      result: preloadedResult,
+    );
+    backend.queryCalls = 0;
+
+    // 1. 直接点底部「日程」：首帧即渲染出日程卡片，不出现 LoadingPlaceholder 且不重复查询。
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        localizationsDelegates: UbaaTheme.localizationsDelegates,
+        supportedLocales: UbaaTheme.supportedLocales,
+        home: Scaffold(
+          body: AgendaView(
+            service: service,
+            scopeKey: 'synthetic',
+            term: '2026-2027-1',
+            onOpenSchool: (_) {},
+            display: AgendaDisplayOptions(visible: true, now: now),
+            school: AgendaSchoolOptions(takePreloadedSnapshot: () => snapshot),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('预热好的日程事项'), findsOneWidget);
+    expect(find.byType(LoadingPlaceholder), findsNothing);
+    expect(backend.queryCalls, 0);
+
+    // 2. 首页「去日程」(todoRequest=1, 需要 180 天窗口)：首帧仍立即展示且无加载条，后台静默扩展窗口。
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        localizationsDelegates: UbaaTheme.localizationsDelegates,
+        supportedLocales: UbaaTheme.supportedLocales,
+        home: Scaffold(
+          body: AgendaView(
+            service: service,
+            scopeKey: 'synthetic',
+            term: '2026-2027-1',
+            onOpenSchool: (_) {},
+            display: AgendaDisplayOptions(
+              visible: true,
+              todoRequest: 1,
+              now: now,
+            ),
+            school: AgendaSchoolOptions(takePreloadedSnapshot: () => snapshot),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('预热好的日程事项'), findsOneWidget);
+    expect(find.byType(LoadingPlaceholder), findsNothing);
+    await tester.pumpAndSettle();
+    expect(backend.queryCalls, 1);
+  });
+}
+
+final class _CountingMemoryAgenda extends MemoryAgenda {
+  int queryCalls = 0;
+
+  @override
+  Future<AgendaQueryResult> query(AgendaQuery query) {
+    queryCalls++;
+    return super.query(query);
+  }
 }

@@ -168,6 +168,11 @@ impl UbaaClient {
     /// 未绑定仓储、账号已退出或存储失败时返回稳定缓存错误。
     pub fn clear_cache(&self) -> CacheResult<()> {
         self.mail_state().bodies.clear();
+        for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+            let state = &self.state_for(mode).feature_state;
+            state.meter_catalogs.clear();
+            state.repair().clear();
+        }
         self.repository.clear()
     }
 
@@ -419,6 +424,9 @@ impl UbaaClient {
     /// # Errors
     /// 路线解析、认证或课表导入失败时返回安全路由错误。
     pub async fn scan_schedule_import(&self, term: &str) -> RoutedResult<CachedSemesterSchedule> {
+        if term.trim().is_empty() {
+            return Err(self.academic_input_error("学期不能为空"));
+        }
         let target = Operation::Feature(crate::domain::ReadonlyFeature::Schedule);
         let fence = self.repository.begin_fence();
         let resolution = self.resolve_operation(target).await?;
@@ -428,6 +436,14 @@ impl UbaaClient {
                 resolution.resolution,
             )
         })?;
+        let identity = if fence.is_some() {
+            Some(
+                self.resolve_academic_identity(resolution.resolution.mode)
+                    .await?,
+            )
+        } else {
+            None
+        };
         let now_secs = chrono::Utc::now().timestamp();
         let (resolution, outcome) =
             crate::facade::routing::read_with_fallback!(self, resolution, {
@@ -436,6 +452,9 @@ impl UbaaClient {
                     resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
                         && resolution.mode == ConnectionMode::Direct,
                 );
+                if let Some(identity) = &identity {
+                    self.seed_academic_identity(&rt, identity).await?;
+                }
                 crate::repository::scanners::schedule_import::run_schedule_import_scan(
                     &mut rt,
                     &self.auth_tree,

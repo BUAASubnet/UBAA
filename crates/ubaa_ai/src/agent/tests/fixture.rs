@@ -283,7 +283,7 @@ impl ToolHandler for Example {
         };
         match args["action"].as_str() {
             Some("create" | "batch" | "prepare" | "expired") => plan.mode = ExecutionMode::Mutating,
-            Some("draft" | "fail" | "parallel" | "reauth" | "private" | "host") => (),
+            Some("draft" | "fail" | "parallel" | "reauth" | "private" | "host" | "image") => (),
             Some("detail") => {
                 plan.refs
                     .push(from_value(args["target_ref"].clone()).map_err(|_| ToolError::stale())?);
@@ -302,6 +302,19 @@ impl ToolHandler for Example {
             self.seen.lock().unwrap().push(name.into());
             match name {
                 "fail" => return Err(ToolError::unavailable()),
+                "image" => {
+                    use rig_core::message::{DocumentSourceKind, Image, ImageMediaType};
+                    let mut result = ToolProjection::new(ToolOutput::ok(json!({"image_index":1})))?;
+                    result.model_images.push(Image {
+                        data: DocumentSourceKind::base64("iVBORw0KGgo="),
+                        media_type: Some(ImageMediaType::PNG),
+                        ..Image::default()
+                    });
+                    if invocation.arguments["unsafe"] == true {
+                        result.model_view.data = Some(json!({"local_path":"本机路径"}));
+                    }
+                    return Ok(result);
+                }
                 "host" => {
                     let record = self.record.clone().ok_or_else(|| {
                         ToolError::new(ErrorCode::Unavailable, "obj_55 /tmp/fixture/private")

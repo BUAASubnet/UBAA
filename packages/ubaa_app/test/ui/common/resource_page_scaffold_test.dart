@@ -93,7 +93,7 @@ void main() {
         ),
       );
       expect(find.text('缓存'), findsOneWidget);
-      expect(find.byType(MaterialBanner), findsNothing);
+      expect(find.byKey(const Key('resource-status-banner')), findsNothing);
     }
   });
 
@@ -295,7 +295,7 @@ void main() {
         ),
       );
       expect(find.text('高等数学'), findsOneWidget);
-      expect(find.byType(MaterialBanner), findsOneWidget);
+      expect(find.byKey(const Key('resource-status-banner')), findsOneWidget);
       expect(latestWritesEnabled, isFalse);
 
       // 过期数据（stale=true）：保留数据、显示横幅、禁止写入
@@ -311,7 +311,7 @@ void main() {
         ),
       );
       expect(find.text('高等数学'), findsOneWidget);
-      expect(find.byType(MaterialBanner), findsOneWidget);
+      expect(find.byKey(const Key('resource-status-banner')), findsOneWidget);
       expect(latestWritesEnabled, isFalse);
 
       // 新鲜在线数据 + writeBusy=true：writesEnabled 立即变为 false
@@ -326,8 +326,66 @@ void main() {
           writeBusy: true,
         ),
       );
-      expect(find.byType(MaterialBanner), findsNothing);
+      expect(find.byKey(const Key('resource-status-banner')), findsNothing);
       expect(latestWritesEnabled, isFalse);
+    });
+
+    testWidgets('窄屏且 200% 字号下错误横幅堆叠操作按钮且不溢出', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 800);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      const error = UiError(
+        code: UbaaErrorCode.authenticationRequired,
+        kind: UbaaErrorKind.authentication,
+        title: '需要登录',
+        message: '登录状态已过期，请重新登录后继续查看课程内容',
+        issueId: 'UBAA-banner-narrow-1',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UbaaTheme.light(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2.0)),
+            child: child!,
+          ),
+          home: UiDiagnosticsScope(
+            onLogin: (_) {},
+            child: Scaffold(
+              body: ResourcePageScaffold<List<String>>(
+                state: SlotState<ReadResult<List<String>>>(
+                  data: ReadResult<List<String>>(
+                    data: const ['高等数学'],
+                    evidence: _evidence(),
+                  ),
+                  issue: error,
+                ),
+                isEmpty: (data) => data.isEmpty,
+                onRetry: () {},
+                builder: (_, data, _) =>
+                    ListView(children: [for (final item in data) Text(item)]),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final banner = find.byKey(const Key('resource-status-banner'));
+      expect(banner, findsOneWidget);
+      expect(find.text('登录状态已过期，请重新登录后继续查看课程内容'), findsOneWidget);
+      expect(
+        find.descendant(of: banner, matching: find.text('错误详情')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: banner, matching: find.text('重新登录')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('PageSearchMemoryScope 与筛选按钮、概览区协同工作', (tester) async {

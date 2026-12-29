@@ -11,8 +11,11 @@ use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::internal::route_state::DormitoryCredential;
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
+use crate::time::RealTimestamp;
 use md5::{Digest, Md5};
 use parser::{MeterCandidate, MeterSource};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 const PERSON_DETAIL: &str =
     "https://gy.buaa.edu.cn/appou/person/search/queryPersonDetailInfoByPersonsn";
@@ -131,7 +134,7 @@ async fn read(
                     cache: MeterCacheUpdate::Keep,
                 });
             }
-            CachedReadResult::Stale => {}
+            CachedReadResult::Stale => runtime.feature_state().meter_catalogs.clear(),
         }
     }
     let (meters, meter_notice, meter_error, cache) =
@@ -224,6 +227,82 @@ async fn fetch_dormitory(
 }
 
 #[derive(Default)]
+pub(crate) struct MeterCatalogs(Mutex<std::collections::BTreeMap<MeterSource, Arc<MeterCatalog>>>);
+
+impl std::fmt::Debug for MeterCatalogs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MeterCatalogs").finish_non_exhaustive()
+    }
+}
+
+struct MeterCatalog {
+    candidates: Vec<MeterCandidate>,
+    fetched_at: RealTimestamp,
+    generation: u64,
+}
+
+impl MeterCatalogs {
+    pub(crate) fn clear(&self) {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+
+    fn get(&self, source: MeterSource, generation: u64) -> Option<Arc<MeterCatalog>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&source)
+            .filter(|catalog| {
+                catalog.generation == generation
+                    && !catalog
+                        .fetched_at
+                        .is_expired_at(RealTimestamp::now(), Duration::from_mins(30))
+            })
+            .cloned()
+    }
+}
+
+async fn fetch_catalog(
+    runtime: &mut ClientRuntime,
+    source: MeterSource,
+    generation: u64,
+) -> Result<(Arc<MeterCatalog>, bool)> {
+    let state = runtime.feature_state();
+    if let Some(catalog) = state.meter_catalogs.get(source, generation) {
+        // 不跨次复用 HTTPS 升级状态，避免校外切回校内后直接请求校内不通的 HTTPS 端口。
+        return Ok((catalog, false));
+    }
+    let catalog_url = url::Url::parse(parser::source_catalog_url(source))
+        .map_err(|_| parser::failure("meter_catalog", "url_invalid"))?;
+    let (response, upgraded_https) = get_meter_resource(
+        runtime,
+        &catalog_url,
+        parser::source_host(source),
+        generation,
+        "宿舍电表目录",
+    )
+    .await?;
+    let candidates = parser::candidates(&response.body, source)
+        .map_err(|error| error.with_response(&response.body, Some(response.status)))?;
+    let catalog = Arc::new(MeterCatalog {
+        candidates,
+        fetched_at: RealTimestamp::now(),
+        generation,
+    });
+    let mut catalogs = state
+        .meter_catalogs
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if state.dormitory.generation() == generation {
+        catalogs.insert(source, Arc::clone(&catalog));
+    }
+    Ok((catalog, upgraded_https))
+}
+
+#[derive(Default)]
 struct HostHttps {
     shsd: bool,
     xylktsd: bool,
@@ -247,28 +326,8 @@ impl HostHttps {
     }
 }
 
-async fn fetch_catalog(
-    runtime: &mut ClientRuntime,
-    source: MeterSource,
-    generation: u64,
-) -> Result<(Vec<MeterCandidate>, bool)> {
-    let catalog_url = url::Url::parse(parser::source_catalog_url(source))
-        .map_err(|_| parser::failure("meter_catalog", "url_invalid"))?;
-    let (response, upgraded_https) = get_meter_resource(
-        runtime,
-        &catalog_url,
-        parser::source_host(source),
-        generation,
-        "宿舍电表目录",
-    )
-    .await?;
-    let candidates = parser::candidates(&response.body, source)
-        .map_err(|error| error.with_response(&response.body, Some(response.status)))?;
-    Ok((candidates, upgraded_https))
-}
-
 struct CatalogBatch {
-    candidates: Vec<MeterCandidate>,
+    catalogs: Vec<Arc<MeterCatalog>>,
     https: HostHttps,
     expected_kinds: &'static [MeterKind],
     ac_error: Option<UbaaError>,
@@ -280,73 +339,79 @@ async fn load_catalogs(
     dormitory: &DormitoryInfo,
     generation: u64,
 ) -> Result<CatalogBatch> {
+    let mut batch = CatalogBatch {
+        catalogs: Vec::new(),
+        https: HostHttps::default(),
+        expected_kinds: &[MeterKind::AirConditioning, MeterKind::Lighting],
+        ac_error: None,
+        lighting_error: None,
+    };
     if dormitory.campus != parser::XUEYUANLU_CAMPUS {
-        let (candidates, shsd_https) =
-            fetch_catalog(runtime, MeterSource::Shsd, generation).await?;
-        return Ok(CatalogBatch {
-            candidates,
-            https: HostHttps {
-                shsd: shsd_https,
-                xylktsd: false,
-            },
-            expected_kinds: &[MeterKind::AirConditioning, MeterKind::Lighting],
-            ac_error: None,
-            lighting_error: None,
-        });
+        let (catalog, upgraded) = fetch_catalog(runtime, MeterSource::Shsd, generation).await?;
+        batch.catalogs.push(catalog);
+        batch.https.set(MeterSource::Shsd, upgraded);
+        return Ok(batch);
     }
     // 学院路照明表在 shsd.buaa.edu.cn，空调表在 xylktsd.buaa.edu.cn。
-    let shsd = match fetch_catalog(runtime, MeterSource::Shsd, generation).await {
-        Ok(value) => Ok(value),
-        Err(error) if is_catalog_side_failure(&error) => Err(error),
-        Err(error) => return Err(error),
-    };
-    let xyl = match fetch_catalog(runtime, MeterSource::Xylktsd, generation).await {
-        Ok(value) => Ok(value),
-        Err(error) if is_catalog_side_failure(&error) => Err(error),
-        Err(error) => return Err(error),
-    };
-    match (shsd, xyl) {
-        (Ok((mut shsd_rows, shsd_https)), Ok((xyl_rows, xyl_https))) => {
-            shsd_rows.extend(xyl_rows);
-            Ok(CatalogBatch {
-                candidates: shsd_rows,
-                https: HostHttps {
-                    shsd: shsd_https,
-                    xylktsd: xyl_https,
-                },
-                expected_kinds: &[MeterKind::AirConditioning, MeterKind::Lighting],
-                ac_error: None,
-                lighting_error: None,
-            })
+    let mut lane = runtime.parallel_read();
+    let (shsd, xyl) = tokio::join!(biased;
+        fetch_catalog(runtime, MeterSource::Shsd, generation),
+        fetch_catalog(&mut lane, MeterSource::Xylktsd, generation),
+    );
+    runtime.merge_read_context(lane);
+    match shsd {
+        Ok((catalog, upgraded)) => {
+            batch.catalogs.push(catalog);
+            batch.https.set(MeterSource::Shsd, upgraded);
         }
-        (Ok((shsd_rows, shsd_https)), Err(xyl_err)) => Ok(CatalogBatch {
-            candidates: shsd_rows,
-            https: HostHttps {
-                shsd: shsd_https,
-                xylktsd: false,
-            },
-            expected_kinds: &[MeterKind::Lighting],
-            ac_error: Some(xyl_err),
-            lighting_error: None,
-        }),
-        (Err(shsd_err), Ok((xyl_rows, xyl_https))) => Ok(CatalogBatch {
-            candidates: xyl_rows,
-            https: HostHttps {
-                shsd: false,
-                xylktsd: xyl_https,
-            },
-            expected_kinds: &[MeterKind::AirConditioning],
-            ac_error: None,
-            lighting_error: Some(shsd_err),
-        }),
-        (Err(shsd_err), Err(_)) => Err(shsd_err),
+        Err(error) if is_catalog_side_failure(&error) => {
+            batch.expected_kinds = &[MeterKind::AirConditioning];
+            batch.lighting_error = Some(error);
+        }
+        Err(error) => return Err(error),
+    }
+    match xyl {
+        Ok((catalog, upgraded)) => {
+            batch.catalogs.push(catalog);
+            batch.https.set(MeterSource::Xylktsd, upgraded);
+        }
+        Err(error) if is_catalog_side_failure(&error) => {
+            if let Some(first) = batch.lighting_error {
+                return Err(first);
+            }
+            batch.expected_kinds = &[MeterKind::Lighting];
+            batch.ac_error = Some(error);
+        }
+        Err(error) => return Err(error),
+    }
+    Ok(batch)
+}
+
+async fn read_meters(
+    runtime: &mut ClientRuntime,
+    targets: &[CachedDormitoryMeter],
+    https: &HostHttps,
+    generation: u64,
+) -> Vec<Result<ElectricityMeter>> {
+    match targets {
+        [first, second] => {
+            let mut lane = runtime.parallel_read();
+            let (a, b) = tokio::join!(biased;
+                read_single_meter(runtime, first, https, generation),
+                read_single_meter(&mut lane, second, https, generation),
+            );
+            runtime.merge_read_context(lane);
+            vec![a, b]
+        }
+        [only] => vec![read_single_meter(runtime, only, https, generation).await],
+        _ => Vec::new(),
     }
 }
 
 async fn read_single_meter(
     runtime: &mut ClientRuntime,
     target: &CachedDormitoryMeter,
-    https: &mut HostHttps,
+    https: &HostHttps,
     generation: u64,
 ) -> Result<ElectricityMeter> {
     let mut url = url::Url::parse(parser::source_detail_url(target.source))
@@ -357,7 +422,7 @@ async fn read_single_meter(
     }
     url.query_pairs_mut()
         .append_pair("id", &target.id.to_string());
-    let (response, upgraded) = get_meter_resource(
+    let (response, _) = get_meter_resource(
         runtime,
         &url,
         parser::source_host(target.source),
@@ -365,7 +430,6 @@ async fn read_single_meter(
         "宿舍电表读数",
     )
     .await?;
-    https.set(target.source, upgraded);
     parser::meter(&response.body, target)
         .map_err(|error| error.with_response(&response.body, Some(response.status)))
 }
@@ -384,12 +448,12 @@ async fn try_cached_meters(
     cached: &CachedDormitoryMeters,
     generation: u64,
 ) -> Result<CachedReadResult> {
-    let mut https = HostHttps::default();
     let mut meters = Vec::with_capacity(cached.meters.len());
     let mut problems = Vec::new();
     let mut meter_error = None;
-    for target in &cached.meters {
-        match read_single_meter(runtime, target, &mut https, generation).await {
+    let readings = read_meters(runtime, &cached.meters, &HostHttps::default(), generation).await;
+    for (target, reading) in cached.meters.iter().zip(readings) {
+        match reading {
             Ok(meter) => meters.push(meter),
             Err(error) if is_stale_cached_meter_error(&error) => {
                 tracing::info!(
@@ -451,9 +515,12 @@ async fn fetch_meters(
     MeterCacheUpdate,
 )> {
     // 电表目录与读数接口为公开只读请求，绝不附带公寓 token 或 SSO 凭据。
-    let mut batch = load_catalogs(runtime, dormitory, generation).await?;
-    let (selected, match_problems, match_error) =
-        parser::select_meters_for_kinds(dormitory, batch.candidates, batch.expected_kinds);
+    let batch = load_catalogs(runtime, dormitory, generation).await?;
+    let (selected, match_problems, match_error) = parser::select_meters_for_kinds(
+        dormitory,
+        batch.catalogs.iter().flat_map(|c| &c.candidates),
+        batch.expected_kinds,
+    );
     let mut problems = Vec::new();
     let mut meter_error = None;
     if let Some(error) = batch.ac_error {
@@ -468,15 +535,19 @@ async fn fetch_meters(
     }
 
     let mut meters = Vec::with_capacity(selected.len());
-    for target in &selected {
+    let readings = read_meters(runtime, &selected, &batch.https, generation).await;
+    for (target, reading) in selected.iter().zip(readings) {
         // 单表故障不影响另一块表。会话、路线恢复和跳转校验错误仍交给调用方。
-        let reading = match read_single_meter(runtime, target, &mut batch.https, generation).await {
+        let reading = match reading {
             Ok(meter) => Ok(meter),
             Err(error)
                 if is_meter_read_failure(&error)
                     || (error.code == ErrorCode::UpstreamChanged
                         && error.diagnostic().stage.as_deref() == Some("meter_detail")) =>
             {
+                if is_stale_cached_meter_error(&error) {
+                    runtime.feature_state().meter_catalogs.clear();
+                }
                 Err(error)
             }
             Err(error) => return Err(error),

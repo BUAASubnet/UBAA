@@ -11,37 +11,37 @@ type Output<T> = Result<OpSuccess<T>, OpError>;
 pub fn register(r: &mut OpRegistry) {
     define_op!(r;
         evaluation.all, ["evaluation", "all"], "扫描全部评教课程和提交目标", SchoolRead, false, Some(RecoveryTarget::Evaluation), evaluation_all;
-        evaluation.pending, ["evaluation", "pending"], "扫描待评课程并返回可提交目标", SchoolRead, false, Some(RecoveryTarget::Evaluation), evaluation_pending;
+        evaluation.pending, ["evaluation", "pending"], "列出待评课程及可提交的 targets，检查 failed_scopes", SchoolRead, false, Some(RecoveryTarget::Evaluation), evaluation_pending;
         evaluation.preflight, ["evaluation", "preflight"], "复核评教课程和提交目标", SchoolReadNoRetry, false, None, evaluation_preflight;
-        evaluation.submit, ["evaluation", "submit"], "提交指定课程或全部待评课程的评教", SchoolWrite, true, None, evaluation_submit;
+        evaluation.submit, ["evaluation", "submit"], "提交选中目标或全部待评课程，逐项核对结果", SchoolWrite, true, None, evaluation_submit;
         bykc.profile, ["bykc", "profile"], "查询博雅课程个人资料", SchoolRead, false, Some(RecoveryTarget::Bykc), bykc_profile;
-        bykc.courses, ["bykc", "courses"], "查询博雅课程目录", SchoolRead, false, Some(RecoveryTarget::Bykc), bykc_courses;
+        bykc.courses, ["bykc", "courses"], "分页查询博雅课程，选课前查课程详情", SchoolRead, false, Some(RecoveryTarget::Bykc), bykc_courses;
         bykc.course, ["bykc", "course"], "查询博雅课程完整详情", SchoolRead, false, Some(RecoveryTarget::Bykc), bykc_course;
         bykc.course_image, ["bykc", "course-image"], "读取或保存博雅课程图片", SchoolReadNoRetry, false, None, bykc_course_image, writes_local;
         bykc.chosen, ["bykc", "chosen"], "查询已选博雅课程", SchoolRead, false, Some(RecoveryTarget::Bykc), bykc_chosen;
         bykc.statistics, ["bykc", "statistics"], "查询博雅课程完成情况", SchoolRead, false, Some(RecoveryTarget::Bykc), bykc_statistics;
         bykc.select, ["bykc", "select"], "选择博雅课程", SchoolWrite, true, None, bykc_select;
         bykc.deselect, ["bykc", "deselect"], "退选博雅课程", SchoolWrite, true, None, bykc_deselect;
-        bykc.sign_preflight, ["bykc", "sign-preflight"], "复核博雅课程签到或签退条件", SchoolReadNoRetry, false, None, bykc_sign_preflight;
+        bykc.sign_preflight, ["bykc", "sign-preflight"], "核对博雅签到或签退的时间窗口和位置要求", SchoolReadNoRetry, false, None, bykc_sign_preflight;
         bykc.sign_in, ["bykc", "sign-in"], "提交博雅课程签到", SchoolWrite, true, None, bykc_sign_in;
         bykc.sign_out, ["bykc", "sign-out"], "提交博雅课程签退", SchoolWrite, true, None, bykc_sign_out;
         library.loans, ["library", "loans"], "查询当前图书借阅记录", SchoolRead, false, Some(RecoveryTarget::Library), library_loans;
         library.renew_preflight, ["library", "renew-preflight"], "复核图书续借条件", SchoolReadNoRetry, false, None, library_renew_preflight;
-        library.renew, ["library", "renew"], "续借指定图书", SchoolWrite, true, None, library_renew;
-        libbook.libraries, ["libbook", "libraries"], "查询指定日期的图书馆和楼层", SchoolRead, false, Some(RecoveryTarget::LibBook), libbook_libraries;
-        libbook.areas, ["libbook", "areas"], "查询图书馆座位区域", SchoolRead, false, Some(RecoveryTarget::LibBook), libbook_areas;
-        libbook.area_detail, ["libbook", "area-detail"], "查询图书馆区域详情", SchoolRead, false, Some(RecoveryTarget::LibBook), libbook_area_detail;
-        libbook.area_schedule, ["libbook", "area-schedule"], "查询图书馆区域每日可预约时段", SchoolRead, false, Some(RecoveryTarget::LibBook), libbook_area_schedule;
-        libbook.seats, ["libbook", "seats"], "查询指定时段的图书馆座位", SchoolRead, false, Some(RecoveryTarget::LibBook), libbook_seats;
-        libbook.bookings, ["libbook", "bookings"], "查询图书馆座位预约记录", SchoolRead, false, Some(RecoveryTarget::LibBook), libbook_bookings;
-        libbook.reserve_preflight, ["libbook", "reserve-preflight"], "复核图书馆座位预约条件", SchoolReadNoRetry, false, None, libbook_reserve_preflight;
-        libbook.reserve, ["libbook", "reserve"], "预约图书馆座位", SchoolWrite, true, None, libbook_reserve;
-        libbook.cancel_preflight, ["libbook", "cancel-preflight"], "复核图书馆座位取消条件", SchoolReadNoRetry, false, None, libbook_cancel_preflight;
-        libbook.cancel, ["libbook", "cancel"], "取消图书馆座位预约", SchoolWrite, true, None, libbook_cancel;
-        ygdk.overview, ["ygdk", "overview"], "查询阳光打卡概况", SchoolRead, false, Some(RecoveryTarget::Ygdk), ygdk_overview;
+        library.renew, ["library", "renew"], "续借指定图书，缺失的借阅信息由预检补齐", SchoolWrite, true, None, library_renew;
+        libbook.libraries, ["libbook", "libraries"], "按日期查图书馆和楼层，下一步查区域", SchoolRead, false, Some(RecoveryTarget::LibBook), libbook_libraries;
+        libbook.areas, ["libbook", "areas"], "查图书馆座位区域，用区域 ID 查每日时段", SchoolRead, false, Some(RecoveryTarget::LibBook), libbook_areas;
+        libbook.area_detail, ["libbook", "area-detail"], "查看图书馆区域概况，预约时用 area_schedule 匹配日期", SchoolRead, false, Some(RecoveryTarget::LibBook), libbook_area_detail;
+        libbook.area_schedule, ["libbook", "area-schedule"], "按日期查图书馆开放窗口及 timeSlots，用选中时段查座位", SchoolRead, false, Some(RecoveryTarget::LibBook), libbook_area_schedule;
+        libbook.seats, ["libbook", "seats"], "查图书馆座位，仅 reserveEligibility 为 allowed 且目标匹配时可预检", SchoolRead, false, Some(RecoveryTarget::LibBook), libbook_seats;
+        libbook.bookings, ["libbook", "bookings"], "分页核对图书馆预约的日期、时段、区域、座号与状态", SchoolRead, false, Some(RecoveryTarget::LibBook), libbook_bookings;
+        libbook.reserve_preflight, ["libbook", "reserve-preflight"], "复核图书馆座位与开放时段，不锁座、不提交", SchoolReadNoRetry, false, None, libbook_reserve_preflight;
+        libbook.reserve, ["libbook", "reserve"], "用预检原参数预约图书馆座位，检查 success 和 message", SchoolWrite, true, None, libbook_reserve;
+        libbook.cancel_preflight, ["libbook", "cancel-preflight"], "在原分页核对图书馆预约和取消资格", SchoolReadNoRetry, false, None, libbook_cancel_preflight;
+        libbook.cancel, ["libbook", "cancel"], "取消指定图书馆预约，随后查 bookings 核实", SchoolWrite, true, None, libbook_cancel;
+        ygdk.overview, ["ygdk", "overview"], "查询阳光打卡统计、项目和提交资格", SchoolRead, false, Some(RecoveryTarget::Ygdk), ygdk_overview;
         ygdk.records, ["ygdk", "records"], "查询阳光打卡记录", SchoolRead, false, Some(RecoveryTarget::Ygdk), ygdk_records;
         ygdk.preflight, ["ygdk", "preflight"], "复核阳光打卡项目和照片", SchoolReadNoRetry, false, None, ygdk_preflight;
-        ygdk.submit, ["ygdk", "submit"], "提交阳光打卡", SchoolWrite, true, None, ygdk_submit;
+        ygdk.submit, ["ygdk", "submit"], "上传照片并提交一次阳光打卡", SchoolWrite, true, None, ygdk_submit;
     );
 }
 
@@ -87,15 +87,20 @@ async fn evaluation_pending(ctx: Context, empty: Empty) -> Output<EvaluationTarg
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct EvaluationTarget {
+    /// 待评目标的任务编号。
     rwid: String,
+    /// 与 `rwid` 配套的问卷编号。
     wjid: String,
+    /// 同一目标的课程代码。
     kcdm: String,
+    /// 保留目标中的被评代码（如有）。
     bpdm: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct EvaluationPreflight {
+    /// 从 `evaluation_pending` 的 `targets` 选取，保留各字段配对。
     targets: Vec<EvaluationTarget>,
 }
 
@@ -133,8 +138,9 @@ async fn evaluation_preflight(
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct EvaluationSubmit {
+    /// 与预检或查询的 `meta.resolved_route` 一致，路线变化时阻止写入。
     expected_route: Option<core::ConnectionMode>,
-    /// 指定提交目标，与 pending 为 true 互斥。
+    /// 从预检结果选取非空目标列表，与 `pending` 为 `true` 互斥。
     targets: Option<Vec<EvaluationTarget>>,
     /// 设为 true 时扫描并提交全部待评课程。
     #[serde(default)]
@@ -215,10 +221,13 @@ async fn bykc_profile(ctx: Context, _: Empty) -> Output<core::BykcUserProfile> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CoursePage {
+    /// 页码从 1 开始。
     #[serde(default = "first_page")]
     page: i32,
+    /// 每页课程数，须为正数。
     #[serde(default = "page_size")]
     size: i32,
+    /// 包含已过期、已结束的课程，仍须分页。
     #[serde(default)]
     all: bool,
 }
@@ -264,6 +273,7 @@ async fn bykc_courses(ctx: Context, input: CoursePage) -> Output<Page<Catalog>> 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CourseDetail {
+    /// 取 `bykc_courses` 的 `content[].course.id`。
     id: i64,
 }
 
@@ -310,7 +320,9 @@ async fn bykc_course(ctx: Context, input: CourseDetail) -> Output<Detail> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CourseImage {
+    /// 课程详情中的图片地址。
     src: String,
+    /// 写入并覆盖本机文件，省略则返回图片内容。
     output_path: Option<PathBuf>,
 }
 
@@ -357,7 +369,9 @@ async fn bykc_statistics(ctx: Context, _: Empty) -> Output<core::BykcStatistics>
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CourseId {
+    /// 与预检或查询的 `meta.resolved_route` 一致，路线变化时阻止写入。
     expected_route: Option<core::ConnectionMode>,
+    /// 博雅课程 ID，勿用选课记录 ID。
     course_id: i64,
 }
 
@@ -388,9 +402,13 @@ async fn bykc_deselect(ctx: Context, input: CourseId) -> Output<core::BykcAction
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SignPreflight {
+    /// 博雅课程 ID，勿用选课记录 ID。
     course_id: i64,
+    /// 实际纬度，与 `lng` 同传或同省。
     lat: Option<f64>,
+    /// 实际经度，与 `lat` 配对。
     lng: Option<f64>,
+    /// 1 签到，2 签退。
     sign_type: i32,
 }
 
@@ -436,9 +454,13 @@ async fn bykc_sign_preflight(ctx: Context, input: SignPreflight) -> Output<SignW
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Sign {
+    /// 与预检或查询的 `meta.resolved_route` 一致，路线变化时阻止写入。
     expected_route: Option<core::ConnectionMode>,
+    /// 博雅课程 ID，勿用选课记录 ID。
     course_id: i64,
+    /// 实际纬度，与 `lng` 同传或同省。
     lat: Option<f64>,
+    /// 实际经度，与 `lat` 配对。
     lng: Option<f64>,
 }
 
@@ -506,6 +528,7 @@ struct Loans(#[schemars(with = "LoansSchema")] core::LibraryLoans);
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct LoansInput {
+    /// 指定查询路线，省略则自动选择。
     route: Option<core::ConnectionMode>,
 }
 async fn library_loans(ctx: Context, input: LoansInput) -> Output<Loans> {
@@ -526,6 +549,7 @@ async fn library_loans(ctx: Context, input: LoansInput) -> Output<Loans> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct LoanId {
+    /// 取 `library_loans` 的 `entries[].id`。
     loan_id: String,
 }
 
@@ -546,10 +570,15 @@ async fn library_renew_preflight(ctx: Context, input: LoanId) -> Output<Loan> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct LoanRenewal {
+    /// 与预检或查询的 `meta.resolved_route` 一致，路线变化时阻止写入。
     expected_route: Option<core::ConnectionMode>,
+    /// 取 `library_loans` 的 `entries[].id`。
     loan_id: String,
+    /// 预检返回的 `dueDate`。
     due_date: Option<String>,
+    /// 预检返回的 `renewTimes`。
     renew_times: Option<u32>,
+    /// 预检返回的 `canRenewTimes`。
     can_renew_times: Option<u32>,
 }
 
@@ -602,6 +631,7 @@ async fn library_renew(ctx: Context, input: LoanRenewal) -> Output<Renewed> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Day {
+    /// 预约日期 YYYY-MM-DD，后续查询沿用。
     day: String,
 }
 
@@ -616,8 +646,11 @@ async fn libbook_libraries(ctx: Context, input: Day) -> Output<Vec<core::LibBook
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Areas {
+    /// 取 `libbook_libraries` 中图书馆的 `id`。
     premises_id: String,
+    /// 取该馆 `storeys[].id`，可省略。
     storey_id: Option<String>,
+    /// 预约日期 YYYY-MM-DD，后续查询沿用。
     day: String,
 }
 
@@ -639,6 +672,7 @@ async fn libbook_areas(ctx: Context, input: Areas) -> Output<Vec<core::LibBookAr
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Area {
+    /// 取 `libbook_areas` 中区域的 `id`。
     area_id: String,
 }
 
@@ -687,9 +721,13 @@ async fn libbook_area_schedule(ctx: Context, input: Area) -> Output<Schedule> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Seats {
+    /// 取 `libbook_areas` 中区域的 `id`。
     area_id: String,
+    /// 匹配 `area_schedule` 的 `days[].day`。
     day: String,
+    /// 当天所选 `timeSlots` 项的 `start`。
     start_time: String,
+    /// 同一时段的 `end`，勿自行截短。
     end_time: String,
 }
 
@@ -712,8 +750,10 @@ async fn libbook_seats(ctx: Context, input: Seats) -> Output<Vec<core::LibBookSe
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Bookings {
+    /// 页码，从 1 开始。
     #[serde(default = "first_page")]
     page: i32,
+    /// 每页记录数，取消时沿用。
     #[serde(default = "page_size")]
     limit: i32,
 }
@@ -736,11 +776,17 @@ async fn libbook_bookings(
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Reserve {
+    /// 取 `libbook_areas` 中区域的 `id`。
     area_id: String,
+    /// 可约座位的 `reserveTarget`，须等于去首尾空格的 `id`，勿用座号 `no`。
     seat_id: String,
+    /// 匹配 `area_schedule` 的 `days[].day`。
     day: String,
+    /// 取同日同一时段的 `timeSlots[].id`。
     segment: String,
+    /// 当天所选 `timeSlots` 项的 `start`。
     start_time: String,
+    /// 同一时段的 `end`，勿自行截短。
     end_time: String,
 }
 
@@ -806,8 +852,11 @@ async fn libbook_reserve(
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Cancel {
+    /// 取 `bookings` 中可取消记录的 `id`。
     booking_id: String,
+    /// 记录所在的原页码。
     page: i32,
+    /// 原查询的每页记录数。
     limit: i32,
 }
 
@@ -907,10 +956,13 @@ async fn ygdk_overview(ctx: Context, _: Empty) -> Output<Overview> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Records {
+    /// 页码，默认第 1 页。
     #[serde(default = "first_page")]
     page: i32,
+    /// 每页记录数。
     #[serde(default = "page_size")]
     size: i32,
+    /// 按 `ygdk_overview` 的 `classifyId` 筛选。
     classify_id: Option<i32>,
 }
 
@@ -947,13 +999,20 @@ async fn ygdk_records(ctx: Context, input: Records) -> Output<RecordPage> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ClockIn {
+    /// 取可提交项目的 `submitTarget.classifyId`。
     classify_id: i32,
+    /// 同一 `submitTarget` 的 `itemId`。
     item_id: i32,
+    /// 北京时间 YYYY-MM-DD HH:mm。
     start_time: String,
+    /// 同日且晚于开始，格式同 `start_time`。
     end_time: String,
+    /// 实际运动地点。
     place: Option<String>,
+    /// 同时公开到广场，默认关闭。
     #[serde(default)]
     share_to_square: bool,
+    /// 本机照片路径，文件不超过 10 MiB。
     photo_path: PathBuf,
 }
 

@@ -449,7 +449,6 @@ mod tests {
             .await;
         let obs = crate::transport::context::TaskNetworkObservation {
             failure_domain: Some("spoc.buaa.edu.cn".into()),
-            reached_domains: std::collections::BTreeSet::new(),
         };
         let result = client
             .prepare_read_fallback_obs(

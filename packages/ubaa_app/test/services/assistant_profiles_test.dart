@@ -57,6 +57,29 @@ void main() {
   });
   Future<AiModelProfile> current() async => (await service.profiles()).first;
 
+  test('搜索降级只影响当前连接的搜索能力，不改变任务身份', () async {
+    await service.save(
+      _draft.copyWith(protocol: AiProtocol.anthropic),
+      'fixture-a',
+    );
+    final before = await current();
+    expect(before.supportsWebSearch, isTrue);
+    await store.recordWebSearchDisabled((await store.load()).single);
+    final disabled = await current();
+    expect(disabled.matchesTask(before), isTrue);
+    expect(disabled.supportsWebSearch, isFalse);
+    expect(disabled.copyWith(name: '别名').supportsWebSearch, isFalse);
+    for (final next in [
+      disabled.copyWith(model: 'other'),
+      disabled.copyWith(baseUrl: 'https://other.invalid'),
+      disabled.copyWith(protocol: AiProtocol.openAiResponses),
+      disabled.copyWith(dialect: AiDialect.openRouter),
+      disabled.copyWith(webSearchDisabled: false),
+    ]) {
+      expect(next.supportsWebSearch, isTrue);
+    }
+  });
+
   test('原地址和模型切换协议后清空探测，旧探测不能回写', () async {
     await service.save(_draft.copyWith(probe: _probe), 'fixture-a');
     final before = await current();

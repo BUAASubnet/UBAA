@@ -23,28 +23,25 @@ pub(super) async fn read_authority(
     activate(runtime).await?;
     let tasks = fetch_result(runtime, tasks_url(runtime, None)?).await?;
     let task_rows = rows_from_page_or_array(&tasks, "评教任务列表结构无效", true)?;
-    let mut entries = Vec::new();
-
-    for task in task_rows {
-        let Some(task) = task.as_object() else {
-            continue;
-        };
-        let Some(rwid) = canonical_string(task, "rwid") else {
-            continue;
-        };
-        let forms = fetch_result(runtime, questionnaires_url(runtime, &rwid)?).await?;
-        let form_rows = rows_from_array(&forms, "评教问卷列表结构无效", true)?;
-        for form in form_rows {
-            let Some(form) = form.as_object() else {
-                continue;
-            };
-            let Some(wjid) = canonical_string(form, "wjid") else {
-                continue;
-            };
-            let context = course_context(form, &rwid, wjid);
-            let courses = fetch_result(runtime, courses_url(runtime, &context.wjid)?).await?;
-            entries.extend(parse_course_rows(&courses, &context)?);
+    let ids = task_rows
+        .iter()
+        .filter_map(|task| canonical_string(task.as_object()?, "rwid"))
+        .collect::<Vec<_>>();
+    let mut contexts = Vec::new();
+    let forms = fetch_questionnaires(runtime, &ids).await?;
+    for (rwid, result) in ids.iter().zip(forms) {
+        for form in rows_from_array(&result?, "评教问卷列表结构无效", true)? {
+            if let Some(form) = form.as_object()
+                && let Some(wjid) = canonical_string(form, "wjid")
+            {
+                contexts.push(course_context(form, rwid, wjid));
+            }
         }
+    }
+    let courses = fetch_courses(runtime, &contexts).await?;
+    let mut entries = Vec::new();
+    for (context, result) in contexts.iter().zip(courses) {
+        entries.extend(parse_course_rows(&result?, context)?);
     }
     Ok(EvaluationAuthoritySnapshot::finalize(entries))
 }
@@ -117,12 +114,55 @@ pub(super) fn ensure_activation_terminal(response: &HttpResponse) -> Result<()> 
 pub(super) async fn fetch_result(runtime: &mut ClientRuntime, url: url::Url) -> Result<Value> {
     let expected = url.to_string();
     let response = runtime.request(HttpRequest::get(expected.clone())).await?;
-    super::super::check_response(&response, "评教")
+    checked_result(&response, &expected)
+}
+
+pub(super) async fn fetch_questionnaires(
+    runtime: &mut ClientRuntime,
+    ids: &[String],
+) -> Result<Vec<Result<Value>>> {
+    let urls = ids
+        .iter()
+        .map(|id| questionnaires_url(runtime, id))
+        .collect::<Result<Vec<_>>>()?;
+    fetch_batch(runtime, urls).await
+}
+
+pub(super) async fn fetch_courses(
+    runtime: &mut ClientRuntime,
+    contexts: &[CourseContext],
+) -> Result<Vec<Result<Value>>> {
+    let urls = contexts
+        .iter()
+        .map(|context| courses_url(runtime, &context.wjid))
+        .collect::<Result<Vec<_>>>()?;
+    fetch_batch(runtime, urls).await
+}
+
+async fn fetch_batch(
+    runtime: &mut ClientRuntime,
+    urls: Vec<url::Url>,
+) -> Result<Vec<Result<Value>>> {
+    super::super::require_session(runtime)?;
+    let requests = urls
+        .iter()
+        .map(|url| HttpRequest::get(url.as_str()))
+        .collect();
+    let responses = runtime.request_readonly_details(requests).await?;
+    Ok(responses
+        .into_iter()
+        .zip(urls)
+        .map(|(response, url)| checked_result(&response?, url.as_str()))
+        .collect())
+}
+
+fn checked_result(response: &HttpResponse, expected: &str) -> Result<Value> {
+    super::super::check_response(response, "评教")
         .map_err(crate::error::UbaaError::with_main_session_invalidated)?;
     if response.final_url != expected {
         return Err(upstream_error("评教读取终点无效"));
     }
-    result_value(&super::super::body(&response))
+    result_value(&super::super::body(response))
         .map_err(|error| error.with_http_status(response.status))
 }
 
