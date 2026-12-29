@@ -1,6 +1,6 @@
 {
   "name": "libubaa_flutter_bridge.so",
   "types": "./Index.d.ts",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "description": "UBAA Flutter Rust bridge arm64 动态库。"
 }
