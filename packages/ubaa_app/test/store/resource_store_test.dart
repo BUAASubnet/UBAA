@@ -1274,6 +1274,291 @@ void main() {
       'fetchDynamic:$staleWeeksKey',
     ]);
   });
+
+  test('ResourceSlot.seed(preserveNewer: true) 在途时仅允许回填空白槽位', () async {
+    final now = DateTime.utc(2026, 9, 21, 10, 0);
+    final cacheTime = now.subtract(const Duration(minutes: 20));
+    final emptySlot = ResourceSlot<String>(
+      staleTime: const Duration(minutes: 5),
+      backing: ResourceBacking.sqliteBacked,
+    );
+    addTearDown(emptySlot.dispose);
+
+    final emptyGate = Completer<String?>();
+    final loading = emptySlot.load(
+      fetcher: (_) => emptyGate.future,
+      userInitiated: true,
+      now: () => now,
+    );
+    expect(emptySlot.value.activity, SyncActivity.initialLoading);
+    expect(emptySlot.value.hasData, isFalse);
+
+    // 空白槽位在非强刷在途期间接受本地回填，切到 silentRevalidating 并标脏。
+    emptySlot.seed('cached-value', updatedAt: cacheTime, preserveNewer: true);
+    expect(emptySlot.value.data, 'cached-value');
+    expect(emptySlot.value.activity, SyncActivity.silentRevalidating);
+    expect(emptySlot.value.stale, isTrue);
+    expect(emptySlot.value.updatedAt, cacheTime);
+
+    // 一旦已有数据，在途期间（allowDuringInFlight: false）仍忽略 preserveNewer 回填。
+    emptySlot.seed('stale-overwrite', updatedAt: now, preserveNewer: true);
+    expect(emptySlot.value.data, 'cached-value');
+
+    // 在途请求超时失败后，已回填的缓存与错误同时保留。
+    emptyGate.completeError(const BackendException(UbaaErrorCode.timeout));
+    await loading;
+    expect(emptySlot.value.activity, SyncActivity.idle);
+    expect(emptySlot.value.data, 'cached-value');
+    expect(emptySlot.value.stale, isTrue);
+    expect(emptySlot.value.issue?.code, UbaaErrorCode.timeout);
+
+    // 强刷在途（如 reconcileAfterWrite reset 后）仍拒绝 allowDuringInFlight: false 的本地回填。
+    final forcedSlot = ResourceSlot<String>(
+      staleTime: const Duration(minutes: 5),
+      backing: ResourceBacking.sqliteBacked,
+    );
+    addTearDown(forcedSlot.dispose);
+    final forcedGate = Completer<String?>();
+    final forcedLoad = forcedSlot.load(
+      fetcher: (_) => forcedGate.future,
+      userInitiated: false,
+      forceRefresh: true,
+      now: () => now,
+    );
+    expect(forcedSlot.value.activity, SyncActivity.initialLoading);
+    forcedSlot.seed(
+      'stale-pre-write',
+      updatedAt: cacheTime,
+      preserveNewer: true,
+    );
+    expect(forcedSlot.value.hasData, isFalse);
+    expect(forcedSlot.value.activity, SyncActivity.initialLoading);
+    forcedGate.completeError(const BackendException(UbaaErrorCode.timeout));
+    await forcedLoad;
+    expect(forcedSlot.value.hasData, isFalse);
+    expect(forcedSlot.value.issue?.code, UbaaErrorCode.timeout);
+  });
+
+  test('空白核心与动态考试槽位在超时前先回填 SQLite 缓存并保留错误', () async {
+    final now = DateTime.utc(2026, 9, 21, 10, 0);
+    final cachedAt = now.subtract(const Duration(hours: 1));
+    final cachedExams = ReadResult<ExamArrangement>(
+      data: const ExamArrangement(
+        arranged: <Exam>[Exam(courseName: '高等数学')],
+        notArranged: <Exam>[],
+      ),
+      evidence: DataEvidence(
+        accountId: 'fixture',
+        origin: DataOrigin.persisted,
+        fetchedAt: cachedAt,
+        complete: true,
+        savedForOffline: true,
+      ),
+    );
+
+    // 1. CoreSlotId.exams: forceRefresh=false 与 userInitiated=true, forceRefresh=true
+    for (final (userInitiated, forceRefresh) in const [
+      (false, false),
+      (true, true),
+    ]) {
+      final client = _ManualRetryOrderClient()
+        ..localCoreData[CoreSlotId.exams] = cachedExams;
+      final store = ResourceStore(client: client, now: () => now);
+      addTearDown(store.dispose);
+
+      String? seenDuringFetch;
+      client.onFetchCoreSlot = (id, _, _) async {
+        if (id == CoreSlotId.exams) {
+          seenDuringFetch =
+              store.exams.value.data?.data.arranged.single.courseName;
+          throw const BackendException(UbaaErrorCode.timeout);
+        }
+        return null;
+      };
+
+      await store.refreshCoreSlot(
+        CoreSlotId.exams,
+        userInitiated: userInitiated,
+        forceRefresh: forceRefresh,
+      );
+      expect(seenDuringFetch, '高等数学');
+      expect(store.exams.value.data?.data.arranged.single.courseName, '高等数学');
+      expect(store.exams.value.issue?.code, UbaaErrorCode.timeout);
+      expect(store.exams.value.stale, isTrue);
+    }
+
+    // 2. 动态 ExamArrangementKey(term): userInitiated=true, forceRefresh=true
+    const termKey = ExamArrangementKey('2026-2027-1');
+    final dynClient = _ManualRetryOrderClient()
+      ..localDynamicData[termKey] = cachedExams;
+    final dynStore = ResourceStore(client: dynClient, now: () => now);
+    addTearDown(dynStore.dispose);
+
+    String? seenDynamicDuringFetch;
+    dynClient.onFetchDynamicSlot = (key, _, _) async {
+      if (key == termKey) {
+        seenDynamicDuringFetch = dynStore
+            .dynamicSlot<ReadResult<ExamArrangement>>(termKey)
+            .value
+            .data
+            ?.data
+            .arranged
+            .single
+            .courseName;
+        throw const BackendException(UbaaErrorCode.timeout);
+      }
+      return null;
+    };
+
+    await dynStore.refreshDynamicSlot<ReadResult<ExamArrangement>>(
+      termKey,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    final dynState = dynStore
+        .dynamicSlot<ReadResult<ExamArrangement>>(termKey)
+        .value;
+    expect(seenDynamicDuringFetch, '高等数学');
+    expect(dynState.data?.data.arranged.single.courseName, '高等数学');
+    expect(dynState.issue?.code, UbaaErrorCode.timeout);
+    expect(dynState.stale, isTrue);
+  });
+
+  test('空白失败槽位重试前即使本地回填清空 issue 仍调用 prepareManualRetry', () async {
+    final now = DateTime.utc(2026, 9, 21, 10, 0);
+    final cachedExams = ReadResult<ExamArrangement>(
+      data: const ExamArrangement(
+        arranged: <Exam>[Exam(courseName: '线性代数')],
+        notArranged: <Exam>[],
+      ),
+      evidence: DataEvidence(
+        accountId: 'fixture',
+        origin: DataOrigin.persisted,
+        fetchedAt: now.subtract(const Duration(minutes: 40)),
+        complete: true,
+        savedForOffline: true,
+      ),
+    );
+    final client = _ManualRetryOrderClient()
+      ..localCoreData[CoreSlotId.exams] = cachedExams
+      ..onFetchCoreSlot = (_, _, _) async =>
+          throw const BackendException(UbaaErrorCode.timeout);
+    final store = ResourceStore(client: client, now: () => now);
+    addTearDown(store.dispose);
+
+    store.exams.recordFailure(
+      const UiError(
+        code: UbaaErrorCode.timeout,
+        title: '请求超时',
+        message: '请重试',
+        retryable: true,
+      ),
+    );
+    client.events.clear();
+    await store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 1);
+    expect(client.events, ['prepareManualRetry', 'fetchCore:exams']);
+    expect(store.exams.value.data?.data.arranged.single.courseName, '线性代数');
+    expect(store.exams.value.issue?.code, UbaaErrorCode.timeout);
+  });
+
+  test('reconcileAfterWrite 不会在 reset 后用旧本地缓存回填核心或动态槽位', () async {
+    final now = DateTime.utc(2026, 9, 21, 10, 0);
+    const staleOrders = ReadResult<CgyyOrdersPage>(
+      data: CgyyOrdersPage(
+        complete: true,
+        content: <CgyyOrder>[],
+        totalElements: 0,
+        totalPages: 0,
+        size: 20,
+        number: 0,
+      ),
+    );
+    const dynKey = CgyyOrdersKey();
+    final client = _ManualRetryOrderClient()
+      ..localCoreData[CoreSlotId.cgyyOrders] = staleOrders
+      ..localDynamicData[dynKey] = staleOrders;
+    final store = ResourceStore(client: client, now: () => now);
+    addTearDown(store.dispose);
+
+    final dynSlot = store.dynamicSlot<ReadResult<CgyyOrdersPage>>(dynKey);
+    final release = dynSlot.retainVisibility();
+    addTearDown(release);
+
+    bool? coreHadDataDuringFetch;
+    bool? dynamicHadDataDuringFetch;
+    client.onFetchCoreSlot = (id, _, _) async {
+      if (id == CoreSlotId.cgyyOrders) {
+        coreHadDataDuringFetch = store.cgyyOrders.value.hasData;
+        throw const BackendException(UbaaErrorCode.timeout);
+      }
+      return null;
+    };
+    client.onFetchDynamicSlot = (key, _, _) async {
+      if (key == dynKey) {
+        dynamicHadDataDuringFetch = dynSlot.value.hasData;
+        throw const BackendException(UbaaErrorCode.timeout);
+      }
+      return null;
+    };
+
+    await store.reconcileAfterWrite('cgyy');
+    expect(coreHadDataDuringFetch, isFalse);
+    expect(dynamicHadDataDuringFetch, isFalse);
+    expect(store.cgyyOrders.value.hasData, isFalse);
+    expect(dynSlot.value.hasData, isFalse);
+  });
+
+  test('不完整 SPOC 本地缓存经 _loadCoreSlot 回填时保留 partialError', () async {
+    final now = DateTime.utc(2026, 9, 21, 10, 0);
+    const partialIssue = UiError(
+      code: UbaaErrorCode.upstreamUnavailable,
+      title: '部分更新失败',
+      message: '部分课程作业读取失败',
+      retryable: true,
+    );
+    final incompleteSpoc = ReadResult<SpocAssignments>(
+      data: const SpocAssignments(
+        termCode: '2026-2027-1',
+        assignments: <SpocAssignmentSummary>[],
+      ),
+      evidence: DataEvidence(
+        accountId: 'fixture',
+        origin: DataOrigin.persisted,
+        fetchedAt: now.subtract(const Duration(minutes: 10)),
+        complete: false,
+        savedForOffline: false,
+      ),
+      partialError: partialIssue,
+    );
+    final client = _ManualRetryOrderClient()
+      ..localCoreData[CoreSlotId.spocAssignments] = incompleteSpoc;
+    final store = ResourceStore(client: client, now: () => now);
+    addTearDown(store.dispose);
+
+    UiError? seenPartialErrorDuringFetch;
+    client.onFetchCoreSlot = (id, _, _) async {
+      if (id == CoreSlotId.spocAssignments) {
+        seenPartialErrorDuringFetch =
+            store.spocAssignments.value.data?.partialError;
+        throw const BackendException(UbaaErrorCode.timeout);
+      }
+      return null;
+    };
+
+    await store.refreshCoreSlot(
+      CoreSlotId.spocAssignments,
+      userInitiated: false,
+      forceRefresh: false,
+    );
+    expect(seenPartialErrorDuringFetch, partialIssue);
+    expect(store.spocAssignments.value.data?.partialError, partialIssue);
+    expect(store.spocAssignments.value.issue?.code, UbaaErrorCode.timeout);
+  });
 }
 
 final class _ManualRetryOrderClient extends FakeBridgeSessionClient {

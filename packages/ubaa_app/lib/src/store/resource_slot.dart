@@ -111,8 +111,20 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     if (_disposed) return;
     final inFlight = _inFlight != null;
     if (preserveNewer) {
-      if (inFlight && !allowDuringInFlight) return;
       final current = value;
+      if (inFlight && !allowDuringInFlight) {
+        if (current.hasData || _inFlightForced) return;
+        value = SlotState<T>(
+          data: data,
+          activity: current.activity == SyncActivity.initialLoading
+              ? SyncActivity.silentRevalidating
+              : current.activity,
+          updatedAt: updatedAt,
+          stale: true,
+          issue: current.issue,
+        );
+        return;
+      }
       if (current.hasData &&
           current.updatedAt != null &&
           updatedAt.isBefore(current.updatedAt!)) {

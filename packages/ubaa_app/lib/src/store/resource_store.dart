@@ -528,8 +528,29 @@ final class ResourceStore with CoreResourceSlots {
     bool prepareRetry = false,
   }) async {
     final slot = _coreSlots[id]!;
+    final epoch = _sessionGeneration;
+    final hadErrorBeforeHydrate = slotHasError(slot.value);
+    if (!slot.value.hasData &&
+        (!forceRefresh || userInitiated) &&
+        id.backing == ResourceBacking.sqliteBacked) {
+      await _slotHydrator.reloadOneLocalSlot(
+        client,
+        id,
+        epoch,
+        markStale: true,
+      );
+      if (_disposed ||
+          _client == null ||
+          epoch != _sessionGeneration ||
+          slot.isDisposed) {
+        return;
+      }
+    }
     await slot.loadUntyped(
-      beforeFetch: userInitiated && prepareRetry && slotHasError(slot.value)
+      beforeFetch:
+          userInitiated &&
+              prepareRetry &&
+              (hadErrorBeforeHydrate || slotHasError(slot.value))
           ? prepareManualRetry
           : null,
       fetcher: (cancel) async {
@@ -575,7 +596,7 @@ final class ResourceStore with CoreResourceSlots {
     if (_disposed || client == null) return;
     final epoch = _sessionGeneration;
     final hadErrorBeforeHydrate = slotHasError(slot.value);
-    if (!forceRefresh &&
+    if ((!forceRefresh || userInitiated) &&
         !slot.value.hasData &&
         key.backing == ResourceBacking.sqliteBacked) {
       await _slotHydrator.hydrateDynamicIfEmpty(client, key, slot, epoch);
