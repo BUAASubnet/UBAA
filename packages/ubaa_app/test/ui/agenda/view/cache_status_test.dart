@@ -282,11 +282,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('更多日程操作'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('agenda-data-menu')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await _openBusyDataSheet(tester);
 
     expect(find.text('数据与同步').hitTestable(), findsOneWidget);
     final sheetRoute = ModalRoute.of(tester.element(find.text('数据与同步')))!;
@@ -376,11 +372,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('更多日程操作'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('agenda-data-menu')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await _openBusyDataSheet(tester);
 
     expect(find.text('数据与同步').hitTestable(), findsOneWidget);
     final sheetRoute = ModalRoute.of(tester.element(find.text('数据与同步')))!;
@@ -410,4 +402,15 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await service.dispose();
   });
+}
+
+Future<void> _openBusyDataSheet(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('更多日程操作'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('agenda-data-menu')));
+  // 先完成弹窗菜单退场触发 onSelected，再推进底部面板入场动画（刷新中不可 pumpAndSettle）。
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
 }
