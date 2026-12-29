@@ -11,6 +11,7 @@ pub enum AcademicScope {
     BoyaProgress,
     Evaluations,
     CourseMaterials,
+    Attendance,
 }
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct AcademicTarget {
@@ -131,6 +132,32 @@ pub struct EvaluationFact {
     pub eligible: bool,
 }
 #[derive(Serialize, Default)]
+pub struct AttendanceTermFact {
+    pub code: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub begin_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_date: Option<String>,
+    pub current: bool,
+}
+#[derive(Serialize, Default)]
+pub struct AttendanceCourseFact {
+    #[serde(skip)]
+    pub course_id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub teacher: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub term_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub term_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub begin_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_date: Option<String>,
+}
+#[derive(Serialize, Default)]
 pub struct AcademicPage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub graduate: Option<bool>,
@@ -148,6 +175,12 @@ pub struct AcademicPage {
     pub progress: Option<Vec<BoyaProgress>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub evaluations: Option<Vec<EvaluationFact>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attendance: Option<Vec<AttendanceCourseFact>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attendance_term: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attendance_terms: Option<Vec<AttendanceTermFact>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub materials: Option<Vec<FileEntry>>,
     pub partial: bool,

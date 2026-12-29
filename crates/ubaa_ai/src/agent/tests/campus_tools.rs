@@ -483,6 +483,7 @@ async fn scopes_filters_and_privacy() {
         "boya_enrolled",
         "boya_progress",
         "evaluations",
+        "attendance",
     ] {
         let result = invoke(
             &registry,
@@ -506,6 +507,10 @@ async fn scopes_filters_and_privacy() {
                 detail["data"]["body"]["text"],
                 "主讲人：甲\npassword=private"
             );
+        }
+        if scope == "attendance" {
+            assert_eq!(result["data"]["selected_term"], "202620271");
+            assert!(result["data"]["items"][0].get("course_id").is_none());
         }
         if scope == "courses" {
             assert_eq!(result["data"]["items"][0]["name"], "数学");
@@ -1215,4 +1220,152 @@ async fn 分享确认被打断时保留建目录回执与原权限提案() {
     assert_eq!(facts[1]["target"], "作业");
     assert_eq!(facts[1]["proposal"], "权限 展示、上传/新建");
     assert_eq!(facts[1]["reason"], "等待确认时已停止，未提交");
+}
+
+fn attendance_page(term: Option<&str>) -> ubaa_tools::backend::AcademicPage {
+    use ubaa_tools::backend::{AcademicPage, AttendanceCourseFact, AttendanceTermFact};
+
+    let (term_code, term_name, course_id, course_name) = match term {
+        Some("202520262") => ("202520262", "2026春", "course-spring", "数据结构"),
+        None => ("202620271", "2026秋", "course-fall", "操作系统"),
+        other => panic!("unexpected term: {other:?}"),
+    };
+    AcademicPage {
+        attendance: Some(vec![AttendanceCourseFact {
+            course_id: course_id.into(),
+            name: course_name.into(),
+            teacher: Some("张老师".into()),
+            term_code: Some(term_code.into()),
+            term_name: Some(term_name.into()),
+            begin_date: Some("2026-09-01".into()),
+            end_date: Some("2027-01-15".into()),
+        }]),
+        attendance_term: Some(term_code.into()),
+        attendance_terms: Some(vec![
+            AttendanceTermFact {
+                code: "202620271".into(),
+                name: "2026秋".into(),
+                begin_date: Some("2026-09-01".into()),
+                end_date: Some("2027-01-15".into()),
+                current: true,
+            },
+            AttendanceTermFact {
+                code: "202520262".into(),
+                name: "2026春".into(),
+                begin_date: Some("2026-02-24".into()),
+                end_date: Some("2026-07-05".into()),
+                current: false,
+            },
+        ]),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn 考勤查询支持按学期筛选并经由引用读取统计与明细() {
+    use ubaa_tools::backend::AcademicScope;
+
+    let (session, _) = session([]);
+    let seen_terms = Arc::new(Mutex::new(Vec::new()));
+    let seen_details = Arc::new(Mutex::new(Vec::new()));
+    let terms_log = seen_terms.clone();
+    let details_log = seen_details.clone();
+    backend(&session, move |query| match query {
+        ReadQuery::Academic(request) => {
+            assert!(matches!(request.scope, AcademicScope::Attendance));
+            terms_log.lock().unwrap().push(request.term.clone());
+            CampusFacts::Academic(Box::new(attendance_page(request.term.as_deref())))
+        }
+        ReadQuery::AttendanceDetail { course_id } => {
+            details_log.lock().unwrap().push(course_id.clone());
+            CampusFacts::Detail(Detail {
+                file_entries: vec![],
+                body: format!(
+                    "考勤统计：共 5 次，出勤 2 次，缺勤 1 次，待签到/未开始 1 次，未知 1 次，出勤率 66.7%（2/3）\n2026-09-15 10:00-11:40：缺勤\n[{course_id}]"
+                ),
+                attachments: vec![],
+                stale: false,
+            })
+        }
+        _ => panic!("unexpected read query"),
+    });
+
+    let turn = automatic(&session, |_| panic!());
+    let mut tools = ToolRegistry::default();
+    crate::agent::tools::register_scoped(
+        &mut tools,
+        Campus::Beijing,
+        crate::agent::tools::Academic::Graduate,
+        crate::agent::tools::AppCapabilities::default(),
+    );
+
+    for invalid_args in [
+        json!({"scope":"courses","term":"202520262"}),
+        json!({"scope":"attendance","term":"   "}),
+        json!({"scope":"attendance","fit_free":true}),
+    ] {
+        let error = invoke(&tools, &turn, "academic_query", invalid_args).await;
+        assert_eq!(error["error"]["code"], "invalid_args", "{error}");
+    }
+
+    let current = invoke(
+        &tools,
+        &turn,
+        "academic_query",
+        json!({"scope":"attendance"}),
+    )
+    .await;
+    assert_eq!(current["status"], "ok", "{current}");
+    assert_eq!(current["data"]["selected_term"], "202620271");
+    assert_eq!(current["data"]["terms"].as_array().unwrap().len(), 2);
+    assert_eq!(current["data"]["items"][0]["name"], "操作系统");
+    assert!(!current.to_string().contains("course-fall"));
+
+    let past = invoke(
+        &tools,
+        &turn,
+        "academic_query",
+        json!({"scope":"attendance","term":" 202520262 "}),
+    )
+    .await;
+    assert_eq!(past["data"]["selected_term"], "202520262");
+    assert_eq!(past["data"]["items"][0]["name"], "数据结构");
+    assert_eq!(past["data"]["items"][0]["term_name"], "2026春");
+    let course_ref = past["data"]["items"][0]["ref"].clone();
+
+    let detail = invoke(
+        &tools,
+        &turn,
+        "item_detail",
+        json!({"target_ref":course_ref}),
+    )
+    .await;
+    assert_eq!(detail["status"], "ok", "{detail}");
+    assert_eq!(detail["data"]["body"]["untrusted"], true);
+    let body = detail["data"]["body"]["text"].as_str().unwrap();
+    assert!(body.contains("缺勤 1 次，待签到/未开始 1 次，未知 1 次，出勤率 66.7%（2/3）"));
+    assert!(body.contains("[course-spring]"));
+
+    let wrong_action = invoke(
+        &tools,
+        &turn,
+        "academic_action",
+        json!({"action":"boya_select","target_ref":course_ref}),
+    )
+    .await;
+    assert_eq!(wrong_action["status"], "error", "{wrong_action}");
+    assert!(
+        wrong_action["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("attendance")
+    );
+    assert_eq!(
+        *seen_terms.lock().unwrap(),
+        vec![None, Some("202520262".to_owned())]
+    );
+    assert_eq!(
+        *seen_details.lock().unwrap(),
+        vec!["course-spring".to_owned()]
+    );
 }

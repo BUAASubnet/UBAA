@@ -17,6 +17,7 @@ pub(super) fn register(registry: &mut ToolRegistry, academic: super::Academic) {
 #[serde(deny_unknown_fields)]
 struct AcademicFilter {
     scope: String,
+    term: Option<String>,
     fit_free: Option<bool>,
     #[serde(rename = "query")]
     _query: Option<String>,
@@ -31,14 +32,15 @@ const SCOPES: &[&str] = &[
     "boya_enrolled",
     "boya_progress",
     "evaluations",
+    "attendance",
 ];
 struct Read(super::Academic);
 impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "academic_query".try_into().unwrap(),
-            "查询课程、博雅可选课、已选课、进度和评教。博雅可选课用 fit_free 仅保留空闲时段，完整详情用 item_detail。",
-            json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"fit_free":{"type":"boolean"}}}),
+            "查询课程、iClass 考勤课程列表、博雅可选课、已选课、进度和评教。scope=attendance 可按 term（学期代码）筛选并配合 item_detail 查看课程考勤统计与明细；博雅可选课用 fit_free 仅保留空闲时段，完整详情用 item_detail。",
+            json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"string","enum":SCOPES},"term":{"type":"string","description":"可选，仅用于 scope=attendance 的学期代码，留空查当前学期"},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"fit_free":{"type":"boolean"}}}),
         )
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
@@ -62,8 +64,25 @@ impl ToolHandler for Read {
         if query.fit_free.is_some() && scope != "boya_available" {
             return Err(super::invalid_arg("fit_free 仅用于 boya_available"));
         }
+        if query.term.is_some() && scope != "attendance" {
+            return Err(super::invalid_arg("term 仅用于 attendance"));
+        }
+        if query
+            .term
+            .as_deref()
+            .is_some_and(|term| term.trim().is_empty())
+        {
+            return Err(super::invalid_arg("term 不能为空"));
+        }
         let mut result = plan(args, vec![], academic_fields(scope)?.0);
-        result.summary = (query.fit_free == Some(true)).then(|| "仅空闲时段".into());
+        result.summary = if query.fit_free == Some(true) {
+            Some("仅空闲时段".into())
+        } else {
+            query
+                .term
+                .as_deref()
+                .map(|term| format!("学期 {}", term.trim()))
+        };
         Ok(result)
     }
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
@@ -75,17 +94,16 @@ impl ToolHandler for Read {
                 .read_academic(AcademicRequest {
                     scope: parse(&args["scope"])?,
                     fit_free: args["fit_free"].as_bool(),
-                    term: None,
+                    term: args["term"].as_str().map(|value| value.trim().to_owned()),
                     all_terms: None,
                     folder: None,
                 })
                 .await?;
             let (_, fields) = academic_fields(scope)?;
             let target_record = |target: AcademicTarget| {
-                let tag = if scope == "evaluations" {
-                    scope
-                } else {
-                    "boya"
+                let tag = match scope {
+                    "evaluations" | "attendance" => scope,
+                    _ => "boya",
                 };
                 Some(RefRecord::new(
                     RefKind::Object(tag.into()),
@@ -131,9 +149,38 @@ impl ToolHandler for Read {
                     .into_iter()
                     .map(|row| (json!(row), None))
                     .collect(),
+                "attendance" => data
+                    .attendance
+                    .ok_or_else(ToolError::unavailable)?
+                    .into_iter()
+                    .map(|row| {
+                        let record = if row.course_id.trim().is_empty() {
+                            None
+                        } else {
+                            target_record(AcademicTarget {
+                                key: format!("attendance:{}", row.course_id),
+                                title: row.name.clone(),
+                                course_id: row.course_id.clone(),
+                                ..Default::default()
+                            })
+                        };
+                        (json!(row), record)
+                    })
+                    .collect(),
                 _ => return Err(invalid()),
             };
-            projection::project(call, data.partial, data.stale, entries, fields)
+            let mut result = projection::project(call, data.partial, data.stale, entries, fields)?;
+            if scope == "attendance"
+                && let Some(output) = result.model_view.data.as_mut()
+            {
+                if let Some(term) = data.attendance_term {
+                    output["selected_term"] = json!(term);
+                }
+                if let Some(terms) = data.attendance_terms {
+                    output["terms"] = json!(terms);
+                }
+            }
+            Ok(result)
         })
     }
 }
@@ -271,6 +318,18 @@ fn academic_fields(scope: &str) -> Result<(&'static str, &'static [&'static str]
         "evaluations" => (
             "查询评教",
             ["course", "teacher", "evaluated", "eligible"].as_slice(),
+        ),
+        "attendance" => (
+            "查询课程考勤",
+            [
+                "name",
+                "teacher",
+                "term_code",
+                "term_name",
+                "begin_date",
+                "end_date",
+            ]
+            .as_slice(),
         ),
         _ => return Err(invalid()),
     })

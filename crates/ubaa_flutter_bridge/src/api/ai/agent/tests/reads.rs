@@ -130,6 +130,7 @@ fn read(query: ReadQuery) -> CampusFacts {
             }]),
             partial: false,
             stale: false,
+            ..Default::default()
         })),
         ReadQuery::CampusWebpage(final_url) => {
             CampusFacts::CampusWebpage(ubaa_core::facade::CampusWebpageOutcome::Page {
@@ -142,6 +143,7 @@ fn read(query: ReadQuery) -> CampusFacts {
         ReadQuery::Info(_)
         | ReadQuery::JudgeDetail { .. }
         | ReadQuery::BoyaDetail(_)
+        | ReadQuery::AttendanceDetail { .. }
         | ReadQuery::Recording(_)
         | ReadQuery::Appeals(_)
         | ReadQuery::Files(_)

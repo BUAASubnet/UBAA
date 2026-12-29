@@ -17,6 +17,7 @@ fn read_cards_do_not_modify_model_data_or_copy_refs() {
         ("spaces_search", "library_seats", "", Kind::Seats),
         ("spaces_bookings", "", "", Kind::Bookings),
         ("academic_query", "courses", "", Kind::Academic),
+        ("academic_query", "attendance", "", Kind::Academic),
         ("academic_grades", "", "", Kind::Grades),
         ("academic_query", "evaluations", "", Kind::Evaluations),
         ("academic_query", "boya_enrolled", "", Kind::Boya),
