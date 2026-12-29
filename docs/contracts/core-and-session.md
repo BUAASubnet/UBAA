@@ -15,7 +15,7 @@ GUI 和桌面命令分别保存账号材料，复用 Core 的会话恢复策略�
 - **挑战绑定当前准备。** 普通非交互入口不暴露验证码。交互调用使用同一路线、同一次准备对应的短期挑战，不能跨路线复用或在提交前重取登录页替换准备状态。静默尝试耗尽后仅交接仍有效的挑战；更换账号、客户端、会话或路线后重新准备。风险确认不自动循环。
 - **图片验证码识别。** `ubaa-core` 默认启用 `ocr` 在本机识别图片；关闭 `ocr` 后，自动登录遇到首个图片挑战即保留当前页面和图片并返回需人工输入错误。`ubaa-bhpan-publish` 关闭该功能，不打包识别模型。
 - **登录许可与会话所有权独立。** `canRestore` 约束重启和其他进程的恢复；不记住密码仍允许当前控制器使用已核验的本次会话，不允许后台读取密码重登。主动退出先撤销共享恢复许可，再清理槽位。持久冲突不能用外部新版本重试覆盖。
-- **稳定输出。** CLI JSON Schema v29 的 `ok` 表示操作是否成功，部分失败时保留 `data` 和 `error`。调用方按退出码和结构化字段判断结果。见[命令输出实现](../../crates/ubaa_cli/src/command/io/)和 `ubaa-cli schema [op_id]`。
+- **稳定输出。** CLI JSON Schema v30 的 `ok` 表示操作是否成功，部分失败时保留 `data` 和 `error`。调用方按退出码和结构化字段判断结果。见[命令输出实现](../../crates/ubaa_cli/src/command/io/)和 `ubaa-cli schema [op_id]`。
 
 ### 错误语义
 
@@ -115,7 +115,7 @@ Core 持有统一仓储 `Repository`（SQLite v9 加密持久化 + `MemoryOnlySt
 
 ### 概念
 
-CLI、MCP 和 Bridge 通过 [Core 只读 facade](../../crates/ubaa_core/src/facade/read/) 查询学校信息。CLI 子命令与 MCP 工具共用[操作目录](../../crates/ubaa_cli/src/ops/)，可用 `ubaa-cli schema [op_id]` 查看参数和结果。
+CLI、MCP 和 Bridge 通过 [Core 只读 facade](../../crates/ubaa_core/src/facade/read/) 查询学校信息。CLI 子命令与 MCP 工具共用[业务操作目录](../../crates/ubaa_cli/src/ops/)，统一认证使用独立的 MCP 定义。可用 `ubaa-cli schema [op_id]` 或 `ubaa-cli schema [工具名]` 查看对应参数和结果。
 
 ### 不变量
 

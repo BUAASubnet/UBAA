@@ -2,7 +2,7 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 28,
+  version: 29,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
@@ -13,7 +13,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '生效日期：2026 年 12 月 27 日。',
+      text: '生效日期：2026 年 12 月 29 日。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -310,7 +310,21 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '使用桌面命令单独授权 MCP 后，同一系统用户下可启动该命令的程序都能在许可范围内读取资料。客户端可收到个人安排的时段、缓存中的课程、考试或作业名称和地点，或指定校区的空教室查询结果。查询空教室会使用当前登录向学校发起请求。个人日程标题和学校凭据不提供给客户端。客户端可能再将结果发给其他服务。您可通过桌面命令撤销授权，但无法收回已提供的资料。',
+          '桌面命令和通过 MCP 接入的外部客户端在同一命令配置下共用登录状态、本机数据和授权，与图形界面分开。能以您的系统用户身份启动命令的程序可以使用该配置已登录的账号，读取个人日程、查询学校业务或执行写入。请仅接入可信客户端，并检查其审批和数据发送设置。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '统一认证密码在本机输入，由本机直接交给学校认证，登录工具不会将其提供给外部客户端。选择记住密码后，凭据保存在系统安全存储中。单独允许自动登录后，命令和客户端可自动恢复同一账号的认证。仅记住密码时，重新使用密码需在本机确认。',
+      bold: <(int, int)>[(0, 41)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '验证码默认由您在本机查看和填写。只有您在本机允许对话展示后，登录验证码图片才会发送给外部客户端。客户端可能把图片、您的回复和业务结果发送给模型等外部服务，并按其规则保存。您可在本机登录时取消相应选项。退出命令账号或切换账号会清除旧账号保存的统一认证密码和授权，已交给外部服务的内容无法收回。',
+      bold: <(int, int)>[(16, 48)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -483,7 +497,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     ),
   ],
   changes: <String>[
-    '新增校园邮箱说明：直连北航官方邮箱服务器，客户端专用密码仅存本机安全存储并随退号或切号清除，加密缓存不落盘单封正文。',
-    '补充校园助手访问校园邮箱说明：仅在主动绑定并触发查询或撰稿时按需向自配模型服务发送相关邮件摘要、正文或附件。',
+    '说明桌面命令与外部客户端共用的独立登录状态、保存密码和自动登录授权。',
+    '增加经本机授权向外部客户端展示登录验证码的说明，包括对话留存风险和撤销方式。',
   ],
 );

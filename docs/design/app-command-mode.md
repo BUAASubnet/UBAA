@@ -6,7 +6,7 @@
 
 ## 公共链路与模块责任
 
-三端都交付 `ubaa-cli`。从终端直接运行命令和通过 App 的 `--command` 分流，最终执行同一个 Rust 程序。命令不启动 Flutter Engine，不加载 Dart 或 FRB，也不占用 GUI 单实例锁。
+三端都交付 `ubaa-cli`。从终端直接运行命令和通过 App 的 `--command` 分流，最终执行同一个 Rust 程序。Rust 命令进程不加载 Flutter、Dart 或 FRB，也不占用 GUI 单实例锁。需要本机验证窗口时，单独启动配套的 Flutter 子进程。
 
 | 层 | 责任 |
 |---|---|
@@ -14,15 +14,15 @@
 | `crates/ubaa_cli` | 接入终端、管道、信号和总期限，准备输入，调度命令并交付结果 |
 | [ops](../../crates/ubaa_cli/src/ops/mod.rs) | 注册类型化操作，定义命令路径、工具名、读写类型、恢复目标和执行函数 |
 | [command](../../crates/ubaa_cli/src/command/mod.rs) | 从操作目录生成 clap 命令树和 JSON Schema，处理 CLI 输出格式与退出码 |
-| [mcp](../../crates/ubaa_cli/src/mcp/server.rs) | 从同一目录列出工具，通过标准流接收调用并返回结构化结果 |
+| [mcp](../../crates/ubaa_cli/src/mcp/server.rs) | 列出共享业务和独立认证工具，通过标准流返回结构化结果和已授权的验证码图片 |
 | `crates/ubaa_cli/src/session`、`vault` | 管理独立 CLI 和 MCP 的账号索引、会话、缓存及系统安全存储 |
 | Core facade | `Auto` 软路由、学校协议、`AuthTree`、SQLite v9 仓储与 `CommandExecutor` 写入 |
 
 生产入口 `ubaa_cli::run_desktop` 与可注入的 `run_with` 共用参数解析、输入准备和结果交付。无参数时显示帮助。帮助、版本、参数和输入错误都在打开账号前返回。命令不启动 `AppSession`、联网监听或首页预取。
 
-CLI 和 MCP 都通过 `ops::dispatch_json` 执行操作。每项操作的输入和输出架构从同一个 Rust 函数签名推导。例如，`agenda.free_slots` 对应命令 `ubaa-cli agenda free-slots` 和工具 `ubaa_agenda_free_slots`。
+CLI 和 MCP 都通过 `OperationContext::dispatch` 执行操作。每项操作的输入和输出架构从同一个 Rust 函数签名推导。例如，`agenda.free_slots` 对应命令 `ubaa-cli agenda free-slots` 和工具 `ubaa_agenda_free_slots`。
 
-CLI 和 MCP 共用同一份操作目录，涵盖全部核心读写操作。
+CLI 和 MCP 共享业务操作。统一认证单独注册 MCP 入口，直接按工具定义解析与执行。
 
 | 范围 | 主要操作 |
 |---|---|
@@ -61,7 +61,7 @@ CLI 与 MCP 通过 `crates/ubaa_cli/src/session` 与 `crates/ubaa_cli/src/vault`
 
 操作参数可以逐项提供，也可用 `--input <路径|->` 或 `--input-json <对象>` 传入 JSON。单项参数优先。密码使用终端隐藏输入或 `--password-stdin`，后者不能与 `--input -` 共用标准输入。
 
-`ubaa-cli schema` 输出 [CLI JSON Schema v29](../../crates/ubaa_cli/src/command/io/schema.rs)，包含 CLI 结果结构和 `operations` 目录。`ubaa-cli schema [op_id]` 指定操作 ID 或 MCP 工具名时只输出该项定义，包括 `cli_path`、`mcp_name`、`kind`、`destructive`、`retryable`、`input_schema` 和 `output_schema`。
+`ubaa-cli schema` 输出 [CLI JSON Schema v30](../../crates/ubaa_cli/src/command/io/schema.rs)，包含 CLI 结果结构、`operations` 目录与优先于同名操作的 `mcpOverrides`。仅 MCP 提供的交互工具使用空 `cli_path`。`ubaa-cli schema [op_id]` 指定操作 ID 或 MCP 工具名时只输出该项定义，包括 `cli_path`、`mcp_name`、`kind`、`destructive`、`retryable`、`input_schema` 和 `output_schema`。
 
 操作返回 `OpSuccess` 或 `OpError`。CLI 的 `--json` 输出包含 `schemaVersion`、`op` 和 `ok`，按结果附带 `data`、`meta` 和 `error`。部分失败时 `ok=false`，已取得的数据和错误一并返回。路由信息来自实际请求，结果未知时 `error.outcomeUnknown=true`。
 
@@ -92,6 +92,16 @@ Rust `CommandControl` 控制异步尝试和输出队列。Core 的操作作用�
 `initialize`（2025-11-25）与 `server/discover`（2026-07-28）从同一份服务配置返回 `instructions`。只注册一次服务。`tools/list` 始终列出完整的 `ubaa_*` 目录，桌面服务首次执行工具时才打开账号会话。客户端可按任务检索工具，按需提供输入架构。是否缓存目录、注入哪些定义、逐项审批哪些操作由客户端决定。
 
 每次 `tools/call` 调用一个独立操作。只读、破坏性和外部访问标记供客户端判断风险。成功结果在 `structuredContent.data` 中。若 `isError` 为真，区分直接返回的错误与保留了 `data` 的 `partialError`。两者都要检查 `outcome_unknown`。接入方式见[桌面命令模式](../site/features/command.md#为本机-mcp-客户端授权)。
+
+### 本机授权和认证恢复
+
+统一认证密码仅从 CLI 本机输入、本机窗口或当前账号的安全存储取得。MCP 登录和补验不会接受客户端传入的账号、密码或授权标志。记住密码、允许自动登录、在对话中展示验证码均由用户在本机选择。只记住密码时需本机确认，自动登录还须核对账号和配置。退出或切换账号会撤销旧授权。
+
+本机窗口由 CLI 按当前可执行文件的路径启动同目录的 `UBAA --cli-auth`。桌面 runner 在 GUI 单实例检查前核对调用来源，使用独立的 Flutter 引擎，只装载表单、主题和验证码组件，跳过插件注册、主应用引导和账号存储。CLI 与子进程通过专用管道交换表单和像素帧，不共用 MCP 的标准流，不向窗口发送已保存的密码。登录、刷新和验证复用同一窗口，命令结束、取消或超时后关闭窗口。
+
+显式登录使用 Core 的 `prepare_quiet_login_for` 和 `submit_quiet_login`。没有必需路线时任一路就绪即可登记，不固定后续业务路线。`for_operation` 只接受有 `RecoveryTarget` 的只读操作，由 Core 复用读取恢复的选路结果，在原账号内完成单路补验，不重放操作。
+
+尚需人工验证时，授权过的对话用 PNG 图片块传递验证码。文本和结构化结果仅含状态、图片序号、有效期、交互标识与路线版本。未授权时只用本机窗口。交互凭据在服务内短暂保留，完成、取消、重开登录、账号代次变化或超时后失效。命令和迁移示例见[通过 MCP 登录](../site/features/command.md#通过-mcp-登录)。
 
 ### 客户端 Code Mode 示例
 

@@ -20,7 +20,7 @@ UBAA 2 不再扩展旧版 KMP 工程，而是重构为“Rust 核心 + 多种宿
 - **Rust Core** 负责一切与业务正确性有关的内容：认证、直连与 WebVPN 协议、Cookie 与会话、加密签名、HTML/JSON 解析、各业务 API、稳定的数据模型与错误。Core 不依赖任何 UI 或移动平台 API。
 - **Flutter** 负责界面、导航和交互。HarmonyOS 使用 OpenHarmony Flutter 分支，需要锁定 Flutter OH、HarmonyOS SDK、DevEco Studio 和插件版本。平台差异集中在插件层。
 - **内置助手** 使用用户选择的模型服务。保存服务即授予统一只读权限，删除即撤销。应用在本机核对账号和操作目标，所有[写入操作](../site/tech/configuration.md#写入权限)都需确认。
-- **桌面命令模式** 由 Rust 程序 `ubaa-cli` 执行，使用独立的配置目录、凭据与本地数据，不依赖 Flutter、模型服务或后台常驻进程。`ubaa_cli::ops` 统一定义操作，供 CLI、MCP 和 JSON Schema v29 共用。设计见[桌面命令模式](../design/desktop-shared-state.md)。
+- **桌面命令模式** 由 Rust 程序 `ubaa-cli` 执行，使用独立的配置目录、凭据与本地数据，终端模式不依赖 Flutter、模型服务或后台常驻进程。可选的本机验证窗口复用 Flutter 组件。`ubaa_cli::ops` 统一定义操作，供 CLI、MCP 和 JSON Schema v30 共用。设计见[桌面命令模式](../design/desktop-shared-state.md)。
 - **桌面 MCP** 通过标准输入输出（stdio）与本机客户端通信，不监听网络端口。客户端可以直接调用全部读写操作，详见[接入本机 MCP 客户端](../site/features/command.md#为本机-mcp-客户端授权)。
 
 ## 已交付能力

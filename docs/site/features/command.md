@@ -18,7 +18,7 @@ Windows、macOS 和 Linux 的官方安装包都附带 `ubaa-cli`，不需要另�
 | macOS | `UBAA.app/Contents/MacOS/ubaa-cli` | 把该文件链接到 PATH 中的目录，或使用下面的脚本 |
 | Linux | 解压目录 `bundle/` 中的 `ubaa-cli` | 把它链接到 PATH 中的目录 |
 
-三端的 `ubaa-cli` 都可以独立运行，无需启动图形界面。也可以在应用主程序后加 `--command`，例如 `./UBAA --command --help`。Windows 脚本请直接调用 `ubaa-cli.exe`，便于等待命令结束并读取退出码。
+三端的 `ubaa-cli` 都可以在终端独立运行。使用本机验证窗口时，请保留桌面安装包的完整目录。也可以在应用主程序后加 `--command`，例如 `./UBAA --command --help`。Windows 脚本请直接调用 `ubaa-cli.exe`，便于等待命令结束并读取退出码。
 
 macOS 可以在 PATH 中的目录创建名为 `ubaa-cli` 的脚本，路径改为实际安装位置，再添加执行权限：
 
@@ -31,7 +31,7 @@ exec "/Applications/UBAA.app/Contents/MacOS/UBAA" --command "$@"
 
 ```bash
 ubaa-cli --help
-ubaa-cli auth login --username YOUR_USERNAME --password-stdin
+ubaa-cli auth login
 ubaa-cli auth status
 ubaa-cli schedule terms
 ubaa-cli grades list --term 2025-2026-1
@@ -43,11 +43,30 @@ ubaa-cli agenda list --from 2026-11-01 --to 2026-11-08
 ubaa-cli agenda export --from 2026-11-01 --to 2026-11-08 --output-path ./agenda.ics
 ```
 
-- 用 `--password-stdin` 从标准输入读取密码，避免把密码写进命令历史。登录时切换账号默认会清除原账号的本机数据。
+- 交互终端会隐藏密码输入。脚本可用 `--username YOUR_USERNAME --password-stdin` 从标准输入读取一行密码。请勿将密码写进参数、脚本或 MCP 配置。
+- 切换账号会清除原账号的命令行本机数据，确认后请在本机登录时加 `--clear-previous`。
 - `finance incomes` 查学生收入，`finance reimbursements` 查报销款，也可简写为 `finance reimburse`。核账时只合计成功且金额已知的报销款，和收入分开统计。财务记录不代表银行实际到账。
 - `dormitory info` 仅查宿舍位置，`dormitory electricity` 查空调与照明电表的剩余电量、预估电费和单价（`dormitory` 可简写为 `dorm`，`electricity` 可简写为 `elec`）。
 - 本机日程的查询和导出不请求学校服务。
 - 命令结束只关闭当前进程，退出账号使用 `ubaa-cli auth logout`。
+
+## 登录和验证码
+
+同一资料目录的 CLI 与 MCP 共用账号、会话和授权。第一次要单独登录，即使图形界面已经登录。以下选项默认关闭，登录成功后按账号保存。
+
+| 登录选项 | 作用 |
+| --- | --- |
+| `--remember-password` | 在系统安全存储中保存密码。以后用 `ubaa-cli auth login --use-saved`，在本机确认后使用 |
+| `--auto-login` | 同时记住密码，允许 CLI 和 MCP 在当前配置下自动恢复同一账号 |
+| `--captcha-in-chat` | 允许把验证码发给 MCP 客户端。图片和回复可能发往外部服务并留在对话记录里 |
+
+例如，运行 `ubaa-cli auth login --remember-password` 可只记住密码。已保存密码时，运行 `ubaa-cli auth login --use-saved --auto-login=false --captcha-in-chat=false`，成功后关闭自动登录和对话展示。设置 `--remember-password=false` 也会关闭自动登录。学校明确拒绝已保存的密码时，本机会清除这条失效凭据。`ubaa-cli auth logout` 会清除保存的密码和这些授权，已交给客户端的信息无法收回。
+
+在 Windows、macOS 和 Linux 桌面上，运行 `ubaa-cli auth login --window` 可在独立的 Flutter 窗口中登录并设置授权。已保存密码时，密码框留空即可确认使用。点验证码图片能换一张。脚本已传入账号和密码时，加 `--window` 只在需要验证码时弹窗。
+
+认证路线沿用图形端的判断。校内只准备直连，明确校外时并行尝试直连与 WebVPN。通常任一路就绪即可使用。无图形会话时，使用同一配置下的交互终端运行 `ubaa-cli auth login`。需要手工验证时，按提示打开本机临时图片并填写，输入 `:refresh` 可换一张。
+
+如果已登录但某项查询仍要求认证，可用 `ubaa-cli auth login --for-operation finance.incomes --use-saved` 只补验该查询需要的路线。未保存密码时省略 `--use-saved`。补验本身不执行业务，成功后再查询。
 
 ## 接入本机 MCP 客户端 {#为本机-mcp-客户端授权}
 
@@ -56,6 +75,17 @@ ubaa-cli agenda export --from 2026-11-01 --to 2026-11-08 --output-path ./agenda.
 **MCP 客户端能执行与命令行相同的全部读写操作。** 例如，`ubaa_schedule_terms` 查询课表学期，`ubaa_mail_send` 直接发信。UBAA 不提供分域授权或写入前的二次确认。客户端可能把结果发给外部服务，接入前请检查客户端的工具调用和数据发送设置。
 
 同一个项目只需配置一次服务。接入后，可让助手用 `ubaa_auth_status` 和空参数 `{}` 查询登录状态，查看 `structuredContent.data.logged_in`。命令模式与图形界面的登录状态彼此独立。
+
+### 通过 MCP 登录
+
+1. 用空参数 `{}` 调用 `ubaa_auth_login`。首次在本机窗口输入统一认证账号和密码，分别选择是否记住密码、允许自动登录和在对话里展示验证码。只记住密码时，下次登录仍须在窗口确认。传 `{"local":true}` 可强制使用本机窗口。
+2. 查看 `structuredContent.data.registered`。为 `true` 时已完成。为 `false` 时，按 `routes` 中的 `image_index` 匹配标准 PNG 图片块（从 0 开始，只计图片），请用户填写。未授权对话展示时，验证码只在本机处理。
+3. 在同一 MCP 服务进程内调用 `ubaa_auth_interactive_submit`，传入返回的 `session_id` 和 `answers` 数组。每条答案包含原样返回的 `route`、`revision` 和用户填写的 `answer`。按最新结果判断是否完成。
+4. 刷新用 `ubaa_auth_interactive_refresh_captcha`，传 `session_id` 和 `route`。刷新后只提交新版本。客户端无法显示图片时，传 `session_id` 给 `ubaa_auth_interactive_continue` 改用本机窗口，或用 `ubaa_auth_interactive_cancel` 取消。服务退出或交互过期后需要重新发起。
+
+已登录的只读查询需要补验时，可用 `{"for_operation":"ubaa_finance_incomes"}` 调用 `ubaa_auth_login`。具体路线由 Core 决定。窗口需要与 CLI 配套的 UBAA 桌面程序和图形会话。窗口不可用时请在同一配置的交互终端登录，验证码不会因此自动发到对话。
+
+**旧客户端迁移**　`ubaa_auth_login`、`ubaa_auth_interactive_submit` 和 `ubaa_auth_reauth_ibuaa` 均拒绝 `password`。重新认证 i 北航使用空参数。原 CLI 分步命令改用单次 `auth login`。邮箱客户端专用密码和云盘提取码沿用各自的接口。
 
 支持 Code Mode 的客户端可以在本地串联查询、筛选和汇总，只把需要的结果交给模型。普通客户端仍可逐项调用。每个工具的审批方式由客户端决定。
 
@@ -69,7 +99,7 @@ ubaa-cli agenda export --from 2026-11-01 --to 2026-11-08 --output-path ./agenda.
 
 ## 修改与脚本调用
 
-运行 `ubaa-cli schema` 可离线查看 CLI JSON Schema v29 和全部核心读写操作。用操作 ID 或 MCP 工具名查看单项输入、输出和命令路径。
+运行 `ubaa-cli schema` 可离线查看 CLI JSON Schema v30 和全部核心读写操作。`operations` 列出 CLI 定义。查询 MCP 工具时先按工具名匹配 `mcpOverrides`，未命中再查 `operations`。用操作 ID 或 MCP 工具名查看单项输入、输出和命令路径。
 
 ```bash
 ubaa-cli schema agenda.list
