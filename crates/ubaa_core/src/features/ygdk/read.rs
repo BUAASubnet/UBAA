@@ -67,14 +67,13 @@ async fn overview_with_credential(
     generation: u64,
 ) -> Result<YgdkOverviewContext> {
     ensure_active_credential(runtime, generation, credential)?;
-    let classify = post(
-        runtime,
-        "/api/Front/Clockin/Classify/getList",
-        credential,
-        generation,
-        &[],
-    )
-    .await?;
+    let mut lane = runtime.parallel_read();
+    let (classify, term) = tokio::join!(biased;
+        post(runtime, "/api/Front/Clockin/Classify/getList", credential, generation, &[]),
+        post(&mut lane, "/api/Front/Clockin/Term/get", credential, generation, &[]),
+    );
+    runtime.merge_read_context(lane);
+    let classify = classify?;
     ensure_active_credential(runtime, generation, credential)?;
     let classifies = parse_envelope(&classify)?;
     let selected = classifies
@@ -94,40 +93,22 @@ async fn overview_with_credential(
         ("limit", "1000".to_owned()),
         ("classify_id", classify_id.to_string()),
     ];
-    let items = post_with_query(
-        runtime,
-        "/api/Front/Clockin/Item/getList",
-        credential,
-        generation,
-        &query,
-    )
-    .await?;
+    let (term, term_complete) = optional_success_response(term)?;
+    ensure_active_credential(runtime, generation, credential)?;
+    let count_params = [
+        ("classify_id", classify_id.to_string()),
+        ("user_id", credential.uid.to_string()),
+    ];
+    let mut lane = runtime.parallel_read();
+    let (items, count) = tokio::join!(biased;
+        post_with_query(runtime, "/api/Front/Clockin/Item/getList", credential, generation, &query),
+        post(&mut lane, "/api/Front/Clockin/Clockin/getCount", credential, generation, &count_params),
+    );
+    runtime.merge_read_context(lane);
+    let items = items?;
     ensure_active_credential(runtime, generation, credential)?;
     parse_envelope(&items)?;
-    let (count, count_complete) = optional_success_response(
-        post(
-            runtime,
-            "/api/Front/Clockin/Clockin/getCount",
-            credential,
-            generation,
-            &[
-                ("classify_id", classify_id.to_string()),
-                ("user_id", credential.uid.to_string()),
-            ],
-        )
-        .await,
-    )?;
-    ensure_active_credential(runtime, generation, credential)?;
-    let (term, term_complete) = optional_success_response(
-        post(
-            runtime,
-            "/api/Front/Clockin/Term/get",
-            credential,
-            generation,
-            &[],
-        )
-        .await,
-    )?;
+    let (count, count_complete) = optional_success_response(count)?;
     ensure_active_credential(runtime, generation, credential)?;
     let mut overview = parse_overview(&classify, &items, &count, &term)?;
     let complete = overview_complete(count_complete, term_complete, &overview.summary);
