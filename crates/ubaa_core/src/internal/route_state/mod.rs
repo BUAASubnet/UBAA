@@ -2,6 +2,7 @@
 
 use crate::domain::CampusArea;
 pub(crate) use crate::domain::StudentKind;
+use crate::features::repair::read::RepairState;
 use crate::time::RealTimestamp;
 use std::time::Duration;
 
@@ -53,10 +54,18 @@ pub(crate) struct RouteFeatureState {
     pub(crate) ygdk: YgdkState,
     pub(crate) ihome: IhomeState,
     pub(crate) finance: CredentialState<FinanceCredential>,
+    repair: std::sync::Mutex<RepairState>,
+    pub(crate) meter_catalogs: crate::features::dormitory::MeterCatalogs,
     pub(crate) dormitory: CredentialState<DormitoryCredential>,
 }
 
 impl RouteFeatureState {
+    pub(crate) fn repair(&self) -> std::sync::MutexGuard<'_, RepairState> {
+        self.repair
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     pub(crate) fn lifecycle_generation(&self) -> u64 {
         *self.lifecycle_lock()
     }
@@ -234,6 +243,8 @@ impl RouteFeatureState {
         self.ihome.clear();
         self.finance.clear();
         self.dormitory.clear();
+        self.meter_catalogs.clear();
+        self.repair().clear();
     }
 }
 

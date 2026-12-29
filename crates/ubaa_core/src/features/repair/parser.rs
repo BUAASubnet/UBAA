@@ -507,7 +507,10 @@ fn parse_review_target(
 }
 
 pub(super) fn parse_list(html: &str, kind: RepairKind) -> Result<RepairPage> {
-    let document = Html::parse_document(html);
+    parse_list_document(&Html::parse_document(html), kind)
+}
+
+fn parse_list_document(document: &Html, kind: RepairKind) -> Result<RepairPage> {
     let tables: Vec<_> = document
         .select(&Selector::parse("#content_divList").unwrap())
         .flat_map(|container| container.select(&LIST_TABLE))
@@ -931,16 +934,36 @@ pub(super) fn normalize_content(value: &str) -> String {
         .to_owned()
 }
 
+pub(super) enum ListForm {
+    Ready(RepairPage),
+    Submit(Vec<(String, String)>),
+}
+
 pub(super) fn parse_list_form(
     html: &str,
     query: &RepairListQuery,
-) -> Result<Vec<(String, String)>> {
+    allow_ready_shortcut: bool,
+) -> Result<ListForm> {
     let document = Html::parse_document(html);
     let form = document.select(&FORM).next().ok_or_else(invalid_response)?;
     let (start, end, submit) = match query.kind {
         RepairKind::Repair => ("inpBeginDate", "inpEndDate", "ctl00$content$btnQuery"),
         RepairKind::Request => ("dtStart", "dtEnd", "ctl00$content$btnSubmit"),
     };
+    let date_matches = |name: &str, expected: &str| {
+        let mut inputs = form
+            .select(&INPUT)
+            .filter(|input| input.attr("name") == Some(name));
+        inputs.next().and_then(|input| input.attr("value")) == Some(expected)
+            && inputs.next().is_none()
+    };
+    if allow_ready_shortcut
+        && date_matches(start, &query.start)
+        && date_matches(end, &query.end)
+        && let Ok(page) = parse_list_document(&document, query.kind)
+    {
+        return Ok(ListForm::Ready(page));
+    }
     let controls = form_controls(form);
     if !controls.contains(start)
         || !controls.contains(end)
@@ -952,7 +975,7 @@ pub(super) fn parse_list_form(
     pairs.insert(start.into(), query.start.clone());
     pairs.insert(end.into(), query.end.clone());
     pairs.insert(submit.into(), "查询".into());
-    Ok(pairs.into_iter().collect())
+    Ok(ListForm::Submit(pairs.into_iter().collect()))
 }
 
 fn validate_form_hidden_names(hidden: &[(String, String)]) -> Result<()> {

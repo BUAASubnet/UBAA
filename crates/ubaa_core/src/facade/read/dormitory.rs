@@ -13,6 +13,8 @@ use crate::features::dormitory::MeterCacheUpdate;
 use crate::repository::{MemoryReadGeneration, MemoryResourceKey};
 use crate::time::RealTimestamp;
 
+// 电表绑定只取决于宿舍，两条路线共用同一个缓存范围。
+const METER_CACHE_ROUTE: ConnectionMode = ConnectionMode::Direct;
 const DORMITORY_METERS_MEMORY_DOMAIN: &str = "dormitory_meters";
 const DORMITORY_METERS_MEMORY_KEY: &str = "binding";
 
@@ -35,7 +37,7 @@ impl UbaaClient {
         // L2（本地加密 SQLite，30 天 TTL）：冷启动命中后回填 L1 内存缓存。
         let now_secs = chrono::Utc::now().timestamp();
         let scope = CacheScope {
-            route: ConnectionMode::Direct,
+            route: METER_CACHE_ROUTE,
             query: CacheQuery::DormitoryMeters,
         };
         let record = self
@@ -70,7 +72,6 @@ impl UbaaClient {
         &self,
         fence: Option<&crate::cache::ReadFence>,
         mem_gen: MemoryReadGeneration,
-        route: ConnectionMode,
         update: MeterCacheUpdate,
     ) {
         match update {
@@ -91,7 +92,7 @@ impl UbaaClient {
                 }
                 let _ = self.persist_read_cache(
                     fence,
-                    route,
+                    METER_CACHE_ROUTE,
                     CacheQuery::DormitoryMeters,
                     CachePayload::DormitoryMeters(binding),
                     CacheWriteMode::ReplaceComplete,
@@ -99,7 +100,7 @@ impl UbaaClient {
             }
             MeterCacheUpdate::Invalidate => {
                 let _ = self.repository.invalidate(
-                    route,
+                    METER_CACHE_ROUTE,
                     &[],
                     &[CacheQuery::DormitoryMeters],
                     &[DORMITORY_METERS_MEMORY_DOMAIN],
@@ -184,12 +185,7 @@ impl UbaaClient {
             .await
         );
         let routed = self.finish_routed(route, result)?;
-        self.apply_dormitory_meter_cache(
-            fence.as_ref(),
-            mem_gen,
-            routed.resolution.mode,
-            routed.data.cache,
-        );
+        self.apply_dormitory_meter_cache(fence.as_ref(), mem_gen, routed.data.cache);
         Ok(Routed {
             data: routed.data.read,
             resolution: routed.resolution,

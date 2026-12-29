@@ -352,7 +352,7 @@ fn selects_air_conditioning_and_lighting_for_normalized_room() {
         MeterSource::Shsd,
     )
     .unwrap();
-    let (selected, notice, error) = select_meters(&fixture_dormitory(), list);
+    let (selected, notice, error) = select_meters(&fixture_dormitory(), &list);
     assert_eq!(
         selected.iter().map(|v| v.id).collect::<Vec<_>>(),
         [101, 102]
@@ -393,7 +393,7 @@ fn disambiguates_shahe_wings_and_cleans_newline_in_address() {
             bed: "1号床".into(),
             bed_code: "fixture-bed-code".into(),
         };
-        let (selected, notice, error) = select_meters(&dorm, shahe_catalog.clone());
+        let (selected, notice, error) = select_meters(&dorm, &shahe_catalog);
         assert_eq!(
             selected.iter().map(|v| v.id).collect::<Vec<_>>(),
             expected_ids,
@@ -413,7 +413,7 @@ fn disambiguates_shahe_wings_and_cleans_newline_in_address() {
         bed: "1号床".into(),
         bed_code: "fixture-bed-code".into(),
     };
-    let (selected, notice, error) = select_meters(&dorm_newline, shahe_catalog.clone());
+    let (selected, notice, error) = select_meters(&dorm_newline, &shahe_catalog);
     assert_eq!(selected.len(), 2);
     assert_eq!(notice, Vec::<String>::new());
     assert!(error.is_none());
@@ -435,7 +435,7 @@ fn disambiguates_shahe_wings_and_cleans_newline_in_address() {
         bed: "1号床".into(),
         bed_code: "fixture-bed-code".into(),
     };
-    let (selected, _, error) = select_meters(&missing_wing, shahe_catalog.clone());
+    let (selected, _, error) = select_meters(&missing_wing, &shahe_catalog);
     assert_eq!(selected, Vec::new());
     assert_eq!(
         error.unwrap().diagnostic().reason.as_deref(),
@@ -452,7 +452,7 @@ fn disambiguates_shahe_wings_and_cleans_newline_in_address() {
         bed: "1号床".into(),
         bed_code: "fixture-bed-code".into(),
     };
-    let (selected, _, error) = select_meters(&contradictory, shahe_catalog);
+    let (selected, _, error) = select_meters(&contradictory, &shahe_catalog);
     assert_eq!(selected, Vec::new());
     assert_eq!(
         error.unwrap().diagnostic().reason.as_deref(),
@@ -475,7 +475,7 @@ fn ambiguous_meters_are_not_guessed() {
         MeterSource::Shsd,
     )
     .unwrap();
-    let (selected, notice, error) = select_meters(&no_wing_dorm, list);
+    let (selected, notice, error) = select_meters(&no_wing_dorm, &list);
     assert_eq!(selected, Vec::new());
     assert!(notice.iter().any(|text| text.contains("空调电表不唯一")));
     let error = error.expect("歧义匹配应产生结构化诊断错误");
@@ -497,7 +497,7 @@ fn ambiguous_meters_are_not_guessed() {
         MeterSource::Shsd,
     )
     .unwrap();
-    let (selected, notice, error) = select_meters(&fixture_dormitory(), both_ambiguous);
+    let (selected, notice, error) = select_meters(&fixture_dormitory(), &both_ambiguous);
     assert_eq!(selected, Vec::new());
     assert_eq!(
         notice,
@@ -928,6 +928,7 @@ async fn 公网入口电表接口302升级https并复用后续读数协议() {
         vec![
             "http://shsd.buaa.edu.cn/BuaaPay/Meter?id=101",
             "https://shsd.buaa.edu.cn/BuaaPay/Meter?id=101",
+            "http://shsd.buaa.edu.cn/BuaaPay/Meter?id=102",
             "https://shsd.buaa.edu.cn/BuaaPay/Meter?id=102",
         ]
     );
@@ -1160,7 +1161,7 @@ fn 目录地址末段与房号冲突时拒绝匹配防错表() {
         bed: "1号床".into(),
         bed_code: "fixture-bed-code".into(),
     };
-    let (selected, _, error) = select_meters(&shahe_dorm, shahe_rows);
+    let (selected, _, error) = select_meters(&shahe_dorm, &shahe_rows);
     assert_eq!(selected, Vec::new());
     assert_eq!(
         error.unwrap().diagnostic().reason.as_deref(),
@@ -1184,7 +1185,7 @@ fn 目录地址末段与房号冲突时拒绝匹配防错表() {
         bed: "1号床".into(),
         bed_code: "fixture-bed-code".into(),
     };
-    let (selected, _, error) = select_meters(&xyl_dorm, xyl_rows);
+    let (selected, _, error) = select_meters(&xyl_dorm, &xyl_rows);
     assert_eq!(selected, Vec::new());
     assert_eq!(
         error.unwrap().diagnostic().reason.as_deref(),
@@ -1290,8 +1291,8 @@ fn fixture_cached_binding() -> CachedDormitoryMeters {
 }
 
 #[tokio::test]
-async fn 命中绑定缓存跳过目录并复用https升级且故障分级回退() {
-    // 1. 命中有效绑定：0 次目录请求，首表升级 HTTPS 后次表直接复用，缓存标记为 Keep。
+async fn 命中绑定缓存跳过目录并校验https升级且故障分级回退() {
+    // 1. 命中有效绑定：0 次目录请求，并发读取的两块表各自校验 HTTPS 升级，缓存标记为 Keep。
     let binding = fixture_cached_binding();
     let (mut runtime, state, _root) = fixture_runtime(
         ConnectionMode::Direct,
@@ -1318,6 +1319,7 @@ async fn 命中绑定缓存跳过目录并复用https升级且故障分级回退
         vec![
             "http://shsd.buaa.edu.cn/BuaaPay/Meter?id=101",
             "https://shsd.buaa.edu.cn/BuaaPay/Meter?id=101",
+            "http://shsd.buaa.edu.cn/BuaaPay/Meter?id=102",
             "https://shsd.buaa.edu.cn/BuaaPay/Meter?id=102",
         ]
     );
@@ -1353,6 +1355,9 @@ async fn 命中绑定缓存跳过目录并复用https升级且故障分级回退
                 ..Scenario::default()
             },
         );
+        // 先填充路线目录，失效表号必须绕过这份热缓存。
+        super::snapshot(&mut runtime).await.unwrap();
+        state.lock().unwrap().requests.clear();
         let outcome = snapshot_read_with_cache(&mut runtime, Some(&outdated))
             .await
             .unwrap();
@@ -1422,13 +1427,14 @@ fn make_cached_dormitory_client(
     root: &std::path::Path,
     account: &str,
     state: Arc<Mutex<Scenario>>,
+    mode: ConnectionMode,
 ) -> crate::facade::UbaaClient {
     let client = crate::facade::UbaaClient::with_routing(
         mock_transport(state.clone()),
         mock_transport(state),
         FileSessionStore::new(root).unwrap(),
-        Some(ConnectionMode::Direct),
-        crate::connection::SystemGatewayProbe,
+        Some(mode),
+        crate::facade::testing::TestProbe::Never,
     )
     .unwrap();
     let cache = crate::facade::OfflineCache::open(
@@ -1468,7 +1474,8 @@ async fn 门面l1内存与l2本地缓存协同跳过全量目录且支持清理(
     let account = "0123456789abcdef0123456789abcdef";
 
     // 1. 首次读取：拉取 shsd + xylktsd 两个目录，并落盘写入 L1 + L2。
-    let client1 = make_cached_dormitory_client(&root, account, state.clone());
+    let client1 =
+        make_cached_dormitory_client(&root, account, state.clone(), ConnectionMode::Direct);
     let first = client1.dormitory_snapshot_read().await.unwrap();
     assert_eq!(first.data.snapshot.meters.len(), 2);
     assert_eq!(catalog_request_count(&state), 2);
@@ -1486,7 +1493,8 @@ async fn 门面l1内存与l2本地缓存协同跳过全量目录且支持清理(
 
     // 3. 重建客户端模拟冷启动（L2 本地 SQLite 命中并回填 L1）：0 次目录请求。
     drop(client1);
-    let client2 = make_cached_dormitory_client(&root, account, state.clone());
+    let client2 =
+        make_cached_dormitory_client(&root, account, state.clone(), ConnectionMode::Direct);
     let cold = client2.dormitory_snapshot().await.unwrap();
     assert_eq!(cold.data.meters.len(), 2);
     assert_eq!(catalog_request_count(&state), 2);
@@ -1570,7 +1578,8 @@ async fn 门面l2本地电表绑定遵循30天ttl() {
     let now = chrono::Utc::now().timestamp();
     // 1. 29 天 23 小时 59 分钟前写入：仍在 30 天 TTL 内，冷启动命中且 0 次目录请求。
     seed_at(now - DORMITORY_METERS_TTL_SECS + 60);
-    let client_fresh = make_cached_dormitory_client(&root, account, state.clone());
+    let client_fresh =
+        make_cached_dormitory_client(&root, account, state.clone(), ConnectionMode::Direct);
     assert_eq!(
         client_fresh
             .dormitory_snapshot()
@@ -1586,7 +1595,8 @@ async fn 门面l2本地电表绑定遵循30天ttl() {
 
     // 2. 30 天 1 分钟前写入：已过期，自动回源拉取 shsd + xylktsd 目录。
     seed_at(now - DORMITORY_METERS_TTL_SECS - 60);
-    let client_expired = make_cached_dormitory_client(&root, account, state.clone());
+    let client_expired =
+        make_cached_dormitory_client(&root, account, state.clone(), ConnectionMode::Direct);
     assert_eq!(
         client_expired
             .dormitory_snapshot()
@@ -1598,4 +1608,58 @@ async fn 门面l2本地电表绑定遵循30天ttl() {
         2
     );
     assert_eq!(catalog_request_count(&state), 2);
+}
+
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn webvpn写入电表绑定后冷启动复用同一份本地缓存() {
+    let mode = ConnectionMode::WebVpn;
+    let (_, state, root) = fixture_runtime(mode, Scenario::default());
+    let open = || {
+        make_cached_dormitory_client(
+            &root,
+            "0123456789abcdef0123456789abcdef",
+            state.clone(),
+            mode,
+        )
+    };
+    let client = open();
+    let first = client.dormitory_meters().await.unwrap();
+    assert_eq!(first.resolution.mode, mode);
+    let record = client
+        .read_cached_query(crate::cache::CacheQuery::DormitoryMeters)
+        .unwrap()
+        .unwrap();
+    assert_eq!(record.scope.route, ConnectionMode::Direct);
+    drop(client);
+    let cold = open().dormitory_meters().await.unwrap();
+    assert_eq!(cold.resolution.mode, mode);
+    assert_eq!(cold.data, first.data);
+    assert_eq!(catalog_request_count(&state), 1);
+}
+
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn 单表宿舍刷新复用双源目录并重新读取电量() {
+    let (mut runtime, state, _root) = fixture_runtime(
+        ConnectionMode::Direct,
+        Scenario {
+            dormitory_info_override: Some("学院路校区-本部-留学生公寓-1层-102-1号床"),
+            ..Scenario::default()
+        },
+    );
+    for _ in 0..2 {
+        assert_eq!(super::meters(&mut runtime).await.unwrap().meters.len(), 1);
+    }
+    assert_eq!(catalog_request_count(&state), 2);
+    assert_eq!(
+        state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .filter(|r| r.url.contains("/BuaaPay/Meter"))
+            .count(),
+        2
+    );
 }

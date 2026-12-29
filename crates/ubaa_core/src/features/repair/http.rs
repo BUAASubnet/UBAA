@@ -146,17 +146,26 @@ pub(super) fn validate_final_url(
     expected_path: &str,
     require_query_auth: bool,
 ) -> Result<Url> {
-    let raw = Url::parse(&response.final_url).map_err(|_| invalid_response())?;
+    validate_url(&response.final_url, mode, expected_path, require_query_auth)
+}
+
+fn validate_url(
+    raw_url: &str,
+    mode: ConnectionMode,
+    expected_path: &str,
+    require_query_auth: bool,
+) -> Result<Url> {
+    let raw = Url::parse(raw_url).map_err(|_| invalid_response())?;
     let raw_host = raw
         .host_str()
         .ok_or_else(invalid_response)?
         .to_ascii_lowercase();
     let direct = match mode {
         ConnectionMode::Direct => {
-            if raw_host != HOST || raw.scheme() != "https" {
+            if raw_host != HOST {
                 return Err(invalid_response());
             }
-            raw.clone()
+            raw
         }
         ConnectionMode::WebVpn => {
             if raw_host != "d.buaa.edu.cn"
@@ -165,10 +174,11 @@ pub(super) fn validate_final_url(
             {
                 return Err(invalid_response());
             }
-            decoded_direct_url(&response.final_url).ok_or_else(invalid_response)?
+            decoded_direct_url(raw_url).ok_or_else(invalid_response)?
         }
     };
-    if !direct.username().is_empty()
+    if direct.scheme() != "https"
+        || !direct.username().is_empty()
         || direct.password().is_some()
         || direct.port().is_some()
         || direct.fragment().is_some()
@@ -211,9 +221,37 @@ pub(super) fn validate_entry_url(response: &HttpResponse, mode: ConnectionMode) 
 }
 
 pub(super) async fn fresh_entry(runtime: &mut ClientRuntime) -> Result<String> {
+    use crate::features::http;
+    http::require_session(runtime)?;
     let request_url = runtime.url(ENTRY_URL)?;
-    let response =
-        super::super::http::get_with_redirects(runtime, request_url, &[], "repair").await?;
+    let mut response = runtime.request(HttpRequest::get(&request_url)).await?;
+    if (300..400).contains(&response.status) {
+        http::check_primary_auth(runtime, &response, &request_url)?;
+        let location = response
+            .header_first("location")
+            .ok_or_else(invalid_response)?;
+        let next = http::resolve_feature_redirect(
+            &response.final_url,
+            location,
+            runtime.mode(),
+            "repair",
+        )?;
+        // 只截取热会话入口的首跳。SSO、票据交换和其他参数仍走完整导航。
+        if response.status == 302
+            && response.final_url == request_url
+            && let Ok(target) = validate_url(&next, runtime.mode(), ENTRY_PATH, false)
+        {
+            let mut pairs = target.query_pairs();
+            if let Some((key, value)) = pairs.next()
+                && key == "pn"
+                && is_valid_pn(&value)
+                && pairs.next().is_none()
+            {
+                return Ok(value.into_owned());
+            }
+        }
+        response = http::get_with_redirects(runtime, next, &[], "repair").await?;
+    }
     check_read_status(runtime, &response)?;
     let direct = validate_entry_url(&response, runtime.mode())?;
     let mut pn = None;

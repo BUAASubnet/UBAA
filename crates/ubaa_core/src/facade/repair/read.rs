@@ -1,4 +1,3 @@
-use crate::auth::tree::SubsystemKind;
 use crate::domain::{
     ReadonlyFeature, RepairAppointmentForm, RepairDetail, RepairImage, RepairListQuery,
     RepairOption, RepairPage, RepairRequestForm, RepairReviewTarget, RepairReviewView,
@@ -14,11 +13,6 @@ impl UbaaClient {
     /// # Errors
     /// 查询参数、路线、认证或页面结构不可用时返回带路线的错误。
     pub async fn repair_list(&self, query: RepairListQuery) -> RoutedResult<RepairPage> {
-        let _l2 = self
-            .auth_tree
-            .subsystem_gate(SubsystemKind::Repair)
-            .lock()
-            .await;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Repair))
             .await?;
@@ -40,11 +34,6 @@ impl UbaaClient {
         bill_id: String,
         bill_no: String,
     ) -> RoutedResult<RepairDetail> {
-        let _l2 = self
-            .auth_tree
-            .subsystem_gate(SubsystemKind::Repair)
-            .lock()
-            .await;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Repair))
             .await?;
@@ -73,11 +62,6 @@ impl UbaaClient {
         bill_no: String,
         file_id: String,
     ) -> RoutedResult<RepairImage> {
-        let _l2 = self
-            .auth_tree
-            .subsystem_gate(SubsystemKind::Repair)
-            .lock()
-            .await;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Repair))
             .await?;
@@ -101,11 +85,6 @@ impl UbaaClient {
     /// # Errors
     /// 路线、认证或目录结构不可用时返回带路线的错误。
     pub async fn repair_campuses(&self) -> RoutedResult<Vec<RepairOption>> {
-        let _l2 = self
-            .auth_tree
-            .subsystem_gate(SubsystemKind::Repair)
-            .lock()
-            .await;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Repair))
             .await?;
@@ -122,11 +101,6 @@ impl UbaaClient {
     /// # Errors
     /// 校区标识、路线、认证或目录结构不可用时返回带路线的错误。
     pub async fn repair_communities(&self, org_id: String) -> RoutedResult<Vec<RepairOption>> {
-        let _l2 = self
-            .auth_tree
-            .subsystem_gate(SubsystemKind::Repair)
-            .lock()
-            .await;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Repair))
             .await?;
@@ -147,11 +121,6 @@ impl UbaaClient {
         org_id: String,
         community_id: String,
     ) -> RoutedResult<Vec<RepairOption>> {
-        let _l2 = self
-            .auth_tree
-            .subsystem_gate(SubsystemKind::Repair)
-            .lock()
-            .await;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Repair))
             .await?;
@@ -173,11 +142,6 @@ impl UbaaClient {
     /// # Errors
     /// 路线、认证或表单结构不可用时返回带路线的错误。
     pub async fn repair_request_form(&self) -> RoutedResult<RepairRequestForm> {
-        let _l2 = self
-            .auth_tree
-            .subsystem_gate(SubsystemKind::Repair)
-            .lock()
-            .await;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Repair))
             .await?;
@@ -194,11 +158,6 @@ impl UbaaClient {
     /// # Errors
     /// 路线、认证或表单结构不可用时返回带路线的错误。
     pub async fn repair_repair_form(&self) -> RoutedResult<RepairAppointmentForm> {
-        let _l2 = self
-            .auth_tree
-            .subsystem_gate(SubsystemKind::Repair)
-            .lock()
-            .await;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Repair))
             .await?;
@@ -219,11 +178,6 @@ impl UbaaClient {
         query: RepairListQuery,
         target: RepairReviewTarget,
     ) -> RoutedResult<RepairReviewView> {
-        let _l2 = self
-            .auth_tree
-            .subsystem_gate(SubsystemKind::Repair)
-            .lock()
-            .await;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Repair))
             .await?;
