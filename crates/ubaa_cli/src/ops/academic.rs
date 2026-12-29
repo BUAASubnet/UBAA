@@ -16,31 +16,34 @@ type Output<T> = Result<OpSuccess<T>, OpError>;
 
 pub fn register(r: &mut OpRegistry) {
     define_op!(r;
-        schedule.terms, ["schedule", "terms"], "查询课表学期", SchoolRead, false, Some(RecoveryTarget::Schedule), schedule_terms;
-        schedule.weeks, ["schedule", "weeks"], "查询学期教学周", SchoolRead, false, Some(RecoveryTarget::Schedule), schedule_weeks;
+        schedule.terms, ["schedule", "terms"], "查课表学期，selected 标记当前选中项", SchoolRead, false, Some(RecoveryTarget::Schedule), schedule_terms;
+        schedule.weeks, ["schedule", "weeks"], "按学期查教学周及起止日期，再查周课表", SchoolRead, false, Some(RecoveryTarget::Schedule), schedule_weeks;
         schedule.week, ["schedule", "week"], "查询指定教学周课表", SchoolRead, false, Some(RecoveryTarget::Schedule), schedule_week;
         schedule.today, ["schedule", "today"], "查询今日课表", SchoolRead, false, Some(RecoveryTarget::Schedule), schedule_today;
         schedule.import, ["schedule", "import"], "导入完整学期课表并更新本机缓存", SchoolRead, false, Some(RecoveryTarget::Schedule), schedule_import, writes_local;
         exam.terms, ["exam", "terms"], "查询考试系统学期", SchoolRead, false, Some(RecoveryTarget::Exam), exam_terms;
         exam.list, ["exam", "list"], "查询学期考试安排", SchoolRead, false, Some(RecoveryTarget::Exam), exam_list;
-        grades.overview, ["grades", "overview"], "查询学段和研究生历史成绩", SchoolRead, false, Some(RecoveryTarget::Grades), grades_overview;
+        grades.overview, ["grades", "overview"], "查学段和研究生历史成绩，本科按学期查 grades_list", SchoolRead, false, Some(RecoveryTarget::Grades), grades_overview;
         grades.list, ["grades", "list"], "查询指定学期成绩", SchoolRead, false, Some(RecoveryTarget::Grades), grades_list;
-        grades.summary, ["grades", "summary"], "汇总单学期或全部学期的绩点与学分", SchoolRead, false, Some(RecoveryTarget::Grades), grades_summary;
+        grades.summary, ["grades", "summary"], "汇总单学期或全部学期的绩点（GPA）和学分", SchoolRead, false, Some(RecoveryTarget::Grades), grades_summary;
         grades.baseline.get, ["grades", "baseline", "get"], "读取本机成绩基线", LocalRead, false, None, baseline_get;
         grades.baseline.update, ["grades", "baseline", "update"], "保存本机成绩基线并返回旧值", LocalWrite, false, None, baseline_update;
-        classroom.search, ["classroom", "search"], "按校区、日期、教学楼和连续节次查询空教室", SchoolRead, false, Some(RecoveryTarget::Classroom), classroom_search;
+        classroom.search, ["classroom", "search"], "查询指定日期、校区和楼栋内连续各节都空闲的教室", SchoolRead, false, Some(RecoveryTarget::Classroom), classroom_search;
     );
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct TermInput {
+    /// 学期代码 `itemCode`，考试取 `exam_terms`，课表和本科成绩取 `schedule_terms`。
     term: String,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct WeekInput {
+    /// 取 `schedule_terms` 的 `itemCode`。
     term: String,
+    /// 取该学期 `schedule_weeks` 的 `serialNumber`。
     week: i32,
 }
 
@@ -124,6 +127,7 @@ async fn schedule_import(ctx: Context, input: TermInput) -> Output<SemesterSched
 struct SummaryInput {
     /// 学期代码或名称。省略时本科使用当前学期，研究生使用全部历史学期。
     term: Option<String>,
+    /// 汇总全部学期，不能同时传 `term`。
     #[serde(default)]
     all_terms: bool,
 }
@@ -238,25 +242,35 @@ async fn grades_summary(ctx: Context, input: SummaryInput) -> Output<GradeSummar
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct BaselineGet {
+    /// 成绩基线所属路线，读写保持一致。
     route: ConnectionMode,
+    /// 基线对应的学期代码。
     term: String,
+    /// 成绩对应学段。
     degree: Option<GradeBaselineDegree>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ScoreEntry {
+    /// 可跨次比较的稳定成绩标识。
     key: String,
+    /// 课程名。
     course_name: Option<String>,
+    /// 课程代码。
     course_code: Option<String>,
+    /// 成绩原文，可含非数字等级。
     score: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Baseline {
+    /// 学期代码。
     term_code: String,
+    /// 对应的学期名称。
     term_name: String,
+    /// 该学期的成绩条目。
     scores: Vec<ScoreEntry>,
 }
 
@@ -301,8 +315,11 @@ impl From<Baseline> for CachedGradeScoreBaseline {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct BaselineUpdate {
+    /// 成绩基线所属路线，读写保持一致。
     route: ConnectionMode,
+    /// 将要保存的完整学期基线。
     latest: Baseline,
+    /// 成绩对应学段。
     degree: Option<GradeBaselineDegree>,
 }
 
@@ -327,11 +344,15 @@ async fn baseline_update(ctx: Context, input: BaselineUpdate) -> Output<Option<B
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ClassroomInput {
+    /// 学院路 1，沙河 2，杭州 3。
     campus: i32,
+    /// 查询日期 YYYY-MM-DD。
     date: String,
+    /// 按教学楼名称子串过滤。
     building: Option<String>,
     /// 起止节次均包含在内。只给出一端时，仅筛选该节。
     section_start: Option<u16>,
+    /// 节次为 1 到 14，结束不得早于开始。
     section_end: Option<u16>,
 }
 

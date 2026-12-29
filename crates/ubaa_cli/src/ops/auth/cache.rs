@@ -41,7 +41,9 @@ pub(super) async fn read(ctx: Context, input: Read) -> Output<Option<Record>> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Invalidate {
+    /// 失效范围所属的缓存路线。
     route: ConnectionMode,
+    /// 仅使指定业务范围的缓存失效。
     scope: Scope,
 }
 #[derive(Deserialize, JsonSchema)]

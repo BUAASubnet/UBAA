@@ -27,22 +27,22 @@ type Output<T> = Result<OpSuccess<T>, OpError>;
 
 pub fn register(r: &mut OpRegistry) {
     define_op!(r;
-        agenda.list, ["agenda", "list"], "列出起始日到结束日前一天的日程，可合并学校缓存", LocalRead, false, None, list;
+        agenda.list, ["agenda", "list"], "按日期列日程，核对 sources 中的状态与缺失范围", LocalRead, false, None, list;
         agenda.show, ["agenda", "show"], "读取一条本机日程及其系列信息", LocalRead, false, None, show;
         agenda.unsynced, ["agenda", "unsynced"], "统计未同步的本机记录", LocalRead, false, None, unsynced;
-        agenda.free_slots, ["agenda", "free-slots"], "按校园时间查找每日空档，结束日期不含在内", LocalRead, false, None, free_slots;
+        agenda.free_slots, ["agenda", "free-slots"], "按已知时段和全天事项算空档，检查 sources 的 state 和 missing_scopes", LocalRead, false, None, free_slots;
         agenda.create, ["agenda", "create"], "创建本机事件或任务，时间使用带偏移的RFC3339格式", LocalWrite, false, None, create;
-        agenda.edit, ["agenda", "edit"], "按范围替换日程草稿，at为原始发生时间", LocalWrite, false, None, edit;
+        agenda.edit, ["agenda", "edit"], "按范围完整替换本机日程，先查 agenda_show 保留未改字段", LocalWrite, false, None, edit;
         agenda.delete, ["agenda", "delete"], "删除单次、从本次起或整个系列", LocalWrite, true, None, delete;
         agenda.complete, ["agenda", "complete"], "标记完成，有日期的事项需指定原始发生时间", LocalWrite, false, None, complete;
         agenda.reopen, ["agenda", "reopen"], "重新打开日程，有日期的事项需指定原始发生时间", LocalWrite, false, None, reopen;
         agenda.overlay.get, ["agenda", "overlay", "get"], "读取学校事项的本机覆盖值", LocalRead, false, None, overlay_get;
-        agenda.overlay.set, ["agenda", "overlay", "set"], "更新学校事项的完成状态、隐藏状态或备注", LocalWrite, false, None, overlay_set;
+        agenda.overlay.set, ["agenda", "overlay", "set"], "仅覆盖学校事项的本机完成状态、可见性或备注", LocalWrite, false, None, overlay_set;
         agenda.overlay.clear, ["agenda", "overlay", "clear"], "清除学校事项的本机覆盖值", LocalWrite, true, None, overlay_clear;
         agenda.clear, ["agenda", "clear"], "清除全部本机日程和覆盖值，包括未同步记录", LocalWrite, true, None, clear;
-        agenda.export, ["agenda", "export"], "导出日程为ICS文件或直接返回文本，结束日期不含在内", LocalWrite, false, None, export;
+        agenda.export, ["agenda", "export"], "导出 ICS 文件或文本，学校缓存不支持限定来源", LocalWrite, false, None, export;
         agenda.sync.pull, ["agenda", "sync", "pull"], "从云盘拉取日程并合并到本机", SchoolWrite, false, None, pull;
-        agenda.sync.push, ["agenda", "sync", "push"], "向云盘推送日程", SchoolWrite, true, None, push;
+        agenda.sync.push, ["agenda", "sync", "push"], "向云盘推送日程，云端已变化时先拉取合并", SchoolWrite, true, None, push;
         agenda.sync.create, ["agenda", "sync", "create"], "在云盘创建日程同步文件", SchoolWrite, true, None, sync_create;
     );
 }
@@ -58,8 +58,11 @@ type Timestamp = DateTime<FixedOffset>;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Ygdk {
+    /// 纳入阳光打卡。
     enabled: bool,
+    /// 标记本周已完成。
     week_done: bool,
+    /// 标记本学期已完成。
     term_done: bool,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -67,15 +70,21 @@ struct Ygdk {
 struct SchoolCache {
     /// 限定日程查询和空档计算使用的学校来源。
     sources: Option<Vec<ReadonlyFeature>>,
+    /// 阳光打卡提醒设置。
     ygdk: Option<Ygdk>,
+    /// 学校缓存所属路线。
     route: ConnectionMode,
+    /// 缓存对应的学期代码。
     term: String,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Range {
+    /// 起始日 YYYY-MM-DD，包含当天。
     from: NaiveDate,
+    /// 结束日 YYYY-MM-DD，不含当天，跨度 1 至 3660 天。
     to: NaiveDate,
+    /// 传入后合并指定路线和学期的学校缓存，省略只查本机。
     school_cache: Option<SchoolCache>,
 }
 impl Range {
@@ -130,9 +139,11 @@ impl Range {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct List {
+    /// 与 `school_cache.sources` 只能指定一处。
     sources: Option<Vec<ReadonlyFeature>>,
     #[serde(flatten)]
     range: Range,
+    /// 纳入已隐藏事项。
     #[serde(default)]
     include_hidden: bool,
 }
@@ -299,10 +310,13 @@ const fn half_hour() -> u32 {
 struct FreeSlots {
     #[serde(flatten)]
     range: Range,
+    /// 每日开始 HH:mm，校园时间。
     #[serde(default = "morning")]
     day_start: String,
+    /// 每日结束 HH:mm，须晚于开始。
     #[serde(default = "evening")]
     day_end: String,
+    /// 保留空档的最短分钟数，须大于 0。
     #[serde(default = "half_hour")]
     min_duration_minutes: u32,
 }
@@ -376,6 +390,7 @@ async fn free_slots(ctx: Context, input: FreeSlots) -> Output<Slots> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Id {
+    /// 本机事项的 `id`，列表中取 `item.item_id`。
     id: Uuid,
 }
 async fn show(ctx: Context, input: Id) -> Output<Option<AgendaItem>> {
@@ -393,19 +408,32 @@ async fn unsynced(ctx: Context, _: Empty) -> Output<Unsynced> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Draft {
+    /// 事件需 `start` 和 `end`，任务日期仅用可选的 `due`。
     kind: AgendaKind,
+    /// 非空标题，最多 4096 字节。
     title: String,
+    /// 事项地点。
     location: Option<String>,
+    /// 本机备注。
     notes: Option<String>,
+    /// 事项颜色。
     color: Option<String>,
+    /// 事件开始，带偏移的 RFC 3339，精确到秒。
     start: Option<Timestamp>,
+    /// 事件结束须晚于开始，格式同 `start`。
     end: Option<Timestamp>,
+    /// 全天事件起止均为校园时间零点，不含结束日。
     #[serde(default)]
     all_day: bool,
+    /// 任务截止时间，带偏移的 RFC 3339，精确到秒。
     due: Option<Timestamp>,
+    /// 关联课程标识。
     course_key: Option<String>,
+    /// 关联课程名称。
     course_name: Option<String>,
+    /// RFC 5545 重复规则正文，省略 RRULE 前缀。
     rrule: Option<String>,
+    /// 排除的原始发生时间列表。
     exdates: Option<Vec<Timestamp>>,
 }
 impl Draft {
@@ -454,8 +482,11 @@ impl From<Scope> for AgendaEditScope {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Edit {
+    /// 本机事项的 `id`，列表中取 `item.item_id`。
     id: Uuid,
+    /// 仅本次、从本次起或整个系列。
     scope: Scope,
+    /// 原始发生时间，移动后仍用原值，带偏移的 RFC 3339。
     at: Option<Timestamp>,
     #[serde(flatten)]
     draft: Draft,
@@ -495,8 +526,11 @@ async fn edit(ctx: Context, input: Edit) -> Output<Edited> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Delete {
+    /// 本机事项的 `id`，列表中取 `item.item_id`。
     id: Uuid,
+    /// 仅本次、从本次起或整个系列。
     scope: Scope,
+    /// 原始发生时间，移动后仍用原值，带偏移的 RFC 3339。
     at: Option<Timestamp>,
 }
 async fn delete(ctx: Context, input: Delete) -> Output<()> {
@@ -511,7 +545,9 @@ async fn delete(ctx: Context, input: Delete) -> Output<()> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Completion {
+    /// 本机事项的 `id`，列表中取 `item.item_id`。
     id: Uuid,
+    /// 原始发生时间，移动后仍用原值，带偏移的 RFC 3339。
     at: Option<Timestamp>,
 }
 async fn completion(
@@ -533,7 +569,9 @@ async fn reopen(ctx: Context, input: Completion) -> Output<Option<AgendaItem>> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Key {
+    /// 学校事项 `item.key` 的来源。
     source: String,
+    /// 同一 `key` 中的上游事项标识。
     upstream_id: String,
 }
 impl From<Key> for SchoolAgendaKey {
@@ -556,7 +594,9 @@ enum Override {
 struct SetOverlay {
     #[serde(flatten)]
     key: Key,
+    /// 本机完成状态，`inherit` 恢复跟随学校。
     completion: Option<Override>,
+    /// 仅在本机隐藏或显示。
     hidden: Option<bool>,
     /// 空字符串清除备注。
     note: Option<String>,
@@ -617,11 +657,15 @@ async fn clear(ctx: Context, _: Empty) -> Output<Cleared> {
 struct Export {
     #[serde(flatten)]
     range: Range,
+    /// 纳入已隐藏事项。
     #[serde(default)]
     include_hidden: bool,
+    /// 排除已完成事项。
     #[serde(default)]
     exclude_completed: bool,
+    /// 本机 ICS 保存路径，省略则返回文本。
     output_path: Option<PathBuf>,
+    /// 允许覆盖已有普通文件。
     #[serde(default)]
     overwrite: bool,
 }

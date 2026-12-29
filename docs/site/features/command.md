@@ -55,6 +55,18 @@ ubaa-cli agenda export --from 2026-11-01 --to 2026-11-08 --output-path ./agenda.
 
 **MCP 客户端能执行与命令行相同的全部读写操作。** 例如，`ubaa_schedule_terms` 查询课表学期，`ubaa_mail_send` 直接发信。UBAA 不提供分域授权或写入前的二次确认。客户端可能把结果发给外部服务，接入前请检查客户端的工具调用和数据发送设置。
 
+同一个项目只需配置一次服务。接入后，可让助手用 `ubaa_auth_status` 和空参数 `{}` 查询登录状态，查看 `structuredContent.data.logged_in`。命令模式与图形界面的登录状态彼此独立。
+
+支持 Code Mode 的客户端可以在本地串联查询、筛选和汇总，只把需要的结果交给模型。普通客户端仍可逐项调用。每个工具的审批方式由客户端决定。
+
+### 让助手查询图书馆座位
+
+可以直接告诉助手日期、时间、地点和允许的操作范围。例如「帮我查明天上午学院路图书馆一层的座位，只列出可选时段和最多五个座号，先不要预约」。
+
+1. 用 `ubaa_libbook_libraries` 和 `ubaa_libbook_areas` 逐级定位图书馆、楼层和区域。用 `ubaa_libbook_area_schedule` 匹配日期和时段，再用 `ubaa_libbook_seats` 查座位。
+2. 只选择 `reserveEligibility` 为 `allowed` 且 `reserveTarget` 匹配座位 ID 的座位。调用 `ubaa_libbook_reserve_preflight` 时，`segment` 用所选时段的 ID，`seat_id` 用座位 ID。**预检不锁座。**
+3. 用户确认后，以相同参数调用一次 `ubaa_libbook_reserve`，可把预检的 `meta.resolved_route` 传给 `expected_route`。核对 `data.success` 和 `data.message`。提交结果不明时只用 `ubaa_libbook_bookings` 分页核对日期、时段、区域、座号和状态，暂未查到也不要自动重发。
+
 ## 修改与脚本调用
 
 运行 `ubaa-cli schema` 可离线查看 CLI JSON Schema v29 和全部核心读写操作。用操作 ID 或 MCP 工具名查看单项输入、输出和命令路径。

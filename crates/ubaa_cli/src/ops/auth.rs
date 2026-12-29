@@ -15,18 +15,18 @@ use ubaa_core::facade::{
 pub fn register(r: &mut OpRegistry) {
     define_op!(r;
         auth.login, ["auth", "login"], "双路线登录，默认切号时清除原账号本机数据", Auth, true, None, login;
-        auth.status, ["auth", "status"], "查询当前登录状态和双路线认证结果", SchoolReadNoRetry, false, None, status;
+        auth.status, ["auth", "status"], "查 UBAA 登录状态 logged_in 和双路线认证结果，与图形端独立", SchoolReadNoRetry, false, None, status;
         auth.logout, ["auth", "logout"], "退出账号，可同时清除本机数据", Auth, true, None, logout;
         auth.reauth_ibuaa, ["auth", "reauth-ibuaa"], "重新认证当前账号的 i 北航会话", Auth, true, None, reauth;
-        auth.interactive.prepare, ["auth", "interactive", "prepare"], "准备交互登录，返回会话标识和两条路线的验证码", Auth, false, None, interactive::prepare;
-        auth.interactive.refresh_captcha, ["auth", "interactive", "refresh-captcha"], "刷新指定路线验证码", Auth, false, None, interactive::refresh;
-        auth.interactive.submit, ["auth", "interactive", "submit"], "提交密码和验证码，双路线就绪时自动登记账号", Auth, true, None, interactive::submit;
+        auth.interactive.prepare, ["auth", "interactive", "prepare"], "发起交互登录，保存 session_id 和各路线验证码版本", Auth, false, None, interactive::prepare;
+        auth.interactive.refresh_captcha, ["auth", "interactive", "refresh-captcha"], "刷新指定路线的验证码，旧版本失效", Auth, false, None, interactive::refresh;
+        auth.interactive.submit, ["auth", "interactive", "submit"], "提交密码和验证码，检查 registered，单路线就绪时可继续登录", Auth, true, None, interactive::submit;
         auth.interactive.continue, ["auth", "interactive", "continue"], "选择已就绪路线完成交互登录并登记账号", Auth, true, None, interactive::finish;
         auth.interactive.cancel, ["auth", "interactive", "cancel"], "取消并丢弃交互登录", Auth, true, None, interactive::cancel;
         user.show, ["user", "show"], "读取用户中心资料", SchoolRead, false, Some(RecoveryTarget::User), user;
         account.scope, ["account", "scope"], "查询当前账号的学段和校区", LocalRead, false, None, scope;
         account.set_campus, ["account", "set-campus"], "保存当前账号的校区偏好", LocalWrite, false, None, set_campus;
-        cache.read, ["cache","read"], "按精确查询离线读取最近缓存及其来源", LocalRead, false, None, cache::read;
+        cache.read, ["cache","read"], "离线查缓存，核对来源、时间和完整度", LocalRead, false, None, cache::read;
         cache.invalidate, ["cache","invalidate"], "按业务范围使本机缓存失效", LocalWrite, true, None, cache::invalidate;
         cache.usage, ["cache", "usage"], "读取业务缓存用量", LocalRead, false, None, usage;
         cache.clear, ["cache", "clear"], "清除业务缓存，可同时清理业务会话", LocalWrite, true, None, clear;
@@ -45,8 +45,11 @@ const fn default_clear() -> bool {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Login {
+    /// 统一认证账号。
     username: String,
+    /// 统一认证密码，勿记录或回显。
     password: String,
+    /// 切换账号时清除原账号本机数据，默认开启。
     #[serde(default = "default_clear")]
     clear_previous: bool,
 }
@@ -129,6 +132,7 @@ async fn status(ctx: Context, _: Empty) -> Output<Status> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Logout {
+    /// 同时清除本机账号数据，默认保留。
     #[serde(default)]
     clear_data: bool,
 }
@@ -152,7 +156,9 @@ async fn logout(ctx: Context, input: Logout) -> Output<()> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Reauth {
+    /// 当前已登录账号。
     username: String,
+    /// 统一认证密码，勿记录或回显。
     password: String,
 }
 async fn reauth(ctx: Context, input: Reauth) -> Output<()> {
@@ -184,6 +190,7 @@ struct ScopeSchema {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SetCampus {
+    /// 本机使用的校区偏好。
     #[schemars(with = "Campus")]
     campus: CampusPreference,
 }
@@ -231,6 +238,7 @@ async fn usage(ctx: Context, _: Empty) -> Output<Usage> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Clear {
+    /// 同时清理业务会话。
     #[serde(default)]
     include_business_session: bool,
 }
