@@ -7,9 +7,9 @@
 - 入口为 `GET https://repair.buaa.edu.cn/Buaa/BuaaIndex.aspx`。未登录时经 `sso.buaa.edu.cn` 认证，登录后的业务 URL 同时携带 `source=autologin` 与服务端动态下发的 `pn`。业务入口缺少 `source=autologin` 会返回“请先进行客户认证！”。
 - 随手拍支持现有 Auto、Direct 与 WebVPN 路由。WebVPN 使用真实网关 `https://d.buaa.edu.cn`；进入 WebVPN 时由 Core 对 `repair.buaa.edu.cn` 业务 URL 使用既有包装规则，读取响应再按相同规则归一化并校验 host、path 与查询参数。
 - `pn` 不进入路线状态、SQLite、Bridge DTO、诊断或日志。每次读取和写入前都 fresh GET 入口页并仅在本次操作内存中保存它；L1 重认证或路线回退后必须从头重新进入入口，不能复用旧 `pn`。
-- 列表读取使用 fresh WebForms 表单 POST。报修筛选字段为 `inpBeginDate`、`inpEndDate`（`yyyy-MM`）及 `ctl00$content$btnQuery=查询`；咨询及诉求为 `dtStart`、`dtEnd`（`yyyy-MM-dd`，范围不超过 12 个月）及 `ctl00$content$btnSubmit=查询`。只提交同一表单中实际存在的隐藏字段、日期和对应查询按钮，不提交切房、下载等按钮。
+- 列表读取默认使用 fresh WebForms 表单 POST；**只读**查询时若 `GET` 列表页的日期输入框默认值已与请求范围完全一致且列表结构解析成功，可直接返回 `GET` 结果，避免冗余 POST；写入前基线、写后回读与提交评价前的目标复核仍强制执行 fresh POST。报修筛选字段为 `inpBeginDate`、`inpEndDate`（`yyyy-MM`）及 `ctl00$content$btnQuery=查询`；咨询及诉求为 `dtStart`、`dtEnd`（`yyyy-MM-dd`，范围不超过 12 个月）及 `ctl00$content$btnSubmit=查询`。只提交同一表单中实际存在的隐藏字段、日期和对应查询按钮，不提交切房、下载等按钮。
 - 新建表单只从目标 `<form>` 收集未禁用的隐藏字段，并按已观察的 WebForms 字段白名单提交，不把任意隐藏字段或地址目录编号当作上游字段。报修预约允许不选；若选择，`inpDate` 与 `ctl00$content$ddlTime` 必须成对提交，日期取页面脚本给出的范围（今天至今天后 3 天），时间为 `HH:mm`，选择今天时不得早于当前上海分钟。房屋隐藏字段只原样保留 fresh 页面下发的值，不写入校区目录中的社区编号；页面出现真实 `ddlHouse` 目录时的行为尚未观察，发送前拒绝。
-- 详情、照片和评价目标必须先用相同筛选条件 fresh 读取列表重新解析，不从调用方字符串任意拼业务 URL。错误 `c=` 的评价页不能解释为“不存在”或“未评价”。
+- 详情、照片和评价目标不得从调用方字符串任意拼业务 URL：同一账号、同一路线及认证代次内，只读详情、照片和评价可在 10 分钟 TTL 内复用最近一次成功解析的列表目标（登出、切号、重认证、路线变更及写入后清空）；未命中或过期时仍用相同筛选条件 fresh 读取列表重新解析；写入前仍强制 fresh 列表校验。错误 `c=` 的评价页不能解释为“不存在”或“未评价”。
 - 写操作均走现有 `CommandExecutor`、`WriteCommandSpec` 与 `SubsystemKind::Repair`，绑定调用方确认的 `expected_route`，一次只发送一个 POST。发送前失败可重新执行整条命令；一旦 POST 已发出，任何超时、网络错误、非预期状态、重定向或结构歧义都转为 `OutcomeUnknown`，不得自动重试或切换路线。
 - 创建成功只认写后 fresh 列表与提交前基线的唯一新增匹配；评价成功只认同一评价 URL 的 fresh 只读回读与提交分数、内容一致。无法安全确认时返回 `OutcomeUnknown`，UI 在刷新核对前阻止重复提交。随手拍列表和详情只保存在页面状态，不接入全局资源槽；写操作使用 `WriteCacheEffect::Preserve`，由页面在关闭新建或评价页后重新只读拉取列表，不发布无效的全局 `repair` 刷新事件。
 - 照片处理复用 Core 图片管线：真实解码 JPEG/PNG、应用 EXIF 方向、扁平化透明通道、最长边缩到 1500 px、按 JPEG quality 60 重编码，再写成 `data:image/jpeg;base64,...`，多张以 `|||` 连接。9 张、单张 10 MiB、总计 24 MiB 及仅 JPEG/PNG 都是 **UBAA 产品/安全限制**，不是学校限制；当前不为 BMP 增加支持。
@@ -71,6 +71,15 @@
 - 发送后禁止重试、切路线或跟随重定向。超时、网络错误、非预期状态、跳转、认证页、结构歧义与缺失回读都返回 `OutcomeUnknown`。
 - 报修创建仅在 fresh 列表相对提交前基线恰好新增一条可匹配记录时成功；咨询及诉求虽然已观测非空列表字段结构，但缺少可安全匹配的详情入口，发送后保持未知。
 - 评价仅在 fresh GET 证明提交控件消失、只读状态成立且三项评分和内容与提交一致时成功；invalid `c=` 不参与状态推断。
+
+### 2026-12-29：热入口 302 `pn`、默认月只读直出与目标缓存复验
+
+维护者授权后，使用真实账号在 Direct 与 WebVPN 双路线完成了只读性能对照与实测复验：
+
+- **上游按命中记录数线性耗时**：Direct 实测 `POST /Buaa/FwList.aspx` 在 0 条记录时约 123–268 ms，1 条约 1.82–2.36 s，2 条约 3.43 s，3 条约 4.85–5.36 s；单条 `ProcessInfo.aspx` 约 1.77–2.21 s。
+- **热入口 302 `pn` 短路**：已建立 `repair.buaa.edu.cn` 会话后，`GET /Buaa/BuaaIndex.aspx` 返回 302 并在合法的同源 `BuaaIndex.aspx?pn=<opaque>` 重定向目标中直接携带 `pn`。实测在 Direct 与 WebVPN 双路线上，直接提取该已校验 302 的 `pn` 后，后续 `FwList.aspx`、`ProcessInfo.aspx`、`comment.aspx`、`GetBuaaOrg`、`fwsq.aspx` 均正常返回 200 且解析通过（冷会话经 SSO 跳转仍完整跟随重定向）。
+- **只读默认月直出与写链保守策略**：当只读查询范围与 `GET FwList.aspx` 表单默认日期一致时直接解析 `GET` 页，Direct / WebVPN 均通过；所有写前基线、写后回读与评价提交前校验保持强制 fresh POST。
+- **只读目标会话内复用**：列表成功后在当前路线 `RepairState`（10 分钟 TTL，登出/切号/重认证/写后清空）复用已验证目标，跳过只读详情/照片/评价前重复的整页列表 POST；Direct 下 `repair_detail`、`repair_photo`、`repair_review` 均实测通过，WebVPN 下 `repair_detail` 与 `repair_review` 均实测通过（WebVPN `ImageDownload.aspx` 图片第二跳的既有 `UpstreamChanged` 缺口保持不变，未发送任何写 POST）。
 
 ### 证据缺口与补充条件
 
