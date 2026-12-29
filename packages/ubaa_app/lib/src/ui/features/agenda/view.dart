@@ -87,6 +87,7 @@ class AgendaView extends StatefulWidget {
       school.signinState;
   SigninCallbacks get signin => school.signin;
   AgendaFailure? get failure => school.failure;
+  bool get schoolRefreshing => school.schoolRefreshing;
   Future<void> Function()? get onRefreshSchool => school.onRefreshSchool;
   AgendaSyncPrepare? get prepareSync => school.prepareSync;
   VoidCallback? get onImportSchedule => school.onImportSchedule;
@@ -159,6 +160,7 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
     error = null;
     loading = false;
     busy = false;
+    _activeExternalRefreshToken = null;
     _projectionDirty = true;
     return true;
   }
@@ -265,6 +267,10 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
     if (becameVisible) _lastSyncKey = null;
     if (oldWidget.service != widget.service) _listenSync();
     final scopeChanged = _refreshScope();
+    final externalRefreshFinished =
+        oldWidget.schoolRefreshing &&
+        !widget.schoolRefreshing &&
+        !_localSchoolRefreshing;
     if (widget.visible &&
         widget.initialDate != null &&
         (becameVisible ||
@@ -280,8 +286,11 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
       customRange = false;
       alignRange();
       _invalidateProjection();
+    } else if (externalRefreshFinished && widget.visible && available) {
+      unawaited(_reloadAfterExternalRefresh());
     } else if (scopeChanged ||
-        oldWidget.projectionKey != widget.projectionKey) {
+        oldWidget.projectionKey != widget.projectionKey ||
+        externalRefreshFinished) {
       _invalidateProjection();
     } else if (becameVisible &&
         (_projectionDirty || result == null || _needsTimeRefresh(now))) {
@@ -658,17 +667,37 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
     }
   }
 
-  bool schoolRefreshing = false;
+  bool _localSchoolRefreshing = false;
+  int _externalRefreshToken = 0;
+  int? _activeExternalRefreshToken;
+
+  bool get schoolRefreshing =>
+      _localSchoolRefreshing ||
+      widget.schoolRefreshing ||
+      _activeExternalRefreshToken != null;
+
+  Future<void> _reloadAfterExternalRefresh() async {
+    final token = ++_externalRefreshToken;
+    _activeExternalRefreshToken = token;
+    _projectionDirty = true;
+    try {
+      await load(silent: result != null, reportError: true);
+    } finally {
+      if (mounted && _activeExternalRefreshToken == token) {
+        setState(() => _activeExternalRefreshToken = null);
+      }
+    }
+  }
 
   Future<void> refreshSchool() async {
     if (widget.onRefreshSchool case final action?) {
-      if (schoolRefreshing) return;
-      setState(() => schoolRefreshing = true);
+      if (_localSchoolRefreshing) return;
+      setState(() => _localSchoolRefreshing = true);
       try {
         await action();
         if (mounted) await load();
       } finally {
-        if (mounted) setState(() => schoolRefreshing = false);
+        if (mounted) setState(() => _localSchoolRefreshing = false);
       }
     } else {
       importSchedule();

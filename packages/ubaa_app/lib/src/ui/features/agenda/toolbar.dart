@@ -24,7 +24,8 @@ extension _AgendaToolbar on AgendaViewState {
             Expanded(child: _buildPeriodTitle(Theme.of(context))),
             UiSyncStatus(
               busy:
-                  !pulling && ((loading && result != null) || schoolRefreshing),
+                  !pulling &&
+                  ((loading && result != null) || _localSchoolRefreshing),
               onShowDetails: available ? dataSheet : null,
               onRefresh: !uiIsTouchPlatform(context) && available
                   ? _refreshAgenda
@@ -322,6 +323,7 @@ final class AgendaSchoolOptions {
     this.signinState,
     this.signin = emptySigninCallbacks,
     this.failure,
+    this.schoolRefreshing = false,
     this.onRefreshSchool,
     this.prepareSync,
     this.onImportSchedule,
@@ -331,6 +333,7 @@ final class AgendaSchoolOptions {
   final SlotState<ReadResult<List<SigninClass>>>? signinState;
   final SigninCallbacks signin;
   final AgendaFailure? failure;
+  final bool schoolRefreshing;
   final Future<void> Function()? onRefreshSchool;
   final AgendaSyncPrepare? prepareSync;
   final VoidCallback? onImportSchedule;
