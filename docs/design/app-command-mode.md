@@ -15,7 +15,7 @@
 | [ops](../../crates/ubaa_cli/src/ops/mod.rs) | 注册类型化操作，定义命令路径、工具名、读写类型、恢复目标和执行函数 |
 | [command](../../crates/ubaa_cli/src/command/mod.rs) | 从操作目录生成 clap 命令树和 JSON Schema，处理 CLI 输出格式与退出码 |
 | [mcp](../../crates/ubaa_cli/src/mcp/server.rs) | 从同一目录列出工具，通过标准流接收调用并返回结构化结果 |
-| `crates/ubaa_cli/src/session`、`vault` | 管理独立 CLI 和 MCP 的账号索引、会话、缓存及系统安全存储 |
+| `crates/ubaa_runtime` | 管理图形界面、CLI 和 MCP 共用的账号索引、会话绑定、缓存及系统安全存储 |
 | Core facade | `Auto` 软路由、学校协议、`AuthTree`、SQLite v9 仓储与 `CommandExecutor` 写入 |
 
 生产入口 `ubaa_cli::run_desktop` 与可注入的 `run_with` 共用参数解析、输入准备和结果交付。无参数时显示帮助。帮助、版本、参数和输入错误都在打开账号前返回。命令不启动 `AppSession`、联网监听或首页预取。
@@ -33,23 +33,17 @@ CLI 和 MCP 共用同一份操作目录，涵盖全部核心读写操作。
 | 邮箱与文件 | 邮箱绑定、别名管理、邮件读写与附件、北航云盘全部 28 项操作、云打印 |
 | 日程 | 本机日程读写、空档查询、ICS 导出、云盘同步 |
 
-学校请求使用 Core 的 `Auto` 软路由。固定路线调试见 `tools/core_live`。CLI 和 MCP 均直接执行写入，不设置额外的权限管理或交互确认步骤。所有写入错误和部分失败中的错误均标记为 `retryable=false`。若写入结果未知，保留 `OutcomeUnknown`，先只读核对，绝不自动重发。
+学校请求使用 Core 的 `Auto` 软路由。固定路线调试见 `tools/core_live`。CLI 和 MCP 直接执行学校业务写入。切换账号和清除本机数据需要明确的确认参数。所有写入错误和部分失败中的错误均标记为 `retryable=false`。若写入结果未知，保留 `OutcomeUnknown`，先只读核对，绝不自动重发。
 
-CLI 与 MCP 使用与桌面 GUI 隔离的独立数据目录和系统安全存储命名空间，互不干扰。公共协议和命令回归位于 `crates/ubaa_cli/tests`，`core-live` 位于独立的 `tools/core_live`，覆盖归属见[命令宿主替换后的覆盖](../development/engineering-and-testing.md#命令宿主替换后的覆盖)。
+CLI 与 MCP 默认复用桌面图形界面的账号、安全存储与业务目录。公共协议和命令回归位于 `crates/ubaa_cli/tests`，`core-live` 位于独立的 `tools/core_live`，覆盖归属见[命令宿主替换后的覆盖](../development/engineering-and-testing.md#命令宿主替换后的覆盖)。
 
 学校客户端读取已保存的安装级更新门控，不主动刷新启动配置。两条标准流刷新成功后，命令按当前隐私政策和安装级统计授权记录启动事件。只有已确认的账号才能附带身份统计，入队时再次核对原账号代次。发送或重试删除最多占用两秒，且不得超过命令剩余期限。取消或断管时跳过收尾，应用服务失败不改变业务退出码。
 
 ## CLI 会话与凭据适配
 
-CLI 与 MCP 通过 `crates/ubaa_cli/src/session` 与 `crates/ubaa_cli/src/vault` 管理自身独立的账号、会话和系统安全存储，与桌面 GUI 的数据目录和钥匙串/Vault 命名空间完全分离。Core facade 通过进程内 `AccountFence` 核对当前代次；只有显式指定 `RecoveryTarget` 的可重复读取才能通过 `read_with_recovery` 补跑一次，下载、挑战和写入不走这条路径。
+`ubaa-runtime` 是三个桌面入口的账号与安全材料实现。图形界面通过 `BridgeDesktopAccounts` 访问，CLI 和 MCP 直接调用。默认资料目录、旧版命令目录、授权和切号规则见[桌面共享账号](desktop-shared-state.md)。
 
-| 系统 | CLI 数据目录 | CLI 安全存储命名空间 |
-|---|---|---|
-| macOS | `~/Library/Application Support/cn.edu.ubaa.cli` | 登录钥匙串 `service = "cn.edu.ubaa.cli.vault"`、前缀 `ubaa.cli.v1.` |
-| Windows | `%APPDATA%\cn.edu.ubaa\ubaa-cli` | 当前用户 DPAPI 密文文件 `vault.dpapi`、前缀 `ubaa.cli.v1.` |
-| Linux | `${XDG_DATA_HOME:-~/.local/share}/cn.edu.ubaa.cli` | libsecret `schema = "cn.edu.ubaa.cli.vault"`、`account = "cn.edu.ubaa.cli"`、前缀 `ubaa.cli.v1.` |
-
-显式 `--config-dir` 或 `UBAA_CONFIG_DIR` 覆盖目录时，通过 `.ubaa-profile.v1` 自动隔离安全存储命名空间。学校密码只经凭据许可交给认证请求；模型 API 密钥不进入 CLI 或 MCP。全部六个 Flutter 平台统一使用[平台安全存储适配](../architecture/flutter-platforms.md#42-安全材料)。
+Core facade 的 `AccountFence` 同时核对进程内授权和桌面持久代次。只有显式指定 `RecoveryTarget` 的可重复读取才能通过 `read_with_recovery` 补跑一次，下载、挑战和写入不走这条路径。
 
 ## 身份、本机数据与恢复
 
@@ -61,7 +55,7 @@ CLI 与 MCP 通过 `crates/ubaa_cli/src/session` 与 `crates/ubaa_cli/src/vault`
 
 操作参数可以逐项提供，也可用 `--input <路径|->` 或 `--input-json <对象>` 传入 JSON。单项参数优先。密码使用终端隐藏输入或 `--password-stdin`，后者不能与 `--input -` 共用标准输入。
 
-`ubaa-cli schema` 输出 [CLI JSON Schema v29](../../crates/ubaa_cli/src/command/io/schema.rs)，包含 CLI 结果结构和 `operations` 目录。`ubaa-cli schema [op_id]` 指定操作 ID 或 MCP 工具名时只输出该项定义，包括 `cli_path`、`mcp_name`、`kind`、`destructive`、`retryable`、`input_schema` 和 `output_schema`。
+`ubaa-cli schema` 输出 [CLI JSON Schema v30](../../crates/ubaa_cli/src/command/io/schema.rs)，包含 CLI 结果结构和 `operations` 目录。`ubaa-cli schema [op_id]` 指定操作 ID 或 MCP 工具名时只输出该项定义，包括 `cli_path`、`mcp_name`、`kind`、`destructive`、`retryable`、`input_schema` 和 `output_schema`。
 
 操作返回 `OpSuccess` 或 `OpError`。CLI 的 `--json` 输出包含 `schemaVersion`、`op` 和 `ok`，按结果附带 `data`、`meta` 和 `error`。部分失败时 `ok=false`，已取得的数据和错误一并返回。路由信息来自实际请求，结果未知时 `error.outcomeUnknown=true`。
 

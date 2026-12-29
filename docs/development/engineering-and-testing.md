@@ -24,7 +24,7 @@ Rust Core 负责协议事实、路由、会话/Cookie 作用域、密码学、�
 ## 写入与资格边界
 
 - **typed 资格是唯一依据**：`ygdk`、`libbook` 座位与预约取消、`cgyy` 预约与取消、`evaluation`、`bykc` 均只从 Core 在线读取签发的 typed `Eligibility/Target` 形成写操作；UI 不从展示文案、状态名或时间计算反推写资格。
-- **单阶段直接写入**：CLI 与 MCP 直接执行写操作，不另行确认，不自动重试。遇到 `OutcomeUnknown` 时保留结果未知状态，先只读核对。Flutter 经共享确认弹窗与局部防重入标志后直调 `AuthenticatedSession` → Bridge → Core `CommandExecutor` 单阶段执行；仅 iClass 扫码签到、杭州预约验证码、教学评教与日程云盘同步保留轻量协议句柄。
+- **单阶段直接写入**：CLI 与 MCP 直接执行学校业务写入，不自动重试。切换账号和清除共享本机数据须显式确认。遇到 `OutcomeUnknown` 时保留结果未知状态，先只读核对。Flutter 经共享确认弹窗与局部防重入标志后直调 `AuthenticatedSession` → Bridge → Core `CommandExecutor` 单阶段执行；仅 iClass 扫码签到、杭州预约验证码、教学评教与日程云盘同步保留轻量协议句柄。
 - **发后不重试**：非幂等 POST 经 `retry::never()` 发送至多一次，禁止自动重试或跨路线切换；`outcome_unknown` 必须提示先只读核对。成功后由 Core `repo.invalidate` 推进水位并触发静默刷新。
 - **真实写入授权**：不属于普通测试或 CI，每次须经维护者明确授权具体操作、目标、路线和时间。
 

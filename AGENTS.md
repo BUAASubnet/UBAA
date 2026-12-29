@@ -74,7 +74,8 @@
 |---|---|
 | `crates/ubaa_core` | 领域、认证、会话、自动软路由、上游协议、解析、统一 BUAA GPA（`domain/gpa.rs`）、SQLite v9 缓存、可选 `ocr` feature（默认开启）与 facade |
 | `crates/ubaa_ai`、`crates/ubaa_tools` | 校园助手（Rig、记忆与历史）、跨助手/MCP 共享查询与计算 |
-| `crates/ubaa_cli` | 独立桌面 CLI / 只读 MCP / `ubaa-cli schema`（自有数据目录与系统安全存储） |
+| `crates/ubaa_cli` | 桌面 CLI、MCP 共用的读写操作和 `ubaa-cli schema` |
+| `crates/ubaa_runtime` | 桌面图形界面、CLI 和 MCP 的共享账号、会话与系统安全存储 |
 | `crates/ubaa_flutter_bridge` | Core 与助手到 FRB 的 typed 投影（`#[frb(mirror)]`、`SanitizingHandler`、`BridgeReadMode`） |
 | `crates/ubaa_test_support`、`fixtures/` | 测试临时目录、脱敏夹具与确定性 transport |
 | `tools/core_live`、`tools/bhpan_publish` | 只读协议开发工具；服务器端北航云盘发布程序（关闭 `ocr` feature） |

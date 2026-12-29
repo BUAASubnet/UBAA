@@ -10,10 +10,11 @@ flowchart TD
   Host --> UI[零路线领域界面<br/>ubaa_app/ui · ValueListenableBuilder]
   UI --> Session[AuthenticatedSession & ResourceStore<br/>ComputedListenable · ubaa_app]
   CMD[桌面命令入口<br/>ubaa_cli]
-  CliSession[独立 CLI 会话与安全存储<br/>ubaa_cli::session / vault]
+  CliSession[桌面共享账号与安全存储<br/>ubaa_runtime]
+  Bridge -->|桌面| CliSession
   CliSession --> Facade
   Host --> Session
-  Host --> Platform[平台能力<br/>LocalAccountStateStore · ubaa_app/platform]
+  Host --> Platform[平台能力<br/>AccountStateStore · ubaa_app/platform]
   Session --> Platform
   Session --> Adapter[LiveBridgeAdapter<br/>BootstrapSnapshot + StreamSink]
   Adapter --> Bindings[FRB 2.13.0 生成绑定<br/>ubaa_bindings]
@@ -43,7 +44,7 @@ flowchart TD
 图中的规则：
 
 - 所有学校业务调用都经过 `&self` 并发安全的 Core facade。Dart 和平台宿主不读取 Core 内部状态，不拼接学校 URL，不维护路线策略，也不处理原始响应。
-- GUI 经 [Bridge](../contracts/flutter-bridge.md) 调用 Core，六平台统一通过 `packages/ubaa_app` 内的 `platform/`（`LocalAccountStateStore` 与 `flutter_secure_storage`）管理本机账号及进程内 `AccountFence` 代次。独立桌面 CLI / MCP 在 `ubaa_cli` 内部维护隔离的数据目录与系统安全存储命名空间，不与 GUI 共享账号文件或进程间锁。
+- GUI 经 [Bridge](../contracts/flutter-bridge.md) 调用 Core，桌面通过 `ubaa-runtime` 与 CLI、MCP 共用本机账号、业务目录和系统安全材料。移动端继续使用 `LocalAccountStateStore` 和平台安全存储插件。
 - [内置助手](assistant.md)通过 Rig 直连用户选定的模型服务。业务操作复用原有 App 和 Core 服务。桌面 MCP 不建立模型连接，与 CLI 共用[全部读写操作](../design/app-command-mode.md#桌面-mcp-方案-a)。
 - 应用服务（遥测、更新、公告）由独立的 Node.js 服务提供，未在图中列出，它与学校服务无关，见[应用服务合同](../contracts/app-service.md)。
 
@@ -54,8 +55,8 @@ flowchart TD
 | Core | `crates/ubaa_core` | `&self` `TransportHub` 与栈上 `RequestContext`、纯 `Auto` 软路由（15m 内存 `DomainRoutes`）、`AuthTree`（L0a/L0b/L1/L2）、账号代次核对与只读恢复、SQLite v9 仓储（`user_state` + `ReadFence` + `scope_watermarks` + 子作用域合并 + `QuerySingleflight`）、自驱动扫描器、`CommandExecutor` 直接写入（`retry::never()`）与独立 `agenda` 存储 | 进程输出、界面状态 |
 | 查询与计算 | `crates/ubaa_tools` | 复用 Core 公开类型，计算时间区间、筛选候选、汇总成绩 | GUI 内存状态、模型调用、业务写入 |
 | 助手 | `crates/ubaa_ai` | 对话上下文、工具参数、候选引用、确认与回执、本机历史和加密记忆 | 平台凭据、学校协议、系统授权 |
-| 桌面命令宿主 | `crates/ubaa_cli` | 终端与管道、取消和期限、独立 CLI/MCP 账号、会话与系统安全存储 | Flutter 初始化、学校协议 |
-| 桌面操作目录 | `crates/ubaa_cli/src/ops` | 定义操作类型、参数、结果和执行函数，供 CLI、MCP 与 JSON Schema v29 共用 | 协议细节 |
+| 桌面命令宿主 | `crates/ubaa_cli` | 终端与管道、取消和期限、CLI 与 MCP 调度 | Flutter 初始化、学校协议 |
+| 桌面操作目录 | `crates/ubaa_cli/src/ops` | 定义操作类型、参数、结果和执行函数，供 CLI、MCP 与 JSON Schema v30 共用 | 协议细节 |
 | Bridge | `crates/ubaa_flutter_bridge`、`packages/ubaa_bindings` | 单槽 `BridgeClient`（`#[frb(mirror)]`、`SanitizingHandler`、`BridgeReadMode`，见[Bridge 合同](../contracts/flutter-bridge.md)）、`open_account` 同步返回 `BridgeBootstrapSnapshot`、`subscribe_events(StreamSink<BridgeEvent>)` 单向推流、正向 L0b FFI 与直接写投影 | 重定向、Cookie、加密、重试 |
 | Dart 核心包（`packages/ubaa_app`） | `lib/src/{domain,platform,bridge,session,store,services,host,ui}/` | `AppSession`（账号生命周期、L0b 响应、`needsInteraction`）、`ResourceStore`（常驻核心槽 + 60s 动态槽位回收 + SWR `staleTime`）、`LocalNetworkMonitor`（0ms 断网收敛、800ms 防抖）、`HostPhaseHome` 与零路线 Material 3 界面（标准嵌套 `Navigator` + `IndexedStack` + `ShellUtility`） | 路线选择、两阶段写协调、上游字段推断 |
 | 薄宿主 | `apps/ubaa_flutter`、`apps/ubaa_ohos` | SDK/FRB 初始化、平台能力注入与 `runApp` | 业务状态机、全树业务重建 |

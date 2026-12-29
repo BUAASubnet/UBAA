@@ -2,7 +2,7 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 28,
+  version: 29,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
@@ -13,7 +13,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '生效日期：2026 年 12 月 27 日。',
+      text: '生效日期为 2026 年 12 月 29 日。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -310,7 +310,20 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '使用桌面命令单独授权 MCP 后，同一系统用户下可启动该命令的程序都能在许可范围内读取资料。客户端可收到个人安排的时段、缓存中的课程、考试或作业名称和地点，或指定校区的空教室查询结果。查询空教室会使用当前登录向学校发起请求。个人日程标题和学校凭据不提供给客户端。客户端可能再将结果发给其他服务。您可通过桌面命令撤销授权，但无法收回已提供的资料。',
+          '在同一系统用户和资料目录下，桌面图形界面、命令行与本机 MCP 共用账号、已保存的凭据、登录会话、邮箱绑定、业务缓存、日程、账号偏好和助手本机数据。命令登录默认保存会话。只有选择记住密码才保存学校密码，另行允许自动登录后才能用它自动重新登录。图形界面中未选择记住密码的登录只在当前窗口有效。旧版命令行独立目录的资料不会自动合并或删除。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '能以当前系统用户身份启动 MCP 服务的程序，可以使用已登录的账号调用命令行的全部读写操作。 例如，客户端可以查询成绩、财务记录、日程和邮件，也可以发信、提交预约或修改日程。UBAA 不按功能分配权限，学校业务写入不会另行弹窗。切号和批量清除本机数据须由客户端传入明确的确认参数。请只接入您信任的客户端，并检查其工具调用和数据发送设置。',
+      bold: <(int, int)>[(0, 46)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '工具不会返回已保存的学校密码、邮箱专用密码或模型 API 密钥。您通过外部客户端输入的凭据和查询得到的资料可能被该客户端发送给其他服务。停止客户端或退出账号无法收回已交付的资料。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -456,7 +469,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '普通退出登录或清理缓存会保留自建日程、本机待办和账号偏好。使用其他账号登录时，UBAA 先验证新账号的身份，再请你确认是否清除原账号的本机数据。取消或认证失败不会更改原账号的数据和保存的密码。',
+          '普通退出登录或清理缓存会保留自建日程、本机待办和账号偏好。切换账号须先验证新账号的身份，并取得图形界面的确认或命令调用中的明确确认参数。取消或认证失败不会更改原账号的数据和保存的密码。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -483,7 +496,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     ),
   ],
   changes: <String>[
-    '新增校园邮箱说明：直连北航官方邮箱服务器，客户端专用密码仅存本机安全存储并随退号或切号清除，加密缓存不落盘单封正文。',
-    '补充校园助手访问校园邮箱说明：仅在主动绑定并触发查询或撰稿时按需向自配模型服务发送相关邮件摘要、正文或附件。',
+    '桌面图形界面、命令行和 MCP 默认共用登录凭据、会话和本机数据。说明记住密码、自动登录、切换账号和清除数据的影响。',
+    '说明本机 MCP 客户端可使用当前账号读取资料和办理业务，以及客户端对工具调用和数据发送的控制。',
   ],
 );

@@ -6,7 +6,7 @@ description: 在终端使用 UBAA 桌面版附带的 ubaa-cli 命令查询校园
 
 本页帮你在终端里使用 UBAA：找到 `ubaa-cli` 命令、完成常用查询，以及在脚本中安全地调用。
 
-`ubaa-cli` 可以查询校园信息、办理校园业务和管理本机日程。它使用独立的资料目录与系统安全存储（与图形界面互不共享登录态、缓存和本机日程），适合在终端使用或写脚本调用。
+`ubaa-cli` 可以查询校园信息、办理校园业务和管理本机日程。同一系统用户下，桌面图形界面、命令行和 MCP 默认共用账号、登录会话和本机数据。已有可恢复的登录时，无需再次输入密码。
 
 ## 找到命令
 
@@ -43,21 +43,25 @@ ubaa-cli agenda list --from 2026-11-01 --to 2026-11-08
 ubaa-cli agenda export --from 2026-11-01 --to 2026-11-08 --output-path ./agenda.ics
 ```
 
-- 用 `--password-stdin` 从标准输入读取密码，避免把密码写进命令历史。登录时切换账号默认会清除原账号的本机数据。
+- 用 `--password-stdin` 从标准输入读取密码，避免把密码写进命令历史。命令登录默认保存会话。加 `--remember-password` 可将密码保存到系统安全存储，另加 `--auto-login` 才允许自动重新登录。图形界面未勾选“记住密码”的登录只在当前窗口有效。
+- 切换账号会删除原账号的本机数据。图形界面会弹窗确认，命令登录需显式加 `--clear-previous`。未确认时保留原账号。
 - `finance incomes` 查学生收入，`finance reimbursements` 查报销款，也可简写为 `finance reimburse`。核账时只合计成功且金额已知的报销款，和收入分开统计。财务记录不代表银行实际到账。
 - `dormitory info` 仅查宿舍位置，`dormitory electricity` 查空调与照明电表的剩余电量、预估电费和单价（`dormitory` 可简写为 `dorm`，`electricity` 可简写为 `elec`）。
 - 本机日程的查询和导出不请求学校服务。
-- 命令结束只关闭当前进程，退出账号使用 `ubaa-cli auth logout`。
+- 关闭窗口或结束命令只释放当前进程。`ubaa-cli auth logout` 会让同一资料目录的所有入口退出，保留缓存、日程、助手资料、账号偏好和已记住的学校密码，清除邮箱绑定。
+- **永久删除当前账号的本机数据**需要同时指定 `auth logout --clear-data --confirm-clear`。单独清空日程、业务缓存或解绑邮箱时，也必须为 `agenda clear`、`cache clear` 或 `mail auth clear` 加 `--confirm-clear`。这些操作不删除北航云盘备份。
 
 ## 接入本机 MCP 客户端 {#为本机-mcp-客户端授权}
 
 在可信的客户端中选择标准流（stdio），命令填 `ubaa-cli` 或其完整路径，参数依次填 `mcp`、`serve`。客户端会启动 `ubaa-cli mcp serve`，无需配置端口或模型。
 
-**MCP 客户端能执行与命令行相同的全部读写操作。** 例如，`ubaa_schedule_terms` 查询课表学期，`ubaa_mail_send` 直接发信。UBAA 不提供分域授权或写入前的二次确认。客户端可能把结果发给外部服务，接入前请检查客户端的工具调用和数据发送设置。
+**MCP 客户端能执行与命令行相同的全部读写操作。** 例如，`ubaa_schedule_terms` 查询课表学期，`ubaa_mail_send` 直接发信。UBAA 不按功能分配权限，学校业务写入没有额外弹窗。只接入可信客户端，并检查它会向外部服务发送哪些资料。
+
+MCP 切号需传 `clear_previous: true`。退出并清除账号需同时传 `clear_data: true` 和 `confirm_clear: true`。清空日程、清空缓存和解绑邮箱也需传 `confirm_clear: true`。这些参数由客户端提供。请让客户端先向你确认，再调用相应工具。
 
 ## 修改与脚本调用
 
-运行 `ubaa-cli schema` 可离线查看 CLI JSON Schema v29 和全部核心读写操作。用操作 ID 或 MCP 工具名查看单项输入、输出和命令路径。
+运行 `ubaa-cli schema` 可离线查看 CLI JSON Schema v30 和全部核心读写操作。用操作 ID 或 MCP 工具名查看单项输入、输出和命令路径。
 
 ```bash
 ubaa-cli schema agenda.list
@@ -73,9 +77,11 @@ ubaa-cli --json agenda list --input-json '{"from":"2026-11-01","to":"2026-11-08"
 
 ## 资料目录
 
-命令默认使用独立的资料目录与系统安全存储，与图形界面互不共享登录状态、缓存和本机日程，退出或切换账号互不影响；如需在两端同步自建日程，可分别开启北航云盘同步。
+默认沿用桌面图形界面已有的账号和数据。同一资料目录里的登录凭据、校园邮箱、课表等业务缓存、自建日程、校区选择和助手资料归属于同一个账号。命令和 MCP 工具不会返回保存的学校密码、邮箱专用密码或模型 API 密钥。
 
-也可以通过 `--config-dir <绝对路径>` 或环境变量 `UBAA_CONFIG_DIR` 指定独立目录（命令行参数优先）。系统安全存储里的账号材料仍属于当前系统用户，单独换目录不等于隔离系统级凭据环境。
+升级前若单独用过命令行，旧目录会原样保留，程序不会自动合并或删除。可用 `ubaa-cli --config-dir <旧目录绝对路径> agenda unsynced` 查看旧资料中是否有未同步日程。Windows 的旧目录为 `%APPDATA%\cn.edu.ubaa\ubaa-cli`，macOS 为 `~/Library/Application Support/cn.edu.ubaa.cli`，Linux 为 `${XDG_DATA_HOME:-~/.local/share}/cn.edu.ubaa.cli`。请先把环境变量和主目录展开为绝对路径。
+
+可用环境变量 `UBAA_CONFIG_DIR` 让不同入口使用指定的资料目录。命令行的 `--config-dir` 优先。不同目录分别登录和退出，在同一系统用户下并不构成权限隔离。
 
 ## 平台说明
 

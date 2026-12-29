@@ -1,21 +1,29 @@
-# 桌面命令模式与独立运行边界
+# 桌面命令模式与共享账号
 
-本文说明桌面命令入口（`ubaa-cli` / `ubaa-cli mcp`）与桌面 Flutter GUI 独立运行时的产品行为与平台存储边界。命令链路的技术细节见 [App 命令模式设计](app-command-mode.md)。
+Windows、macOS 和 Linux 的图形界面、`ubaa-cli` 与 `ubaa-cli mcp serve` 在同一系统用户、同一资料目录下共用一个账号。终端命令无需启动图形界面。命令调用见[用户指南](../site/features/command.md)，平台入口见 [App 命令模式设计](app-command-mode.md)。
 
-## 运行与存储隔离
+## 资料目录与升级
 
-- **完全独立**：macOS、Windows、Linux 上的桌面 Flutter GUI 与 `ubaa-cli` / `ubaa-cli mcp` 各自持有完全独立的数据目录、OS 密钥存储标识与本地 SQLite 数据库，不再跨进程共享账号状态、会话或文件锁。
-  - **桌面 Flutter GUI**：全 6 端（含 macOS / Windows / Linux）统一走单一本机账号存储（`LocalAccountStateStore` + `flutter_secure_storage`）与进程内原子切号围栏（`AccountFence`）；macOS/Linux 自动兼容老版本遗留目录以保护既有明文日程库。
-  - **独立 CLI / MCP**：默认目录为 macOS `~/Library/Application Support/cn.edu.ubaa.cli`、Linux `${XDG_DATA_HOME:-~/.local/share}/cn.edu.ubaa.cli`、Windows `%APPDATA%\cn.edu.ubaa\ubaa-cli`，并使用专属密钥服务名（`cn.edu.ubaa.cli.vault` / `vault.dpapi`）和 `ubaa.cli.v1.` 前缀；仅通过 `<cli_dir>/vault.lock` 串行化并发 `ubaa-cli` 与 `ubaa-cli mcp serve` 自身的密钥库写入。
-- **独立交付与无图形运行**：`ubaa-cli` 随桌面应用交付但可独立运行，无需打开 App 窗口或常驻后台；Linux 额外支持无图形会话的 SSH 环境。
-- **跨设备同步**：如需在多端同步自建日程，通过 Core 提供的北航云盘不可变快照同步（`agenda sync`）完成，而非跨进程共享本机库。
+默认沿用图形界面已有的系统安全存储、随机账号标识和数据库。安全材料继续使用 `ubaa.material.v2.` 前缀。Linux 和 macOS 在当前目录尚不存在时兼容旧版图形界面目录。
+
+| 平台 | 默认资料目录 | 系统安全存储 | 旧版独立 CLI 目录 |
+|---|---|---|---|
+| Windows | `%APPDATA%\cn.edu.ubaa\UBAA\UBAA` | 上一级目录的 `flutter_secure_storage.dat`，当前用户 DPAPI | `%APPDATA%\cn.edu.ubaa\ubaa-cli` |
+| macOS | `~/Library/Application Support/cn.edu.ubaa/UBAA` | 登录钥匙串 `flutter_secure_storage_service` | `~/Library/Application Support/cn.edu.ubaa.cli` |
+| Linux | `$XDG_DATA_HOME/cn.edu.ubaa/UBAA` | Secret Service `cn.edu.ubaa.secureStorage` | `$XDG_DATA_HOME/cn.edu.ubaa.cli` |
+
+Linux 未设置 `XDG_DATA_HOME` 时使用 `~/.local/share`。同一系统用户的 Secret Service 条目使用固定的协调目录，防止不同进程因环境变量不同而绕过同一把锁。旧版独立 CLI 的数据不自动合并、覆盖或删除。用 `--config-dir` 或 `UBAA_CONFIG_DIR` 显式选择旧路径时，沿用旧密钥库和 `ubaa.cli.v1.` 前缀。其他自定义目录使用 `.ubaa-profile.v1` 的随机标识区分材料。
+
+若旧图形端缺少账号索引，仅在本机只有一个旧日程库、旧业务会话归属与此次核验的账号一致，且业务缓存没有缺失密钥时复用。其他情况保留原文件，不自动合并或删除。
 
 ## 账号与安全边界
 
-- 每个配置目录仅持有单个可选的 `owner`；`--config-dir` / `UBAA_CONFIG_DIR` 覆盖 CLI 业务目录并通过 `.ubaa-profile.v1` 隔离自定义目录在系统密钥库中的命名空间。
-- 业务缓存继续 AES-GCM 加密，自建日程继续独立明文 SQLite；普通登出保留自建日程，显式清除数据时一并删除缓存、历史与日程。
-- 学校写操作保留准备资格、显式确认与结果未知后的只读核对，不自动重试。
-- 已发送的学校写请求按未知结果规则收尾，不因恢复会话自动重放。
+- `ubaa-runtime` 管理本机账号和安全材料。Core 管理 Direct、WebVPN 会话与业务会话。三种入口共用业务缓存、日程、邮箱绑定、校区选择、助手配置和历史。命令工具不提供读取保存的密码或模型密钥的接口。
+- 命令登录默认登记可恢复的会话。`--remember-password` 和 `--auto-login` 分别控制保存密码和自动重新登录。图形界面的临时登录只允许当前客户端使用。
+- 图形界面切号须经用户确认。命令切号需 `clear_previous=true`。清除账号数据需同时提交 `clear_data=true` 和 `confirm_clear=true`。先验证新身份，再按登录前捕获的账号版本提交。确认期间若另一个进程切号，旧操作失败。
+- 普通退出撤销共享会话和邮箱绑定，保留账号标识、已记住的学校密码、校区偏好、业务缓存、助手数据与日程。确认清除后先删除对应账号的数据库与附属文件，再移除密钥。未完成的清除由下次打开时继续核对。图形界面根据上次记录的账号标识清理对应偏好。
+- `materials.lock` 串行化安全材料变更。`account-generation.v1` 只用于阻止旧句柄读写，不能授予登录许可。Core 的短本地事务持共享锁，等待网络期间释放。命令和 MCP 通过 `changes.v1` 提醒图形界面重新读取安全存储与本地数据，窗口返回前台也会核对。常驻 MCP 在每次操作前重新绑定当前账号。
+- 写请求交给传输层后遇到账号切换，先只读核对结果，不自动重发。跨设备日程同步仍使用北航云盘。
 
 ## 平台运行选择
 
