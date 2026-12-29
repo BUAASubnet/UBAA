@@ -3,6 +3,7 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_app/host.dart';
 import 'package:ubaa_app/platform.dart';
 
+import 'command_auth.dart';
 import 'flutter_qr_scanner.dart';
 import 'flutter_web_view.dart';
 import 'media_kit_playback.dart';
@@ -12,7 +13,13 @@ export 'package:ubaa_app/host.dart' show UbaaHostMedia;
 /// 保留官方 Flutter 宿主的既有公开名称。
 typedef UbaaFlutterApp = UbaaAppHost;
 
-Future<void> main() => bootstrapUbaaFlutterApp();
+Future<void> main(List<String> arguments) async {
+  if (arguments.length == 1 && arguments.single == '--cli-auth') {
+    await runCommandAuth();
+    return;
+  }
+  await bootstrapUbaaFlutterApp();
+}
 
 /// 按固定顺序完成官方 Flutter 宿主装配。
 ///

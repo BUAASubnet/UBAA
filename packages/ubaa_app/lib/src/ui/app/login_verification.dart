@@ -14,6 +14,7 @@ class UbaaCaptchaDialog extends StatefulWidget {
     required this.onRefresh,
     required this.onSubmit,
     required this.onCancel,
+    this.title = '登录验证',
     super.key,
   });
 
@@ -23,6 +24,7 @@ class UbaaCaptchaDialog extends StatefulWidget {
   final VoidCallback onRefresh;
   final VoidCallback onSubmit;
   final VoidCallback onCancel;
+  final String title;
 
   @override
   State<UbaaCaptchaDialog> createState() => _UbaaCaptchaDialogState();
@@ -57,7 +59,7 @@ class _UbaaCaptchaDialogState extends State<UbaaCaptchaDialog> {
         !widget.isLoading && value.hasUsableFrame && !value.isRefreshing;
     return AlertDialog(
       key: const ValueKey('captcha-dialog'),
-      title: const Text('登录验证'),
+      title: Text(widget.title),
       content: SizedBox(
         width: 320,
         child: SingleChildScrollView(

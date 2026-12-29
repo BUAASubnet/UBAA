@@ -15,6 +15,16 @@ int main(int argc, char** argv) {
     execv(path.c_str(), arguments.data());
     return 7;
   }
+  if (argc > 1 && std::strcmp(argv[1], "--cli-auth") == 0) {
+    if (argc != 2) return 7;
+    std::error_code error;
+    const auto app = std::filesystem::canonical("/proc/self/exe", error);
+    const auto parent = "/proc/" + std::to_string(getppid()) + "/exe";
+    if (error || !std::filesystem::equivalent(
+                     app.parent_path() / "ubaa-cli", parent, error)) {
+      return 7;
+    }
+  }
   g_autoptr(MyApplication) app = my_application_new();
   return g_application_run(G_APPLICATION(app), argc, argv);
 }
