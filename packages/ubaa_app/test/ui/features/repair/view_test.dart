@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/store/resource_store.dart';
 import 'package:ubaa_app/src/ui/features/repair/access.dart';
 import 'package:ubaa_app/src/ui/features/repair/view.dart';
 import 'package:ubaa_app/src/ui/shared/loading.dart';
@@ -34,6 +35,9 @@ class _Service implements RepairService {
   RepairReviewState reviewState = RepairReviewState.readOnly;
   Future<ReadResult<RepairPage>> Function()? onList;
   Future<ReadResult<RepairDetail>> Function(String id)? onDetail;
+  Future<ReadResult<List<RepairOption>>> Function()? onCampuses;
+  Future<ReadResult<RepairAppointmentForm>> Function()? onAppointmentForm;
+  Future<ReadResult<RepairCreated>> Function()? onCreate;
   Future<ReadResult<RepairReviewView>> Function(
     RepairListQuery query,
     RepairReviewInput input,
@@ -41,10 +45,13 @@ class _Service implements RepairService {
   )?
   onReviewSubmit;
   final detailCalls = <String>[];
+  final listQueries = <RepairListQuery>[];
 
   @override
-  Future<ReadResult<RepairPage>> list(RepairListQuery query) =>
-      onList?.call() ?? Future.value(_page(const []));
+  Future<ReadResult<RepairPage>> list(RepairListQuery query) {
+    listQueries.add(query);
+    return onList?.call() ?? Future.value(_page(const []));
+  }
 
   @override
   Future<ReadResult<RepairDetail>> detail(
@@ -88,10 +95,14 @@ class _Service implements RepairService {
       (throw UnimplementedError());
 
   @override
-  Future<ReadResult<List<RepairOption>>> campuses() async => ReadResult(
-    data: const [RepairOption(id: 'campus', name: '测试校区')],
-    resolvedRoute: ConnectionMode.direct,
-  );
+  Future<ReadResult<List<RepairOption>>> campuses() =>
+      onCampuses?.call() ??
+      Future.value(
+        const ReadResult(
+          data: [RepairOption(id: 'campus', name: '测试校区')],
+          resolvedRoute: ConnectionMode.direct,
+        ),
+      );
 
   @override
   Future<ReadResult<List<RepairOption>>> communities(String orgId) async =>
@@ -107,27 +118,33 @@ class _Service implements RepairService {
   Future<ReadResult<List<RepairOption>>> buildings(
     String orgId,
     String communityId,
-  ) => throw UnimplementedError();
+  ) async => const ReadResult(
+    data: [RepairOption(id: 'b-1', name: '测试楼')],
+    resolvedRoute: ConnectionMode.direct,
+  );
 
   @override
   Future<ReadResult<RepairRequestForm>> requestForm() =>
       throw UnimplementedError();
 
   @override
-  Future<ReadResult<RepairAppointmentForm>> appointmentForm() async =>
-      ReadResult(
-        data: const RepairAppointmentForm(
-          minDate: '2026-12-26',
-          maxDate: '2026-12-29',
+  Future<ReadResult<RepairAppointmentForm>> appointmentForm() =>
+      onAppointmentForm?.call() ??
+      Future.value(
+        const ReadResult(
+          data: RepairAppointmentForm(
+            minDate: '2026-12-26',
+            maxDate: '2026-12-29',
+          ),
+          resolvedRoute: ConnectionMode.direct,
         ),
-        resolvedRoute: ConnectionMode.direct,
       );
 
   @override
   Future<ReadResult<RepairCreated>> create(
     RepairCreateInput input,
     ConnectionMode expectedRoute,
-  ) => throw UnimplementedError();
+  ) => onCreate?.call() ?? (throw UnimplementedError());
 
   @override
   Future<ReadResult<RepairImage>> photo(
@@ -456,5 +473,216 @@ void main() {
     );
     expect(find.text('仅支持 JPEG 或 PNG 格式'), findsOneWidget);
     expect(find.text('请检查相册权限后重试'), findsNothing);
+  });
+
+  testWidgets('默认查询近 3 月且空态可一键切换近 1 年', (tester) async {
+    final service = _Service();
+    await _pump(tester, service);
+    final initial = service.listQueries.single;
+    final start = DateTime.parse('${initial.start}-01');
+    final end = DateTime.parse('${initial.end}-01');
+    final months = (end.year - start.year) * 12 + (end.month - start.month) + 1;
+    expect(months, 3);
+    expect(find.text('查看近 1 年记录'), findsOneWidget);
+
+    await tester.tap(find.text('查看近 1 年记录'));
+    await tester.pumpAndSettle();
+    final expanded = service.listQueries.last;
+    final eStart = DateTime.parse('${expanded.start}-01');
+    final eEnd = DateTime.parse('${expanded.end}-01');
+    expect(
+      (eEnd.year - eStart.year) * 12 + (eEnd.month - eStart.month) + 1,
+      12,
+    );
+    expect(find.text('查看近 1 年记录'), findsNothing);
+  });
+
+  testWidgets('加载中可切换分类并丢弃迟到响应', (tester) async {
+    final repairGate = Completer<ReadResult<RepairPage>>();
+    final service = _Service()..onList = () => repairGate.future;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.macOS),
+        home: Scaffold(
+          body: RepairView(access: RepairAccess(service: service)),
+        ),
+      ),
+    );
+    await tester.pump();
+    service.onList = () async => ReadResult(
+      data: RepairPage(
+        kind: RepairKind.request,
+        items: const [
+          RepairRecord(
+            kind: RepairKind.request,
+            billId: 'req-1',
+            billNo: 'REQ-1',
+            status: '已回复',
+            fields: [],
+            photos: [],
+          ),
+        ],
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    );
+    await tester.tap(find.text('咨询诉求'));
+    await tester.pumpAndSettle();
+    repairGate.complete(_page([_record('late')]));
+    await tester.pumpAndSettle();
+    expect(find.text('REQ-1'), findsOneWidget);
+    expect(find.text('BILL-late'), findsNothing);
+  });
+
+  testWidgets('绑定 ResourceStore 后重开直接命中新鲜缓存', (tester) async {
+    final store = ResourceStore();
+    addTearDown(store.dispose);
+    final service = _Service()..onList = () async => _page([_record('cached')]);
+    final access = RepairAccess(service: service);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RepairView(access: access, store: store, scopeKey: 'acct-1'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('BILL-cached'), findsOneWidget);
+    expect(service.listQueries, hasLength(1));
+
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RepairView(access: access, store: store, scopeKey: 'acct-1'),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('BILL-cached'), findsOneWidget);
+    expect(service.listQueries, hasLength(1));
+  });
+
+  testWidgets('新建报修初始化并发请求校区与预约范围', (tester) async {
+    final campusesGate = Completer<ReadResult<List<RepairOption>>>();
+    var formRequestedBeforeCampusesDone = false;
+    final service = _Service()
+      ..onCampuses = (() => campusesGate.future)
+      ..onAppointmentForm = () async {
+        formRequestedBeforeCampusesDone = !campusesGate.isCompleted;
+        return const ReadResult(
+          data: RepairAppointmentForm(
+            minDate: '2026-12-26',
+            maxDate: '2026-12-29',
+          ),
+          resolvedRoute: ConnectionMode.direct,
+        );
+      };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RepairCreatePage(
+          kind: RepairKind.repair,
+          access: RepairAccess(service: service),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(formRequestedBeforeCampusesDone, isTrue);
+    campusesGate.complete(
+      const ReadResult(
+        data: [RepairOption(id: 'campus', name: '测试校区')],
+        resolvedRoute: ConnectionMode.direct,
+      ),
+    );
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('新建报修初始化并发失败时保留原始 UiError 提示', (tester) async {
+    final service = _Service()
+      ..onCampuses = () async {
+        throw const UiError(
+          code: UbaaErrorCode.networkError,
+          title: '网络不可用',
+          message: '学校服务暂不可达',
+        );
+      };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RepairCreatePage(
+          kind: RepairKind.repair,
+          access: RepairAccess(service: service),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('学校服务暂不可达'), findsOneWidget);
+    expect(find.text('表单读取失败，请重试'), findsNothing);
+  });
+
+  testWidgets('提交评价成功后标脏其他缓存时间范围，切换近 1 年会重新拉取', (tester) async {
+    final store = ResourceStore();
+    addTearDown(store.dispose);
+    const target = RepairReviewTarget(
+      kind: RepairKind.repair,
+      billNo: 'BILL-1',
+      clientCode: 'client',
+    );
+    const record = RepairRecord(
+      kind: RepairKind.repair,
+      billId: '1',
+      billNo: 'BILL-1',
+      status: '待评价',
+      fields: [],
+      photos: [],
+      reviewTarget: target,
+      reviewLabel: '评价',
+    );
+    var yearCalls = 0;
+    final service = _Service()
+      ..reviewState = RepairReviewState.editable
+      ..onReviewSubmit = ((_, _, _) async => const ReadResult(
+        data: RepairReviewView(
+          target: target,
+          state: RepairReviewState.readOnly,
+          scores: RepairScores(attitude: 5, efficiency: 5, quality: 5),
+          content: '',
+        ),
+        resolvedRoute: ConnectionMode.direct,
+      ))
+      ..onList = (() async => _page([record]));
+    final listHook = service;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.macOS),
+        home: Scaffold(
+          body: RepairView(
+            access: RepairAccess(service: listHook),
+            store: store,
+            scopeKey: 'acct-1',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('近 1 年'));
+    await tester.pumpAndSettle();
+    yearCalls = listHook.listQueries.length;
+
+    await tester.tap(find.text('近 3 月'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('评价'));
+    await tester.pumpAndSettle();
+    for (final label in ['服务态度', '处理效率', '服务质量']) {
+      await tester.tap(find.byTooltip('$label 5 星'));
+      await tester.pump();
+    }
+    await tester.tap(find.widgetWithText(FilledButton, '提交评价'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '提交'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('近 1 年'));
+    await tester.pumpAndSettle();
+    expect(listHook.listQueries.length, greaterThan(yearCalls + 1));
   });
 }

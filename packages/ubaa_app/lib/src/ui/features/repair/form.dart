@@ -99,10 +99,11 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
     });
     try {
       final service = widget.access.service;
-      final campuses = await service.campuses();
-      if (!mounted || revision != _revision) return;
       if (widget.kind == RepairKind.repair) {
-        final form = await service.appointmentForm();
+        final (campuses, form) = await (
+          service.campuses(),
+          service.appointmentForm(),
+        ).wait;
         if (!mounted || revision != _revision) return;
         setState(() {
           _campuses = campuses.data;
@@ -112,7 +113,10 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
           _loadingInit = false;
         });
       } else {
-        final form = await service.requestForm();
+        final (campuses, form) = await (
+          service.campuses(),
+          service.requestForm(),
+        ).wait;
         if (!mounted || revision != _revision) return;
         setState(() {
           _campuses = campuses.data;
@@ -122,6 +126,16 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
           _loadingInit = false;
         });
       }
+    } on ParallelWaitError<dynamic, dynamic> catch (error) {
+      if (!mounted || revision != _revision) return;
+      final errors = error.errors;
+      final underlying = errors is (AsyncError?, AsyncError?)
+          ? errors.$1?.error ?? errors.$2?.error ?? error
+          : error;
+      setState(() {
+        _loadingInit = false;
+        _initError = _repairError(underlying, '表单读取失败，请重试');
+      });
     } on Object catch (error) {
       if (!mounted || revision != _revision) return;
       setState(() {

@@ -518,6 +518,7 @@ final class ResourceStore with CoreResourceSlots {
     DynamicResourceKey key, {
     bool userInitiated = false,
     bool forceRefresh = false,
+    bool supersedeInFlight = false,
     bool prepareRetry = true,
   }) async {
     final client = _client;
@@ -528,6 +529,7 @@ final class ResourceStore with CoreResourceSlots {
       slot,
       userInitiated: userInitiated,
       forceRefresh: forceRefresh,
+      supersedeInFlight: supersedeInFlight,
       prepareRetry: prepareRetry,
     );
   }
@@ -630,7 +632,8 @@ final class ResourceStore with CoreResourceSlots {
           ? prepareManualRetry
           : null,
       fetcher: (cancel) async {
-        final read = await client.fetchDynamicSlot(
+        final read = await _fetchDynamicWithClient(
+          client,
           key,
           forceRefresh: forceRefresh,
           cancellation: cancel,
@@ -648,6 +651,40 @@ final class ResourceStore with CoreResourceSlots {
 
     if (!_disposed && epoch == _sessionGeneration) _reportSlotError(slot);
   }
+
+  Future<Object?> _fetchDynamicWithClient(
+    BridgeSessionClient client,
+    DynamicResourceKey key, {
+    required bool forceRefresh,
+    RequestCancellation? cancellation,
+  }) => switch (key) {
+    RepairListKey(:final kind, :final start, :final end) =>
+      switch (client.repair) {
+        final service? => service.list(
+          RepairListQuery(kind: kind, start: start, end: end),
+        ),
+        null => throw const UiError(
+          code: UbaaErrorCode.unsupported,
+          title: '暂不支持随手拍',
+          message: '此版本暂不支持随手拍',
+        ),
+      },
+    DormitoryKey() => client.fetchDormitorySnapshot(),
+    HealthCloudKey(:final year) => client.fetchHealthCloudPage(year: year),
+    IhomeConfigKey() => switch (client.ihome) {
+      final service? => service.config(),
+      null => throw const UiError(
+        code: UbaaErrorCode.unsupported,
+        title: '暂不支持 iHome',
+        message: '此版本暂不支持 iHome',
+      ),
+    },
+    _ => client.fetchDynamicSlot(
+      key,
+      forceRefresh: forceRefresh,
+      cancellation: cancellation,
+    ),
+  };
 
   void _reportSlotError(ResourceSlot<dynamic> slot) {
     if (updateRequiredIssue(slot) case final issue?) {

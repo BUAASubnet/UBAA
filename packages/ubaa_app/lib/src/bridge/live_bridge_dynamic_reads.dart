@@ -277,6 +277,13 @@ Future<Object?> fetchLiveDynamicSlot(
           savedForOffline: false,
         ),
       );
+    case RepairListKey():
+    case DormitoryKey():
+    case HealthCloudKey():
+    case IhomeConfigKey():
+      throw UnsupportedError(
+        '${key.runtimeType} is fetched through BridgeSessionClient services',
+      );
   }
 }
 

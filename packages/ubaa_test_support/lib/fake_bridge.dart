@@ -803,6 +803,40 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
         ),
         resolvedRoute: ConnectionMode.direct,
       ),
+    RepairListKey(:final kind) => ReadResult<RepairPage>(
+      data: RepairPage(kind: kind, items: const <RepairRecord>[]),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    DormitoryKey() => const ReadResult<DormitorySnapshot>(
+      data: DormitorySnapshot(
+        dormitory: DormitoryInfo(
+          campus: '',
+          area: '',
+          building: '',
+          floor: '',
+          room: '',
+          bed: '',
+          bedCode: '',
+        ),
+        meters: <ElectricityMeter>[],
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    HealthCloudKey(:final year) => ReadResult<HealthCloudPage>(
+      data: HealthCloudPage(
+        years: const <HealthCloudYear>[],
+        selectedYear: year,
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    IhomeConfigKey() => const ReadResult<IhomeConfig>(
+      data: IhomeConfig(
+        supportEnabled: false,
+        supportLabel: '',
+        categories: <IhomeCategory>[],
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    ),
   };
 
   List<SpocCourse>? remoteSpocCourses;
