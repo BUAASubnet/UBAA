@@ -39,7 +39,7 @@ pub use dormitory::{
 
 mod schedule;
 pub use schedule::CachedSemesterSchedule;
-pub(crate) use schedule::project_imported_schedule;
+pub(crate) use schedule::{parse_week_date, project_imported_schedule};
 
 #[path = "academic/baseline.rs"]
 mod grade_baseline;

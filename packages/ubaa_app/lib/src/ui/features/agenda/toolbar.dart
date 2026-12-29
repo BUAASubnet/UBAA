@@ -328,6 +328,7 @@ final class AgendaSchoolOptions {
     this.prepareSync,
     this.onImportSchedule,
     this.onEnsureSchedule,
+    this.takePreloadedSnapshot,
   });
 
   final SlotState<ReadResult<List<SigninClass>>>? signinState;
@@ -338,4 +339,5 @@ final class AgendaSchoolOptions {
   final AgendaSyncPrepare? prepareSync;
   final VoidCallback? onImportSchedule;
   final Future<void> Function()? onEnsureSchedule;
+  final AgendaPreloadSnapshot? Function()? takePreloadedSnapshot;
 }

@@ -46,6 +46,9 @@ UbaaAppHost buildTestHost({
   SystemCalendarSyncStore? systemCalendarStore,
   WidgetLaunchChannel? widgetLaunchChannel,
   Future<bool> Function(Uri url)? urlOpener,
+  DateTime? splashShownAt,
+  Duration minimumSplashDuration = Duration.zero,
+  Duration splashTransitionDuration = Duration.zero,
   Key? key,
 }) => UbaaAppHost(
   backend: backend,
@@ -84,6 +87,9 @@ UbaaAppHost buildTestHost({
   systemCalendarStore: systemCalendarStore,
   widgetLaunchChannel: widgetLaunchChannel,
   urlOpener: urlOpener,
+  splashShownAt: splashShownAt,
+  minimumSplashDuration: minimumSplashDuration,
+  splashTransitionDuration: splashTransitionDuration,
   key: key,
 );
 

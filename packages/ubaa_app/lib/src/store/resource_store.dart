@@ -122,6 +122,7 @@ final class ResourceStore with CoreResourceSlots {
   Week? _bootstrapCurrentWeek;
   ReadResult<WeeklySchedule>? _bootstrapWeekSchedule;
   final CourseHubState courseHubState = CourseHubState();
+  bool _homeLocalHydrated = false;
   bool _disposed = false;
 
   int get lastSeenMutationSeq => _slotHydrator.lastSeenMutationSeq;
@@ -143,7 +144,7 @@ final class ResourceStore with CoreResourceSlots {
   _currentSession() =>
       (client: _client, generation: _sessionGeneration, disposed: _disposed);
 
-  void setAccountScope(AccountScope scope) {
+  void setAccountScope(AccountScope scope, {bool hydrateLocal = true}) {
     if (_disposed || scope == _accountScope) return;
     final unresolved = !homeAccountScopeResolved(_accountScope);
     final previous = filterSlotsForAccountScope(
@@ -154,6 +155,7 @@ final class ResourceStore with CoreResourceSlots {
     _homeTodos.invalidateInputs();
     _homeTodos.updateReadiness();
     rebuildCourseHubSnapshot();
+    if (!hydrateLocal) return;
     final applicable = filterSlotsForAccountScope(kHomeTodoSourceSlots, scope);
     final targets = applicable
         .where(
@@ -240,6 +242,16 @@ final class ResourceStore with CoreResourceSlots {
     }
   }
 
+  /// 切入首页前纯本地回填首页 SQLite 槽位（零网络），保证首帧与后续本地重算见到完整槽位。
+  Future<void> hydrateHomeLocalCache() async {
+    if (_disposed || _client == null) return;
+    final epoch = _sessionGeneration;
+    await reloadSqliteBackedFromLocalCache(kHomeLocalHydrationSlots, true);
+    if (!_disposed && epoch == _sessionGeneration) {
+      _homeLocalHydrated = true;
+    }
+  }
+
   /// 进入首页后先从本地 SQLite 回填缓存，再触发核心首页槽位静默重验（不转圈、不闪空）。
   Future<void> revalidateHomeOnStartup() async {
     if (_disposed || _client == null) return;
@@ -259,8 +271,11 @@ final class ResourceStore with CoreResourceSlots {
     );
     final otherTasks = <Future<void>>[];
     await _homeTodos.trackHomeLoad((client, epoch) async {
-      await reloadSqliteBackedFromLocalCache(kHomeLocalHydrationSlots, true);
-      if (_disposed || epoch != _sessionGeneration) return;
+      if (!_homeLocalHydrated) {
+        await reloadSqliteBackedFromLocalCache(kHomeLocalHydrationSlots, true);
+        if (_disposed || epoch != _sessionGeneration) return;
+        _homeLocalHydrated = true;
+      }
       final silent = homeTodos.value.hasData || scheduleToday.value.hasData;
       final todoTasks = <Future<void>>[];
       if (homeAccountScopeResolved(_accountScope)) {
@@ -740,6 +755,7 @@ final class ResourceStore with CoreResourceSlots {
     _sessionGeneration++;
     _bootstrapCurrentWeek = null;
     _bootstrapWeekSchedule = null;
+    _homeLocalHydrated = false;
     _homeTodos.reset();
     _dynamicRegistry.clear();
     for (final entry in _coreSlots.entries) {

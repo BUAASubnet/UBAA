@@ -567,6 +567,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           onEnsureSchedule: _host.connecting
               ? null
               : _host.agenda.ensureSchedule,
+          takePreloadedSnapshot: _host.agenda.takePreloadedSnapshot,
         ),
       ),
     );
