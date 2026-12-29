@@ -114,7 +114,7 @@ void main() {
     expect(find.text('记录本次运行请求（脱敏）'), findsNothing);
   });
 
-  testWidgets('错误详情面板支持复制诊断摘要、复制编号、单次分享以及直达导出完整诊断', (tester) async {
+  testWidgets('学校上游错误详情默认折叠技术信息与反馈入口，展开后支持复制与导出', (tester) async {
     final copied = <String>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
@@ -134,8 +134,8 @@ void main() {
 
     const error = UiError(
       code: UbaaErrorCode.networkError,
-      title: '连接失败',
-      message: '请检查网络后重试',
+      title: '无法连接学校服务',
+      message: '请检查网络或校园网连接后重试',
       issueId: 'UBAA-summary-1',
     );
     const formatted =
@@ -186,6 +186,14 @@ void main() {
     await tester.tap(find.text('错误详情'));
     await tester.pumpAndSettle();
 
+    // 上游错误默认显示归因提示且不突出主分享按钮
+    expect(find.text('这通常是学校系统或网络波动导致'), findsOneWidget);
+    expect(find.text('分享本次问题'), findsNothing);
+    expect(find.text('错误编号：UBAA-summary-1'), findsNothing);
+
+    await tester.tap(find.text('官网正常？查看技术信息与反馈'));
+    await tester.pumpAndSettle();
+
     expect(find.text('错误编号：UBAA-summary-1'), findsOneWidget);
     expect(find.text('复制诊断摘要'), findsOneWidget);
     expect(find.text('复制编号'), findsOneWidget);
@@ -217,10 +225,85 @@ void main() {
     expect(fullSent, 1);
   });
 
+  testWidgets('非上游错误详情直接提供主分享按钮、编号复制与完整诊断', (tester) async {
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
+    const error = UiError(
+      code: UbaaErrorCode.parseError,
+      kind: UbaaErrorKind.parse,
+      title: '数据异常',
+      message: '学校返回的数据无法识别',
+      issueId: 'UBAA-parse-1',
+    );
+    const formatted = '错误：parse_error\n编号：UBAA-parse-1';
+    final exportedSingle = <String>[];
+
+    final access = buildAccess(
+      enabled: () => true,
+      setEnabled: (_) {},
+      lookup: (id) => id == 'UBAA-parse-1'
+          ? (
+              error: error,
+              operation: '成绩',
+              time: DateTime(2026, 12, 27, 3),
+              count: 1,
+              details: const ['操作：featureRead'],
+            )
+          : null,
+      formatSummaryText: (id) => formatted,
+      export: (id) async {
+        exportedSingle.add(id);
+        return '已分享单次问题';
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: UiDiagnosticsScope(
+          issues: access,
+          child: const Scaffold(body: FriendlyErrorCard(error: error)),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('错误详情'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('这通常是学校系统或网络波动导致'), findsNothing);
+    expect(find.text('错误编号：UBAA-parse-1'), findsOneWidget);
+    expect(find.text('复制诊断摘要'), findsOneWidget);
+    expect(find.text('分享本次问题'), findsOneWidget);
+    expect(find.text('导出完整诊断'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('复制编号'));
+    await tester.pumpAndSettle();
+    expect(copied, ['UBAA-parse-1']);
+
+    await tester.tap(find.text('分享本次问题'));
+    await tester.pumpAndSettle();
+    expect(exportedSingle, ['UBAA-parse-1']);
+  });
+
   testWidgets('未提供 prepareFull 时错误详情面板不显示导出完整诊断', (tester) async {
     const error = UiError(
       code: UbaaErrorCode.timeout,
-      title: '请求超时',
+      title: '学校系统响应超时',
       message: '请稍后重试',
       issueId: 'UBAA-no-full-1',
     );
@@ -248,6 +331,8 @@ void main() {
     );
 
     await tester.tap(find.text('错误详情'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('官网正常？查看技术信息与反馈'));
     await tester.pumpAndSettle();
     expect(find.text('复制诊断摘要'), findsOneWidget);
     expect(find.text('导出完整诊断'), findsNothing);

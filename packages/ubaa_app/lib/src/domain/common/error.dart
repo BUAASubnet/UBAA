@@ -210,6 +210,22 @@ class UiError {
           : UiErrorAction.feedback,
   };
 
+  /// 学校上游或网络可用性/延迟问题，应用端无法直接修复，用于归因与反馈降噪。
+  bool get isUpstreamServiceIssue => switch (code) {
+    UbaaErrorCode.timeout =>
+      kind != UbaaErrorKind.internal && !(diagnostic?.isCacheBusy ?? false),
+    UbaaErrorCode.networkError ||
+    UbaaErrorCode.upstreamUnavailable => kind != UbaaErrorKind.internal,
+    UbaaErrorCode.businessUnavailable =>
+      kind != UbaaErrorKind.internal &&
+          !const {
+            'bind_id_missing',
+            'mapping_unbound_page',
+            'outside_reservation_hours',
+          }.contains(diagnostic?.reason),
+    _ => false,
+  };
+
   /// 本次失败的实际路线，不能用配置策略或上一份成功快照代替。
   final ConnectionMode? resolvedRoute;
   final InitializationFailure? initializationFailure;

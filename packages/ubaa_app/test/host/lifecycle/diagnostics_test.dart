@@ -80,6 +80,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('每日课程').last);
     await tester.pumpAndSettle();
+    expect(find.text('这通常是学校系统或网络波动导致'), findsOneWidget);
+    await tester.tap(find.text('官网正常？查看技术信息与反馈'));
+    await tester.pumpAndSettle();
     expect(find.text('复制编号'), findsOneWidget);
     await tester.tap(find.text('分享本次问题'));
     await _waitForShare(tester, () => shared);

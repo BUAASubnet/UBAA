@@ -37,6 +37,7 @@ class ChatNotice extends StatelessWidget {
             context,
             UiError(
               code: UbaaErrorCode.upstreamUnavailable,
+              kind: UbaaErrorKind.internal,
               title: '助手请求失败',
               message: text,
               issueId: issueId,

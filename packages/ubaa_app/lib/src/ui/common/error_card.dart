@@ -1,4 +1,5 @@
 import '../shared/dialogs/sheet.dart' show showUiSheet, UiSheetBody;
+import '../theme.dart' show UbaaTheme;
 import 'feedback_notice.dart' show uiShowFeedbackNotice;
 import 'app_links.dart' show uiShowAppLinkFailure;
 import 'dart:async';
@@ -41,6 +42,38 @@ class UiDiagnosticsScope extends InheritedWidget {
 /// 未提供单项导出能力时指向设置。
 const uiDiagnosticsGuidance = '如需反馈，请查看「设置 › 诊断信息」。';
 
+/// 统一解析错误在卡片、状态面板和行内重试中的语义色与图标。
+({Color accent, IconData icon}) uiErrorVisualTone(
+  UiError error,
+  ColorScheme colors,
+) {
+  if (error.isUpstreamServiceIssue) {
+    return (
+      accent: UbaaTheme.warning(colors),
+      icon: switch (error.code) {
+        UbaaErrorCode.timeout => Icons.schedule_rounded,
+        UbaaErrorCode.networkError => Icons.wifi_off_rounded,
+        _ => Icons.cloud_off_rounded,
+      },
+    );
+  }
+  if (error.action == UiErrorAction.login &&
+      error.code != UbaaErrorCode.invalidCredentials &&
+      error.code != UbaaErrorCode.passwordRiskConfirmationFailed) {
+    return (accent: colors.primary, icon: Icons.lock_outline_rounded);
+  }
+  if (error.action == UiErrorAction.update) {
+    return (accent: colors.primary, icon: Icons.system_update_rounded);
+  }
+  if (error.code == UbaaErrorCode.outcomeUnknown) {
+    return (
+      accent: UbaaTheme.warning(colors),
+      icon: Icons.warning_amber_rounded,
+    );
+  }
+  return (accent: colors.error, icon: Icons.error_outline_rounded);
+}
+
 /// 统一错误卡片，避免将上游正文、URL 或堆栈直接展示给用户。
 class FriendlyErrorCard extends StatelessWidget {
   const FriendlyErrorCard({
@@ -64,78 +97,135 @@ class FriendlyErrorCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final fg = colors.onErrorContainer;
+    final isDark = theme.brightness == Brightness.dark;
+    final tone = uiErrorVisualTone(error, colors);
+    final accent = tone.accent;
     final message = error.message.trim();
     final login = UiDiagnosticsScope.of(context)?.onLogin;
-    return Card(
-      color: colors.errorContainer,
+    final issueId = _safeIssueId(error);
+    final hasSheetDetails =
+        issueId != null && UiDiagnosticsScope.of(context)?.issues != null;
+    final hasInlineDetails = issueId != null && !hasSheetDetails;
+    final buttonStyle = FilledButton.styleFrom(
+      minimumSize: const Size(0, 40),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+    );
+    final primaryAction =
+        error.action == UiErrorAction.login && showLoginAction && login != null
+        ? FilledButton.tonal(
+            style: buttonStyle,
+            onPressed: () => login(context),
+            child: const Text('重新登录'),
+          )
+        : error.action != UiErrorAction.verify &&
+              error.action != UiErrorAction.update &&
+              error.action != UiErrorAction.login &&
+              (error.retryable || allowManualRetry) &&
+              onRetry != null
+        ? FilledButton.tonal(
+            style: buttonStyle,
+            onPressed: onRetry,
+            child: Text(error.actionLabel ?? '重试'),
+          )
+        : null;
+    return Material(
+      color: Color.alphaBlend(
+        accent.withValues(alpha: isDark ? 0.11 : 0.05),
+        colors.surfaceContainerLow,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
+        side: BorderSide(color: accent.withValues(alpha: isDark ? 0.30 : 0.22)),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Icon(Icons.error_outline, color: fg),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    error.title,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: fg,
-                      fontWeight: FontWeight.w500,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: isDark ? 0.18 : 0.12),
+                    borderRadius: BorderRadius.circular(
+                      UbaaTheme.controlRadius,
                     ),
                   ),
-                  if (!uiErrorMessageRestatesTitle(error.title, message)) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      message,
-                      style: theme.textTheme.bodyMedium?.copyWith(color: fg),
-                    ),
-                  ],
-                  if (_safeIssueId(error) != null &&
-                      UiDiagnosticsScope.of(context)?.issues != null)
+                  child: Icon(tone.icon, size: 22, color: accent),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        error.title,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          color: colors.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (!uiErrorMessageRestatesTitle(
+                        error.title,
+                        message,
+                      )) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          message,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.onSurfaceVariant,
+                            height: 1.45,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (hasInlineDetails) ...<Widget>[
+              const SizedBox(height: 16),
+              _ErrorDetails(
+                issueId: issueId,
+                code: error.code.wireName,
+                guidance: diagnosticsGuidance,
+                primaryAction: primaryAction,
+              ),
+            ] else if (primaryAction != null || hasSheetDetails) ...<Widget>[
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  ?primaryAction,
+                  if (hasSheetDetails)
                     TextButton.icon(
+                      style: _detailsButtonStyle(colors),
                       onPressed: uiErrorDetailsAction(context, error),
-                      icon: const Icon(Icons.info_outline, size: 18),
+                      icon: const Icon(Icons.info_outline_rounded, size: 17),
                       label: const Text('错误详情'),
-                    )
-                  else if (_safeIssueId(error) case final id?)
-                    _ErrorDetails(
-                      issueId: id,
-                      code: error.code.wireName,
-                      guidance: diagnosticsGuidance,
                     ),
-                  if (error.action == UiErrorAction.login &&
-                      showLoginAction &&
-                      login != null) ...<Widget>[
-                    const SizedBox(height: 12),
-                    FilledButton.tonal(
-                      onPressed: () => login(context),
-                      child: const Text('重新登录'),
-                    ),
-                  ] else if (error.action != UiErrorAction.verify &&
-                      error.action != UiErrorAction.update &&
-                      error.action != UiErrorAction.login &&
-                      (error.retryable || allowManualRetry) &&
-                      onRetry != null) ...<Widget>[
-                    const SizedBox(height: 12),
-                    FilledButton.tonal(
-                      onPressed: onRetry,
-                      child: Text(error.actionLabel ?? '重试'),
-                    ),
-                  ],
                 ],
               ),
-            ),
+            ],
           ],
         ),
       ),
     );
   }
 }
+
+ButtonStyle _detailsButtonStyle(ColorScheme colors) => TextButton.styleFrom(
+  foregroundColor: colors.onSurfaceVariant,
+  minimumSize: const Size(0, 40),
+  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+);
 
 String? _safeIssueId(UiError error) {
   final id = error.issueId;
@@ -170,14 +260,16 @@ bool uiErrorMessageRestatesTitle(String title, String message) {
   return body.isEmpty || body == core(title);
 }
 
-/// 错误编号默认收起；展开后以小字列出，并指引到诊断信息分享。
+/// 错误编号默认收起；展开后在柔和圆角容器内列出，并指引到诊断信息分享。
 class _ErrorDetails extends StatefulWidget {
   const _ErrorDetails({
     required this.issueId,
     required this.code,
     required this.guidance,
+    this.primaryAction,
   });
   final String issueId, code, guidance;
+  final Widget? primaryAction;
 
   @override
   State<_ErrorDetails> createState() => _ErrorDetailsState();
@@ -189,30 +281,54 @@ class _ErrorDetailsState extends State<_ErrorDetails> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final fg = theme.colorScheme.onErrorContainer;
-    final small = theme.textTheme.bodySmall?.copyWith(color: fg);
+    final colors = theme.colorScheme;
+    final detail = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurface,
+      height: 1.45,
+    );
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+      height: 1.45,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 4),
-        TextButton.icon(
-          style: TextButton.styleFrom(
-            foregroundColor: fg,
-            padding: EdgeInsets.zero,
-            minimumSize: const Size(0, 32),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            visualDensity: VisualDensity.compact,
-            textStyle: theme.textTheme.labelMedium,
-          ),
-          onPressed: () => setState(() => _open = !_open),
-          icon: Icon(_open ? Icons.expand_less : Icons.expand_more, size: 18),
-          label: const Text('错误详情'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            ?widget.primaryAction,
+            TextButton.icon(
+              style: _detailsButtonStyle(colors),
+              onPressed: () => setState(() => _open = !_open),
+              icon: Icon(
+                _open ? Icons.expand_less_rounded : Icons.info_outline_rounded,
+                size: 17,
+              ),
+              label: const Text('错误详情'),
+            ),
+          ],
         ),
         if (_open) ...[
-          SelectableText('错误编号：${widget.issueId}', style: small),
-          SelectableText('错误代码：${widget.code}', style: small),
-          const SizedBox(height: 6),
-          Text(widget.guidance, style: small),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: UbaaTheme.insetFill(colors),
+              borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SelectableText('错误编号：${widget.issueId}', style: detail),
+                SelectableText('错误代码：${widget.code}', style: detail),
+                const SizedBox(height: 6),
+                Text(widget.guidance, style: muted),
+              ],
+            ),
+          ),
         ],
       ],
     );
@@ -342,11 +458,13 @@ Future<void> _openAppLink(
 class _ReportExportButton extends StatefulWidget {
   const _ReportExportButton({
     this.secondary = false,
+    this.style,
     required this.report,
     required this.export,
     required this.label,
   });
   final bool secondary;
+  final ButtonStyle? style;
   final String? Function() report;
   final Future<String?> Function(String) export;
   final String label;
@@ -383,11 +501,13 @@ class _ReportExportButtonState extends State<_ReportExportButton> {
   @override
   Widget build(BuildContext context) => widget.secondary
       ? OutlinedButton.icon(
+          style: widget.style,
           onPressed: _busy ? null : _export,
           icon: const Icon(Icons.ios_share_outlined, size: 18),
           label: Text(widget.label),
         )
       : FilledButton.icon(
+          style: widget.style,
           onPressed: _busy ? null : _export,
           icon: const Icon(Icons.ios_share_outlined, size: 18),
           label: Text(widget.label),

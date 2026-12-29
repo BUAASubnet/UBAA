@@ -250,6 +250,7 @@ void main() {
     expect(find.text('打包服务暂时不可用'), findsOneWidget);
     expect(find.text('错误详情'), findsOneWidget);
     await _tap(tester, '错误详情');
+    await _tap(tester, '官网正常？查看技术信息与反馈');
     expect(find.textContaining('spoc-zip-001'), findsOneWidget);
   });
 

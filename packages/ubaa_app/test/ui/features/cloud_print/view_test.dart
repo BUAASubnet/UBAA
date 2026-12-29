@@ -222,6 +222,8 @@ void main() {
     expect(find.text('成功 1 / 2'), findsOneWidget);
     await tester.tap(find.byTooltip('错误详情'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('官网正常？查看技术信息与反馈'));
+    await tester.pumpAndSettle();
     expect(find.text('错误编号：UBAA-print-upload-2'), findsOneWidget);
   });
 
