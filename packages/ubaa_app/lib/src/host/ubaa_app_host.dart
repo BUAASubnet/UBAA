@@ -80,6 +80,8 @@ Future<void> bootstrapUbaaHost({
         startupHandlers: handlers,
         materialRecovery: capabilities.materialRecovery,
         splashShownAt: splashShownAt,
+        minimumSplashDuration: const Duration(milliseconds: 450),
+        splashTransitionDuration: const Duration(milliseconds: 240),
       ),
     );
   }
@@ -186,8 +188,8 @@ class UbaaAppHost extends StatefulWidget {
     this.urlOpener,
     this.navigatorKey,
     this.splashShownAt,
-    this.minimumSplashDuration = const Duration(milliseconds: 450),
-    this.splashTransitionDuration = const Duration(milliseconds: 240),
+    this.minimumSplashDuration = Duration.zero,
+    this.splashTransitionDuration = Duration.zero,
     super.key,
   });
 

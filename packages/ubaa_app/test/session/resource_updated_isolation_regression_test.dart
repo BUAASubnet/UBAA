@@ -135,10 +135,7 @@ void main() {
                 ],
               ),
             );
-      final clientA = _PausedLocalClient(
-        innerA,
-        localReadPause: localReadPause,
-      );
+      final clientA = _PausedLocalClient(innerA);
       final clientB = FakeBridgeSessionClient(accountId: 'user-b');
       final adapter = _SwitchingAdapter(
         clientA: clientA,
@@ -159,6 +156,7 @@ void main() {
       addTearDown(session.dispose);
 
       await session.bootstrap(triggerStartupRevalidation: false);
+      clientA.localReadPause = localReadPause;
       innerA.emitEvent(
         const ResourceUpdatedEvent(
           resource: 'spoc',
@@ -215,10 +213,10 @@ final class _SwitchingAdapter implements BridgeAdapter {
 }
 
 final class _PausedLocalClient implements BridgeSessionClient {
-  _PausedLocalClient(this.inner, {this.localReadPause});
+  _PausedLocalClient(this.inner);
 
   final FakeBridgeSessionClient inner;
-  final AsyncPause? localReadPause;
+  AsyncPause? localReadPause;
 
   @override
   Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) async {
