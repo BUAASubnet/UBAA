@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -59,6 +58,33 @@ void main() {
       },
     });
     expect(tester.widget<TextField>(fields.last).controller!.text, isEmpty);
+  });
+
+  testWidgets('同一窗口用回车完成登录和 WebVPN 补验，验证码回复不携带凭据', (tester) async {
+    final replies = <Map<String, Object>>[];
+    await tester.pumpWidget(
+      CommandAuthWindow.fromMessage(_login(), replies.add),
+    );
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.first, 'test-owner');
+    await tester.enterText(fields.last, 'synthetic-input');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(replies.single['action'], 'login');
+
+    await tester.pumpWidget(
+      CommandAuthWindow.fromMessage(_captcha(), replies.add),
+    );
+    await tester.pumpAndSettle();
+    expect(fields, findsOneWidget);
+    expect(tester.widget<TextField>(fields).controller!.text, isEmpty);
+    await tester.enterText(fields, ' next ');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(replies.skip(1), [
+      {'action': 'answer', 'answer': 'next'},
+    ]);
   });
 
   testWidgets('仅记住密码仍等待本机确认，补验锁定账号且不显示授权选项', (tester) async {
