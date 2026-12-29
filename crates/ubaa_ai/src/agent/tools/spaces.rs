@@ -205,7 +205,7 @@ impl ToolHandler for MyBookings {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "spaces_bookings".try_into().unwrap(),
-            "查询我当前、未来及历史全部场馆、研讨室和图书馆预约，按进行中/未来有效、已结束、已取消排序，无需重复查日程。绝不返回门锁密码。用户询问研讨室门锁密码时，请引导用户打开 App 场馆预约页的 30 秒专用门锁页查看。",
+            "我的全部场馆、研讨室、图书馆预约，依次列当前/未来有效、已结束、已取消，无需查日程。绝不透露门锁密码，引导到App场馆预约的30秒专用门锁页查看。",
             json!({"type":"object","additionalProperties":false,"properties":{"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1}}}),
         )
     }
@@ -242,7 +242,7 @@ impl ToolHandler for Spaces {
         let positive = json!({"type":"integer","minimum":1});
         ToolDefinition::new(
             "spaces_search".try_into().unwrap(),
-            "查询空教室、可约场馆、图书馆座位。campus 可用北京/beijing（含学院路、沙河等）、杭州/hangzhou，或精确校区名如学院路、沙河。须给日期 YYYY-MM-DD。时间 HH:MM，精确时长和最短时长二选一。",
+            "查空教室、可约场馆和图书馆座位。campus填北京/beijing（含学院路、沙河等）、杭州/hangzhou或具体校区名。时间HH:MM，精确与最短时长二选一。",
             json!({"type":"object","additionalProperties":false,"required":["scope","date"],"properties":{"scope":{"enum":["free_classrooms","venues","library_seats"]},"date":{"type":"string","format":"date"},"campus":text,"building":text,"query":text,"start_time":text,"end_time":text,"duration_minutes":positive,"min_duration_minutes":positive,"page":positive,"limit":positive}}),
         )
     }
@@ -387,7 +387,7 @@ impl ToolHandler for Book {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "spaces_book_or_cancel".try_into().unwrap(),
-            "预约可约场次或取消已有预约，每笔单独确认。action=reserve 须传 spaces_search 返回的 eligible=true 引用（研讨室与杭州场馆预约会由用户填写表单/完成验证）；action=cancel 须传 spaces_bookings 返回的 eligible=true 引用。",
+            "每笔单独确认，只用eligible=true引用。reserve取spaces_search，研讨室和杭州场馆由用户填表/验证。cancel取spaces_bookings。",
             json!({"type":"object","additionalProperties":false,"required":["action","target_ref"],"properties":{"action":{"enum":["reserve","cancel"]},"target_ref":{"type":"string"}}}),
         )
     }

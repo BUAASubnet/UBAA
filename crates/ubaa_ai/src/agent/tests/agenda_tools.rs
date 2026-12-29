@@ -74,14 +74,17 @@ async fn assignment_detail_and_anchored_receipt() {
     assert_eq!(json!(rest[0])["data"]["body"]["text"], "结尾");
     let create = json!({"action":"create","items":[{"title":"交实验","anchor_ref":target,"offset_days":-1}]});
     let result = run("agenda_manage", create).await;
-    assert_eq!(result[0].status, Status::Ok);
+    assert_eq!(result[0].output.status, Status::Ok);
     assert!(
         matches!(&session.receipts()[0].state,WriteState::Succeeded{receipt_ref} if receipt_ref.as_str().starts_with("rcpt_"))
     );
     let anchor = &json!(result[0])["data"]["items"][0]["receipt_ref"];
     let derived =
         json!({"action":"create","title":"检查实验","anchor_ref":anchor,"offset_minutes":-30});
-    assert_eq!(run("agenda_manage", derived).await[0].status, Status::Ok);
+    assert_eq!(
+        run("agenda_manage", derived).await[0].output.status,
+        Status::Ok
+    );
     assert_eq!(session.receipts().len(), 2);
 }
 
@@ -109,6 +112,7 @@ async fn stale_detail_and_invalid_filters_do_not_read_body() {
         bad[key] = value;
         assert_eq!(
             run("agenda_schedule", bad).await[0]
+                .output
                 .error
                 .as_ref()
                 .unwrap()
@@ -118,14 +122,18 @@ async fn stale_detail_and_invalid_filters_do_not_read_body() {
     }
     let list = run("agenda_schedule", query.clone()).await;
     assert_eq!(
-        list[0].coverage.as_ref().unwrap().state,
+        list[0].output.coverage.as_ref().unwrap().state,
         CoverageState::Complete
     );
     let invalid = run("item_detail", json!({"target_ref":"obj_0"})).await;
-    assert_eq!(invalid[0].error.as_ref().unwrap().code, ErrorCode::StaleRef);
+    assert_eq!(
+        invalid[0].output.error.as_ref().unwrap().code,
+        ErrorCode::StaleRef
+    );
     query["status"] = json!("pending");
     assert_eq!(
         run("agenda_schedule", query).await[0]
+            .output
             .coverage
             .as_ref()
             .unwrap()
@@ -415,10 +423,10 @@ async fn all_day_create_requires_exclusive_midnight_and_keeps_flag() {
     let tools = registry(Campus::Beijing);
     let run = |args| tools.batch(&turn.ctx, vec![tool("agenda_manage", args)]);
     let mut args = json!({"action":"create","items":[{"kind":"event","title":"全天","all_day":true,"start":"2026-12-15T00:00:00","end":"2026-12-16T00:00:00"}]});
-    assert_eq!(run(args.clone()).await[0].status, Status::Ok);
+    assert_eq!(run(args.clone()).await[0].output.status, Status::Ok);
     assert_eq!(seen.lock().unwrap().submitted[0]["all_day"], true);
     args["items"][0]["end"] = json!("2026-12-15T23:59:59");
-    assert!(run(args).await[0].error.is_some());
+    assert!(run(args).await[0].output.error.is_some());
 }
 
 #[tokio::test]
@@ -431,7 +439,7 @@ async fn confirmation_includes_overlapping_but_not_adjacent_batch_items() {
     let result = registry(Campus::Beijing)
         .batch(&turn.ctx, vec![tool("agenda_manage", args)])
         .await;
-    assert_eq!(result[0].status, Status::Ok);
+    assert_eq!(result[0].output.status, Status::Ok);
     let seen = seen.lock().unwrap();
     assert_eq!(seen.confirms, [3]);
     assert_eq!(
@@ -507,7 +515,7 @@ async fn course_linked_task_creates_with_due_and_course_key() {
     let res = tools
         .batch(&turn.ctx, vec![tool("agenda_manage", create)])
         .await;
-    assert_eq!(res[0].status, Status::Ok);
+    assert_eq!(res[0].output.status, Status::Ok);
     let log = seen.lock().unwrap();
     assert_eq!(log.submitted.len(), 1);
     assert_eq!(log.submitted[0]["title"], "交开源导论作业");

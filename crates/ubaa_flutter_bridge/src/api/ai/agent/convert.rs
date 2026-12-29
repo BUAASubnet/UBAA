@@ -232,6 +232,7 @@ pub(super) fn event(turn_id: u64, event: AgentEvent) -> Option<BridgeAgentEvent>
             Kind::TextDelta
         }
         AgentEvent::TextReset => Kind::TextReset,
+        AgentEvent::WebSearchDisabled => Kind::WebSearchDisabled,
         AgentEvent::Card(value) => {
             data.card = Some(card(value));
             Kind::Card

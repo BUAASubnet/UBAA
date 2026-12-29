@@ -24,6 +24,23 @@ pub struct ToolCall {
     pub arguments: Value,
 }
 
+#[derive(Clone, serde::Serialize)]
+#[serde(transparent)]
+pub(crate) struct ExecutedTool {
+    pub output: ToolOutput,
+    #[serde(skip)]
+    pub images: Vec<rig_core::message::Image>,
+}
+
+impl From<ToolError> for ExecutedTool {
+    fn from(error: ToolError) -> Self {
+        Self {
+            output: error.into(),
+            images: vec![],
+        }
+    }
+}
+
 pub struct Invocation<'turn> {
     pub arguments: Value,
     pub records: Vec<RefRecord>,
@@ -91,15 +108,12 @@ impl ToolRegistry {
             .collect()
     }
 
-    pub(crate) async fn batch(&self, ctx: &TurnContext, calls: Vec<ToolCall>) -> Vec<ToolOutput> {
+    pub(crate) async fn batch(&self, ctx: &TurnContext, calls: Vec<ToolCall>) -> Vec<ExecutedTool> {
         let multiple = calls.len() > 1;
         if multiple
-            && let Some(call) = calls.iter().find(|call| {
-                matches!(
-                    call.name.as_str(),
-                    "ask_user" | "app_open_page" | "app_open_classroom"
-                )
-            })
+            && let Some(call) = calls
+                .iter()
+                .find(|call| matches!(call.name.as_str(), "ask_user" | "app_open"))
         {
             return vec![
                 ToolError::new(
@@ -146,9 +160,9 @@ impl ToolRegistry {
                 Ok((name, handler, plan)) => ctx.execute(&name, handler, plan).await,
                 Err(error) => Err(error),
             };
-            let output = result.unwrap_or_else(ToolOutput::from);
-            if safe(&json!(output)) {
-                output
+            let executed = result.unwrap_or_else(ExecutedTool::from);
+            if safe(&json!(executed.output)) {
+                executed
             } else {
                 ToolError::unavailable().into()
             }
@@ -163,12 +177,12 @@ impl TurnContext {
         name: &str,
         handler: &dyn ToolHandler,
         mut plan: CallPlan,
-    ) -> Result<ToolOutput, ToolError> {
+    ) -> Result<ExecutedTool, ToolError> {
         self.boundary()?;
         let mut step = ToolStep::running(plan.title, plan.summary.take());
         self.emit(AgentEvent::ToolStep(step.clone()));
         let result = self.invoke(name, handler, plan).await;
-        step.finish(&result);
+        step.finish(result.as_ref().map(|executed| &executed.output));
         self.emit(AgentEvent::ToolStep(step));
         result
     }
@@ -178,7 +192,7 @@ impl TurnContext {
         name: &str,
         handler: &dyn ToolHandler,
         plan: CallPlan,
-    ) -> Result<ToolOutput, ToolError> {
+    ) -> Result<ExecutedTool, ToolError> {
         self.boundary()?;
         let records = {
             let state = self.state()?;
@@ -209,7 +223,14 @@ impl TurnContext {
                 projection.attach_read_cards(name, &call.arguments);
                 call.publish(projection)
             }
-            ExecutionMode::Mutating => Box::pin(call.write(name, handler)).await,
+            ExecutionMode::Mutating => {
+                Box::pin(call.write(name, handler))
+                    .await
+                    .map(|output| ExecutedTool {
+                        output,
+                        images: vec![],
+                    })
+            }
         }
     }
 
@@ -349,7 +370,7 @@ pub(super) fn needs_auth<Output>(result: &Result<Output, ToolError>) -> bool {
 }
 
 impl Invocation<'_> {
-    fn publish(&self, projection: ToolProjection) -> Result<ToolOutput, ToolError> {
+    fn publish(&self, projection: ToolProjection) -> Result<ExecutedTool, ToolError> {
         self.context.boundary()?;
         {
             let mut state = self.context.state()?;
@@ -368,6 +389,9 @@ impl Invocation<'_> {
                 self.context.emit(super::AgentEvent::Card(card));
             }
         }
-        Ok(projection.model_view)
+        Ok(ExecutedTool {
+            output: projection.model_view,
+            images: projection.model_images,
+        })
     }
 }

@@ -32,6 +32,11 @@ fn fold(message: &mut Message) -> bool {
             continue;
         };
         for block in &mut result.content {
+            if matches!(block, ToolResultContent::Image(_)) {
+                *block = ToolResultContent::text("[上下文过长，已省略幻灯片图片]");
+                shrunk = true;
+                continue;
+            }
             let ToolResultContent::Text(text) = block else {
                 continue;
             };
@@ -114,6 +119,47 @@ mod tests {
         assert!(compact_for_retry(&mut history, &mut prior));
         assert_eq!(prior, 0);
         assert_eq!(history[0], Message::user("本轮目标"));
+        assert_eq!(history[4], latest);
+        assert!(compact_for_retry(&mut history, &mut prior));
+        assert_ne!(history[4], latest);
+        assert!(!compact_for_retry(&mut history, &mut prior));
+    }
+
+    #[test]
+    fn 先折叠较早的幻灯片再移除历史问答最后折叠最新图片() {
+        let result = |id: &str| {
+            Message::from(vec![UserContent::tool_result(
+                CallId::from_wire(id),
+                "recording_read".try_into().unwrap(),
+                vec![
+                    ToolResultContent::text("选页"),
+                    ToolResultContent::Image(rig_core::message::Image::default()),
+                ],
+            )])
+        };
+        let latest = result("latest");
+        let mut history = vec![
+            Message::user("旧问题"),
+            Message::assistant("旧回答"),
+            Message::user("看图"),
+            Message::assistant("第一页"),
+            result("old"),
+            Message::assistant("第二页"),
+            latest.clone(),
+        ];
+        let mut prior = 2;
+        assert!(compact_for_retry(&mut history, &mut prior));
+        assert_eq!(prior, 2);
+        assert_eq!(
+            history[4].results().next().unwrap().content,
+            [
+                ToolResultContent::text("选页"),
+                ToolResultContent::text("[上下文过长，已省略幻灯片图片]")
+            ]
+        );
+        assert_eq!(history[6], latest);
+        assert!(compact_for_retry(&mut history, &mut prior));
+        assert_eq!(prior, 0);
         assert_eq!(history[4], latest);
         assert!(compact_for_retry(&mut history, &mut prior));
         assert_ne!(history[4], latest);

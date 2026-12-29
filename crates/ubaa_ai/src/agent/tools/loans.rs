@@ -68,7 +68,7 @@ impl ToolHandler for Loans {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "library_loans".try_into().unwrap(),
-            "查询在借图书、应还日和剩余续借次数，未知次数不视为可续借。",
+            "查在借书、应还日和续借余次，未知不可视为可续借。",
             json!({"type":"object","additionalProperties":false,"properties":{"query":{"type":"string"},"renewable_only":{"type":"boolean"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1}}}),
         )
     }
@@ -113,7 +113,7 @@ impl ToolHandler for Renew {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "library_renew".try_into().unwrap(),
-            "按借阅引用清单确认，逐本续借。结果未知时停止。",
+            "按借阅引用清单确认，逐本续借，结果未知即停。",
             json!({"type":"object","additionalProperties":false,"required":["target_refs"],"properties":{"target_refs":{"type":"array","minItems":1,"items":{"type":"string"}}}}),
         )
     }

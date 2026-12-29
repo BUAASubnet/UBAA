@@ -1,7 +1,7 @@
 use super::{coverage, invalid, invalid_arg, parse, plan};
 use crate::agent::{
     protocol::{ErrorCode, ToolError, ToolOutput, ToolProjection, UntrustedContent},
-    runtime::{CallPlan, Invocation, ToolFuture, ToolHandler},
+    runtime::{AgentEvent, CallPlan, Invocation, ToolFuture, ToolHandler, TurnContext},
 };
 use dom_smoothie::Readability;
 use htmd::HtmlToMarkdown;
@@ -51,21 +51,20 @@ impl ToolHandler for WebSearch {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "web_search".try_into().unwrap(),
-            "联网搜索公开网页信息，返回标题、链接和摘要。仅用于查询公开实时信息或校园工具未覆盖的公开资料；不要在查询词中填入个人学号、姓名或成绩。",
+            "仅搜公开实时信息或校园工具未覆盖的公开资料，支持site:等，返回标题、链接、摘要。",
             json!({
                 "type": "object",
                 "additionalProperties": false,
                 "required": ["query"],
                 "properties": {
                     "query": {
-                        "type": "string",
-                        "description": "搜索关键词，支持 site: 等操作符。"
+                        "type": "string"
                     },
                     "count": {
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 10,
-                        "description": "返回条数，默认 5。"
+                        "default": 5
                     }
                 }
             }),
@@ -126,31 +125,8 @@ impl ToolHandler for WebSearch {
                     }
                 })?;
 
-            let status = response.status().as_u16();
-            if matches!(status, 400 | 404 | 405 | 422) {
-                call.context.assistant().disable_web_search();
-                return Err(ToolError::new(
-                    ErrorCode::Unsupported,
-                    "当前服务未开放独立搜索接口，已自动关闭本次会话的联网搜索",
-                ));
-            }
-            if status == 401 || status == 403 {
-                return Err(ToolError::new(
-                    ErrorCode::Unavailable,
-                    "联网搜索鉴权失败，请检查模型 API 密钥权限",
-                ));
-            }
-            if status == 429 {
-                return Err(ToolError::new(
-                    ErrorCode::Unavailable,
-                    "联网搜索请求受限，请稍后再试",
-                ));
-            }
             if !response.status().is_success() {
-                return Err(ToolError::new(
-                    ErrorCode::Unavailable,
-                    "联网搜索服务暂时不可用",
-                ));
+                return Err(search_error(call.context, response.status().as_u16()));
             }
 
             let payload: Value = response
@@ -194,30 +170,48 @@ impl ToolHandler for WebSearch {
     }
 }
 
+fn search_error(context: &TurnContext, status: u16) -> ToolError {
+    match status {
+        400 | 404 | 405 | 422 => {
+            context.assistant().disable_web_search();
+            context.emit(AgentEvent::WebSearchDisabled);
+            ToolError::new(
+                ErrorCode::Unsupported,
+                "当前服务未开放独立搜索接口，已自动关闭联网搜索",
+            )
+        }
+        401 | 403 => ToolError::new(
+            ErrorCode::Unavailable,
+            "联网搜索鉴权失败，请检查模型 API 密钥权限",
+        ),
+        429 => ToolError::new(ErrorCode::Unavailable, "联网搜索请求受限，请稍后再试"),
+        _ => ToolError::new(ErrorCode::Unavailable, "联网搜索服务暂时不可用"),
+    }
+}
+
 impl ToolHandler for FetchUrl {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "web_fetch".try_into().unwrap(),
-            "只访问用户、工具、搜索结果或页面中实际出现的 URL。*.buaa.edu.cn 和已知校内业务主机自动复用校园登录态与校内外路线。网页长文按 next_offset 续读，PDF、Office 等文件用返回的 file_ref 调用 files_read。",
+            "读完整HTTP(S)链接。*.buaa.edu.cn和已知校内业务主机复用登录态及校内外路线。按字符计，next_offset续读，PDF/Office等用file_ref交files_read。",
             json!({
                 "type": "object",
                 "additionalProperties": false,
                 "required": ["url"],
                 "properties": {
                     "url": {
-                        "type": "string",
-                        "description": "要读取的完整 http:// 或 https:// 链接。"
+                        "type": "string"
                     },
                     "offset": {
                         "type": "integer",
                         "minimum": 0,
-                        "description": "续读的字符偏移量，默认 0。"
+                        "default": 0
                     },
                     "limit": {
                         "type": "integer",
                         "minimum": 200,
-                        "maximum": 12000,
-                        "description": "单次返回的最大字符数，默认 6000。"
+                        "maximum": MAX_LIMIT,
+                        "default": DEFAULT_LIMIT
                     }
                 }
             }),
@@ -988,6 +982,53 @@ mod tests {
     use std::sync::Arc;
     use ubaa_tools::backend::{CampusBackend, CampusFacts, CampusStub, ReadQuery};
 
+    fn binding() -> AgentBinding {
+        AgentBinding {
+            campus: Campus::Beijing,
+            academic: Academic::Undergraduate,
+            account_id: "u1".into(),
+            auth_generation: 1,
+            recipient_id: "r1".into(),
+            session_id: "s1".into(),
+            backend: None,
+            memories: None,
+            guard: None,
+        }
+    }
+
+    #[test]
+    fn deepseek_rejected_search_disables_tool_and_reports_event() {
+        for status in [400, 404, 405, 422, 429] {
+            let assistant = crate::Assistant::new(
+                "https://api.deepseek.com",
+                "demo",
+                "fixture-search-key".into(),
+            )
+            .unwrap();
+            let session = AgentSession::new(assistant.clone(), binding());
+            let (sender, events) = std::sync::mpsc::channel();
+            let turn = session
+                .start_turn(
+                    crate::agent::runtime::AgentTurnInput::UserMessage {
+                        text: "搜索".into(),
+                        images: vec![],
+                        files: vec![],
+                    },
+                    move |event| sender.send(event).unwrap(),
+                )
+                .unwrap();
+            assert!(assistant.deepseek_search_config().is_some());
+            let error = search_error(&turn.ctx, status);
+            let disabled = status != 429;
+            assert_eq!(error.code == ErrorCode::Unsupported, disabled);
+            assert_eq!(assistant.deepseek_search_config().is_none(), disabled);
+            assert_eq!(
+                matches!(events.try_recv(), Ok(AgentEvent::WebSearchDisabled)),
+                disabled
+            );
+        }
+    }
+
     #[test]
     fn blocks_private_loopback_and_cgnat_ips_but_allows_public_ips() {
         for raw in [
@@ -1210,15 +1251,8 @@ mod tests {
         let session = AgentSession::new(
             assistant,
             AgentBinding {
-                campus: Campus::Beijing,
-                academic: Academic::Undergraduate,
-                account_id: "u1".into(),
-                auth_generation: 1,
-                recipient_id: "r1".into(),
-                session_id: "s1".into(),
                 backend: Some(Arc::new(backend)),
-                memories: None,
-                guard: None,
+                ..binding()
             },
         );
         let turn = session
@@ -1247,7 +1281,7 @@ mod tests {
                 }],
             )
             .await;
-        let out = &results[0];
+        let out = &results[0].output;
         let data = out.data.as_ref().unwrap();
         assert_eq!(data["via"], "campus");
         assert!(

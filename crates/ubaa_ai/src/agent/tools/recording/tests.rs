@@ -1,7 +1,4 @@
 use super::index::{Recording, SearchError, TranscriptIndex, TranscriptScope};
-use crate::Assistant;
-use rig_http::test_utils::{MockHttpResponse, SequencedHttpClient};
-use serde_json::{Value, json};
 use std::sync::Arc;
 use ubaa_core::facade::{Transcript, TranscriptSegment};
 
@@ -113,73 +110,4 @@ fn terms_are_literal_and_only_a_bounded_window_of_each_hit_leaves_the_index() {
             Err(SearchError::InvalidQuery)
         ));
     }
-}
-
-fn turn(delta: &Value, stop: &str) -> MockHttpResponse {
-    let frame = json!({"id":"test", "object":"chat.completion.chunk", "created":1, "model":"demo",
-        "choices":[{"index":0,"delta":delta,"finish_reason":stop}]});
-    MockHttpResponse::success_typed(
-        format!("data: {frame}\n\ndata: [DONE]\n\n"),
-        "text/event-stream",
-    )
-}
-
-#[tokio::test]
-async fn 识字支持两种图片和带围栏的结果() {
-    let scope = scope();
-    for mime in ["image/png", "image/jpeg"] {
-        let client = SequencedHttpClient::new([turn(
-            &json!({"role":"assistant","content":" ```json\n{\"text\":\"导数\"}\n``` "}),
-            "stop",
-        )]);
-        let mut ai = Assistant::with_http(
-            "https://example.org",
-            "demo",
-            "fixture-credential".into(),
-            client.clone(),
-        )
-        .unwrap();
-        ai.bind_account((*scope.account).clone());
-        assert_eq!(
-            ai.recognize_slide_bytes(&[1, 2, 3], mime, None)
-                .await
-                .unwrap(),
-            "导数"
-        );
-        let body: Value = serde_json::from_slice(&client.requests()[0].body).unwrap();
-        assert!(body.get("tools").is_none());
-        assert_eq!(body["messages"].as_array().unwrap().len(), 2);
-        assert_eq!(
-            body["messages"][1]["content"][1]["image_url"]["url"],
-            format!("data:{mime};base64,AQID")
-        );
-    }
-}
-#[tokio::test]
-async fn unsupported_vision_is_not_accepted_as_slide_text_or_retried() {
-    let scope = scope();
-    let client = SequencedHttpClient::new([turn(
-        &json!({"role":"assistant","content":"无法查看图片"}),
-        "stop",
-    )]);
-    let mut ai = Assistant::with_http(
-        "https://example.org",
-        "demo",
-        "fixture-credential".into(),
-        client.clone(),
-    )
-    .unwrap();
-    ai.bind_account((*scope.account).clone());
-    assert_eq!(
-        ai.recognize_slide_bytes(&[1, 2, 3], "image/png", None)
-            .await,
-        Err(crate::AiError::InvalidResponse)
-    );
-    scope.account.revoke();
-    assert_eq!(
-        ai.recognize_slide_bytes(&[1, 2, 3], "image/png", None)
-            .await,
-        Err(crate::AiError::Cancelled)
-    );
-    assert_eq!(client.requests().len(), 1);
 }

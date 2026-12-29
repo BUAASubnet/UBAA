@@ -88,6 +88,7 @@ pub struct AgentSession {
     pub(super) writes: Arc<tokio::sync::Mutex<Option<super::DataScope>>>,
     state: Arc<Mutex<State>>,
     assistant: Assistant,
+    vision_unsupported: bool,
 }
 
 impl AgentSession {
@@ -109,6 +110,7 @@ impl AgentSession {
         Self {
             instructions: TurnContext::instructions(&binding).into(),
             assistant,
+            vision_unsupported: false,
             writes: Arc::default(),
             state: Arc::new(Mutex::new(State {
                 dialogue: Dialogue::default(),
@@ -123,6 +125,12 @@ impl AgentSession {
                 closed: false,
             })),
         }
+    }
+
+    #[must_use]
+    pub fn with_vision_unsupported(mut self, unsupported: bool) -> Self {
+        self.vision_unsupported = unsupported;
+        self
     }
 
     /// 仅载入同一账号、接收方和会话的安全问答，不导入工具消息。
@@ -350,6 +358,10 @@ impl TurnContext {
             return Err(ToolError::unavailable());
         }
         Ok(state)
+    }
+
+    pub(crate) fn vision_unsupported(&self) -> bool {
+        self.session.vision_unsupported
     }
 
     pub(crate) fn assistant(&self) -> &Assistant {

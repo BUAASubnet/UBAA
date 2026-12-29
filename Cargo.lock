@@ -4705,6 +4705,7 @@ dependencies = [
  "encoding_rs",
  "futures-util",
  "htmd",
+ "image",
  "lopdf",
  "mime_guess",
  "office_oxide",

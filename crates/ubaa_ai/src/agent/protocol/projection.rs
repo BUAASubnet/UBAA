@@ -26,6 +26,7 @@ pub enum UiCard {
 
 pub struct ToolProjection {
     pub(crate) model_view: ToolOutput,
+    pub(crate) model_images: Vec<rig_core::message::Image>,
     pub ui_cards: Vec<UiCard>,
     pub local_refs: Vec<RefRecord>,
 }
@@ -39,6 +40,7 @@ impl ToolProjection {
         }
         Ok(Self {
             model_view,
+            model_images: vec![],
             ui_cards: vec![],
             local_refs: vec![],
         })

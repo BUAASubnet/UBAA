@@ -199,6 +199,7 @@ pub enum AgentEvent {
     ReasoningDelta(String),
     TextDelta(String),
     TextReset,
+    WebSearchDisabled,
     Finished(Result<AgentUsage, crate::AiError>),
 }
 

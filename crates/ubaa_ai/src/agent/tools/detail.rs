@@ -25,7 +25,7 @@ impl ToolHandler for GetItemDetail {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "item_detail".try_into().unwrap(),
-            "读取过往对话、iHome 诉求与部门回复、平台公告、校园邮件正文与附件引用、预约详情、SPOC、Judge 作业要求和题目、博雅课程完整详情、课程考勤统计与明细、作业附件引用，长正文按 next_offset 续读。",
+            "读历史对话、iHome诉求/部门回复/公告、邮件正文、预约、博雅详情、考勤统计明细、SPOC/Judge作业要求和题目，含邮件及作业附件引用。next_offset续读。",
             json!({"type":"object","additionalProperties":false,"required":["target_ref"],"properties":{"target_ref":{"type":"string"},"offset":{"type":"integer","minimum":0}}}),
         )
     }

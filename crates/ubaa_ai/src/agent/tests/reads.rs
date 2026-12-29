@@ -76,6 +76,7 @@ async fn steps_pair_parallel_calls_and_never_expose_arguments_or_host_errors() {
                 | AgentEvent::TextDelta(_)
                 | AgentEvent::ReasoningDelta(_)
                 | AgentEvent::TextReset
+                | AgentEvent::WebSearchDisabled
                 | AgentEvent::Finished(_) => panic!(),
             },
         )
@@ -88,8 +89,8 @@ async fn steps_pair_parallel_calls_and_never_expose_arguments_or_host_errors() {
         .registry()
         .batch(&turn.ctx, calls.into())
         .await;
-    assert_eq!(results[0].status, Status::Ok);
-    assert_eq!(results[1].status, Status::Error);
+    assert_eq!(results[0].output.status, Status::Ok);
+    assert_eq!(results[1].output.status, Status::Error);
     let steps = steps.lock().unwrap();
     assert_eq!(steps.len(), 4);
     assert_ne!(steps[0].step_id, steps[1].step_id);
@@ -128,7 +129,10 @@ async fn foreign_account_reference_is_rejected_before_publish() {
         }],
     )
     .await;
-    assert_eq!(outputs[0].error.as_ref().unwrap().code, ErrorCode::StaleRef);
+    assert_eq!(
+        outputs[0].output.error.as_ref().unwrap().code,
+        ErrorCode::StaleRef
+    );
     assert!(session.snapshot().is_empty());
 }
 
@@ -203,16 +207,8 @@ async fn multiple_writes_and_interactive_actions_reject_the_whole_batch() {
     for (name, args, reason) in [
         ("example", call("create"), "请将写操作拆分为单独调用"),
         ("ask_user", call("ask"), "请单独调用 ask_user"),
-        (
-            "app_open_page",
-            json!({"page":"home"}),
-            "请单独调用 app_open_page",
-        ),
-        (
-            "app_open_classroom",
-            json!({"name":"数学","mode":"live"}),
-            "请单独调用 app_open_classroom",
-        ),
+        ("app_open", json!({"page":"home"}), "请单独调用 app_open"),
+        ("app_open", json!({"course":"数学"}), "请单独调用 app_open"),
     ] {
         let (session, _) = session([]);
         let turn = automatic(&session, |_| panic!());
@@ -238,7 +234,7 @@ async fn multiple_writes_and_interactive_actions_reject_the_whole_batch() {
         assert!(
             outputs
                 .iter()
-                .all(|output| output.error.as_ref().unwrap().message == reason)
+                .all(|executed| executed.output.error.as_ref().unwrap().message == reason)
         );
         assert!(example.seen.lock().unwrap().is_empty());
         assert!(session.receipts().is_empty());

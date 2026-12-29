@@ -65,7 +65,6 @@ pub fn register_scoped(
 ) {
     registry.register(ask::AskUser);
     academic::register(registry, academic);
-    registry.register(grades::Grades);
     campus::register(registry);
     appeals::register(registry);
     if academic != Academic::Graduate {
@@ -75,8 +74,7 @@ pub fn register_scoped(
     app::register(registry, capabilities);
     registry.register(recording::List);
     registry.register(recording::Read);
-    registry.register(recording::ExportPpt);
-    registry.register(recording::ExportNotes);
+    registry.register(recording::Export);
     registry.register(loans::Loans);
     registry.register(loans::Renew);
     registry.register(spaces::MyBookings);

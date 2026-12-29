@@ -32,7 +32,7 @@ impl ToolHandler for List {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "mail_list".try_into().unwrap(),
-            "按 UID 降序查校园邮件，folder 默认 INBOX，keyword 在服务器检索。用 next_before_uid 翻页，用 ref 调用 item_detail 只读正文和附件。受学校邮箱服务器 IMAP 同步天数设置影响，较早邮件可能查不到，可在网页端查看。",
+            "校园邮件按UID降序，默认INBOX，keyword服务端搜。next_before_uid翻页，ref交item_detail读正文附件。IMAP同步天数外的旧信可查网页版。",
             json!({"type":"object","additionalProperties":false,"properties":{
                 "folder":{"type":"string"},"keyword":{"type":"string"},
                 "before_uid":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1,"maximum":50,"default":20}
@@ -190,9 +190,9 @@ impl ToolHandler for Compose {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "mail_compose".try_into().unwrap(),
-            "发送邮件或保存草稿，须用户确认。回复时用 mail_list 的 ref，空 to、空主题和省略的 cc 沿用回复模板。附件用本地文件或已通过 files_read 读取的文件引用。仅在用户明确要求发送时用 send。",
+            "确认存草稿或发信，仅明确要求发送才用send。回复用mail_list引用，to或主题为空、cc省略时沿用模板。附件限本地文件或files_read已读引用。",
             json!({"type":"object","additionalProperties":false,"required":["mode","to","subject","body"],"properties":{
-                "from":{"type":"string","description":"可选发件邮箱，须为 mail_list 返回的主邮箱 email 或已验证别名 aliases。不填默认主邮箱，回复时优先沿用原邮件的收信地址。"},
+                "from":{"type":"string","description":"限mail_list主邮箱email（默认）或已验证aliases，回复优先原收信地址"},
                 "mode":{"type":"string","enum":["send","draft"]},"to":{"type":"array","items":{"type":"string"}},
                 "cc":{"type":"array","items":{"type":"string"}},"subject":{"type":"string"},"body":{"type":"string"},
                 "reply_to_ref":{"type":"string"},"reply_all":{"type":"boolean"},"attachment_refs":{"type":"array","items":{"type":"string"}}

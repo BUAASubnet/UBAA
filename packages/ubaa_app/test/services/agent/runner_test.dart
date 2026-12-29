@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/src/services/agent/decoded_events.dart';
 import 'package:ubaa_app/src/services/agent/runner.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 
@@ -25,6 +26,16 @@ class _Session implements BridgeAgentSession {
 }
 
 void main() {
+  test('联网搜索降级事件保留轮次', () {
+    final event = decodeAgentEvent(
+      const BridgeAgentEvent(
+        turnId: 7,
+        kind: BridgeAgentEventKind.webSearchDisabled,
+      ),
+    );
+    expect(event, isA<AgentWebSearchDisabledEvent>());
+    expect(event.turnId, 7);
+  });
   test('表单期间接收方变更不回传结果', () async {
     final session = _Session();
     var current = true;

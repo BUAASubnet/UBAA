@@ -1,7 +1,7 @@
-use super::ToolRegistry;
+use super::{AgentBinding, AgentEvent, AgentSession, AgentTurnInput, ToolRegistry};
 use crate::{
     Assistant,
-    agent::tools::{AppCapabilities, Campus, register_with_host},
+    agent::tools::{Academic, AppCapabilities, Campus, register_with_host},
     provider::{ProtocolFamily, ProviderIssue, ProviderOptions},
 };
 use ProtocolFamily::{Anthropic, Gemini, OpenAiChat, OpenAiResponses};
@@ -12,7 +12,13 @@ use rig_core::{
 };
 use rig_http::test_utils::{MockHttpResponse, SequencedHttpClient};
 use serde_json::{Value, json};
-use std::fmt::Write;
+use std::{
+    fmt::Write,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 
 const FAMILIES: [ProtocolFamily; 4] = [OpenAiChat, OpenAiResponses, Anthropic, Gemini];
 const KEY: &str = "fixture-private-model-key";
@@ -152,6 +158,7 @@ async fn dynamic_tools_and_native_blocks_round_trip() {
                 })
                 .collect();
             let mut request = CompletionRequest::new(Message::tool_results(results))
+                .preamble("规则")
                 .messages([Message::user("查询"), response.message().unwrap()])
                 .tools(registry.definitions());
             request.tool_choice = Some(rig_core::message::ToolChoice::None);
@@ -170,7 +177,7 @@ async fn dynamic_tools_and_native_blocks_round_trip() {
                     "学号：12345678 电话：138-0000-0000 https://github.com/example/sk-demo"
                 )
             );
-            assert!(raw.contains("app_open_page") && raw.contains("memory_recall"));
+            assert!(raw.contains("app_open") && raw.contains("memory_recall"));
             if count == 2 {
                 assert!(raw.find("结果0").unwrap() < raw.find("结果1").unwrap());
             }
@@ -179,7 +186,7 @@ async fn dynamic_tools_and_native_blocks_round_trip() {
             }
             if protocol == Anthropic {
                 assert_eq!(body["max_tokens"], 8192);
-                assert!(!raw.contains("cache_control"));
+                assert_eq!(body["system"][0]["cache_control"]["type"], "ephemeral");
             }
             if protocol == OpenAiChat {
                 assert!(
@@ -196,11 +203,7 @@ async fn dynamic_tools_and_native_blocks_round_trip() {
 }
 
 #[tokio::test]
-async fn native_web_search_attaches_protocol_tools_and_silently_falls_back_on_400() {
-    use crate::agent::runtime::{AgentBinding, AgentSession, AgentTurnInput};
-    use crate::agent::tools::Academic;
-
-    // 1. Verify Responses / Anthropic / Gemini attach their standard native search tools.
+async fn native_web_search_attaches_protocol_tools() {
     for protocol in [OpenAiResponses, Anthropic, Gemini] {
         let (assistant, http) = client(
             protocol,
@@ -225,30 +228,89 @@ async fn native_web_search_attaches_protocol_tools_and_silently_falls_back_on_40
             OpenAiChat => unreachable!(),
         }
     }
+}
 
-    // 2. Verify a relay rejecting native web_search with 400 triggers silent fallback and remembers it.
-    let sse_ok = MockHttpResponse::success_typed(
-        concat!(
-            "event: response.created\n",
-            "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_fb\",\"status\":\"in_progress\",\"model\":\"demo\"}}\n\n",
-            "event: response.output_item.added\n",
-            "data: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"output_index\":0,\"item\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[]}}\n\n",
-            "event: response.output_text.delta\n",
-            "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":2,\"item_id\":\"msg_1\",\"output_index\":0,\"content_index\":0,\"delta\":\"完成\"}\n\n",
-            "event: response.completed\n",
-            "data: {\"type\":\"response.completed\",\"sequence_number\":3,\"response\":{\"id\":\"resp_fb\",\"status\":\"completed\",\"model\":\"demo\",\"output\":[{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"完成\"}]}],\"usage\":{\"input_tokens\":5,\"output_tokens\":2,\"total_tokens\":7}}}\n\n"
-        ),
-        "text/event-stream",
+async fn run_turn(assistant: &Assistant, web_search: bool) -> usize {
+    let session = AgentSession::new(
+        assistant.clone(),
+        AgentBinding {
+            campus: Campus::Beijing,
+            academic: Academic::Undergraduate,
+            account_id: "u1".into(),
+            auth_generation: 1,
+            recipient_id: "r1".into(),
+            session_id: "s1".into(),
+            backend: None,
+            memories: None,
+            guard: None,
+        },
     );
+    let mut registry = ToolRegistry::default();
+    register_with_host(&mut registry, Campus::Beijing, AppCapabilities::default());
+    let disabled = Arc::new(AtomicUsize::new(0));
+    let sink = disabled.clone();
+    let turn = session
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                files: vec![],
+                text: "测试问题".into(),
+                images: vec![],
+            },
+            move |event| {
+                if matches!(event, AgentEvent::WebSearchDisabled) {
+                    sink.fetch_add(1, Ordering::Relaxed);
+                }
+            },
+        )
+        .unwrap()
+        .with_web_search(web_search);
+    turn.run(&registry).await.unwrap();
+    disabled.load(Ordering::Relaxed)
+}
+
+fn rejected(parameter: &str) -> MockHttpResponse {
+    MockHttpResponse::ErrorResponse(
+        400u16.try_into().unwrap(),
+        format!("unsupported {parameter}").into(),
+    )
+}
+
+#[tokio::test]
+async fn rejected_native_search_is_reported_once_and_preserves_caching() {
+    for (protocol, tool) in [
+        (OpenAiResponses, "web_search"),
+        (Anthropic, "web_search_20250305"),
+    ] {
+        let (assistant, http) = client(
+            protocol,
+            vec![rejected(tool), stream_text(protocol), stream_text(protocol)],
+        );
+        assert_eq!(run_turn(&assistant, true).await, 1);
+        assert_eq!(run_turn(&assistant, true).await, 0);
+        let requests = http.requests();
+        assert_eq!(requests.len(), 3);
+        for (index, request) in requests.iter().enumerate() {
+            let body: Value = serde_json::from_slice(&request.body).unwrap();
+            assert_eq!(
+                body["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|item| item["type"] == tool),
+                index == 0
+            );
+            if protocol == Anthropic {
+                assert_eq!(body["system"][0]["cache_control"]["type"], "ephemeral");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn unrelated_400_does_not_disable_web_search() {
     let (assistant, http) = client(
         OpenAiResponses,
-        vec![
-            MockHttpResponse::ErrorResponse(
-                400u16.try_into().unwrap(),
-                "unsupported tool web_search".into(),
-            ),
-            sse_ok,
-        ],
+        vec![rejected("bad_param"), rejected("bad_param")],
     );
     let session = AgentSession::new(
         assistant.clone(),
@@ -266,6 +328,8 @@ async fn native_web_search_attaches_protocol_tools_and_silently_falls_back_on_40
     );
     let mut registry = ToolRegistry::default();
     register_with_host(&mut registry, Campus::Beijing, AppCapabilities::default());
+    let disabled = Arc::new(AtomicUsize::new(0));
+    let seen = disabled.clone();
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
@@ -273,30 +337,60 @@ async fn native_web_search_attaches_protocol_tools_and_silently_falls_back_on_40
                 text: "测试问题".into(),
                 images: vec![],
             },
-            |_| {},
+            move |event| {
+                if matches!(event, AgentEvent::WebSearchDisabled) {
+                    seen.fetch_add(1, Ordering::Relaxed);
+                }
+            },
         )
         .unwrap()
         .with_web_search(true);
-    turn.run(&registry).await.unwrap();
-    let reqs = http.requests();
-    assert_eq!(reqs.len(), 2);
-    assert!(String::from_utf8_lossy(&reqs[0].body).contains("\"web_search\""));
-    assert!(!String::from_utf8_lossy(&reqs[1].body).contains("\"web_search\""));
+    assert!(turn.run(&registry).await.is_err());
+    assert_eq!(http.requests().len(), 2);
+    assert_eq!(disabled.load(Ordering::Relaxed), 0);
     assert_eq!(
         assistant.web_search_mode(),
-        crate::provider::WebSearchMode::Off
+        crate::provider::WebSearchMode::ResponsesWebSearch
     );
 }
 
 #[tokio::test]
-async fn official_anthropic_caches_system_and_respects_token_override() {
-    for configured in [None, Some(1234)] {
+async fn rejected_cache_control_keeps_search_available_for_next_turn() {
+    for search in [true, false] {
+        let mut replies = vec![rejected("cache_control")];
+        if search {
+            replies.push(rejected("cache_control"));
+        }
+        replies.extend([stream_text(Anthropic), stream_text(Anthropic)]);
+        let (assistant, http) = client(Anthropic, replies);
+        assert_eq!(run_turn(&assistant, search).await, 0);
+        assert_eq!(run_turn(&assistant, true).await, 0);
+        let requests = http.requests();
+        assert_eq!(requests.len(), if search { 4 } else { 3 });
+        for (index, request) in requests.iter().enumerate() {
+            let raw = String::from_utf8_lossy(&request.body);
+            assert_eq!(raw.contains("cache_control"), index < requests.len() - 2);
+            assert_eq!(
+                raw.contains("web_search_20250305"),
+                (search && index == 0) || index == requests.len() - 1
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn anthropic_caches_only_remote_system_and_respects_token_override() {
+    for (address, configured, cached) in [
+        ("https://api.anthropic.com/v1/messages", None, true),
+        ("https://example.org/proxy/v1/messages", Some(1234), true),
+        ("http://localhost:8080/v1/messages", None, false),
+    ] {
         let http =
             SequencedHttpClient::new([MockHttpResponse::success(answer(Anthropic, 0).to_string())]);
         let assistant = Assistant::configured(
-            "https://api.anthropic.com/v1/messages",
+            address,
             "demo",
-            KEY.into(),
+            if cached { KEY.into() } else { String::new() },
             ProviderOptions {
                 protocol: Anthropic,
                 max_output_tokens: configured,
@@ -311,7 +405,7 @@ async fn official_anthropic_caches_system_and_respects_token_override() {
             .await
             .unwrap();
         let body: Value = serde_json::from_slice(&http.requests()[0].body).unwrap();
-        assert_eq!(body["system"][0]["cache_control"]["type"], "ephemeral");
+        assert_eq!(body.to_string().contains("cache_control"), cached);
         assert_eq!(body["max_tokens"], configured.unwrap_or(8192));
     }
 }
@@ -507,5 +601,89 @@ async fn streamed_parallel_calls_keep_order_and_pairing() {
             [CallId::from_wire("call_0"), CallId::from_wire("call_1")],
             "{protocol:?}"
         );
+    }
+}
+
+#[tokio::test]
+async fn 工具结果中的图片按协议随文本发送() {
+    use rig_core::message::{DocumentSourceKind, Image, ImageMediaType};
+    let mut registry = ToolRegistry::default();
+    register_with_host(&mut registry, Campus::Beijing, AppCapabilities::default());
+    for protocol in FAMILIES {
+        let replies =
+            [1, 0].map(|count| MockHttpResponse::success(answer(protocol, count).to_string()));
+        let (assistant, http) = client(protocol, replies.into());
+        let model = assistant.chat_model();
+        let response = model
+            .call(CompletionRequest::new("看图").tools(registry.definitions()))
+            .await
+            .unwrap();
+        let call = response.tool_calls().next().unwrap();
+        let result = call.result(vec![
+            ToolResultContent::text(r#"{"image_index":1}"#),
+            ToolResultContent::Image(Image {
+                data: DocumentSourceKind::base64("iVBORw0KGgo="),
+                media_type: Some(ImageMediaType::PNG),
+                ..Image::default()
+            }),
+        ]);
+        let request = CompletionRequest::new(Message::tool_results(vec![result]))
+            .messages([Message::user("看图"), response.message().unwrap()])
+            .tools(registry.definitions());
+        model.call(request).await.unwrap();
+        let body: Value = serde_json::from_slice(&http.requests()[1].body).unwrap();
+        assert!(body.to_string().contains("image_index"), "{protocol:?}");
+        assert!(body.to_string().contains("iVBORw0KGgo="), "{protocol:?}");
+        if protocol == OpenAiChat {
+            let messages = body["messages"].as_array().unwrap();
+            let tool = &messages[messages.len() - 2];
+            assert_eq!(tool["role"], "tool");
+            assert!(tool["content"].to_string().contains("image_index"));
+            assert!(!tool.to_string().contains("iVBORw0KGgo="));
+            let user = messages.last().unwrap();
+            assert_eq!(user["role"], "user");
+            assert!(
+                user["content"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|part| part["type"] == "image_url"
+                        && part["image_url"]["url"] == "data:image/png;base64,iVBORw0KGgo=")
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn deepseek_responses_仍使用独立搜索接口() {
+    use crate::provider::{Dialect, WebSearchMode};
+    for dialect in [Dialect::DeepSeek, Dialect::Auto] {
+        let http = SequencedHttpClient::new([MockHttpResponse::success(
+            answer(OpenAiResponses, 0).to_string(),
+        )]);
+        let assistant = Assistant::configured(
+            "https://api.deepseek.com",
+            "deepseek-flash",
+            KEY.into(),
+            ProviderOptions {
+                protocol: OpenAiResponses,
+                dialect,
+                ..Default::default()
+            },
+            http.clone(),
+        )
+        .unwrap();
+        assert_eq!(assistant.web_search_mode(), WebSearchMode::DeepSeekToolsApi);
+        assert_eq!(
+            assistant.deepseek_search_config().unwrap().0,
+            "https://api.deepseek.com/v1/tools/search"
+        );
+        let (model, native) = assistant.chat_for_turn(true);
+        assert!(!native);
+        model.call(CompletionRequest::new("搜索")).await.unwrap();
+        let request = &http.requests()[0];
+        assert_eq!(request.uri, "https://api.deepseek.com/v1/responses");
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        assert!(!body["tools"].to_string().contains("web_search"));
     }
 }

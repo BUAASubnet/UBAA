@@ -18792,6 +18792,7 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentConfig {
         let mut var_route = <Option<crate::api::mirrors::ConnectionMode>>::sse_decode(deserializer);
         let mut var_offline = <Option<bool>>::sse_decode(deserializer);
         let mut var_appActions = <Option<bool>>::sse_decode(deserializer);
+        let mut var_visionUnsupported = <Option<bool>>::sse_decode(deserializer);
         let mut var_campus = <crate::api::mirrors::Campus>::sse_decode(deserializer);
         let mut var_academic = <Option<crate::api::mirrors::Academic>>::sse_decode(deserializer);
         let mut var_accountId = <String>::sse_decode(deserializer);
@@ -18806,6 +18807,7 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentConfig {
             route: var_route,
             offline: var_offline,
             app_actions: var_appActions,
+            vision_unsupported: var_visionUnsupported,
             campus: var_campus,
             academic: var_academic,
             account_id: var_accountId,
@@ -18956,6 +18958,7 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentEventKind {
             6 => crate::api::ai::agent::types::BridgeAgentEventKind::TextDelta,
             7 => crate::api::ai::agent::types::BridgeAgentEventKind::TextReset,
             8 => crate::api::ai::agent::types::BridgeAgentEventKind::Finished,
+            9 => crate::api::ai::agent::types::BridgeAgentEventKind::WebSearchDisabled,
             _ => unreachable!("Invalid variant for BridgeAgentEventKind: {}", inner),
         };
     }
@@ -31857,6 +31860,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgent
             self.route.into_into_dart().into_dart(),
             self.offline.into_into_dart().into_dart(),
             self.app_actions.into_into_dart().into_dart(),
+            self.vision_unsupported.into_into_dart().into_dart(),
             self.campus.into_into_dart().into_dart(),
             self.academic.into_into_dart().into_dart(),
             self.account_id.into_into_dart().into_dart(),
@@ -32014,6 +32018,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgent
             Self::TextDelta => 6.into_dart(),
             Self::TextReset => 7.into_dart(),
             Self::Finished => 8.into_dart(),
+            Self::WebSearchDisabled => 9.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -41856,6 +41861,7 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentConfig {
         <Option<crate::api::mirrors::ConnectionMode>>::sse_encode(self.route, serializer);
         <Option<bool>>::sse_encode(self.offline, serializer);
         <Option<bool>>::sse_encode(self.app_actions, serializer);
+        <Option<bool>>::sse_encode(self.vision_unsupported, serializer);
         <crate::api::mirrors::Campus>::sse_encode(self.campus, serializer);
         <Option<crate::api::mirrors::Academic>>::sse_encode(self.academic, serializer);
         <String>::sse_encode(self.account_id, serializer);
@@ -41959,6 +41965,7 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentEventKind {
                 crate::api::ai::agent::types::BridgeAgentEventKind::TextDelta => 6,
                 crate::api::ai::agent::types::BridgeAgentEventKind::TextReset => 7,
                 crate::api::ai::agent::types::BridgeAgentEventKind::Finished => 8,
+                crate::api::ai::agent::types::BridgeAgentEventKind::WebSearchDisabled => 9,
                 _ => {
                     unimplemented!("");
                 }

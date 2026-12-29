@@ -44,7 +44,7 @@ fn read(query: ReadQuery) -> CampusFacts {
                 .collect(),
             })
         }
-        RecordingQuery::Slides { pages, .. } => slides(pages.is_none()),
+        RecordingQuery::Slides { pages, .. } => slides(pages),
         RecordingQuery::ExportSlides {
             course_id,
             sub_id,
@@ -173,23 +173,34 @@ fn stub_export_notes(
     })
 }
 
-fn slides(timeline: bool) -> RecordingFacts {
+fn slide_jpeg(page: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut bytes)
+        .encode_image(&image::RgbImage::new(page, 2))
+        .unwrap();
+    bytes
+}
+
+fn slides(pages: Option<Vec<u32>>) -> RecordingFacts {
     use ubaa_tools::backend::{SlideContent, SlidePage};
-    let rows = (1..=2)
+    let timeline = pages.is_none();
+    let rows = pages
+        .unwrap_or_else(|| (1..=5).collect())
+        .into_iter()
         .map(|page| SlidePage {
             page,
             seconds: 65,
             chapter: Some("导数".into()),
-            content: if timeline {
-                SlideContent::Timeline
-            } else if page == 1 {
-                SlideContent::Skipped("课堂签到码页，已跳过")
-            } else {
-                SlideContent::Skipped("黑屏或空白页，已跳过")
+            content: match page {
+                _ if timeline => SlideContent::Timeline,
+                1 => SlideContent::Skipped("课堂签到码页，已跳过"),
+                2 => SlideContent::Skipped("黑屏或空白页，已跳过"),
+                4 => SlideContent::Image(vec![1, 2], "image/png"),
+                _ => SlideContent::Image(slide_jpeg(page), "image/jpeg"),
             },
         })
         .collect();
-    RecordingFacts::Slides("private-guid".into(), 2, rows)
+    RecordingFacts::Slides("private-guid".into(), 5, rows)
 }
 
 fn recording_session() -> AgentSession {
@@ -281,7 +292,7 @@ async fn recording_keeps_identifiers_local_and_returns_complete_overview() {
     )
     .await;
     assert_eq!(
-        invalid[0].error.as_ref().unwrap().code,
+        invalid[0].output.error.as_ref().unwrap().code,
         ErrorCode::InvalidArgs
     );
     let cards = cards.lock().unwrap();
@@ -315,7 +326,7 @@ async fn 课件只返回时间轴和选页结果() {
     .await;
     let mut args = json!({"mode":"slides","target_ref":list["data"]["items"][0]["ref"]});
     let timeline = invoke(&tools, &turn, "recording_read", args.clone()).await;
-    assert_eq!(timeline["data"]["total_pages"], 2);
+    assert_eq!(timeline["data"]["total_pages"], 5);
     assert_eq!(
         timeline["data"]["items"][0],
         json!({"page":1,"seconds":65,"chapter":{"untrusted":true,"text":"导数"}})
@@ -338,6 +349,64 @@ async fn 课件只返回时间轴和选页结果() {
         "黑屏或空白页，已跳过"
     );
 }
+
+#[tokio::test]
+async fn 选页按成功顺序附图且不另发识字请求() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use rig_core::message::{DocumentSourceKind, ImageMediaType};
+
+    for unsupported in [false, true] {
+        let (session, http) = session([]);
+        let session = session.with_vision_unsupported(unsupported);
+        backend(&session, read);
+        let turn = automatic(&session, |_| panic!());
+        let mut tools = ToolRegistry::default();
+        register_tools(&mut tools, Campus::Beijing);
+        let list = invoke(
+            &tools,
+            &turn,
+            "recording_list",
+            json!({"course_query":"数"}),
+        )
+        .await;
+        let args =
+            json!({"mode":"slides","target_ref":list["data"]["items"][0]["ref"],"pages":[3,4,5]});
+        let results = tools
+            .batch(&turn.ctx, vec![tool("recording_read", args)])
+            .await;
+        assert_eq!(http.requests().len(), 0);
+        let result = &results[0];
+        let data = result.output.data.as_ref().unwrap();
+        let items = data["items"].as_array().unwrap();
+        assert_eq!(items.len(), 3);
+        if unsupported {
+            assert_eq!(result.images.len(), 0);
+            assert!(data.get("untrusted_images").is_none() && data.get("note").is_none());
+            for item in items {
+                assert_eq!(
+                    item["error"],
+                    "当前模型不支持图片输入，请改用逐字稿或切换支持视觉的模型"
+                );
+                assert!(item.get("image_index").is_none());
+            }
+            continue;
+        }
+        assert_eq!(data["untrusted_images"], true);
+        assert!(data["note"].as_str().unwrap().contains("image_index"));
+        assert_eq!(items[0]["image_index"], 1);
+        assert_eq!(items[1]["error"], "当前页图片无法解析，请改用逐字稿");
+        assert!(items[1].get("image_index").is_none());
+        assert_eq!(items[2]["image_index"], 2);
+        assert_eq!(result.images.len(), 2);
+        for (image, page) in result.images.iter().zip([3, 5]) {
+            let encoded = STANDARD.encode(slide_jpeg(page));
+            assert_eq!(image.media_type, Some(ImageMediaType::JPEG));
+            assert_eq!(image.data, DocumentSourceKind::base64(&encoded));
+            assert!(!data.to_string().contains(&encoded));
+        }
+    }
+}
+
 #[tokio::test]
 async fn public_reasoning_is_streamed_but_not_remembered() {
     let delta = json!({"id":"test","object":"chat.completion.chunk","created":1,"model":"demo","choices":[{"index":0,"finish_reason":"stop","delta":{"role":"assistant","reasoning_content":"推".repeat(16001),"content":"正文"}}]});
@@ -438,8 +507,8 @@ async fn 录播ppt导出返回交付卡且与课程课件区分() {
     let notice = invoke(
         &tools,
         &turn,
-        "recording_export_ppt",
-        json!({"target_ref": live_ref}),
+        "recording_export",
+        json!({"kind":"ppt","target_ref": live_ref}),
     )
     .await;
     assert!(
@@ -453,8 +522,8 @@ async fn 录播ppt导出返回交付卡且与课程课件区分() {
     let exported = invoke(
         &tools,
         &turn,
-        "recording_export_ppt",
-        json!({"target_ref": replay_ref}),
+        "recording_export",
+        json!({"kind":"ppt","target_ref": replay_ref}),
     )
     .await;
     assert_eq!(exported["status"], "ok", "{exported}");
@@ -512,8 +581,8 @@ async fn 录播笔记导出支持markdown与srt并返回交付卡与文件引用
     let notice = invoke(
         &tools,
         &turn,
-        "recording_export_notes",
-        json!({"target_ref": live_ref}),
+        "recording_export",
+        json!({"kind":"notes","target_ref": live_ref}),
     )
     .await;
     assert!(
@@ -523,12 +592,28 @@ async fn 录播笔记导出支持markdown与srt并返回交付卡与文件引用
             .contains("正在直播")
     );
 
+    for args in [
+        json!({"target_ref":replay_ref}),
+        json!({"target_ref":replay_ref,"kind":"pdf"}),
+        json!({"target_ref":replay_ref,"kind":"notes","pages":[1]}),
+        json!({"target_ref":replay_ref,"kind":"notes","exclude_signin":false}),
+        json!({"target_ref":replay_ref,"kind":"ppt","format":"markdown"}),
+        json!({"target_ref":replay_ref,"kind":"ppt","sections":["summary"]}),
+        json!({"target_ref":replay_ref,"kind":"ppt","include_timestamps":false}),
+        json!({"target_ref":replay_ref,"kind":"ppt","pages":[0]}),
+    ] {
+        assert_eq!(
+            invoke(&tools, &turn, "recording_export", args).await["error"]["code"],
+            "invalid_args"
+        );
+    }
+
     // SRT 与 summary 冲突时在计划阶段拒绝
     let bad = invoke(
         &tools,
         &turn,
-        "recording_export_notes",
-        json!({"target_ref": replay_ref, "format": "srt", "sections": ["summary"]}),
+        "recording_export",
+        json!({"kind":"notes","target_ref": replay_ref, "format": "srt", "sections": ["summary"]}),
     )
     .await;
     assert_eq!(bad["status"], "error", "{bad}");
@@ -537,8 +622,8 @@ async fn 录播笔记导出支持markdown与srt并返回交付卡与文件引用
     let md = invoke(
         &tools,
         &turn,
-        "recording_export_notes",
-        json!({"target_ref": replay_ref}),
+        "recording_export",
+        json!({"kind":"notes","target_ref": replay_ref}),
     )
     .await;
     assert_eq!(md["status"], "ok", "{md}");
@@ -556,8 +641,8 @@ async fn 录播笔记导出支持markdown与srt并返回交付卡与文件引用
     let srt = invoke(
         &tools,
         &turn,
-        "recording_export_notes",
-        json!({"target_ref": replay_ref, "format": "srt", "suggested_name": "导数字幕"}),
+        "recording_export",
+        json!({"kind":"notes","target_ref": replay_ref, "format": "srt", "suggested_name": "导数字幕"}),
     )
     .await;
     assert_eq!(srt["status"], "ok", "{srt}");
