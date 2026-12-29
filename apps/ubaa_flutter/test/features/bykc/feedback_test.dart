@@ -102,7 +102,7 @@ void main() {
       expect(scroll.position.pixels, closeTo(offset, 1));
       expect(backend.trace.commitCalls, 1);
       if (failRefresh) {
-        expect(find.byType(MaterialBanner), findsOneWidget);
+        expect(find.byKey(const Key('resource-status-banner')), findsOneWidget);
         expect(
           tester
               .widgetList<ButtonStyleButton>(

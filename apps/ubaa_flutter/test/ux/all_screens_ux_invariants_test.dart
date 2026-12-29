@@ -54,7 +54,7 @@ Future<void> _openAndReturn(
 
 Future<void> _checkNetworkRetry(WidgetTester tester, FeatureId feature) async {
   final screen = feature.title;
-  final title = find.text('$screen：网络不可用').hitTestable();
+  final title = find.text('$screen：无法连接学校服务').hitTestable();
   final retry = find.widgetWithText(FilledButton, '重试').hitTestable();
   expect(title, findsOneWidget, reason: '$screen 应显示网络错误');
   expect(retry, findsOneWidget, reason: '$screen 应提供重试操作');

@@ -106,8 +106,7 @@ FakeBridgeAdapter featureAdapter({
   }
 
   FakeBridgeSessionClient build(String identity) {
-    final client = FakeBridgeSessionClient(accountId: identity)
-      ..localCoreFallsThroughToFetch = true;
+    final client = FakeBridgeSessionClient(accountId: identity);
     client.onProjectHomeTodos = (_) async =>
         homeTodos?.call() ?? const <HomeTodo>[];
     client.onFetchCoreSlot = (id, _, _) async => switch (id) {

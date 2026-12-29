@@ -189,10 +189,11 @@ impl Transport {
     }
 }
 
-fn client(
+fn client_with_network(
     policy: RoutePolicy,
     sessions: bool,
     transport: &Transport,
+    network: ubaa_core::facade::NetworkState,
 ) -> (BridgeClient, ubaa_test_support::TestTempDir) {
     let root = ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_cloud_print").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
@@ -218,11 +219,24 @@ fn client(
                 transport.clone(),
                 store,
                 config,
-                TestProbe::Fixed(ubaa_core::facade::NetworkState::OffCampus),
+                TestProbe::Fixed(network),
             )
             .unwrap(),
         ),
         root,
+    )
+}
+
+fn client(
+    policy: RoutePolicy,
+    sessions: bool,
+    transport: &Transport,
+) -> (BridgeClient, ubaa_test_support::TestTempDir) {
+    client_with_network(
+        policy,
+        sessions,
+        transport,
+        ubaa_core::facade::NetworkState::OffCampus,
     )
 }
 
@@ -309,7 +323,13 @@ async fn 自动回退后的失败标注网关且保留原错误分类() {
         behavior: TransportBehavior::AutoReadFailure,
         ..Transport::default()
     };
-    let (bridge, root) = client(RoutePolicy::Auto, true, &transport);
+    // 未知网络下 Auto 先尝试直连，遇校园网拦截页后回退到 WebVPN。
+    let (bridge, root) = client_with_network(
+        RoutePolicy::Auto,
+        true,
+        &transport,
+        ubaa_core::facade::NetworkState::Unknown,
+    );
     let error = bridge.cloud_print_documents(false).await.err().unwrap();
     assert_eq!(error.code, BridgeErrorCode::UpstreamChanged);
     assert!(!error.retryable);
@@ -331,7 +351,7 @@ async fn 自动回退后的失败标注网关且保留原错误分类() {
 async fn 上传删除逐项错误保留固定路线且发送后不重试() {
     for (policy, expected) in [
         (RoutePolicy::Direct, ConnectionMode::Direct),
-        (RoutePolicy::Auto, ConnectionMode::Direct),
+        (RoutePolicy::Auto, ConnectionMode::WebVpn),
         (RoutePolicy::WebVpn, ConnectionMode::WebVpn),
     ] {
         let transport = Transport::default();
