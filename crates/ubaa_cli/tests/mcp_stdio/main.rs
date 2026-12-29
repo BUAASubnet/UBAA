@@ -92,17 +92,18 @@ impl Peer {
     fn list(&mut self) {
         let reply = self.request("tools/list", json!({}));
         let tools = reply["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), ubaa_cli::ops::catalog().len());
+        assert_eq!(tools.len(), ubaa_cli::ops::mcp_catalog().len());
         let schema = ubaa_cli::command::cli_json_schema();
         let mut names = std::collections::HashSet::new();
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
             assert!(names.insert(name));
             let spec = ubaa_cli::ops::find_by_mcp_name(name).unwrap();
-            let entry = schema["operations"]
+            let entry = schema["mcpOverrides"]
                 .as_array()
                 .unwrap()
                 .iter()
+                .chain(schema["operations"].as_array().unwrap())
                 .find(|e| e["id"] == spec.id)
                 .unwrap();
             assert_eq!(entry["mcp_name"], name);
@@ -115,14 +116,44 @@ impl Peer {
         }
     }
     fn login(&mut self) {
-        assert_eq!(
-            self.call("ubaa_auth_status", &json!({}))["logged_in"],
-            false
+        let login = self.call("ubaa_auth_login", &json!({}));
+        assert_eq!(login["registered"], true);
+        assert_eq!(login["session_id"], Value::Null);
+    }
+    fn captcha(&mut self) {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let reply = self.request(
+            "tools/call",
+            json!({"name":"ubaa_auth_login","arguments":{}}),
         );
-        self.call(
-            "ubaa_auth_login",
-            &json!({"username":"fixture-user","password":"synthetic-only"}),
+        let result = &reply["result"];
+        let data = &result["structuredContent"]["data"];
+        assert_eq!(data["required_route"], "webvpn");
+        assert_eq!(data["registered"], false);
+        let route = &data["routes"][1];
+        assert_eq!(route["image_index"], 0);
+        let content = result["content"].as_array().unwrap();
+        let images: Vec<_> = content
+            .iter()
+            .filter(|block| block["type"] == "image")
+            .collect();
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0]["mimeType"], "image/png");
+        let encoded = images[0]["data"].as_str().unwrap();
+        let bytes = STANDARD.decode(encoded).unwrap();
+        assert!(image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).is_ok());
+        assert!(!data.to_string().contains(encoded));
+        assert!(
+            content
+                .iter()
+                .filter(|block| block["type"] == "text")
+                .all(|b| !b.to_string().contains(encoded))
         );
+        let done=self.call("ubaa_auth_interactive_submit",&json!({
+            "session_id":data["session_id"], "answers":[{"route":"webvpn","revision":route["revision"],"answer":"synthetic-answer-7"}]
+        }));
+        assert_eq!(done["registered"], true);
+        assert!(!done.to_string().contains("synthetic-"));
     }
     async fn lifecycle(&mut self) {
         self.list();
@@ -132,7 +163,18 @@ impl Peer {
             &json!({"course_id":"invalid"}),
             "invalid_params",
         );
-        self.error("ubaa_user_show", &json!({}), "auth_required");
+        for name in [
+            "ubaa_auth_login",
+            "ubaa_auth_interactive_submit",
+            "ubaa_auth_reauth_ibuaa",
+        ] {
+            let error = self.error(
+                name,
+                &json!({"password":"synthetic-only"}),
+                "invalid_params",
+            );
+            assert!(!error.to_string().contains("synthetic-only"));
+        }
         self.login();
         assert_eq!(self.call("ubaa_auth_status", &json!({}))["logged_in"], true);
         let cli = common::Cli::new(common::login::LoginTransport::default()).await;
@@ -215,6 +257,7 @@ fn check(mode: &str) -> String {
         "lifecycle" => tokio::runtime::Runtime::new()
             .unwrap()
             .block_on(peer.lifecycle()),
+        "captcha" => peer.captcha(),
         "stateless" => {
             peer.list();
             assert_eq!(
@@ -260,6 +303,7 @@ fn main() {
     }
     let instructions = check("lifecycle");
     assert_eq!(check("stateless"), instructions);
+    check("captcha");
     check("cancel");
     check("disconnect");
 }

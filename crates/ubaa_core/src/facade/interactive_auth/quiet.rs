@@ -38,6 +38,34 @@ impl UbaaClient {
             .await
     }
 
+    /// 仅为已绑定账号准备指定只读业务需要的路线。保留另一路会话，不重放业务请求。
+    ///
+    /// # Errors
+    /// 账号不一致、授权已撤销、选路或准备失败时返回错误。
+    pub async fn prepare_quiet_recovery_for(
+        &self,
+        login: &InteractiveLoginHandle,
+        target: crate::facade::RecoveryTarget,
+    ) -> Result<InteractiveLoginOutcome> {
+        login.ensure_owner(&self.interactive.cancellation)?;
+        if !self.account_fence().is_some_and(|fence| {
+            fence.can_restore() && fence.account_identity() == Some(login.username())
+        }) || self.login_changes_account(login.username())
+        {
+            return Err(invalid_interaction());
+        }
+        self.check_school_requests()?;
+        let resolution = crate::facade::read_recovery::resolve_read_target(self, target)
+            .await
+            .map_err(|failure| failure.error)?;
+        self.prepare_interactive_routes(
+            login,
+            Some(resolution.mode),
+            !self.auth_tree.ibuaa.enabled(),
+        )
+        .await
+    }
+
     /// 在当前账号意图内完成有界自动认证，只将最终人工输入状态投影给宿主。
     ///
     /// # Errors

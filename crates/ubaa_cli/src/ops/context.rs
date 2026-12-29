@@ -1,5 +1,5 @@
 //! 长驻进程共享客户端，每次调用固定账号快照、期限和恢复目标。
-use super::{OpError, OpKind, OpSpec, OpSuccess};
+use super::{OpError, OpKind, OpSpec, OpSuccess, auth::InteractiveLoginEntry};
 use crate::{
     command::CommandControl,
     session::{Binding, ClientLease, Error, Session},
@@ -12,8 +12,7 @@ use std::{
 };
 use tokio::sync::Mutex as AsyncMutex;
 use ubaa_core::facade::{
-    AgendaStore, CaptchaChallenge, ConnectionMode, InteractiveLoginCancellation,
-    InteractiveLoginHandle, OfflineCache, RecoveryTarget, RoutedResult, UbaaClient, UbaaError,
+    AgendaStore, OfflineCache, RecoveryTarget, RoutedResult, UbaaClient, UbaaError,
     read_with_recovery, with_command_route_owner,
 };
 
@@ -28,28 +27,12 @@ fn open_client(root: &Path) -> Result<UbaaClient, Error> {
 type Factory = dyn Fn(&Path) -> Result<UbaaClient, Error> + Send + Sync;
 type InteractiveLoginStore = Mutex<HashMap<String, Arc<InteractiveLoginEntry>>>;
 
-pub(super) struct InteractiveLoginEntry {
-    pub handle: InteractiveLoginHandle,
-    pub client: Arc<UbaaClient>,
-    pub cancellation: InteractiveLoginCancellation,
-    pub username: String,
-    pub challenges: Mutex<HashMap<ConnectionMode, CaptchaChallenge>>,
-    pub revision: Option<u64>,
-    pub _lease: ClientLease,
-}
-impl Drop for InteractiveLoginEntry {
-    fn drop(&mut self) {
-        self.cancellation.cancel();
-        self.client.discard_cancelled_interactive_login();
-    }
-}
-
 #[derive(Clone)]
 pub struct BoundClient {
     pub client: Arc<UbaaClient>,
     pub session: Session,
     mode: Binding,
-    _lease: Arc<ClientLease>,
+    pub(super) lease: Arc<ClientLease>,
 }
 
 struct Shared {
@@ -67,6 +50,7 @@ pub struct OperationContext {
     delivery: Option<Arc<OnceLock<Session>>>,
     control: Option<CommandControl>,
     spec: Option<&'static OpSpec>,
+    pub(crate) captcha_images: Option<Arc<OnceLock<Vec<String>>>>,
     pub(crate) login_prompt: Option<Arc<Mutex<Option<crate::input::LoginPrompt>>>>,
 }
 
@@ -91,6 +75,7 @@ impl OperationContext {
             delivery: None,
             control: None,
             spec: None,
+            captcha_images: None,
             login_prompt: None,
         }
     }
@@ -130,8 +115,29 @@ impl OperationContext {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+    // 不让未提交的验证码和密码随常驻服务无限存活。
+    pub(super) fn hold_login(&self, id: String, entry: Arc<InteractiveLoginEntry>) {
+        self.interactive().insert(id.clone(), entry);
+        let weak = Arc::downgrade(&self.shared);
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_mins(5)).await;
+            if let Some(shared) = weak.upgrade() {
+                let entry = shared
+                    .interactive
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(&id);
+                if let Some(entry) = entry {
+                    entry.cancel();
+                }
+            }
+        });
+    }
+
     async fn refresh(&self) -> Result<Session, OpError> {
         let session = self.shared.source.reopen().await?;
+        self.interactive()
+            .retain(|_, entry| entry.revision == session.revision());
         let mut cached = self.shared.bound.lock().await;
         if let Some(bound) = cached.as_ref() {
             if bound.session.same_binding(&session)
@@ -146,8 +152,6 @@ impl OperationContext {
             }
             *cached = None;
         }
-        self.interactive()
-            .retain(|_, entry| entry.revision == session.revision());
         Ok(session)
     }
     /// # Errors
@@ -163,13 +167,20 @@ impl OperationContext {
             session
         })
     }
-    pub(super) async fn dispatch(
+    pub(crate) async fn dispatch(
         &self,
         spec: &'static OpSpec,
         args: Value,
     ) -> Result<OpSuccess, OpError> {
         let control = self.control.clone().unwrap_or_default();
         let write = matches!(spec.kind, OpKind::SchoolWrite | OpKind::MailWrite);
+        let interaction_id = if spec.id.starts_with("auth.interactive.") {
+            args.get("session_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        } else {
+            None
+        };
         let mut started = false;
         let result = control
             .run(async {
@@ -185,6 +196,7 @@ impl OperationContext {
                     delivery: self.delivery.clone(),
                     control: Some(control.clone()),
                     spec: Some(spec),
+                    captcha_images: self.captcha_images.clone(),
                     login_prompt: self.login_prompt.clone(),
                 });
                 let execute = (spec.execute)(ctx, args);
@@ -218,7 +230,15 @@ impl OperationContext {
             Err(_) if write && started => {
                 Err(UbaaError::outcome_unknown("写入中断，结果未知，请先只读核对").into())
             }
-            Err(reason) => Err(reason.into()),
+            Err(reason) => {
+                if started
+                    && let Some(id) = interaction_id
+                    && let Some(entry) = self.interactive().remove(&id)
+                {
+                    entry.cancel();
+                }
+                Err(reason.into())
+            }
         }
     }
 
@@ -248,7 +268,7 @@ impl OperationContext {
         // 监听器随客户端存活，不沿用首次请求的截止时间。
         let base = self.current.clone().unwrap_or_else(|| session.clone());
         let bound = BoundClient {
-            _lease: Arc::new(base.listen(client.clone(), true)),
+            lease: Arc::new(base.listen(client.clone(), true)),
             client,
             session: base,
             mode,

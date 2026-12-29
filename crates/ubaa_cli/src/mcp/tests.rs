@@ -44,6 +44,21 @@ async fn 未登录可查询状态并区分参数和认证错误() {
             "invalid_params",
         ),
         (
+            "ubaa_auth_interactive_submit",
+            json!({"session_id":"missing","password":"synthetic-only","answers":[]}),
+            "invalid_params",
+        ),
+        (
+            "ubaa_auth_reauth_ibuaa",
+            json!({"username":"fixture-a","password":"synthetic-only"}),
+            "invalid_params",
+        ),
+        (
+            "ubaa_auth_login",
+            json!({"remember_password":true,"auto_login":true,"captcha_in_chat":true}),
+            "invalid_params",
+        ),
+        (
             "ubaa_auth_interactive_cancel",
             json!({"session_id":"missing"}),
             "stale",
@@ -112,11 +127,10 @@ async fn 操作目录与命令路径和工具列表及架构完全一致() {
     cli.clone().debug_assert();
     assert_eq!(count(&cli), ops::catalog().len() + 2);
     assert_eq!(entries.len(), ops::catalog().len());
-    assert_eq!(tools.len(), ops::catalog().len());
+    assert_eq!(tools.len(), ops::mcp_catalog().len());
     let mut names = std::collections::HashSet::new();
     let mut paths = std::collections::HashSet::new();
     for spec in ops::catalog() {
-        assert!(names.insert(spec.mcp_name));
         assert!(paths.insert(spec.cli_path));
         let cmd = spec
             .cli_path
@@ -126,12 +140,9 @@ async fn 操作目录与命令路径和工具列表及架构完全一致() {
         let entry = entries.iter().find(|e| e["id"] == spec.id).unwrap();
         assert_eq!(entry["cli_path"], json!(spec.cli_path));
         assert_eq!(entry["mcp_name"], spec.mcp_name);
-        let tool = tools.iter().find(|t| t["name"] == spec.mcp_name).unwrap();
-        assert_eq!(tool["inputSchema"], (spec.input_schema)());
-        assert_eq!(tool["outputSchema"], (spec.output_schema)());
-        assert_eq!(entry["input_schema"], tool["inputSchema"]);
-        assert_eq!(entry["output_schema"], tool["outputSchema"]);
-        if let Some(props) = tool["inputSchema"]["properties"].as_object() {
+        assert_eq!(entry["input_schema"], (spec.input_schema)());
+        assert_eq!(entry["output_schema"], (spec.output_schema)());
+        if let Some(props) = entry["input_schema"]["properties"].as_object() {
             for key in props.keys() {
                 let long = key.replace('_', "-");
                 assert!(
@@ -147,6 +158,23 @@ async fn 操作目录与命令路径和工具列表及架构完全一致() {
             "{}",
             spec.id
         );
+    }
+    for spec in ops::mcp_catalog() {
+        assert!(names.insert(spec.mcp_name));
+        let tool = tools.iter().find(|t| t["name"] == spec.mcp_name).unwrap();
+        assert_eq!(tool["inputSchema"], (spec.input_schema)());
+        assert_eq!(tool["outputSchema"], (spec.output_schema)());
+        if spec.id.starts_with("auth.") {
+            let props = &tool["inputSchema"]["properties"];
+            for key in [
+                "password",
+                "remember_password",
+                "auto_login",
+                "captcha_in_chat",
+            ] {
+                assert!(props.get(key).is_none(), "{} {key}", spec.id);
+            }
+        }
     }
     let annotations =
         |name: &str| &tools.iter().find(|t| t["name"] == name).unwrap()["annotations"];

@@ -16,6 +16,7 @@ pub struct LoginTransport {
     pub writes: Arc<AtomicUsize>,
     pub faults: Arc<Mutex<std::collections::VecDeque<UbaaError>>>,
     pub block_user: bool,
+    pub captcha: bool,
 }
 #[async_trait::async_trait]
 impl HttpTransport for LoginTransport {
@@ -36,6 +37,17 @@ impl HttpTransport for LoginTransport {
         } else if path.ends_with("/sscv/choseCourse") {
             self.writes.fetch_add(1, Ordering::SeqCst);
             (503, vec![])
+        } else if self.captcha && path.ends_with("/captcha") {
+            (
+                200,
+                include_bytes!("../../../../../fixtures/auth/captcha_synthetic.png").to_vec(),
+            )
+        } else if self.captcha && url.ends_with("/login") {
+            if request.method == core::testing::HttpMethod::Get {
+                (200,br#"<form id="fm1"><input type="hidden" name="execution" value="synthetic-execution-1"></form><script>config.captcha = { type: 'image', id: 'synthetic-captcha-1' }</script>"#.to_vec())
+            } else {
+                (200, b"synthetic-authenticated".to_vec())
+            }
         } else if url.ends_with("/login") && url.contains("sso.buaa.edu.cn") {
             (302, vec![])
         } else if url.contains("/serviceValidate?") || url.contains("/api/uc/userinfo") {

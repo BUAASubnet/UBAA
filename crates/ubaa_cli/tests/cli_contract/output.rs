@@ -17,12 +17,12 @@ fn leaves(c: &clap::Command) -> usize {
 #[test]
 fn 操作目录与命令树和架构一一对应() {
     let schema = command::cli_json_schema();
-    assert_eq!(schema["schemaVersion"], 29);
+    assert_eq!(schema["schemaVersion"], 30);
     let validator = jsonschema::draft202012::new(&schema).unwrap();
     for bad in [
-        serde_json::json!({"op":"x","schemaVersion":29,"ok":true}),
-        serde_json::json!({"op":"x","schemaVersion":29,"ok":false,"data":{}}),
-        serde_json::json!({"op":"x","schemaVersion":28,"ok":true,"data":{}}),
+        serde_json::json!({"op":"x","schemaVersion":30,"ok":true}),
+        serde_json::json!({"op":"x","schemaVersion":30,"ok":false,"data":{}}),
+        serde_json::json!({"op":"x","schemaVersion":29,"ok":true,"data":{}}),
     ] {
         assert!(!validator.is_valid(&bad));
     }

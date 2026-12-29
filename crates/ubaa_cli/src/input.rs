@@ -134,7 +134,20 @@ pub(super) async fn prepare(
             data.insert(key.clone(), field_value(values));
         }
     }
-    if username_stdin || (login && terminal && !data.contains_key("username") && !password_stdin) {
+    let saved = login && data.get("use_saved") == Some(&Value::Bool(true));
+    if login
+        && data.get("window") == Some(&Value::Bool(true))
+        && !saved
+        && !username_stdin
+        && !password_stdin
+        && !data.contains_key("username")
+        && !data.contains_key("password")
+    {
+        return Ok((Value::Object(data), input));
+    }
+    if username_stdin
+        || (login && !saved && terminal && !data.contains_key("username") && !password_stdin)
+    {
         let prompt = if username_stdin { "" } else { "用户名：" };
         let bytes;
         (input, bytes) = line(input, prompt, false, LIMIT, stderr).await?;
@@ -143,7 +156,9 @@ pub(super) async fn prepare(
     let required_password = schema["required"]
         .as_array()
         .is_some_and(|fields| fields.iter().any(|v| v == "password"));
-    if password_stdin || (required_password && terminal && !data.contains_key("password")) {
+    if password_stdin
+        || ((required_password || (login && !saved)) && terminal && !data.contains_key("password"))
+    {
         let prompt = if password_stdin { "" } else { "密码：" };
         let bytes;
         (input, bytes) = line(input, prompt, terminal, LIMIT, stderr).await?;
@@ -154,6 +169,16 @@ pub(super) async fn prepare(
         if value != "" {
             data.insert("password".into(), value);
         }
+    }
+    if login
+        && !saved
+        && ["username", "password"].iter().any(|key| {
+            data.get(*key)
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
+        })
+    {
+        return Err(OpError::invalid("请输入用户名和密码，或使用 --use-saved"));
     }
     if let Some(required) = schema["required"].as_array() {
         for key in required.iter().filter_map(Value::as_str) {
@@ -166,6 +191,29 @@ pub(super) async fn prepare(
         }
     }
     Ok((Value::Object(data), input))
+}
+
+pub(crate) fn validate_frame(frame: &ubaa_core::facade::CaptchaFrame) -> Result<()> {
+    let pixels = u64::from(frame.width) * u64::from(frame.height);
+    if pixels == 0 || pixels.checked_mul(4) != Some(frame.rgba.len() as u64) {
+        return Err(OpError::internal("验证码尺寸错误"));
+    }
+    Ok(())
+}
+
+pub(crate) fn captcha_png(frame: &ubaa_core::facade::CaptchaFrame) -> Result<Vec<u8>> {
+    use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+    validate_frame(frame)?;
+    let mut bytes = Vec::new();
+    PngEncoder::new(&mut bytes)
+        .write_image(
+            &frame.rgba,
+            frame.width,
+            frame.height,
+            ExtendedColorType::Rgba8,
+        )
+        .map_err(|_| OpError::internal("无法生成验证码图片"))?;
+    Ok(bytes)
 }
 
 pub(crate) struct LoginPrompt {
@@ -181,14 +229,25 @@ impl Drop for CaptchaFile {
 }
 
 impl LoginPrompt {
+    pub async fn confirm_saved(self, username: &str) -> Result<Self> {
+        let question = format!("使用账号 {username} 保存的密码登录？[y/N] ");
+        let (reader, answer) = line(self.reader, &question, false, 16, &self.stderr).await?;
+        if !answer.trim_ascii().eq_ignore_ascii_case(b"y") {
+            return Err(crate::command::StopReason::Cancelled.into());
+        }
+        Ok(Self {
+            reader,
+            stderr: self.stderr,
+        })
+    }
+
     pub async fn answer(
         self,
         route: ubaa_core::facade::ConnectionMode,
         frame: &ubaa_core::facade::CaptchaFrame,
-    ) -> Result<(Self, ubaa_core::facade::SecretValue)> {
-        use base64::{Engine, engine::general_purpose::STANDARD};
+    ) -> Result<(Self, Option<ubaa_core::facade::SecretValue>)> {
         use std::io::Write;
-        let path = std::env::temp_dir().join(format!("ubaa-{}.html", uuid::Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("ubaa-{}.png", uuid::Uuid::new_v4()));
         let mut options = std::fs::OpenOptions::new();
         options.create_new(true).write(true);
         #[cfg(unix)]
@@ -200,24 +259,11 @@ impl LoginPrompt {
             .open(&path)
             .map_err(|_| OpError::internal("无法创建验证码文件"))?;
         let image = CaptchaFile(path);
-        // Core 提供 RGBA 像素，由本机浏览器直接显示，不发起网络请求。
-        write!(
-            file,
-            r#"<!doctype html><meta charset="utf-8"><title>验证码</title>
-<canvas id="image" width="{}" height="{}" style="width: min(80vw,480px)"></canvas>
-<script>
-const canvas = document.getElementById("image");
-const pixels = Uint8ClampedArray.from(atob("{}"), ch => ch.charCodeAt(0));
-canvas.getContext("2d").putImageData(new ImageData(pixels, canvas.width), 0, 0);
-</script>"#,
-            frame.width,
-            frame.height,
-            STANDARD.encode(&frame.rgba)
-        )
-        .map_err(|_| OpError::internal("无法保存验证码"))?;
+        file.write_all(&captcha_png(frame)?)
+            .map_err(|_| OpError::internal("无法保存验证码"))?;
         drop(file);
         let prompt = format!(
-            "请用浏览器打开 {}\n输入 {route:?} 验证码：",
+            "请打开本机图片 {}\n输入 {route:?} 验证码（输入 :refresh 刷新）：",
             image.0.display()
         );
         let (reader, bytes) = line(self.reader, &prompt, false, 1024, &self.stderr).await?;
@@ -232,7 +278,7 @@ canvas.getContext("2d").putImageData(new ImageData(pixels, canvas.width), 0, 0);
                 reader,
                 stderr: self.stderr,
             },
-            ubaa_core::facade::SecretValue::new(answer),
+            (answer != ":refresh").then(|| ubaa_core::facade::SecretValue::new(answer)),
         ))
     }
 }
@@ -336,21 +382,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn 对象数组和密码分行读取() {
-        let data = parse(
-            "auth.interactive.submit",
-            &[
-                "--session-id",
-                "test",
-                "--answers",
-                r#"[{"route":"direct","answer":"abc","revision":1}]"#,
-                "--password-stdin",
-            ],
-            b" synthetic-only \r\n",
+    async fn 窗口登录不提前占用终端_管道密码仍在本机读取() {
+        let window = parse_with_terminal("auth.login", &["--window"], b"", true).await;
+        assert_eq!(window, json!({"window":true}));
+        let piped = parse(
+            "auth.login",
+            &["--window", "--username-stdin", "--password-stdin"],
+            b"fixture\nsynthetic-only\n",
         )
         .await;
-        assert_eq!(data["answers"][0]["revision"], 1);
-        assert_eq!(data["password"], " synthetic-only ");
+        assert_eq!(piped["username"], "fixture");
+        assert_eq!(piped["password"], "synthetic-only");
+        assert_eq!(piped["window"], true);
+    }
+
+    #[tokio::test]
+    async fn 用户名和密码分行读取() {
         let login = parse(
             "auth.login",
             &["--username-stdin", "--password-stdin"],

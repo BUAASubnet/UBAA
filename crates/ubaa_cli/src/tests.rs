@@ -84,7 +84,7 @@ fn 部分失败保留数据路线与退出码() {
     let (envelope, code) = CliJsonEnvelope::new("fixture.partial", Ok(result));
     let value = serde_json::json!(envelope);
     assert_eq!(code, 5);
-    assert_eq!(value["schemaVersion"], 29);
+    assert_eq!(value["schemaVersion"], 30);
     assert_eq!(value["ok"], false);
     assert_eq!(value["data"]["completed"][0], 1);
     assert_eq!(value["error"]["outcomeUnknown"], true);

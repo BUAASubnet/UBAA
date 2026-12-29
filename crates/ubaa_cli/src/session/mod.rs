@@ -9,9 +9,12 @@ mod state;
 mod tests;
 
 use crate::vault::{Transaction, Vault};
+pub(crate) use materials::LoginConsent;
 use state::{AccountState, Owner};
 use std::{path::PathBuf, sync::Arc};
-use ubaa_core::facade::{AccountFence, CacheError, UbaaClient, UbaaError};
+use ubaa_core::facade::{
+    AccountFence, CacheError, InteractiveLoginHandle, SecretValue, UbaaClient, UbaaError,
+};
 
 /// 只携带稳定分类，不转发平台存储或反序列化错误的正文。
 #[derive(Debug)]
@@ -196,15 +199,46 @@ impl Session {
         .map_err(Error::from)
     }
 
-    /// 只接受当前客户端显式登录签发的一次性身份。
-    /// # Errors
-    /// 身份过期、登录期间切号、材料写入或本机激活失败时返回错误。
-    pub async fn register(&mut self, client: Arc<UbaaClient>, clear_previous: bool) -> Result<()> {
-        let identity = client.take_verified_login_identity()?;
-        let username = client.validate_login_identity(&identity)?;
-        let issuer = client.clone();
-        self.register_candidate(&client, username, clear_previous, move || {
-            issuer.consume_login_identity(&identity)
+    /// 只向本机认证流程提供与当前已登录账号和代次匹配的材料。
+    pub(crate) async fn saved_login(&self) -> Result<(LoginConsent, Option<SecretValue>)> {
+        self.transaction(|tx, state| {
+            let Some(owner) = state.active().filter(|_| state.can_restore) else {
+                return Ok((LoginConsent::default(), None));
+            };
+            let saved = materials::credential(tx)?.filter(|value| value.username == owner.username);
+            let consent = LoginConsent {
+                remember: saved.is_some(),
+                auto_login: saved.as_ref().is_some_and(|value| value.auto_login),
+                captcha_in_chat: state.captcha_in_chat,
+            };
+            Ok((
+                consent,
+                saved.map(|value| SecretValue::new(value.password.as_str())),
+            ))
+        })
+        .await
+    }
+
+    /// 仅在 Core 明确判定凭据错误时调用。误填的新密码不影响另一条已保存凭据。
+    pub(crate) async fn clear_rejected_password(
+        &self,
+        username: &str,
+        password: &SecretValue,
+    ) -> Result<()> {
+        if self.username() != Some(username) {
+            return Ok(());
+        }
+        let password = password.clone();
+        self.transaction(move |tx, state| {
+            if let Some(saved) = materials::credential(tx)?
+                && state
+                    .active()
+                    .is_some_and(|owner| owner.username == saved.username)
+                && saved.password.as_str() == password.expose_secret()
+            {
+                tx.delete(materials::CREDENTIAL)?;
+            }
+            Ok(())
         })
         .await
     }
@@ -215,11 +249,12 @@ impl Session {
         client: &UbaaClient,
         handle: &ubaa_core::facade::InteractiveLoginHandle,
         route: ubaa_core::facade::ConnectionMode,
-        pin: bool,
         clear_previous: bool,
+        consent: LoginConsent,
+        password: SecretValue,
     ) -> Result<ubaa_core::facade::LoginOutcome> {
         let outcome = client
-            .continue_interactive_login_for_host(handle, route, pin)
+            .continue_interactive_login_for_host(handle, route, false)
             .await?;
         let username = outcome
             .profile
@@ -229,15 +264,15 @@ impl Session {
             .filter(|s| !s.is_empty())
             .ok_or(Error::Conflict)?
             .to_owned();
-        let login = handle.clone();
         let result = self
-            .register_candidate(client, username, clear_previous, move || {
-                if login.is_active() {
-                    Ok(())
-                } else {
-                    Err(UbaaError::invalid_input("交互登录已取消"))
-                }
-            })
+            .register_candidate(
+                client,
+                username,
+                clear_previous,
+                consent,
+                password,
+                handle.clone(),
+            )
             .await;
         client
             .finish_interactive_login_diagnostics(handle, result.is_ok())
@@ -251,7 +286,9 @@ impl Session {
         client: &UbaaClient,
         username: String,
         clear_previous: bool,
-        consume: impl FnOnce() -> ubaa_core::facade::Result<()> + Send + 'static,
+        consent: LoginConsent,
+        password: SecretValue,
+        login: InteractiveLoginHandle,
     ) -> Result<()> {
         if !clear_previous
             && self
@@ -259,13 +296,15 @@ impl Session {
                 .is_some_and(|owner| !owner.eq_ignore_ascii_case(&username))
         {
             return Err(Error::Client(UbaaError::invalid_input(
-                "当前设置保留原账号的本机数据，无法切换账号",
+                "如要切换账号并清除原账号的本机数据，请在 CLI 登录时加 --clear-previous",
             )));
         }
         let root = self.root.clone();
         let snapshot = self
             .transaction(move |tx, index| {
-                consume().map_err(|_| crate::vault::Error::InvalidInput)?;
+                if !login.is_active() {
+                    return Err(crate::vault::Error::InvalidInput);
+                }
                 if index
                     .active()
                     .is_some_and(|owner| !owner.username.eq_ignore_ascii_case(&username))
@@ -273,6 +312,7 @@ impl Session {
                     materials::clear(tx, &root, index)?;
                 }
                 materials::register(tx, index, &username)?;
+                consent.persist(tx, index, &password)?;
                 materials::save(tx, index)?;
                 Ok(Snapshot::new(index))
             })
@@ -306,6 +346,7 @@ impl Session {
                 if let Some(owner) = &owner {
                     tx.delete(&format!("mail-credential.{}", owner.data_id))?;
                 }
+                tx.delete(materials::CREDENTIAL)?;
                 index.revoke()?;
                 index.campus_preference = None;
 

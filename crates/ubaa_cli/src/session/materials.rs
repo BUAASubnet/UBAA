@@ -4,7 +4,42 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use rand::TryRng;
 use serde::Deserialize;
 use std::path::Path;
+use ubaa_core::facade::SecretValue;
 use zeroize::Zeroizing;
+
+/// 只有本机交互能创建或更改授权。持久化时使用 Core 验证过的账号。
+#[derive(Clone, Copy, Default, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LoginConsent {
+    pub remember: bool,
+    pub auto_login: bool,
+    pub captcha_in_chat: bool,
+}
+
+impl LoginConsent {
+    pub(super) fn persist(
+        self,
+        tx: &mut Transaction<'_>,
+        state: &mut AccountState,
+        password: &SecretValue,
+    ) -> Result<()> {
+        if self.remember || self.auto_login {
+            let owner = state.active().ok_or(Error::InvalidInput)?;
+            let value = Credential {
+                username: owner.username.clone(),
+                password: Zeroizing::new(password.expose_secret().to_owned()),
+                auto_login: self.auto_login,
+            };
+            let raw =
+                Zeroizing::new(serde_json::to_string(&value).map_err(|_| Error::Unavailable)?);
+            tx.write(CREDENTIAL, &raw)?;
+        } else {
+            tx.delete(CREDENTIAL)?;
+        }
+        state.captcha_in_chat = self.captcha_in_chat;
+        Ok(())
+    }
+}
 
 const STATE: &str = "account-state.v1";
 pub(super) const CREDENTIAL: &str = "credential";
@@ -24,9 +59,6 @@ impl Credential {
             return Err(Error::Unavailable);
         }
         Ok(value)
-    }
-    fn keep_for_login(&self, username: &str) -> bool {
-        self.username.eq_ignore_ascii_case(username)
     }
     pub(super) fn permits(&self, username: &str) -> bool {
         self.auto_login && self.username.trim() == username
@@ -85,9 +117,6 @@ pub(super) fn register(
     state.pending = Some(PendingTransition::Activating);
     state.can_restore = false;
     save(tx, state)?;
-    if credential(tx)?.is_some_and(|value| !value.keep_for_login(username)) {
-        tx.delete(CREDENTIAL)?;
-    }
     state.pending = None;
     state.can_restore = true;
     Ok(())
@@ -104,6 +133,10 @@ pub(super) fn clear(tx: &mut Transaction<'_>, root: &Path, state: &mut AccountSt
 
 fn resume(tx: &mut Transaction<'_>, root: &Path, state: &mut AccountState) -> Result<()> {
     let id = state.active().ok_or(Error::Uncertain)?.data_id.clone();
+    if matches!(state.pending, Some(PendingTransition::Activating)) {
+        // 登记中断时不能留下尚未生效的密码或授权。
+        tx.delete(CREDENTIAL)?;
+    }
     if matches!(state.pending, Some(PendingTransition::Clearing)) {
         logout_key(tx, &id)?;
         for folder in ["business-cache", "agenda"] {
@@ -126,6 +159,7 @@ fn resume(tx: &mut Transaction<'_>, root: &Path, state: &mut AccountState) -> Re
         state.owner = None;
     }
     state.pending = None;
+    state.captcha_in_chat = false;
     state.can_restore = false;
     save(tx, state)
 }

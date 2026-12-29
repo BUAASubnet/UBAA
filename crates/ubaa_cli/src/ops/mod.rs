@@ -42,6 +42,7 @@ impl OpKind {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct OpSpec {
     pub id: &'static str,
     pub mcp_name: &'static str,
@@ -190,7 +191,7 @@ macro_rules! define_op {
     (@local writes_local) => { true };
     (@local) => { false };
     ($registry:ident; $(
-        $first:ident $(.$segment:ident)+, [$($word:literal),+], $summary:literal,
+        $first:ident $(.$segment:ident)+, [$($word:literal),*], $summary:literal,
         $kind:ident, $destructive:literal, $target:expr, $handler:path $(, $effect:ident)?;
     )+) => {
         $(
@@ -198,7 +199,7 @@ macro_rules! define_op {
             $registry.push(super::OpSpec {
                 id: concat!(stringify!($first), $(".", stringify!($segment)),+),
                 mcp_name: concat!("ubaa_", stringify!($first), $("_", stringify!($segment)),+),
-                cli_path: &[$($word),+],
+                cli_path: &[$($word),*],
                 summary: $summary,
                 kind: super::OpKind::$kind,
                 destructive: $destructive,
@@ -253,9 +254,30 @@ pub fn catalog() -> &'static [OpSpec] {
 pub fn find_by_id(id: &str) -> Option<&'static OpSpec> {
     catalog().iter().find(|op| op.id == id)
 }
+pub(crate) fn mcp_overrides() -> &'static [OpSpec] {
+    static AUTH: OnceLock<OpRegistry> = OnceLock::new();
+    AUTH.get_or_init(|| {
+        let mut tools = Vec::new();
+        auth::register_mcp(&mut tools);
+        tools
+    })
+}
+
+/// MCP 共享业务目录，认证入口只接受无密码的类型。交互句柄只在常驻服务内有效。
+#[must_use]
+pub fn mcp_catalog() -> &'static [OpSpec] {
+    static TOOLS: OnceLock<OpRegistry> = OnceLock::new();
+    TOOLS.get_or_init(|| {
+        let overrides = mcp_overrides();
+        let shared = catalog()
+            .iter()
+            .filter(|op| !overrides.iter().any(|tool| tool.id == op.id));
+        overrides.iter().chain(shared).copied().collect()
+    })
+}
 #[must_use]
 pub fn find_by_mcp_name(name: &str) -> Option<&'static OpSpec> {
-    catalog().iter().find(|op| op.mcp_name == name)
+    mcp_catalog().iter().find(|op| op.mcp_name == name)
 }
 
 /// # Errors

@@ -6,8 +6,9 @@ use crate::{
 use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt,
     model::{
-        CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, ListToolsResult,
-        PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
+        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+        ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+        ToolAnnotations,
     },
     service::{QuitReason, RequestContext},
 };
@@ -15,12 +16,16 @@ use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
+    sync::OnceLock,
 };
 use tokio::sync::OnceCell;
 use ubaa_core::facade::UbaaClient;
 
 const INSTRUCTIONS: &str = "\
 UBAA 提供北航校园服务。按任务查找 ubaa_ 工具。登录状态看 ubaa_auth_status 的 logged_in。\
+登录用 ubaa_auth_login，统一认证密码和授权只在本机输入，勿在对话中索要。\
+已登录但只读查询仍需认证时，可向 ubaa_auth_login 传 for_operation 指定原工具名，仅补验所需路线。\
+仅在返回验证码图片时展示给用户，按 session_id、route 和 revision 提交用户回答。\
 从列表或详情取业务 ID，勿猜编号。保留账号、日期、路线等关联条件，勿回显凭据。\
 按需读取工具定义。支持 Code Mode 时，在客户端串联查询，筛选汇总 structuredContent.data，只返回必要字段。\
 检查 isError 和 structuredContent.partialError，保留可用数据、错误与 meta.resolved_route。\
@@ -34,7 +39,7 @@ struct Server {
 }
 
 fn tools() -> Result<Vec<Tool>, ErrorData> {
-    ops::catalog()
+    ops::mcp_catalog()
         .iter()
         .map(|spec| {
             let (Value::Object(input), Value::Object(output)) =
@@ -62,16 +67,30 @@ impl Server {
     ) -> Result<CallToolResult, OpError> {
         let spec =
             ops::find_by_mcp_name(&request.name).ok_or_else(|| OpError::invalid("未知工具"))?;
+        let args = Value::Object(request.arguments.unwrap_or_default());
+        if spec.id.starts_with("auth.") && args.get("password").is_some() {
+            return Err(OpError::invalid(
+                "统一认证密码只能在本机输入，请移除 password 参数",
+            ));
+        }
         let init = self.context.get_or_try_init(|| async {
             Session::desktop(self.root.as_deref(), || true)
                 .await
                 .map(OperationContext::new)
         });
         let context = control.run(init).await.map_err(OpError::from)??;
-        let args = Value::Object(request.arguments.unwrap_or_default());
-        let result =
-            ops::dispatch_json(Arc::new(context.with_control(control)), spec.id, args).await?;
-        Ok(tool_result(&result))
+        let mut call = context.with_control(control);
+        let images = Arc::new(OnceLock::new());
+        call.captcha_images = Some(images.clone());
+        let result = call.dispatch(spec, args).await?;
+        let mut response = tool_result(&result);
+        if let Some(pngs) = images.get() {
+            response.content.extend(
+                pngs.iter()
+                    .map(|png| ContentBlock::image(png.clone(), "image/png")),
+            );
+        }
+        Ok(response)
     }
 }
 

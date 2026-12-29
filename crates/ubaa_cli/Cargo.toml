@@ -17,13 +17,14 @@ serde.workspace = true
 schemars.workspace = true
 serde_json.workspace = true
 ubaa-tools = { path = "../ubaa_tools" }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tracing.workspace = true
 ubaa-core = { path = "../ubaa_core", features = ["json-schema"] }
 uuid.workspace = true
 zeroize = { workspace = true, features = ["serde"] }
 base64.workspace = true
 hex.workspace = true
+image.workspace = true
 rand.workspace = true
 
 [target.'cfg(unix)'.dependencies]

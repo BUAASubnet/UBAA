@@ -101,9 +101,24 @@ pub async fn read_with_recovery<T>(
 }
 
 async fn recover_target(client: &UbaaClient, target: RecoveryTarget) -> RoutedResult<AuthStatus> {
+    let resolved = resolve_read_target(client, target).await;
+    client.recover_session_for_resolution(resolved).await
+}
+
+// 交互补验和自动恢复必须使用同一业务目标与选路方式。
+pub(super) async fn resolve_read_target(
+    client: &UbaaClient,
+    target: RecoveryTarget,
+) -> std::result::Result<super::RouteResolution, RoutedError> {
+    use super::types::Operation;
     let feature = match target {
-        RecoveryTarget::Bhpan => return client.recover_bhpan_session().await,
-        RecoveryTarget::User => return client.recover_user_session().await,
+        RecoveryTarget::Bhpan => {
+            return client
+                .resolve_operation(Operation::Bhpan)
+                .await
+                .map(|s| s.resolution);
+        }
+        RecoveryTarget::User => return client.resolve_recovery_operation(Operation::User).await,
         RecoveryTarget::Portal => ReadonlyFeature::Portal,
         RecoveryTarget::Network => ReadonlyFeature::Network,
         RecoveryTarget::Finance => ReadonlyFeature::Finance,
@@ -126,5 +141,7 @@ async fn recover_target(client: &UbaaClient, target: RecoveryTarget) -> RoutedRe
         RecoveryTarget::Evaluation => ReadonlyFeature::Evaluation,
         RecoveryTarget::Repair => ReadonlyFeature::Repair,
     };
-    client.recover_required_session(feature).await
+    client
+        .resolve_recovery_operation(Operation::Feature(feature))
+        .await
 }
