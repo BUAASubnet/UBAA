@@ -1,6 +1,24 @@
 # 课堂签到
 
-本文件收录 iClass 课堂签到查询、签到提交与业务会话的来源对照。
+本文件收录 iClass 课堂签到查询、学生考勤、签到提交与业务会话的来源对照。
+
+### 2026-12-29 今日排课异常与学生考勤查询
+
+Direct 与 WebVPN 只读实测确认，当天某门课的排课数据异常会导致整日查询失败。8347 的 `GET /app/course/get_stu_course_sched.action` 按 `id` 和 `dateStr`（`YYYYMMDD`）查询时，异常日期返回 HTTP 200、`STATUS=1`、`ERRCODE=1`。8181、8346 同路径复现相同故障，切换端口无法绕过后端异常。省略或传入无效的 `sessionId` 后，正常日期仍返回 `STATUS=0`，异常日期仍返回 `STATUS=1`。因此不能据此判定会话过期。
+
+两条路线均已验证下列只读请求。Direct 使用 `https://iclass.buaa.edu.cn:8347`，WebVPN 用 `to_webvpn_url` 包装同一地址。请求复用当前路线的 8347 业务凭据，`id` 取自 `user_id`，请求头携带 `sessionId`，无需额外登录 8346 或提供其 Cookie。`STATUS=2` 均表示空列表。
+
+| 请求 | 查询参数 | 解析规则 |
+|---|---|---|
+| GET `/app/course/get_base_school_year.action` | 无 | 读取 `code`、`name`、`beginDate`、`endDate`。未指定学期时优先选 `yearStatus="1"` 的学期，其次选日期覆盖今天的学期，最后选第一项。 |
+| GET `/app/choosecourse/get_myall_course.action` | `user_type=1`、`id`、`xq_code`（学期代码） | 读取 `course_id`、`course_name`、`teacher_name`、`course_beignDate`、`course_endDate`。开始日期沿用上游拼写。 |
+| POST `/app/my/get_my_course_sign_detail.action`，正文为空 | `courseId`（课程编号）、`id` | 读取 `courseSchedId`、`teachTime`、`classBeginTime`、`classEndTime`、`signStatus`。按上课时间倒序，同一时间按排课编号升序。 |
+
+8346 官方前端的 `chunk_196`、`chunk_208`、`chunk_210` 确认学生 `signStatus` 为 0 表示缺勤，1 表示出勤。其他值或缺失状态单列为未知。`signlv` 仅供教师（`userLevel="2"`）使用，`jc_num` 是多节课的汇总值，学生考勤均不采用。
+
+今日查询返回 `STATUS=1` 等业务拒绝时，先用当前凭据按学期、课程和明细恢复当天排课。恢复成功时保留凭据及其代次，避免并发准备的扫码签名失效。只有首次查询使用缓存凭据且恢复失败时，才清除仍匹配的凭据并重试一次。
+
+恢复时按上海日期筛选，课程起止日期均含当天，任一日期缺失或无法解析时保留课程。最多并发查询 4 门课。优先用 `teachTime`（`YYYYMMDD`）匹配当天，仅当该字段为空时才按 `classBeginTime` 的日期前缀匹配。用 `courseSchedId` 作为排课标识和签到目标，沿用今日查询的资格规则，按上课时间升序返回。部分课程明细查询失败时，返回其余课程的排课，保留已有的完整缓存。仅在今日查询直接成功或所有待查课程明细均查询成功时更新缓存。学期或课程查询失败，或存在待查课程且明细全部失败时，返回 `UpstreamUnavailable` 并保留今日查询的业务诊断。
 
 ### 2026-12-28 8346 `JSESSIONID` 一次性跳转死锁与隔离恢复
 

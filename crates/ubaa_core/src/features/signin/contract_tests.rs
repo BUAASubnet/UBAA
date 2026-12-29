@@ -235,7 +235,8 @@ async fn 直连隔离课堂引导并保留统一认证轮换和已达域名() {
             .as_deref(),
         Some("old")
     );
-    assert_eq!(get_today(&mut runtime).await.unwrap(), []);
+    let today = get_today(&mut runtime).await.unwrap();
+    assert!(today.complete && today.classes.is_empty());
 }
 
 #[tokio::test]
@@ -362,6 +363,10 @@ async fn 迟到的课程查询失败复用并发刷新后的凭据() {
                 };
                 return Ok(login_response(url, id));
             }
+            if url.ends_with("/get_base_school_year.action") {
+                assert_eq!(request.headers["sessionId"], "cred_1");
+                return Ok(HttpResponse::new(200, url, br#"{"STATUS":1}"#.to_vec()));
+            }
             assert!(url.starts_with(SIGNIN_TODAY_URL));
             if request.headers["sessionId"] == "cred_1" {
                 if self.first_query.swap(false, Ordering::Relaxed) {
@@ -382,6 +387,8 @@ async fn 迟到的课程查询失败复用并发刷新后的凭据() {
         first_query: AtomicBool::new(true),
     };
     let (_root, mut slow) = session(ConnectionMode::Direct, transport);
+    // 两个查询都从相同缓存凭据出发，只有先收到拒绝的查询可以清除它。
+    super::current_credential(&mut slow).await.unwrap();
     let mut fast = ClientRuntime::from_route_state(
         slow.shared.clone(),
         crate::transport::RequestContext::for_read(false),
@@ -394,3 +401,5 @@ async fn 迟到的课程查询失败复用并发刷新后的凭据() {
     });
     late.unwrap();
 }
+
+mod attendance;

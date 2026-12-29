@@ -42,13 +42,13 @@ pub(crate) async fn prepare_scan_signin(
     crate::features::require_session(runtime)?;
     let code = fetch_oauth_code(runtime, ibuaa).await?;
     let state = runtime.feature_state();
-    let mut credential = current_credential(runtime).await?;
+    let (mut credential, _) = current_credential(runtime).await?;
     let mut credential_generation = state.signin.generation();
     let secret = if let Some(secret) = fetch_sign_secret(runtime, code, &credential).await? {
         secret
     } else {
         state.signin.clear_credential_if_matches(&credential);
-        credential = current_credential(runtime).await?;
+        (credential, _) = current_credential(runtime).await?;
         credential_generation = state.signin.generation();
         let code = fetch_oauth_code(runtime, ibuaa).await?;
         let Some(secret) = fetch_sign_secret(runtime, code, &credential).await? else {

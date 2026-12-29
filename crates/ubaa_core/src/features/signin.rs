@@ -1,6 +1,9 @@
 //! 课堂签到查询、二维码生成与提交。
 #![allow(clippy::missing_errors_doc)]
 
+mod attendance;
+pub(crate) use attendance::{get_attendance_courses, get_course_attendance};
+
 #[path = "signin/qr.rs"]
 mod qr;
 #[path = "signin/scan.rs"]
@@ -43,10 +46,10 @@ struct LoginResult {
 }
 
 #[derive(Deserialize)]
-struct Response {
+struct Response<T> {
     #[serde(rename = "STATUS")]
     status: Value,
-    result: Option<Vec<Row>>,
+    result: Option<Vec<T>>,
 }
 
 #[derive(Deserialize)]
@@ -64,33 +67,39 @@ struct Row {
 
 /// 解析旧版 iClass 今日课程响应，不向调用方暴露上游包装字段。
 pub fn parse_today(body: &str) -> Result<Vec<SigninClass>> {
-    let response: Response = serde_json::from_str(body)
-        .map_err(|cause| parse_error().with_json_error(&cause, body.as_bytes()))?;
+    let rows = parse_rows(body.as_bytes(), "today_courses")?;
+    Ok(rows.into_iter().map(map_row).collect())
+}
+
+fn parse_rows<T: serde::de::DeserializeOwned>(body: &[u8], stage: &'static str) -> Result<Vec<T>> {
+    let response: Response<T> = serde_json::from_slice(body)
+        .map_err(|cause| parse_error().with_json_error(&cause, body))?;
     if empty_result(&response.status) {
         return Ok(Vec::new());
     }
     if !success(&response.status) {
-        return Err(UbaaError::new(
-            ErrorCode::UpstreamChanged,
-            ErrorKind::Upstream,
-            false,
-            "每日课程响应返回了非成功状态",
-        )
-        .with_diagnostic("today_courses", "business_status_rejected")
-        .with_business_response(body.as_bytes(), None, "STATUS"));
+        return Err(
+            UbaaError::upstream_unavailable("课堂签到服务返回了非成功状态")
+                .with_diagnostic(stage, "business_status_rejected")
+                .with_business_response(body, None, "STATUS"),
+        );
     }
-    let rows = response.result.ok_or_else(parse_error)?;
-    Ok(rows.into_iter().map(map_row).collect())
+    response.result.ok_or_else(parse_error)
+}
+
+#[derive(Debug)]
+pub(crate) struct TodayClasses {
+    pub classes: Vec<SigninClass>,
+    pub complete: bool,
 }
 
 /// 使用当前路线查询今日课堂签到状态。
-pub(crate) async fn get_today(
-    runtime: &mut crate::runtime::ClientRuntime,
-) -> Result<Vec<SigninClass>> {
+pub(crate) async fn get_today(runtime: &mut crate::runtime::ClientRuntime) -> Result<TodayClasses> {
+    let today = crate::time::shanghai_now(runtime.now()).date_naive();
+    let request_date = today.format("%Y%m%d").to_string();
     for attempt in 0..2 {
         super::require_session(runtime)?;
-        let credential = current_credential(runtime).await?;
-        let request_date = crate::time::shanghai_compact_date(std::time::SystemTime::now());
+        let (credential, fresh) = current_credential(runtime).await?;
         let expected = runtime.url(SIGNIN_TODAY_URL)?;
         let request = build_today_request(
             &expected,
@@ -103,17 +112,30 @@ pub(crate) async fn get_today(
         if response.status != 200 {
             return Err(upstream_error("每日课程查询服务暂时不可用"));
         }
-        let result = parse_today(&super::body(&response))
-            .map_err(|error| error.with_http_status(response.status));
-        if matches!(&result, Err(error) if attempt == 0 && error.code == ErrorCode::UpstreamChanged)
-        {
-            runtime
-                .feature_state()
-                .signin
-                .clear_credential_if_matches(&credential);
-            continue;
+        let error = match parse_today(&super::body(&response)) {
+            Ok(classes) => {
+                return Ok(TodayClasses {
+                    classes,
+                    complete: true,
+                });
+            }
+            Err(error) => error.with_http_status(response.status),
+        };
+        if error.code != ErrorCode::UpstreamUnavailable {
+            return Err(error);
         }
-        return result;
+        // 排课异常不表示凭据失效，先恢复排课，避免作废并发准备的扫码签名。
+        match attendance::recover_today(runtime, &credential, today, &request_date).await {
+            Ok(recovered) => return Ok(recovered),
+            Err(_) if !fresh && attempt == 0 => {
+                runtime
+                    .feature_state()
+                    .signin
+                    .clear_credential_if_matches(&credential);
+            }
+            Err(failure) if attendance::is_lookup_failure(&failure) => return Err(error),
+            Err(failure) => return Err(failure),
+        }
     }
     unreachable!("第二次查询直接返回结果")
 }
@@ -126,6 +148,7 @@ pub(crate) async fn preflight_signin(
     validate_course_id(course_id)?;
     let matches = get_today(runtime)
         .await?
+        .classes
         .into_iter()
         .filter(|class| class.signin_target.as_deref() == Some(course_id))
         .collect::<Vec<_>>();
@@ -148,7 +171,7 @@ pub(crate) async fn perform_signin_impl(
     course_id: &str,
 ) -> Result<SigninActionResult> {
     preflight_signin(runtime, course_id).await?;
-    let credential = current_credential(runtime).await?;
+    let (credential, _) = current_credential(runtime).await?;
     let url = build_auto_signin_url(runtime.mode())?;
     let response = submit_signin(runtime, url, &credential, course_id).await?;
     if response.status != 200 || final_url_is_authentication(&response.final_url) {
@@ -372,14 +395,14 @@ fn build_today_request(
 
 async fn current_credential(
     runtime: &mut crate::runtime::ClientRuntime,
-) -> Result<SigninCredential> {
+) -> Result<(SigninCredential, bool)> {
     let state = runtime.feature_state();
     if let Some(credential) = state.signin.credential() {
-        return Ok(credential);
+        return Ok((credential, false));
     }
     let _guard = state.signin.login_guard().await;
     if let Some(credential) = state.signin.credential() {
-        return Ok(credential);
+        return Ok((credential, true));
     }
     let generation = state.signin.generation();
     let credential = login(runtime).await?;
@@ -394,7 +417,7 @@ async fn current_credential(
             "每日课程业务会话在登录期间已失效",
         ));
     }
-    Ok(credential)
+    Ok((credential, true))
 }
 
 async fn login(runtime: &mut crate::runtime::ClientRuntime) -> Result<SigninCredential> {
@@ -577,13 +600,12 @@ fn empty_result(value: &Value) -> bool {
         || matches!(value, Value::String(text) if text == "2")
 }
 
+fn sign_status(value: &Value) -> Option<i32> {
+    integer_value(value).and_then(|status| i32::try_from(status).ok())
+}
+
 fn map_row(row: Row) -> SigninClass {
-    let sign_status = match row.sign_status {
-        Value::Number(number) => number.as_i64(),
-        Value::String(text) => text.parse::<i64>().ok(),
-        _ => None,
-    }
-    .and_then(|value| i32::try_from(value).ok());
+    let sign_status = sign_status(&row.sign_status);
     let signin_target = (!row.id.trim().is_empty()).then(|| row.id.clone());
     let signin_eligibility = match (signin_target.as_ref(), sign_status) {
         (Some(_), Some(0)) => ActionEligibility::Allowed,

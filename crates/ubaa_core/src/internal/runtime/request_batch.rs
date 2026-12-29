@@ -201,8 +201,8 @@ impl ClientRuntime {
             && is_campus_network_page(response.status, &response.body)
     }
 
-    /// 仅供已选定课程的详情 GET 使用（`buffer_unordered(4)`）；所有并发项收尾后才交还响应。
-    pub(crate) async fn request_judge_details(
+    /// 最多并发执行 4 个只读详情请求，全部完成后按请求顺序返回。
+    pub(crate) async fn request_readonly_details(
         &mut self,
         mut requests: Vec<HttpRequest>,
     ) -> Result<Vec<Result<HttpResponse>>> {
