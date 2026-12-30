@@ -391,17 +391,44 @@ def pie(title, pos, sql, label, colors, desc="", value="设备", ds=None,
     )
 
 
-HBAR = {
-    "orientation": "horizontal",
-    "stacking": "none",
-    "barWidth": 0.62,
-    "groupWidth": 0.78,
-    "showValue": "always",
-    "xTickLabelRotation": 0,
-    "fullHighlight": False,
-    "legend": {"displayMode": "list", "placement": "bottom", "showLegend": False},
-    "tooltip": {"mode": "single", "sort": "none"},
-}
+def scroll_bar_table(title, pos, sql, label, value, color, label_width, desc="", ds=None):
+    return panel(
+        "table",
+        title,
+        pos,
+        [target(sql, [("name", label, "string"), ("value", value, "number")], ds=ds)],
+        desc,
+        {
+            "custom": {
+                "align": "auto",
+                "cellOptions": {"type": "auto"},
+                "inspect": False,
+                "filterable": False,
+            },
+            "unit": "locale",
+            "decimals": 0,
+            "min": 0,
+            "noValue": "—",
+        },
+        [
+            prop_override(
+                label,
+                ("custom.align", "left"),
+                ("custom.width", label_width),
+            ),
+            prop_override(
+                value,
+                ("custom.cellOptions", {"type": "gauge", "mode": "basic", "valueDisplayMode": "text"}),
+                ("color", {"mode": "fixed", "fixedColor": color}),
+            ),
+        ],
+        {
+            "showHeader": True,
+            "cellHeight": "sm",
+            "footer": {"show": False},
+        },
+        ds=ds,
+    )
 
 
 def build():
@@ -595,38 +622,19 @@ def build():
     y += 8
 
     version_sql = (
-        f"WITH v AS ("
-        f"SELECT app_version, COUNT(DISTINCT install_id) AS devices "
-        f"FROM active_days WHERE {RANGE} AND {FILT_BASE} GROUP BY app_version"
-        f"), "
-        f"top8 AS ("
-        f"SELECT app_version FROM v ORDER BY devices DESC, {semver_order('app_version')} LIMIT 8"
-        f"), "
-        f"combined AS ("
-        f"SELECT v.app_version AS name, v.devices AS value, 0 AS is_other, v.app_version AS sort_ver "
-        f"FROM v JOIN top8 ON top8.app_version = v.app_version "
-        f"UNION ALL "
-        f"SELECT '其他' AS name, COUNT(DISTINCT a.install_id) AS value, 1 AS is_other, '' AS sort_ver "
-        f"FROM active_days a WHERE {RANGE} AND {filt_base('a.')} "
-        f"AND a.app_version NOT IN (SELECT app_version FROM top8) "
-        f"HAVING COUNT(DISTINCT a.install_id) > 0"
-        f") "
-        f"SELECT name, value FROM combined ORDER BY is_other ASC, {semver_order('sort_ver')}"
+        f"SELECT app_version AS name, COUNT(DISTINCT install_id) AS value "
+        f"FROM active_days WHERE {RANGE} AND {FILT_BASE} "
+        f"GROUP BY app_version ORDER BY {semver_order('app_version')}"
     )
-    panels.append(panel(
-        "barchart",
+    panels.append(scroll_bar_table(
         "版本分布",
         (0, y, 8, 9),
-        [target(version_sql, [("name", "版本", "string"), ("value", "设备", "number")])],
-        "所选时段内最活跃的前 8 个版本（按 SemVer 语义版本号降序排列），其余版本合并为“其他”。",
-        {
-            "unit": "locale",
-            "decimals": 0,
-            "min": 0,
-            "color": {"mode": "fixed", "fixedColor": C[0]},
-            "custom": {"fillOpacity": 85, "lineWidth": 0, "axisBorderShow": False},
-        },
-        options=HBAR,
+        version_sql,
+        "版本",
+        "设备",
+        C[0],
+        136,
+        "所选时段内各版本的去重活跃设备数（按 SemVer 语义版本号降序排列，可上下滚动查看全部版本）。",
     ))
 
     panels.append(pie(
@@ -654,36 +662,19 @@ def build():
         "ELSE cohort_type || COALESCE(' ' || cohort_year::text, '') END"
     )
     cohort_sql = (
-        f"WITH labeled AS ("
-        f"SELECT user_key, {cohort_label} AS label "
-        f"FROM active_days WHERE {RANGE} AND {FILT_BASE} AND user_key <> ''"
-        f"), "
-        f"ranked AS (SELECT label, COUNT(DISTINCT user_key) AS users FROM labeled GROUP BY label), "
-        f"top10 AS (SELECT label FROM ranked ORDER BY users DESC, label ASC LIMIT 10), "
-        f"combined AS ("
-        f"SELECT r.label AS name, r.users AS value, 0 AS is_other "
-        f"FROM ranked r JOIN top10 ON top10.label = r.label "
-        f"UNION ALL "
-        f"SELECT '其他' AS name, COUNT(DISTINCT l.user_key) AS value, 1 AS is_other "
-        f"FROM labeled l WHERE l.label NOT IN (SELECT label FROM top10) "
-        f"HAVING COUNT(DISTINCT l.user_key) > 0"
-        f") "
-        f"SELECT name, value FROM combined ORDER BY is_other ASC, value DESC"
+        f"SELECT {cohort_label} AS name, COUNT(DISTINCT user_key) AS value "
+        f"FROM active_days WHERE {RANGE} AND {FILT_BASE} AND user_key <> '' "
+        f"GROUP BY 1 ORDER BY value DESC, name ASC"
     )
-    panels.append(panel(
-        "barchart",
+    panels.append(scroll_bar_table(
         "用户年级",
         (16, y, 8, 9),
-        [target(cohort_sql, [("name", "年级", "string"), ("value", "用户", "number")])],
-        "按学号前缀与入学年份统计的去重用户分布（前 10 项 + 其他）。未识别身份归为“未知”。",
-        {
-            "unit": "locale",
-            "decimals": 0,
-            "min": 0,
-            "color": {"mode": "fixed", "fixedColor": C[3]},
-            "custom": {"fillOpacity": 85, "lineWidth": 0, "axisBorderShow": False},
-        },
-        options=HBAR,
+        cohort_sql,
+        "年级",
+        "用户",
+        C[3],
+        128,
+        "按学号前缀与入学年份统计的去重用户分布（按用户数降序排列，可上下滚动查看全部年级）。未识别身份归为“未知”。",
     ))
     y += 9
 
