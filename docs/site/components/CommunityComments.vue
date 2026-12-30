@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { useData } from 'vitepress'
+import { useData, withBase } from 'vitepress'
 import 'artalk/Artalk.css'
 import { prepareGuest } from './comment_identity.js'
 
@@ -30,7 +30,7 @@ async function load() {
       sendBtn: '发布留言',
       emoticons: false,
       imgUpload: false,
-      avatarURLBuilder: () => '/favicon.png',
+      avatarURLBuilder: () => withBase('/favicon.png'),
       beforeSubmit: (editor, next) => {
         if (!management.value) prepareGuest(comments.ctx.getUser(), localStorage)
         next()

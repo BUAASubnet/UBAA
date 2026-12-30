@@ -2,7 +2,7 @@
 
 本文供实现桌面命令入口的开发者使用，说明统一 App 命令链路、输入输出、纯 `Auto` 软路由与各平台运行条件。产品行为见[桌面命令模式](desktop-shared-state.md)。
 
-账号与授权的取舍见 ADR 0012（已归档至 Git 历史），面向用户的命令示例见[桌面命令模式](../site/features/command.md)。
+账号与授权的取舍见 ADR 0012（已归档至 Git 历史），面向用户的命令示例见[命令行工具（ubaa-cli）](../site/cli/index.md)。
 
 ## 公共链路与模块责任
 
@@ -91,7 +91,7 @@ Rust `CommandControl` 控制异步尝试和输出队列。Core 的操作作用�
 
 `initialize`（2025-11-25）与 `server/discover`（2026-07-28）从同一份服务配置返回 `instructions`。只注册一次服务。`tools/list` 始终列出完整的 `ubaa_*` 目录，桌面服务首次执行工具时才打开账号会话。客户端可按任务检索工具，按需提供输入架构。是否缓存目录、注入哪些定义、逐项审批哪些操作由客户端决定。
 
-每次 `tools/call` 调用一个独立操作。只读、破坏性和外部访问标记供客户端判断风险。成功结果在 `structuredContent.data` 中。若 `isError` 为真，区分直接返回的错误与保留了 `data` 的 `partialError`。两者都要检查 `outcome_unknown`。接入方式见[桌面命令模式](../site/features/command.md#为本机-mcp-客户端授权)。
+每次 `tools/call` 调用一个独立操作。只读、破坏性和外部访问标记供客户端判断风险。成功结果在 `structuredContent.data` 中。若 `isError` 为真，区分直接返回的错误与保留了 `data` 的 `partialError`。两者都要检查 `outcome_unknown`。接入方式见[MCP 接入指南](../site/cli/mcp.md)。
 
 ### 客户端 Code Mode 示例
 

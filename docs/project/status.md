@@ -23,9 +23,9 @@
 | 财务查询 | 已实现 | 支持查询和离线查看学生财务收入与报销款记录，支持类别与年份筛选，收入与报销独立统计。 |
 | 图书馆当前借阅与续借 | 已实现 | 从「我的 → 待还图书」进入，支持单本续借和原路线核对。Direct 会话复用和列表读取已有脱敏 HTTP 证据。生产 App 双路线读取、真实续借与设备验收待补。 |
 | 日程 | 已实现 | 支持本地编辑、导出 `.ics`、导入当前学期课表，以及经北航云盘同步。云盘同步默认关闭，已通过直连验证，WebVPN 待验证。 |
-| [内置助手](../site/features/index.md#ubaa-助手) | 已接入，双端实际操作待核实 | 可查校方公开资料、本机记录与校园安排，拟定复习草稿、管理自建日程和个人记忆，经用户确认后操作应用或办理部分学校业务。可用操作取决于账号、业务资格和平台能力。见[能力范围](../architecture/assistant.md#校园能力和执行条件)和[验证方法](../development/engineering-and-testing.md#助手与共享账号)。 |
-| [桌面命令模式](../site/features/command.md) | 已实现 | `ubaa-cli` 通过统一操作目录提供 200 项读写操作，`ubaa-cli schema [op_id]` 输出完整 JSON Schema v29 或单项定义。 |
-| [桌面 MCP](../site/features/command.md#为本机-mcp-客户端授权) | 已实现 | 本机客户端通过 `ubaa-cli mcp serve` 调用与 CLI 一致的全部 `ubaa_*` 读写工具。 |
+| [内置助手](../site/features/assistant.md) | 已接入，双端实际操作待核实 | 可查校方公开资料、本机记录与校园安排，拟定复习草稿、管理自建日程和个人记忆，经用户确认后操作应用或办理部分学校业务。可用操作取决于账号、业务资格和平台能力。见[能力范围](../architecture/assistant.md#校园能力和执行条件)和[验证方法](../development/engineering-and-testing.md#助手与共享账号)。 |
+| [命令行工具（ubaa-cli）](../site/cli/index.md) | 已实现 | `ubaa-cli` 通过统一操作目录提供 205 项读写操作，`ubaa-cli schema [op_id]` 输出完整 JSON Schema v29 或单项定义。 |
+| [桌面 MCP](../site/cli/mcp.md) | 已实现 | 本机客户端通过 `ubaa-cli mcp serve` 调用与 CLI 一致的全部 `ubaa_*` 读写工具。 |
 | 北航云盘与图书馆云打印 | 已实现 | 提供云盘文件管理和云打印、扫描相关功能；部分 WebVPN 链路和系统文件面板待验。 |
 | [校园邮箱](../site/features/mail.md) | 协议与 Core/Tools/AI/CLI/MCP/Bridge 已实现，客户端收尾与多端验收待补 | Coremail M0 读写实证已落盘（见[邮箱协议对照](../protocol/parity/mail.md)）；直连 IMAP/SMTP 短连接读写、校园助手动态工具（只读 `BODY.PEEK[]`、`FileSource::MailAttachment`、`mail_compose` 只读确认卡）、CLI 与 MCP 的邮箱凭据管理、别名管理和邮件读写以及 `Feature::Mail` 遥测合同已接入。双宿主 WebView 绑定、Flutter UI 联调、文档站与多端实机验收待完成。 |
 | 应用服务 | 已部署 | 提供更新检查、公告和经同意的使用统计。 |

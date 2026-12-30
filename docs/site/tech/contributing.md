@@ -13,6 +13,7 @@ UBAA 是开源项目，源码托管在 [GitHub](https://github.com/BUAASubnet/UB
 - [项目首页（README）](https://github.com/BUAASubnet/UBAA/blob/main/README.md)：项目介绍、功能一览和技术栈。
 - 查阅开发环境、架构、开发命令和提交 Pull Request 的指南。[贡献者文档](https://github.com/BUAASubnet/UBAA/blob/dev/docs/README.md#贡献者)
 - 查阅协议依据、公开合同和运行手册。[维护者文档](https://github.com/BUAASubnet/UBAA/blob/dev/docs/README.md#维护者)
+- 从源码构建命令行工具：`cargo build --locked -p ubaa-cli`。
 
 ## 不写代码也能帮忙
 
