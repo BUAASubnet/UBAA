@@ -12,9 +12,9 @@
 | Dart | 见 `scripts/tools/versions.env` 与 `pubspec.yaml` | 分别随各自 SDK | 两个 SDK 的 `flutter --version` |
 | OHOS Flutter fork | 见 `scripts/tools/versions.env` | `$UBAA_OHOS_FLUTTER_HOME` | fork release note 与 Git 提交 |
 | FRB | 2.13.0 | Cargo/pub 锁文件 | Dart/Rust/codegen/macros 必须完全一致 |
-| Android SDK / NDK | API 37.2 / Build Tools 37.0.0 / NDK 30.0.16248370 / CMake 4.1.2 | `scripts/tools/versions.env`，宿主与插件共用 | Android Debug 构建 |
-| Android 构建插件 | AGP 9.5.3 / Kotlin 2.5.0 / Gradle 9.9.3 | Android Gradle 配置与 wrapper | Gradle 原生构建 |
-| Rust | 1.100.1 | `rust-toolchain.toml` | `rustc --version` |
+| Android SDK / NDK | API 37.2 / Build Tools 37.0.0 / NDK 30.0.16248370 / CMake 4.4.5 | `scripts/tools/versions.env`，宿主与插件共用 | Android Debug 构建 |
+| Android 构建插件 | AGP 9.5.3 / Kotlin 2.5.0 / Gradle 9.9.4 | Android Gradle 配置与 wrapper | Gradle 原生构建 |
+| Rust | 1.101.0 | `rust-toolchain.toml` | `rustc --version` |
 | DevEco/CLI | 26.0.0.821 / Hvigor 6.26.4 / ohpm 26.0.0.630 | `$UBAA_DEVECO_HOME` | `check-toolchain.sh` 双布局预检 |
 | OpenHarmony SDK | API 26 / platform 26.0.0 | 上述 DevEco/CLI 的 `sdk` | `check-toolchain.sh` 与 `sdk-pkg.json` |
 

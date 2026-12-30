@@ -155,7 +155,7 @@ dependencies {
     implementation("org.rustls:rustls-platform-verifier:${verifierPackage["version"]}")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20260814")
+    testImplementation("org.json:json:20261213")
     // 与锁定Flutter integration_test原生运行时保持一致，避免跨配置强约束冲突。
     androidTestImplementation("androidx.test:runner:1.3.0")
 }
