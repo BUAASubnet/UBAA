@@ -2,7 +2,7 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 28,
+  version: 29,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
@@ -13,7 +13,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '生效日期：2026 年 12 月 27 日。',
+      text: '生效日期：2026 年 12 月 31 日。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -309,8 +309,15 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
+      text: '桌面命令行程序 ubaa-cli 使用独立的资料目录与系统安全存储，与图形界面互不共享登录状态、缓存和本机日程。',
+      bold: <(int, int)>[(0, 56)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
       text:
-          '使用桌面命令单独授权 MCP 后，同一系统用户下可启动该命令的程序都能在许可范围内读取资料。客户端可收到个人安排的时段、缓存中的课程、考试或作业名称和地点，或指定校区的空教室查询结果。查询空教室会使用当前登录向学校发起请求。个人日程标题和学校凭据不提供给客户端。客户端可能再将结果发给其他服务。您可通过桌面命令撤销授权，但无法收回已提供的资料。',
+          '在终端登录 ubaa-cli 并通过 ubaa-cli mcp serve 接入本机 MCP 客户端后，该客户端可执行与命令行一致的全部校园读写和本机日程操作（包括查询课表、成绩、日程、云盘、邮件以及提交预约、选退课、发信或删除文件等），UBAA 不提供分域授权或服务端二次确认。操作审批与外发范围由您使用的客户端控制，客户端可能将工具返回结果发送给外部模型服务；学校密码和邮箱专用密码不会随工具结果返回，但已通过工具提供的业务数据无法撤回。如需停止客户端访问当前账号，请在终端执行 ubaa-cli auth logout 并在客户端中移除该服务配置。',
+      bold: <(int, int)>[(52, 79), (119, 139)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -449,8 +456,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text:
-          'UBAA 不提供独立账号注册。若桌面命令已切换账号或重新登录，旧窗口的清除操作可能中止。看到清除未完成的提示后，请重新核实当前登录和保留的数据。',
+      text: 'UBAA 不提供独立账号注册。图形界面与桌面命令 ubaa-cli 的账号和本机数据相互独立，任一端退出或切换账号不影响另一端。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -483,7 +489,6 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     ),
   ],
   changes: <String>[
-    '新增校园邮箱说明：直连北航官方邮箱服务器，客户端专用密码仅存本机安全存储并随退号或切号清除，加密缓存不落盘单封正文。',
-    '补充校园助手访问校园邮箱说明：仅在主动绑定并触发查询或撰稿时按需向自配模型服务发送相关邮件摘要、正文或附件。',
+    '更新桌面命令与 MCP 外部客户端说明：ubaa-cli 使用独立资料目录与系统安全存储，与图形界面互不共享登录态和本机数据；通过 ubaa-cli mcp serve 接入的本机客户端可调用与命令行一致的全部校园读写和本机日程操作，UBAA 不提供分域授权或服务端二次确认。',
   ],
 );
