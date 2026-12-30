@@ -431,6 +431,7 @@ async fn export_snapshot_preserves_occurrences_and_rejects_logout() {
             BridgeAgendaExportOptions {
                 query: q(),
                 include_completed: true,
+                deadlines_as_events: false,
             },
             None,
             None,
@@ -444,10 +445,11 @@ async fn export_snapshot_preserves_occurrences_and_rejects_logout() {
         h.export_ics(
             BridgeAgendaExportOptions {
                 query: q(),
-                include_completed: true
+                include_completed: true,
+                deadlines_as_events: false,
             },
             Some(RustAutoOpaque::new(cache.clone())),
-            Some(ConnectionMode::Direct)
+            Some(ConnectionMode::Direct),
         )
         .await
         .unwrap()
@@ -458,7 +460,8 @@ async fn export_snapshot_preserves_occurrences_and_rejects_logout() {
         h.export_ics(
             BridgeAgendaExportOptions {
                 query: q(),
-                include_completed: false
+                include_completed: false,
+                deadlines_as_events: false,
             },
             Some(RustAutoOpaque::new(cache.clone())),
             Some(ConnectionMode::Direct)
@@ -473,7 +476,8 @@ async fn export_snapshot_preserves_occurrences_and_rejects_logout() {
         h.export_ics(
             BridgeAgendaExportOptions {
                 query: vpn,
-                include_completed: true
+                include_completed: true,
+                deadlines_as_events: false,
             },
             Some(RustAutoOpaque::new(cache.clone())),
             Some(ConnectionMode::WebVpn)
@@ -488,7 +492,8 @@ async fn export_snapshot_preserves_occurrences_and_rejects_logout() {
         h.export_ics(
             BridgeAgendaExportOptions {
                 query: q(),
-                include_completed: true
+                include_completed: true,
+                deadlines_as_events: false,
             },
             Some(RustAutoOpaque::new(cache.clone())),
             Some(ConnectionMode::Direct)
@@ -504,7 +509,8 @@ async fn export_snapshot_preserves_occurrences_and_rejects_logout() {
         h.export_ics(
             BridgeAgendaExportOptions {
                 query: q(),
-                include_completed: true
+                include_completed: true,
+                deadlines_as_events: false,
             },
             None,
             None
@@ -514,6 +520,47 @@ async fn export_snapshot_preserves_occurrences_and_rejects_logout() {
         .failure,
         CacheError::Inactive
     );
+    drop(h);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn export_deadlines_as_events_emits_vevent_instead_of_vtodo() {
+    let (root, h) = open().await;
+    h.create(draft(), now()).await.unwrap();
+    let cache = school_client(&root);
+    let as_todo = h
+        .export_ics(
+            BridgeAgendaExportOptions {
+                query: q(),
+                include_completed: true,
+                deadlines_as_events: false,
+            },
+            Some(RustAutoOpaque::new(cache.clone())),
+            Some(ConnectionMode::Direct),
+        )
+        .await
+        .unwrap();
+    assert_eq!(as_todo.exported_count, 4);
+    assert!(as_todo.ics.contains("BEGIN:VTODO\r\n"));
+
+    let as_event = h
+        .export_ics(
+            BridgeAgendaExportOptions {
+                query: q(),
+                include_completed: true,
+                deadlines_as_events: true,
+            },
+            Some(RustAutoOpaque::new(cache.clone())),
+            Some(ConnectionMode::Direct),
+        )
+        .await
+        .unwrap();
+    assert_eq!(as_event.exported_count, 4);
+    assert!(!as_event.ics.contains("BEGIN:VTODO\r\n"));
+    assert!(as_event.ics.contains("X-UBAA-DEADLINE:TRUE\r\n"));
+
+    cache.dispose().await.unwrap();
     drop(h);
     std::fs::remove_dir_all(root).unwrap();
 }

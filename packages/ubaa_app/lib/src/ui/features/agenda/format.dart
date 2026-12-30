@@ -98,6 +98,52 @@ AgendaTime? recurrenceAt(AgendaOccurrence occurrence) =>
     ? null
     : AgendaTime(rfc3339: occurrence.recurrenceId, timezone: 'Asia/Shanghai');
 
+/// 后台预热的默认日程首屏查询快照，供首次进入日程页首帧同步渲染。
+final class AgendaPreloadSnapshot {
+  const AgendaPreloadSnapshot({
+    required this.accountId,
+    required this.accountGeneration,
+    required this.term,
+    required this.day,
+    required this.start,
+    required this.end,
+    required this.ygdkEnabled,
+    required this.ygdkTermDone,
+    required this.loadedAt,
+    required this.result,
+  });
+
+  final String accountId;
+  final int accountGeneration;
+  final String term;
+  final DateTime day;
+  final DateTime start;
+  final DateTime end;
+  final bool ygdkEnabled;
+  final bool ygdkTermDone;
+  final DateTime loadedAt;
+  final AgendaQueryResult result;
+}
+
+/// 计算默认查询窗口（覆盖当月日历网格与当前列表范围，开启 00:00 前移时顺延 1 天）。
+({DateTime start, DateTime end}) agendaDefaultListQueryWindow(
+  DateTime focusDay, {
+  DateTime? from,
+  DateTime? to,
+  bool adjustMidnight = false,
+}) {
+  final day = agendaDay(focusDay);
+  final rangeFrom = from ?? day;
+  final rangeTo = to ?? day.add(const Duration(days: 38));
+  final monthStart = DateTime.utc(day.year, day.month);
+  final month = monthStart.subtract(Duration(days: monthStart.weekday - 1));
+  final monthEnd = month.add(const Duration(days: 42));
+  final start = rangeFrom.isBefore(month) ? rangeFrom : month;
+  final baseEnd = rangeTo.isAfter(monthEnd) ? rangeTo : monthEnd;
+  final end = adjustMidnight ? baseEnd.add(const Duration(days: 1)) : baseEnd;
+  return (start: start, end: end);
+}
+
 /// 宿主同步投影给 [AgendaView] 的实时日程服务、状态与学期。
 final class AgendaLiveState {
   const AgendaLiveState({
@@ -155,6 +201,7 @@ final class AgendaAccess {
     this.ensureSchedule,
     this.saveFile,
     this.systemCalendar,
+    this.takePreloadedSnapshot,
   });
   final AgendaService? service;
   final AgendaFailure? failure;
@@ -165,6 +212,7 @@ final class AgendaAccess {
   final Future<void> Function()? ensureSchedule;
   final AgendaSaveFile? saveFile;
   final SystemCalendarSyncAccess? systemCalendar;
+  final AgendaPreloadSnapshot? Function()? takePreloadedSnapshot;
 }
 
 final _weeksBracketPattern = RegExp(r'^(.*?)(?:\[([^\]]+)\])?$');

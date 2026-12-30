@@ -1,6 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import '../../../store/resource_keys.dart';
+import '../../../store/resource_slot.dart';
+import '../../../store/resource_store.dart';
+import '../../common/chip_strip.dart';
+import '../../common/search_field.dart';
+import '../../common/slot_visibility_scope.dart';
+import '../../common/state_panel.dart';
 import '../../shared/app_bar_slot.dart'
     show UiUtilitySyncScope, UiUtilitySyncState;
 import '../../shared/dialogs/confirmation.dart' show uiConfirmIrreversible;
@@ -8,10 +15,7 @@ import '../../shared/infinite_scroll.dart';
 import '../../shared/loading.dart';
 import '../../shared/refresh.dart';
 import '../../shared/sync_status.dart' show uiIsTouchPlatform;
-import '../../common/search_field.dart';
-import '../../common/chip_strip.dart';
 import '../../theme.dart';
-import '../../common/state_panel.dart';
 part 'detail.dart';
 part 'filters.dart';
 part 'actions.dart';
@@ -28,11 +32,13 @@ UiError _ihomeError(Object error, String fallback) => error is UiError
 class IhomeView extends StatefulWidget {
   const IhomeView({
     required this.service,
+    this.store,
     this.scopeKey,
     this.connecting = false,
     super.key,
   });
   final IhomeService? service;
+  final ResourceStore? store;
   final Object? scopeKey;
   final bool connecting;
   @override
@@ -46,11 +52,12 @@ class _IhomeViewState extends State<IhomeView> {
   IhomeFilter _filter = IhomeFilter.all;
   int? _category;
   bool _notices = false, _loading = false, _hasMore = false;
-  int _revision = 0, _page = ihomeFirstPage;
+  int _revision = 0, _configRevision = 0, _page = ihomeFirstPage;
   String _keyword = '';
   List<IhomeEntry> _entries = [];
   List<IhomeNotice> _announcements = [];
   IhomeConfig? _config;
+  ResourceSlot<ReadResult<IhomeConfig>>? _configSlot;
   UiError? _error, _configError;
   String? _moreError;
   bool _loadingMore = false;
@@ -64,12 +71,57 @@ class _IhomeViewState extends State<IhomeView> {
   final _submitting = <int>{};
   final _uncertain = <int>{};
   void _update(VoidCallback action) => setState(action);
+
+  DateTime Function() _nowReader() =>
+      widget.store?.currentTimestamp ?? DateTime.now;
+
+  void _onConfigSlotChanged() {
+    if (!mounted) return;
+    final slot = _configSlot;
+    if (slot == null || slot.isDisposed) return;
+    final next = slot.value.data?.data;
+    if (next != null && !identical(next, _config)) {
+      setState(() {
+        _config = next;
+        _configError = null;
+      });
+    }
+  }
+
+  void _attachConfigSlot(ResourceSlot<ReadResult<IhomeConfig>>? next) {
+    if (!identical(_configSlot, next)) {
+      _configSlot?.removeListener(_onConfigSlotChanged);
+      _configSlot = next;
+      _configSlot?.addListener(_onConfigSlotChanged);
+    }
+  }
+
+  void _syncConfigSlot() {
+    final next = widget.store?.dynamicSlot<ReadResult<IhomeConfig>>(
+      const IhomeConfigKey(),
+    );
+    _attachConfigSlot(next);
+    final cached = _configSlot?.value.data?.data;
+    if (cached != null) {
+      _config = cached;
+    }
+  }
+
+  bool _configIsFresh() {
+    final slot = _configSlot;
+    return slot != null &&
+        !slot.isDisposed &&
+        slot.value.hasData &&
+        !slot.isStale(_nowReader()());
+  }
+
   @override
   void initState() {
     super.initState();
+    _syncConfigSlot();
     if (!widget.connecting) {
       unawaited(_load());
-      unawaited(_loadConfig());
+      if (!_configIsFresh()) unawaited(_loadConfig());
     }
   }
 
@@ -77,11 +129,13 @@ class _IhomeViewState extends State<IhomeView> {
   void didUpdateWidget(covariant IhomeView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.service, widget.service) ||
+        !identical(oldWidget.store, widget.store) ||
         oldWidget.scopeKey != widget.scopeKey ||
         (oldWidget.connecting && !widget.connecting)) {
       final sameAccount =
           widget.scopeKey != null && oldWidget.scopeKey == widget.scopeKey;
       _revision++;
+      _configRevision++;
       _epoch++;
       _pendingRead = null;
       _loading = _loadingMore = false;
@@ -102,9 +156,10 @@ class _IhomeViewState extends State<IhomeView> {
         _hasMore = false;
         _page = ihomeFirstPage;
       }
+      _syncConfigSlot();
       if (!widget.connecting) {
         unawaited(_load());
-        unawaited(_loadConfig());
+        if (!_configIsFresh()) unawaited(_loadConfig());
       }
     }
   }
@@ -118,6 +173,8 @@ class _IhomeViewState extends State<IhomeView> {
   @override
   void dispose() {
     _revision++;
+    _configRevision++;
+    _configSlot?.removeListener(_onConfigSlotChanged);
     _search.dispose();
     super.dispose();
   }
@@ -140,19 +197,74 @@ class _IhomeViewState extends State<IhomeView> {
   String _entryKey(IhomeEntry e) => e.evaluation == null
       ? 'appeal:${e.appeal.id}'
       : 'evaluation:${e.evaluation!.id}';
-  Future<void> _loadConfig() async {
+  Future<void> _loadConfig({bool forceRefresh = false}) async {
     final service = widget.service;
     if (service == null || widget.connecting) return;
+    final revision = ++_configRevision;
+    final slot = _configSlot;
     try {
-      final result = await service.config();
-      if (mounted && identical(service, widget.service))
-        setState(() {
-          _config = result.data;
-          _configError = null;
-        });
+      final IhomeConfig config;
+      final store = widget.store;
+      if (store != null && store.activeBridgeClient != null) {
+        await store.refreshDynamicSlot<ReadResult<IhomeConfig>>(
+          const IhomeConfigKey(),
+          userInitiated: forceRefresh,
+          forceRefresh: forceRefresh,
+          supersedeInFlight: true,
+        );
+        if (!mounted ||
+            revision != _configRevision ||
+            !identical(service, widget.service)) {
+          return;
+        }
+        final activeSlot = _configSlot;
+        if (activeSlot?.value.issue case final issue?) {
+          setState(() => _configError = issue);
+          return;
+        }
+        final data = activeSlot?.value.data?.data;
+        if (data == null) return;
+        config = data;
+      } else if (slot != null && !slot.isDisposed) {
+        final now = store?.currentTimestamp ?? DateTime.now;
+        await slot.load(
+          fetcher: (_) => service.config(),
+          userInitiated: forceRefresh,
+          now: now,
+          forceRefresh: forceRefresh,
+          supersedeInFlight: true,
+        );
+        if (!mounted ||
+            revision != _configRevision ||
+            !identical(service, widget.service)) {
+          return;
+        }
+        if (slot.value.issue case final issue?) {
+          setState(() => _configError = issue);
+          return;
+        }
+        final data = slot.value.data?.data;
+        if (data == null) return;
+        config = data;
+      } else {
+        final result = await service.config();
+        if (!mounted ||
+            revision != _configRevision ||
+            !identical(service, widget.service)) {
+          return;
+        }
+        config = result.data;
+      }
+      setState(() {
+        _config = config;
+        _configError = null;
+      });
     } on Object catch (error) {
-      if (mounted && identical(service, widget.service))
+      if (mounted &&
+          revision == _configRevision &&
+          identical(service, widget.service)) {
         setState(() => _configError = _ihomeError(error, '分类与设置读取失败'));
+      }
     }
   }
 
@@ -223,15 +335,25 @@ class _IhomeViewState extends State<IhomeView> {
         var result = await service.page(query(requested));
         if (!mounted || revision != _revision) return;
         final received = [...result.data.entries];
-        // 刷新已经展开的分页范围，整批到达后替换，保留当前滚动位置。
-        while (!more &&
-            result.data.page < lastVisiblePage &&
-            result.data.page < result.data.lastPage) {
-          final nextPage = result.data.page + 1;
-          result = await service.page(query(nextPage));
+        // 刷新已经展开的分页范围：首屏确认总页数后并行拉取剩余页，整批到达后替换。
+        final targetLastPage = lastVisiblePage < result.data.lastPage
+            ? lastVisiblePage
+            : result.data.lastPage;
+        if (!more && result.data.page < targetLastPage) {
+          final pagesToFetch = [
+            for (var p = result.data.page + 1; p <= targetLastPage; p++) p,
+          ];
+          final extraResults = await Future.wait(
+            pagesToFetch.map((p) => service.page(query(p))),
+          );
           if (!mounted || revision != _revision) return;
-          if (result.data.page != nextPage) throw StateError('分页读取未前进');
-          received.addAll(result.data.entries);
+          for (var i = 0; i < pagesToFetch.length; i++) {
+            final expectedPage = pagesToFetch[i];
+            final next = extraResults[i];
+            if (next.data.page != expectedPage) throw StateError('分页读取未前进');
+            received.addAll(next.data.entries);
+            result = next;
+          }
         }
         final oldIds = more ? _entries.map(_entryKey).toSet() : <String>{};
         final unique = <IhomeEntry>[];
@@ -361,7 +483,7 @@ class _IhomeViewState extends State<IhomeView> {
         UiInlineRetry(
           message: error.message,
           error: error,
-          onRetry: _loadConfig,
+          onRetry: () => _loadConfig(forceRefresh: true),
         ),
       if (!_loading && _error == null && empty)
         const UiStatePanel(
@@ -377,7 +499,7 @@ class _IhomeViewState extends State<IhomeView> {
           _notices ? '$_epoch:${_announcements[i].id}' : _entryKey(_entries[i]),
         ): headers.length + i,
     };
-    return InfiniteScroll(
+    final body = InfiniteScroll(
       loading: _loading,
       hasMore: _hasMore && _error == null && !_notices,
       error: _moreError,
@@ -407,5 +529,9 @@ class _IhomeViewState extends State<IhomeView> {
         ),
       ),
     );
+    final configSlot = _configSlot;
+    return configSlot == null
+        ? body
+        : SlotVisibilityScope(slots: [configSlot], child: body);
   }
 }

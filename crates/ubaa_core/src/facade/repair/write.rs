@@ -13,6 +13,12 @@ fn repair_cache_effect<T>(_: &crate::error::Result<T>, _: bool) -> WriteCacheEff
 }
 
 impl UbaaClient {
+    fn clear_repair_targets(&self) {
+        for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+            self.state_for(mode).feature_state.repair().clear();
+        }
+    }
+
     /// 单次提交新建报修或咨询诉求，并按 fresh 列表回读确认结果。
     ///
     /// # Errors
@@ -30,18 +36,21 @@ impl UbaaClient {
             singleflight_domains: &["repair"],
             resource_name: "repair",
         };
-        self.execute_command_write_classified(
-            spec,
-            Some(expected_route),
-            move |runtime| {
-                let input = input.clone();
-                Box::pin(
-                    async move { crate::features::repair::write::create(runtime, input).await },
-                )
-            },
-            repair_cache_effect,
-        )
-        .await
+        let result = self
+            .execute_command_write_classified(
+                spec,
+                Some(expected_route),
+                move |runtime| {
+                    let input = input.clone();
+                    Box::pin(
+                        async move { crate::features::repair::write::create(runtime, input).await },
+                    )
+                },
+                repair_cache_effect,
+            )
+            .await;
+        self.clear_repair_targets();
+        result
     }
 
     /// 单次提交评价，并在同一评价页 fresh 回读确认。
@@ -62,18 +71,21 @@ impl UbaaClient {
             singleflight_domains: &["repair"],
             resource_name: "repair",
         };
-        self.execute_command_write_classified(
-            spec,
-            Some(expected_route),
-            move |runtime| {
-                let query = query.clone();
-                let input = input.clone();
-                Box::pin(async move {
-                    crate::features::repair::write::review_submit(runtime, query, input).await
-                })
-            },
-            repair_cache_effect,
-        )
-        .await
+        let result = self
+            .execute_command_write_classified(
+                spec,
+                Some(expected_route),
+                move |runtime| {
+                    let query = query.clone();
+                    let input = input.clone();
+                    Box::pin(async move {
+                        crate::features::repair::write::review_submit(runtime, query, input).await
+                    })
+                },
+                repair_cache_effect,
+            )
+            .await;
+        self.clear_repair_targets();
+        result
     }
 }

@@ -5,10 +5,6 @@ import FlutterMacOS
 class AppDelegate: FlutterAppDelegate {
   override func applicationDidFinishLaunching(_ notification: Notification) {
     super.applicationDidFinishLaunching(notification)
-    if commandAuth {
-      NSApp.activate(ignoringOtherApps: true)
-      return
-    }
     DistributedNotificationCenter.default().addObserver(
       self, selector: #selector(activateGUI),
       name: Notification.Name("cn.edu.ubaa.activate_gui"), object: String(geteuid()))

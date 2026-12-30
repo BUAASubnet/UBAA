@@ -207,6 +207,7 @@ final class _AssistantChat {
   late SharedAccountBinding binding;
   late bool Function(String) usesKey;
   late BridgeAgentSession session;
+  AiProfile? _savedProfile;
   BridgeAgentHistoryTurn? history;
   final appActions = UiAppActions();
   AgentTurnRunner? runner;
@@ -346,7 +347,7 @@ final class _AssistantChat {
             for (final file in files)
               BridgeLocalFileInput(path: file.path, name: file.name),
           ],
-    webSearch: webSearch,
+    webSearch: webSearch && !(_savedProfile?.webSearchDisabled ?? false),
   );
 
   Future<bool> save() async {
@@ -453,6 +454,7 @@ final class _AssistantChat {
         saved.probe != profile.probe ||
         !await owner._store.assistantEnabled())
       throw const AiException('助手已停用或模型服务已变更');
+    _savedProfile = saved;
     checkProfileKeys(bound.profiles, [prompt, saved.baseUrl, saved.model]);
     final key = connectionKey(saved, saved.baseUrl.trim(), null);
     usesKey = (other) => other == key;
@@ -483,6 +485,7 @@ final class _AssistantChat {
       campus: agentCampus(owner.service.resources),
       academic: agentAcademic(owner.service.resources),
       appActions: tools.hostActions != null,
+      visionUnsupported: saved.probe?.vision == AiSupport.unsupported,
       offline: offline,
     );
     final identity = sessionIdentity;
@@ -526,11 +529,25 @@ final class _AssistantChat {
     }
   }
 
+  Future<void> _recordWebSearchDisabled(AiProfile saved) async {
+    try {
+      await owner._store.recordWebSearchDisabled(saved);
+    } on Object {
+      // 保存失败时当前会话仍可继续使用已降级的模型连接。
+    }
+  }
+
   void event(DecodedAgentEvent value) {
     if (!current && value is! AgentDataChangedEvent) return;
     switch (value) {
       case AgentDataChangedEvent(:final scopes):
         if (sameSession) _changed(scopes);
+      case AgentWebSearchDisabledEvent():
+        final saved = _savedProfile;
+        if (sameSession && saved != null && !saved.webSearchDisabled) {
+          _savedProfile = saved.withWebSearchDisabled();
+          unawaited(_recordWebSearchDisabled(saved));
+        }
       case AgentProgressEvent():
         tools.onTask(const AiTaskProgress(AiTaskPhase.running));
       case AgentReasoningDeltaEvent(:final text):

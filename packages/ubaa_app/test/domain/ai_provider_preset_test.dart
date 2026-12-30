@@ -18,10 +18,6 @@ void main() {
 
   test('按规范化后的服务地址识别预设，保留服务商专用路径和方言', () {
     const endpoints = {
-      'https://api.deepseek.com/v1': (
-        AiProviderPreset.deepSeek,
-        AiDialect.deepSeek,
-      ),
       'https://dashscope.aliyuncs.com/compatible-mode/v1': (
         AiProviderPreset.dashScope,
         AiDialect.openAi,
@@ -61,6 +57,21 @@ void main() {
     );
   });
 
+  test('DeepSeek 预设使用 Responses 并保留推荐模型', () {
+    const preset = AiProviderPreset.deepSeek;
+    expect(preset.protocol, AiProtocol.openAiResponses);
+    expect(preset.dialect, AiDialect.deepSeek);
+    expect(aiEndpointRequiresKey(preset.baseUrl), isTrue);
+    expect(
+      aiProviderPresetFor(
+        'https://api.deepseek.com/v1/responses/',
+        protocol: AiProtocol.openAiResponses,
+      ),
+      preset,
+    );
+    expect(preset.suggestedModels, ['deepseek-flash', 'deepseek-v4-pro']);
+  });
+
   test('模型发现只标注文档有依据的服务，仍可手填', () {
     expect(
       AiProviderPreset.values.where((preset) => !preset.modelListDocumented),
@@ -89,7 +100,6 @@ void main() {
   test('转发网关和无效地址不会套用服务商预设', () {
     for (final address in [
       'https://openrouter.ai/v1',
-      'https://api.deepseek.com/tenant/v1',
       'https://api.openai.com.example.org/v1',
       'https://user@api.moonshot.cn/v1',
       'https://gateway.example.org/v1',
@@ -101,6 +111,13 @@ void main() {
         reason: address,
       );
     }
+    expect(
+      aiProviderPresetFor(
+        'https://api.deepseek.com/tenant/v1',
+        protocol: AiProtocol.openAiResponses,
+      ),
+      AiProviderPreset.custom,
+    );
     expect(AiProviderPreset.custom.baseUrl, isEmpty);
     expect(AiProviderPreset.custom.dialect, AiDialect.auto);
   });

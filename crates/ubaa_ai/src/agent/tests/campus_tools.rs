@@ -472,6 +472,45 @@ async fn 诉求保留联系方式并沿引用查询回复和确认附议() {
 }
 
 #[tokio::test]
+async fn 成绩查询校验学期和专用参数并支持仅统计() {
+    let (session, _) = session([]);
+    let registry = registry(Campus::Beijing);
+    backend(&session, catalog);
+    let turn = automatic(&session, |_| panic!());
+    for args in [
+        json!({"scope":"grades","term":"2026","all_terms":true}),
+        json!({"scope":"courses","summary_only":false}),
+        json!({"scope":"attendance","all_terms":true}),
+        json!({"scope":"grades","fit_free":false}),
+        json!({"scope":"grades","term":" "}),
+        json!({"scope":"grades","query":null}),
+    ] {
+        assert_eq!(
+            invoke(&registry, &turn, "academic_query", args).await["error"]["code"],
+            "invalid_args"
+        );
+    }
+    let grades = invoke(
+        &registry,
+        &turn,
+        "academic_query",
+        json!({"scope":"grades","query":"数学","limit":1}),
+    )
+    .await;
+    assert_eq!(grades["data"]["statistics"]["total_credits"], 2.0);
+    assert_eq!(grades["data"]["items"][0]["credit"], 2.0);
+    let summary = invoke(
+        &registry,
+        &turn,
+        "academic_query",
+        json!({"scope":"grades","summary_only":true,"all_terms":true}),
+    )
+    .await;
+    assert_eq!(summary["data"]["items"], json!([]));
+    assert_eq!(summary["data"]["statistics"], grades["data"]["statistics"]);
+}
+
+#[tokio::test]
 async fn scopes_filters_and_privacy() {
     let (session, _) = session([]);
     let registry = registry(Campus::Beijing);
@@ -516,34 +555,6 @@ async fn scopes_filters_and_privacy() {
             assert_eq!(result["data"]["items"][0]["name"], "数学");
         }
     }
-    assert_eq!(
-        invoke(
-            &registry,
-            &turn,
-            "academic_grades",
-            json!({"term":"2026","all_terms":true})
-        )
-        .await["error"]["code"],
-        "invalid_args"
-    );
-    let grades = invoke(
-        &registry,
-        &turn,
-        "academic_grades",
-        json!({"query":"数学","limit":1}),
-    )
-    .await;
-    assert_eq!(grades["data"]["statistics"]["total_credits"], 2.0);
-    assert_eq!(grades["data"]["items"][0]["credit"], 2.0);
-    let summary = invoke(
-        &registry,
-        &turn,
-        "academic_grades",
-        json!({"summary_only":true}),
-    )
-    .await;
-    assert_eq!(summary["data"]["items"], json!([]));
-    assert_eq!(summary["data"]["statistics"], grades["data"]["statistics"]);
     for args in [
         json!({"scopes":["fitness"]}),
         json!({"scope":"network","scopes":["profile"]}),
@@ -888,7 +899,6 @@ async fn app_dates_and_pages() {
         crate::agent::tools::Campus::Beijing,
         crate::agent::tools::AppCapabilities { enabled: true },
     );
-    assert_eq!(tools.definitions().len(), 38);
     let turn = automatic(&session, |need| {
         match &need {
             AgentNeed::AppAction(AppActionRequest::ExportIcs {
@@ -900,14 +910,20 @@ async fn app_dates_and_pages() {
                 assert_eq!(through.as_deref(), Some("2026-12-16"));
                 assert_eq!(*include_completed, Some(true));
             }
+            AgentNeed::AppAction(AppActionRequest::OpenPage { page }) => {
+                assert!(matches!(page.as_str(), "hangzhouSpaces" | "mail"));
+            }
             AgentNeed::AppAction(AppActionRequest::OpenLiveOrReplay {
                 name,
                 session,
                 value,
             }) => {
                 assert_eq!(name, "数学");
-                assert_eq!(session.as_deref(), Some("第一节"));
-                assert_eq!(value, "live");
+                match session.as_deref() {
+                    Some("第一节") => assert_eq!(value, "live"),
+                    Some("第二节") => assert_eq!(value, "replay"),
+                    _ => panic!(),
+                }
             }
             AgentNeed::Confirm(items) => assert_eq!(items[0].tool, "app_export_ics"),
             _ => {}
@@ -915,10 +931,15 @@ async fn app_dates_and_pages() {
         host(need, &Mutex::default())
     });
     for (name, args) in [
-        ("app_open_classroom", json!({"name":"数学","mode":"other"})),
-        ("app_open_classroom", json!({"name":"数学","value":"live"})),
-        ("app_open_page", json!({"page":"ihome"})),
-        ("app_open_page", json!({"page":"home","session":"第一节"})),
+        ("app_open", json!({})),
+        ("app_open", json!({"course":"数学","page":"home"})),
+        ("app_open", json!({"course":"数学","replay":"live"})),
+        ("app_open", json!({"page":"mail","replay":false})),
+        ("app_open", json!({"course":"数学","session":" "})),
+        ("app_open", json!({"course":"数学/一"})),
+        ("app_open", json!({"name":"数学","value":"live"})),
+        ("app_open", json!({"page":"ihome"})),
+        ("app_open", json!({"page":"home","session":"第一节"})),
         (
             "app_update_setting",
             json!({"setting":"other","value":"dark"}),
@@ -935,12 +956,13 @@ async fn app_dates_and_pages() {
         );
     }
     for (name, args) in [
-        ("app_open_page", json!({"page":"hangzhouSpaces"})),
-        ("app_open_page", json!({"page":"mail"})),
+        ("app_open", json!({"page":"hangzhouSpaces"})),
+        ("app_open", json!({"page":"mail"})),
         (
-            "app_open_classroom",
-            json!({"name":"数学","mode":"live","session":"第一节"}),
+            "app_open",
+            json!({"course":"数学","session":"第二节","replay":true}),
         ),
+        ("app_open", json!({"course":"数学","session":"第一节"})),
         (
             "app_export_ics",
             json!({"start_date":"2026-12-15","end_date":"2026-12-16","include_completed":true}),

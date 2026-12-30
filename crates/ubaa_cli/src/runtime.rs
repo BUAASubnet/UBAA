@@ -47,6 +47,8 @@ impl Streams {
     #[must_use]
     pub fn stdio() -> Self {
         use io::IsTerminal;
+        // StdinLock 不实现 Send，Streams 需跨异步任务持有 BufRead + Send。
+        #[expect(clippy::bufreader_stdin)]
         let mut streams = Self::new(io::BufReader::new(io::stdin()), io::stdout(), io::stderr());
         streams.terminal = io::stdin().is_terminal();
         streams.interactive = streams.terminal && io::stderr().is_terminal();

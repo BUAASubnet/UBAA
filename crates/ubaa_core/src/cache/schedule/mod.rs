@@ -244,6 +244,10 @@ fn valid_weeks(term: &str, weeks: &[Week]) -> bool {
     ranges.sort_unstable();
     ranges.windows(2).all(|pair| pair[0].1 < pair[1].0)
 }
+pub(crate) fn parse_week_date(raw: &str) -> Option<NaiveDate> {
+    normalize_date(raw).ok().and_then(|s| date(&s))
+}
+
 fn date(raw: &str) -> Option<NaiveDate> {
     let value = NaiveDate::parse_from_str(raw, "%Y-%m-%d").ok()?;
     (value.format("%Y-%m-%d").to_string() == raw).then_some(value)

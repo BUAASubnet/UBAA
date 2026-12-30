@@ -27,6 +27,7 @@ use crate::frb_generated::RustAutoOpaque;
 pub struct BridgeAgendaExportOptions {
     pub query: BridgeAgendaQuery,
     pub include_completed: bool,
+    pub deadlines_as_events: bool,
 }
 
 impl BridgeAgendaStore {
@@ -42,6 +43,7 @@ impl BridgeAgendaStore {
         let BridgeAgendaExportOptions {
             query,
             include_completed,
+            deadlines_as_events,
         } = options;
         if let Some(client) = client {
             let cache = client
@@ -53,7 +55,12 @@ impl BridgeAgendaStore {
             return task(move || {
                 result(
                     cache
-                        .export_agenda_ics(&store, &query.into_core(route)?, include_completed)
+                        .export_agenda_ics(
+                            &store,
+                            &query.into_core(route)?,
+                            include_completed,
+                            deadlines_as_events,
+                        )
                         .map_err(error)?
                         .snapshot,
                 )
@@ -70,6 +77,7 @@ impl BridgeAgendaStore {
                         generated_at: query.now.try_into()?,
                         include_hidden: query.include_hidden,
                         include_completed,
+                        deadlines_as_events,
                     })
                     .map_err(error)?,
             )

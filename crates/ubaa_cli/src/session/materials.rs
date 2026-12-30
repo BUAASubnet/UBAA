@@ -7,38 +7,24 @@ use std::path::Path;
 use ubaa_core::facade::SecretValue;
 use zeroize::Zeroizing;
 
-/// 只有本机交互能创建或更改授权。持久化时使用 Core 验证过的账号。
-#[derive(Clone, Copy, Default, Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct LoginConsent {
-    pub remember: bool,
-    pub auto_login: bool,
-    pub captcha_in_chat: bool,
-}
-
-impl LoginConsent {
-    pub(super) fn persist(
-        self,
-        tx: &mut Transaction<'_>,
-        state: &mut AccountState,
-        password: &SecretValue,
-    ) -> Result<()> {
-        if self.remember || self.auto_login {
-            let owner = state.active().ok_or(Error::InvalidInput)?;
-            let value = Credential {
-                username: owner.username.clone(),
-                password: Zeroizing::new(password.expose_secret().to_owned()),
-                auto_login: self.auto_login,
-            };
-            let raw =
-                Zeroizing::new(serde_json::to_string(&value).map_err(|_| Error::Unavailable)?);
-            tx.write(CREDENTIAL, &raw)?;
-        } else {
-            tx.delete(CREDENTIAL)?;
-        }
-        state.captcha_in_chat = self.captcha_in_chat;
-        Ok(())
+/// 仅在本机激活已完成、账号状态尚未发布时更新凭据。
+pub(super) fn persist_login(
+    tx: &mut Transaction<'_>,
+    state: &AccountState,
+    password: &SecretValue,
+    remember: bool,
+) -> Result<()> {
+    let owner = state.active().ok_or(Error::InvalidInput)?;
+    if !remember {
+        return tx.delete(CREDENTIAL);
     }
+    let value = Credential {
+        username: owner.username.clone(),
+        password: Zeroizing::new(password.expose_secret().to_owned()),
+        auto_login: true,
+    };
+    let raw = Zeroizing::new(serde_json::to_string(&value).map_err(|_| Error::Unavailable)?);
+    tx.write(CREDENTIAL, &raw)
 }
 
 const STATE: &str = "account-state.v1";
@@ -50,6 +36,7 @@ pub(super) type Key = Zeroizing<[u8; 32]>;
 pub struct Credential {
     pub username: String,
     pub password: Zeroizing<String>,
+    #[serde(default)]
     pub auto_login: bool,
 }
 impl Credential {
@@ -78,6 +65,18 @@ pub(super) fn restore(
         .map(|c| c.password))
 }
 
+pub(super) fn discard_automatic_login(
+    tx: &mut Transaction<'_>,
+    state: &mut AccountState,
+) -> Result<()> {
+    if let Some(owner) = state.active().filter(|_| state.can_restore)
+        && credential(tx)?.is_some_and(|value| value.permits(&owner.username))
+    {
+        tx.delete(CREDENTIAL)?;
+    }
+    Ok(())
+}
+
 pub(super) fn load(tx: &mut Transaction<'_>, root: &Path) -> Result<Option<AccountState>> {
     let Some(raw) = tx.read(STATE)? else {
         return Ok(None);
@@ -94,7 +93,7 @@ pub(super) fn save(tx: &mut Transaction<'_>, state: &AccountState) -> Result<()>
     tx.write(STATE, &raw)
 }
 
-pub(super) fn register(
+pub(super) fn begin_activation(
     tx: &mut Transaction<'_>,
     state: &mut AccountState,
     username: &str,
@@ -117,7 +116,7 @@ pub(super) fn register(
     state.pending = Some(PendingTransition::Activating);
     state.can_restore = false;
     save(tx, state)?;
-    state.pending = None;
+    // 仅供当前锁内的候选快照使用。其他进程只能在最终提交后看到可恢复状态。
     state.can_restore = true;
     Ok(())
 }
@@ -159,7 +158,6 @@ fn resume(tx: &mut Transaction<'_>, root: &Path, state: &mut AccountState) -> Re
         state.owner = None;
     }
     state.pending = None;
-    state.captcha_in_chat = false;
     state.can_restore = false;
     save(tx, state)
 }

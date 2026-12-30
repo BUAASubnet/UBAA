@@ -8,6 +8,7 @@ class MemoryAgenda
   Completer<AgendaQueryResult>? gate;
   Completer<AgendaExportResult>? exportGate;
   bool? exportedCompleted;
+  bool? exportedDeadlinesAsEvents;
   int writes = 0;
   AgendaEditScope? lastEdit, lastDelete;
   bool failWrite = false;
@@ -188,10 +189,12 @@ class MemoryAgenda
   @override
   Future<AgendaExportResult> exportIcs(
     AgendaQuery query,
-    bool includeCompleted,
-  ) async {
+    bool includeCompleted, {
+    bool deadlinesAsEvents = false,
+  }) async {
     lastQuery = query;
     exportedCompleted = includeCompleted;
+    exportedDeadlinesAsEvents = deadlinesAsEvents;
     if (exportGate != null) return exportGate!.future;
     return const AgendaExportResult(
       ics: 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n',

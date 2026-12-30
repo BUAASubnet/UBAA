@@ -88,6 +88,9 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
             session: _session,
             buildLogin: _login!.buildLoginView,
             buildShell: () => Builder(builder: AuthenticatedHost.shellOf),
+            splashShownAt: _splashShownAt,
+            minimumSplashDuration: widget.minimumSplashDuration,
+            splashTransitionDuration: widget.splashTransitionDuration,
           ),
   );
 }

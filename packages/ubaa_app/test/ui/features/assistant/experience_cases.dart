@@ -111,7 +111,7 @@ void _experienceTests() {
     await _press(tester, '更多操作');
     expect(find.text('工具能力'), findsNothing);
     await _tapText(tester, '个人记忆');
-    expect(find.text('本机记忆'), findsOneWidget);
+    expect(find.text('还没有个人记忆'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('UBAA 助手'), findsOneWidget);

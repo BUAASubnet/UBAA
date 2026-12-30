@@ -150,9 +150,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('数据与同步'), findsOneWidget);
+    expect(find.text('导出日历'), findsOneWidget);
     expect(find.text('同步到系统日历'), findsOneWidget);
     expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
-    expect(find.text('导出日历'), findsNothing);
     expect(find.text('刷新学校日程'), findsNothing);
     expect(find.text('刷新课表'), findsNothing);
     expect(find.text('重新加载'), findsNothing);

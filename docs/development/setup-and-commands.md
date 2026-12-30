@@ -8,16 +8,16 @@
 
 | 工具 | 版本或能力 | 用途 |
 |---|---|---|
-| Git、Bash、just | Git 支持 worktree；Bash 3.2+；just 1.59.0 已验证 | 脚本与任务入口；`just doctor` 核对 |
-| Rustup、Rust、rustfmt、Clippy | `rust-toolchain.toml`：Rust 1.100.1 | Rust 构建、测试、文档与静态检查 |
+| Git、Bash、just | Git 支持 worktree；Bash 3.2+；just 1.60.0 已验证 | 脚本与任务入口；`just doctor` 核对 |
+| Rustup、Rust、rustfmt、Clippy | `rust-toolchain.toml`：Rust 1.101.0 | Rust 构建、测试、文档与静态检查 |
 | Python | 3.11+，含 venv、pip | 门禁与质量工具环境（依赖锁：`scripts/tools/requirements.txt`） |
 | ShellCheck | 精确 0.12.0 | `check-strict`；可通过 `UBAA_SHELLCHECK_BIN` 指定 |
 | cargo-deny | 精确 0.22.3 | `just dependency-audit`（显式联网 RustSec 审计） |
-| 官方 Flutter / Dart | Flutter 3.50.1、Dart 3.14.0（锁定提交） | 根 Pub workspace（3 个正式包 + `ubaa_test_support`）与官方宿主 |
-| FRB codegen / cargo-expand | 精确 2.13.0 / 1.0.129 | FRB 绑定生成与零漂移校验 |
+| 官方 Flutter / Dart | Flutter 3.50.4、Dart 3.14.4（锁定提交） | 根 Pub workspace（3 个正式包 + `ubaa_test_support`）与官方宿主 |
+| FRB codegen / cargo-expand | 精确 2.13.0 / 1.0.132 | FRB 绑定生成与零漂移校验 |
 | ripgrep、zip/unzip、file、tar、curl、SHA-256 | 平台可用版本；tar 支持 xz | 源码清单、归档与摘要校验 |
 | Node.js、npm | Node 26（>= 26.13.1） | `docs/site/`（独立 `package.json`）、根目录内容校验工具及 `services/app_service/` |
-| OHOS Flutter | tag `3.44.9+ohos-1.0.0`（锁定提交） | OHOS 独立 SDK，不可用官方 SDK 替代 |
+| OHOS Flutter | tag `3.47.9+ohos-1.0.0`（锁定提交） | OHOS 独立 SDK，不可用官方 SDK 替代 |
 | DevEco / SDK / JDK | DevEco/CLI 26.0.0.821、API26、Hvigor 6.26.4、ohpm 26.0.0.630、JDK 17+ | OHOS 检查与构建（Android 用对应 Gradle/JDK） |
 | 平台构建工具 | Apple: Xcode/CocoaPods；Android: SDK/NDK；Linux: Clang/CMake/Ninja/GTK/libsecret；Windows: MSVC C++ 桌面工具 | 原生构建；用 `just flutter doctor -v` 核对 |
 

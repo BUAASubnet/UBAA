@@ -125,7 +125,7 @@ final class LocalNetworkMonitor {
       _revision++;
       return (online: state.isNotEmpty, changed: changed);
     } on Object {
-      return (online: _committed?.isNotEmpty ?? true, changed: false);
+      return (online: _committed?.isNotEmpty ?? true, changed: true);
     } finally {
       _resumeInFlight--;
     }

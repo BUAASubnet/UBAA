@@ -8,7 +8,7 @@
   - **桌面 Flutter GUI**：全 6 端（含 macOS / Windows / Linux）统一走单一本机账号存储（`LocalAccountStateStore` + `flutter_secure_storage`）与进程内原子切号围栏（`AccountFence`）；macOS/Linux 自动兼容老版本遗留目录以保护既有明文日程库。
   - **独立 CLI / MCP**：默认目录为 macOS `~/Library/Application Support/cn.edu.ubaa.cli`、Linux `${XDG_DATA_HOME:-~/.local/share}/cn.edu.ubaa.cli`、Windows `%APPDATA%\cn.edu.ubaa\ubaa-cli`，并使用专属密钥服务名（`cn.edu.ubaa.cli.vault` / `vault.dpapi`）和 `ubaa.cli.v1.` 前缀；仅通过 `<cli_dir>/vault.lock` 串行化并发 `ubaa-cli` 与 `ubaa-cli mcp serve` 自身的密钥库写入。
 - **独立交付与无图形运行**：`ubaa-cli` 随桌面应用交付但可独立运行，无需打开 App 窗口或常驻后台；Linux 额外支持无图形会话的 SSH 环境。
-- **本机登录窗口**：CLI 在需要本机交互时可以启动单独的 Flutter 验证窗口。它复用桌面应用的界面组件，不进入主应用的引导流程，也不连接主应用实例或访问其账号资料。CLI 终端登录仍可独立运行。
+- **终端登录**　首次登录及人工验证均在交互终端完成。只有在本机明确记住密码后，同一配置的 CLI 和 MCP 才能自动使用该凭据，详见[本机授权和认证恢复](app-command-mode.md#本机授权和认证恢复)。
 - **跨设备同步**：如需在多端同步自建日程，通过 Core 提供的北航云盘不可变快照同步（`agenda sync`）完成，而非跨进程共享本机库。
 
 ## 账号与安全边界

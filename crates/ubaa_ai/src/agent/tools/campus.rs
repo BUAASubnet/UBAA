@@ -52,7 +52,7 @@ impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "campus_info".try_into().unwrap(),
-            "查询院系、校园卡余额、流量、未读邮件数量、运动进度、指南、应用状态、财务、体测、宿舍位置或宿舍电表。单项用 scope，多项无参数快照用 scopes。dormitory 仅查宿舍位置，electricity 查宿舍电表（剩余电量、单价与预估电费）。finance 查学生收入（劳务、助学金等发放记录），reimbursements 查报销款。两者均可用 query 筛选关键词，用 page、limit 分页。summary 按整数分精确汇总全部匹配记录，报销仅计成功记录。体测用 term 指定年份。历史阳光打卡用单项 exercise_records，按 page、limit 分页。",
+            "单项scope，多项快照只传scopes。查院系、校园卡余额、流量等。dormitory仅宿舍位置，electricity查电表（余量、单价、预估电费）。fitness用term年份。阳光打卡历史exercise_records单查。finance学生收入（劳务、助学金等）与reimbursements报销不相加，均可用query筛选，summary按分汇总全部匹配，报销只计成功。财务和打卡记录用page、limit分页。",
             json!({"type":"object","additionalProperties":false,"properties":{"scopes":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":SNAPSHOTS}},"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"term":{"type":"string"}}}),
         )
     }

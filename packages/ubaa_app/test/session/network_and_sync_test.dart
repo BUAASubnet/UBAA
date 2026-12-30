@@ -80,4 +80,103 @@ void main() {
     expect(client.fetchedCoreSlots, contains(CoreSlotId.scheduleToday));
     session.store.scheduleToday.setPinnedVisible(false);
   });
+
+  test('网络恢复、长后台/换网前台恢复与重置路由清除临时认证交互横幅，保留永久原因', () async {
+    final networkStream = StreamController<bool>.broadcast(sync: true);
+    addTearDown(networkStream.close);
+    final client = FakeBridgeSessionClient(accountId: 'recover-user');
+    final adapter = FakeBridgeAdapter(accountClientFactory: (_, _) => client);
+    final accounts = MemoryLocalAccountStore(
+      initialAccount: const LocalAccount(
+        id: 'id-rec',
+        username: 'recover-user',
+      ),
+    );
+    final session = AppSession(
+      configDir: '/tmp/ubaa-recover-banner',
+      bridge: adapter,
+      localAccountStore: accounts,
+      networkChanges: networkStream.stream,
+    );
+    addTearDown(session.dispose);
+
+    await session.bootstrap(triggerStartupRevalidation: false);
+
+    // 临时原因 l0b_timeout 在复网后清除
+    client.emitEvent(const AuthNeedsInteractionEvent(reason: 'l0b_timeout'));
+    await Future<void>.delayed(Duration.zero);
+    expect(session.needsInteraction.value, isNotNull);
+    networkStream.add(true);
+    expect(session.needsInteraction.value, isNull);
+
+    // 临时原因 l0b_keystore_unavailable 在短后台且未换网时不清除，换网后清除
+    client.emitEvent(
+      const AuthNeedsInteractionEvent(reason: 'l0b_keystore_unavailable'),
+    );
+    await Future<void>.delayed(Duration.zero);
+    await session.onForegroundResumed(
+      backgroundDuration: const Duration(seconds: 3),
+      networkChanged: false,
+    );
+    expect(session.needsInteraction.value, isNotNull);
+    await session.onForegroundResumed(
+      backgroundDuration: const Duration(seconds: 3),
+      networkChanged: true,
+    );
+    expect(session.needsInteraction.value, isNull);
+
+    // 临时原因 l0b_login_failed 在 >= 10s 后台恢复及 resetNetworkRouting 时清除
+    client.emitEvent(
+      const AuthNeedsInteractionEvent(reason: 'l0b_login_failed'),
+    );
+    await Future<void>.delayed(Duration.zero);
+    await session.onForegroundResumed(
+      backgroundDuration: const Duration(seconds: 10),
+    );
+    expect(session.needsInteraction.value, isNull);
+
+    client.emitEvent(const AuthNeedsInteractionEvent(reason: 'l0b_timeout'));
+    await Future<void>.delayed(Duration.zero);
+    await session.resetNetworkRouting();
+    expect(session.needsInteraction.value, isNull);
+
+    // 永久原因在复网、换网前台恢复与 resetNetworkRouting 后均保持
+    for (final permanent in const [
+      'l0b_invalid_credentials',
+      'l0b_captcha_required',
+    ]) {
+      client.emitEvent(AuthNeedsInteractionEvent(reason: permanent));
+      await Future<void>.delayed(Duration.zero);
+      final expected = session.needsInteraction.value;
+      expect(expected, isNotNull);
+
+      networkStream.add(true);
+      await session.onForegroundResumed(
+        backgroundDuration: const Duration(seconds: 30),
+        networkChanged: true,
+      );
+      await session.resetNetworkRouting();
+      expect(session.needsInteraction.value, expected);
+    }
+  });
+
+  test('非 home 阶段收到 onNetworkChanged(true) 不通知 Core 或重验槽位', () async {
+    final networkStream = StreamController<bool>.broadcast(sync: true);
+    addTearDown(networkStream.close);
+    final client = FakeBridgeSessionClient(accountId: 'non-home-user');
+    final adapter = FakeBridgeAdapter(accountClientFactory: (_, _) => client);
+    final session = AppSession(
+      configDir: '/tmp/ubaa-non-home',
+      bridge: adapter,
+      networkChanges: networkStream.stream,
+    );
+    addTearDown(session.dispose);
+
+    await session.bootstrap(triggerStartupRevalidation: false);
+    expect(session.phase.value, AppPhase.login);
+    networkStream.add(false);
+    networkStream.add(true);
+    expect(client.networkChangedCalls, isEmpty);
+    expect(client.fetchedCoreSlots, isEmpty);
+  });
 }

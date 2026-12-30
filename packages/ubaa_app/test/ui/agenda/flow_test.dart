@@ -19,6 +19,7 @@ Widget app(
   Object? projectionKey,
   String term = 'synthetic',
   TextScaler? textScaler,
+  AgendaSaveFile? saveFile,
   SystemCalendarSyncAccess? systemCalendar,
 }) => MaterialApp(
   theme: UbaaTheme.light(),
@@ -39,6 +40,7 @@ Widget app(
       route: ConnectionMode.direct,
       term: term,
       display: AgendaDisplayOptions(now: DateTime(2026, 11, 5, 9)),
+      onSaveFile: saveFile,
       systemCalendar: systemCalendar,
       onOpenSchool: (_) {},
     ),

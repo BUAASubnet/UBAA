@@ -19,6 +19,11 @@ async function architecture() {
   }
 }
 
+function findByPattern(rows, pattern) {
+  const found = rows.find((row) => pattern.test(row.name));
+  return found ? [found] : rows;
+}
+
 async function detect() {
   const agent = navigator.userAgent;
   if (/OpenHarmony/i.test(agent)) return { store: "HarmonyOS", id: "ohos" };
@@ -27,17 +32,17 @@ async function detect() {
   }
   if (!release.value) return null;
   const { android, windows, macos, linux } = release.value.platforms;
-  if (/Android/.test(agent)) return { platform: "android", rows: [android[0]] };
+  if (/Android/.test(agent)) return { platform: "android", rows: findByPattern(android, /arm64/i) };
   if (/Windows/.test(agent)) return { platform: "windows", rows: windows };
   const arch = await architecture();
   if (/Macintosh|Mac OS X/.test(agent)) {
-    if (arch === "arm") return { platform: "macos", rows: [macos[0]] };
-    if (arch === "x86") return { platform: "macos", rows: [macos[1]] };
+    if (arch === "arm") return { platform: "macos", rows: findByPattern(macos, /arm64/i) };
+    if (arch === "x86") return { platform: "macos", rows: findByPattern(macos, /x86_64|x64/i) };
     return { platform: "macos", rows: macos };
   }
   if (/Linux/.test(agent)) {
-    if (arch === "arm" || /aarch64/.test(agent)) return { platform: "linux", rows: [linux[1]] };
-    if (arch === "x86" || /x86_64/.test(agent)) return { platform: "linux", rows: [linux[0]] };
+    if (arch === "arm" || /aarch64/.test(agent)) return { platform: "linux", rows: findByPattern(linux, /arm64|aarch64/i) };
+    if (arch === "x86" || /x86_64/.test(agent)) return { platform: "linux", rows: findByPattern(linux, /x64|x86_64/i) };
     return { platform: "linux", rows: linux };
   }
   return null;

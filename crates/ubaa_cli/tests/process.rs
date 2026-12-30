@@ -38,13 +38,25 @@ fn 登录架构按命令名或工具名区分本机输入和对话() {
         result["input_schema"]["properties"].take()
     };
     let command = properties("auth.login");
-    assert!(command.get("password").is_some() && command.get("window").is_some());
+    assert!(command.get("password").is_some() && command.get("remember_password").is_some());
+    for removed in ["window", "auto_login", "captcha_in_chat"] {
+        assert!(command.get(removed).is_none());
+    }
     let tool = properties("ubaa_auth_login");
-    assert!(tool.get("local").is_some() && tool.get("password").is_none());
+    assert_eq!(tool.as_object().unwrap().len(), 1);
+    assert!(tool.get("for_operation").is_some());
     assert!(
-        properties("ubaa_auth_interactive_submit")
-            .get("answers")
-            .is_some()
+        properties("ubaa_auth_reauth_ibuaa")
+            .get("password")
+            .is_none()
+    );
+    assert!(
+        !cli()
+            .args(["schema", "ubaa_auth_interactive_submit"])
+            .output()
+            .unwrap()
+            .status
+            .success()
     );
 }
 

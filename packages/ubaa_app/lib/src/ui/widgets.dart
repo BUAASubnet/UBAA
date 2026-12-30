@@ -11,7 +11,7 @@ export 'app/app_service/privacy.dart'
 export 'app/app_service/settings.dart' show AppServiceControls;
 export 'app/app_service/update_controls.dart'
     show AppUpdateControls, AppUpdateUiSnapshot, AppUpdateUiStage;
-export 'app/login.dart' show UbaaLoginView, UbaaCommandLogin;
+export 'app/login.dart' show UbaaLoginView;
 export 'app/login_verification.dart' show UbaaCaptchaDialog;
 export 'app/shell.dart'
     show UbaaMainShell, UbaaShellHost, WidgetNavigationState;
@@ -29,4 +29,9 @@ export 'common/error_card.dart'
 export 'features/cgyy/lock_display.dart' show UbaaCgyyLockDisplayView;
 
 export 'features/agenda/format.dart'
-    show AgendaAccess, AgendaLiveState, SystemCalendarSyncAccess;
+    show
+        AgendaAccess,
+        AgendaLiveState,
+        AgendaPreloadSnapshot,
+        SystemCalendarSyncAccess,
+        agendaDefaultListQueryWindow;

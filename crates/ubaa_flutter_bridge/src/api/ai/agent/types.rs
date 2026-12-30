@@ -29,6 +29,7 @@ pub struct BridgeAgentConfig {
     pub route: Option<crate::api::mirrors::ConnectionMode>,
     pub offline: Option<bool>,
     pub app_actions: Option<bool>,
+    pub vision_unsupported: Option<bool>,
     pub campus: Campus,
     pub academic: Option<Academic>,
     pub account_id: String,
@@ -64,6 +65,7 @@ pub enum BridgeAgentEventKind {
     TextDelta,
     TextReset,
     Finished,
+    WebSearchDisabled,
 }
 pub struct BridgeAgentEvent {
     pub scopes: Option<Vec<DataScope>>,

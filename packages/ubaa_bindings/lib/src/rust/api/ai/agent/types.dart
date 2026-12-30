@@ -87,6 +87,7 @@ class BridgeAgentConfig {
   final ConnectionMode? route;
   final bool? offline;
   final bool? appActions;
+  final bool? visionUnsupported;
   final Campus campus;
   final Academic? academic;
   final String accountId;
@@ -101,6 +102,7 @@ class BridgeAgentConfig {
     this.route,
     this.offline,
     this.appActions,
+    this.visionUnsupported,
     required this.campus,
     this.academic,
     required this.accountId,
@@ -117,6 +119,7 @@ class BridgeAgentConfig {
       route.hashCode ^
       offline.hashCode ^
       appActions.hashCode ^
+      visionUnsupported.hashCode ^
       campus.hashCode ^
       academic.hashCode ^
       accountId.hashCode ^
@@ -135,6 +138,7 @@ class BridgeAgentConfig {
           route == other.route &&
           offline == other.offline &&
           appActions == other.appActions &&
+          visionUnsupported == other.visionUnsupported &&
           campus == other.campus &&
           academic == other.academic &&
           accountId == other.accountId &&
@@ -376,6 +380,7 @@ enum BridgeAgentEventKind {
   textDelta,
   textReset,
   finished,
+  webSearchDisabled,
 }
 
 class BridgeAgentMailDraft {

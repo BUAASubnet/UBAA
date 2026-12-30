@@ -117,7 +117,7 @@ impl UbaaClient {
         let is_hangzhou =
             self.account_scope().effective_campus() == crate::domain::CampusArea::Hangzhou;
         let operation = if is_hangzhou {
-            Operation::HangzhouCgyy
+            Operation::for_host("10.60.0.100")
         } else {
             Operation::Feature(ReadonlyFeature::Network)
         };

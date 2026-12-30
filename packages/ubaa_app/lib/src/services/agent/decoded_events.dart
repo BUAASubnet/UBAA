@@ -11,6 +11,10 @@ final class AgentDataChangedEvent extends DecodedAgentEvent {
   final List<DataScope> scopes;
 }
 
+final class AgentWebSearchDisabledEvent extends DecodedAgentEvent {
+  const AgentWebSearchDisabledEvent(super.turnId);
+}
+
 final class AgentProgressEvent extends DecodedAgentEvent {
   const AgentProgressEvent(super.turnId);
 }
@@ -203,6 +207,9 @@ DecodedAgentEvent decodeAgentEvent(BridgeAgentEvent raw) => switch (raw.kind) {
     final text? => AgentTextDeltaEvent(raw.turnId, text),
     null => throw _protocolFailure,
   },
+  BridgeAgentEventKind.webSearchDisabled => AgentWebSearchDisabledEvent(
+    raw.turnId,
+  ),
   BridgeAgentEventKind.textReset => AgentTextResetEvent(raw.turnId),
   BridgeAgentEventKind.toolStep => switch (raw.toolStep) {
     final step? => AgentToolStepEvent(raw.turnId, step),

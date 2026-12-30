@@ -50,7 +50,6 @@ class _ClassroomPageState extends State<ClassroomPage> {
     final today = homeCampusTime(clock.now());
     _campus = widget.initialCampus ?? 1;
     _date = widget.initialDate ?? DateTime(today.year, today.month, today.day);
-    _slot = widget.store.dynamicSlot<ReadResult<BridgeClassroomQuery>>(_key);
     widget.onRegisterRefresh?.call(_refresh);
   }
 
@@ -65,11 +64,9 @@ class _ClassroomPageState extends State<ClassroomPage> {
         );
         if (remembered != null && const {1, 2, 3}.contains(remembered)) {
           _campus = remembered;
-          _slot = widget.store.dynamicSlot<ReadResult<BridgeClassroomQuery>>(
-            _key,
-          );
         }
       }
+      _slot = widget.store.dynamicSlot<ReadResult<BridgeClassroomQuery>>(_key);
       widget.onSyncSlotChanged?.call(_slot);
       unawaited(_ensureLoaded());
     }

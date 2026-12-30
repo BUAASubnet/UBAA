@@ -24,9 +24,15 @@ pub async fn run(mode: String) -> i32 {
                 TestProbe::Never,
             )?)
         });
-        ubaa_cli::ops::dispatch_json(Arc::new(local), "auth.login", serde_json::json!({
-        "username":"fixture-user","password":"synthetic-only","auto_login":true, "captcha_in_chat":mode=="captcha"
-    })).await.unwrap();
+        ubaa_cli::ops::dispatch_json(
+            Arc::new(local),
+            "auth.login",
+            serde_json::json!({
+                "username":"fixture-user","password":"synthetic-only","remember_password":true
+            }),
+        )
+        .await
+        .unwrap();
     }
     let transport = LoginTransport {
         captcha: mode == "captcha",

@@ -7,15 +7,6 @@ class MainFlutterWindow: NSWindow {
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
-    if commandAuth {
-      isRestorable = false
-      contentViewController = flutterViewController
-      setContentSize(NSSize(width: 500, height: 610))
-      center()
-      super.awakeFromNib()
-      title = "UBAA 命令验证"
-      return
-    }
     // 首帧前的窗口底色按保存的主题与 Flutter surface 一致，避免启动时闪色。
     let background = MainFlutterWindow.launchBackground(appearance: effectiveAppearance)
     flutterViewController.backgroundColor = background

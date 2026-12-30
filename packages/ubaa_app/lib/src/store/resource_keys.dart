@@ -1,4 +1,5 @@
 import 'package:meta/meta.dart';
+import 'package:ubaa_app/domain.dart' show RepairKind;
 
 /// 资源存储介质分类，与 Rust Repository 双模式严格对齐。
 enum ResourceBacking { sqliteBacked, memoryOnly }
@@ -576,4 +577,80 @@ final class SigninCourseAttendanceKey extends DynamicResourceKey {
 
   @override
   int get hashCode => Object.hash(SigninCourseAttendanceKey, courseId);
+}
+
+final class RepairListKey extends DynamicResourceKey {
+  const RepairListKey({
+    required this.kind,
+    required this.start,
+    required this.end,
+  });
+
+  final RepairKind kind;
+  final String start;
+  final String end;
+
+  @override
+  bool get autoRefreshOnEvent => false;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RepairListKey &&
+      other.kind == kind &&
+      other.start == start &&
+      other.end == end;
+
+  @override
+  int get hashCode => Object.hash(RepairListKey, kind, start, end);
+}
+
+final class DormitoryKey extends DynamicResourceKey {
+  const DormitoryKey();
+
+  @override
+  Duration get staleTime => const Duration(minutes: 5);
+
+  @override
+  bool get autoRefreshOnEvent => false;
+
+  @override
+  bool operator ==(Object other) => other is DormitoryKey;
+
+  @override
+  int get hashCode => (DormitoryKey).hashCode;
+}
+
+final class HealthCloudKey extends DynamicResourceKey {
+  const HealthCloudKey({this.year});
+
+  final String? year;
+
+  @override
+  Duration get staleTime => const Duration(minutes: 30);
+
+  @override
+  bool get autoRefreshOnEvent => false;
+
+  @override
+  bool operator ==(Object other) =>
+      other is HealthCloudKey && other.year == year;
+
+  @override
+  int get hashCode => Object.hash(HealthCloudKey, year);
+}
+
+final class IhomeConfigKey extends DynamicResourceKey {
+  const IhomeConfigKey();
+
+  @override
+  Duration get staleTime => const Duration(minutes: 10);
+
+  @override
+  bool get autoRefreshOnEvent => false;
+
+  @override
+  bool operator ==(Object other) => other is IhomeConfigKey;
+
+  @override
+  int get hashCode => (IhomeConfigKey).hashCode;
 }

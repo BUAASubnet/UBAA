@@ -181,7 +181,8 @@ async fn pump_events(
                         client.upgrade().is_some_and(|core| replay.request(&sink, &core, request_id))
                     }
                     Ok(CoreEvent::AuthNeedsInteraction { reason }) => {
-                        replay.update_cooldown(&sink, Some(reason))
+                        replay.cooldown = Some(reason.clone());
+                        sink.send(BridgeEvent::auth_needs_interaction(Some(reason)))
                     }
                     Ok(event) => {
                         if matches!(event, CoreEvent::SessionChanged { authenticated: true, .. }) {

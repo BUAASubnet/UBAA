@@ -13,9 +13,9 @@
 [![Stars](https://img.shields.io/github/stars/BUAASubnet/UBAA?style=flat&logo=github&label=Stars)](https://github.com/BUAASubnet/UBAA/stargazers)
 [![许可证](https://img.shields.io/github/license/BUAASubnet/UBAA?label=%E8%AE%B8%E5%8F%AF%E8%AF%81)](LICENSE)
 
-![Rust](https://img.shields.io/badge/Rust-1.100.1-orange.svg?style=flat&logo=rust)
-![Flutter](https://img.shields.io/badge/Flutter-3.50.1-blue.svg?style=flat&logo=flutter)
-![Dart](https://img.shields.io/badge/Dart-3.14.0-0175C2.svg?style=flat&logo=dart)
+![Rust](https://img.shields.io/badge/Rust-1.101.0-orange.svg?style=flat&logo=rust)
+![Flutter](https://img.shields.io/badge/Flutter-3.50.4-blue.svg?style=flat&logo=flutter)
+![Dart](https://img.shields.io/badge/Dart-3.14.4-0175C2.svg?style=flat&logo=dart)
 ![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20iOS%20%7C%20HarmonyOS%20%7C%20Desktop-2fb67c.svg?style=flat)
 
 [**下载安装与使用指南**](docs/README.md#用户) · [功能一览](#功能一览) · [问题反馈](https://github.com/BUAASubnet/UBAA/issues)

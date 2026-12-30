@@ -14541,11 +14541,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return BridgeAgendaExportOptions(
       query: dco_decode_bridge_agenda_query(arr[0]),
       includeCompleted: dco_decode_bool(arr[1]),
+      deadlinesAsEvents: dco_decode_bool(arr[2]),
     );
   }
 
@@ -14852,21 +14853,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAgentConfig dco_decode_bridge_agent_config(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 12)
-      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    if (arr.length != 13)
+      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
     return BridgeAgentConfig(
       route: dco_decode_opt_box_autoadd_connection_mode(arr[0]),
       offline: dco_decode_opt_box_autoadd_bool(arr[1]),
       appActions: dco_decode_opt_box_autoadd_bool(arr[2]),
-      campus: dco_decode_campus(arr[3]),
-      academic: dco_decode_opt_box_autoadd_academic(arr[4]),
-      accountId: dco_decode_String(arr[5]),
-      authGeneration: dco_decode_i_64(arr[6]),
-      sessionId: dco_decode_String(arr[7]),
-      baseUrl: dco_decode_String(arr[8]),
-      model: dco_decode_String(arr[9]),
-      apiKey: dco_decode_String(arr[10]),
-      options: dco_decode_opt_box_autoadd_bridge_ai_provider_options(arr[11]),
+      visionUnsupported: dco_decode_opt_box_autoadd_bool(arr[3]),
+      campus: dco_decode_campus(arr[4]),
+      academic: dco_decode_opt_box_autoadd_academic(arr[5]),
+      accountId: dco_decode_String(arr[6]),
+      authGeneration: dco_decode_i_64(arr[7]),
+      sessionId: dco_decode_String(arr[8]),
+      baseUrl: dco_decode_String(arr[9]),
+      model: dco_decode_String(arr[10]),
+      apiKey: dco_decode_String(arr[11]),
+      options: dco_decode_opt_box_autoadd_bridge_ai_provider_options(arr[12]),
     );
   }
 
@@ -25104,9 +25106,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_query = sse_decode_bridge_agenda_query(deserializer);
     var var_includeCompleted = sse_decode_bool(deserializer);
+    var var_deadlinesAsEvents = sse_decode_bool(deserializer);
     return BridgeAgendaExportOptions(
       query: var_query,
       includeCompleted: var_includeCompleted,
+      deadlinesAsEvents: var_deadlinesAsEvents,
     );
   }
 
@@ -25521,6 +25525,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_route = sse_decode_opt_box_autoadd_connection_mode(deserializer);
     var var_offline = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_appActions = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_visionUnsupported = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_campus = sse_decode_campus(deserializer);
     var var_academic = sse_decode_opt_box_autoadd_academic(deserializer);
     var var_accountId = sse_decode_String(deserializer);
@@ -25536,6 +25541,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       route: var_route,
       offline: var_offline,
       appActions: var_appActions,
+      visionUnsupported: var_visionUnsupported,
       campus: var_campus,
       academic: var_academic,
       accountId: var_accountId,
@@ -38057,6 +38063,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bridge_agenda_query(self.query, serializer);
     sse_encode_bool(self.includeCompleted, serializer);
+    sse_encode_bool(self.deadlinesAsEvents, serializer);
   }
 
   @protected
@@ -38350,6 +38357,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_connection_mode(self.route, serializer);
     sse_encode_opt_box_autoadd_bool(self.offline, serializer);
     sse_encode_opt_box_autoadd_bool(self.appActions, serializer);
+    sse_encode_opt_box_autoadd_bool(self.visionUnsupported, serializer);
     sse_encode_campus(self.campus, serializer);
     sse_encode_opt_box_autoadd_academic(self.academic, serializer);
     sse_encode_String(self.accountId, serializer);

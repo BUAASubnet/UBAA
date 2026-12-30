@@ -122,7 +122,7 @@ fn 仅明确的同类提示可判空且查询不能使用创建按钮() {
         start: "2026-01-01".into(),
         end: "2026-12-26".into(),
     };
-    assert!(parser::parse_list_form("<form><input name='dtStart'><input name='dtEnd'><input name='ctl00$content$btnSubmit' type='submit' value='提交'></form>", &query).is_err());
+    assert!(parser::parse_list_form("<form><input name='dtStart'><input name='dtEnd'><input name='ctl00$content$btnSubmit' type='submit' value='提交'></form>", &query, true).is_err());
 }
 
 #[tokio::test]
@@ -184,10 +184,12 @@ async fn 当月无报修记录时只创建一次并回读新增工单() {
     assert_eq!(*writes.lock().unwrap(), 1);
 }
 
-#[tokio::test]
-async fn 新旧报修混排时各自读取进度和评价且待受理照片不依赖进度() {
-    let transport = crate::facade::testing::FnTransport(|request: HttpRequest| {
+fn mixed_records(calls: Arc<std::sync::atomic::AtomicUsize>) -> impl crate::ports::HttpTransport {
+    crate::facade::testing::FnTransport(move |request: HttpRequest| {
         let url = url::Url::parse(&request.url).unwrap();
+        if url.path() == "/Buaa/FwList.aspx" {
+            calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         let pairs = url
             .query_pairs()
             .collect::<std::collections::BTreeMap<_, _>>();
@@ -211,10 +213,14 @@ async fn 新旧报修混排时各自读取进度和评价且待受理照片不�
                 assert_eq!(pairs["BillId"], "old-id");
                 assert_eq!(pairs["BillNo"], "old-bill");
                 html("<div class='list_table'><li class='label'>内容</li><li>旧记录</li></div>
+                      <div class='files'><a onclick=\"DownloadImage('detail-photo')\">照片</a></div>
                       <ul class='process-list'><li><div class='row-title'>已完成<br>合成时间</div></li></ul>")
             }
             ("/Buaa/ImageDownload.aspx", HttpMethod::Get) => {
-                assert_eq!(pairs["fId"], "fixture-photo");
+                assert!(matches!(
+                    pairs["fId"].as_ref(),
+                    "fixture-photo" | "detail-photo"
+                ));
                 html("<img id='content_Image1' src='DownloadPhoto/fixture.jpg'>")
             }
             ("/Buaa/DownloadPhoto/fixture.jpg", HttpMethod::Get) => {
@@ -228,8 +234,13 @@ async fn 新旧报修混排时各自读取进度和评价且待受理照片不�
             _ => panic!("意外请求"),
         };
         Ok(crate::ports::HttpResponse::new(200, request.url, body))
-    });
-    let (_dir, mut runtime) = client_runtime(transport);
+    })
+}
+
+#[tokio::test]
+async fn 详情和照片复用同一查询的目标且清理后重新验证() {
+    let lists = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (_dir, mut runtime) = client_runtime(mixed_records(lists.clone()));
     let query = crate::domain::RepairListQuery {
         kind: RepairKind::Repair,
         start: "2026-01".into(),
@@ -243,25 +254,49 @@ async fn 新旧报修混排时各自读取进度和评价且待受理照片不�
     };
     assert_eq!(pending.review_target, None);
     assert_eq!(finished.review_label.as_deref(), Some("查看评价"));
-    let detail = super::read::fetch_detail_with_pn(&mut runtime, pending, "fixture-pn")
-        .await
-        .unwrap();
+    let detail = super::read::detail(
+        &mut runtime,
+        query.clone(),
+        pending.bill_id.clone(),
+        pending.bill_no.clone(),
+    )
+    .await
+    .unwrap();
     assert_eq!(detail.progress, []);
     assert_eq!(detail.photos[0].file_id, "fixture-photo");
-    let detail = super::read::fetch_detail_with_pn(&mut runtime, finished, "fixture-pn")
+    let detail = super::read::detail(
+        &mut runtime,
+        query.clone(),
+        finished.bill_id.clone(),
+        finished.bill_no.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(detail.progress[0].stage, "已完成");
+    for (record, file) in [(pending, &pending.photos[0]), (finished, &detail.photos[0])] {
+        let photo = super::read::photo(
+            &mut runtime,
+            query.clone(),
+            record.bill_id.clone(),
+            record.bill_no.clone(),
+            file.file_id.clone(),
+        )
         .await
         .unwrap();
-    assert_eq!(detail.progress[0].stage, "已完成");
-    let photo = super::read::photo(
+        assert_eq!(photo.content_type.as_deref(), Some("image/png"));
+    }
+    assert_eq!(lists.load(std::sync::atomic::Ordering::Relaxed), 2);
+
+    runtime.feature_state().clear();
+    super::read::detail(
         &mut runtime,
         query,
         pending.bill_id.clone(),
         pending.bill_no.clone(),
-        pending.photos[0].file_id.clone(),
     )
     .await
     .unwrap();
-    assert_eq!(photo.content_type.as_deref(), Some("image/png"));
+    assert_eq!(lists.load(std::sync::atomic::Ordering::Relaxed), 4);
 }
 
 #[test]
@@ -572,4 +607,93 @@ async fn 照片下载返回200登录表单时请求主会话恢复() {
     .await
     .unwrap_err();
     assert!(error.permits_primary_reauth());
+}
+
+#[tokio::test]
+async fn 默认区间已有明确列表时跳过回发() {
+    let transport = crate::facade::testing::FnTransport(|request: HttpRequest| {
+        assert_eq!(request.method, HttpMethod::Get);
+        let form = REPAIR_QUERY
+            .replace("inpBeginDate'", "inpBeginDate' value='2026-01'")
+            .replace("inpEndDate'", "inpEndDate' value='2026-12'");
+        Ok(response(
+            &request,
+            "/Buaa/FwList.aspx",
+            html(&format!("{form}{EMPTY_REPAIR}")),
+        ))
+    });
+    let (_dir, mut runtime) = client_runtime(transport);
+    let query = crate::domain::RepairListQuery {
+        kind: RepairKind::Repair,
+        start: "2026-01".into(),
+        end: "2026-12".into(),
+    };
+    let page = super::read::fetch_list_with_pn(&mut runtime, &query, "fixture-pn")
+        .await
+        .unwrap();
+    assert_eq!(page.items, []);
+}
+
+#[tokio::test]
+async fn 热会话只请求一次入口() {
+    use crate::domain::ConnectionMode;
+    for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let transport = crate::facade::testing::FnTransport(move |request: HttpRequest| {
+            assert!(url::Url::parse(&request.url).unwrap().query().is_none());
+            let location = match mode {
+                ConnectionMode::Direct => "/Buaa/BuaaIndex.aspx?pn=fixture".to_owned(),
+                ConnectionMode::WebVpn => crate::connection::to_webvpn_url(
+                    "https://repair.buaa.edu.cn/Buaa/BuaaIndex.aspx?pn=fixture",
+                )
+                .unwrap(),
+            };
+            let mut reply = crate::ports::HttpResponse::new(302, request.url, vec![]);
+            reply.headers.insert("Location".into(), vec![location]);
+            Ok(reply)
+        });
+        let dir = ubaa_test_support::test_temp_dir("repair-entry").unwrap();
+        let store = FileSessionStore::new(&dir).unwrap();
+        let slot = crate::session::RouteSessionSnapshot {
+            cookies: vec![],
+            authenticated_at: 1000,
+            last_activity: 1001,
+        };
+        store
+            .save_dual(&crate::session::DualSessionSnapshot::new(
+                Some(slot.clone()),
+                Some(slot),
+            ))
+            .unwrap();
+        let mut runtime = ClientRuntime::new(mode, transport, store).unwrap();
+        assert_eq!(
+            super::http::fresh_entry(&mut runtime).await.unwrap(),
+            "fixture"
+        );
+    }
+}
+
+#[tokio::test]
+async fn 入口含票据时仍跟随并识别登录页() {
+    let transport = crate::facade::testing::FnTransport(|request: HttpRequest| {
+        if entry_request()(&request) && !request.url.contains('?') {
+            let mut reply = crate::ports::HttpResponse::new(302, request.url, vec![]);
+            reply.headers.insert(
+                "Location".into(),
+                vec!["/Buaa/BuaaIndex.aspx?pn=fixture&ticket=fixture".into()],
+            );
+            return Ok(reply);
+        }
+        Ok(crate::ports::HttpResponse::new(
+            200,
+            request.url,
+            html("请先进行客户认证！"),
+        ))
+    });
+    let (_dir, mut runtime) = client_runtime(transport);
+    assert!(
+        super::http::fresh_entry(&mut runtime)
+            .await
+            .unwrap_err()
+            .is_business_authentication()
+    );
 }

@@ -327,6 +327,7 @@ final class LocalDiagnostics {
     String? relatedIssueId,
     DiagnosticStage? stage,
     String? providerIssue,
+    String? localReason,
     int? httpStatus,
     DiagnosticInitializationStage? initializationStage,
     bool background = false,
@@ -342,7 +343,9 @@ final class LocalDiagnostics {
         ? _startup
         : _scope;
     final now = DateTime.now().toUtc();
-    final localReason = _localReason(cause);
+    final resolvedLocalReason =
+        _localReason(cause) ??
+        (_localReasons.contains(localReason) ? localReason : null);
     final repeated = background && relatedIssueId == null
         ? _records
               .toList()
@@ -355,7 +358,7 @@ final class LocalDiagnostics {
                     r.stage == stage &&
                     r.feature == feature &&
                     r.code == error.code &&
-                    r.localReason == localReason &&
+                    r.localReason == resolvedLocalReason &&
                     r.fileIndex == fileIndex &&
                     r.kind == error.kind &&
                     r.route == error.resolvedRoute &&
@@ -410,7 +413,7 @@ final class LocalDiagnostics {
                 error.diagnostic?.isCacheBusy == true
             ? DiagnosticCause.cacheBusy
             : _classify(cause),
-        localReason: localReason,
+        localReason: resolvedLocalReason,
         timestamp: now,
         source: _safeSource(stackTrace),
       ),
@@ -520,6 +523,15 @@ final _localReasons = <String>{
   'agenda_file_save_failed',
   for (final failure in CacheError.values) 'cache_${failure.name}',
   for (final failure in AgendaFailure.values) 'agenda_${failure.name}',
+  'l0b_captcha_required',
+  'l0b_invalid_credentials',
+  'l0b_declined',
+  'l0b_keystore_unavailable',
+  'l0b_timeout',
+  'l0b_missing_username',
+  'l0b_login_failed',
+  'needs_interaction',
+  'account_invalidated',
 };
 
 String? _localReason(Object? cause) => switch (cause) {

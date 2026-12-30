@@ -156,7 +156,7 @@ void main() {
     calls = [];
     opened = [];
     card = true;
-    installStatus = 'succeeded';
+    installStatus = 'opened_external';
     environment = {
       'supportedAbis': ['arm64-v8a'],
       'cacheDir': directory.path,
@@ -364,10 +364,12 @@ void main() {
     await c.onAppResumed();
     expect(c.stage, AppUpdateStage.awaitingPermission);
     environment['canRequestPackageInstalls'] = true;
-    installStatus = 'succeeded';
+    installStatus = 'opened_external';
     await c.onAppResumed();
     await c.onAppResumed();
-    expect(c.installOutcome, AppInstallOutcome.succeeded);
+    expect(c.installOutcome, AppInstallOutcome.openedExternal);
+    expect(c.stage, AppUpdateStage.readyToInstall);
+    expect(c.installNotice, '已打开系统安装程序，请按系统提示完成更新。');
     final installs = calls.where((call) => call.method == 'installApk');
     expect(installs, hasLength(2));
     expect(installs.last.arguments, {
@@ -485,16 +487,19 @@ void main() {
     expect(c.stage, AppUpdateStage.available);
   });
 
-  test('安装被取消可重用已校验文件，安装包失效则重新下载', () async {
+  test('拉起系统安装器保留就绪状态，失败保留文件，安装包失效则重新下载', () async {
     final c = create();
     await c.syncView(_view());
     backend.streams.single.add(_ready);
-    installStatus = 'aborted';
+    installStatus = 'opened_external';
     await c.triggerUpdateAction();
     expect(c.stage, AppUpdateStage.readyToInstall);
-    installStatus = 'storage';
+    expect(c.installOutcome, AppInstallOutcome.openedExternal);
+    expect(c.installNotice, '已打开系统安装程序，请按系统提示完成更新。');
+    expect(c.readyFilePath, _ready.filePath);
+    installStatus = 'failed';
     await c.triggerUpdateAction();
-    expect(c.installOutcome, AppInstallOutcome.storage);
+    expect(c.installOutcome, AppInstallOutcome.failed);
     expect(c.installError, isNotEmpty);
     expect(c.readyFilePath, _ready.filePath);
     installStatus = 'invalid_package';

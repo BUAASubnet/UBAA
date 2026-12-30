@@ -26,8 +26,9 @@ typedef AgendaSaveFile =
 abstract interface class AgendaExportBackend {
   Future<AgendaExportResult> exportIcs(
     AgendaQuery query,
-    bool includeCompleted,
-  );
+    bool includeCompleted, {
+    bool deadlinesAsEvents = false,
+  });
 }
 
 abstract interface class AgendaDraftBackend {

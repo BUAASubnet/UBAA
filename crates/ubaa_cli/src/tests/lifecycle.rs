@@ -121,16 +121,70 @@ fn open_client(root: &Path, fence: Option<Session>) -> Result<UbaaClient, Error>
     core::testing::set_captcha_recognizer(&mut client, |_| None);
     Ok(client)
 }
+impl Fixture {
+    fn check_status_request(&self, request: &HttpRequest, url: &str) -> core::Result<()> {
+        if self.0.join("only-vpn-status").exists() {
+            assert_ne!(url, request.url, "核验 WebVPN 时不应访问直连");
+            assert_eq!(request.method, core::testing::HttpMethod::Get);
+            if self.0.join("status-offline").exists() {
+                return Err(core::UbaaError::new(
+                    core::ErrorCode::NetworkError,
+                    core::ErrorKind::Network,
+                    true,
+                    "合成会话核验断网",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn plain_login(&self, request: HttpRequest, expired: bool) -> core::Result<HttpResponse> {
+        if request.method == core::testing::HttpMethod::Get {
+            return Ok(HttpResponse::new(200, request.url, br#"<form id="fm1"><input type="hidden" name="execution" value="synthetic-execution-1"></form>"#.to_vec()));
+        }
+        File::options()
+            .append(true)
+            .create(true)
+            .open(self.0.join("login-posts"))
+            .unwrap()
+            .write_all(b"1")
+            .unwrap();
+        if expired {
+            return Err(core::UbaaError::new(
+                core::ErrorCode::InvalidCredentials,
+                core::ErrorKind::Authentication,
+                false,
+                "合成凭据已失效",
+            ));
+        }
+        let mut response = HttpResponse::new(302, request.url, Vec::new());
+        response
+            .headers
+            .insert("Location".into(), vec!["https://uc.buaa.edu.cn/".into()]);
+        Ok(response)
+    }
+}
+
 #[async_trait]
 impl HttpTransport for Fixture {
     async fn execute(&self, request: HttpRequest) -> core::Result<HttpResponse> {
         let lock = File::open(self.0.join("coord/vault.lock")).unwrap();
         lock.try_lock_shared().unwrap();
         drop(lock);
+        let url = from_webvpn_url(&request.url).unwrap_or_else(|_| request.url.clone());
+        self.check_status_request(&request, &url)?;
+        let expired = self.0.join("expired-sso").exists();
+        if expired && url.contains("/api/uc/userinfo") {
+            return Ok(HttpResponse::new(401, request.url, Vec::new()));
+        }
+        if (expired && url.starts_with("https://sso.buaa.edu.cn/login"))
+            || (self.0.join("refresh-plain").exists() && url == "https://sso.buaa.edu.cn/login")
+        {
+            return self.plain_login(request, expired);
+        }
         if let Some(response) = sso_fixture_ticket(&request) {
             return Ok(response);
         }
-        let url = from_webvpn_url(&request.url).unwrap_or_else(|_| request.url.clone());
         let path = url.split('?').next().unwrap();
         let (status, body) = if path.ends_with("/sscv/cas/login") {
             return Ok(HttpResponse::new(
@@ -153,6 +207,22 @@ impl HttpTransport for Fixture {
                 self.1.clone().unwrap().revoke().await.unwrap();
             }
             (503, Vec::new())
+        } else if url.ends_with("/login")
+            && self
+                .0
+                .join(if url == request.url {
+                    "direct-offline"
+                } else {
+                    "vpn-offline"
+                })
+                .exists()
+        {
+            return Err(core::UbaaError::new(
+                core::ErrorCode::NetworkError,
+                core::ErrorKind::Network,
+                true,
+                "合成路线不可用",
+            ));
         } else if url.ends_with("/login") && self.0.join("reject-password").exists() {
             return Err(core::UbaaError::new(
                 core::ErrorCode::InvalidCredentials,
@@ -493,8 +563,7 @@ async fn saved_context(app: &Sandbox) -> crate::ops::OperationContext {
         "login",
         "--username-stdin",
         "--password-stdin",
-        "--auto-login",
-        "--captcha-in-chat",
+        "--remember-password",
     ];
     assert_eq!(
         app.run("a", &args, b"fixture-a\nsynthetic-only\n").await.0,
@@ -510,51 +579,28 @@ async fn mcp(
     name: &str,
     args: Value,
 ) -> Result<Value, crate::ops::OpError> {
-    use base64::{Engine, engine::general_purpose::STANDARD};
-    let mut call = ctx.clone();
-    let images = Arc::new(std::sync::OnceLock::new());
-    call.captcha_images = Some(images.clone());
     let spec = crate::ops::find_by_mcp_name(name).unwrap();
-    let data = call.dispatch(spec, args).await?.data;
-    let mut count = 0;
-    for r in data["routes"].as_array().into_iter().flatten() {
-        if let Some(index) = r["image_index"].as_u64() {
-            let png = &images.get().unwrap()[usize::try_from(index).unwrap()];
-            assert!(!data.to_string().contains(png));
-            let bytes = STANDARD.decode(png).unwrap();
-            assert!(image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).is_ok());
-            count += 1;
-        }
-    }
-    assert_eq!(images.get().map_or(0, Vec::len), count);
+    let data = ctx.dispatch(spec, args).await?.data;
     assert!(!data.to_string().contains("synthetic-only"));
     Ok(data)
 }
 
 #[tokio::test]
-async fn 记住密码不等于自动登录且退出清除授权() {
+async fn 本机记住允许同配置恢复且取消记住与退出都会清除() {
     let app = Sandbox::new();
-    let args = [
-        "auth",
-        "login",
-        "--username-stdin",
-        "--password-stdin",
-        "--remember-password",
-    ];
-    assert_eq!(
-        app.run("a", &args, b"fixture-a\nsynthetic-only\n").await.0,
-        0
+    let ctx = saved_context(&app).await;
+    assert!(
+        app.session("a")
+            .await
+            .saved_login()
+            .await
+            .unwrap()
+            .is_some()
     );
-    let (consent, password) = app.session("a").await.saved_login().await.unwrap();
-    assert!(consent.remember && !consent.auto_login && !consent.captcha_in_chat);
-    assert!(password.is_some());
     assert_eq!(
         app.run("a", &["auth", "login", "--use-saved"], b"").await.0,
-        3
+        0
     );
-    let ctx = saved_context(&app).await;
-    let (consent, _) = app.session("a").await.saved_login().await.unwrap();
-    assert!(consent.remember && consent.auto_login && consent.captcha_in_chat);
     assert_eq!(
         app.run(
             "a",
@@ -565,17 +611,24 @@ async fn 记住密码不等于自动登录且退出清除授权() {
         .0,
         2
     );
-    let args = [
-        "auth",
-        "login",
-        "--use-saved",
-        "--remember-password=false",
-        "--captcha-in-chat=false",
-    ];
-    assert_eq!(app.run("a", &args, b"").await.0, 0);
-    let (consent, password) = app.session("a").await.saved_login().await.unwrap();
-    assert!(!consent.remember && !consent.auto_login && !consent.captcha_in_chat);
-    assert!(password.is_none());
+    assert_eq!(
+        app.run(
+            "a",
+            &["auth", "login", "--use-saved", "--remember-password=false"],
+            b""
+        )
+        .await
+        .0,
+        0
+    );
+    assert!(
+        app.session("a")
+            .await
+            .saved_login()
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert!(
         app.vault
             .coordinate(|tx| tx.read(CREDENTIAL))
@@ -592,33 +645,207 @@ async fn 记住密码不等于自动登录且退出清除授权() {
             .unwrap()
             .is_none()
     );
-    assert_eq!(app.index()["captchaInChat"], false);
+    assert!(app.index().get("captchaInChat").is_none());
 }
 
 #[tokio::test]
-async fn 明确拒绝时仅移除实际使用的同号密码() {
+async fn 常驻服务复用已登录会话并仅在授权有效时恢复失效的双槽() {
+    use serde_json::json;
     let app = Sandbox::new();
     let ctx = saved_context(&app).await;
-    File::create(app.root.join("reject-password")).unwrap();
-    let (code, _) = app.run("a", LOGIN, b"fixture-a\nother-input\n").await;
-    assert_ne!(code, 0);
+    let previous = app.index();
+    let login = || mcp(&ctx, "ubaa_auth_login", json!({}));
+    assert_ne!(login().await.unwrap()["readiness"], "none_ready");
+    assert_eq!(app.index(), previous);
+    let store = FileSessionStore::new(app.root.join("a")).unwrap();
+    let revision = store.load_dual_versioned().unwrap().revision;
+    store.compare_exchange_dual(revision, None).unwrap();
+    assert_eq!(app.slots("a"), (false, false));
+    let restored = login().await.unwrap();
+    assert_eq!(restored["readiness"], "all_ready");
+    assert_eq!(app.slots("a"), (true, true));
     assert!(
         app.session("a")
             .await
             .saved_login()
             .await
             .unwrap()
-            .0
-            .auto_login
+            .is_some()
     );
-    let failed = mcp(&ctx, "ubaa_auth_login", serde_json::json!({}))
+    assert_eq!(app.run("a", &["auth", "logout"], b"").await.0, 0);
+    assert!(login().await.unwrap_err().auth_required);
+    assert_eq!(app.slots("a"), (false, false));
+}
+
+#[tokio::test]
+async fn 只核验指定路线且就绪时不需要保存密码也不登录() {
+    use serde_json::json;
+    let app = Sandbox::new();
+    app.login("a").await;
+    let ctx = crate::ops::OperationContext::with_factory(app.session("a").await, |root| {
+        open_client(root, None)
+    });
+    assert!(
+        ctx.session()
+            .await
+            .unwrap()
+            .saved_login()
+            .await
+            .unwrap()
+            .is_none()
+    );
+    File::create(app.root.join("only-vpn-status")).unwrap();
+    let check = || {
+        mcp(
+            &ctx,
+            "ubaa_auth_login",
+            json!({"for_operation":"ubaa_finance_incomes"}),
+        )
+    };
+    let status = check().await.unwrap();
+    assert_eq!(status["readiness"], "partial");
+    assert_eq!(status["routes"][1]["state"], "ready");
+    File::create(app.root.join("status-offline")).unwrap();
+    assert_eq!(check().await.unwrap_err().code, "network_error");
+    assert_eq!(app.slots("a"), (true, true));
+    assert!(!app.root.join("writes").exists());
+}
+
+#[tokio::test]
+async fn 旧版仅记住密码记录不能直接授权恢复() {
+    use serde_json::json;
+    let app = Sandbox::new();
+    File::create(app.root.join("vpn-captcha")).unwrap();
+    let ctx = saved_context(&app).await;
+    assert_eq!(app.slots("a"), (true, false));
+    for flag in [Some(false), None] {
+        let mut old = json!({"username":"fixture-a","password":"synthetic-only"});
+        if let Some(v) = flag {
+            old["autoLogin"] = json!(v);
+        }
+        let mut index = app.index();
+        index["captchaInChat"] = json!(true);
+        app.vault
+            .coordinate(|tx| {
+                tx.write(CREDENTIAL, &old.to_string())?;
+                tx.write(INDEX, &index.to_string())
+            })
+            .unwrap();
+        assert!(
+            app.session("a")
+                .await
+                .saved_login()
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            app.run("a", &["auth", "login", "--use-saved"], b"").await.0,
+            3
+        );
+        let err = mcp(
+            &ctx,
+            "ubaa_auth_login",
+            json!({"for_operation":"ubaa_finance_incomes"}),
+        )
         .await
         .unwrap_err();
-    assert_eq!(failed.code, "invalid_credentials");
-    let current = app.session("a").await;
-    let (consent, password) = current.saved_login().await.unwrap();
-    assert!(current.can_restore() && consent.captcha_in_chat);
-    assert!(!consent.remember && !consent.auto_login && password.is_none());
+        assert!(
+            err.auth_required
+                && err
+                    .message
+                    .contains("auth login --for-operation finance.incomes")
+        );
+        assert!(
+            mcp(&ctx, "ubaa_auth_reauth_ibuaa", json!({}))
+                .await
+                .unwrap_err()
+                .auth_required
+        );
+        assert_eq!(app.index(), index);
+    }
+    app.login("a").await;
+    assert!(
+        app.session("a")
+            .await
+            .saved_login()
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(app.index().get("captchaInChat").is_none());
+    let _ = saved_context(&app).await;
+    assert!(
+        app.session("a")
+            .await
+            .saved_login()
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn 前一路网络失败不能掩盖另一路明确拒绝且不能误删不同密码() {
+    for network in ["direct-offline", "vpn-offline"] {
+        let app = Sandbox::new();
+        let _ = saved_context(&app).await;
+        File::create(app.root.join(network)).unwrap();
+        File::create(app.root.join("reject-password")).unwrap();
+        let (code, _) = app.run("a", LOGIN, b"fixture-a\nother-input\n").await;
+        assert_ne!(code, 0);
+        assert!(
+            app.session("a")
+                .await
+                .saved_login()
+                .await
+                .unwrap()
+                .is_some()
+        );
+        let (code, result) = app.run("a", &["auth", "login", "--use-saved"], b"").await;
+        assert_ne!(code, 0);
+        assert_eq!(result["error"]["code"], "invalid_credentials");
+        let current = app.session("a").await;
+        assert!(current.can_restore());
+        assert!(current.saved_login().await.unwrap().is_none());
+    }
+}
+
+#[tokio::test]
+async fn 日程库锁定时本机激活失败不能留下可用凭据() {
+    let app = Sandbox::new();
+    app.login("a").await;
+    let list = [
+        "agenda",
+        "list",
+        "--from",
+        "2026-12-01",
+        "--to",
+        "2026-12-02",
+    ];
+    assert_eq!(app.run("a", &list, b"").await.0, 0);
+    let index = app.index();
+    let id = index["owner"]["dataId"].as_str().unwrap();
+    let db = rusqlite::Connection::open(app.root.join(format!("a/agenda/{id}.sqlite"))).unwrap();
+    db.execute_batch("BEGIN EXCLUSIVE;").unwrap();
+    let mut args = LOGIN.to_vec();
+    args.push("--remember-password");
+    let (code, result) = app.run("a", &args, b"fixture-a\nsynthetic-only\n").await;
+    assert_ne!(code, 0);
+    assert_eq!(result["error"]["code"], "cache_busy");
+    db.execute_batch("ROLLBACK;").unwrap();
+    assert!(!app.session("a").await.can_restore());
+    assert!(
+        app.vault
+            .coordinate(|tx| tx.read(CREDENTIAL))
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        app.run("a", &["auth", "login", "--use-saved"], b"").await.0,
+        3
+    );
+    app.login("a").await;
 }
 
 #[tokio::test]
@@ -636,172 +863,117 @@ async fn 切换账号需显式允许且不继承授权() {
             .saved_login()
             .await
             .unwrap()
-            .0
-            .auto_login
+            .is_some()
     );
     let mut switch = LOGIN.to_vec();
     switch.push("--clear-previous");
     assert_eq!(app.run("a", &switch, input).await.0, 0);
     let now = app.session("a").await;
     assert_eq!(now.username(), Some("fixture-b"));
-    let (consent, password) = now.saved_login().await.unwrap();
-    assert!(password.is_none());
-    assert!(!consent.remember && !consent.auto_login && !consent.captcha_in_chat);
+    assert!(now.saved_login().await.unwrap().is_none());
 }
 
 #[tokio::test]
-async fn 过期图片不能提交但可以刷新() {
+async fn 校外直连成功即可登记且常驻服务能读取另一进程补验后的会话() {
+    use crate::session::Binding;
     use serde_json::json;
     let app = Sandbox::new();
-    let _ = saved_context(&app).await;
-    File::create(app.root.join("captcha")).unwrap();
-    let ctx = crate::ops::OperationContext::with_factory(app.session("a").await, |root| {
-        let client = open_client(root, None)?;
-        let clock = root.parent().unwrap().join("expire");
-        client.set_interactive_clock(Arc::new(move || {
-            let now = std::time::Instant::now();
-            if clock.exists() {
-                now + std::time::Duration::from_mins(3)
-            } else {
-                now
-            }
-        }));
-        Ok(client)
-    });
-    let state = mcp(&ctx, "ubaa_auth_login", json!({})).await.unwrap();
-    File::create(app.root.join("expire")).unwrap();
-    let args = json!({"session_id":state["session_id"],"answers":[{"route":"webvpn","revision":state["routes"][1]["revision"],"answer":"synthetic-answer-7"}]});
-    assert!(
-        mcp(&ctx, "ubaa_auth_interactive_submit", args)
-            .await
-            .unwrap_err()
-            .stale
-    );
-    let next = mcp(
-        &ctx,
-        "ubaa_auth_interactive_refresh_captcha",
-        json!({"session_id":state["session_id"],"route":"webvpn"}),
-    )
-    .await
-    .unwrap();
-    assert_ne!(
-        next["routes"][1]["revision"],
-        state["routes"][1]["revision"]
-    );
-    assert!(next["routes"][1]["image_index"].is_number());
-}
-
-#[tokio::test]
-async fn 未完成验证在取消或其他进程撤销后失效() {
-    use serde_json::json;
-    let app = Sandbox::new();
-    let ctx = saved_context(&app).await;
-    File::create(app.root.join("captcha")).unwrap();
-    let prepare = || mcp(&ctx, "ubaa_auth_interactive_prepare", json!({}));
-    let first = prepare().await.unwrap();
-    let cancel = json!({"session_id":first["session_id"]});
-    mcp(&ctx, "ubaa_auth_interactive_cancel", cancel.clone())
-        .await
-        .unwrap();
-    assert!(
-        mcp(&ctx, "ubaa_auth_interactive_cancel", cancel)
-            .await
-            .unwrap_err()
-            .stale
-    );
-    assert!(app.session("a").await.can_restore());
-    let next = prepare().await.unwrap();
-    app.session("a").await.revoke().await.unwrap();
-    let input = json!({"session_id":next["session_id"],"route":"webvpn"});
-    assert!(
-        mcp(&ctx, "ubaa_auth_interactive_refresh_captcha", input)
-            .await
-            .unwrap_err()
-            .stale
-    );
-}
-
-#[tokio::test]
-async fn 刷新仅替换目标路线图片并拒绝旧答案() {
-    use serde_json::json;
-    let app = Sandbox::new();
-    let ctx = saved_context(&app).await;
-    File::create(app.root.join("captcha")).unwrap();
-    let prepared = mcp(&ctx, "ubaa_auth_login", json!({})).await.unwrap();
-    assert_eq!(prepared["registered"], false);
-    assert_eq!(prepared["routes"][1]["image_index"], 1);
-    let args = json!({"session_id":prepared["session_id"],"route":"webvpn"});
-    let refreshed = mcp(&ctx, "ubaa_auth_interactive_refresh_captcha", args.clone())
-        .await
-        .unwrap();
-    assert_eq!(
-        refreshed["routes"][0]["revision"],
-        prepared["routes"][0]["revision"]
-    );
-    assert_eq!(refreshed["routes"][0]["image_index"], 0);
-    let submit = |response: &Value| {
-        mcp(
-            &ctx,
-            "ubaa_auth_interactive_submit",
-            json!({
-                "session_id":prepared["session_id"],"answers":[{"route":"webvpn","revision":response["routes"][1]["revision"],"answer":"synthetic-answer-7"}]
-            }),
-        )
-    };
-    assert!(submit(&prepared).await.unwrap_err().stale);
-    let result = submit(&refreshed).await.unwrap();
-    assert_eq!(result["readiness"], "partial");
-    assert_eq!(result["registered"], true);
-    assert_eq!(result["routes"][1]["state"], "ready");
-    assert!(result["session_id"].is_null());
-    assert!(submit(&refreshed).await.unwrap_err().stale);
-}
-
-#[tokio::test]
-async fn 校外直连就绪时不向对话发送另一路验证码() {
-    use serde_json::json;
-    let app = Sandbox::new();
-    let ctx = saved_context(&app).await;
     File::create(app.root.join("vpn-captcha")).unwrap();
-    let result = mcp(&ctx, "ubaa_auth_login", json!({})).await.unwrap();
-    assert_eq!(result["registered"], true);
-    assert_eq!(result["routes"][0]["state"], "ready");
-    assert_eq!(result["routes"][1]["state"], "not_ready");
-    assert!(result["routes"][1]["image_index"].is_null());
-    assert!(result["session_id"].is_null());
+    let ctx = saved_context(&app).await;
     assert_eq!(app.slots("a"), (true, false));
-    assert!(mcp(&ctx, "ubaa_user_show", json!({})).await.is_ok());
+    let before = ctx.bind_online(Binding::Read).await.unwrap();
     let previous = app.index();
-    let pending = mcp(
+    let err = mcp(
         &ctx,
         "ubaa_auth_login",
         json!({"for_operation":"ubaa_finance_incomes"}),
     )
     .await
-    .unwrap();
-    assert_eq!(pending["required_route"], "webvpn");
-    assert_eq!(pending["registered"], false);
-    assert!(pending["routes"][0]["image_index"].is_null());
-    assert_eq!(pending["routes"][1]["image_index"], 0);
-    let answer = json!({"session_id":pending["session_id"], "answers":[{
-        "route":"webvpn","revision":pending["routes"][1]["revision"],"answer":"synthetic-answer-7"
-    }]});
-    let done = mcp(&ctx, "ubaa_auth_interactive_submit", answer)
-        .await
-        .unwrap();
-    assert_eq!(done["registered"], true);
-    assert_eq!(app.slots("a"), (true, true));
-    assert_eq!(previous, app.index());
+    .unwrap_err();
     assert!(
+        err.auth_required
+            && err
+                .message
+                .contains("auth login --for-operation finance.incomes")
+    );
+    assert!(!err.message.contains("synthetic"));
+    assert_eq!(app.slots("a"), (true, false));
+    assert!(
+        app.session("a")
+            .await
+            .saved_login()
+            .await
+            .unwrap()
+            .is_some()
+    );
+    fs::remove_file(app.root.join("vpn-captcha")).unwrap();
+    let args = [
+        "auth",
+        "login",
+        "--use-saved",
+        "--for-operation",
+        "finance.incomes",
+    ];
+    let (code, result) = app.run("a", &args, b"").await;
+    assert_eq!(code, 0, "{result}");
+    assert_eq!(app.slots("a"), (true, true));
+    assert_eq!(app.index(), previous);
+    assert!(mcp(&ctx, "ubaa_user_show", json!({})).await.is_ok());
+    let after = ctx.bind_online(Binding::Read).await.unwrap();
+    assert!(!Arc::ptr_eq(&before.client, &after.client));
+    assert!(Arc::ptr_eq(
+        &after.client,
+        &ctx.bind_online(Binding::Read).await.unwrap().client
+    ));
+    assert_eq!(
         mcp(
             &ctx,
             "ubaa_auth_login",
             json!({"for_operation":"bykc.select"})
         )
         .await
-        .is_err()
+        .unwrap_err()
+        .code,
+        "invalid_params"
     );
     assert!(!app.root.join("writes").exists());
+}
+
+#[tokio::test]
+async fn 冷启动同号原地补验成功或中止都保留固定校区() {
+    use serde_json::json;
+    let app = Sandbox::new();
+    File::create(app.root.join("vpn-captcha")).unwrap();
+    let first = saved_context(&app).await;
+    mcp(
+        &first,
+        "ubaa_account_set_campus",
+        json!({"campus":"hangzhou"}),
+    )
+    .await
+    .unwrap();
+    let previous = app.index();
+    for success in [false, true] {
+        if success {
+            fs::remove_file(app.root.join("vpn-captcha")).unwrap();
+        }
+        let fresh = crate::ops::OperationContext::with_factory(app.session("a").await, |root| {
+            open_client(root, None)
+        });
+        let result = mcp(
+            &fresh,
+            "ubaa_auth_login",
+            json!({"for_operation":"ubaa_finance_incomes"}),
+        )
+        .await;
+        assert_eq!(result.is_ok(), success);
+        assert_eq!(
+            mcp(&fresh, "ubaa_account_scope", json!({})).await.unwrap()["campusPreference"],
+            "hangzhou"
+        );
+        assert_eq!(app.index(), previous);
+        assert_eq!(app.slots("a"), (true, success));
+    }
 }
 
 #[tokio::test]
@@ -813,8 +985,7 @@ async fn 校内只准备直连且配置之间不复用授权() {
     let separate = Sandbox::new();
     let isolated = separate.session("a").await;
     assert!(!isolated.can_restore());
-    let (grant, password) = isolated.saved_login().await.unwrap();
-    assert!(password.is_none() && !grant.captcha_in_chat);
+    assert!(isolated.saved_login().await.unwrap().is_none());
     separate.login("a").await;
     assert!(
         app.session("a")
@@ -822,8 +993,7 @@ async fn 校内只准备直连且配置之间不复用授权() {
             .saved_login()
             .await
             .unwrap()
-            .0
-            .auto_login
+            .is_some()
     );
 }
 
@@ -943,6 +1113,72 @@ async fn 读取预检和写入沿用同一客户端且写入未知不重试() {
     app.session("a").await.revoke().await.unwrap();
     assert!(ctx.bind_online(Binding::Read).await.is_err());
     assert!(read.session.guard().unwrap().check().is_err());
+}
+
+#[tokio::test]
+async fn 自动恢复被明确拒绝后不再提供旧密码() {
+    let app = Sandbox::new();
+    File::create(app.root.join("campus")).unwrap();
+    let ctx = saved_context(&app).await;
+    File::create(app.root.join("expired-sso")).unwrap();
+    let _ = mcp(&ctx, "ubaa_user_show", serde_json::json!({}))
+        .await
+        .unwrap_err();
+    assert_eq!(fs::read(app.root.join("login-posts")).unwrap(), b"1");
+    assert!(
+        app.session("a")
+            .await
+            .saved_login()
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let (code, _) = app.run("a", &["auth", "login", "--use-saved"], b"").await;
+    assert_eq!(code, 3);
+    assert_eq!(fs::read(app.root.join("login-posts")).unwrap(), b"1");
+}
+
+#[tokio::test]
+async fn 刷新变回普通登录页时必须等用户确认才提交() {
+    use std::io::{BufReader, Read};
+    struct Input(PathBuf, Cursor<&'static [u8]>);
+    impl Read for Input {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            // 仅在终端已看到验证码、开始读答案时变更模拟登录页，不依赖静默尝试次数。
+            File::create(&self.0)?;
+            self.1.read(buffer)
+        }
+    }
+    for (answer, submit) in [
+        (b":refresh\nn\n".as_slice(), false),
+        (b":refresh\ny\n".as_slice(), true),
+    ] {
+        let app = Sandbox::new();
+        File::create(app.root.join("campus")).unwrap();
+        let ctx = saved_context(&app).await;
+        File::create(app.root.join("captcha")).unwrap();
+        let log = Capture::default();
+        let input = Input(app.root.join("refresh-plain"), Cursor::new(answer));
+        let mut streams = Streams::new(BufReader::new(input), Capture::default(), log.clone());
+        streams.interactive = true;
+        let words = ["ubaa-cli", "--json", "auth", "login", "--use-saved"]
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        let code = run_with(words, CommandControl::default(), streams, |_| async {
+            Ok(ctx)
+        })
+        .await;
+        let prompts = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert!(prompts.contains("继续提交登录"));
+        assert_eq!(code == 0, submit);
+        let posts = app.root.join("login-posts");
+        if submit {
+            assert_eq!(fs::read(posts).unwrap(), b"1");
+        } else {
+            assert!(!posts.exists());
+        }
+    }
 }
 
 #[tokio::test]

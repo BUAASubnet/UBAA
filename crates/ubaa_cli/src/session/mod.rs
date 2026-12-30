@@ -9,7 +9,6 @@ mod state;
 mod tests;
 
 use crate::vault::{Transaction, Vault};
-pub(crate) use materials::LoginConsent;
 use state::{AccountState, Owner};
 use std::{path::PathBuf, sync::Arc};
 use ubaa_core::facade::{
@@ -133,8 +132,17 @@ impl Session {
     }
 
     pub(crate) fn same_binding(&self, other: &Self) -> bool {
-        let key = |s: &Snapshot| (s.revision, s.mail_revision, s.campus_preference);
-        self.snapshot.as_ref().map(key) == other.snapshot.as_ref().map(key)
+        match (&self.snapshot, &other.snapshot) {
+            (Some(a), Some(b)) => {
+                a.revision == b.revision
+                    && a.owner == b.owner
+                    && a.guard.retains_session() == b.guard.retains_session()
+                    && a.mail_revision == b.mail_revision
+                    && a.campus_preference == b.campus_preference
+            }
+            (None, None) => true,
+            _ => false,
+        }
     }
 
     pub(crate) async fn save_campus(
@@ -200,21 +208,13 @@ impl Session {
     }
 
     /// 只向本机认证流程提供与当前已登录账号和代次匹配的材料。
-    pub(crate) async fn saved_login(&self) -> Result<(LoginConsent, Option<SecretValue>)> {
+    pub(crate) async fn saved_login(&self) -> Result<Option<SecretValue>> {
         self.transaction(|tx, state| {
             let Some(owner) = state.active().filter(|_| state.can_restore) else {
-                return Ok((LoginConsent::default(), None));
+                return Ok(None);
             };
-            let saved = materials::credential(tx)?.filter(|value| value.username == owner.username);
-            let consent = LoginConsent {
-                remember: saved.is_some(),
-                auto_login: saved.as_ref().is_some_and(|value| value.auto_login),
-                captcha_in_chat: state.captcha_in_chat,
-            };
-            Ok((
-                consent,
-                saved.map(|value| SecretValue::new(value.password.as_str())),
-            ))
+            Ok(materials::restore(tx, &owner.username)?
+                .map(|value| SecretValue::new(value.as_str())))
         })
         .await
     }
@@ -246,11 +246,11 @@ impl Session {
     // 交互入口在 Core 内校验各路线身份，只接受这次继续操作直接返回的学号。
     pub(crate) async fn finish_interactive(
         &mut self,
-        client: &UbaaClient,
+        client: Arc<UbaaClient>,
         handle: &ubaa_core::facade::InteractiveLoginHandle,
         route: ubaa_core::facade::ConnectionMode,
         clear_previous: bool,
-        consent: LoginConsent,
+        remember_password: Option<bool>,
         password: SecretValue,
     ) -> Result<ubaa_core::facade::LoginOutcome> {
         let outcome = client
@@ -266,10 +266,10 @@ impl Session {
             .to_owned();
         let result = self
             .register_candidate(
-                client,
+                client.clone(),
                 username,
                 clear_previous,
-                consent,
+                remember_password,
                 password,
                 handle.clone(),
             )
@@ -283,10 +283,10 @@ impl Session {
 
     async fn register_candidate(
         &mut self,
-        client: &UbaaClient,
+        client: Arc<UbaaClient>,
         username: String,
         clear_previous: bool,
-        consent: LoginConsent,
+        remember_password: Option<bool>,
         password: SecretValue,
         login: InteractiveLoginHandle,
     ) -> Result<()> {
@@ -299,26 +299,56 @@ impl Session {
                 "如要切换账号并清除原账号的本机数据，请在 CLI 登录时加 --clear-previous",
             )));
         }
-        let root = self.root.clone();
+        let mut candidate = self.clone();
         let snapshot = self
             .transaction(move |tx, index| {
-                if !login.is_active() {
-                    return Err(crate::vault::Error::InvalidInput);
+                let current = || login.is_active() && (candidate.current)();
+                if !current() {
+                    return Err(crate::vault::Error::Cancelled);
                 }
                 if index
                     .active()
                     .is_some_and(|owner| !owner.username.eq_ignore_ascii_case(&username))
                 {
-                    materials::clear(tx, &root, index)?;
+                    materials::clear(tx, &candidate.root, index)?;
                 }
-                materials::register(tx, index, &username)?;
-                consent.persist(tx, index, &password)?;
-                materials::save(tx, index)?;
-                Ok(Snapshot::new(index))
+                // 仅同号、未撤销且已经允许自动登录的旧记录可沿用。新账号默认不保存。
+                let remember = match remember_password {
+                    Some(choice) => choice,
+                    None => {
+                        index.can_restore
+                            && materials::credential(tx)?
+                                .is_some_and(|value| value.permits(&username))
+                    }
+                };
+                materials::begin_activation(tx, index, &username)?;
+                let snapshot = Snapshot::new(index);
+                candidate.snapshot = Some(snapshot.clone());
+                // 持有同一个跨进程锁完成本机激活。失败时磁盘仍是 Activating，重开只做清理。
+                let activated = (|| -> Result<()> {
+                    candidate.activate(&client, tx, index)?;
+                    if !current() {
+                        return Err(Error::Conflict);
+                    }
+                    materials::persist_login(tx, index, &password, remember)?;
+                    if !current() {
+                        return Err(Error::Conflict);
+                    }
+                    index.pending = None;
+                    materials::save(tx, index)?;
+                    Ok(())
+                })();
+                if let Err(error) = activated {
+                    snapshot.guard.revoke();
+                    // 立即清理，若存储本身不可用，下次打开仍会按中断登记处理。
+                    materials::load(tx, &candidate.root)?;
+                    return Ok(Err(error));
+                }
+                Ok(Ok(snapshot))
             })
-            .await?;
+            .await??;
         self.replace_snapshot(snapshot);
-        self.activate(client).await
+        Ok(())
     }
     /// # Errors
     /// 撤销后身份变化、缺钥或文件仍在使用时停止清除。

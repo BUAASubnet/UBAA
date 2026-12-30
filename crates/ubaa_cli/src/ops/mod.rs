@@ -191,7 +191,7 @@ macro_rules! define_op {
     (@local writes_local) => { true };
     (@local) => { false };
     ($registry:ident; $(
-        $first:ident $(.$segment:ident)+, [$($word:literal),*], $summary:literal,
+        $first:ident $(.$segment:ident)+, [$($word:literal),+], $summary:literal,
         $kind:ident, $destructive:literal, $target:expr, $handler:path $(, $effect:ident)?;
     )+) => {
         $(
@@ -199,7 +199,7 @@ macro_rules! define_op {
             $registry.push(super::OpSpec {
                 id: concat!(stringify!($first), $(".", stringify!($segment)),+),
                 mcp_name: concat!("ubaa_", stringify!($first), $("_", stringify!($segment)),+),
-                cli_path: &[$($word),*],
+                cli_path: &[$($word),+],
                 summary: $summary,
                 kind: super::OpKind::$kind,
                 destructive: $destructive,
@@ -263,7 +263,7 @@ pub(crate) fn mcp_overrides() -> &'static [OpSpec] {
     })
 }
 
-/// MCP 共享业务目录，认证入口只接受无密码的类型。交互句柄只在常驻服务内有效。
+/// MCP 共享业务目录，统一认证入口仅允许本机已授权凭据。
 #[must_use]
 pub fn mcp_catalog() -> &'static [OpSpec] {
     static TOOLS: OnceLock<OpRegistry> = OnceLock::new();

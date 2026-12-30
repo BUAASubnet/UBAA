@@ -172,6 +172,10 @@ FakeBridgeAdapter featureAdapter({
       SigninCourseAttendanceKey(:final courseId) =>
         readSigninCourseAttendance?.call(courseId) ??
             client.defaultDynamicValue(key),
+      RepairListKey() ||
+      DormitoryKey() ||
+      HealthCloudKey() ||
+      IhomeConfigKey() => client.defaultDynamicValue(key),
     };
     configure?.call(client);
     return client;

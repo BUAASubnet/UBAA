@@ -188,6 +188,10 @@ Future<Object?> readLiveLocalDynamicSlot(
     case LibraryLoansKey():
     case SigninAttendanceCoursesKey():
     case SigninCourseAttendanceKey():
+    case RepairListKey():
+    case DormitoryKey():
+    case HealthCloudKey():
+    case IhomeConfigKey():
       return null;
   }
 }

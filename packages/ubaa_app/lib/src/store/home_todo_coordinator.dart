@@ -52,6 +52,8 @@ final class HomeTodoCoordinator {
   AgendaService? _agendaService;
   AgendaFailure? _agendaOpenFailure;
   int _loadsInFlight = 0;
+  int _localHydrationsInFlight = 0;
+  Completer<void>? _localHydrationSettled;
   int _projectionInput = 0;
   Future<void>? _queuedProjection;
   bool _homeVisible = false;
@@ -86,6 +88,23 @@ final class HomeTodoCoordinator {
   }
 
   void invalidateInputs() => _projectionInput++;
+
+  /// 标记一轮本地 SQLite 槽位回填开始，阻止期间的外部重算用半回填状态覆盖已有待办。
+  void beginLocalHydration() {
+    _localHydrationsInFlight++;
+    _localHydrationSettled ??= Completer<void>();
+  }
+
+  /// 本轮本地 SQLite 槽位全部同步提交完成后放行等待中的重算。
+  void endLocalHydration() {
+    if (_localHydrationsInFlight == 0) return;
+    _localHydrationsInFlight--;
+    if (_localHydrationsInFlight == 0) {
+      final done = _localHydrationSettled;
+      _localHydrationSettled = null;
+      if (done != null && !done.isCompleted) done.complete();
+    }
+  }
 
   bool _isCurrent(int epoch) {
     final session = _session();
@@ -260,6 +279,12 @@ final class HomeTodoCoordinator {
   }) async {
     final input = ++_projectionInput;
     bool isCurrent() => _isCurrent(epoch) && input == _projectionInput;
+    while (_localHydrationsInFlight > 0) {
+      final barrier = _localHydrationSettled;
+      if (barrier == null) break;
+      await barrier.future;
+      if (!isCurrent()) return;
+    }
     if (_needsAgendaStore) {
       if (_agendaOpenFailure != null && _homeTodos.value.issue == null) {
         _homeTodos.recordFailure(agendaOverlayIssue(_agendaOpenFailure!));
@@ -324,6 +349,10 @@ final class HomeTodoCoordinator {
     _queuedProjection = null;
     invalidateInputs();
     _loadsInFlight = 0;
+    _localHydrationsInFlight = 0;
+    final done = _localHydrationSettled;
+    _localHydrationSettled = null;
+    if (done != null && !done.isCompleted) done.complete();
   }
 
   void dispose() {

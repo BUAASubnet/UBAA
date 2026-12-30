@@ -5,12 +5,8 @@ import 'package:path/path.dart' as paths;
 import 'package:path_provider/path_provider.dart';
 
 enum AppInstallOutcome {
-  succeeded,
   permissionRequired,
   invalidPackage,
-  aborted,
-  incompatible,
-  storage,
   failed,
   launchedAndExit,
   openedExternal,
@@ -150,12 +146,9 @@ final class NativeAppUpdatePlatform implements AppUpdatePlatform {
           {'path': path, 'expectedVersionCode': expectedBuild},
         );
         final outcome = switch (result?['status']) {
-          'succeeded' => AppInstallOutcome.succeeded,
+          'opened_external' => AppInstallOutcome.openedExternal,
           'permission_required' => AppInstallOutcome.permissionRequired,
-          'aborted' => AppInstallOutcome.aborted,
           'invalid_package' => AppInstallOutcome.invalidPackage,
-          'incompatible' => AppInstallOutcome.incompatible,
-          'storage' => AppInstallOutcome.storage,
           _ => AppInstallOutcome.failed,
         };
         return (outcome: outcome, message: result?['message']);

@@ -156,29 +156,10 @@ impl ClientRuntime {
     /// 派生锁定路由的只读运行时，同时丢弃功能范围的服务 Cookie。
     pub(crate) fn fork_for_readonly_with_cookie_filter(
         &mut self,
-        mut retain: impl FnMut(&crate::session::StoredCookie) -> bool,
+        retain: impl FnMut(&crate::session::StoredCookie) -> bool,
     ) -> Self {
         self.set_judge_selected_course(None);
-        let mut jar = CookieJar::default();
-        self.with_jar_read(|current| {
-            jar.replace(
-                current
-                    .cookies()
-                    .iter()
-                    .filter(|cookie| retain(cookie))
-                    .cloned()
-                    .collect(),
-            );
-        });
-        Self {
-            shared: Arc::clone(&self.shared),
-            account_fence: self.account_fence.clone(),
-            ctx: RequestContext::for_read(self.ctx.use_fast_connect),
-            authentication_generation: self.authentication_generation,
-            authentication_revoked: self.authentication_revoked.clone(),
-            isolated_jar: Some(RwLock::new(jar)),
-            interactive_login_scope: None,
-        }
+        self.fork_with_cookie_filter(retain)
     }
 
     /// 派生独立 Cookie 容器，共享会话修订和关闭控制。
@@ -198,13 +179,38 @@ impl ClientRuntime {
             );
         });
         Self {
+            isolated_jar: Some(RwLock::new(jar)),
+            ..self.read_handle()
+        }
+    }
+
+    fn read_handle(&self) -> Self {
+        Self {
             shared: Arc::clone(&self.shared),
             account_fence: self.account_fence.clone(),
             ctx: RequestContext::for_read(self.ctx.use_fast_connect),
             authentication_generation: self.authentication_generation,
             authentication_revoked: self.authentication_revoked.clone(),
-            isolated_jar: Some(RwLock::new(jar)),
+            isolated_jar: None,
             interactive_login_scope: None,
+        }
+    }
+
+    /// 同一次操作的并发读取共用路线、认证代次和取消信号。
+    pub(crate) fn parallel_read(&self) -> Self {
+        let mut lane = if self.isolated_jar.is_some() {
+            self.fork_with_cookie_filter(|_| true)
+        } else {
+            self.read_handle()
+        };
+        lane.ctx.cancellation = self.ctx.cancellation.clone();
+        lane
+    }
+
+    pub(crate) fn merge_read_context(&mut self, lane: Self) {
+        self.ctx.reached_domains.extend(lane.ctx.reached_domains);
+        if lane.ctx.network_failure_domain.is_some() {
+            self.ctx.network_failure_domain = lane.ctx.network_failure_domain;
         }
     }
 

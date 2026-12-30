@@ -87,43 +87,58 @@ async fn read(runtime: &mut ClientRuntime, url: &str) -> Result<serde_json::Valu
     for attempt in 0..2 {
         let token = auth::ensure_token(runtime).await?;
         let generation = runtime.feature_state().ihome.snapshot().0;
-        let expected = runtime.url(url)?;
-        let request =
-            HttpRequest::get(&expected).with_header("Authorization", format!("Bearer {token}"));
-        let response = runtime
-            .request_with_pre_send_check(request, |r| auth::check_generation(r, generation))
-            .await?;
-        auth::check_generation(runtime, generation)?;
-        if response.final_url != expected {
-            return Err(invalid());
-        }
-        super::http::check_primary_auth(runtime, &response, &expected)?;
-        if response.status == 401 {
+        let result = read_once(runtime, url, &token, generation).await;
+        if result
+            .as_ref()
+            .is_err_and(UbaaError::is_business_authentication)
+        {
             runtime.feature_state().ihome.clear();
             if attempt == 0 {
                 continue;
             }
-            return Err(
-                super::http::http_status_error(&response, "iHome").with_business_authentication()
-            );
         }
-        if response.status == 414 {
-            return Err(UbaaError::new(
-                ErrorCode::BusinessRejected,
-                ErrorKind::Upstream,
-                false,
-                "请先使用浏览器访问i.buaa.edu.cn激活",
-            )
-            .with_diagnostic("response", "ihome_not_activated")
-            .with_response(&response.body, Some(response.status)));
-        }
-        if !(200..300).contains(&response.status) {
-            return Err(super::http::http_status_error(&response, "iHome"));
-        }
-        return parser::envelope(&crate::features::body(&response))
-            .map_err(|error| error.with_http_status(response.status));
+        return result;
     }
     Err(invalid())
+}
+
+async fn read_once(
+    runtime: &mut ClientRuntime,
+    url: &str,
+    token: &str,
+    generation: u64,
+) -> Result<serde_json::Value> {
+    let expected = runtime.url(url)?;
+    let request =
+        HttpRequest::get(&expected).with_header("Authorization", format!("Bearer {token}"));
+    let response = runtime
+        .request_with_pre_send_check(request, |r| auth::check_generation(r, generation))
+        .await?;
+    auth::check_generation(runtime, generation)?;
+    if response.final_url != expected {
+        return Err(invalid());
+    }
+    super::http::check_primary_auth(runtime, &response, &expected)?;
+    if response.status == 401 {
+        return Err(
+            super::http::http_status_error(&response, "iHome").with_business_authentication()
+        );
+    }
+    if response.status == 414 {
+        return Err(UbaaError::new(
+            ErrorCode::BusinessRejected,
+            ErrorKind::Upstream,
+            false,
+            "请先使用浏览器访问i.buaa.edu.cn激活",
+        )
+        .with_diagnostic("response", "ihome_not_activated")
+        .with_response(&response.body, Some(response.status)));
+    }
+    if !(200..300).contains(&response.status) {
+        return Err(super::http::http_status_error(&response, "iHome"));
+    }
+    parser::envelope(&crate::features::body(&response))
+        .map_err(|error| error.with_http_status(response.status))
 }
 pub(crate) async fn get_page(runtime: &mut ClientRuntime, query: &IhomeQuery) -> Result<IhomePage> {
     parser::page(&read(runtime, &page_url(query)?).await?, query.scope)
@@ -146,13 +161,32 @@ pub(crate) async fn get_detail(
     )
 }
 pub(crate) async fn get_config(runtime: &mut ClientRuntime) -> Result<IhomeConfig> {
-    let settings = read(
-        runtime,
-        &format!("{BASE}/general_set_more?key%5B%5D=fabulous&key%5B%5D=fabulous_show"),
-    )
-    .await?;
-    let types = read(runtime, &format!("{BASE}/mobile/types?type_mark=SQLB")).await?;
-    parser::config(&settings, &types)
+    let settings_url =
+        format!("{BASE}/general_set_more?key%5B%5D=fabulous&key%5B%5D=fabulous_show");
+    let types_url = format!("{BASE}/mobile/types?type_mark=SQLB");
+    for attempt in 0..2 {
+        let token = auth::ensure_token(runtime).await?;
+        let generation = runtime.feature_state().ihome.snapshot().0;
+        let mut lane = runtime.parallel_read();
+        let (settings, types) = tokio::join!(biased;
+            read_once(runtime, &settings_url, &token, generation),
+            read_once(&mut lane, &types_url, &token, generation),
+        );
+        runtime.merge_read_context(lane);
+        // 两项配置共用一次登录恢复，避免两个 401 互相清除新凭据。
+        let result = settings.and_then(|settings| parser::config(&settings, &types?));
+        if result
+            .as_ref()
+            .is_err_and(UbaaError::is_business_authentication)
+        {
+            runtime.feature_state().ihome.clear();
+            if attempt == 0 {
+                continue;
+            }
+        }
+        return result;
+    }
+    Err(invalid())
 }
 pub(crate) async fn get_notices(runtime: &mut ClientRuntime) -> Result<Vec<IhomeNotice>> {
     parser::notices(&read(runtime, &format!("{BASE}/notice")).await?)

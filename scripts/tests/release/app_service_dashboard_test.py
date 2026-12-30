@@ -216,6 +216,20 @@ class AppServiceDashboardTest(unittest.TestCase):
                 f'{label}: 存在未授权表引用 {referenced - allowed}',
             )
 
+    def test_version_and_cohort_panels_show_full_scrollable_list_without_other(self):
+        by_title = {panel['title']: panel for panel in all_panels(self.public)}
+        for title, value_col in (('版本分布', '设备'), ('用户年级', '用户')):
+            with self.subTest(panel=title):
+                panel = by_title[title]
+                self.assertEqual(panel['type'], 'table')
+                overrides = {
+                    ov['matcher']['options']: {p['id']: p['value'] for p in ov['properties']}
+                    for ov in panel['fieldConfig']['overrides']
+                }
+                self.assertEqual(overrides[value_col]['custom.cellOptions']['type'], 'gauge')
+                sql = panel['targets'][0]['rawSql']
+                self.assertNotIn("'其他'", sql)
+
     def test_no_hardcoded_dark_background(self):
         for name, dash, _, _, _ in self.dashboards:
             with self.subTest(dashboard=name):

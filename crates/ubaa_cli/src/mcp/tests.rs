@@ -61,13 +61,29 @@ async fn 未登录可查询状态并区分参数和认证错误() {
         (
             "ubaa_auth_interactive_cancel",
             json!({"session_id":"missing"}),
-            "stale",
+            "invalid_params",
+        ),
+        ("ubaa_auth_login", json!({}), "auth_required"),
+        ("ubaa_auth_reauth_ibuaa", json!({}), "auth_required"),
+        ("ubaa_auth_login", json!({"local":true}), "invalid_params"),
+        (
+            "ubaa_auth_login",
+            json!({"for_operation":"ubaa_bykc_select"}),
+            "invalid_params",
         ),
     ] {
         let error = request(&mut io, "tools/call", json!({"name":name,"arguments":args})).await;
         assert_eq!(error["isError"], true);
         assert_eq!(error["structuredContent"]["code"], expected);
         assert!(!error.to_string().contains("synthetic-only"));
+        if expected == "auth_required" && name.starts_with("ubaa_auth_") {
+            assert!(
+                error["structuredContent"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("ubaa-cli auth login")
+            );
+        }
     }
     drop(io);
     handle.await.unwrap();
@@ -164,10 +180,17 @@ async fn 操作目录与命令路径和工具列表及架构完全一致() {
         let tool = tools.iter().find(|t| t["name"] == spec.mcp_name).unwrap();
         assert_eq!(tool["inputSchema"], (spec.input_schema)());
         assert_eq!(tool["outputSchema"], (spec.output_schema)());
+        assert!(!spec.id.starts_with("auth.interactive."));
         if spec.id.starts_with("auth.") {
             let props = &tool["inputSchema"]["properties"];
             for key in [
                 "password",
+                "username",
+                "window",
+                "local",
+                "answers",
+                "use_saved",
+                "clear_previous",
                 "remember_password",
                 "auto_login",
                 "captcha_in_chat",

@@ -1,11 +1,10 @@
 mod cache;
 mod interactive;
-mod local;
-pub(super) use interactive::Entry as InteractiveLoginEntry;
 mod service;
+pub(super) use interactive::terminal_required;
 
 use super::{Empty, OpError, OpRegistry, OpSuccess, OperationContext};
-use crate::session::{Binding, LoginConsent};
+use crate::session::{Binding, Session};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -35,158 +34,136 @@ pub fn register(r: &mut OpRegistry) {
 
 pub(super) fn register_mcp(r: &mut OpRegistry) {
     define_op!(r;
-        auth.login, ["auth","login"], "在本机发起登录。勿索要密码。检查 registered，按需展示验证码图片", Auth, true, None, interactive::start;
-        auth.reauth_ibuaa, ["auth","reauth-ibuaa"], "用当前账号的本地授权重新认证 i 北航，必要时在本机输入", Auth, true, None, interactive::reauth;
-        auth.interactive.prepare, [], "开始同进程登录，替换未完成的交互。若已 registered 无需提交", Auth, true, None, interactive::start;
-        auth.interactive.refresh_captcha, [], "刷新待验证路线的图片，使用新 revision", Auth, false, None, interactive::refresh;
-        auth.interactive.submit, [], "提交用户填写的验证码，检查 registered，勿传密码", Auth, true, None, interactive::submit;
-        auth.interactive.continue, [], "切换到本地窗口继续未完成的验证", Auth, true, None, interactive::finish;
-        auth.interactive.cancel, [], "取消并释放本次登录", Auth, true, None, interactive::cancel;
+        auth.login, ["auth","login"], "用本机已授权凭据恢复当前账号，或仅补验指定只读工具所需路线。需要人工处理时请在本机终端登录", Auth, true, None, mcp_login;
+        auth.reauth_ibuaa, ["auth","reauth-ibuaa"], "用当前账号已授权的本机凭据重新认证 i 北航", Auth, true, None, mcp_reauth;
     );
 }
 
 type Context = Arc<OperationContext>;
 type Output<T> = Result<OpSuccess<T>, OpError>;
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct LoginArgs {
-    /// 统一认证账号。使用已保存凭据时可以省略。
+    /// 统一认证账号。使用已保存凭据时须省略。
     #[serde(default)]
     username: String,
     /// 统一认证密码。优先使用终端隐藏输入或 --password-stdin。
     #[serde(default)]
     password: String,
-    /// 使用本机已保存凭据。未允许自动登录时须在终端确认。
+    /// 使用当前账号在本机明确授权的已保存凭据，不可与账号或密码混用。
     #[serde(default)]
     use_saved: bool,
-    /// 在本机系统安全存储中记住密码。
+    /// 在系统安全存储中记住密码，允许同一配置的 CLI 和 MCP 自动登录。设为 false 在登录成功后删除。
     remember_password: Option<bool>,
-    /// 允许同账号自动登录。启用时同时记住密码。
-    auto_login: Option<bool>,
-    /// 允许当前账号的验证码通过 MCP 图片发送到对话。
-    captcha_in_chat: Option<bool>,
-    /// 在 Flutter 窗口中登录。已传入账号和密码时仅在需要验证码时弹窗。
-    #[serde(default)]
-    window: bool,
     /// 已登录时仅补验指定只读操作需要的路线，例如 exam.terms。
     for_operation: Option<String>,
     /// 切换账号时允许清除原账号的本机数据。
     #[serde(default)]
     clear_previous: bool,
 }
-async fn login(ctx: Context, input: LoginArgs) -> Output<LoginOutcome> {
-    let mut session = ctx.session().await?;
-    let mut prompt = ctx.login_prompt.as_ref().and_then(|p| {
-        p.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
-    });
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct McpLogin {
+    /// 仅补验指定只读工具需要的路线，例如 `ubaa_exam_terms`。不会执行原查询。
+    for_operation: Option<String>,
+}
+
+async fn mcp_login(ctx: Context, input: McpLogin) -> Output<LoginOutcome> {
+    // 现有会话可用时不消耗密码，也不重建账号或改变另一条路线。
     let target = interactive::recovery_target(input.for_operation.as_deref())?;
-    if target.is_some()
-        && (input.clear_previous
-            || input.remember_password.is_some()
-            || input.auto_login.is_some()
-            || input.captcha_in_chat.is_some())
-    {
+    if ctx.session().await?.can_restore() {
+        let bound = ctx.bind_online(Binding::Read).await?;
+        let ready = if let Some((_, target)) = target {
+            Box::pin(bound.client.auth_status_for_read(target)).await?
+        } else {
+            let status = Box::pin(bound.client.auth_status()).await?;
+            (status.readiness != LoginReadiness::NoneReady).then_some(status)
+        };
+        bound.session.transaction(|_, _| Ok(())).await?;
+        if let Some(status) = ready {
+            ctx.record_session(&bound.session);
+            return Ok(OpSuccess::new(status));
+        }
+    }
+    login(
+        ctx,
+        LoginArgs {
+            use_saved: true,
+            for_operation: input.for_operation,
+            ..LoginArgs::default()
+        },
+    )
+    .await
+}
+
+async fn saved_credentials(
+    session: &Session,
+    operation: Option<&str>,
+) -> Result<DualLoginInput, OpError> {
+    let Some(username) = session.username().filter(|_| session.can_restore()) else {
+        return Err(interactive::terminal_required(None));
+    };
+    let password = session
+        .saved_login()
+        .await?
+        .ok_or_else(|| interactive::terminal_required(operation))?;
+    Ok(DualLoginInput {
+        username: username.to_owned(),
+        password,
+    })
+}
+
+async fn mcp_reauth(ctx: Context, _: Empty) -> Output<()> {
+    let credentials = saved_credentials(&ctx.session().await?, None).await?;
+    let bound = ctx.bind_online(Binding::Read).await?;
+    let result = reauthenticate(&bound, credentials).await?;
+    ctx.record_session(&bound.session);
+    Ok(result)
+}
+
+async fn login(ctx: Context, input: LoginArgs) -> Output<LoginOutcome> {
+    let target = interactive::recovery_target(input.for_operation.as_deref())?;
+    if target.is_some() && (input.clear_previous || input.remember_password.is_some()) {
         return Err(OpError::invalid(
             "补验时不能切换账号或修改授权，请单独运行 auth login",
         ));
     }
-    if target.is_some() && !session.can_restore() {
-        return Err(UbaaError::authentication_required("请先登录，再补验所需路线").into());
-    }
-    let clear_previous = input.clear_previous;
-    let mut window = input.window.then(local::Window::default);
-    let (credentials, consent) = if let Some(dialog) = &mut window
-        && !input.use_saved
-        && input.username.is_empty()
-        && input.password.is_empty()
-    {
-        if clear_previous
-            || input.remember_password.is_some()
-            || input.auto_login.is_some()
-            || input.captcha_in_chat.is_some()
-        {
-            return Err(OpError::invalid(
-                "窗口登录请在窗口内选择授权，切换账号请在终端确认",
-            ));
+    let mut session = ctx.session().await?;
+    let credentials = if input.use_saved {
+        if !input.password.is_empty() || !input.username.is_empty() {
+            return Err(OpError::invalid("使用已保存凭据时不能同时传入账号或密码"));
         }
-        dialog.credentials(&session, true, target.is_some()).await?
+        saved_credentials(&session, target.map(|(id, _)| id)).await?
     } else {
-        input.credentials(&session, &mut prompt).await?
+        let username = input.username.trim();
+        if username.is_empty() || input.password.is_empty() {
+            return Err(OpError::invalid("用户名和密码不能为空"));
+        }
+        DualLoginInput {
+            username: username.to_owned(),
+            password: SecretValue::new(input.password),
+        }
     };
+    if target.is_some()
+        && (!session.can_restore() || session.username() != Some(&credentials.username))
+    {
+        return Err(interactive::terminal_required(None));
+    }
+    let prompt = ctx.login_prompt.as_ref().and_then(|p| {
+        p.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    });
     let request = interactive::LoginRequest {
         credentials,
-        consent,
+        remember_password: input.remember_password,
         target,
-        clear_previous,
+        clear_previous: input.clear_previous,
     };
-    let outcome = Box::pin(interactive::terminal(
-        &ctx,
-        &mut session,
-        request,
-        prompt,
-        window,
-    ))
-    .await?;
+    let outcome = Box::pin(request.run(&ctx, &mut session, prompt)).await?;
     ctx.record_session(&session);
     Ok(OpSuccess::new(outcome))
-}
-
-impl LoginArgs {
-    async fn credentials(
-        self,
-        session: &crate::session::Session,
-        prompt: &mut Option<crate::input::LoginPrompt>,
-    ) -> Result<(DualLoginInput, LoginConsent), OpError> {
-        let (username, password, saved) = if self.use_saved {
-            if !self.password.is_empty() {
-                return Err(OpError::invalid("使用已保存凭据时不能同时传入密码"));
-            }
-            let (saved, password) = session.saved_login().await?;
-            let missing =
-                || UbaaError::authentication_required("当前账号没有已保存凭据，请在本机登录");
-            let name = session.username().ok_or_else(missing)?;
-            if !self.username.is_empty() && self.username.trim() != name {
-                return Err(OpError::invalid("指定账号与已保存账号不符"));
-            }
-            let password = password.ok_or_else(missing)?;
-            if !saved.auto_login {
-                let terminal = prompt.take().ok_or_else(|| {
-                    UbaaError::authentication_required("请在本机终端确认使用已保存的密码")
-                })?;
-                *prompt = Some(terminal.confirm_saved(name).await?);
-            }
-            (name.to_owned(), password, saved)
-        } else {
-            if self.username.trim().is_empty() || self.password.is_empty() {
-                return Err(OpError::invalid("用户名和密码不能为空"));
-            }
-            let username = self.username.trim();
-            let existing = if session.username() == Some(username) {
-                session.saved_login().await?.0
-            } else {
-                LoginConsent::default()
-            };
-            (
-                username.to_owned(),
-                SecretValue::new(self.password),
-                existing,
-            )
-        };
-        if self.remember_password == Some(false) && self.auto_login == Some(true) {
-            return Err(OpError::invalid("自动登录需要记住密码"));
-        }
-        let auto_login =
-            self.remember_password != Some(false) && self.auto_login.unwrap_or(saved.auto_login);
-        let consent = LoginConsent {
-            remember: auto_login || self.remember_password.unwrap_or(saved.remember),
-            auto_login,
-            captcha_in_chat: self.captcha_in_chat.unwrap_or(saved.captcha_in_chat),
-        };
-        Ok((DualLoginInput { username, password }, consent))
-    }
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -225,7 +202,6 @@ struct Logout {
 async fn logout(ctx: Context, input: Logout) -> Output<()> {
     let mut session = ctx.session().await?;
     let logout = session.revoke().await?;
-    ctx.interactive().clear();
     let client = ctx.client()?;
     let _lease = session.listen(client.clone(), false);
     let cleanup = logout.prepare(&client).await;
@@ -266,6 +242,9 @@ async fn reauthenticate(bound: &super::BoundClient, credentials: DualLoginInput)
     }))
     .await;
     if let Err(error) = result {
+        if error.is_captcha_required() {
+            return Err(terminal_required(None));
+        }
         return Err(rejection(&bound.session, &credentials, error).await);
     }
     Ok(OpSuccess::new(()))

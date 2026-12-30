@@ -102,7 +102,7 @@ pub(crate) async fn cancel_order(
     let root = serde_json::from_slice::<Value>(&response.body)
         .ok()
         .and_then(|value| value.as_object().cloned())
-        .ok_or_else(&unknown)?;
+        .ok_or_else(unknown)?;
     if root.get("code").and_then(strict_i32_value) != Some(200) {
         return Err(unknown());
     }

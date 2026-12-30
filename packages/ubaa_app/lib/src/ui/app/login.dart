@@ -15,25 +15,6 @@ import '../common/error_card.dart'
         uiDiagnosticsGuidance,
         uiShowDiagnosticsDialog;
 
-part 'command_login.dart';
-
-InputDecoration _passwordDecoration({
-  required bool hidden,
-  required VoidCallback? toggle,
-  bool saved = false,
-}) => InputDecoration(
-  labelText: '密码',
-  hintText: saved ? '留空使用已保存的密码' : null,
-  floatingLabelBehavior: saved ? FloatingLabelBehavior.always : null,
-  suffixIcon: IconButton(
-    tooltip: hidden ? '显示密码' : '隐藏密码',
-    onPressed: toggle,
-    icon: Icon(
-      hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-    ),
-  ),
-);
-
 /// 登录表单。状态由应用协调器持有，组件本身不保存密码。
 class UbaaLoginView extends StatefulWidget {
   const UbaaLoginView({
@@ -230,14 +211,22 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
                               AutofillHints.password,
                             ],
                             textInputAction: TextInputAction.done,
-                            decoration: _passwordDecoration(
-                              hidden: _obscurePassword,
-                              toggle: widget.isLoading
-                                  ? null
-                                  : () => setState(
-                                      () =>
-                                          _obscurePassword = !_obscurePassword,
-                                    ),
+                            decoration: InputDecoration(
+                              labelText: '密码',
+                              suffixIcon: IconButton(
+                                tooltip: _obscurePassword ? '显示密码' : '隐藏密码',
+                                onPressed: widget.isLoading
+                                    ? null
+                                    : () => setState(
+                                        () => _obscurePassword =
+                                            !_obscurePassword,
+                                      ),
+                                icon: Icon(
+                                  _obscurePassword
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                ),
+                              ),
                             ),
                             onChanged: widget.onPasswordChanged,
                             onSubmitted: (_) => _submitFromKeyboard(),

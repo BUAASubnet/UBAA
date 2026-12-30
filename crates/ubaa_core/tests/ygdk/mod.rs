@@ -59,7 +59,7 @@ fn 概览统计和学期请求失败仍按冻结实现返回基础数据() {
 }
 
 #[test]
-fn 阳光打卡写链按冻结顺序完成登录概览上传和提交() {
+fn 阳光打卡登录后分两轮读取概览再上传和提交() {
     let root = std::env::temp_dir().join(format!("ubaa-ygdk-write-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
@@ -100,9 +100,9 @@ fn 阳光打卡写链按冻结顺序完成登录概览上传和提交() {
             "/uc/api/oauth/index",
             "/api/Front/Clockin/User/campusAppLogin",
             "/api/Front/Clockin/Classify/getList",
+            "/api/Front/Clockin/Term/get",
             "/api/Front/Clockin/Item/getList",
             "/api/Front/Clockin/Clockin/getCount",
-            "/api/Front/Clockin/Term/get",
             "/api/Front/Upload/File/post",
             "/api/Front/Clockin/Clockin/clockin",
         ]

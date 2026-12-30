@@ -9,6 +9,7 @@ class _Documents extends StatefulWidget {
     super.key,
     required this.service,
     required this.scans,
+    required this.active,
     required this.pickFiles,
     required this.pickFolder,
     required this.previewPdf,
@@ -17,6 +18,7 @@ class _Documents extends StatefulWidget {
   });
   final CloudPrintService service;
   final bool scans;
+  final bool active;
   final Future<List<PrintSource>> Function()? pickFiles;
   final Future<PrintDownloadFolder?> Function(bool Function())? pickFolder;
   final PrintPdfPreview? previewPdf;
@@ -98,12 +100,6 @@ class _DocumentsState extends State<_Documents> {
       }
       onBusy(false);
     }
-  }
-
-  @override
-  void deactivate() {
-    UiUtilitySyncScope.publish(context, _cloudPrintSyncKey, null);
-    super.deactivate();
   }
 
   @override
@@ -286,7 +282,7 @@ class _DocumentsState extends State<_Documents> {
   @override
   Widget build(BuildContext context) {
     final hasScope = UiUtilitySyncScope.hasScope(context);
-    if (hasScope) {
+    if (hasScope && widget.active) {
       UiUtilitySyncScope.publish(
         context,
         _cloudPrintSyncKey,

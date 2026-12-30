@@ -5,7 +5,7 @@ use ubaa_core::facade::{MailBindingStatus, UbaaClient};
 use zeroize::Zeroizing;
 
 #[derive(serde::Deserialize, serde::Serialize)]
-struct Credential {
+pub(super) struct Credential {
     email: String,
     password: Zeroizing<String>,
     #[serde(default)]
@@ -32,19 +32,28 @@ fn advance(
     super::materials::save(tx, state)
 }
 
+pub(super) fn read_mail(
+    tx: &crate::vault::Transaction<'_>,
+    state: &AccountState,
+) -> crate::vault::Result<Option<Credential>> {
+    tx.read(&key(state)?)?
+        .map(|raw| serde_json::from_str(&raw).map_err(|_| Error::Unavailable))
+        .transpose()
+}
+
+pub(super) fn bind_mail(client: &UbaaClient, saved: Option<Credential>) -> Result<()> {
+    if let Some(saved) = saved {
+        client.set_mail_credential(saved.email, saved.password, saved.aliases)?;
+    }
+    Ok(())
+}
+
 impl Session {
     pub(super) async fn restore_mail(&self, client: &UbaaClient) -> Result<()> {
-        let saved: Option<Credential> = self
-            .transaction(|tx, state| {
-                tx.read(&key(state)?)?
-                    .map(|raw| serde_json::from_str(&raw).map_err(|_| Error::Unavailable))
-                    .transpose()
-            })
-            .await?;
-        if let Some(saved) = saved {
-            client.set_mail_credential(saved.email, saved.password, saved.aliases)?;
-        }
-        Ok(())
+        bind_mail(
+            client,
+            self.transaction(|tx, state| read_mail(tx, state)).await?,
+        )
     }
 
     /// 保存 Core 核验后的别名，保留当前邮箱的专用密码。

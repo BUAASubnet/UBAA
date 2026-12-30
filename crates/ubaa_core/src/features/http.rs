@@ -343,7 +343,7 @@ fn safe_feature_url(value: &str) -> String {
     crate::logging::safe_url(value)
 }
 
-fn resolve_feature_redirect(
+pub(super) fn resolve_feature_redirect(
     current: &str,
     location: &str,
     mode: crate::domain::ConnectionMode,

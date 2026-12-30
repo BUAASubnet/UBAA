@@ -30,17 +30,23 @@ async fn questions_are_standalone_and_forward_custom_answers() {
         )
     };
     let mixed = tools.batch(&turn.ctx, vec![ask("并发"), ask("并发")]).await;
-    assert!(mixed.iter().all(|output| output.status == Status::Error));
+    assert!(
+        mixed
+            .iter()
+            .all(|executed| executed.output.status == Status::Error)
+    );
     let invalid = tool(
         "ask_user",
         json!({"question":"重复","options":["沙河", " 沙河"]}),
     );
     assert_eq!(
-        tools.batch(&turn.ctx, vec![invalid]).await[0].status,
+        tools.batch(&turn.ctx, vec![invalid]).await[0].output.status,
         Status::Error
     );
     assert_eq!(
-        tools.batch(&turn.ctx, vec![ask("跳过")]).await[0].status,
+        tools.batch(&turn.ctx, vec![ask("跳过")]).await[0]
+            .output
+            .status,
         Status::Declined
     );
     let private = tools.batch(&turn.ctx, vec![ask("自定义")]).await;
@@ -312,10 +318,10 @@ async fn overlapping_refs_share_effect() {
     let refs = [0, 1].map(|index| result[index]["data"]["items"][0]["ref"].clone());
     assert_ne!(refs[0], refs[1]);
     let first = tools.batch(&turn.ctx, vec![reserve(&refs[0])]).await;
-    assert_eq!(first[0].status, Status::Ok);
+    assert_eq!(first[0].output.status, Status::Ok);
     let repeated = tools.batch(&turn.ctx, vec![reserve(&refs[1])]).await;
     assert_eq!(
-        repeated[0].error.as_ref().unwrap().code,
+        repeated[0].output.error.as_ref().unwrap().code,
         ErrorCode::Ineligible
     );
     assert_eq!(log.lock().unwrap().len(), 1);
@@ -356,7 +362,7 @@ async fn unknown_allowance_is_not_renewable_and_dates_are_local() {
         )
         .await;
     assert_eq!(
-        denied[0].error.as_ref().unwrap().code,
+        denied[0].output.error.as_ref().unwrap().code,
         ErrorCode::Ineligible
     );
 }

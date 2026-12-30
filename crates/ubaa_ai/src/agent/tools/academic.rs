@@ -19,6 +19,10 @@ struct AcademicFilter {
     scope: String,
     term: Option<String>,
     fit_free: Option<bool>,
+    #[serde(default)]
+    all_terms: bool,
+    #[serde(rename = "summary_only", default)]
+    _summary_only: bool,
     #[serde(rename = "query")]
     _query: Option<String>,
     #[serde(rename = "page")]
@@ -28,6 +32,7 @@ struct AcademicFilter {
 }
 const SCOPES: &[&str] = &[
     "courses",
+    "grades",
     "boya_available",
     "boya_enrolled",
     "boya_progress",
@@ -39,8 +44,13 @@ impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "academic_query".try_into().unwrap(),
-            "查询课程、iClass 考勤课程列表、博雅可选课、已选课、进度和评教。scope=attendance 可按 term（学期代码）筛选并配合 item_detail 查看课程考勤统计与明细；博雅可选课用 fit_free 仅保留空闲时段，完整详情用 item_detail。",
-            json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"string","enum":SCOPES},"term":{"type":"string","description":"可选，仅用于 scope=attendance 的学期代码，留空查当前学期"},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"fit_free":{"type":"boolean"}}}),
+            "查课程、博雅可选/已选/进度、评教。fit_free仅筛空闲博雅可选课。attendance查iClass考勤，term填学期代码，默认本学期。item_detail查考勤统计明细或博雅详情。grades查成绩、学分、绩点，query筛课程，term填代码或名称。仅grades可传all_terms=true查全部学期（不传term）、summary_only=true只看统计含分学期。",
+            json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{
+                "scope":{"type":"string","enum":SCOPES},"term":{"type":"string"},"query":{"type":"string"},
+                "page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},
+                "fit_free":{"type":"boolean"},"all_terms":{"type":"boolean"},
+                "summary_only":{"type":"boolean"}
+            }}),
         )
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
@@ -61,18 +71,34 @@ impl ToolHandler for Read {
                 "研究生账号没有博雅课程",
             ));
         }
-        if query.fit_free.is_some() && scope != "boya_available" {
-            return Err(super::invalid_arg("fit_free 仅用于 boya_available"));
-        }
-        if query.term.is_some() && scope != "attendance" {
-            return Err(super::invalid_arg("term 仅用于 attendance"));
-        }
         if query
             .term
             .as_deref()
             .is_some_and(|term| term.trim().is_empty())
         {
             return Err(super::invalid_arg("term 不能为空"));
+        }
+        if scope == "grades" {
+            if query.all_terms && query.term.is_some() {
+                return Err(super::invalid_arg("term 不能与 all_terms=true 同时使用"));
+            }
+            if args.get("fit_free").is_some() || args.get("query").is_some_and(Value::is_null) {
+                return Err(super::invalid_arg(
+                    "成绩查询不支持 fit_free，query 须为字符串",
+                ));
+            }
+            return Ok(plan(args, vec![], "查询成绩与学分"));
+        }
+        if args.get("all_terms").is_some() || args.get("summary_only").is_some() {
+            return Err(super::invalid_arg(
+                "all_terms 和 summary_only 仅用于 grades",
+            ));
+        }
+        if query.fit_free.is_some() && scope != "boya_available" {
+            return Err(super::invalid_arg("fit_free 仅用于 boya_available"));
+        }
+        if query.term.is_some() && scope != "attendance" {
+            return Err(super::invalid_arg("term 仅用于 attendance 或 grades"));
         }
         let mut result = plan(args, vec![], academic_fields(scope)?.0);
         result.summary = if query.fit_free == Some(true) {
@@ -89,6 +115,9 @@ impl ToolHandler for Read {
         Box::pin(async move {
             let args = &call.arguments;
             let scope = args["scope"].as_str().ok_or_else(invalid)?;
+            if scope == "grades" {
+                return super::grades::read(call).await;
+            }
             let data = call
                 .context
                 .read_academic(AcademicRequest {
@@ -203,7 +232,7 @@ impl ToolHandler for Write {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "academic_action".try_into().unwrap(),
-            "按查询引用办理博雅选退课、签到签退或一键评教。boya_select 须传 academic_query(scope=boya_available) 的引用；boya_drop/boya_signin/boya_signout 须传 scope=boya_enrolled 的引用；submit_evaluation 须传 scope=evaluations 且 eligible=true 的引用（批量评教用 target_refs），按应用默认好评方案直接提交且不可撤回，不支持自定义分数或评语。",
+            "用academic_query引用。选博雅取boya_available，退课/签到/签退取boya_enrolled。评教取evaluations中eligible=true，批量用target_refs。默认好评，直接提交不可撤回，不能自定分数评语。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":ACTIONS},"target_ref":{"type":"string"},"target_refs":{"type":"array","minItems":1,"items":{"type":"string"}}}}),
         )
     }

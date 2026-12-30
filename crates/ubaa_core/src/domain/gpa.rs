@@ -134,8 +134,9 @@ pub fn combine_graduate_statistics(terms: &[GradeStatistics]) -> GradeStatistics
             result.average_credits += term.average_credits;
         }
     }
-    result.gpa = (result.gpa_credits > 0.0).then(|| points / result.gpa_credits);
-    result.average_score = (result.average_credits > 0.0).then(|| scores / result.average_credits);
+    result.gpa = (result.gpa_credits > 0.0).then_some(points / result.gpa_credits);
+    result.average_score =
+        (result.average_credits > 0.0).then_some(scores / result.average_credits);
     result
 }
 

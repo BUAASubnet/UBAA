@@ -100,15 +100,9 @@ class AiCapabilityTags extends StatelessWidget {
 }
 
 class AiProbeDetails extends StatelessWidget {
-  const AiProbeDetails({
-    required this.record,
-    this.report,
-    this.saveBeforeTest = false,
-    super.key,
-  });
+  const AiProbeDetails({required this.record, this.report, super.key});
   final AiProbeRecord record;
   final AiCapabilities? report;
-  final bool saveBeforeTest;
 
   @override
   Widget build(BuildContext context) {
@@ -141,7 +135,6 @@ class AiProbeDetails extends StatelessWidget {
                 if (record.nonStreaming) '已切换为普通模式，回答会一次显示。',
                 ?report?.streamIssue,
                 ?report?.toolIssue,
-                if (saveBeforeTest) '连接已修改。请保存后重新测试，以便记住本次连接的能力。',
               ])
                 Padding(
                   padding: const EdgeInsets.only(top: 8),

@@ -747,6 +747,7 @@ class _UnifiedUpdateDialogState extends State<_UnifiedUpdateDialog> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final notes = state.update?.releaseNotes?.trim();
+    final fallbackUrl = state.update?.url ?? _downloadPageUrl;
     return AlertDialog(
       key: const ValueKey('update-ready-dialog'),
       icon: Icon(Icons.check_circle_outline, color: colors.primary),
@@ -769,6 +770,17 @@ class _UnifiedUpdateDialogState extends State<_UnifiedUpdateDialog> {
               ),
             ),
           ],
+          const SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: () =>
+                  unawaited(widget.controls.onOpenExternalUrl(fallbackUrl)),
+              icon: const Icon(Icons.open_in_new, size: 16),
+              label: const Text('浏览器手动下载'),
+            ),
+          ),
         ],
       ),
       actions: [

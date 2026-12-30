@@ -67,7 +67,12 @@ impl Peer {
         let result = &reply["result"];
         assert!(result["capabilities"]["tools"].is_object());
         let instructions = result["instructions"].as_str().unwrap();
-        assert_ne!(instructions.trim(), "");
+        assert!(
+            instructions.contains("Code Mode") && instructions.contains("structuredContent.data")
+        );
+        assert!(
+            instructions.contains("ubaa-cli auth login") && !instructions.contains("session_id")
+        );
         instructions.to_owned()
     }
 
@@ -98,6 +103,7 @@ impl Peer {
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
             assert!(names.insert(name));
+            assert!(!name.starts_with("ubaa_auth_interactive_"));
             let spec = ubaa_cli::ops::find_by_mcp_name(name).unwrap();
             let entry = schema["mcpOverrides"]
                 .as_array()
@@ -117,43 +123,43 @@ impl Peer {
     }
     fn login(&mut self) {
         let login = self.call("ubaa_auth_login", &json!({}));
-        assert_eq!(login["registered"], true);
-        assert_eq!(login["session_id"], Value::Null);
+        assert_ne!(login["readiness"], "none_ready");
+        assert!(
+            login["routes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["state"] == "ready")
+        );
+        assert!(login.get("session_id").is_none());
     }
     fn captcha(&mut self) {
-        use base64::{Engine, engine::general_purpose::STANDARD};
         let reply = self.request(
             "tools/call",
-            json!({"name":"ubaa_auth_login","arguments":{}}),
+            json!({"name":"ubaa_auth_login","arguments":{"for_operation":"ubaa_finance_incomes"}}),
         );
         let result = &reply["result"];
-        let data = &result["structuredContent"]["data"];
-        assert_eq!(data["required_route"], "webvpn");
-        assert_eq!(data["registered"], false);
-        let route = &data["routes"][1];
-        assert_eq!(route["image_index"], 0);
-        let content = result["content"].as_array().unwrap();
-        let images: Vec<_> = content
-            .iter()
-            .filter(|block| block["type"] == "image")
-            .collect();
-        assert_eq!(images.len(), 1);
-        assert_eq!(images[0]["mimeType"], "image/png");
-        let encoded = images[0]["data"].as_str().unwrap();
-        let bytes = STANDARD.decode(encoded).unwrap();
-        assert!(image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).is_ok());
-        assert!(!data.to_string().contains(encoded));
+        assert_eq!(result["isError"], true);
+        let error = &result["structuredContent"];
+        assert_eq!(error["code"], "auth_required");
+        assert!(!error["retryable"].as_bool().unwrap());
         assert!(
-            content
-                .iter()
-                .filter(|block| block["type"] == "text")
-                .all(|b| !b.to_string().contains(encoded))
+            error["message"]
+                .as_str()
+                .unwrap()
+                .contains("ubaa-cli auth login --for-operation finance.incomes")
         );
-        let done=self.call("ubaa_auth_interactive_submit",&json!({
-            "session_id":data["session_id"], "answers":[{"route":"webvpn","revision":route["revision"],"answer":"synthetic-answer-7"}]
-        }));
-        assert_eq!(done["registered"], true);
-        assert!(!done.to_string().contains("synthetic-"));
+        assert!(
+            result["content"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|block| block["type"] == "text")
+        );
+        for secret in ["synthetic-", "session_id", "image/png", ".png", "answers"] {
+            assert!(!reply.to_string().contains(secret));
+        }
+        assert_eq!(self.call("ubaa_auth_status", &json!({}))["logged_in"], true);
     }
     async fn lifecycle(&mut self) {
         self.list();
@@ -260,6 +266,13 @@ fn check(mode: &str) -> String {
         "captcha" => peer.captcha(),
         "stateless" => {
             peer.list();
+            let missing = peer.error("ubaa_auth_login", &json!({}), "auth_required");
+            assert!(
+                missing["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("ubaa-cli auth login")
+            );
             assert_eq!(
                 peer.call("ubaa_auth_status", &json!({}))["logged_in"],
                 false

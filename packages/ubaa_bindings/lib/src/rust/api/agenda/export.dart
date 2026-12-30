@@ -39,14 +39,17 @@ class BridgeAgendaExport {
 class BridgeAgendaExportOptions {
   final BridgeAgendaQuery query;
   final bool includeCompleted;
+  final bool deadlinesAsEvents;
 
   const BridgeAgendaExportOptions({
     required this.query,
     required this.includeCompleted,
+    required this.deadlinesAsEvents,
   });
 
   @override
-  int get hashCode => query.hashCode ^ includeCompleted.hashCode;
+  int get hashCode =>
+      query.hashCode ^ includeCompleted.hashCode ^ deadlinesAsEvents.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -54,5 +57,6 @@ class BridgeAgendaExportOptions {
       other is BridgeAgendaExportOptions &&
           runtimeType == other.runtimeType &&
           query == other.query &&
-          includeCompleted == other.includeCompleted;
+          includeCompleted == other.includeCompleted &&
+          deadlinesAsEvents == other.deadlinesAsEvents;
 }

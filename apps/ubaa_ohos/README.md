@@ -7,8 +7,8 @@
 ## 固定基线
 
 - 仓库：<https://gitcode.com/CPF-Flutter/flutter_flutter.git>
-- tag：`3.44.9+ohos-1.0.0`（精确提交见 `../../scripts/tools/versions.env`）
-- Dart：`3.12.2`
+- tag：`3.47.9+ohos-1.0.0`（精确提交见 `../../scripts/tools/versions.env`）
+- Dart：`3.13.7`
 - 目标架构：`ohos-arm64`
 - 构建与目标 API：OpenHarmony API 26
 
@@ -56,7 +56,7 @@ HUKS 凭据库与遥测发送器也只在这里组合，不能把平台细节下
 
 ```sh
 cd apps/ubaa_ohos
-UBAA_OHOS_FLUTTER_HOME=/absolute/path/to/flutter-ohos-3.44.9 \
+UBAA_OHOS_FLUTTER_HOME=/absolute/path/to/flutter-ohos-3.47.9 \
 UBAA_DEVECO_HOME=/absolute/path/to/DevEco-Studio.app/Contents \
 ./scripts/check-toolchain.sh
 ```
@@ -67,7 +67,7 @@ commit/tag、DevEco/CLI 26、SDK API 26、native SDK、Node、`ohpm`、`hvigor`�
 
 ## Dart 测试
 
-OHOS 宿主使用独立的 `pubspec.lock`（Dart 3.12.2），必须在本目录下运行测试；
+OHOS 宿主使用独立的 `pubspec.lock`（Dart 3.13.7），必须在本目录下运行测试；
 仓库根 workspace 面向官方 Flutter 3.50+，从根运行会因语言版本不同而失败：
 
 ```sh

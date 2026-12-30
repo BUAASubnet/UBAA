@@ -110,15 +110,22 @@ impl Session {
         )?;
         Ok(())
     }
-    pub(super) async fn activate(&self, client: &UbaaClient) -> Result<()> {
-        let key = self.key().await?;
+    // 登记期间已经持有 Vault 锁，直接使用本次事务中的材料，不重新触发中断恢复。
+    pub(super) fn activate(
+        &self,
+        client: &UbaaClient,
+        tx: &mut super::Transaction<'_>,
+        state: &mut super::AccountState,
+    ) -> Result<()> {
+        let key = materials::cache_key(tx, state)?;
+        let mail = super::mail::read_mail(tx, state)?;
         if self.bound()?.existing(&self.root, "agenda")? {
             self.agenda()?.activate()?;
         }
         self.bind(client)?;
         self.bound()?.attach(&self.root, client, &key, true)?;
         self.ticket(client, Some(&key))?;
-        self.restore_mail(client).await
+        super::mail::bind_mail(client, mail)
     }
     /// 本机日程读取学校缓存时不得隐式新建空库。
     /// # Errors

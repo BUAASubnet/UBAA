@@ -21,6 +21,7 @@ final class AiProfile {
     this.protocolLocked = false,
     this.reasoningEffort = AiReasoningEffort.auto,
     this.probe,
+    this.webSearchDisabled = false,
   }) : dialectSetting = dialect;
 
   final AiProtocol protocol;
@@ -35,6 +36,33 @@ final class AiProfile {
   AiDialect get dialect => dialectSetting ?? AiDialect.auto;
   final AiReasoningEffort reasoningEffort;
   final AiProbeRecord? probe;
+  final bool webSearchDisabled;
+
+  AiProfile withWebSearchDisabled() => AiProfile(
+    id: id,
+    name: name,
+    baseUrl: baseUrl,
+    model: model,
+    apiKey: apiKey,
+    consentConfirmed: consentConfirmed,
+    dialect: dialectSetting,
+    protocol: protocol,
+    protocolLocked: protocolLocked,
+    reasoningEffort: reasoningEffort,
+    probe: probe,
+    webSearchDisabled: true,
+  );
+
+  bool _matchesConnection(AiProfile tested, AiProtocol nextProtocol) =>
+      sameAiRecipient(
+        baseUrl,
+        tested.baseUrl,
+        previous: protocol,
+        protocol: nextProtocol,
+      ) &&
+      apiKey == tested.apiKey &&
+      model == tested.model &&
+      dialect == tested.dialect;
 
   /// 保存与试连采用同一规则。只有原接收方可沿用原密钥，本机可不提供密钥。
   static String resolveKey(
@@ -85,6 +113,9 @@ final class AiProfile {
     'apiKey': apiKey,
     'protocol': (testedProtocol ?? protocol).name,
     if (protocolLocked) 'protocolLocked': true,
+    if (webSearchDisabled &&
+        (testedProtocol == null || testedProtocol == protocol))
+      'webSearchDisabled': true,
     'dialect': dialect.name,
     if (reasoningEffort != AiReasoningEffort.auto)
       'reasoningEffort': reasoningEffort.name,
@@ -132,6 +163,7 @@ final class AiProfile {
         reasoningEffort: reasoningEffort,
         consentConfirmed: value['consentConfirmed'] == true,
         probe: _probe(value['probe']),
+        webSearchDisabled: value['webSearchDisabled'] == true,
         id: id,
         name: name,
         baseUrl: baseUrl,
@@ -338,15 +370,7 @@ final class AiProfileStore {
         : current?.protocol;
     if (current == null ||
         (protocol == null && current.protocol != tested.protocol) ||
-        !sameAiRecipient(
-          current.baseUrl,
-          tested.baseUrl,
-          previous: current.protocol,
-          protocol: nextProtocol ?? tested.protocol,
-        ) ||
-        current.apiKey != tested.apiKey ||
-        current.model != tested.model ||
-        current.dialect != tested.dialect ||
+        !current._matchesConnection(tested, nextProtocol ?? tested.protocol) ||
         (current.probe == probe && current.protocol == nextProtocol)) {
       return;
     }
@@ -357,6 +381,21 @@ final class AiProfileStore {
       testedProtocol: nextProtocol,
     );
   });
+
+  Future<void> recordWebSearchDisabled(AiProfile tested) =>
+      _access((owner) async {
+        final rows = await _rows(owner);
+        final index = rows.profiles.indexWhere((p) => p.id == tested.id);
+        if (index < 0) return;
+        final current = rows.profiles[index];
+        if (current.webSearchDisabled ||
+            current.protocol != tested.protocol ||
+            !current._matchesConnection(tested, tested.protocol)) {
+          return;
+        }
+        rows.profiles[index] = current.withWebSearchDisabled();
+        await _write(rows);
+      });
 
   Future<void> save(AiProfile profile) => _access((owner) async {
     final rows = await _rows(owner);
@@ -386,6 +425,8 @@ final class AiProfileStore {
             old.apiKey != key ||
             old.dialect != dialect ||
             (old.protocol != profile.protocol && profile.probe == null));
+    final resetWebSearch =
+        resetProbe || (old != null && old.protocol != profile.protocol);
     final saved = AiProfile(
       id: old == null || changed ? _newId() : old.id,
       name: profile.name,
@@ -398,6 +439,7 @@ final class AiProfileStore {
       reasoningEffort: profile.reasoningEffort,
       consentConfirmed: profile.consentConfirmed,
       probe: resetProbe ? null : profile.probe ?? old?.probe,
+      webSearchDisabled: !resetWebSearch && (old?.webSearchDisabled ?? false),
     ).._validate();
     if (index == null) {
       profiles.insert(0, saved);

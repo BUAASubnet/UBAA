@@ -168,6 +168,11 @@ impl UbaaClient {
     /// 未绑定仓储、账号已退出或存储失败时返回稳定缓存错误。
     pub fn clear_cache(&self) -> CacheResult<()> {
         self.mail_state().bodies.clear();
+        for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+            let state = &self.state_for(mode).feature_state;
+            state.meter_catalogs.clear();
+            state.repair().clear();
+        }
         self.repository.clear()
     }
 

@@ -141,28 +141,131 @@ final class LocalSlotHydrator {
     final baseIds = requested
         .where((id) => id != CoreSlotId.homeTodos && id != CoreSlotId.courseHub)
         .toList(growable: false);
-    await Future.wait<void>([
-      for (final id in baseIds)
-        reloadOneLocalSlot(
-          client,
-          id,
-          epoch,
-          markStale: markStale,
-          allowDuringInFlight: allowDuringInFlight,
-          markStaleOnMissing: markStaleOnMissing,
-          scopeKey: id == CoreSlotId.importedSchedule ? scopeKey : null,
-        ),
-    ]);
-    if (!_isCurrent(epoch)) return;
-    final shouldUpdateTodos =
+    final touchesTodoSources =
         targets == null ||
         requested.contains(CoreSlotId.homeTodos) ||
         baseIds.any(kHomeTodoSourceSlots.contains);
+    if (touchesTodoSources) _homeTodos.beginLocalHydration();
+    var anyTodoSourceChanged = false;
+    try {
+      // 并行读完本批本地 SQLite 槽位后再在单次同步循环内统一提交，
+      // 避免前半批槽位先落地而触发残缺待办投影覆盖引导快照。
+      final reads =
+          await Future.wait<
+            ({CoreSlotId id, Object? data, String? selectedScope, bool skipped})
+          >([
+            for (final id in baseIds)
+              _readOneLocalSlot(
+                client,
+                id,
+                epoch,
+                scopeKey: id == CoreSlotId.importedSchedule ? scopeKey : null,
+              ),
+          ]);
+      if (!_isCurrent(epoch)) return;
+      for (final read in reads) {
+        if (read.skipped) continue;
+        final changed = _commitOneLocalSlot(
+          read.id,
+          read.data,
+          epoch,
+          selectedScope: read.selectedScope,
+          markStale: markStale,
+          allowDuringInFlight: allowDuringInFlight,
+          markStaleOnMissing: markStaleOnMissing,
+        );
+        if (changed && kHomeTodoSourceSlots.contains(read.id)) {
+          anyTodoSourceChanged = true;
+        }
+      }
+    } finally {
+      if (touchesTodoSources) _homeTodos.endLocalHydration();
+    }
+    if (!_isCurrent(epoch)) return;
+    final shouldUpdateTodos =
+        requested.contains(CoreSlotId.homeTodos) || anyTodoSourceChanged;
     if (shouldUpdateTodos) {
       await _homeTodos.queueProjection(client, epoch);
       if (!_isCurrent(epoch)) return;
     }
     _rebuildCourseHubSnapshot();
+  }
+
+  Future<({CoreSlotId id, Object? data, String? selectedScope, bool skipped})>
+  _readOneLocalSlot(
+    BridgeSessionClient client,
+    CoreSlotId id,
+    int epoch, {
+    String? scopeKey,
+  }) async {
+    final slot = _coreSlots[id];
+    if (slot == null ||
+        slot.isDisposed ||
+        epoch != _session().generation ||
+        id.backing != ResourceBacking.sqliteBacked) {
+      return (id: id, data: null, selectedScope: null, skipped: true);
+    }
+    final selectedScope = _scheduleImportScope;
+    final isImport = id == CoreSlotId.importedSchedule;
+    if (isImport &&
+        scopeKey != null &&
+        selectedScope != null &&
+        scopeKey != selectedScope) {
+      return (id: id, data: null, selectedScope: selectedScope, skipped: true);
+    }
+    try {
+      final data = await client.readLocalCoreSlot(
+        id,
+        scopeKey: isImport ? scopeKey ?? selectedScope : null,
+      );
+      return (id: id, data: data, selectedScope: selectedScope, skipped: false);
+    } on Object {
+      // 本地重读异常不覆盖既有有效视图。
+      return (id: id, data: null, selectedScope: selectedScope, skipped: true);
+    }
+  }
+
+  bool _commitOneLocalSlot(
+    CoreSlotId id,
+    Object? data,
+    int epoch, {
+    String? selectedScope,
+    bool markStale = false,
+    bool allowDuringInFlight = false,
+    bool markStaleOnMissing = false,
+  }) {
+    final slot = _coreSlots[id];
+    final isImport = id == CoreSlotId.importedSchedule;
+    if (slot == null ||
+        !_isCurrent(epoch) ||
+        slot.isDisposed ||
+        (isImport && selectedScope != _scheduleImportScope)) {
+      return false;
+    }
+    if (data == null) {
+      if (markStaleOnMissing && slot.value.hasData) {
+        slot.markStale();
+        return true;
+      }
+      return false;
+    }
+    if (id == CoreSlotId.spocAssignments &&
+        shouldRetainCompleteSpoc(slot.value.data, data)) {
+      return false;
+    }
+    final effectiveData = _batchData(data, allowDuringInFlight);
+    final at =
+        cachedCoreSlotTimestamp(effectiveData) ??
+        slot.value.updatedAt ??
+        _now();
+    slot.seedUntyped(
+      effectiveData,
+      fallbackUpdatedAt: at,
+      stale: markStale,
+      allowDuringInFlight: allowDuringInFlight,
+    );
+    _onCoreDataUpdated(id, effectiveData);
+    return true;
   }
 
   Future<void> reloadOneLocalSlot(
@@ -174,56 +277,17 @@ final class LocalSlotHydrator {
     bool markStaleOnMissing = false,
     String? scopeKey,
   }) async {
-    final slot = _coreSlots[id];
-    if (slot == null ||
-        slot.isDisposed ||
-        epoch != _session().generation ||
-        id.backing != ResourceBacking.sqliteBacked) {
-      return;
-    }
-    final selectedScope = _scheduleImportScope;
-    final isImport = id == CoreSlotId.importedSchedule;
-    if (isImport &&
-        scopeKey != null &&
-        selectedScope != null &&
-        scopeKey != selectedScope) {
-      return;
-    }
-    try {
-      final data = await client.readLocalCoreSlot(
-        id,
-        scopeKey: isImport ? scopeKey ?? selectedScope : null,
-      );
-      if (!_isCurrent(epoch) ||
-          slot.isDisposed ||
-          (isImport && selectedScope != _scheduleImportScope)) {
-        return;
-      }
-      if (data == null) {
-        if (markStaleOnMissing && slot.value.hasData) {
-          slot.markStale();
-        }
-        return;
-      }
-      if (id == CoreSlotId.spocAssignments &&
-          shouldRetainCompleteSpoc(slot.value.data, data)) {
-        return;
-      }
-      final effectiveData = _batchData(data, allowDuringInFlight);
-      final at =
-          cachedCoreSlotTimestamp(effectiveData) ??
-          slot.value.updatedAt ??
-          _now();
-      slot.seedUntyped(
-        effectiveData,
-        fallbackUpdatedAt: at,
-        stale: markStale,
-        allowDuringInFlight: allowDuringInFlight,
-      );
-      _onCoreDataUpdated(id, effectiveData);
-    } on Object {
-      // 本地重读异常不覆盖既有有效视图。
-    }
+    final read = await _readOneLocalSlot(client, id, epoch, scopeKey: scopeKey);
+    if (read.skipped) return;
+    _commitOneLocalSlot(
+      read.id,
+      read.data,
+      epoch,
+      selectedScope: read.selectedScope,
+      markStale: markStale,
+      allowDuringInFlight: allowDuringInFlight,
+      markStaleOnMissing: markStaleOnMissing,
+    );
   }
 
   Future<bool> reloadOneDynamicLocalSlot(

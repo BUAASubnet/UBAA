@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/store/resource_store.dart';
 import 'package:ubaa_app/src/ui/features/ihome/view.dart';
 
 IhomeAppeal appeal(
@@ -514,6 +515,74 @@ void main() {
     expect(find.text('测试诉求'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('多页刷新并行拉取第 2..N 页且配置槽位重开命中缓存', (tester) async {
+    final store = ResourceStore();
+    addTearDown(store.dispose);
+    var configCalls = 0;
+    final page2Refresh = Completer<ReadResult<IhomePage>>();
+    var page3StartedBeforePage2Done = false;
+    var refreshStarted = false;
+    final service = _ConfigCountingService(onConfig: () => configCalls++)
+      ..load = (q) async {
+        if (refreshStarted && q.page == 2) return page2Refresh.future;
+        if (refreshStarted && q.page == 3) {
+          page3StartedBeforePage2Done = !page2Refresh.isCompleted;
+        }
+        return page(
+          q.page,
+          current: q.page,
+          lastPage: 3,
+          content: '诉求 ${q.page}',
+        );
+      };
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.macOS),
+        home: Scaffold(
+          body: IhomeView(service: service, store: store, scopeKey: 'acct-1'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(configCalls, 1);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -1000));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, 1000));
+    await tester.pumpAndSettle();
+    refreshStarted = true;
+    await tester.tap(find.byTooltip('刷新'));
+    await tester.pump();
+    await tester.pump();
+    expect(page3StartedBeforePage2Done, isTrue);
+    page2Refresh.complete(page(2, current: 2, lastPage: 3, content: '诉求 2'));
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.macOS),
+        home: Scaffold(
+          body: IhomeView(service: service, store: store, scopeKey: 'acct-1'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(configCalls, 1);
+  });
+}
+
+class _ConfigCountingService extends Service {
+  _ConfigCountingService({required this.onConfig});
+  final VoidCallback onConfig;
+
+  @override
+  Future<ReadResult<IhomeConfig>> config() {
+    onConfig();
+    return super.config();
+  }
 }
 
 String? Function() _mockClipboard() {

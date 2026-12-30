@@ -92,6 +92,8 @@ final class HostFeatureAccess {
     _bindings,
     () => _inputs().agendaFileSaver,
     systemCalendar: () => _systemCalendar.access,
+    reminder: () => widgetReminder.value.settings,
+    reminderListenable: widgetReminder,
   );
   late final SystemCalendarSyncCoordinator _systemCalendar =
       SystemCalendarSyncCoordinator(

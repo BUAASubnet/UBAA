@@ -7,20 +7,6 @@ if invokedAsCommand || commandArguments.first == "--command" {
   runCommand(invokedAsCommand: invokedAsCommand)
 }
 
-// 只有同包 CLI 可以唤起验证窗口。窗口不访问图形端的角色目录和锁。
-let commandAuth = commandArguments.first == "--cli-auth"
-if commandAuth {
-  var path = [CChar](repeating: 0, count: 4096)
-  let length = UInt32(path.count)
-  guard commandArguments.count == 1,
-        proc_pidpath(getppid(), &path, length) > 0,
-        let executable = Bundle.main.executableURL else { exit(7) }
-  let command = executable.resolvingSymlinksInPath().deletingLastPathComponent()
-    .appendingPathComponent("ubaa-cli")
-  guard command.path == String(cString: path) else { exit(7) }
-  exit(NSApplicationMain(CommandLine.argc, CommandLine.unsafeArgv))
-}
-
 // GUI 独占角色锁；命令消费者不参与 GUI 单实例判断。
 let user = getpwuid(geteuid())!
 let userHome = String(cString: user.pointee.pw_dir)

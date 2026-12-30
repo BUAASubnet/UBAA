@@ -5,8 +5,8 @@
 #include "flutter/generated_plugin_registrant.h"
 #include "scan_pdf_channel.h"
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project, bool auth)
-    : project_(project), auth_(auth) {}
+FlutterWindow::FlutterWindow(const flutter::DartProject& project)
+    : project_(project) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -25,11 +25,9 @@ bool FlutterWindow::OnCreate() {
   if (!flutter_controller_->engine() || !flutter_controller_->view()) {
     return false;
   }
-  if (!auth_) {
-    RegisterPlugins(flutter_controller_->engine());
-    scan_pdf_channel_ = std::make_unique<ScanPdfChannel>(
-        flutter_controller_->engine()->messenger());
-  }
+  RegisterPlugins(flutter_controller_->engine());
+  scan_pdf_channel_ = std::make_unique<ScanPdfChannel>(
+      flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {

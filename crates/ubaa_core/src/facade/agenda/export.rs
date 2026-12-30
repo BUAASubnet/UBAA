@@ -19,6 +19,7 @@ impl OfflineCache {
         agenda: &AgendaStore,
         query: &AgendaQuery,
         include_completed: bool,
+        deadlines_as_events: bool,
     ) -> CacheResult<AgendaCachedExportResult> {
         if !self.matches_agenda_account(agenda) {
             return Err(CacheError::InvalidInput);
@@ -31,6 +32,7 @@ impl OfflineCache {
                 generated_at: query.now,
                 include_hidden: query.include_hidden,
                 include_completed,
+                deadlines_as_events,
             },
             school,
         )?;

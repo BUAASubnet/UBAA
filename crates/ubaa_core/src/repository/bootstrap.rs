@@ -181,12 +181,15 @@ fn load_active_week_schedule(
     } else {
         Vec::new()
     };
-    let active_term = term_override.map(str::to_owned).or_else(|| {
-        terms
-            .iter()
-            .find(|t| t.selected)
-            .map(|t| t.item_code.clone())
-    });
+    let active_term = term_override
+        .map(str::to_owned)
+        .or_else(|| {
+            terms
+                .iter()
+                .find(|t| t.selected)
+                .map(|t| t.item_code.clone())
+        })
+        .or_else(|| terms.first().map(|t| t.item_code.clone()));
     let Some(term) = active_term else {
         return Ok((None, None, None));
     };
@@ -208,8 +211,8 @@ fn load_active_week_schedule(
         return Ok((Some(term), None, None));
     };
     let Some(current_week) = weeks.iter().find(|w| {
-        let start = chrono::NaiveDate::parse_from_str(&w.start_date, "%Y-%m-%d").ok();
-        let end = chrono::NaiveDate::parse_from_str(&w.end_date, "%Y-%m-%d").ok();
+        let start = crate::cache::parse_week_date(&w.start_date);
+        let end = crate::cache::parse_week_date(&w.end_date);
         matches!((start, end), (Some(s), Some(e)) if now.date_naive() >= s && now.date_naive() <= e)
     }) else {
         return Ok((Some(term), None, None));
@@ -596,5 +599,86 @@ mod tests {
             })
             .expect("冷启动应保留时间窗内已签到的每日课程");
         assert_eq!(signin.status_label, "已签到");
+    }
+
+    #[test]
+    fn 冷启动兼容带时间后缀的教学周起止日期与无选中标记学期回退() {
+        let dir = ubaa_test_support::test_temp_dir("ubaa_bootstrap_week_datetime").unwrap();
+        let mut repo = OfflineRepository::open(
+            &dir,
+            "0123456789abcdef0123456789abcdef",
+            CacheKey::new([7; 32]),
+            CacheLimits::default(),
+        )
+        .unwrap();
+        let term = Term {
+            item_code: "2026-2027-1".to_owned(),
+            item_name: "2026秋".to_owned(),
+            selected: false,
+            item_index: 0,
+        };
+        let week = Week {
+            term: "2026-2027-1".to_owned(),
+            name: "第17周".to_owned(),
+            serial_number: 17,
+            cur_week: false,
+            start_date: "2026-12-28 00:00:00".to_owned(),
+            end_date: "2027-01-03 00:00:00".to_owned(),
+        };
+        let mut schedule = WeeklySchedule::default();
+        schedule.arranged_list.push(CourseClass {
+            course_name: "网络存储".to_owned(),
+            course_code: "B3I002".to_owned(),
+            day_of_week: Some(2),
+            begin_time: Some("14:00".to_owned()),
+            end_time: Some("15:35".to_owned()),
+            place_name: Some("新主楼F102".to_owned()),
+            ..Default::default()
+        });
+        for (query, payload) in [
+            (CacheQuery::ScheduleTerms, CachePayload::Terms(vec![term])),
+            (
+                CacheQuery::ScheduleWeeks {
+                    term: "2026-2027-1".to_owned(),
+                },
+                CachePayload::Weeks(vec![week]),
+            ),
+            (
+                CacheQuery::ScheduleWeek {
+                    term: "2026-2027-1".to_owned(),
+                    week: 17,
+                },
+                CachePayload::Week(schedule),
+            ),
+        ] {
+            let fence = repo.begin_fence().unwrap();
+            let _ = repo
+                .commit_with_fence(
+                    &fence,
+                    &direct_scope(query),
+                    payload,
+                    crate::cache::CacheObservation {
+                        source_at: 1_798_527_000,
+                        attempted_at: 1_798_527_000,
+                    },
+                    crate::cache::CacheWriteMode::ReplaceComplete,
+                )
+                .unwrap();
+        }
+        let tuesday = FixedOffset::east_opt(8 * 3600)
+            .unwrap()
+            .with_ymd_and_hms(2026, 12, 29, 14, 55, 0)
+            .unwrap();
+        let snap = load_bootstrap_snapshot(&mut repo, None, tuesday, None).unwrap();
+        let current = snap.current_week.expect("带时间后缀的教学周应能命中当前周");
+        assert_eq!(current.serial_number, 17);
+        assert_eq!(
+            snap.week_schedule
+                .expect("命中的当前周应同步载入周课表")
+                .schedule
+                .arranged_list[0]
+                .course_name,
+            "网络存储"
+        );
     }
 }

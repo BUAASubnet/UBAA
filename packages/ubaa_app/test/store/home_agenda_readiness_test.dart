@@ -433,4 +433,129 @@ void main() {
       expect(freshStore.homeTodosReadiness.value, HomeTodosReadiness.waiting);
     }
   });
+
+  test('本地槽位回填进行中触发外部重算时等待整批提交，绝不拿半回填状态覆盖引导待办', () async {
+    final spocGate = Completer<Object?>();
+    final client = _PartialHydrationClient(spocGate);
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
+    store.setAccountScope(
+      const AccountScope(
+        academic: StudentKind.undergraduate,
+        detectedCampus: CampusArea.beijing,
+        campusPreference: CampusPreference.auto,
+      ),
+      hydrateLocal: false,
+    );
+    final service = AgendaService(client.agendaBackend!);
+    addTearDown(service.dispose);
+    await service.openAccount('fixture-user');
+    store.agendaService = service;
+
+    final examTodo = HomeTodo(
+      id: 'exam:e1',
+      feature: FeatureId.exam,
+      title: '软件系统分析与设计',
+      subtitle: '考试',
+      statusLabel: '待考试',
+      timeLabel: '明天 15:40',
+      sortTime: DateTime.utc(2026, 12, 30, 7, 40),
+    );
+    store.seedFromBootstrap(
+      sampleBootstrapData(homeTodos: [_cached, examTodo]),
+    );
+
+    final observedCounts = <int>[];
+    store.homeTodos.addListener(() {
+      if (store.homeTodos.value.data case final list?) {
+        observedCounts.add(list.length);
+      }
+    });
+
+    final hydration = store.hydrateHomeLocalCache();
+    await client.spocReadStarted.future;
+    // exams 已先返回，但整批回填尚未结束；外部触发的本地重算不得抢先用仅含 exams 的状态投影。
+    final externalRecompute = store.recomputeHomeTodosLocal();
+    await Future<void>.delayed(Duration.zero);
+    expect(client.projectedRequests, isEmpty);
+    expect(store.homeTodos.value.data, hasLength(2));
+
+    spocGate.complete(
+      const ReadResult<SpocAssignments>(
+        data: SpocAssignments(
+          termCode: '2026-2027-1',
+          termName: '2026秋',
+          assignments: [
+            SpocAssignmentSummary(
+              assignmentId: 'spoc-1',
+              courseId: 'c1',
+              title: '实践活动作业',
+              courseName: '国家安全',
+              submissionStatus: SpocSubmissionStatus.unsubmitted,
+              submissionStatusText: '未提交',
+            ),
+          ],
+        ),
+      ),
+    );
+    await Future.wait([hydration, externalRecompute]);
+
+    expect(client.projectedRequests, isNotEmpty);
+    expect(
+      client.projectedRequests.every(
+        (req) =>
+            req.exams?.hasData == true && req.spocAssignments?.hasData == true,
+      ),
+      isTrue,
+      reason: '每次投影都必须见到完整提交后的 exams 与 spocAssignments，不得出现残缺中间态',
+    );
+    expect(observedCounts, everyElement(2));
+  });
+}
+
+final class _PartialHydrationClient extends FakeBridgeSessionClient {
+  _PartialHydrationClient(this._spocGate) {
+    fakeAgendaBackend = _Agenda();
+  }
+
+  final Completer<Object?> _spocGate;
+  final Completer<void> spocReadStarted = Completer<void>();
+  final List<HomeTodoRequest> projectedRequests = <HomeTodoRequest>[];
+
+  @override
+  Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) async {
+    if (id == CoreSlotId.exams) {
+      return const ReadResult<ExamArrangement>(
+        data: ExamArrangement(
+          arranged: [Exam(courseName: '软件系统分析与设计', examDate: '2026-12-30')],
+          notArranged: [],
+        ),
+      );
+    }
+    if (id == CoreSlotId.spocAssignments) {
+      if (!spocReadStarted.isCompleted) spocReadStarted.complete();
+      return _spocGate.future;
+    }
+    return null;
+  }
+
+  @override
+  Future<HomeTodoProjection> projectHomeTodos({
+    required HomeTodoRequest request,
+  }) async {
+    projectedRequests.add(request);
+    return HomeTodoProjection([
+      if (request.spocAssignments?.hasData == true) _cached,
+      if (request.exams?.hasData == true)
+        HomeTodo(
+          id: 'exam:e1',
+          feature: FeatureId.exam,
+          title: '软件系统分析与设计',
+          subtitle: '考试',
+          statusLabel: '待考试',
+          timeLabel: '明天 15:40',
+          sortTime: DateTime.utc(2026, 12, 30, 7, 40),
+        ),
+    ]);
+  }
 }

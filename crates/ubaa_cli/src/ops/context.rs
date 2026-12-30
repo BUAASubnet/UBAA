@@ -1,12 +1,11 @@
 //! 长驻进程共享客户端，每次调用固定账号快照、期限和恢复目标。
-use super::{OpError, OpKind, OpSpec, OpSuccess, auth::InteractiveLoginEntry};
+use super::{OpError, OpKind, OpSpec, OpSuccess};
 use crate::{
     command::CommandControl,
     session::{Binding, ClientLease, Error, Session},
 };
 use serde_json::Value;
 use std::{
-    collections::HashMap,
     path::Path,
     sync::{Arc, Mutex, OnceLock},
 };
@@ -25,7 +24,6 @@ fn open_client(root: &Path) -> Result<UbaaClient, Error> {
 }
 
 type Factory = dyn Fn(&Path) -> Result<UbaaClient, Error> + Send + Sync;
-type InteractiveLoginStore = Mutex<HashMap<String, Arc<InteractiveLoginEntry>>>;
 
 #[derive(Clone)]
 pub struct BoundClient {
@@ -40,17 +38,17 @@ struct Shared {
     open: Box<Factory>,
     serial: AsyncMutex<()>,
     bound: AsyncMutex<Option<BoundClient>>,
-    interactive: InteractiveLoginStore,
 }
 
 #[derive(Clone)]
 pub struct OperationContext {
     shared: Arc<Shared>,
     current: Option<Session>,
+    // 仅在一次调用内保留本次使用的客户端，交付前检查可能尚未消费的恢复事件。
+    used_lease: OnceLock<Arc<ClientLease>>,
     delivery: Option<Arc<OnceLock<Session>>>,
     control: Option<CommandControl>,
     spec: Option<&'static OpSpec>,
-    pub(crate) captcha_images: Option<Arc<OnceLock<Vec<String>>>>,
     pub(crate) login_prompt: Option<Arc<Mutex<Option<crate::input::LoginPrompt>>>>,
 }
 
@@ -69,13 +67,12 @@ impl OperationContext {
                 open: Box::new(open),
                 serial: AsyncMutex::default(),
                 bound: AsyncMutex::default(),
-                interactive: Mutex::default(),
             }),
             current: None,
+            used_lease: OnceLock::new(),
             delivery: None,
             control: None,
             spec: None,
-            captcha_images: None,
             login_prompt: None,
         }
     }
@@ -107,37 +104,9 @@ impl OperationContext {
     pub(super) fn client(&self) -> Result<Arc<UbaaClient>, OpError> {
         Ok(Arc::new((self.shared.open)(self.root())?))
     }
-    pub(super) fn interactive(
-        &self,
-    ) -> std::sync::MutexGuard<'_, HashMap<String, Arc<InteractiveLoginEntry>>> {
-        self.shared
-            .interactive
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-    // 不让未提交的验证码和密码随常驻服务无限存活。
-    pub(super) fn hold_login(&self, id: String, entry: Arc<InteractiveLoginEntry>) {
-        self.interactive().insert(id.clone(), entry);
-        let weak = Arc::downgrade(&self.shared);
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_mins(5)).await;
-            if let Some(shared) = weak.upgrade() {
-                let entry = shared
-                    .interactive
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .remove(&id);
-                if let Some(entry) = entry {
-                    entry.cancel();
-                }
-            }
-        });
-    }
 
     async fn refresh(&self) -> Result<Session, OpError> {
         let session = self.shared.source.reopen().await?;
-        self.interactive()
-            .retain(|_, entry| entry.revision == session.revision());
         let mut cached = self.shared.bound.lock().await;
         if let Some(bound) = cached.as_ref() {
             if bound.session.same_binding(&session)
@@ -174,32 +143,21 @@ impl OperationContext {
     ) -> Result<OpSuccess, OpError> {
         let control = self.control.clone().unwrap_or_default();
         let write = matches!(spec.kind, OpKind::SchoolWrite | OpKind::MailWrite);
-        let interaction_id = if spec.id.starts_with("auth.interactive.") {
-            args.get("session_id")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        } else {
-            None
-        };
         let mut started = false;
         let result = control
             .run(async {
-                let _serial = if spec.id == "auth.interactive.cancel" {
-                    None
-                } else {
-                    Some(self.shared.serial.lock().await)
-                };
+                let _serial = self.shared.serial.lock().await;
                 let session = self.refresh().await?;
                 let ctx = Arc::new(Self {
                     shared: self.shared.clone(),
                     current: Some(session.clone()),
+                    used_lease: OnceLock::new(),
                     delivery: self.delivery.clone(),
                     control: Some(control.clone()),
                     spec: Some(spec),
-                    captcha_images: self.captcha_images.clone(),
                     login_prompt: self.login_prompt.clone(),
                 });
-                let execute = (spec.execute)(ctx, args);
+                let execute = (spec.execute)(ctx.clone(), args);
                 started = true;
                 if spec.kind == OpKind::Auth {
                     return execute.await;
@@ -211,7 +169,7 @@ impl OperationContext {
                     } else {
                         execute.await
                     };
-                if let Err(error) = session.transaction(|_, _| Ok(())).await {
+                if let Err(error) = session.check_delivery(ctx.used_lease.get()).await {
                     if write
                         && (result.is_ok() || result.as_ref().is_err_and(|e| e.outcome_unknown))
                     {
@@ -230,38 +188,48 @@ impl OperationContext {
             Err(_) if write && started => {
                 Err(UbaaError::outcome_unknown("写入中断，结果未知，请先只读核对").into())
             }
-            Err(reason) => {
-                if started
-                    && let Some(id) = interaction_id
-                    && let Some(entry) = self.interactive().remove(&id)
-                {
-                    entry.cancel();
-                }
-                Err(reason.into())
-            }
+            Err(reason) => Err(reason.into()),
         }
     }
 
     /// # Errors
     /// 未登录、代次过期或绑定所需的账号材料不可用时失败。
     pub async fn bind_online(&self, mode: Binding) -> Result<BoundClient, OpError> {
+        let bound = self.bind(mode).await?;
+        if self.current.is_some() {
+            self.used_lease.get_or_init(|| bound.lease.clone());
+        }
+        Ok(bound)
+    }
+
+    async fn bind(&self, mode: Binding) -> Result<BoundClient, OpError> {
         let session = self.session().await?;
         if !session.can_restore() {
-            return Err(UbaaError::authentication_required("请先登录").into());
+            return Err(super::auth::terminal_required(None));
         }
         let mut cached = self.shared.bound.lock().await;
         if mode != Binding::Sync
             && let Some(bound) = cached.as_mut().filter(|b| b.session.same_binding(&session))
         {
-            // 预检和提交共享 Core 持有的目标、校区偏好与邮箱代次。
-            if mode == Binding::Write && bound.mode == Binding::Read {
-                session.bind_cache(&bound.client, Binding::Write).await?;
-                bound.mode = Binding::Write;
+            // CLI 原地补验只更新会话文件。仅在发起业务前更换冲突客户端，绝不重放请求。
+            match bound.client.guard_latest_session_ownership() {
+                Ok(()) => {
+                    if mode == Binding::Write && bound.mode == Binding::Read {
+                        session.bind_cache(&bound.client, Binding::Write).await?;
+                        bound.mode = Binding::Write;
+                    }
+                    return Ok(BoundClient {
+                        session,
+                        ..bound.clone()
+                    });
+                }
+                Err(error) if error.is_session_conflict() => {
+                    *cached = None;
+                    // 仍须是这次调用锁定的账号及代次。切号、撤销不能借重绑继续。
+                    session.transaction(|_, _| Ok(())).await?;
+                }
+                Err(error) => return Err(error.into()),
             }
-            return Ok(BoundClient {
-                session,
-                ..bound.clone()
-            });
         }
         let client = self.client()?;
         session.bind_online(&client, mode).await?;
@@ -295,7 +263,21 @@ impl OperationContext {
         let bound = self.bind_online(Binding::Read).await?;
         let client = &bound.client;
         let value = if recovery.is_some() {
-            read_with_recovery(client, recovery, || f(client.clone())).await?
+            read_with_recovery(client, recovery, || f(client.clone()))
+                .await
+                .map_err(|failure| {
+                    // 读取恢复保留最初的业务错误，人工验证码原因由 Core 的恢复状态提供。
+                    if failure.error.is_captcha_required()
+                        || (failure.error.code
+                            == ubaa_core::facade::ErrorCode::AuthenticationRequired
+                            && !failure.error.is_shared_account_conflict()
+                            && client.l0_cooldown_reason().as_deref()
+                                == Some("l0b_captcha_required"))
+                    {
+                        return super::auth::terminal_required(self.spec.map(|spec| spec.id));
+                    }
+                    OpError::from(failure)
+                })?
         } else {
             f(client.clone()).await?
         };

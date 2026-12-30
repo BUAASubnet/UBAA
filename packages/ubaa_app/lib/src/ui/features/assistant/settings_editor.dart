@@ -57,7 +57,11 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   String? _keyRecipient, _error;
   bool _showKey = false,
       _writing = false,
+      _savingNow = false,
       _listing = false,
+      _saveAfterProbe = false,
+      _probeFailed = false,
+      _protocolEdited = false,
       _showModels = false,
       _autoFilledName = false,
       _dismissedRecommendation = false;
@@ -67,9 +71,22 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   );
 
   String get _url => _address.text.trim();
-  AiProtocol get _effectiveProtocol => _protocolLocked
-      ? _protocol
-      : (_report?.protocol ?? inferAiProtocolHint(_url));
+  AiProtocol get _effectiveProtocol {
+    if (_protocolLocked) return _protocol;
+    if (_report case final report?) return report.protocol;
+    if (widget.profile case final saved?
+        when !_protocolEdited &&
+            sameAiRecipient(
+              saved.baseUrl,
+              _url,
+              previous: saved.protocol,
+              protocol: saved.protocol,
+            )) {
+      return saved.protocol;
+    }
+    return inferAiProtocolHint(_url);
+  }
+
   AiDialect get _dialect => _effectiveProtocol != AiProtocol.openAiChat
       ? AiDialect.auto
       : _explicitDialect ??
@@ -93,8 +110,11 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   bool get _sameConnection =>
       _sameModel &&
       _effectiveProtocol == widget.profile?.protocol &&
+      _protocolLocked == widget.profile?.protocolLocked &&
       _key == null &&
       _dialect == widget.profile?.dialect;
+  bool get _needsProbe =>
+      _report == null && (widget.profile == null || !_sameConnection);
   AiProbeRecord? get _probe =>
       _report?.record ?? (_sameConnection ? _savedProbe : null);
 
@@ -122,11 +142,13 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   void _cancel() {
     _request?.cancel();
     _request = null;
+    _saveAfterProbe = false;
   }
 
   void _changed([TextEditingController? field]) {
     _cancel();
     _report = null;
+    _probeFailed = false;
     _error = null;
     if (field != _model && field != _name) {
       _fetchedModels = null;
@@ -165,6 +187,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     if (_writing || value == current) return;
     setState(() {
       _changed();
+      _protocolEdited = true;
       if (value == null) {
         _protocolLocked = false;
         _protocol = inferAiProtocolHint(_url);
@@ -194,6 +217,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       _changed();
       _bindKey();
       _address.text = preset.baseUrl;
+      _protocolEdited = true;
       _protocolLocked = true;
       _protocol = preset.protocol;
       _explicitDialect = null;
@@ -304,41 +328,26 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     return false;
   }
 
-  Future<void> _inspectConnection({bool listOnly = false}) async {
-    if (_busy || !_validate(listOnly: listOnly)) return;
-    final draft = _connection(listOnly: listOnly);
+  Future<void> _fetchModels() async {
+    if (_busy || !_validate(listOnly: true)) return;
+    final draft = _connection(listOnly: true);
     final token = AiRequestCancellation();
     setState(() {
       _request = token;
-      _listing = listOnly;
+      _listing = true;
+      _saveAfterProbe = false;
     });
     List<String>? models;
     try {
-      if (listOnly) {
-        models = await widget.service.listModels(
-          draft,
-          _key,
-          cancellation: token,
-        );
-      } else {
-        final result = await widget.service.test(
-          draft,
-          _key,
-          cancellation: token,
-        );
-        if (!token.isCancelled && mounted && _current) {
-          if (!_protocolLocked) _protocol = result.protocol;
-          if (_sameConnection) _savedProbe = result.record;
-          _report = result;
-          _reveal(_details);
-        }
-      }
+      models = await widget.service.listModels(
+        draft,
+        _key,
+        cancellation: token,
+      );
     } on Object catch (error) {
       if (!token.isCancelled && mounted && _current) {
         final message = error is AiException ? error.message : null;
-        _error = listOnly
-            ? '${message ?? '获取模型列表失败。'}可手动填写模型名称。'
-            : message ?? '测试连接失败，请检查地址、模型名称和网络后重试。';
+        _error = '${message ?? '获取模型列表失败。'}可手动填写模型名称。';
       }
     } finally {
       if (mounted && identical(_request, token)) {
@@ -360,6 +369,54 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       _modelFilter.clear();
     });
     _reveal(_modelListKey);
+  }
+
+  Future<bool> _probeConnection({bool saving = false}) async {
+    if (_busy || !_validate()) return false;
+    final draft = _connection();
+    final token = AiRequestCancellation();
+    setState(() {
+      _request = token;
+      _listing = false;
+      _saveAfterProbe = saving;
+      _probeFailed = false;
+    });
+    try {
+      final result = await widget.service.test(
+        draft,
+        _key,
+        cancellation: token,
+      );
+      if (!token.isCancelled && mounted && _current) {
+        if (!_protocolLocked) _protocol = result.protocol;
+        _report = result;
+        if (_sameConnection) _savedProbe = result.record;
+        _probeFailed = false;
+        if (!saving) _reveal(_details);
+        return true;
+      }
+      return false;
+    } on Object catch (error) {
+      if (!token.isCancelled && mounted && _current) {
+        final message = error is AiException ? error.message : null;
+        _error = message ?? '测试连接失败，请检查地址、模型名称和网络后重试。';
+        if (_needsProbe) _probeFailed = true;
+      }
+      return false;
+    } finally {
+      if (mounted && identical(_request, token)) {
+        setState(() {
+          _request = null;
+          _saveAfterProbe = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _testAndSave() async {
+    final passed = await _probeConnection(saving: true);
+    if (!passed || !mounted || !_current) return;
+    await _write();
   }
 
   Future<void> _write({bool delete = false}) async {
@@ -389,8 +446,12 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
             generation: widget.generation,
             draft: profile,
           );
-          if (!agreed || !mounted || !_current) return;
+          if (!agreed || !mounted || !_current) {
+            if (_report != null) _reveal(_details);
+            return;
+          }
         }
+        if (mounted) setState(() => _savingNow = true);
         await widget.service.save(profile, _key);
       }
       if (mounted && _current) Navigator.pop(context, true);
@@ -401,8 +462,52 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
           ? '删除失败，请重试'
           : '保存失败，请重试';
     } finally {
-      if (mounted) setState(() => _writing = false);
+      if (mounted) {
+        setState(() {
+          _writing = false;
+          _savingNow = false;
+        });
+      }
     }
+  }
+
+  Widget _primaryAction() {
+    if (_savingNow) {
+      return const FilledButton(onPressed: null, child: Text('保存中…'));
+    }
+    if (_request != null && !_listing && _saveAfterProbe) {
+      return const FilledButton(onPressed: null, child: Text('正在测试…'));
+    }
+    if (_needsProbe) {
+      return FilledButton(
+        onPressed: _busy ? null : _testAndSave,
+        child: const Text('测试并保存'),
+      );
+    }
+    return FilledButton(
+      onPressed: _busy ? null : _write,
+      child: const Text('保存'),
+    );
+  }
+
+  Widget? _secondaryAction() {
+    if (_request != null) {
+      return OutlinedButton(
+        onPressed: () => setState(_cancel),
+        child: Text(_listing ? '取消获取' : '取消测试'),
+      );
+    }
+    if (_needsProbe) {
+      if (!_probeFailed) return null;
+      return OutlinedButton(
+        onPressed: _writing ? null : _write,
+        child: const Text('仍直接保存'),
+      );
+    }
+    return OutlinedButton(
+      onPressed: _writing ? null : () => _probeConnection(),
+      child: Text(_probe == null ? '检测连接' : '重新检测'),
+    );
   }
 
   @override
@@ -419,19 +524,8 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
           : '编辑服务',
       canClose: !_writing,
       error: _error,
-      primary: FilledButton(
-        onPressed: _busy ? null : _write,
-        child: const Text('保存'),
-      ),
-      secondary: _request != null
-          ? OutlinedButton(
-              onPressed: () => setState(_cancel),
-              child: Text(_listing ? '取消获取' : '取消测试'),
-            )
-          : OutlinedButton(
-              onPressed: _writing ? null : _inspectConnection,
-              child: Text(_report == null ? '测试连接' : '重新测试'),
-            ),
+      primary: _primaryAction(),
+      secondary: _secondaryAction(),
       children: [
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -442,7 +536,6 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
                 key: _details,
                 record: probe,
                 report: _error == null && _request == null ? _report : null,
-                saveBeforeTest: widget.profile != null && !_sameConnection,
               ),
             _advanced(),
             if (widget.profile != null)
@@ -765,7 +858,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
             padding: const EdgeInsets.symmetric(horizontal: 14),
             shape: const StadiumBorder(),
           ),
-          onPressed: _busy ? null : () => _inspectConnection(listOnly: true),
+          onPressed: _busy ? null : _fetchModels,
           icon: const Icon(Icons.list_alt, size: 18),
           label: Text(
             _request != null && _listing

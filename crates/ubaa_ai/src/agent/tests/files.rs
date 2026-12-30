@@ -368,8 +368,11 @@ async fn 并发读取和上传只下载一次() {
             ],
         )
         .await;
-    assert!(reads.iter().all(|r| r.status == Status::Ok));
-    assert_eq!(reads[1].data.as_ref().unwrap()["matches"][0]["page"], 1);
+    assert!(reads.iter().all(|r| r.output.status == Status::Ok));
+    assert_eq!(
+        reads[1].output.data.as_ref().unwrap()["matches"][0]["page"],
+        1
+    );
     let outcome = invoke(
         &tools,
         &turn,

@@ -186,6 +186,7 @@ pub(crate) struct Client {
     pub(crate) options: ProviderOptions,
     plain: Arc<AtomicBool>,
     web_search_disabled: Arc<AtomicBool>,
+    prompt_caching_disabled: Arc<AtomicBool>,
     deepseek_search: Option<DeepSeekSearchConfig>,
 }
 
@@ -346,6 +347,7 @@ impl Client {
             options,
             plain: Arc::new(AtomicBool::new(options.stream == StreamMode::NonStreaming)),
             web_search_disabled: Arc::new(AtomicBool::new(false)),
+            prompt_caching_disabled: Arc::new(AtomicBool::new(false)),
             deepseek_search,
         })
     }
@@ -363,6 +365,16 @@ impl Client {
             ProtocolFamily::Gemini => WebSearchMode::GeminiGoogleSearch,
             ProtocolFamily::OpenAiChat => WebSearchMode::Off,
         }
+    }
+
+    pub(crate) fn prompt_caching_active(&self) -> bool {
+        self.options.protocol == ProtocolFamily::Anthropic
+            && !self.local
+            && !self.prompt_caching_disabled.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn disable_prompt_caching(&self) {
+        self.prompt_caching_disabled.store(true, Ordering::Relaxed);
     }
 
     pub(crate) fn disable_web_search(&self) {
@@ -429,7 +441,7 @@ impl Client {
             ),
             Backend::Anthropic(client) => {
                 let mut model = client.completion(model);
-                if client.config().base_url == "https://api.anthropic.com" {
+                if self.prompt_caching_active() {
                     model.wire = model.wire.with_prompt_caching();
                 }
                 wire::wrap(model, options, streaming, None, native_search)
@@ -540,6 +552,14 @@ impl Assistant {
 
     pub(crate) fn chat_for_turn(&self, web_search: bool) -> (DynModel<Completion>, bool) {
         self.provider.chat_for_turn(&self.model, web_search)
+    }
+
+    pub(crate) fn prompt_caching_active(&self) -> bool {
+        self.provider.prompt_caching_active()
+    }
+
+    pub(crate) fn disable_prompt_caching(&self) {
+        self.provider.disable_prompt_caching();
     }
 
     pub(crate) fn disable_web_search(&self) {

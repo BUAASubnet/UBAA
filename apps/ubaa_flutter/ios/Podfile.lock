@@ -4,7 +4,7 @@ PODS:
     - Flutter
   - media_kit_video (0.0.1):
     - Flutter
-  - ubaa_bindings (2.4.1):
+  - ubaa_bindings (2.4.2):
     - Flutter
 
 DEPENDENCIES:
@@ -27,7 +27,7 @@ SPEC CHECKSUMS:
   Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
   media_kit_libs_ios_video: 5a18affdb97d1f5d466dc79988b13eff6c5e2854
   media_kit_video: 1746e198cb697d1ffb734b1d05ec429d1fcd1474
-  ubaa_bindings: 01e3aba9ba529ebeac4696894506b50be199341e
+  ubaa_bindings: 0d7f8cd96211be87c76af871e8a5c6b48e8b8968
 
 PODFILE CHECKSUM: f9cf803c44a45a79f09b94c1c8a8b1a9db025182
 

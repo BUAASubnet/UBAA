@@ -21,8 +21,6 @@ pub(crate) enum PendingTransition {
 pub(crate) struct AccountState {
     pub owner: Option<Owner>,
     pub can_restore: bool,
-    #[serde(default)]
-    pub captcha_in_chat: bool,
     pub revision: u64,
     #[serde(default)]
     pub mail_revision: u64,
@@ -63,7 +61,6 @@ impl AccountState {
         }
         self.revision += 1;
         self.can_restore = false;
-        self.captcha_in_chat = false;
         Ok(())
     }
     pub fn retain(&mut self, username: &str) -> Result<bool> {

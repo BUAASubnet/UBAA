@@ -13,7 +13,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '生效日期：2026 年 12 月 29 日。',
+      text: '生效日期：2026 年 12 月 31 日。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -309,22 +309,15 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text:
-          '桌面命令和通过 MCP 接入的外部客户端在同一命令配置下共用登录状态、本机数据和授权，与图形界面分开。能以您的系统用户身份启动命令的程序可以使用该配置已登录的账号，读取个人日程、查询学校业务或执行写入。请仅接入可信客户端，并检查其审批和数据发送设置。',
+      text: '桌面命令行程序 ubaa-cli 使用独立的资料目录与系统安全存储，与图形界面互不共享登录状态、缓存和本机日程。',
+      bold: <(int, int)>[(0, 56)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '统一认证密码在本机输入，由本机直接交给学校认证，登录工具不会将其提供给外部客户端。选择记住密码后，凭据保存在系统安全存储中。单独允许自动登录后，命令和客户端可自动恢复同一账号的认证。仅记住密码时，重新使用密码需在本机确认。',
-      bold: <(int, int)>[(0, 41)],
-    ),
-    PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.paragraph,
-      level: 0,
-      text:
-          '验证码默认由您在本机查看和填写。只有您在本机允许对话展示后，登录验证码图片才会发送给外部客户端。客户端可能把图片、您的回复和业务结果发送给模型等外部服务，并按其规则保存。您可在本机登录时取消相应选项。退出命令账号或切换账号会清除旧账号保存的统一认证密码和授权，已交给外部服务的内容无法收回。',
-      bold: <(int, int)>[(16, 48)],
+          '在终端登录 ubaa-cli 并通过 ubaa-cli mcp serve 接入本机 MCP 客户端后，该客户端可执行与命令行一致的全部校园读写和本机日程操作（包括查询课表、成绩、日程、云盘、邮件以及提交预约、选退课、发信或删除文件等），UBAA 不提供分域授权或服务端二次确认。操作审批与外发范围由您使用的客户端控制，客户端可能将工具返回结果发送给外部模型服务；学校密码和邮箱专用密码不会随工具结果返回，但已通过工具提供的业务数据无法撤回。如需停止客户端访问当前账号，请在终端执行 ubaa-cli auth logout 并在客户端中移除该服务配置。',
+      bold: <(int, int)>[(52, 79), (119, 139)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -463,8 +456,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text:
-          'UBAA 不提供独立账号注册。若桌面命令已切换账号或重新登录，旧窗口的清除操作可能中止。看到清除未完成的提示后，请重新核实当前登录和保留的数据。',
+      text: 'UBAA 不提供独立账号注册。图形界面与桌面命令 ubaa-cli 的账号和本机数据相互独立，任一端退出或切换账号不影响另一端。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -497,7 +489,6 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     ),
   ],
   changes: <String>[
-    '说明桌面命令与外部客户端共用的独立登录状态、保存密码和自动登录授权。',
-    '增加经本机授权向外部客户端展示登录验证码的说明，包括对话留存风险和撤销方式。',
+    '更新桌面命令与 MCP 外部客户端说明：ubaa-cli 使用独立资料目录与系统安全存储，与图形界面互不共享登录态和本机数据；通过 ubaa-cli mcp serve 接入的本机客户端可调用与命令行一致的全部校园读写和本机日程操作，UBAA 不提供分域授权或服务端二次确认。',
   ],
 );

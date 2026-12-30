@@ -87,6 +87,27 @@ fn text(bytes: &[u8]) -> Result<Value> {
     Ok(Value::String(s.trim_end_matches(['\r', '\n']).to_owned()))
 }
 
+async fn login_options(
+    data: &Map<String, Value>,
+    piped: bool,
+    terminal: bool,
+    stderr: &Destination,
+) -> Result<bool> {
+    let saved = data.get("use_saved") == Some(&Value::Bool(true));
+    if saved && (piped || data.contains_key("username") || data.contains_key("password")) {
+        return Err(OpError::invalid("--use-saved 不能与账号或密码同时使用"));
+    }
+    if terminal && data.get("remember_password") == Some(&Value::Bool(true)) {
+        stderr
+            .message(
+                "记住密码后，同一配置的 CLI 和 MCP 均可自动登录此账号，退出或切号时清除。\n".into(),
+            )
+            .await
+            .map_err(|()| OpError::internal("无法写入提示"))?;
+    }
+    Ok(saved)
+}
+
 pub(super) async fn prepare(
     spec: &OpSpec,
     mut args: ArgMatches,
@@ -134,17 +155,8 @@ pub(super) async fn prepare(
             data.insert(key.clone(), field_value(values));
         }
     }
-    let saved = login && data.get("use_saved") == Some(&Value::Bool(true));
-    if login
-        && data.get("window") == Some(&Value::Bool(true))
-        && !saved
-        && !username_stdin
-        && !password_stdin
-        && !data.contains_key("username")
-        && !data.contains_key("password")
-    {
-        return Ok((Value::Object(data), input));
-    }
+    let saved =
+        login && login_options(&data, username_stdin || password_stdin, terminal, stderr).await?;
     if username_stdin
         || (login && !saved && terminal && !data.contains_key("username") && !password_stdin)
     {
@@ -229,9 +241,9 @@ impl Drop for CaptchaFile {
 }
 
 impl LoginPrompt {
-    pub async fn confirm_saved(self, username: &str) -> Result<Self> {
-        let question = format!("使用账号 {username} 保存的密码登录？[y/N] ");
-        let (reader, answer) = line(self.reader, &question, false, 16, &self.stderr).await?;
+    pub async fn confirm_submit(self) -> Result<Self> {
+        let question = "已无需验证码，继续提交登录？[y/N] ";
+        let (reader, answer) = line(self.reader, question, false, 16, &self.stderr).await?;
         if !answer.trim_ascii().eq_ignore_ascii_case(b"y") {
             return Err(crate::command::StopReason::Cancelled.into());
         }
@@ -382,18 +394,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn 窗口登录不提前占用终端_管道密码仍在本机读取() {
-        let window = parse_with_terminal("auth.login", &["--window"], b"", true).await;
-        assert_eq!(window, json!({"window":true}));
-        let piped = parse(
-            "auth.login",
-            &["--window", "--username-stdin", "--password-stdin"],
-            b"fixture\nsynthetic-only\n",
-        )
-        .await;
-        assert_eq!(piped["username"], "fixture");
-        assert_eq!(piped["password"], "synthetic-only");
-        assert_eq!(piped["window"], true);
+    async fn 使用已保存凭据不读取终端账号和密码() {
+        let input = parse_with_terminal("auth.login", &["--use-saved"], b"", true).await;
+        assert_eq!(input, json!({"use_saved": true}));
     }
 
     #[tokio::test]

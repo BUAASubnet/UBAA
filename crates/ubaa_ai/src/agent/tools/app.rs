@@ -16,32 +16,30 @@ pub struct AppCapabilities {
 
 pub(super) fn register(registry: &mut ToolRegistry, capabilities: AppCapabilities) {
     if capabilities.enabled {
-        registry.register(AppAction::OpenPage);
-        registry.register(AppAction::OpenClassroom);
+        registry.register(AppAction::Open);
         registry.register(AppAction::UpdateSetting);
         registry.register(AppAction::ExportIcs);
     }
 }
 
 enum AppAction {
-    OpenPage,
-    OpenClassroom,
+    Open,
     UpdateSetting,
     ExportIcs,
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Page {
-    page: String,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Classroom {
-    name: String,
-    mode: String,
-    session: Option<String>,
+#[serde(untagged, deny_unknown_fields)]
+enum Open {
+    Page {
+        page: String,
+    },
+    Classroom {
+        course: String,
+        session: Option<String>,
+        #[serde(default)]
+        replay: bool,
+    },
 }
 
 #[derive(Deserialize)]
@@ -116,8 +114,7 @@ const SETTINGS: &[(&str, &[&str])] = &[
         &["resetRoute", "resetRecent", "resetBoya", "clearCache"],
     ),
 ];
-const PAGE_GUIDE: &str = "常用页面对照：home=首页、study=学业、agenda=日程、campus=校园、me=我的、settings=设置、models=模型服务、history=对话历史、memories=个人记忆、policy=隐私与授权、sources=日程来源与同步、schedule=课表、exam=考试、grades=成绩、boya=博雅、classroom=课堂回放、spoc=SPOC作业与课件、judge=Judge作业、libbook=图书馆座位预约、signin=课堂签到、venues=当前校区场馆预约、beijingRooms=北京研讨室、hangzhouSpaces=杭州空间预约、ygdk=阳光打卡、evaluation=教学评价、drive=北航云盘、mail=校园邮箱、printing=云打印、health=体测、finance=财务查询（收入与报销）、dormitory=宿舍查询、loans=图书馆借阅、diagnostics=诊断、feedback=反馈、userGroup=用户群";
-const SETTING_GUIDE: &str = "maintenance 可选含义：resetRoute=重置网络路线、resetRecent=清空近期状态、resetBoya=重置博雅缓存、clearCache=清空缓存";
+const PAGE_GUIDE: &str = "policy隐私授权、sources日程同步、history对话、boya博雅、classroom课堂回放、spoc作业课件、judge编程作业、libbook图书馆座位、signin课堂签到、venues本校区场馆、beijingRooms北京研讨室、hangzhouSpaces杭州空间、ygdk阳光打卡、evaluation评教、drive北航云盘、printing云打印、health体测、finance收入报销、loans借阅、userGroup用户群";
 #[test]
 fn setting_choices_are_specific_to_the_setting() {
     for (setting, value) in [
@@ -144,20 +141,12 @@ fn setting_choices_are_specific_to_the_setting() {
 impl ToolHandler for AppAction {
     fn definition(&self) -> ToolDefinition {
         match self {
-            Self::OpenPage => ToolDefinition::new(
-                "app_open_page".try_into().unwrap(),
-                "单独调用，打开应用页面。",
-                json!({"type":"object","additionalProperties":false,"required":["page"],"properties":{
-                    "page":{"type":"string","enum":PAGES,"description":PAGE_GUIDE}
-                }}),
-            ),
-            Self::OpenClassroom => ToolDefinition::new(
-                "app_open_classroom".try_into().unwrap(),
-                "单独调用，按课程名称打开课堂直播（live）或回放（replay）。",
-                json!({"type":"object","additionalProperties":false,"required":["name","mode"],"properties":{
-                    "name":{"type":"string","description":"课程名称"},
-                    "mode":{"type":"string","enum":["live","replay"]},
-                    "session":{"type":"string","description":"课节名称或时间"}
+            Self::Open => ToolDefinition::new(
+                "app_open".try_into().unwrap(),
+                "单独调用，二选一。page打开页面，course按课程名开直播，可带replay=true看回放、session指定课节名或时间。",
+                json!({"type":"object","additionalProperties":false,"properties":{
+                    "page":{"type":"string","enum":PAGES,"description":PAGE_GUIDE},
+                    "course":{"type":"string"},"session":{"type":"string"},"replay":{"type":"boolean"}
                 }}),
             ),
             Self::UpdateSetting => {
@@ -165,12 +154,12 @@ impl ToolHandler for AppAction {
                 let values: Vec<_> = SETTINGS.iter().flat_map(|entry| entry.1).collect();
                 let choices = SETTINGS
                     .iter()
-                    .map(|(name, options)| format!("{name}: {}", options.join(", ")))
+                    .map(|(name, options)| format!("{name}:{}", options.join(",")))
                     .collect::<Vec<_>>()
-                    .join("；");
+                    .join(" ");
                 ToolDefinition::new(
                     "app_update_setting".try_into().unwrap(),
-                    format!("修改应用设置。{SETTING_GUIDE}。"),
+                    "修改设置。resetRoute重置网络路线，resetRecent清空近期状态，resetBoya重置博雅缓存，clearCache清缓存。",
                     json!({"type":"object","additionalProperties":false,"required":["setting","value"],"properties":{
                         "setting":{"type":"string","enum":settings},
                         "value":{"type":"string","enum":values,"description":choices}
@@ -179,47 +168,50 @@ impl ToolHandler for AppAction {
             }
             Self::ExportIcs => ToolDefinition::new(
                 "app_export_ics".try_into().unwrap(),
-                "将日程与待办导出为 ICS 日历。可成对指定起止日期（YYYY-MM-DD）。",
+                "导出日程和待办为ICS，起止日期成对填写。",
                 json!({"type":"object","additionalProperties":false,"properties":{
                     "start_date":{"type":"string","format":"date"},
                     "end_date":{"type":"string","format":"date"},
-                    "include_completed":{"type":"boolean","description":"是否包含已完成待办"}
+                    "include_completed":{"type":"boolean"}
                 }}),
             ),
         }
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
         let (request, title) = match self {
-            Self::OpenPage => {
-                let Page { page } = parse(&args)?;
-                if !PAGES.contains(&page.as_str()) {
-                    return Err(invalid_arg("请选择 page 列出的应用页面"));
-                }
-                (AppActionRequest::OpenPage { page }, "打开应用页面")
-            }
-            Self::OpenClassroom => {
-                let Classroom {
-                    name,
-                    mode,
-                    session,
-                } = parse(&args)?;
-                if !matches!(mode.as_str(), "live" | "replay")
-                    || std::iter::once(&name)
-                        .chain(&session)
-                        .any(|text| text.trim().is_empty() || text.contains(['/', '\\']))
-                {
-                    return Err(invalid_arg(
-                        "请提供课程名称 name，mode 选 live 或 replay，session 可省略",
-                    ));
-                }
-                (
-                    AppActionRequest::OpenLiveOrReplay {
-                        name,
+            Self::Open => {
+                let open: Open = serde_json::from_value(args).map_err(|_| {
+                    invalid_arg("page 和 course 二选一，仅 course 可带 session 和布尔值 replay")
+                })?;
+                match open {
+                    Open::Page { page } => {
+                        if !PAGES.contains(&page.as_str()) {
+                            return Err(invalid_arg("请选择 page 列出的应用页面"));
+                        }
+                        (AppActionRequest::OpenPage { page }, "打开应用页面")
+                    }
+                    Open::Classroom {
+                        course,
                         session,
-                        value: mode,
-                    },
-                    "打开直播或回放",
-                )
+                        replay,
+                    } => {
+                        if std::iter::once(&course)
+                            .chain(&session)
+                            .any(|text| text.trim().is_empty() || text.contains(['/', '\\']))
+                        {
+                            return Err(invalid_arg("课程名和课节不能为空或包含斜杠"));
+                        }
+                        let mode = if replay { "replay" } else { "live" };
+                        (
+                            AppActionRequest::OpenLiveOrReplay {
+                                name: course,
+                                session,
+                                value: mode.into(),
+                            },
+                            "打开直播或回放",
+                        )
+                    }
+                }
             }
             Self::UpdateSetting => {
                 let Setting { setting, value } = parse(&args)?;

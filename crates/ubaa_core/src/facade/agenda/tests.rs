@@ -10,7 +10,7 @@ fn cached_export_uses_existing_projection_and_preserves_route_evidence() {
     local(&agenda);
     let q = query();
     let queried = cache.query_agenda(&agenda, &q).unwrap();
-    let result = cache.export_agenda_ics(&agenda, &q, true).unwrap();
+    let result = cache.export_agenda_ics(&agenda, &q, true, false).unwrap();
     assert_eq!(result.sources, queried.sources);
     assert!(
         result
@@ -34,7 +34,7 @@ fn cached_export_uses_existing_projection_and_preserves_route_evidence() {
     let mut other_route = q.clone();
     other_route.route = ConnectionMode::WebVpn;
     let missing = cache
-        .export_agenda_ics(&agenda, &other_route, true)
+        .export_agenda_ics(&agenda, &other_route, true, false)
         .unwrap();
     assert_eq!(
         missing.snapshot.exported_count,
@@ -53,7 +53,7 @@ fn cached_export_uses_existing_projection_and_preserves_route_evidence() {
             .collect::<Vec<_>>()
     );
     cache.deactivate().unwrap();
-    assert!(cache.export_agenda_ics(&agenda, &q, true).is_err());
+    assert!(cache.export_agenda_ics(&agenda, &q, true, false).is_err());
     // 缓存失效不影响独立本机导出。
     assert_eq!(
         agenda
@@ -63,6 +63,7 @@ fn cached_export_uses_existing_projection_and_preserves_route_evidence() {
                 generated_at: q.now,
                 include_hidden: false,
                 include_completed: true,
+                deadlines_as_events: false,
             })
             .unwrap()
             .exported_count,

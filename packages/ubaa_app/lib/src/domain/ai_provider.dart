@@ -47,6 +47,7 @@ enum AiProviderPreset {
     'DeepSeek',
     'https://api.deepseek.com',
     AiDialect.deepSeek,
+    protocol: AiProtocol.openAiResponses,
     suggestedModels: ['deepseek-flash', 'deepseek-v4-pro'],
   ),
   dashScope(

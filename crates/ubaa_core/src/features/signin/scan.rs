@@ -220,8 +220,8 @@ pub(super) fn parse_scan_action_response(body: &[u8]) -> Result<SigninActionResu
                 || status.as_str().is_some_and(|text| !text.trim().is_empty())
         })
         .ok_or_else(write_outcome_unknown)?;
-    let signed = if success(status) {
-        match value.get("result") {
+    let signed = success(status)
+        && match value.get("result") {
             None | Some(Value::Null) => true,
             Some(Value::Object(result)) => {
                 result.get("stuSignStatus").map_or(Ok(true), |status| {
@@ -231,10 +231,7 @@ pub(super) fn parse_scan_action_response(body: &[u8]) -> Result<SigninActionResu
                 })?
             }
             Some(_) => return Err(write_outcome_unknown()),
-        }
-    } else {
-        false
-    };
+        };
     Ok(SigninActionResult {
         code: if signed { 200 } else { 400 },
         success: signed,

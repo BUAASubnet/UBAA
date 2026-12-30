@@ -272,7 +272,7 @@ fn write_envelope(body: &str) -> Result<Value> {
     let unknown =
         || write_outcome_unknown().with_business_response(body.as_bytes(), None, "status");
     let value: Value = serde_json::from_str(body).map_err(|_| unknown())?;
-    let object = value.as_object().ok_or_else(&unknown)?;
+    let object = value.as_object().ok_or_else(unknown)?;
     let status = object
         .get("status")
         .and_then(Value::as_str)

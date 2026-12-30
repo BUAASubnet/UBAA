@@ -362,8 +362,9 @@ it("公开看板正确执行 SemVer 排序、中文年级、repair 映射与查�
     "1.8.0+800",
     "1.7.0+700",
     "1.6.0+600",
-    "其他",
+    "1.5.0+500",
   ]);
+  expect(versions.rows.map((row) => row["版本"])).not.toContain("其他");
 
   const versionVar = await pool.query<{ __value: string }>(
     varSql(publicDashboard, "app_version"),
@@ -380,6 +381,7 @@ it("公开看板正确执行 SemVer 排序、中文年级、repair 映射与查�
     panelSql(publicPanels, "用户年级"),
   );
   const cohortNames = cohorts.rows.map((row) => row["年级"]);
+  expect(cohortNames).toHaveLength(11);
   expect(cohortNames).toEqual(
     expect.arrayContaining([
       "本科 2023",
@@ -387,14 +389,15 @@ it("公开看板正确执行 SemVer 排序、中文年级、repair 映射与查�
       "专硕 2024",
       "博士 2022",
       "工程博士 2023",
+      "非全 2024",
       "强基/专项 2023",
       "留学生 2024",
       "留学生 2023",
       "留学生 2022",
       "未知",
-      "其他",
     ]),
   );
+  expect(cohortNames).not.toContain("其他");
   const androidCohorts = await pool.query<{ 年级: string }>(
     panelSql(publicPanels, "用户年级", "all", DEFAULT_START, DEFAULT_END, {
       "${platform:sqlstring}": "'android'",

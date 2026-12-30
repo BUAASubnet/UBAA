@@ -1,93 +1,55 @@
-use super::{parse, plan, projection};
+use super::projection;
 use crate::agent::{
     protocol::{ToolError, ToolProjection},
-    runtime::{CallPlan, Invocation, ToolFuture, ToolHandler},
+    runtime::Invocation,
 };
-use rig_core::completion::ToolDefinition;
-use serde::Deserialize;
-use serde_json::{Value, json};
-use std::num::NonZeroU32;
+use serde_json::json;
 use ubaa_tools::backend::{AcademicPage, AcademicRequest, AcademicScope, GradeTotals};
 
-pub(super) struct Grades;
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields, default)]
-struct Filter {
-    term: Option<String>,
-    all_terms: bool,
-    summary_only: bool,
-    query: String,
-    page: Option<NonZeroU32>,
-    limit: Option<NonZeroU32>,
-}
-impl ToolHandler for Grades {
-    fn definition(&self) -> ToolDefinition {
-        ToolDefinition::new(
-            "academic_grades".try_into().unwrap(),
-            "查询成绩、学分、绩点和分学期统计。term 填学期代码或名称，查全部学期用 all_terms=true。query 按课程关键词过滤，summary_only=true 仅取统计。",
-            json!({"type":"object","additionalProperties":false,"properties":{"term":{"type":"string"},"all_terms":{"type":"boolean","default":false},"summary_only":{"type":"boolean","default":false},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1}}}),
-        )
-    }
-    fn plan(&self, mut args: Value) -> Result<CallPlan, ToolError> {
-        let filter: Filter = parse(&args)?;
-        if filter
-            .term
-            .as_ref()
-            .is_some_and(|term| term.trim().is_empty() || filter.all_terms)
-        {
-            return Err(super::invalid_arg(
-                "term 需填写学期代码或名称，不能与 all_terms=true 同时使用",
-            ));
-        }
-        args["scope"] = json!("grades");
-        Ok(plan(args, vec![], "查询成绩与学分"))
-    }
-    fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
-        Box::pin(async move {
-            let args = &call.arguments;
-            let mut data = call
-                .context
-                .read_academic(AcademicRequest {
-                    scope: AcademicScope::Grades,
-                    term: args["term"].as_str().map(str::to_owned),
-                    all_terms: args["all_terms"].as_bool(),
-                    fit_free: None,
-                    folder: None,
-                })
-                .await?;
-            select_grades(&mut data, args["query"].as_str().unwrap_or_default())?;
-            let grades = data.grades.as_deref().ok_or_else(ToolError::unavailable)?;
-            let summary = args["summary_only"] == true;
-            let mut result = projection::project(
-                call,
-                data.partial,
-                data.stale,
-                (if summary { &[] } else { grades })
-                    .iter()
-                    .map(|row| projection::info("grades", json!(row))),
-                &["term", "course", "course_type", "credit", "score", "gpa"],
-            )?;
-            let output = result
-                .model_view
-                .data
-                .as_mut()
-                .ok_or_else(ToolError::unavailable)?;
-            output["total_count"] = json!(grades.len());
-            output["statistics"] = json!(data.statistics);
-            output["term_summaries"] = json!(data.term_summaries);
-            if !crate::agent::protocol::safe(output) {
-                return Err(ToolError::unavailable());
-            }
-            if summary
-                && let Some(info) = &mut result.model_view.coverage
-                && info.state == super::CoverageState::Empty
-            {
-                info.state = super::CoverageState::Complete;
-            }
-            Ok(result)
+pub(super) async fn read(call: &Invocation<'_>) -> Result<ToolProjection, ToolError> {
+    let args = &call.arguments;
+    let mut data = call
+        .context
+        .read_academic(AcademicRequest {
+            scope: AcademicScope::Grades,
+            term: args["term"].as_str().map(str::to_owned),
+            all_terms: args["all_terms"].as_bool(),
+            fit_free: None,
+            folder: None,
         })
+        .await?;
+    select_grades(&mut data, args["query"].as_str().unwrap_or_default())?;
+    let grades = data.grades.as_deref().ok_or_else(ToolError::unavailable)?;
+    let summary = args["summary_only"] == true;
+    let mut result = projection::project(
+        call,
+        data.partial,
+        data.stale,
+        (if summary { &[] } else { grades })
+            .iter()
+            .map(|row| projection::info("grades", json!(row))),
+        &["term", "course", "course_type", "credit", "score", "gpa"],
+    )?;
+    let output = result
+        .model_view
+        .data
+        .as_mut()
+        .ok_or_else(ToolError::unavailable)?;
+    output["total_count"] = json!(grades.len());
+    output["statistics"] = json!(data.statistics);
+    output["term_summaries"] = json!(data.term_summaries);
+    if !crate::agent::protocol::safe(output) {
+        return Err(ToolError::unavailable());
     }
+    if summary
+        && let Some(info) = &mut result.model_view.coverage
+        && info.state == super::CoverageState::Empty
+    {
+        info.state = super::CoverageState::Complete;
+    }
+    Ok(result)
 }
+
 fn select_grades(data: &mut AcademicPage, query: &str) -> Result<(), ToolError> {
     let query = query.trim().to_lowercase();
     let rows = data.grades.as_mut().ok_or_else(ToolError::unavailable)?;

@@ -42,18 +42,32 @@ class _ClassroomContentState extends State<ClassroomContent> {
   String? _selectedBuilding;
   bool _freeNow = false;
   bool _restored = false;
+  late List<(String floorName, ClassroomInfo room)> _allEntries;
+  late List<String> _availableBuildings;
 
-  /// 首次有数据时恢复上次的楼栋选择。
+  void _indexData(BridgeClassroomQuery data) {
+    _allEntries = [
+      for (final floor in data.floors)
+        for (final room in floor.rooms) (floor.name, room),
+    ];
+    _availableBuildings = _allEntries.map((entry) => entry.$1).toSet().toList()
+      ..sort();
+  }
+
+  /// 首次有数据时同步恢复上次的楼栋选择，避免先渲染全量再闪烁到已筛选态。
   void _restore(List<String> buildings) {
     if (_restored || buildings.isEmpty) return;
     _restored = true;
     final building = UiPlaceMemory.read(context, UiPlaceKeys.classroomBuilding);
     if (building != null && buildings.contains(building)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        setState(() => _selectedBuilding = building);
-      });
+      _selectedBuilding = building;
     }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _indexData(widget.data);
   }
 
   void _selectBuilding(String? building) {
@@ -64,6 +78,9 @@ class _ClassroomContentState extends State<ClassroomContent> {
   @override
   void didUpdateWidget(covariant ClassroomContent oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.data, widget.data)) {
+      _indexData(widget.data);
+    }
     if (oldWidget.campus != widget.campus ||
         !_sameDay(oldWidget.date, widget.date)) {
       _selectedBuilding = null;
@@ -116,13 +133,9 @@ class _ClassroomContentState extends State<ClassroomContent> {
         '${dateObj.year == now.year ? '' : '${dateObj.year}年'}${dateObj.month}月${dateObj.day}日 ${uiWeekdays[dateObj.weekday - 1].replaceFirst('星期', '周')}';
     final formattedDate = uiClassroomFormatDate(dateObj);
 
-    final allEntries = <(String floorName, ClassroomInfo room)>[
-      for (final floor in widget.data.floors)
-        for (final room in floor.rooms) (floor.name, room),
-    ];
-
-    final availableBuildings =
-        allEntries.map((entry) => entry.$1).toSet().toList()..sort();
+    final allEntries = _allEntries;
+    final availableBuildings = _availableBuildings;
+    _restore(availableBuildings);
 
     // 只有查询当天才有“当前节次”；课间指向下一节。
     final campusNow = homeCampusTime(clock.now());
@@ -159,7 +172,6 @@ class _ClassroomContentState extends State<ClassroomContent> {
       UbaaTheme.success(colors),
       colors.brightness == Brightness.dark ? .5 : .3,
     )!;
-    _restore(availableBuildings);
     _publishCampusPicker(context, campus, dateObj);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

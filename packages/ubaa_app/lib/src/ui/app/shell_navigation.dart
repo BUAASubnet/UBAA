@@ -491,6 +491,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           page: page,
           scopeKey: _pageContentScope,
           connecting: _host.connecting,
+          store: _host.store,
           bhpanBack: bhpanBack,
           bhpanAccess: BhpanAccess(
             service: _host.bhpanService,
@@ -547,6 +548,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
             : const YgdkReminderSettings(enabled: false),
         onOpenSchool: _openHomeNavigation,
         onChanged: _host.agenda.onChanged,
+        onSaveFile: _host.agenda.saveFile,
         systemCalendar: _host.agenda.systemCalendar,
         display: AgendaDisplayOptions(
           todoRequest: _agendaTodoRequest,
@@ -567,6 +569,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           onEnsureSchedule: _host.connecting
               ? null
               : _host.agenda.ensureSchedule,
+          takePreloadedSnapshot: _host.agenda.takePreloadedSnapshot,
         ),
       ),
     );

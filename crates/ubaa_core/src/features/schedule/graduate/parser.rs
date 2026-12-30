@@ -65,7 +65,7 @@ pub(crate) fn parse_terms(body: &str) -> Result<Vec<Term>> {
         let code = required(row, "XNXQDM")?;
         if code.len() != 5
             || !code.bytes().take(4).all(|b| b.is_ascii_digit())
-            || !matches!(code.as_bytes()[4], b'1' | b'2' | b'3')
+            || !matches!(code.as_bytes()[4], b'1'..=b'3')
         {
             return Err(error());
         }

@@ -349,7 +349,7 @@ enum MeterMatchOutcome {
 #[cfg(test)]
 pub(super) fn select_meters(
     dormitory: &DormitoryInfo,
-    candidates: Vec<MeterCandidate>,
+    candidates: &[MeterCandidate],
 ) -> (Vec<CachedDormitoryMeter>, Vec<String>, Option<UbaaError>) {
     select_meters_for_kinds(
         dormitory,
@@ -358,9 +358,9 @@ pub(super) fn select_meters(
     )
 }
 
-pub(super) fn select_meters_for_kinds(
+pub(super) fn select_meters_for_kinds<'a>(
     dormitory: &DormitoryInfo,
-    candidates: Vec<MeterCandidate>,
+    candidates: impl IntoIterator<Item = &'a MeterCandidate>,
     expected_kinds: &[MeterKind],
 ) -> (Vec<CachedDormitoryMeter>, Vec<String>, Option<UbaaError>) {
     let building_num = first_number(&dormitory.building);
@@ -412,7 +412,7 @@ pub(super) fn select_meters_for_kinds(
         let mut matches = matching
             .iter()
             .filter(|candidate| kind(candidate) == Some(expected))
-            .cloned()
+            .copied()
             .collect::<Vec<_>>();
         matches.sort_by_key(|candidate| (candidate.source, candidate.id));
         matches.dedup_by_key(|candidate| (candidate.source, candidate.id));
@@ -423,7 +423,7 @@ pub(super) fn select_meters_for_kinds(
                     source: candidate.source,
                     id: candidate.id,
                     kind: expected,
-                    address: candidate.address,
+                    address: candidate.address.clone(),
                 });
                 MeterMatchOutcome::Matched
             }

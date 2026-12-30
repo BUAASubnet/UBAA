@@ -22,27 +22,23 @@ fn 自定义目录隔离同名材料并在重开后恢复() {
 }
 
 #[test]
-fn 登记中断后重开丢弃未生效的凭据和对话授权() {
-    use super::{LoginConsent, materials};
+fn 登记中断后重开丢弃未生效的凭据() {
+    use super::materials;
     let root = test_temp_dir("cli_interrupted_login").unwrap();
     let vault = crate::vault::Vault::memory(root.to_path_buf()).unwrap();
     vault
         .coordinate(|tx| {
             let mut state = AccountState::default();
-            materials::register(tx, &mut state, "fixture")?;
-            let grant = LoginConsent {
-                remember: true,
-                auto_login: true,
-                captcha_in_chat: true,
-            };
-            grant.persist(
+            materials::begin_activation(tx, &mut state, "fixture")?;
+            materials::persist_login(
                 tx,
-                &mut state,
+                &state,
                 &ubaa_core::facade::SecretValue::new("synthetic-only"),
+                true,
             )?;
             // 模拟在写入密码后、确认登记前中断。
             let recovered = materials::load(tx, &root)?.unwrap();
-            assert!(!recovered.can_restore && !recovered.captcha_in_chat);
+            assert!(!recovered.can_restore && recovered.pending.is_none());
             assert!(tx.read(materials::CREDENTIAL)?.is_none());
             Ok(())
         })
@@ -58,7 +54,8 @@ fn 清理中断保留密钥并在重开时仅清除目标账号() {
     let mut state = AccountState::default();
     vault
         .coordinate(|tx| {
-            materials::register(tx, &mut state, "fixture")?;
+            materials::begin_activation(tx, &mut state, "fixture")?;
+            state.pending = None;
             materials::save(tx, &state)
         })
         .unwrap();

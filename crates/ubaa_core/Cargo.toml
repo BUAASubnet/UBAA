@@ -68,7 +68,7 @@ sha2.workspace = true
 zeroize = { workspace = true, features = ["serde"] }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2.191"
+libc = "0.2.192"
 
 [target.'cfg(target_os = "android")'.dependencies]
 fs2.workspace = true

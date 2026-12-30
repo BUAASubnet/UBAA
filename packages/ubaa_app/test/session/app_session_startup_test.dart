@@ -359,6 +359,87 @@ void main() {
     await boot;
     expect(phases, isNot(contains(AppPhase.home)));
   });
+
+  test('切入 AppPhase.home 前完成首页本地 SQLite 槽位原子回填，零网络请求且不产生半状态', () async {
+    final client = FakeBridgeSessionClient(
+      accountId: '2020002',
+      scope: const AccountScope(
+        academic: StudentKind.undergraduate,
+        detectedCampus: CampusArea.beijing,
+        campusPreference: CampusPreference.auto,
+      ),
+    );
+    client.localCoreData[CoreSlotId.scheduleWeeks] =
+        const ReadResult<List<Week>>(
+          data: [
+            Week(
+              serialNumber: 17,
+              name: '第17周',
+              startDate: '2026-12-28',
+              endDate: '2027-01-03',
+              curWeek: true,
+              term: '2026-2027-1',
+            ),
+          ],
+        );
+    client.localCoreData[CoreSlotId.exams] = const ReadResult<ExamArrangement>(
+      data: ExamArrangement(
+        arranged: [Exam(courseName: '软件系统分析与设计')],
+        notArranged: [],
+      ),
+    );
+    client.localCoreData[CoreSlotId.spocAssignments] =
+        const ReadResult<SpocAssignments>(
+          data: SpocAssignments(
+            termCode: '2026-2027-1',
+            termName: '2026秋',
+            assignments: [
+              SpocAssignmentSummary(
+                assignmentId: 'a1',
+                courseId: 'c1',
+                title: '实践活动作业',
+                courseName: '国家安全',
+                submissionStatus: SpocSubmissionStatus.unsubmitted,
+                submissionStatusText: '未提交',
+              ),
+            ],
+          ),
+        );
+
+    final session = AppSession(
+      configDir: '/tmp/ubaa-local-hydrate-before-home',
+      bridge: FakeBridgeAdapter(
+        accountClientFactory: (_, _) => client,
+        bootstrapByAccount: {
+          '2020002': sampleBootstrapData(accountId: '2020002'),
+        },
+      ),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id-2', username: '2020002'),
+      ),
+    );
+    addTearDown(session.dispose);
+
+    ({bool hasWeeks, bool hasExams, bool hasSpoc, int onlineFetches})? atFlip;
+    session.phase.addListener(() {
+      if (session.phase.value == AppPhase.home) {
+        atFlip = (
+          hasWeeks: session.store.scheduleWeeks.value.hasData,
+          hasExams: session.store.exams.value.hasData,
+          hasSpoc: session.store.spocAssignments.value.hasData,
+          onlineFetches: client.fetchedCoreSlots.length,
+        );
+      }
+    });
+
+    await session.bootstrap(triggerStartupRevalidation: false);
+    expect(atFlip, (
+      hasWeeks: true,
+      hasExams: true,
+      hasSpoc: true,
+      onlineFetches: 0,
+    ));
+  });
 }
 
 final class _FailingScopeClient extends FakeBridgeSessionClient {

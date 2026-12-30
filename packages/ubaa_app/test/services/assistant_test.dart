@@ -215,6 +215,71 @@ void main() {
       expect(await output, ['完成']);
     });
   }
+  test('记录搜索降级时继续当前轮次，旧页面新开对话不再请求搜索', () async {
+    await service.save(selected.copyWith(protocol: AiProtocol.anthropic), null);
+    final pageProfile = (await service.profiles()).single;
+    Future<List<String>> chat(String id) => service
+        .chat(
+          '查询',
+          conversationId: id,
+          expectedProfile: pageProfile,
+          tools: testChatTools(),
+          webSearch: true,
+        )
+        .toList();
+    final first = chat('原对话');
+    await turn.started.future;
+    expect(turn.lastInput!.webSearch, isTrue);
+    turn.replies.add(
+      const BridgeAgentEvent(
+        turnId: 1,
+        kind: BridgeAgentEventKind.webSearchDisabled,
+      ),
+    );
+    turn.finish('继续回答');
+    expect(await first, ['继续回答']);
+    expect(turn.cancelled, isFalse);
+    expect(turn.released, isFalse);
+    expect(requests, 1);
+    final previous = turn;
+    turn = FakeAssistantTurn();
+    final next = chat('新对话');
+    await turn.started.future;
+    expect(previous.released, isTrue);
+    expect(turn.lastInput!.webSearch, isFalse);
+    expect((await service.profiles()).single.webSearchDisabled, isTrue);
+    turn.finish('完成');
+    expect(await next, ['完成']);
+  });
+
+  test('模型探测明确不支持视觉时，文字对话也禁用工具图片', () async {
+    await service.save(
+      selected.copyWith(
+        probe: (
+          vision: AiSupport.unsupported,
+          reasoning: AiSupport.unknown,
+          streaming: AiSupport.supported,
+          tools: AiSupport.supported,
+          nonStreaming: false,
+        ),
+      ),
+      null,
+    );
+    final result = service
+        .chat(
+          '读取录播',
+          conversationId: '对话',
+          expectedProfile: (await service.profiles()).single,
+          tools: testChatTools(),
+        )
+        .toList();
+    await turn.started.future;
+    expect(configSent.visionUnsupported, isTrue);
+    turn.finish();
+    await turn.replies.close();
+    await result;
+  });
+
   test('聊天绑定指定对话和记忆句柄，不预读全部记忆', () async {
     final result = service
         .chat(
@@ -226,6 +291,7 @@ void main() {
         .toList();
     await turn.started.future;
     expect(configSent.sessionId, '复习计划');
+    expect(configSent.visionUnsupported, isFalse);
     expect(history.receivers, [('复习计划', selected.id)]);
     expect(memoryOpens, 1);
     expect(memories.reading.isCompleted, isFalse);

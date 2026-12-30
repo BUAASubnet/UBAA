@@ -157,13 +157,12 @@ void _firstQuestionTests() {
       );
       await tester.enterText(key, '合成密钥');
       expect(offline.probes, 0);
-      await _tap(tester, find.text('测试连接'));
+      await _tap(tester, find.text('测试并保存'));
       await pumpRecoveryUntil(
         tester,
-        () => find.textContaining('已切换为普通模式').evaluate().isNotEmpty,
+        () => find.text('同意并启用').evaluate().isNotEmpty,
       );
       expect(await offline.profiles(), isEmpty);
-      await _tap(tester, find.text('保存'));
       await _tap(tester, find.text('同意并启用'));
       await pumpRecoveryUntil(
         tester,

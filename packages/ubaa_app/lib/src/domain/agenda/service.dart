@@ -514,11 +514,17 @@ final class AgendaService {
   Future<AgendaExportResult> exportIcs(
     AgendaQuery query, {
     bool includeCompleted = false,
+    bool deadlinesAsEvents = false,
   }) => _run(() {
     final backend = _backend;
-    if (backend is! AgendaExportBackend)
+    if (backend is! AgendaExportBackend) {
       throw const AgendaException(AgendaFailure.unavailable);
-    return (backend as AgendaExportBackend).exportIcs(query, includeCompleted);
+    }
+    return (backend as AgendaExportBackend).exportIcs(
+      query,
+      includeCompleted,
+      deadlinesAsEvents: deadlinesAsEvents,
+    );
   });
   Future<AgendaQueryResult> query(AgendaQuery query) =>
       _run(() => _backend.query(query));

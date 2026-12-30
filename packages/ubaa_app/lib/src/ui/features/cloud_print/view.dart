@@ -49,10 +49,12 @@ class CloudPrintView extends StatefulWidget {
   const CloudPrintView({
     super.key,
     required this.access,
+    this.scopeKey,
     this.connecting = false,
   });
 
   final CloudPrintAccess? access;
+  final Object? scopeKey;
   final bool connecting;
 
   @override
@@ -61,25 +63,70 @@ class CloudPrintView extends StatefulWidget {
 
 class _CloudPrintViewState extends State<CloudPrintView> {
   _Section _section = _Section.queue;
+  final Set<_Section> _mounted = {_Section.queue};
   bool _busy = false;
 
   @override
   void didUpdateWidget(covariant CloudPrintView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.access, widget.access) || widget.access == null) {
+    if (!identical(oldWidget.access, widget.access) ||
+        oldWidget.scopeKey != widget.scopeKey ||
+        widget.access == null) {
       _busy = false;
+      _section = _Section.queue;
+      _mounted
+        ..clear()
+        ..add(_Section.queue);
     }
+  }
+
+  @override
+  void deactivate() {
+    UiUtilitySyncScope.publish(context, _cloudPrintSyncKey, null);
+    super.deactivate();
+  }
+
+  Widget _buildSection(CloudPrintAccess access, _Section section) {
+    if (!_mounted.contains(section)) return const SizedBox.shrink();
+    final service = access.service;
+    final active = _section == section;
+    final child = switch (section) {
+      _Section.queue || _Section.scans => _Documents(
+        key: ValueKey(section),
+        service: service,
+        scans: section == _Section.scans,
+        active: active,
+        pickFiles: access.pickFiles,
+        pickFolder: access.pickFolder,
+        previewPdf: access.previewPdf,
+        renderPdf: access.renderPdf,
+        onBusy: (value) {
+          if (mounted && identical(widget.access, access) && _busy != value) {
+            setState(() => _busy = value);
+          }
+        },
+      ),
+      _Section.stations => _Stations(service: service, active: active),
+      _Section.records => _Records(service: service, active: active),
+      _Section.help => const _Help(),
+    };
+    return TickerMode(enabled: active, child: child);
   }
 
   @override
   Widget build(BuildContext context) {
     final access = widget.access;
     if (access == null) {
+      if (UiUtilitySyncScope.hasScope(context)) {
+        UiUtilitySyncScope.publish(context, _cloudPrintSyncKey, null);
+      }
       return widget.connecting
           ? const LoadingPlaceholder()
           : const Center(child: Text('请登录学校账号后使用图书馆云打印'));
     }
-    final service = access.service;
+    if (_section == _Section.help && UiUtilitySyncScope.hasScope(context)) {
+      UiUtilitySyncScope.publish(context, _cloudPrintSyncKey, null);
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -96,33 +143,22 @@ class _CloudPrintViewState extends State<CloudPrintView> {
                   selected: _section == section,
                   onSelected: _busy
                       ? null
-                      : (_) => setState(() => _section = section),
+                      : (_) => setState(() {
+                          _section = section;
+                          _mounted.add(section);
+                        }),
                 ),
             ],
           ),
         ),
         Expanded(
-          child: switch (_section) {
-            _Section.queue || _Section.scans => _Documents(
-              key: ValueKey(_section),
-              service: service,
-              scans: _section == _Section.scans,
-              pickFiles: access.pickFiles,
-              pickFolder: access.pickFolder,
-              previewPdf: access.previewPdf,
-              renderPdf: access.renderPdf,
-              onBusy: (value) {
-                if (mounted &&
-                    identical(widget.access, access) &&
-                    _busy != value) {
-                  setState(() => _busy = value);
-                }
-              },
-            ),
-            _Section.stations => _Stations(service: service),
-            _Section.records => _Records(service: service),
-            _Section.help => const _Help(),
-          },
+          child: IndexedStack(
+            index: _section.index,
+            children: [
+              for (final section in _Section.values)
+                _buildSection(access, section),
+            ],
+          ),
         ),
       ],
     );
