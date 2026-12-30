@@ -313,8 +313,8 @@ fn parse_action_response(body: &[u8]) -> Result<SigninActionResult> {
         .get("STATUS")
         .and_then(action_status)
         .ok_or_else(|| write_outcome_unknown())?;
-    let success = if matches!(status, 0 | 200) {
-        match object
+    let success = matches!(status, 0 | 200)
+        && match object
             .get("result")
             .and_then(Value::as_object)
             .and_then(|result| result.get("stuSignStatus"))
@@ -324,10 +324,7 @@ fn parse_action_response(body: &[u8]) -> Result<SigninActionResult> {
             1 => true,
             0 => false,
             _ => return Err(write_outcome_unknown()),
-        }
-    } else {
-        false
-    };
+        };
     Ok(SigninActionResult {
         code: if success { 200 } else { 400 },
         success,

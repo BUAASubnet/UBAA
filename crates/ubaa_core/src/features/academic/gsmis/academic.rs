@@ -176,10 +176,10 @@ fn statistics<'a>(grades: impl Iterator<Item = &'a ParsedGrade>) -> GradeStatist
         }
     }
     result.gpa = (result.gpa_credits > 0.0)
-        .then(|| points / result.gpa_credits)
+        .then_some(points / result.gpa_credits)
         .filter(|v| v.is_finite());
     result.average_score = (result.average_credits > 0.0)
-        .then(|| scores / result.average_credits)
+        .then_some(scores / result.average_credits)
         .filter(|v| v.is_finite());
     result
 }

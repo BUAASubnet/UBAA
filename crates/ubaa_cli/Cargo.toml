@@ -12,7 +12,7 @@ async-trait.workspace = true
 chrono.workspace = true
 clap = { workspace = true, features = ["string"] }
 futures-util.workspace = true
-rmcp = { version = "=3.13.0", default-features = false, features = ["server", "transport-io"] }
+rmcp = { version = "=3.17.1", default-features = false, features = ["server", "transport-io"] }
 serde.workspace = true
 schemars.workspace = true
 serde_json.workspace = true
@@ -27,7 +27,7 @@ hex.workspace = true
 rand.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1.6", features = ["termios"] }
+rustix = { version = "1.1.7", features = ["termios"] }
 
 [target.'cfg(any(target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))'.dependencies]
 nix = { version = "0.32.0", features = ["user"] }
@@ -38,8 +38,8 @@ security-framework-sys = { version = "2.17.0" }
 
 [target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
 libsecret = { version = "0.9.0" }
-glib = { version = "=0.22.8" }
-gio = { version = "=0.22.8" }
+glib = { version = "=0.22.11" }
+gio = { version = "=0.22.11" }
 
 [target.'cfg(windows)'.dependencies]
 winapi-util = "0.1.11"
@@ -47,7 +47,7 @@ windows-dpapi = { version = "=0.2.0" }
 winsafe = { version = "=0.0.29", features = ["advapi", "shell"] }
 
 [build-dependencies]
-cc = "1.12.0"
+cc = "1.16.0"
 pkg-config = "0.3.34"
 
 [dev-dependencies]

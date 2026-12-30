@@ -152,7 +152,7 @@ pub(crate) fn upload_result(response: &HttpResponse, mode: ConnectionMode) -> Re
     if !matches!(response.status, 302 | 303) {
         return Err(unknown());
     }
-    let locations = response.header_values("location").ok_or_else(&unknown)?;
+    let locations = response.header_values("location").ok_or_else(unknown)?;
     let [location] = locations else {
         return Err(unknown());
     };
