@@ -122,7 +122,7 @@ pub(super) use read_with_fallback;
 mod route_owner;
 
 impl UbaaClient {
-    /// 首选路线和回退路线各自最多重放一次，只记录实际业务读取的网络观察。
+    /// 首选路线和回退路线各自最多重放一次，重认证失败时优先保留重认证的故障域名。
     pub(super) async fn read_with_reauth<T, F: Future<Output = Result<T>>>(
         &self,
         mode: ConnectionMode,
@@ -152,7 +152,14 @@ impl UbaaClient {
         if let Err(error) = self.guard_latest_session_ownership() {
             return (Err(error), obs);
         }
-        match self.try_l1_reauth_for_read(mode, observed_gen).await {
+        let (reauth, reauth_obs) =
+            crate::transport::context::with_task_observation(network.run_read(
+                mode,
+                fast_connect,
+                Box::pin(self.try_l1_reauth_for_read(mode, observed_gen)),
+            ))
+            .await;
+        match reauth {
             Ok(_) if first_error.is_replaced_session() && !state.expired(generation) => {
                 (Err(first_error), obs)
             }
@@ -160,6 +167,7 @@ impl UbaaClient {
             Err(error) if error.permits_primary_reauth() => {
                 (Err(first_error.with_primary_reauth_exhausted()), obs)
             }
+            Err(error) if reauth_obs.failure_domain.is_some() => (Err(error), reauth_obs),
             Err(error) => (Err(error), obs),
         }
     }
@@ -561,6 +569,42 @@ mod tests {
         DualSessionSnapshot, FileSessionStore, FnTransport, HttpRequest, PanicTransport,
         RouteSessionSnapshot, TestProbe, from_webvpn_url, zero_byte_connect_error,
     };
+
+    #[tokio::test]
+    async fn 直连重认证快速建连失败保留单点登录域名并回退网关() {
+        let root = ubaa_test_support::test_temp_dir("reauth_fallback").unwrap();
+        let store = FileSessionStore::new(&root).unwrap();
+        let slot = RouteSessionSnapshot {
+            cookies: vec![],
+            authenticated_at: 1000,
+            last_activity: 1000,
+        };
+        store
+            .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+            .unwrap();
+        let client = UbaaClient::with_routing(
+            FnTransport(|request: HttpRequest| {
+                assert!(request.url.starts_with("https://sso.buaa.edu.cn/"));
+                assert!(crate::facade::operation_control::fast_connect());
+                Err(zero_byte_connect_error("单点登录连接失败"))
+            }),
+            PanicTransport,
+            store,
+            None,
+            TestProbe::Fixed(NetworkState::Unknown),
+        )
+        .unwrap();
+        let route = client.resolve_operation(Operation::User).await.unwrap();
+        let (resolved, result) = read_with_fallback!(client, route, {
+            match route.mode {
+                ConnectionMode::Direct => Err(authentication_required()),
+                ConnectionMode::WebVpn => Ok(route.mode),
+            }
+        });
+        assert_eq!(result.unwrap(), ConnectionMode::WebVpn);
+        assert_eq!(resolved.diagnostic.initial_route, ConnectionMode::Direct);
+        assert!(resolved.diagnostic.used_fallback);
+    }
 
     #[tokio::test]
     async fn 网关核对账号时连接单点登录失败会清除成绩的全部候选域名() {

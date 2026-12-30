@@ -264,10 +264,7 @@ impl RoutingEngine {
             self.probe_for_user_refresh().await
         } else {
             let state = self.probe.probe_async(GATEWAY_PROBE_BUDGET).await;
-            if state == NetworkState::Campus {
-                self.hint.set(RouteHintState::PreferDirect);
-                self.domain_routes.clear();
-            }
+            self.apply_probe_outcome(state);
             state
         };
 
@@ -435,6 +432,20 @@ impl RoutingEngine {
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    #[tokio::test]
+    async fn 普通读取探测到校外后未知网络沿用网关偏好() {
+        let routing = RoutingEngine::production_with_probe(
+            Arc::new(CachingGatewayProbe::new(
+                crate::facade::testing::TestProbe::Fixed(NetworkState::OffCampus),
+                Duration::from_secs(3),
+            )),
+            None,
+        );
+        routing.select_initial_route(RouteTarget::User, false).await;
+        let next = routing.auto_selection(RouteTarget::CloudPrint, NetworkState::Unknown, false);
+        assert_eq!(next.resolution.mode, ConnectionMode::WebVpn);
+    }
 
     #[test]
     fn grades_remember_only_grade_hosts() {

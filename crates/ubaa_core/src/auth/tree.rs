@@ -108,7 +108,9 @@ struct FlightLeader<'a> {
 }
 
 impl FlightState {
-    fn clear_transient_failure(&mut self) {
+    fn detach_and_clear_failure(&mut self) {
+        // 先行任务仍持有发送端，已有等待者继续接收本轮结果。
+        self.in_flight = None;
         self.epoch += 1;
         self.recent_transient_failure = None;
     }
@@ -171,8 +173,7 @@ impl SingleflightGate {
         let mut recovery = self.flight_state(Intent::RecoverSession);
         let mut owner = self.flight_state(Intent::VerifyOwner);
         for state in [&mut *recovery, &mut *owner] {
-            state.in_flight = None;
-            state.clear_transient_failure();
+            state.detach_and_clear_failure();
         }
         self.auth_gen.fetch_add(1, Ordering::AcqRel) + 1
     }
@@ -334,6 +335,7 @@ pub(crate) struct AuthTree {
     events: Arc<CoreEventBus>,
     l0_lock: AsyncMutex<()>,
     recovery_block: Mutex<Option<RecoveryBlock>>,
+    network_epoch: AtomicU64,
     interactive_l0b_enabled: AtomicBool,
     next_l0b_request_id: AtomicU64,
     pending_l0b: Mutex<PendingL0bMap>,
@@ -351,6 +353,7 @@ impl AuthTree {
             events,
             l0_lock: AsyncMutex::new(()),
             recovery_block: Mutex::new(None),
+            network_epoch: AtomicU64::new(0),
             interactive_l0b_enabled: AtomicBool::new(false),
             next_l0b_request_id: AtomicU64::new(1),
             pending_l0b: Mutex::new(BTreeMap::new()),
@@ -415,8 +418,9 @@ impl AuthTree {
 
     fn clear_transient_failures(&self) {
         for gate in [&self.direct_gate, &self.webvpn_gate] {
-            gate.flight_state(Intent::RecoverSession)
-                .clear_transient_failure();
+            for intent in [Intent::RecoverSession, Intent::VerifyOwner] {
+                gate.flight_state(intent).detach_and_clear_failure();
+            }
         }
     }
 
@@ -433,6 +437,7 @@ impl AuthTree {
     pub(crate) fn clear_transient_cooldown(&self) {
         self.clear_transient_failures();
         let mut block = self.recovery_block();
+        self.network_epoch.fetch_add(1, Ordering::AcqRel);
         if matches!(*block, Some(RecoveryBlock::Transient { .. })) {
             *block = None;
         }
@@ -612,7 +617,11 @@ impl AuthTree {
             .await
     }
 
-    async fn request_l0b_credential(&self, runtime: &ClientRuntime) -> Result<Zeroizing<String>> {
+    async fn request_l0b_credential(
+        &self,
+        runtime: &ClientRuntime,
+        start_network_epoch: u64,
+    ) -> Result<Zeroizing<String>> {
         let request_id = self.next_l0b_request_id.fetch_add(1, Ordering::AcqRel);
         let (tx, rx) = oneshot::channel();
         {
@@ -644,17 +653,20 @@ impl AuthTree {
             Ok(Ok(L0bReply::Supplied(secret))) if !secret.is_empty() => Ok(secret),
             Ok(Ok(L0bReply::Cancelled) | Err(_)) => Err(UbaaError::replaced_session()),
             Ok(Ok(L0bReply::DeclinedTransient)) => {
-                self.enter_cooldown(RecoveryBlock::transient("l0b_keystore_unavailable"));
+                self.enter_cooldown(
+                    start_network_epoch,
+                    RecoveryBlock::transient("l0b_keystore_unavailable"),
+                );
                 Err(UbaaError::authentication_required(
                     "暂时无法读取已保存的密码，请稍后重试",
                 ))
             }
             Ok(Ok(L0bReply::Supplied(_) | L0bReply::Declined)) => {
-                self.enter_cooldown(RecoveryBlock::AutoLoginDisabled);
+                self.enter_cooldown(start_network_epoch, RecoveryBlock::AutoLoginDisabled);
                 Err(UbaaError::authentication_required("需要认证"))
             }
             Err(_) => {
-                self.enter_cooldown(RecoveryBlock::transient("l0b_timeout"));
+                self.enter_cooldown(start_network_epoch, RecoveryBlock::transient("l0b_timeout"));
                 Err(UbaaError::authentication_required(
                     "自动认证超时，请稍后重试",
                 ))
@@ -668,15 +680,21 @@ impl AuthTree {
         workflow: &mut AuthWorkflow,
         preserved_username: Option<String>,
     ) -> Result<()> {
+        let start_network_epoch = self.network_epoch.load(Ordering::Acquire);
         if !self.interactive_l0b_enabled.load(Ordering::Acquire) {
             return Err(UbaaError::authentication_required("需要交互认证"));
         }
         let Some(username) = preserved_username else {
-            self.enter_cooldown(RecoveryBlock::transient("l0b_missing_username"));
+            self.enter_cooldown(
+                start_network_epoch,
+                RecoveryBlock::transient("l0b_missing_username"),
+            );
             return Err(UbaaError::authentication_required("缺少账号标识，需要登录"));
         };
 
-        let password = self.request_l0b_credential(runtime).await?;
+        let password = self
+            .request_l0b_credential(runtime, start_network_epoch)
+            .await?;
         let input = LoginInput {
             username: username.clone(),
             password: SecretValue::new(password.as_str()),
@@ -710,7 +728,8 @@ impl AuthTree {
                 Ok(())
             }
             Err(error) => {
-                if runtime.authentication_revoked()
+                if error.is_transient_transport_error()
+                    || runtime.authentication_revoked()
                     || runtime.check_authentication_scope().is_err()
                     || error.is_shared_account_conflict()
                     || error.is_client_closed()
@@ -726,14 +745,20 @@ impl AuthTree {
                 } else {
                     RecoveryBlock::transient("l0b_login_failed")
                 };
-                self.enter_cooldown(block);
+                self.enter_cooldown(start_network_epoch, block);
                 Err(error)
             }
         }
     }
 
-    fn enter_cooldown(&self, block: RecoveryBlock) {
-        *self.recovery_block() = Some(block);
+    fn enter_cooldown(&self, start_network_epoch: u64, block: RecoveryBlock) {
+        let mut current = self.recovery_block();
+        if matches!(block, RecoveryBlock::Transient { .. })
+            && self.network_epoch.load(Ordering::Acquire) != start_network_epoch
+        {
+            return;
+        }
+        *current = Some(block);
         self.events.emit(CoreEvent::AuthNeedsInteraction {
             reason: block.reason().to_owned(),
         });
@@ -893,6 +918,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn 换网后会话恢复和身份核验都不再订阅旧请求() {
+        let tree = AuthTree::new(
+            Arc::new(CoreEventBus::new()),
+            Arc::new(IbuaaCoordinator::disabled()),
+        );
+        for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+            let gate = tree.l1_gate(mode);
+            for intent in [Intent::VerifyOwner, Intent::RecoverSession] {
+                let observed = gate.current_gen();
+                let (release, wait) = oneshot::channel();
+                let mut old = Box::pin(gate.run_singleflight(intent, observed, || async {
+                    wait.await.unwrap();
+                    Err(UbaaError::network_error("旧网络连接失败"))
+                }));
+                assert!(old.as_mut().now_or_never().is_none());
+                tree.clear_transient_cooldown();
+                let mut fresh =
+                    Box::pin(gate.run_singleflight(intent, observed, || async { Ok(()) }));
+                assert!(fresh.as_mut().now_or_never().is_none());
+                release.send(()).unwrap();
+                assert_eq!(old.await.unwrap_err().code, ErrorCode::NetworkError);
+                fresh.await.unwrap();
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn 本地资源忙不缓存为认证网络故障() {
         for error in [UbaaError::resource_busy(), UbaaError::cache_busy()] {
             let gate = SingleflightGate::default();
@@ -945,10 +997,10 @@ mod tests {
             at: RealTimestamp::from_parts(mono, wall),
         };
         let after = |secs| RealTimestamp::from_parts(mono, wall + Duration::from_secs(secs));
-        tree.enter_cooldown(transient);
+        tree.enter_cooldown(0, transient);
         assert!(tree.active_block(after(14)).is_some());
         assert!(tree.active_block(after(15)).is_none());
-        tree.enter_cooldown(transient);
+        tree.enter_cooldown(0, transient);
         let rollback = RealTimestamp::from_parts(mono, wall - Duration::from_secs(6));
         assert!(tree.active_block(rollback).is_none());
         for block in [
@@ -957,7 +1009,7 @@ mod tests {
             RecoveryBlock::AutoLoginDisabled,
         ] {
             let reason = block.reason().to_owned();
-            tree.enter_cooldown(block);
+            tree.enter_cooldown(0, block);
             tree.clear_transient_cooldown();
             assert!(tree.active_block(after(60)).is_some());
             assert_eq!(tree.l0_cooldown_reason(), Some(reason));
@@ -973,7 +1025,7 @@ mod tests {
         let tree = AuthTree::new(events.clone(), Arc::new(IbuaaCoordinator::disabled()));
         let store = FileSessionStore::new(&root).unwrap();
         let rt = ClientRuntime::new(ConnectionMode::Direct, PanicTransport, store).unwrap();
-        let mut pending = Box::pin(tree.request_l0b_credential(&rt));
+        let mut pending = Box::pin(tree.request_l0b_credential(&rt, 0));
         assert!(pending.as_mut().now_or_never().is_none());
         let mut rx = events.subscribe();
         assert!(tree.decline_l0b_credential(tree.pending_l0b_request_ids()[0]));
@@ -1013,7 +1065,45 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn 自动登录传输错误保留原错误并短暂冷却() {
+    async fn 换网后旧凭据请求的临时拒绝不再冷却但永久拒绝仍生效() {
+        let root = ubaa_test_support::test_temp_dir("l0b_network_change").unwrap();
+        let tree = AuthTree::new(
+            Arc::new(CoreEventBus::new()),
+            Arc::new(IbuaaCoordinator::disabled()),
+        );
+        tree.enable_interactive_l0b();
+        tree.remember_username(Some("fixture-user"));
+        let store = FileSessionStore::new(&root).unwrap();
+        let mut rt = ClientRuntime::new(ConnectionMode::Direct, PanicTransport, store).unwrap();
+        for transient in [true, false] {
+            let mut recovery = Box::pin(tree.ensure_l1_reauth(&mut rt, 0));
+            assert!(recovery.as_mut().now_or_never().is_none());
+            let id = tree.pending_l0b_request_ids()[0];
+            let mut rx = tree.events.subscribe();
+            tree.clear_transient_cooldown();
+            if transient {
+                assert!(tree.decline_l0b_credential_transient(id));
+            } else {
+                assert!(tree.decline_l0b_credential(id));
+            }
+            assert_eq!(
+                recovery.await.unwrap_err().code,
+                ErrorCode::AuthenticationRequired
+            );
+            if transient {
+                assert!(rx.try_recv().is_none());
+                assert!(tree.l0_cooldown_reason().is_none());
+            } else {
+                assert!(
+                    matches!(rx.try_recv(), Some(CoreEvent::AuthNeedsInteraction { reason }) if reason == "l0b_declined")
+                );
+                assert_eq!(tree.l0_cooldown_reason().as_deref(), Some("l0b_declined"));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn 自动登录传输错误保留原错误且仅在当前路线短暂复用() {
         use crate::facade::testing::FnTransport;
         let root = ubaa_test_support::test_temp_dir("l0b_transport").unwrap();
         let tree = AuthTree::new(
@@ -1022,18 +1112,33 @@ mod tests {
         );
         tree.enable_interactive_l0b();
         tree.remember_username(Some("fixture-user"));
-        let store = FileSessionStore::new(&root).unwrap();
-        let transport = FnTransport(|_| Err(UbaaError::network_error("合成网络故障")));
-        let mut rt = ClientRuntime::new(ConnectionMode::Direct, transport, store).unwrap();
-        let mut recovery = Box::pin(tree.ensure_l1_reauth(&mut rt, 0));
-        assert!(recovery.as_mut().now_or_never().is_none());
-        let id = tree.pending_l0b_request_ids()[0];
-        assert!(tree.supply_l0b_credential(id, Zeroizing::new("fixture".into())));
-        assert_eq!(recovery.await.unwrap_err().code, ErrorCode::NetworkError);
-        assert_eq!(
-            tree.l0_cooldown_reason().as_deref(),
-            Some("l0b_login_failed")
-        );
+        for code in [
+            ErrorCode::NetworkError,
+            ErrorCode::Timeout,
+            ErrorCode::UpstreamUnavailable,
+        ] {
+            tree.clear_transient_cooldown();
+            let store = FileSessionStore::new(&root).unwrap();
+            let transport = FnTransport(move |_| {
+                Err(UbaaError::new(
+                    code,
+                    ErrorKind::Network,
+                    true,
+                    "合成网络故障",
+                ))
+            });
+            let mut rt = ClientRuntime::new(ConnectionMode::Direct, transport, store).unwrap();
+            let mut recovery = Box::pin(tree.ensure_l1_reauth(&mut rt, 0));
+            assert!(recovery.as_mut().now_or_never().is_none());
+            let id = tree.pending_l0b_request_ids()[0];
+            let mut rx = tree.events.subscribe();
+            assert!(tree.supply_l0b_credential(id, Zeroizing::new("fixture".into())));
+            let error = recovery.await.unwrap_err();
+            assert_eq!(error.code, code);
+            assert!(tree.l0_cooldown_reason().is_none());
+            assert_eq!(tree.ensure_l1_reauth(&mut rt, 0).await.unwrap_err(), error);
+            assert!(rx.try_recv().is_none());
+        }
     }
 
     #[tokio::test]

@@ -725,6 +725,58 @@ async fn foreground_resume_control_respects_client_lifecycle() {
 }
 
 #[tokio::test]
+async fn 手动重试后再次发生相同冷却仍推送实时交互事件() {
+    let root = ubaa_test_support::test_temp_dir("bridge_repeated_cooldown").unwrap();
+    let core = Arc::new(
+        UbaaClient::with_routing(
+            StubTransport,
+            StubTransport,
+            FileSessionStore::new(&root).unwrap(),
+            None,
+            CountingProbe::default(),
+        )
+        .unwrap(),
+    );
+    core.enable_interactive_l0b();
+    assert!(core.get_user_info().await.is_err());
+    let pump = super::super::events::EventPumpState::default();
+    let (sink, events, notify) = MockEventSink::new();
+    pump.start(&core, sink).await;
+    for count in 1..=2 {
+        if count == 2 {
+            core.prepare_manual_retry();
+            assert!(core.get_user_info().await.is_err());
+        }
+        assert_eq!(
+            core.l0_cooldown_reason().as_deref(),
+            Some("l0b_missing_username")
+        );
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let notified = notify.notified();
+                if events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|event| {
+                        event.kind == BridgeEventKind::AuthNeedsInteraction
+                            && event.reason.as_deref() == Some("l0b_missing_username")
+                    })
+                    .count()
+                    >= count
+                {
+                    break;
+                }
+                notified.await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+    pump.stop_and_wait().await;
+}
+
+#[tokio::test]
 async fn 共享运行时关闭恢复许可时不向宿主取凭据() {
     let root = fixture();
     let client = UbaaClient::with_routing(
