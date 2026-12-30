@@ -111,10 +111,11 @@ final class AppUpdateController extends ChangeNotifier {
   AppInstallOutcome? get installOutcome => _outcome;
   String? get installNotice => switch (_outcome) {
     AppInstallOutcome.launchedAndExit => '安装程序已启动，请退出 UBAA 以继续安装。',
-    AppInstallOutcome.openedExternal =>
-      _platform.operatingSystem == 'macos'
-          ? '请在打开的磁盘映像中安装 UBAA。'
-          : '请在打开的目录中解压更新包。',
+    AppInstallOutcome.openedExternal => switch (_platform.operatingSystem) {
+      'android' => '已打开系统安装程序，请按系统提示完成更新。',
+      'macos' => '请在打开的磁盘映像中安装 UBAA。',
+      _ => '请在打开的目录中解压更新包。',
+    },
     _ => null,
   };
 
@@ -528,16 +529,14 @@ final class AppUpdateController extends ChangeNotifier {
     switch (result.outcome) {
       case AppInstallOutcome.permissionRequired:
         _setStage(AppUpdateStage.awaitingPermission);
-      case AppInstallOutcome.succeeded:
-        _ready = null;
-        _update = null;
-        _setStage(AppUpdateStage.upToDate);
-      case AppInstallOutcome.aborted:
       case AppInstallOutcome.launchedAndExit:
       case AppInstallOutcome.openedExternal:
         _setStage(AppUpdateStage.readyToInstall);
-      default:
-        if (result.outcome == AppInstallOutcome.invalidPackage) _ready = null;
+      case AppInstallOutcome.invalidPackage:
+        _ready = null;
+        _installError = result.message ?? '安装失败，请重试';
+        _setStage(AppUpdateStage.installFailed);
+      case AppInstallOutcome.failed:
         _installError = result.message ?? '安装失败，请重试';
         _setStage(AppUpdateStage.installFailed);
     }

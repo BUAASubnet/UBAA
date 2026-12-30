@@ -47,7 +47,7 @@ class AgendaFileChannel(private val activity: Activity, messenger: BinaryMesseng
                         directory.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 7L * 86400000 }
                             ?.forEach { it.delete() }
                         val file = File(directory, name).apply { writeBytes(bytes) }
-                        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.diagnostic-reports", file)
+                        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = "application/json"
                             putExtra(Intent.EXTRA_STREAM, uri)
