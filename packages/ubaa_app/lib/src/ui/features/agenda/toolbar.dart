@@ -76,6 +76,13 @@ extension _AgendaToolbar on AgendaViewState {
                     enabled: available,
                     key: const ValueKey('agenda-data-menu'),
                   ),
+                  _menuItem(
+                    'export',
+                    Icons.ios_share,
+                    '导出日历',
+                    enabled: available && !busy,
+                    key: const ValueKey('agenda-export-menu'),
+                  ),
                   if (cal != null)
                     _radioMenuItem(
                       menuContext,
@@ -98,6 +105,8 @@ extension _AgendaToolbar on AgendaViewState {
     switch (value) {
       case 'data':
         unawaited(dataSheet());
+      case 'export':
+        unawaited(export());
       case 'system-calendar':
         final cal = widget.systemCalendar;
         if (cal != null) {

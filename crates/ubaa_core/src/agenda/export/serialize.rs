@@ -5,10 +5,13 @@ use crate::{
     cache::{CacheError, CacheResult},
     domain::agenda::{AgendaEntry, AgendaEntryItem, AgendaTime, AgendaTiming},
 };
-use chrono::{Datelike, Utc};
+use chrono::{Datelike, Duration, Utc};
 use icalendar::{Calendar, Component, Event, EventLike, Property, Todo, TodoStatus};
 use sha2::{Digest, Sha256};
 use std::fmt::{self, Write};
+
+const DEADLINE_EVENT_MINUTES: i64 = 30;
+
 pub(super) fn serialize(
     data: &AgendaData,
     entries: &[AgendaEntry],
@@ -17,6 +20,9 @@ pub(super) fn serialize(
 ) -> CacheResult<AgendaExportResult> {
     let mut calendar = Calendar::new();
     calendar.append_property(Property::new("PRODID", "-//UBAA//Agenda Snapshot//ZH"));
+    calendar.append_property(Property::new("METHOD", "PUBLISH"));
+    calendar.append_property(Property::new("X-WR-CALNAME", "UBAA 日程"));
+    calendar.append_property(Property::new("X-WR-TIMEZONE", "Asia/Shanghai"));
     calendar.append_property(Property::new("X-UBAA-EXPORT-MODE", "RANGE-SNAPSHOT"));
     calendar.append_property(Property::new("X-UBAA-RANGE-FROM", o.from.to_string()));
     calendar.append_property(Property::new("X-UBAA-RANGE-TO", o.to.to_string()));
@@ -36,75 +42,109 @@ pub(super) fn serialize(
         if entry.completed && !o.include_completed {
             continue;
         }
-        match entry.timing() {
-            AgendaTiming::Period {
-                start: Some(start),
-                end: Some(end),
-            } if end > start => {
-                check_time(start)?;
-                check_time(end)?;
-                let mut event = Event::new();
-                event
-                    .starts(start.datetime.with_timezone(&Utc))
-                    .ends(end.datetime.with_timezone(&Utc));
-                decorate(&mut event, entry, data, o, account)?;
-                content_lines::component(&mut out, &event).map_err(|_| CacheError::Capacity)?;
-            }
-            AgendaTiming::AllDay { from, to }
-                if matches!(entry.item, AgendaEntryItem::Local(_)) && from < to =>
-            {
-                if [from, to].iter().any(|d| !(1..=9999).contains(&d.year())) {
-                    return Err(CacheError::InvalidInput);
-                }
-                let mut event = Event::new();
-                event.starts(from).ends(to);
-                decorate(&mut event, entry, data, o, account)?;
-                content_lines::component(&mut out, &event).map_err(|_| CacheError::Capacity)?;
-            }
-            timing @ (AgendaTiming::Deadline(_) | AgendaTiming::Undated)
-                if matches!(timing, AgendaTiming::Deadline(_))
-                    || matches!(entry.item, AgendaEntryItem::Local(_)) =>
-            {
-                let mut todo = Todo::new();
-                if let AgendaTiming::Deadline(due) = timing {
-                    check_time(due)?;
-                    todo.due(due.datetime.with_timezone(&Utc));
-                }
-                todo.status(if entry.completed {
-                    TodoStatus::Completed
-                } else {
-                    TodoStatus::NeedsAction
-                });
-                if entry.completed {
-                    todo.percent_complete(100);
-                    let completed_at = match &entry.item {
-                        AgendaEntryItem::Local(v) => v.completed_at,
-                        AgendaEntryItem::School(v) => data
-                            .overlays
-                            .get(&crate::agenda::operations::overlay_key(&v.key)?)
-                            .filter(|v| v.deleted_at.is_none() && v.completion_override)
-                            .and_then(|v| v.completed_at),
-                    };
-                    if let Some(at) = completed_at {
-                        check_time(at)?;
-                        todo.completed(at.datetime.with_timezone(&Utc));
-                    }
-                }
-                decorate(&mut todo, entry, data, o, account)?;
-                content_lines::component(&mut out, &todo).map_err(|_| CacheError::Capacity)?;
-            }
-            // 学校的全天占位、未知端点或无日期并不能证明真实的事件/待办时间。
-            _ => {
-                result.skipped_unknown_time_count += 1;
-                continue;
-            }
+        if serialize_entry(&mut out, data, entry, o, account)? {
+            result.exported_count += 1;
+        } else {
+            result.skipped_unknown_time_count += 1;
         }
-        result.exported_count += 1;
     }
     out.write_str("END:VCALENDAR\r\n")
         .map_err(|_| CacheError::Capacity)?;
     result.ics = out.0;
     Ok(result)
+}
+
+fn serialize_entry(
+    out: &mut LimitedOutput,
+    data: &AgendaData,
+    entry: &AgendaEntry,
+    o: &AgendaExportOptions,
+    account: &str,
+) -> CacheResult<bool> {
+    match entry.timing() {
+        AgendaTiming::Period {
+            start: Some(start),
+            end: Some(end),
+        } if end > start => {
+            check_time(start)?;
+            check_time(end)?;
+            let mut event = Event::new();
+            event
+                .starts(start.datetime.with_timezone(&Utc))
+                .ends(end.datetime.with_timezone(&Utc));
+            decorate(&mut event, entry, data, o, account, false)?;
+            content_lines::component(out, &event).map_err(|_| CacheError::Capacity)?;
+        }
+        AgendaTiming::AllDay { from, to }
+            if matches!(entry.item, AgendaEntryItem::Local(_)) && from < to =>
+        {
+            if [from, to].iter().any(|d| !(1..=9999).contains(&d.year())) {
+                return Err(CacheError::InvalidInput);
+            }
+            let mut event = Event::new();
+            event.starts(from).ends(to);
+            decorate(&mut event, entry, data, o, account, false)?;
+            content_lines::component(out, &event).map_err(|_| CacheError::Capacity)?;
+        }
+        AgendaTiming::Deadline(due) if o.deadlines_as_events => {
+            check_time(due)?;
+            let start = AgendaTime::new(due.datetime - Duration::minutes(DEADLINE_EVENT_MINUTES));
+            check_time(start)?;
+            let mut event = Event::new();
+            event
+                .starts(start.datetime.with_timezone(&Utc))
+                .ends(due.datetime.with_timezone(&Utc));
+            event.add_property("X-UBAA-DEADLINE", "TRUE");
+            decorate(&mut event, entry, data, o, account, true)?;
+            content_lines::component(out, &event).map_err(|_| CacheError::Capacity)?;
+        }
+        timing @ (AgendaTiming::Deadline(_) | AgendaTiming::Undated)
+            if matches!(timing, AgendaTiming::Deadline(_))
+                || matches!(entry.item, AgendaEntryItem::Local(_)) =>
+        {
+            serialize_todo(out, data, entry, &timing, o, account)?;
+        }
+        // 学校的全天占位、未知端点或无日期并不能证明真实的事件/待办时间。
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn serialize_todo(
+    out: &mut LimitedOutput,
+    data: &AgendaData,
+    entry: &AgendaEntry,
+    timing: &AgendaTiming,
+    o: &AgendaExportOptions,
+    account: &str,
+) -> CacheResult<()> {
+    let mut todo = Todo::new();
+    if let &AgendaTiming::Deadline(due) = timing {
+        check_time(due)?;
+        todo.due(due.datetime.with_timezone(&Utc));
+    }
+    todo.status(if entry.completed {
+        TodoStatus::Completed
+    } else {
+        TodoStatus::NeedsAction
+    });
+    if entry.completed {
+        todo.percent_complete(100);
+        let completed_at = match &entry.item {
+            AgendaEntryItem::Local(v) => v.completed_at,
+            AgendaEntryItem::School(v) => data
+                .overlays
+                .get(&crate::agenda::operations::overlay_key(&v.key)?)
+                .filter(|v| v.deleted_at.is_none() && v.completion_override)
+                .and_then(|v| v.completed_at),
+        };
+        if let Some(at) = completed_at {
+            check_time(at)?;
+            todo.completed(at.datetime.with_timezone(&Utc));
+        }
+    }
+    decorate(&mut todo, entry, data, o, account, false)?;
+    content_lines::component(out, &todo).map_err(|_| CacheError::Capacity)
 }
 
 fn decorate(
@@ -113,11 +153,26 @@ fn decorate(
     data: &AgendaData,
     o: &AgendaExportOptions,
     account: &str,
+    deadline_event: bool,
 ) -> CacheResult<()> {
     c.timestamp(o.generated_at.datetime.with_timezone(&Utc))
         .summary(&text(entry.title())?);
-    if let Some(note) = &entry.note {
-        c.description(&text(note)?);
+    match (deadline_event, &entry.note) {
+        (true, Some(note)) => {
+            let note = text(note)?;
+            if note.trim().is_empty() {
+                c.description("截止提醒");
+            } else {
+                c.description(&format!("截止提醒\n{note}"));
+            }
+        }
+        (true, None) => {
+            c.description("截止提醒");
+        }
+        (false, Some(note)) => {
+            c.description(&text(note)?);
+        }
+        (false, None) => {}
     }
     c.add_property("X-UBAA-COMPLETED", boolean(entry.completed));
     c.add_property("X-UBAA-HIDDEN", boolean(entry.hidden));

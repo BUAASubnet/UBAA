@@ -36,6 +36,7 @@ fn options() -> AgendaExportOptions {
         generated_at: now(),
         include_hidden: false,
         include_completed: true,
+        deadlines_as_events: false,
     }
 }
 fn event() -> AgendaItem {
@@ -616,15 +617,116 @@ fn public_cache_export_retains_availability_and_rejects_another_account() {
         options().to,
         now(),
     );
-    let result = cache.export_agenda_ics(&store, &q, true).unwrap();
+    let result = cache.export_agenda_ics(&store, &q, true, false).unwrap();
     assert_eq!(result.snapshot.exported_count, 1);
     assert_eq!(result.sources.len(), 8);
     assert!(result.sources.iter().all(|s| s.observations.is_empty()));
     let other = AgendaStore::open(&root, "33333333333333333333333333333333").unwrap();
     assert_eq!(
-        cache.export_agenda_ics(&other, &q, true),
+        cache.export_agenda_ics(&other, &q, true, false),
         Err(CacheError::InvalidInput)
     );
+}
+
+#[test]
+fn deadlines_as_events_converts_local_and_school_deadlines_for_google_and_outlook() {
+    let store = store();
+    let mut local_task = event();
+    local_task.content.kind = AgendaKind::Task;
+    local_task.content.title = "自建截止任务".into();
+    local_task.content.notes = Some("记得提交 PDF".into());
+    local_task.content.start = None;
+    local_task.content.end = None;
+    local_task.content.due = Some(t("2026-03-02T23:59:00+08:00"));
+    store.create(local_task.clone()).unwrap();
+
+    let mut undated_task = event();
+    undated_task.content.kind = AgendaKind::Task;
+    undated_task.content.title = "无日期任务".into();
+    undated_task.content.start = None;
+    undated_task.content.end = None;
+    undated_task.content.due = None;
+    store.create(undated_task).unwrap();
+
+    let school_due = school(
+        "hw-1",
+        AgendaTiming::Deadline(t("2026-03-03T18:00:00+08:00")),
+    );
+
+    let todo_snapshot = store
+        .export_with_school(&options(), vec![school_due.clone()])
+        .unwrap();
+    let todo_calendar = parse(&todo_snapshot);
+    let local_todo_uid = todo_calendar
+        .todos()
+        .find(|t| t.get_summary() == Some("自建截止任务"))
+        .unwrap()
+        .get_uid()
+        .unwrap()
+        .to_owned();
+
+    let mut compat = options();
+    compat.deadlines_as_events = true;
+    let event_snapshot = store.export_with_school(&compat, vec![school_due]).unwrap();
+    assert_eq!(event_snapshot.exported_count, 3);
+    assert!(event_snapshot.ics.contains("METHOD:PUBLISH\r\n"));
+    assert!(event_snapshot.ics.contains("X-WR-CALNAME:UBAA 日程\r\n"));
+    assert!(
+        event_snapshot
+            .ics
+            .contains("X-WR-TIMEZONE:Asia/Shanghai\r\n")
+    );
+
+    let calendar = parse(&event_snapshot);
+    assert_eq!(calendar.events().count(), 2);
+    // 无日期本机待办保留为 VTODO，不捏造时间。
+    assert_eq!(calendar.todos().count(), 1);
+    assert_eq!(
+        calendar.todos().next().unwrap().get_summary(),
+        Some("无日期任务")
+    );
+
+    let local_event = calendar
+        .events()
+        .find(|e| e.get_summary() == Some("自建截止任务"))
+        .unwrap();
+    assert_eq!(local_event.get_uid(), Some(local_todo_uid.as_str()));
+    assert_eq!(
+        local_event.get_start(),
+        Some(DatePerhapsTime::from(
+            t("2026-03-02T23:29:00+08:00").datetime.with_timezone(&Utc)
+        ))
+    );
+    assert_eq!(
+        local_event.get_end(),
+        Some(DatePerhapsTime::from(
+            t("2026-03-02T23:59:00+08:00").datetime.with_timezone(&Utc)
+        ))
+    );
+    assert_eq!(
+        local_event.get_description(),
+        Some("截止提醒\n记得提交 PDF")
+    );
+    assert_eq!(local_event.property_value("X-UBAA-DEADLINE"), Some("TRUE"));
+
+    let school_event = calendar
+        .events()
+        .find(|e| e.get_summary() == Some("合成学校事项"))
+        .unwrap();
+    assert_eq!(
+        school_event.get_start(),
+        Some(DatePerhapsTime::from(
+            t("2026-03-03T17:30:00+08:00").datetime.with_timezone(&Utc)
+        ))
+    );
+    assert_eq!(
+        school_event.get_end(),
+        Some(DatePerhapsTime::from(
+            t("2026-03-03T18:00:00+08:00").datetime.with_timezone(&Utc)
+        ))
+    );
+    assert_eq!(school_event.get_description(), Some("截止提醒"));
+    assert_eq!(school_event.property_value("X-UBAA-DEADLINE"), Some("TRUE"));
 }
 
 #[test]

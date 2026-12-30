@@ -1,5 +1,6 @@
 import 'package:clock/clock.dart' show Clock, clock;
-import '../../shared/dialogs/sheet.dart' show showUiSheet, UiSheetBody;
+import '../../shared/dialogs/sheet.dart'
+    show showUiSheet, UiSheetBody, UiInfoRow;
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
@@ -35,6 +36,7 @@ import '../course_hub/entries.dart';
 import '../../app/account/account_scope.dart' show AccountScopeScope;
 import '../../theme.dart';
 part 'details.dart';
+part 'export.dart';
 part 'filters.dart';
 part 'toolbar.dart';
 part 'signin.dart';
@@ -57,6 +59,7 @@ class AgendaView extends StatefulWidget {
     this.route = ConnectionMode.direct,
     required this.term,
     required this.onOpenSchool,
+    this.onSaveFile,
     this.systemCalendar,
     this.onChanged,
     this.reminder,
@@ -71,6 +74,7 @@ class AgendaView extends StatefulWidget {
   final ConnectionMode route;
   final String term;
   final ValueChanged<FeatureNavigationTarget> onOpenSchool;
+  final AgendaSaveFile? onSaveFile;
   final SystemCalendarSyncAccess? systemCalendar;
   final VoidCallback? onChanged;
   final YgdkReminderSettings? reminder;

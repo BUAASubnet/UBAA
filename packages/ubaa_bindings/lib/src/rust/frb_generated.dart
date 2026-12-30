@@ -14541,11 +14541,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return BridgeAgendaExportOptions(
       query: dco_decode_bridge_agenda_query(arr[0]),
       includeCompleted: dco_decode_bool(arr[1]),
+      deadlinesAsEvents: dco_decode_bool(arr[2]),
     );
   }
 
@@ -25105,9 +25106,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_query = sse_decode_bridge_agenda_query(deserializer);
     var var_includeCompleted = sse_decode_bool(deserializer);
+    var var_deadlinesAsEvents = sse_decode_bool(deserializer);
     return BridgeAgendaExportOptions(
       query: var_query,
       includeCompleted: var_includeCompleted,
+      deadlinesAsEvents: var_deadlinesAsEvents,
     );
   }
 
@@ -38060,6 +38063,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bridge_agenda_query(self.query, serializer);
     sse_encode_bool(self.includeCompleted, serializer);
+    sse_encode_bool(self.deadlinesAsEvents, serializer);
   }
 
   @protected

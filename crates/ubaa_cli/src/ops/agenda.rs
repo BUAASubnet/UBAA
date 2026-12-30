@@ -728,6 +728,7 @@ async fn export(ctx: Context, input: Export) -> Output<ExportResult> {
             &store,
             &query,
             !input.exclude_completed,
+            false,
         )?;
         (result.snapshot, Some(sources(result.sources)))
     } else {
@@ -738,6 +739,7 @@ async fn export(ctx: Context, input: Export) -> Output<ExportResult> {
                 generated_at: query.now,
                 include_hidden: query.include_hidden,
                 include_completed: !input.exclude_completed,
+                deadlines_as_events: false,
             })?,
             None,
         )

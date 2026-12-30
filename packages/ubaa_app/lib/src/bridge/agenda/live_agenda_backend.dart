@@ -309,11 +309,13 @@ final class LiveAgendaBackend
   @override
   Future<AgendaExportResult> exportIcs(
     AgendaQuery query,
-    bool includeCompleted,
-  ) => _call(() async {
+    bool includeCompleted, {
+    bool deadlinesAsEvents = false,
+  }) => _call(() async {
     final options = BridgeAgendaExportOptions(
       query: toAgendaQuery(query),
       includeCompleted: includeCompleted,
+      deadlinesAsEvents: deadlinesAsEvents,
     );
     final value = await _store.exportIcs(
       options: options,

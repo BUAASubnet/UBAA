@@ -18345,9 +18345,11 @@ impl SseDecode for crate::api::agenda::export::BridgeAgendaExportOptions {
         let mut var_query =
             <crate::api::agenda::school::BridgeAgendaQuery>::sse_decode(deserializer);
         let mut var_includeCompleted = <bool>::sse_decode(deserializer);
+        let mut var_deadlinesAsEvents = <bool>::sse_decode(deserializer);
         return crate::api::agenda::export::BridgeAgendaExportOptions {
             query: var_query,
             include_completed: var_includeCompleted,
+            deadlines_as_events: var_deadlinesAsEvents,
         };
     }
 }
@@ -31319,6 +31321,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::agenda::export::BridgeAgendaE
         [
             self.query.into_into_dart().into_dart(),
             self.include_completed.into_into_dart().into_dart(),
+            self.deadlines_as_events.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -41538,6 +41541,7 @@ impl SseEncode for crate::api::agenda::export::BridgeAgendaExportOptions {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::agenda::school::BridgeAgendaQuery>::sse_encode(self.query, serializer);
         <bool>::sse_encode(self.include_completed, serializer);
+        <bool>::sse_encode(self.deadlines_as_events, serializer);
     }
 }
 

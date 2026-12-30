@@ -361,7 +361,7 @@ fn assert_local_features(root: &Path) {
     );
     assert_eq!(agenda.query_local_agenda(&query).unwrap().entries.len(), 1);
     let export = cache
-        .export_agenda_ics(&agenda, &query, false)
+        .export_agenda_ics(&agenda, &query, false, false)
         .unwrap()
         .snapshot;
     assert_eq!(export.exported_count, 1);

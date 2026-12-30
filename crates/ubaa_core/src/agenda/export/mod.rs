@@ -16,6 +16,8 @@ pub struct AgendaExportOptions {
     pub generated_at: AgendaTime,
     pub include_hidden: bool,
     pub include_completed: bool,
+    /// 将带截止时间的事项导出为截止前 30 分钟的 `VEVENT`，兼容忽略 `VTODO` 的 Google Calendar / Outlook。
+    pub deadlines_as_events: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
