@@ -100,6 +100,7 @@ final class AppSession {
   final ValueNotifier<UserSummary?> _user = ValueNotifier<UserSummary?>(null);
   final ValueNotifier<bool> _offline = ValueNotifier<bool>(false);
   final ValueNotifier<String?> _needsInteraction = ValueNotifier<String?>(null);
+  String? _needsInteractionRawReason;
   final ValueNotifier<UiError?> _error = ValueNotifier<UiError?>(null);
   final ValueNotifier<AccountScope> _accountScope = ValueNotifier<AccountScope>(
     initialAccountScope,
@@ -380,6 +381,7 @@ final class AppSession {
     _accountScope.value = initialAccountScope;
     _setActiveScope(scope);
     _user.value = mergedUser ?? UserSummary(username: account.username);
+    _needsInteractionRawReason = null;
     _needsInteraction.value = null;
     _error.value = null;
     scope.eventSubscription = client.subscribeEvents().listen(
@@ -585,6 +587,7 @@ final class AppSession {
     _setActiveScope(null);
     diagnostics.bindAccount(null);
     _user.value = null;
+    _needsInteractionRawReason = null;
     _needsInteraction.value = reason;
     _error.value = null;
     _accountScope.value = initialAccountScope;
@@ -705,8 +708,9 @@ final class AppSession {
       case RequestL0bCredentialEvent():
         await _handleL0bCredentialRequest(scope, event.requestId);
       case AuthNeedsInteractionEvent():
-        if (_needsInteraction.value != null) return;
-        telemetry?.expired();
+        final isNew = _needsInteraction.value == null;
+        if (!isNew && _needsInteractionRawReason == event.reason) return;
+        if (isNew) telemetry?.expired();
         _auth.recoveryOrigin = diagnostics
             .capture(
               DiagnosticOperation.reauthentication,
@@ -717,13 +721,18 @@ final class AppSession {
               }),
               StackTrace.current,
               background: true,
+              localReason: event.reason,
             )
             .issueId;
+        _needsInteractionRawReason = event.reason;
         _needsInteraction.value = formatAuthInteractionReason(event.reason);
       case SessionChangedEvent():
         if (event.authenticated) {
-          _auth.recoveryOrigin = null;
-          _needsInteraction.value = null;
+          final hadInteraction = _needsInteraction.value != null;
+          _clearNeedsInteraction();
+          if (hadInteraction) {
+            unawaited(store.revalidateStaleVisible(supersedeInFlight: true));
+          }
         }
       case AccountInvalidatedEvent():
         await _handleAccountInvalidated(scope, event.reason);
@@ -776,6 +785,18 @@ final class AppSession {
     );
   }
 
+  static bool _isTransientInteractionReason(String? reason) => const {
+    'l0b_timeout',
+    'l0b_keystore_unavailable',
+    'l0b_login_failed',
+  }.contains(reason);
+
+  void _clearNeedsInteraction() {
+    _auth.recoveryOrigin = null;
+    _needsInteractionRawReason = null;
+    _needsInteraction.value = null;
+  }
+
   /// 同步离线标记而不触发 Core 重置或额外重验（用于延迟冷启动前对齐网络基线）。
   void syncOfflineState({required bool online}) {
     if (_disposed) return;
@@ -788,9 +809,14 @@ final class AppSession {
     _offline.value = !online;
     if (!online) return;
     final scope = _activeScope;
-    if (scope == null || !scope.isActive) return;
+    if (scope == null || !scope.isActive || _phase.value != AppPhase.home) {
+      return;
+    }
+    if (_isTransientInteractionReason(_needsInteractionRawReason)) {
+      _clearNeedsInteraction();
+    }
     scope.client.onNetworkChanged(online: true);
-    unawaited(store.revalidateStaleVisible());
+    unawaited(store.revalidateStaleVisible(supersedeInFlight: true));
   }
 
   /// 前台恢复：先通知 Core 重建连接池/路由并同步开启可见超期槽位重验，再切换在线态，
@@ -813,11 +839,16 @@ final class AppSession {
       return;
     }
     if (online == null && _offline.value) return;
+    final reset =
+        networkChanged || backgroundDuration >= const Duration(seconds: 10);
+    if (reset && _isTransientInteractionReason(_needsInteractionRawReason)) {
+      _clearNeedsInteraction();
+    }
     scope.client.onForegroundResumed(
       backgroundDuration: backgroundDuration,
       networkChanged: networkChanged,
     );
-    final revalidation = store.revalidateStaleVisible();
+    final revalidation = store.revalidateStaleVisible(supersedeInFlight: reset);
     if (online == true) {
       _offline.value = false;
     }
@@ -835,7 +866,10 @@ final class AppSession {
       throw diagnostics.capture(DiagnosticOperation.routeChange, error, stack);
     }
     if (identical(activeClient, client) && _activeScope?.isActive == true) {
-      await store.revalidateStaleVisible();
+      if (_isTransientInteractionReason(_needsInteractionRawReason)) {
+        _clearNeedsInteraction();
+      }
+      await store.revalidateStaleVisible(supersedeInFlight: true);
     }
   }
 
@@ -920,6 +954,7 @@ final class AppSession {
     _appService?.setAccount();
     diagnostics.bindAccount(null);
     _auth.recoveryOrigin = null;
+    _needsInteractionRawReason = null;
     await scope.dispose();
   }
 

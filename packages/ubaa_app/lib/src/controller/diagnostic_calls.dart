@@ -15,6 +15,7 @@ extension DiagnosticCalls on LocalDiagnostics {
     Duration? elapsed,
     bool background = false,
     String? relatedIssueId,
+    String? localReason,
   }) {
     final issue = UbaaErrorMapper.fromObject(cause);
     if (cause is BackendException && cause.clientDisposed) return issue;
@@ -28,6 +29,7 @@ extension DiagnosticCalls on LocalDiagnostics {
       cause: cause is BackendException ? cause.cacheFailure ?? issue : cause,
       stackTrace: stack,
       relatedIssueId: relatedIssueId,
+      localReason: localReason,
     );
   }
 

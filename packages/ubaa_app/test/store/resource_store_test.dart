@@ -1559,6 +1559,117 @@ void main() {
     expect(store.spocAssignments.value.data?.partialError, partialIssue);
     expect(store.spocAssignments.value.issue?.code, UbaaErrorCode.timeout);
   });
+
+  test(
+    'revalidateStaleVisible(supersedeInFlight: true) 取消卡住在途槽位并丢弃其迟到错误',
+    () async {
+      final now = DateTime.utc(2026, 9, 21, 8, 0);
+      final client = FakeBridgeSessionClient();
+      final stuck = Completer<Object?>();
+      RequestCancellation? stuckCancellation;
+      var coreCalls = 0;
+      const dynamicKey = CgyyOrdersKey(page: 1, size: 20);
+      final dynamicStuck = Completer<Object?>();
+      RequestCancellation? dynamicCancellation;
+      var dynamicCalls = 0;
+
+      client.onFetchCoreSlot = (id, _, cancellation) {
+        if (id == CoreSlotId.scheduleToday) {
+          coreCalls++;
+          if (coreCalls == 1) {
+            stuckCancellation = cancellation;
+            return stuck.future;
+          }
+          return Future<Object?>.value(
+            const ReadResult<BridgeTodaySchedule>(
+              data: BridgeTodaySchedule(
+                date: '2026-09-21',
+                classes: <TodayClass>[TodayClass(bizName: '恢复后课表')],
+              ),
+            ),
+          );
+        }
+        return Future<Object?>.value(null);
+      };
+      client.onFetchDynamicSlot = (key, _, cancellation) {
+        if (key == dynamicKey) {
+          dynamicCalls++;
+          if (dynamicCalls == 1) {
+            dynamicCancellation = cancellation;
+            return dynamicStuck.future;
+          }
+          return Future<Object?>.value(
+            const ReadResult<CgyyOrdersPage>(
+              data: CgyyOrdersPage(
+                complete: true,
+                content: <CgyyOrder>[],
+                totalElements: 0,
+                totalPages: 0,
+                size: 20,
+                number: 0,
+              ),
+            ),
+          );
+        }
+        return Future<Object?>.value(null);
+      };
+
+      final store = ResourceStore(client: client, now: () => now);
+      addTearDown(store.dispose);
+      final dynamicSlot = store.dynamicSlot<ReadResult<CgyyOrdersPage>>(
+        dynamicKey,
+      );
+      store.scheduleToday.setPinnedVisible(true);
+      dynamicSlot.setPinnedVisible(true);
+
+      final oldCore = store.refreshCoreSlot(
+        CoreSlotId.scheduleToday,
+        userInitiated: false,
+        forceRefresh: false,
+      );
+      final oldDynamic = store.refreshDynamicSlot<ReadResult<CgyyOrdersPage>>(
+        dynamicKey,
+        userInitiated: false,
+        forceRefresh: false,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(store.scheduleToday.value.isBusy, isTrue);
+      expect(dynamicSlot.value.isBusy, isTrue);
+
+      // 默认 supersedeInFlight: false 不打断在途读取
+      await store.revalidateStaleVisible();
+      expect(coreCalls, 1);
+      expect(dynamicCalls, 1);
+      expect(stuckCancellation?.isCancelled, isFalse);
+      expect(dynamicCancellation?.isCancelled, isFalse);
+
+      // supersedeInFlight: true 取消旧请求并发起新请求
+      final recovery = store.revalidateStaleVisible(supersedeInFlight: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(stuckCancellation?.isCancelled, isTrue);
+      expect(dynamicCancellation?.isCancelled, isTrue);
+      expect(coreCalls, 2);
+      expect(dynamicCalls, 2);
+
+      // 旧请求的迟到错误被 generation/cancellation 丢弃
+      stuck.completeError(const BackendException(UbaaErrorCode.networkError));
+      dynamicStuck.completeError(const BackendException(UbaaErrorCode.timeout));
+      await Future.wait<void>([oldCore, oldDynamic, recovery]);
+
+      expect(store.scheduleToday.value.issue, isNull);
+      expect(
+        store.scheduleToday.value.data?.data.classes.single.bizName,
+        '恢复后课表',
+      );
+      expect(dynamicSlot.value.issue, isNull);
+      expect(dynamicSlot.value.hasData, isTrue);
+      expect(store.scheduleToday.value.isBusy, isFalse);
+      expect(dynamicSlot.value.isBusy, isFalse);
+
+      store.scheduleToday.setPinnedVisible(false);
+      dynamicSlot.setPinnedVisible(false);
+    },
+  );
 }
 
 final class _ManualRetryOrderClient extends FakeBridgeSessionClient {

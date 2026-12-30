@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/src/host/coordinators/telemetry_recorder.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -210,6 +212,156 @@ void main() {
       );
       await Future<void>.delayed(Duration.zero);
       expect(session.needsInteraction.value, '无法读取已保存密码，请重新验证或稍后重试');
+    },
+  );
+
+  test('AuthNeedsInteractionEvent 记录白名单原始原因、原因变更时更新且不重复上报 expired', () async {
+    final diagnostics = LocalDiagnostics();
+    final telemetry = HostTelemetryRecorder(diagnostics);
+    final mockTelemetry = MockTelemetryClient();
+    telemetry.connect(mockTelemetry);
+    final client = FakeBridgeSessionClient(accountId: 'reason-user');
+    final adapter = FakeBridgeAdapter(accountClientFactory: (_, _) => client);
+    final accounts = MemoryLocalAccountStore(
+      initialAccount: const LocalAccount(
+        id: 'id-reason',
+        username: 'reason-user',
+      ),
+    );
+    final session = AppSession(
+      configDir: '/tmp/ubaa-auth-reason',
+      diagnostics: diagnostics,
+      telemetry: telemetry,
+      bridge: adapter,
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+
+    await session.bootstrap(triggerStartupRevalidation: false);
+    int expiredCount() => mockTelemetry.events
+        .where((e) => e.name == TelemetryEvents.sessionExpired)
+        .length;
+
+    // 首次临时原因：记录 local_reason 并上报 expired
+    client.emitEvent(const AuthNeedsInteractionEvent(reason: 'l0b_timeout'));
+    await Future<void>.delayed(Duration.zero);
+    expect(session.needsInteraction.value, '自动续登超时，请重新验证账号');
+    expect(expiredCount(), 1);
+    expect(diagnostics.records, hasLength(1));
+    expect(diagnostics.records.single.localReason, 'l0b_timeout');
+
+    // 相同原因重复到达：去重
+    client.emitEvent(const AuthNeedsInteractionEvent(reason: 'l0b_timeout'));
+    await Future<void>.delayed(Duration.zero);
+    expect(expiredCount(), 1);
+    expect(diagnostics.records, hasLength(1));
+
+    // 原因变更为永久原因：更新文案并记录新原因，不重复上报 expired
+    client.emitEvent(
+      const AuthNeedsInteractionEvent(reason: 'l0b_invalid_credentials'),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(session.needsInteraction.value, '已保存的登录凭据已失效，请重新输入密码');
+    expect(expiredCount(), 1);
+    expect(diagnostics.records, hasLength(2));
+    expect(diagnostics.records.last.localReason, 'l0b_invalid_credentials');
+    final events =
+        (jsonDecode(diagnostics.exportText()) as Map)['events'] as List;
+    expect(events.map((e) => e['local_reason']), [
+      'l0b_timeout',
+      'l0b_invalid_credentials',
+    ]);
+
+    // 未知/任意文本不得进入 diagnostics local_reason
+    client.emitEvent(const AuthNeedsInteractionEvent(reason: '任意未脱敏文本'));
+    await Future<void>.delayed(Duration.zero);
+    expect(diagnostics.records.last.localReason, isNull);
+    expect(diagnostics.exportText(), isNot(contains('任意未脱敏文本')));
+  });
+
+  test(
+    'SessionChangedEvent(authenticated: true) 清除激活交互状态时触发可见槽位抢占重验',
+    () async {
+      final client = FakeBridgeSessionClient(accountId: 'reauth-user');
+      final adapter = FakeBridgeAdapter(accountClientFactory: (_, _) => client);
+      final accounts = MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(
+          id: 'id-reauth',
+          username: 'reauth-user',
+        ),
+      );
+      final session = AppSession(
+        configDir: '/tmp/ubaa-reauth-revalidate',
+        bridge: adapter,
+        localAccountStore: accounts,
+      );
+      addTearDown(session.dispose);
+
+      await session.bootstrap(triggerStartupRevalidation: false);
+      session.store.scheduleToday.setPinnedVisible(true);
+      addTearDown(() => session.store.scheduleToday.setPinnedVisible(false));
+
+      // 无激活交互状态时不额外重验
+      client.emitEvent(
+        const SessionChangedEvent(
+          route: ConnectionMode.direct,
+          authenticated: true,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(client.fetchedCoreSlots, isEmpty);
+
+      // 激活交互状态期间卡住在途请求，重认证成功后应打断并重验
+      final stuck = Completer<Object?>();
+      RequestCancellation? stuckCancel;
+      var calls = 0;
+      client.onFetchCoreSlot = (id, _, cancellation) {
+        if (id == CoreSlotId.scheduleToday) {
+          calls++;
+          if (calls == 1) {
+            stuckCancel = cancellation;
+            return stuck.future;
+          }
+          return Future<Object?>.value(
+            const ReadResult<BridgeTodaySchedule>(
+              data: BridgeTodaySchedule(
+                date: '2026-09-21',
+                classes: <TodayClass>[TodayClass(bizName: '重认证后课表')],
+              ),
+            ),
+          );
+        }
+        return Future<Object?>.value(null);
+      };
+      final oldFetch = session.store.refreshCoreSlot(
+        CoreSlotId.scheduleToday,
+        userInitiated: false,
+        forceRefresh: false,
+      );
+      await Future<void>.delayed(Duration.zero);
+      client.emitEvent(const AuthNeedsInteractionEvent(reason: 'l0b_timeout'));
+      await Future<void>.delayed(Duration.zero);
+      expect(session.needsInteraction.value, isNotNull);
+
+      client.emitEvent(
+        const SessionChangedEvent(
+          route: ConnectionMode.direct,
+          authenticated: true,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(session.needsInteraction.value, isNull);
+      expect(stuckCancel?.isCancelled, isTrue);
+      expect(calls, 2);
+
+      stuck.completeError(const BackendException(UbaaErrorCode.networkError));
+      await oldFetch;
+      await Future<void>.delayed(Duration.zero);
+      expect(session.store.scheduleToday.value.issue, isNull);
+      expect(
+        session.store.scheduleToday.value.data?.data.classes.single.bizName,
+        '重认证后课表',
+      );
     },
   );
 }

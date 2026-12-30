@@ -658,8 +658,10 @@ bool shouldRevalidateSlot(
   ResourceSlot<dynamic> slot,
   DateTime now, {
   bool requiredByPage = false,
+  bool supersedeInFlight = false,
 }) {
   if (!slot.isVisible && !requiredByPage) return false;
+  if (supersedeInFlight && slot.value.isBusy) return true;
   final s = slot.value;
   final initialized =
       s.hasData || s.stale || s.updatedAt != null || s.issue != null;

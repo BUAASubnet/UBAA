@@ -342,7 +342,7 @@ final class ResourceStore with CoreResourceSlots {
   }
 
   /// 前台恢复或切 Tab 时仅重验可见且超过 `staleTime` 的已初始化槽位。
-  Future<void> revalidateStaleVisible() async {
+  Future<void> revalidateStaleVisible({bool supersedeInFlight = false}) async {
     final client = _client;
     if (_disposed || client == null) return;
     final epoch = _sessionGeneration;
@@ -361,18 +361,29 @@ final class ResourceStore with CoreResourceSlots {
               entry.value,
               current,
               requiredByPage: visibleSources.contains(entry.key),
+              supersedeInFlight: supersedeInFlight,
             ))
-          refreshCoreSlot(entry.key, userInitiated: false, forceRefresh: false),
+          refreshCoreSlot(
+            entry.key,
+            userInitiated: false,
+            forceRefresh: false,
+            supersedeInFlight: supersedeInFlight,
+          ),
     ];
     for (final entry in _dynamicRegistry.entries.toList()) {
       final slot = entry.value;
-      if (shouldRevalidateSlot(slot, current)) {
+      if (shouldRevalidateSlot(
+        slot,
+        current,
+        supersedeInFlight: supersedeInFlight,
+      )) {
         tasks.add(
           _loadDynamicEntry(
             entry.key,
             slot,
             userInitiated: false,
             forceRefresh: false,
+            supersedeInFlight: supersedeInFlight,
           ),
         );
       }

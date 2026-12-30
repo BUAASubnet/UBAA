@@ -482,7 +482,7 @@ void main() {
     },
   );
 
-  test('resume(): 读取异常时安全回退到已提交在线状态且不破坏基线', () {
+  test('resume(): 读取异常时回退到已提交在线状态、保守标记 changed: true 且不破坏基线', () {
     fakeAsync((time) {
       final events = StreamController<Set<String>>.broadcast();
       var fail = false;
@@ -502,9 +502,9 @@ void main() {
       ({bool online, bool changed})? result;
       unawaited(monitor.resume().then((value) => result = value));
       time.flushMicrotasks();
-      expect(result, (online: true, changed: false));
+      expect(result, (online: true, changed: true));
 
-      // 离线基线下读取失败返回 online: false, changed: false。
+      // 离线基线下读取失败返回 online: false, changed: true。
       fail = false;
       current = const <String>{};
       unawaited(monitor.resume().then((value) => result = value));
@@ -514,7 +514,7 @@ void main() {
       fail = true;
       unawaited(monitor.resume().then((value) => result = value));
       time.flushMicrotasks();
-      expect(result, (online: false, changed: false));
+      expect(result, (online: false, changed: true));
 
       unawaited(sub.cancel());
       monitor.dispose();
