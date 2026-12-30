@@ -15,7 +15,7 @@ dependencies:
   media_kit: 1.2.6
   media_kit_video: 2.0.1
   media_kit_libs_video: 1.0.7
-  mobile_scanner: 7.5.0
+  mobile_scanner: 7.5.1
   webview_flutter: ^4.14.1
   ubaa_app:
     path: ../../packages/ubaa_app
