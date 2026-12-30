@@ -12,9 +12,9 @@
     "docs:test": "npm --prefix docs/site run test"
   },
   "devDependencies": {
-    "ajv": "8.20.0",
+    "ajv": "8.21.0",
     "ajv-formats": "3.0.1",
-    "markdown-it": "15.0.3",
+    "markdown-it": "15.3.0",
     "yaml": "2.9.1"
   }
 }
