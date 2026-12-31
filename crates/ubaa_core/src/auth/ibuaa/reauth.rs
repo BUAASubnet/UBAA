@@ -1,6 +1,7 @@
 //! 仅重建当前已核实账号的 i 北航原生会话，不触碰已有 CAS 会话。
 
 use std::sync::Arc;
+use uuid::Uuid;
 
 use crate::{
     domain::LoginInput,
@@ -9,6 +10,13 @@ use crate::{
 };
 
 use super::{Account, IbuaaCoordinator, NativeError, check_scope};
+
+struct ReauthIdentity {
+    revision: u64,
+    existing_alias: Option<String>,
+    previous_user_id: Option<u64>,
+    previous_device_id: Option<Uuid>,
+}
 
 impl IbuaaCoordinator {
     /// 仅使用账号密码重建当前已核实账号的原生会话并刷新已绑定的 `TGT`。
@@ -30,10 +38,15 @@ impl IbuaaCoordinator {
         let _establish = self.establish.lock().await;
         check_scope(runtime)?;
 
-        let (revision, existing_alias, previous_user_id) =
-            self.verify_reauth_identity(current_account, username)?;
+        let ReauthIdentity {
+            revision,
+            existing_alias,
+            previous_user_id,
+            previous_device_id,
+        } = self.verify_reauth_identity(current_account, username)?;
+        let device_id = self.resolve_device_id_for_login(previous_device_id);
 
-        let session = login_native_for_reauth(native, runtime, input).await?;
+        let session = login_native_for_reauth(native, runtime, input, device_id).await?;
 
         if previous_user_id.is_some_and(|id| id != session.ticket.device.user_id) {
             return Err(
@@ -61,7 +74,7 @@ impl IbuaaCoordinator {
             verified: true,
             alias,
         });
-        self.save_bound(&state);
+        self.save_bound(&mut state);
         Ok(())
     }
 
@@ -69,7 +82,7 @@ impl IbuaaCoordinator {
         &self,
         current_account: &str,
         username: &str,
-    ) -> Result<(u64, Option<String>, Option<u64>)> {
+    ) -> Result<ReauthIdentity> {
         let state = self.state.lock().expect("i 北航会话锁");
         let account_matches = username.eq_ignore_ascii_case(current_account)
             || state.account.as_ref().is_some_and(|account| {
@@ -86,17 +99,26 @@ impl IbuaaCoordinator {
             .as_ref()
             .filter(|account| account.matches(current_account));
         let existing_alias = owned.and_then(|account| account.alias.clone());
-        let previous_user_id = owned
-            .map(|account| account.ticket.device.user_id)
+        let previous_device = owned
+            .map(|account| (account.ticket.device.user_id, account.ticket.device.id))
             .or_else(|| {
                 self.store
                     .as_ref()
                     .zip(state.binding.as_ref())
                     .filter(|(_, binding)| binding.account.eq_ignore_ascii_case(current_account))
                     .and_then(|(store, binding)| store.load(binding).ok().flatten())
-                    .map(|ticket| ticket.device.user_id)
+                    .map(|ticket| (ticket.device.user_id, ticket.device.id))
             });
-        Ok((state.revision, existing_alias, previous_user_id))
+        let (previous_user_id, previous_device_id) = match previous_device {
+            Some((user_id, device_id)) => (Some(user_id), Some(device_id)),
+            None => (None, None),
+        };
+        Ok(ReauthIdentity {
+            revision: state.revision,
+            existing_alias,
+            previous_user_id,
+            previous_device_id,
+        })
     }
 }
 
@@ -104,8 +126,9 @@ async fn login_native_for_reauth(
     native: &super::IbuaaNativeClient,
     runtime: &ClientRuntime,
     input: &LoginInput,
+    device_id: Uuid,
 ) -> Result<super::IbuaaSession> {
-    match native.login_with_password(runtime, input).await {
+    match native.login_with_password(runtime, input, device_id).await {
         Ok(session) => Ok(session),
         Err(
             NativeError::Stopped(error)

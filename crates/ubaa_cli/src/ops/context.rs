@@ -19,6 +19,7 @@ use ubaa_core::facade::{
 
 fn open_client(root: &Path) -> Result<UbaaClient, Error> {
     let client = UbaaClient::open(root)?;
+    client.set_ibuaa_surface(ubaa_core::facade::app_service::Surface::Command);
     if let Some(service) = crate::app_service::open(root) {
         client.bind_app_service(Arc::new(service));
     }

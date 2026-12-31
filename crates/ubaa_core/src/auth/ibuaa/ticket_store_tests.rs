@@ -75,3 +75,66 @@ fn 票据文件拒绝符号链接() {
     assert!(store.delete().is_err());
     assert_eq!(fs::read(target).unwrap(), b"synthetic-data");
 }
+
+#[test]
+fn 设备标识稳定持久化且不受删除票据影响() {
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_ibuaa_device_id").unwrap();
+    let _directory = crate::session::FileSessionStore::new(&root).unwrap();
+    let store = TicketStore::new(&root);
+
+    assert_eq!(store.load_device_id().unwrap(), None);
+    assert!(store.save_device_id(Uuid::nil()).is_err());
+
+    let id = Uuid::new_v4();
+    store.save_device_id(id).unwrap();
+    assert_eq!(store.load_device_id().unwrap(), Some(id));
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(
+            fs::metadata(root.join(DEVICE_ID_FILE))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+    }
+
+    let binding = Binding::new("Test-Account", CacheKey::new([9; 32]));
+    let ticket = Ticket::new(
+        Device {
+            user_id: 7,
+            corp_id: 8,
+            id,
+        },
+        b"synthetic-ticket",
+        &[5; 16],
+    )
+    .unwrap();
+    store.save(&binding, &ticket).unwrap();
+    store.delete().unwrap();
+    assert!(store.load(&binding).unwrap().is_none());
+    assert_eq!(store.load_device_id().unwrap(), Some(id));
+
+    fs::write(root.join(DEVICE_ID_FILE), b"not-a-uuid").unwrap();
+    assert!(store.load_device_id().is_err());
+    fs::write(root.join(DEVICE_ID_FILE), Uuid::nil().to_string()).unwrap();
+    assert!(store.load_device_id().is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn 设备标识文件拒绝符号链接() {
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_ibuaa_device_id_symlink").unwrap();
+    let _directory = crate::session::FileSessionStore::new(&root).unwrap();
+    let target = root.join("synthetic-target");
+    fs::write(&target, b"synthetic-data").unwrap();
+    std::os::unix::fs::symlink(&target, root.join(DEVICE_ID_FILE)).unwrap();
+
+    let store = TicketStore::new(&root);
+    assert!(store.load_device_id().is_err());
+    assert!(store.save_device_id(Uuid::new_v4()).is_err());
+    assert_eq!(fs::read(target).unwrap(), b"synthetic-data");
+}

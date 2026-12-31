@@ -480,3 +480,138 @@ async fn seed_ticket(fixture: &Fixture) {
         .unwrap();
     assert!(fixture.ticket().exists());
 }
+
+#[tokio::test]
+async fn 多次密码登录和重认证稳定复用同一持久化设备标识() {
+    let fixture = Fixture::new();
+    let device_id_file = fixture.root.join("ibuaa_device_id");
+    assert!(!device_id_file.exists());
+
+    // 首次登录创建并落盘 device_id
+    let mut first = fixture.client();
+    Fixture::bind(&mut first);
+    first
+        .login_required_route(ConnectionMode::Direct, Fixture::input())
+        .await
+        .unwrap();
+    assert!(device_id_file.exists());
+    let persisted = std::fs::read_to_string(&device_id_file).unwrap();
+    assert_eq!(fixture.native.seen_device_ids(), [persisted.as_str()]);
+
+    // 退出登录删除票据但保留 device_id，再次密码登录复用同一 device_id
+    first.logout().await.unwrap();
+    assert!(!fixture.ticket().exists());
+    assert!(device_id_file.exists());
+    first
+        .login_required_route(ConnectionMode::Direct, Fixture::input())
+        .await
+        .unwrap();
+    Fixture::bind(&mut first);
+    drop(first);
+
+    // 新实例遇到旧票据被服务端拒绝（3004 拒 → 5006 重登）仍复用同一 device_id
+    fixture.native.reject_renewal(ErrorCode::BusinessRejected);
+    let mut reopened = fixture.client();
+    reopened.bind_account_fence_with_diagnostics(
+        Some(ubaa_core::facade::AccountFence::new(1)),
+        Some(ACCOUNT.into()),
+    );
+    Fixture::bind(&mut reopened);
+    reopened
+        .login_required_route(ConnectionMode::Direct, Fixture::input())
+        .await
+        .unwrap();
+
+    // 扫码前的原地原生重认证也复用同一 device_id
+    reopened
+        .reauthenticate_ibuaa(Fixture::input())
+        .await
+        .unwrap();
+
+    let seen = fixture.native.seen_device_ids();
+    assert_eq!(seen.len(), 4);
+    assert!(seen.iter().all(|id| id == &persisted));
+}
+
+#[tokio::test]
+async fn 存量票据在缺少设备标识文件时自动继承并落盘() {
+    let fixture = Fixture::new();
+    seed_ticket(&fixture).await;
+    let original = fixture.native.seen_device_ids()[0].clone();
+    let device_id_file = fixture.root.join("ibuaa_device_id");
+
+    // 模拟升级前只有 ibuaa_ticket.enc、没有 ibuaa_device_id 的存量目录
+    std::fs::remove_file(&device_id_file).unwrap();
+    assert!(!device_id_file.exists());
+
+    // 新实例通过 TGT 续期后自动将存量 ticket.device.id 持久化到 ibuaa_device_id
+    let mut reopened = fixture.client();
+    Fixture::bind(&mut reopened);
+    reopened
+        .login_required_route(ConnectionMode::Direct, Fixture::input())
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(&device_id_file).unwrap(), original);
+
+    // 即使之后 TGT 被踢失效重走 5006，依然沿用原来的存量设备标识
+    drop(reopened);
+    fixture.native.reject_renewal(ErrorCode::BusinessRejected);
+    let mut third = fixture.client();
+    Fixture::bind(&mut third);
+    third
+        .login_required_route(ConnectionMode::Direct, Fixture::input())
+        .await
+        .unwrap();
+    assert_eq!(
+        fixture.native.seen_device_ids(),
+        [original.clone(), original]
+    );
+}
+
+#[tokio::test]
+async fn 候选登录未提交前不落盘设备标识且提交后持久化() {
+    let fixture = Fixture::new();
+    let device_id_file = fixture.root.join("ibuaa_device_id");
+
+    // 放弃的候选登录不写盘
+    let abandoned = fixture.client();
+    abandoned.begin_login_candidate().unwrap();
+    abandoned.login(Fixture::dual_input()).await.unwrap();
+    assert!(!device_id_file.exists());
+    drop(abandoned);
+
+    // 提交的候选登录在激活账号代次后持久化当次使用的 device_id
+    let committed = fixture.client();
+    committed.begin_login_candidate().unwrap();
+    committed.login(Fixture::dual_input()).await.unwrap();
+    assert!(!device_id_file.exists());
+    let expected = fixture.native.seen_device_ids().last().unwrap().clone();
+    let guard = ubaa_core::facade::AccountFence::new(1);
+    committed
+        .activate_account_fence(&guard, Some(ACCOUNT.into()))
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(&device_id_file).unwrap(), expected);
+}
+
+#[tokio::test]
+async fn 命令行入口区分设备名称() {
+    let fixture = Fixture::new();
+    let expected = if cfg!(target_os = "macos") {
+        "UBAA-CLI-macOS"
+    } else if cfg!(target_os = "windows") {
+        "UBAA-CLI-Windows"
+    } else if cfg!(target_os = "linux") {
+        "UBAA-CLI-Linux"
+    } else {
+        "UBAA-CLI"
+    };
+    fixture.native.expect_device_name(expected);
+    let client = fixture.client();
+    client.set_ibuaa_surface(ubaa_core::facade::app_service::Surface::Command);
+    client
+        .login_required_route(ConnectionMode::Direct, Fixture::input())
+        .await
+        .unwrap();
+    let names = fixture.native.seen_device_names();
+    assert_eq!(names, [expected, expected, expected]);
+}

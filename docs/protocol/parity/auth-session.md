@@ -4,6 +4,17 @@
 
 ## 当前规则
 
+### 2026-12-31 i 北航原生设备标识持久化与按平台/端区分设备名
+
+原实现每次执行 `5006`（`ad_domain_login_task`）均现场生成新的随机 `Uuid::new_v4()` 且 `device_name` 统一写死为 `"UBAA"`，导致每次重登、TGT 被同端踢失效后的重建或扫码重认证都在企微「最近登录设备」列表里追加新的 `UBAA` 条目。本次仅在既有 `CliInfo`（字段 `4`、`7`）与请求头（字段 `8`）约束内调整本地设备标识持久化与设备名投影，不新增上游端点、字段或加密逻辑：
+
+| 对照项 | 证据与当前行为 |
+| --- | --- |
+| 设备标识持久化与复用 | `device_id` 与易失的 `TGT` 解耦，单独以私有权限（`0600`、拒符号链接）原子持久化到配置目录下的 `ibuaa_device_id`（36 字节标准 UUID 文本，不含账号或敏感信息）。普通密码登录、旧票据被拒后重登、交互重登及扫码 `reauthenticate_ibuaa` 均复用同一持久化 UUID；常规退出、换号或密码错误只删除 `ibuaa_ticket.enc`，保留 `ibuaa_device_id`。候选登录在未提交前不落盘，提交后持久保存；存量用户目录若仅存在 `ibuaa_ticket.enc`，续期或重登时自动继承其中的 `device.id` 并落盘。 |
+| 平台与端设备名 | `CliInfo` 字段 `7`（`device_name`）沿用纯 ASCII 短名，默认按编译目标区分：`UBAA-Android`、`UBAA-iOS`、`UBAA-HarmonyOS`（`target_env = "ohos"`）、`UBAA-macOS`、`UBAA-Windows`、`UBAA-Linux`；独立命令入口 `ubaa-cli` 显式声明 `Surface::Command`，发送 `UBAA-CLI-macOS` / `UBAA-CLI-Windows` / `UBAA-CLI-Linux`（兜底 `UBAA` / `UBAA-CLI`），不携带硬件序列号、主机名或其他隐私信息。 |
+
+本次仅完成本地确定性合成测试验证。Direct 和 WebVPN 的真实账号验证未获授权且未执行；复测须获维护者明确授权后，在真实账号上连续触发两次 `5006` 确认企微设备列表只刷新同一条目时间不新增重复行，并确认手动从企微设备列表删除后复用同一 `device_id` 重登仍可正常通过。
+
 ### 2026-12-29 域名软路由校准、精准回退记忆与 30 秒读超时
 
 2026-12-29 在校内与校外环境完成获授权的只读验证，校准 `DOMAIN_POLICIES`、回退记忆粒度、网页打开路由、成绩目标域名以及普通客户端读超时：
@@ -32,8 +43,8 @@
 | HTTP 方法与参数 | 企业配置为 `GET /wework_admin/client_corp_conf?version=2&platform=windows&app_version=3.5.0.4370&agency=beihang&is_pad=0`。`5006`、`3004`、`10` 使用 `POST /cgi-bin/unkey?inputf=pb&outputf=pb`。`2251` 使用 `POST /cgi-bin/key?inputf=pb&outputf=pb`。`131` 使用 `POST /cgi-bin/?inputf=pb&outputf=pb`。桥接使用 GET，`/clientredirect` 参数为 `client_name=mc-wx&javax.faces.partial.ajax=true`，CAS 登录回跳携带上游发出的 `client_name`、`code`、`state`，验票沿用 `service`、`ticket`、`format=JSON`。 |
 | 请求头与正文编码 | 原生 POST 使用 `application/x-protobuf`、Base64 `HeadHex`、已知用户的 `uin` 和 `cgi_name`，命令按顺序对应 `ad_domain_login_task`、`get_st`、`get_hkey`、`check_login_status`、`check_oauth2`。帧为 `标记｜大端 uint32 头长度｜头｜正文｜标记`，明文外层标记 `0x1F`，加密头和正文标记 `0x2F`。`2251`、`131` 在正文超过 100 字节时用 zlib，头字段 `12=1`、`13` 为压缩位、`1003` 为 16 字节随机值；响应压缩位为头字段 `10`，解压限 1 MiB。桥接每个 GET 单次覆盖为 `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 (MicroMessenger/6.2) wxwork/3.5.0.4370 wxworklocal/3.5.0.4370 wwlocal/3.5.0.4370 WXWorklocalClientType/Windows WXWorkLocal/3.5.0.4370`。`clientredirect` 加 `X-Requested-With: XMLHttpRequest` 和路线登录页 `Referer`，HTML 回跳引导也加 XHR 头。验票及普通 SSO 沿用默认 UA。 |
 | 加密与签名常量 | 按 `&` 和第一个 `=` 拆分企业证书字段，保留 `corprsa` 的 Base64 加号，解码 DER 公钥。密码请求用 RSA-2048 PKCS#1 v1.5，每块最多 245 字节。AES-128-CBC 使用 16 字节随机 IV 前缀、PKCS#7 和 flags=3，尾部为小端随机 uint32、对正文及随机数计算的大端 FNV-1a uint32。FNV-1a 初值 `2166136261`，乘数 `16777619`。业务头用 HKey 加密，HTTP `HeadHex` 与帧内头独立加密，正文用会话密钥。实测 `st_reply` 字段 `1003` 为空，出现非空完整性密钥时停止原生流程。 |
-| DTO 与解析字段类型 | 企业配置 `corp_id` 为整数或数字字符串，`login_type.certificateinfo` 为含 `content` 的 JSON 字符串。`CliInfo` 使用 `local_ip=""`、`device_name="UBAA"`、`platform="Windows-10-10.0.19045-SP0"`、`version="3.5.0.4370"`。原生整数用 varint，字节串和嵌套消息用长度前缀。密码请求含企业 ID、账号、密码、16 字节非零响应密钥、客户端信息和 Unix 秒；响应解密后读取用户 ID、TGT 和 TGT 密钥。`3004` 请求携带用户 ID、TGT、加密的客户端信息及 `wework` 服务信息，主交换标志 `5=0,6=1,7=1,8=1`；成功响应含会话密钥、ST 和可选 `session_ticket`，实测字段 `3` 为空。`10` 交换携带 ST，响应挑战数必须等于请求随机数加一，字段 `3` 保存 HKey。`2251` 正文为客户端信息、`2=0`、`3=1`。`131` 请求字段 `1/2/3` 为完整授权 URL、请求 UUID、用户 ID，`6/7/8` 为零；响应先检查有符号 i32 结果码，再验字段 `2` 的授权状态为 `1`、字段 `1` 的 App HTTPS 回调含非空 `code`。 |
-| 缓存、并发、重试 | 企业配置进程内复用。双路线共享原生会话，各自执行 `131`。App 和命令运行时使用平台安全存储中的 `CacheKey`，在会话恢复前绑定账号与密钥，并在登录登记后保存当次同账号取得的票据。Core 将 TGT、TGT 密钥、用户 ID、企业 ID 和设备 UUID 用 AES-256-GCM 持久化到 `ibuaa_ticket.enc`，AAD 为 `ubaa.ibuaa.ticket.v1\0` 加去除首尾空白、按 ASCII 转大写的账号。新实例优先用 TGT 走 `3004 → 10 → 2251`。若内存会话的 `131` 受到业务拒绝，Core 只淘汰此次使用的会话，用保留的 TGT 续期并重试授权一次。明确的续期业务拒绝或本地票据不可用允许一次密码认证。续期传输错误保留原票据并回退普通 SSO。 |
+| DTO 与解析字段类型 | 企业配置 `corp_id` 为整数或数字字符串，`login_type.certificateinfo` 为含 `content` 的 JSON 字符串。`CliInfo` 使用 `local_ip=""`、按平台/端区分的 `device_name`（见[2026-12-31 设备标识与设备名](#2026-12-31-i-北航原生设备标识持久化与按平台端区分设备名)）、`platform="Windows-10-10.0.19045-SP0"`、`version="3.5.0.4370"`。原生整数用 varint，字节串和嵌套消息用长度前缀。密码请求含企业 ID、账号、密码、16 字节非零响应密钥、客户端信息和 Unix 秒；响应解密后读取用户 ID、TGT 和 TGT 密钥。`3004` 请求携带用户 ID、TGT、加密的客户端信息及 `wework` 服务信息，主交换标志 `5=0,6=1,7=1,8=1`；成功响应含会话密钥、ST 和可选 `session_ticket`，实测字段 `3` 为空。`10` 交换携带 ST，响应挑战数必须等于请求随机数加一，字段 `3` 保存 HKey。`2251` 正文为客户端信息、`2=0`、`3=1`。`131` 请求字段 `1/2/3` 为完整授权 URL、请求 UUID、用户 ID，`6/7/8` 为零；响应先检查有符号 i32 结果码，再验字段 `2` 的授权状态为 `1`、字段 `1` 的 App HTTPS 回调含非空 `code`。 |
+| 缓存、并发、重试 | 企业配置进程内复用。双路线共享原生会话，各自执行 `131`。App 和命令运行时使用平台安全存储中的 `CacheKey`，在会话恢复前绑定账号与密钥，并在登录登记后保存当次同账号取得的票据。Core 将 TGT、TGT 密钥、用户 ID、企业 ID 和设备 UUID 用 AES-256-GCM 持久化到 `ibuaa_ticket.enc`，AAD 为 `ubaa.ibuaa.ticket.v1\0` 加去除首尾空白、按 ASCII 转大写的账号；同时将设备 UUID 独立持久化到 `ibuaa_device_id` 供 `5006` 重登与重认证稳定复用。新实例优先用 TGT 走 `3004 → 10 → 2251`。若内存会话的 `131` 受到业务拒绝，Core 只淘汰此次使用的会话，用保留的 TGT 续期并重试授权一次。明确的续期业务拒绝或本地票据不可用允许一次密码认证。续期传输错误保留原票据并回退普通 SSO。 |
 | 错误、退出与产品语义 | 不存在账号与错误密码的 `5006` 实测均为 `-2006`，不能据此判定普通 SSO 凭据失效。原生协议、网络、桥接和验票异常静默回退。取消、操作及会话所有权冲突、客户端关闭和学校请求门控直接返回。普通 SSO 确认密码错误时清理该账号的原生票据。退出和账号撤销按原账号归属删除票据并解绑密钥。平台密钥不可用时保留内存会话能力。诊断不保留原生头值、票据、密钥、凭据、授权码或上游错误正文。 |
 
 任务所需路线缺少有效 CAS 会话时，持有有效恢复许可的 App 或命令可仅凭已绑定票据恢复。Core 尝试一次原生恢复，沿用该路线的 CAS 验票，并保留原流程的取消与终止规则。票据不可用时仍按既有保存凭据规则处理，票据恢复本身不发送 `5006`。
