@@ -135,6 +135,11 @@ String telemetryFeatureWireName(Feature feature) => switch (feature) {
   Feature.dormitory => 'dormitory',
   Feature.repair => 'repair',
   Feature.mail => 'mail',
+  Feature.assistant => 'assistant',
+  Feature.agenda => 'agenda',
+  Feature.courseHub => 'course_hub',
+  Feature.appUpdate => 'app_update',
+  Feature.widget => 'widget',
 };
 
 final _featureByWire = <String, Feature>{
@@ -150,6 +155,9 @@ CounterEvent? _counterEvent(String name) => switch (name) {
   TelemetryEvents.authSucceeded => CounterEvent.authSucceeded,
   TelemetryEvents.sessionExpired => CounterEvent.sessionExpired,
   TelemetryEvents.routeResolved => CounterEvent.routeResolved,
+  TelemetryEvents.routeFallback => CounterEvent.routeFallback,
+  TelemetryEvents.authRecovered => CounterEvent.authRecovered,
+  TelemetryEvents.cacheRead => CounterEvent.cacheRead,
   TelemetryEvents.featureLoaded => CounterEvent.featureLoaded,
   TelemetryEvents.writeCompleted => CounterEvent.writeCompleted,
   TelemetryEvents.featureOpened => CounterEvent.featureOpened,
@@ -160,6 +168,7 @@ ErrorEvent? _errorEvent(String name) => switch (name) {
   TelemetryEvents.authFailed => ErrorEvent.authFailed,
   TelemetryEvents.featureFailed => ErrorEvent.featureFailed,
   TelemetryEvents.writeFailed => ErrorEvent.writeFailed,
+  TelemetryEvents.uiErrorShown => ErrorEvent.uiErrorShown,
   TelemetryEvents.crash => ErrorEvent.crash,
   _ => null,
 };
@@ -169,6 +178,8 @@ TimingMetric? _timingMetric(String name) => switch (name) {
   TelemetryMetrics.firstContent => TimingMetric.firstContent,
   TelemetryMetrics.auth => TimingMetric.auth,
   TelemetryMetrics.featureLoad => TimingMetric.featureLoad,
+  TelemetryMetrics.writeCommit => TimingMetric.writeCommit,
+  TelemetryMetrics.assistantTurn => TimingMetric.assistantTurn,
   _ => null,
 };
 
@@ -183,6 +194,7 @@ CounterResult? _counterResult(Object? value) => switch (value) {
   'success' => CounterResult.success,
   'empty' => CounterResult.empty,
   'failure' => CounterResult.failure,
+  'partial' => CounterResult.partial,
   _ => null,
 };
 

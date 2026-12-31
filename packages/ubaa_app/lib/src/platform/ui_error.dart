@@ -24,6 +24,7 @@ class CoreErrorPayload {
     this.message,
     this.issueId,
     this.resolvedRoute,
+    this.routeDecision,
     this.authStage,
     this.authReason,
     this.diagnostic,
@@ -36,6 +37,7 @@ class CoreErrorPayload {
   final String? message;
   final String? issueId;
   final ConnectionMode? resolvedRoute;
+  final BridgeRouteDecision? routeDecision;
   final AuthFailureStage? authStage;
   final AuthFailureReason? authReason;
   final ErrorDiagnostic? diagnostic;
@@ -136,6 +138,7 @@ class UiErrorMapper {
       issueId: issueId,
       kind: kind,
       resolvedRoute: payload.resolvedRoute,
+      routeDecision: payload.routeDecision,
       authStage: payload.authStage,
       authReason: payload.authReason,
       diagnostic: payload.diagnostic,

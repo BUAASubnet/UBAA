@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/src/host/coordinators/telemetry_recorder.dart';
 import 'package:ubaa_app/src/store/resource_store.dart';
+import 'package:ubaa_app/src/ui/common/error_card.dart';
 import 'package:ubaa_app/src/ui/features/health_cloud/mascot.dart';
 import 'package:ubaa_app/src/ui/features/health_cloud/switches.dart';
 import 'package:ubaa_app/src/ui/features/health_cloud/view.dart';
@@ -271,5 +274,52 @@ void main() {
     await tester.pump();
     expect(find.text('体重 · 75 kg'), findsOneWidget);
     expect(find.text('体重 · 68 kg'), findsNothing);
+  });
+
+  testWidgets('健康云页面渲染解析失败与网络失败错误卡时零遥测上报', (tester) async {
+    final log = LocalDiagnostics();
+    final sink = MockTelemetryClient();
+    final recorder = HostTelemetryRecorder(log)..connect(sink);
+
+    for (final error in [
+      UiError(
+        code: UbaaErrorCode.parseError,
+        kind: UbaaErrorKind.parse,
+        title: '解析失败',
+        message: '数据格式异常',
+        diagnostic: ErrorDiagnostic.parse(
+          '{"source":"crates/ubaa_core/src/features/health_cloud/parser.rs:12"}',
+        ),
+      ),
+      log.record(
+        operation: DiagnosticOperation.healthCloudRead,
+        error: const UiError(
+          code: UbaaErrorCode.networkError,
+          kind: UbaaErrorKind.network,
+          retryable: true,
+          title: '网络异常',
+          message: '请检查网络',
+        ),
+      ),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UbaaTheme.light(),
+          home: UiDiagnosticsScope(
+            onErrorShown: recorder.uiErrorShown,
+            child: Scaffold(
+              body: HealthCloudView(
+                key: ValueKey(error.code),
+                read: (_) async => throw error,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(FriendlyErrorCard), findsOneWidget);
+    }
+
+    expect(sink.records, isEmpty);
   });
 }

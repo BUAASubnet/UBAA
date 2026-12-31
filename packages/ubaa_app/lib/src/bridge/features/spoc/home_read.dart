@@ -15,10 +15,10 @@ Future<ReadResult<SpocAssignments>> bridgeFetchHomeSpoc(
     if (cached != null) {
       final (cachedData, cachedMeta) = cached;
       if (cachedMeta.complete && cachedData.termCode == data.termCode) {
-        return ReadResult<SpocAssignments>(
-          data: cachedData,
+        return bridgeReadResult<SpocAssignments>(
+          cachedData,
+          cachedMeta,
           partialError: _partialScan,
-          resolvedRoute: cachedMeta.route,
           evidence: DataEvidence(
             origin: DataOrigin.persisted,
             accountId: accountId,
@@ -30,9 +30,9 @@ Future<ReadResult<SpocAssignments>> bridgeFetchHomeSpoc(
       }
     }
   }
-  return ReadResult<SpocAssignments>(
-    data: data,
-    resolvedRoute: meta.route,
+  return bridgeReadResult<SpocAssignments>(
+    data,
+    meta,
     evidence: DataEvidence(
       accountId: accountId,
       origin: DataOrigin.online,

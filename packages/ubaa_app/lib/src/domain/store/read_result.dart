@@ -38,6 +38,8 @@ abstract interface class ReadMetadata {
   DataEvidence? get evidence;
   PageInfo? get pagination;
   UiError? get partialError;
+  bool get switchedFallback;
+  bool get authRecovered;
 
   ReadMetadata withPartialError(UiError? error);
 }
@@ -51,6 +53,8 @@ final class ReadResult<T> implements ReadMetadata {
     this.evidence,
     this.pagination,
     this.partialError,
+    this.switchedFallback = false,
+    this.authRecovered = false,
   });
 
   final T data;
@@ -62,6 +66,10 @@ final class ReadResult<T> implements ReadMetadata {
   final PageInfo? pagination;
   @override
   final UiError? partialError;
+  @override
+  final bool switchedFallback;
+  @override
+  final bool authRecovered;
 
   @override
   ReadResult<T> withPartialError(UiError? error) => ReadResult<T>(
@@ -70,6 +78,8 @@ final class ReadResult<T> implements ReadMetadata {
     evidence: evidence,
     pagination: pagination,
     partialError: error,
+    switchedFallback: switchedFallback,
+    authRecovered: authRecovered,
   );
 }
 

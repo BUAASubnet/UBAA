@@ -74,6 +74,12 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     return now.difference(current.updatedAt!) > staleTime;
   }
 
+  bool isCandidateStale(Object data, DateTime now, DateTime? fetchedAt) {
+    final checker = isDataStale;
+    if (checker != null && data is T && checker(data as T, now)) return true;
+    return fetchedAt != null && now.difference(fetchedAt) > staleTime;
+  }
+
   void markStale() {
     if (_disposed) return;
     if (!value.stale) {
@@ -165,8 +171,9 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     bool supersedeInFlight = false,
     bool preferSilentWhenEmpty = false,
     VoidCallback? beforeFetch,
-  }) => load(
-    fetcher: (cancellation) async => (await fetcher(cancellation)) as T?,
+  }) => _loadRaw(
+    fetcher: fetcher,
+    decode: (raw) => raw is ReadResult<T> ? raw.data : raw as T?,
     userInitiated: userInitiated,
     now: now,
     forceRefresh: forceRefresh,
@@ -177,6 +184,27 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
 
   Future<void> load({
     required Future<T?> Function(RequestCancellation? cancellation) fetcher,
+    required bool userInitiated,
+    required DateTime Function() now,
+    bool forceRefresh = false,
+    bool supersedeInFlight = false,
+    bool preferSilentWhenEmpty = false,
+    VoidCallback? beforeFetch,
+  }) => _loadRaw(
+    fetcher: fetcher,
+    decode: (raw) => raw as T?,
+    userInitiated: userInitiated,
+    now: now,
+    forceRefresh: forceRefresh,
+    supersedeInFlight: supersedeInFlight,
+    preferSilentWhenEmpty: preferSilentWhenEmpty,
+    beforeFetch: beforeFetch,
+  );
+
+  Future<void> _loadRaw({
+    required Future<Object?> Function(RequestCancellation? cancellation)
+    fetcher,
+    required T? Function(Object? raw) decode,
     required bool userInitiated,
     required DateTime Function() now,
     bool forceRefresh = false,
@@ -219,6 +247,7 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
 
     final future = _executeLoad(
       fetcher: fetcher,
+      decode: decode,
       cancellation: cancellation,
       generation: generation,
       background: !userInitiated,
@@ -229,7 +258,9 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
   }
 
   Future<void> _executeLoad({
-    required Future<T?> Function(RequestCancellation? cancellation) fetcher,
+    required Future<Object?> Function(RequestCancellation? cancellation)
+    fetcher,
+    required T? Function(Object? raw) decode,
     required RequestCancellation cancellation,
     required int generation,
     required bool background,
@@ -237,11 +268,12 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
   }) async {
     final watch = Stopwatch()..start();
     try {
-      final result = await fetcher(cancellation);
+      final raw = await fetcher(cancellation);
       if (_disposed || generation != _generation || cancellation.isCancelled) {
         return;
       }
-      onRemoteResult?.call(result, watch.elapsed, null, null, null);
+      onRemoteResult?.call(raw, watch.elapsed, null, null, null);
+      final result = decode(raw);
       if (result != null) {
         value = SlotState<T>(
           data: diagnosePartial<T>(
@@ -251,7 +283,10 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
             background,
           ),
           activity: SyncActivity.idle,
-          updatedAt: slotReadEvidence(result)?.fetchedAt ?? now(),
+          updatedAt:
+              slotReadEvidence(result)?.fetchedAt ??
+              slotReadEvidence(raw)?.fetchedAt ??
+              now(),
           stale: false,
         );
       } else {

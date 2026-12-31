@@ -23,10 +23,19 @@ abstract interface class AssistantChatHost {
   void onSupersedeFailed();
 }
 
+/// 助手单轮回答结束回调（仅传递低基数状态与耗时，绝不携带对话或模型内容）。
+typedef AssistantTurnObserver =
+    void Function({
+      required Duration elapsed,
+      required bool empty,
+      Object? error,
+    });
+
 /// 常驻于账号作用域内的对话会话状态，支持退回应用内其他页面时继续在后台生成与落库。
 final class AssistantChatSession extends ChangeNotifier {
-  AssistantChatSession(this._service);
+  AssistantChatSession(this._service, {this.onTurnFinished});
 
+  final AssistantTurnObserver? onTurnFinished;
   AiService _service;
   AiService get service => _service;
 
@@ -58,6 +67,7 @@ final class AssistantChatSession extends ChangeNotifier {
 
   StreamSubscription<String>? _subscription;
   AiChatTurn? active;
+  Stopwatch? _turnWatch;
   bool replacing = false;
   Object agendaSession = Object();
   int _number = 0;
@@ -227,6 +237,7 @@ final class AssistantChatSession extends ChangeNotifier {
     draft = '';
     turns.lastOrNull?.task?.clearReasoning();
     active = turn;
+    _turnWatch = null;
     turns.add(turn);
     notifyListeners();
     try {
@@ -247,6 +258,7 @@ final class AssistantChatSession extends ChangeNotifier {
         }
         conversationId = id;
       }
+      _turnWatch = Stopwatch()..start();
       _subscription = currentService
           .chat(
             prompt,
@@ -369,6 +381,8 @@ final class AssistantChatSession extends ChangeNotifier {
 
   void _finish(AiChatTurn turn, [Object? error]) {
     if (_disposed || active != turn) return;
+    final watch = _turnWatch;
+    _turnWatch = null;
     final task = turn.task;
     turn.close();
     active = null;
@@ -399,6 +413,13 @@ final class AssistantChatSession extends ChangeNotifier {
     }
     if (title == null) conversationId = null;
     if (_host == null) _unreadBackgroundResult = true;
+    if (watch != null) {
+      onTurnFinished?.call(
+        elapsed: watch.elapsed,
+        empty: error == null && !turn.delivered,
+        error: error,
+      );
+    }
     notifyListeners();
     final destination = turn.destination;
     turn.destination = null;
@@ -413,6 +434,7 @@ final class AssistantChatSession extends ChangeNotifier {
     active?.task?.clearReasoning();
     active?.close();
     active = null;
+    _turnWatch = null;
     _subscription = null;
     return subscription?.cancel();
   }

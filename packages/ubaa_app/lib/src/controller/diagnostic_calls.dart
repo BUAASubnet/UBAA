@@ -49,7 +49,14 @@ extension DiagnosticCalls on LocalDiagnostics {
       }
       final committed =
           result.success && result.evaluationResult?.outcomeUnknown != true;
-      if (committed) telemetry?.write(feature, route: result.resolvedRoute);
+      final elapsed = watch.elapsed;
+      if (committed) {
+        telemetry?.write(
+          feature,
+          route: result.resolvedRoute,
+          elapsed: elapsed,
+        );
+      }
       if (committed && result.cacheFailure == null) {
         return result;
       }
@@ -68,7 +75,12 @@ extension DiagnosticCalls on LocalDiagnostics {
             ),
           );
       if (!committed) {
-        telemetry?.write(feature, route: result.resolvedRoute, error: error);
+        telemetry?.write(
+          feature,
+          route: result.resolvedRoute,
+          elapsed: elapsed,
+          error: error,
+        );
       }
       return result.withIssue(
         capture(
@@ -78,19 +90,26 @@ extension DiagnosticCalls on LocalDiagnostics {
           error,
           StackTrace.current,
           write: operation,
-          elapsed: watch.elapsed,
+          elapsed: elapsed,
         ),
       );
     } on Object catch (error, stack) {
       if (!isCurrent()) rethrow;
+      final elapsed = watch.elapsed;
       final issue = capture(
         DiagnosticOperation.writeCommit,
         error,
         stack,
         write: operation,
-        elapsed: watch.elapsed,
+        elapsed: elapsed,
       );
-      telemetry?.write(feature, error: issue, cause: error, stack: stack);
+      telemetry?.write(
+        feature,
+        elapsed: elapsed,
+        error: issue,
+        cause: error,
+        stack: stack,
+      );
       if (error is BackendException) {
         Error.throwWithStackTrace(error.withIssueId(issue.issueId), stack);
       }

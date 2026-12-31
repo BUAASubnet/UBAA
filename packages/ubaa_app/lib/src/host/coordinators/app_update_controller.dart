@@ -6,6 +6,7 @@ import 'package:ubaa_app/platform.dart';
 
 import '../../contracts/app_service.dart';
 import '../../controller/error_mapper.dart';
+import 'telemetry_recorder.dart';
 
 enum AppUpdateStage {
   idle,
@@ -25,6 +26,7 @@ final class AppUpdateController extends ChangeNotifier {
   AppUpdateController({
     required AppUpdateBackend backend,
     this.diagnostics,
+    this.telemetry,
     required PreferenceValues preferences,
     AppUpdatePlatform? platform,
     String? currentVersion,
@@ -41,6 +43,7 @@ final class AppUpdateController extends ChangeNotifier {
   static const _wifiKey = 'flutter.ubaa.update_auto_prefetch_wifi';
   final AppUpdateBackend _backend;
   final LocalDiagnostics? diagnostics;
+  final HostTelemetryRecorder? telemetry;
   String? _issueId;
   String? get issueId => _issueId;
   final _watch = Stopwatch();
@@ -53,18 +56,21 @@ final class AppUpdateController extends ChangeNotifier {
   }
 
   void _recordFailure(DiagnosticStage step, {Object? cause, bool? background}) {
+    final elapsed = _watch.elapsed;
+    final error = cause == null
+        ? const UiErrorMapper().fromCore(
+            CoreErrorPayload(code: UbaaErrorCode.upstreamUnavailable),
+          )
+        : UbaaErrorMapper.fromObject(cause);
     final issue = diagnostics?.record(
       operation: DiagnosticOperation.appUpdate,
       stage: step,
-      latency: _watch.elapsed,
+      latency: elapsed,
       background: background ?? _background,
       cause: cause,
-      error: cause == null
-          ? const UiErrorMapper().fromCore(
-              CoreErrorPayload(code: UbaaErrorCode.upstreamUnavailable),
-            )
-          : UbaaErrorMapper.fromObject(cause),
+      error: error,
     );
+    telemetry?.read('app_update', elapsed, error: issue ?? error, cause: cause);
     _issueId = issue?.issueId;
   }
 
@@ -210,6 +216,9 @@ final class AppUpdateController extends ChangeNotifier {
     _asset = null;
     if (!_available) {
       if (next?.status == AppUpdateStatus.upToDate) {
+        if (manual) {
+          telemetry?.read('app_update', _watch.elapsed, data: true);
+        }
         _setStage(AppUpdateStage.upToDate);
       } else if (manual) {
         _checkFailed();
@@ -219,7 +228,12 @@ final class AppUpdateController extends ChangeNotifier {
       return;
     }
     _setStage(AppUpdateStage.available);
-    if (!_direct) return;
+    if (!_direct) {
+      if (manual) {
+        telemetry?.read('app_update', _watch.elapsed, data: true);
+      }
+      return;
+    }
     await initialized;
     if (epoch != _epoch) return;
     try {
@@ -230,6 +244,8 @@ final class AppUpdateController extends ChangeNotifier {
       _asset = asset;
       if (asset == null) {
         _recordFailure(DiagnosticStage.manifest, background: !manual);
+      } else if (manual) {
+        telemetry?.read('app_update', _watch.elapsed, data: true);
       }
       _total = asset?.sizeBytes ?? 0;
       notifyListeners();
@@ -408,6 +424,7 @@ final class AppUpdateController extends ChangeNotifier {
           _failed('未找到已校验的安装包', step: DiagnosticStage.verify);
           return;
         }
+        telemetry?.read('app_update', _watch.elapsed, data: true);
         _finishStream();
         _ready = event.filePath;
         _downloaded = _total;
@@ -513,6 +530,7 @@ final class AppUpdateController extends ChangeNotifier {
       return null;
     }
     final epoch = ++_epoch;
+    final installWatch = Stopwatch()..start();
     _installError = null;
     _outcome = null;
     _setStage(AppUpdateStage.installing);
@@ -533,10 +551,24 @@ final class AppUpdateController extends ChangeNotifier {
       case AppInstallOutcome.openedExternal:
         _setStage(AppUpdateStage.readyToInstall);
       case AppInstallOutcome.invalidPackage:
+        telemetry?.write(
+          'app_update',
+          elapsed: installWatch.elapsed,
+          error: const UiErrorMapper().fromCore(
+            CoreErrorPayload(code: UbaaErrorCode.parseError),
+          ),
+        );
         _ready = null;
         _installError = result.message ?? '安装失败，请重试';
         _setStage(AppUpdateStage.installFailed);
       case AppInstallOutcome.failed:
+        telemetry?.write(
+          'app_update',
+          elapsed: installWatch.elapsed,
+          error: const UiErrorMapper().fromCore(
+            CoreErrorPayload(code: UbaaErrorCode.internalError),
+          ),
+        );
         _installError = result.message ?? '安装失败，请重试';
         _setStage(AppUpdateStage.installFailed);
     }

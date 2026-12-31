@@ -331,6 +331,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _popups?.dispose();
     _popups = HostAppServicePopups(
       diagnostics: _diagnostics,
+      telemetry: _recorder,
       preferences: _preferences,
       navigatorKey: _navigatorKey,
       messengerKey: _messengerKey,

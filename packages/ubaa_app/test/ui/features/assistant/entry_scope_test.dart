@@ -1,12 +1,20 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/src/host/coordinators/telemetry_recorder.dart';
+import 'package:ubaa_app/src/services/assistant_failure.dart';
 import 'package:ubaa_app/src/ui/features/assistant/chat.dart';
+import 'package:ubaa_app/src/ui/features/assistant/chat_session.dart';
 import 'package:ubaa_app/src/ui/features/assistant/controls.dart';
 import 'package:ubaa_app/src/ui/features/assistant/entry.dart';
 import 'package:ubaa_app/src/ui/features/assistant/memories.dart';
 import 'package:ubaa_app/src/ui/features/assistant/settings.dart';
 import 'package:ubaa_app/src/ui/theme.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show BridgeAiError, BridgeAiFailure, ProviderIssue;
 
 import 'chat/harness.dart';
 
@@ -274,4 +282,157 @@ void main() {
     await service.output.close();
     await tester.pump();
   });
+
+  test(
+    'AssistantChatSession 经由权威错误映射与 HostTelemetryRecorder.assistantTurn 上报',
+    () async {
+      final sink = MockTelemetryClient();
+      final recorder = HostTelemetryRecorder(LocalDiagnostics())..connect(sink);
+      final service = _TelemetryAiService();
+      final session = AssistantChatSession(
+        service,
+        onTurnFinished: ({required elapsed, required empty, error}) {
+          if (error != null &&
+              assistantFailurePhase(error) == AiPhase.cancelled) {
+            return;
+          }
+          recorder.assistantTurn(
+            elapsed,
+            empty: empty,
+            error: error == null ? null : mapAssistantError(error),
+          );
+        },
+      );
+      addTearDown(session.dispose);
+      const profile = AiModelProfile(
+        id: 'p1',
+        name: 'fixture',
+        model: 'fixture-model',
+        baseUrl: 'https://example.invalid',
+      );
+
+      Future<void> runStream(Stream<String> Function() factory) async {
+        final done = Completer<void>();
+        void onNotify() {
+          if (!session.busy && !done.isCompleted) done.complete();
+        }
+
+        session.addListener(onNotify);
+        service.nextStream = factory;
+        try {
+          await session.startTurn(profile, 'hi', const [], hasTaskLogin: false);
+          await done.future;
+        } finally {
+          session.removeListener(onNotify);
+        }
+      }
+
+      // 成功
+      await runStream(() => Stream.fromIterable(['你好']));
+      expect(sink.records.map((r) => r.name), [
+        'feature_loaded',
+        'assistant_turn',
+      ]);
+      expect(sink.records.first.properties['result'], 'success');
+      sink.reset();
+
+      // 空回复
+      await runStream(() => const Stream<String>.empty());
+      expect(sink.records.map((r) => r.name), [
+        'feature_loaded',
+        'assistant_turn',
+      ]);
+      expect(sink.records.first.properties['result'], 'empty');
+      sink.reset();
+
+      // ProviderIssue 映射校验（authentication 不误报校园 authentication_required）
+      for (final (error, expectedCode) in [
+        (
+          const BridgeAiError(
+            failure: BridgeAiFailure.authentication,
+            providerIssue: ProviderIssue.authentication,
+          ),
+          'permission_denied',
+        ),
+        (
+          const BridgeAiError(
+            failure: BridgeAiFailure.unavailable,
+            providerIssue: ProviderIssue.transport,
+          ),
+          'network_error',
+        ),
+        (
+          const BridgeAiError(
+            failure: BridgeAiFailure.rateLimited,
+            providerIssue: ProviderIssue.rateLimited,
+          ),
+          'upstream_unavailable',
+        ),
+        (
+          const BridgeAiError(
+            failure: BridgeAiFailure.invalidResponse,
+            providerIssue: ProviderIssue.invalidResponse,
+          ),
+          'parse_error',
+        ),
+      ]) {
+        await runStream(() => Stream<String>.error(error));
+        final failed = sink.records.singleWhere(
+          (r) => r.name == 'feature_failed',
+        );
+        expect(failed.properties['error_code'], expectedCode);
+        expect(sink.records.last.name, 'assistant_turn');
+        sink.reset();
+      }
+
+      // ProviderIssue.cancelled 与主动 stop() 均零上报
+      await runStream(
+        () => Stream<String>.error(
+          const BridgeAiError(
+            failure: BridgeAiFailure.cancelled,
+            providerIssue: ProviderIssue.cancelled,
+          ),
+        ),
+      );
+      expect(sink.records, isEmpty);
+
+      final pending = StreamController<String>();
+      service.nextStream = () => pending.stream;
+      await session.startTurn(profile, 'hi', const [], hasTaskLogin: false);
+      await session.stop();
+      await pending.close();
+      expect(sink.records, isEmpty);
+
+      // createConversation 本地失败不计入 assistant_turn 耗时
+      session.reset();
+      service.createError = StateError('history db unavailable');
+      await runStream(() => Stream.fromIterable(['never']));
+      expect(sink.records, isEmpty);
+    },
+  );
+}
+
+class _TelemetryAiService extends Fake implements AiService {
+  Stream<String> Function() nextStream = () => const Stream<String>.empty();
+  Object? createError;
+
+  @override
+  Future<String> createConversation(
+    String title, {
+    required String serviceId,
+  }) async {
+    if (createError case final error?) throw error;
+    return 'conv-1';
+  }
+
+  @override
+  Stream<String> chat(
+    String prompt, {
+    List<AiImageAttachment> images = const [],
+    List<BhpanLocalFile> files = const [],
+    bool webSearch = true,
+    required AiModelProfile expectedProfile,
+    required String conversationId,
+    required AiTurnTools tools,
+  }) => nextStream();
 }

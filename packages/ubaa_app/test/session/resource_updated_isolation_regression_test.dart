@@ -488,7 +488,7 @@ final class _PausedLocalClient implements BridgeSessionClient {
     required bool linked,
   }) => inner.setCourseHubLink(term: term, courseId: courseId, linked: linked);
   @override
-  Future<String> signinQr(String courseId, {int offsetMs = 0}) =>
+  Future<ReadResult<String>> signinQr(String courseId, {int offsetMs = 0}) =>
       inner.signinQr(courseId, offsetMs: offsetMs);
   @override
   Future<ReadResult<CgyyPurposeTypes>> cgyyPurposeTypes({

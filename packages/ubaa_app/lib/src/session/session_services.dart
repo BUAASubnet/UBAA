@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart'
     show DiagnosticOperation, LocalDiagnostics;
+import 'package:ubaa_app/telemetry.dart' show TelemetryOutcome;
 
 import '../host/coordinators/telemetry_recorder.dart';
 import '../bridge/bridge_adapter.dart';
@@ -61,6 +62,7 @@ final class SessionServices {
     DiagnosticOperation op,
     Future<T> Function() call, {
     bool write = false,
+    bool cacheOnly = false,
   }) async {
     if (!current()) {
       throw const BackendException(UbaaErrorCode.operationConflict);
@@ -69,16 +71,22 @@ final class SessionServices {
     final timer = Stopwatch()..start();
     try {
       final result = await call();
+      final elapsed = timer.elapsed;
       if (current() && write) {
         if (result is List<UiError?>) {
-          for (final issue in result) {
-            telemetry?.write(feature, error: issue);
+          if (result.isNotEmpty) {
+            telemetry?.write(
+              feature,
+              elapsed: elapsed,
+              error: result.nonNulls.firstOrNull,
+            );
           }
         } else if (result is MailSendOutcome) {
           if (result.status == MailSendStatus.outcomeUnknown) {
             telemetry?.write(
               feature,
               route: ConnectionMode.direct,
+              elapsed: elapsed,
               error: const UiError(
                 code: UbaaErrorCode.outcomeUnknown,
                 kind: UbaaErrorKind.upstream,
@@ -88,15 +96,24 @@ final class SessionServices {
               ),
             );
           } else {
-            telemetry?.write(feature, route: ConnectionMode.direct);
+            telemetry?.write(
+              feature,
+              route: ConnectionMode.direct,
+              elapsed: elapsed,
+            );
           }
         } else if (result is MailTrashOutcome) {
           if (result.status == MailTrashStatus.moved) {
-            telemetry?.write(feature, route: ConnectionMode.direct);
+            telemetry?.write(
+              feature,
+              route: ConnectionMode.direct,
+              elapsed: elapsed,
+            );
           } else {
             telemetry?.write(
               feature,
               route: ConnectionMode.direct,
+              elapsed: elapsed,
               error: UiError(
                 code: result.status == MailTrashStatus.partialOrUnknown
                     ? UbaaErrorCode.outcomeUnknown
@@ -112,10 +129,16 @@ final class SessionServices {
           telemetry?.write(
             feature,
             route: result is ReadMetadata ? result.resolvedRoute : null,
+            elapsed: elapsed,
           );
         }
+      } else if (current() && cacheOnly) {
+        telemetry?.cacheRead(
+          feature,
+          result: HostTelemetryRecorder.classifyCacheRead(result),
+        );
       } else if (current()) {
-        telemetry?.serviceRead(op, timer.elapsed, data: result);
+        telemetry?.serviceRead(op, elapsed, data: result);
       }
       if ((op == DiagnosticOperation.cloudPrintUpload ||
               op == DiagnosticOperation.cloudPrintDelete) &&
@@ -150,13 +173,22 @@ final class SessionServices {
       return result;
     } on Object catch (error, stack) {
       if (!current()) rethrow;
-      final issue = log.capture(op, error, stack, elapsed: timer.elapsed);
+      final elapsed = timer.elapsed;
+      final issue = log.capture(op, error, stack, elapsed: elapsed);
       if (write) {
-        telemetry?.write(feature, error: issue, cause: error, stack: stack);
+        telemetry?.write(
+          feature,
+          elapsed: elapsed,
+          error: issue,
+          cause: error,
+          stack: stack,
+        );
+      } else if (cacheOnly) {
+        telemetry?.cacheRead(feature, result: TelemetryOutcome.failure);
       } else {
         telemetry?.serviceRead(
           op,
-          timer.elapsed,
+          elapsed,
           error: issue,
           cause: error,
           stack: stack,
@@ -542,6 +574,7 @@ final class _Mail implements MailService {
       scope.run(
         DiagnosticOperation.mailFolders,
         () => service.cachedFolders(bindingEpoch),
+        cacheOnly: true,
       );
 
   @override
@@ -558,6 +591,7 @@ final class _Mail implements MailService {
   ) => scope.run(
     DiagnosticOperation.mailList,
     () => service.cachedList(bindingEpoch, query),
+    cacheOnly: true,
   );
 
   @override

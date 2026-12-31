@@ -421,7 +421,7 @@ abstract interface class BridgeSessionClient {
     required bool linked,
   });
 
-  Future<String> signinQr(String courseId, {int offsetMs = 0});
+  Future<ReadResult<String>> signinQr(String courseId, {int offsetMs = 0});
 
   Future<BykcCourseImage> bykcCourseImage(String src);
 

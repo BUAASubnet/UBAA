@@ -30,6 +30,8 @@ class AssistantEntry extends StatefulWidget {
     this.saveCgyyDefaults,
     this.pickSportPhoto,
     this.captureSportPhoto,
+    this.onOpened,
+    this.onTurnFinished,
     super.key,
   });
   final AiService service;
@@ -45,6 +47,8 @@ class AssistantEntry extends StatefulWidget {
   final Future<void> Function(CgyyReservationDefaults)? saveCgyyDefaults;
   final YgdkPhotoPicker? pickSportPhoto;
   final YgdkPhotoPicker? captureSportPhoto;
+  final VoidCallback? onOpened;
+  final AssistantTurnObserver? onTurnFinished;
 
   static bool isAvailable(BuildContext context) =>
       context.findAncestorStateOfType<_AssistantEntryState>() != null;
@@ -387,7 +391,10 @@ class _AssistantRailAction extends StatelessWidget {
 }
 
 class _AssistantEntryState extends State<AssistantEntry> {
-  late final _pages = AssistantPageScope(widget.service);
+  late final _pages = AssistantPageScope(
+    widget.service,
+    onTurnFinished: widget.onTurnFinished,
+  );
   bool _available = false;
   @override
   void dispose() {
@@ -465,7 +472,10 @@ class _AssistantEntryState extends State<AssistantEntry> {
   }
 
   Future<void> open({bool settings = false, String draft = ''}) async {
-    if (!settings) _pages.session.prepareEntry();
+    if (!settings) {
+      _pages.session.prepareEntry();
+      widget.onOpened?.call();
+    }
     final page = _pages.page(
       (service) => settings
           ? AiSettingsPage(service: service)

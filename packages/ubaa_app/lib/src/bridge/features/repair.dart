@@ -7,7 +7,7 @@ import 'package:ubaa_app/domain.dart';
 
 import '../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../bridge_exceptions.dart' show BackendException;
-import '../support/mapping.dart' show bridgeMapError;
+import '../support/mapping.dart' show bridgeMapError, bridgeReadResult;
 
 /// 生产环境随手拍服务：所有读取走既有自动软路由，写入携带 fresh 读取的路线。
 final class LiveRepairService implements RepairService {
@@ -37,7 +37,7 @@ final class LiveRepairService implements RepairService {
     Future<(T, rust.BridgeReadMeta)> Function() call,
   ) => _call(() async {
     final (data, meta) = await call();
-    return ReadResult(data: data, resolvedRoute: meta.route);
+    return bridgeReadResult(data, meta);
   });
 
   @override

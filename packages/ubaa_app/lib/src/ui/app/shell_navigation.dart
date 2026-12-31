@@ -206,6 +206,9 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       _selectedIndex = index;
       _visitedTabs.add(targetTab);
     });
+    if (index == UiDestination.agenda.index && !reselectingActiveTab) {
+      _host.onFeatureOpened?.call('agenda');
+    }
     if (ensureMeLoaded && index == UiDestination.me.index) {
       _ensureCampusAccountLoaded();
     }

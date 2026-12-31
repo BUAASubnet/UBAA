@@ -8,9 +8,9 @@ import 'chat_session.dart';
 /// 入口与它推入 Navigator 的页面分属不同子树。同号换绑只刷新服务，
 /// 入口销毁才移除本次会话的页面，不触及叠在上面的其他业务路由。
 final class AssistantPageScope {
-  AssistantPageScope(AiService service)
+  AssistantPageScope(AiService service, {AssistantTurnObserver? onTurnFinished})
     : _service = ValueNotifier(service),
-      session = AssistantChatSession(service);
+      session = AssistantChatSession(service, onTurnFinished: onTurnFinished);
 
   final ValueNotifier<AiService> _service;
   final AssistantChatSession session;

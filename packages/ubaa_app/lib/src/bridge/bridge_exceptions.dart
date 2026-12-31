@@ -9,6 +9,7 @@ class BackendException implements Exception {
     this.kind,
     this.retryable,
     this.resolvedRoute,
+    this.routeDecision,
     this.issueId,
     this.authStage,
     this.authReason,
@@ -24,6 +25,7 @@ class BackendException implements Exception {
     kind: error.kind,
     retryable: error.retryable,
     resolvedRoute: error.resolvedRoute,
+    routeDecision: error.routeDecision,
     issueId: error.issueId,
     authStage: error.authStage,
     authReason: error.authReason,
@@ -37,6 +39,7 @@ class BackendException implements Exception {
     kind: kind,
     retryable: retryable,
     resolvedRoute: resolvedRoute,
+    routeDecision: routeDecision,
     issueId: id,
     authStage: authStage,
     authReason: authReason,
@@ -55,6 +58,7 @@ class BackendException implements Exception {
   final UbaaErrorKind? kind;
   final bool? retryable;
   final ConnectionMode? resolvedRoute;
+  final BridgeRouteDecision? routeDecision;
   final String? issueId;
   final AuthFailureStage? authStage;
   final AuthFailureReason? authReason;

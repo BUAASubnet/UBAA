@@ -4,7 +4,7 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../../controller/error_mapper.dart' show UbaaErrorMapper;
-import '../../support/mapping.dart' show bridgeMapError;
+import '../../support/mapping.dart' show bridgeMapError, bridgeReadResult;
 
 final class BridgeClassroomService implements ClassroomService {
   const BridgeClassroomService(this.client);
@@ -15,7 +15,7 @@ final class BridgeClassroomService implements ClassroomService {
   ) async {
     try {
       final (data, meta) = await call();
-      return ReadResult(data: data, resolvedRoute: meta.route);
+      return bridgeReadResult(data, meta);
     } on BridgeError catch (error, stack) {
       Error.throwWithStackTrace(
         UbaaErrorMapper.fromObject(bridgeMapError(error)),

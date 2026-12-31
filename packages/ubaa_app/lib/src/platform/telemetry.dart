@@ -17,11 +17,15 @@ abstract final class TelemetryEvents {
   static const authFailed = 'auth_failed';
   static const sessionExpired = 'session_expired';
   static const routeResolved = 'route_resolved';
+  static const routeFallback = 'route_fallback';
+  static const authRecovered = 'auth_recovered';
+  static const cacheRead = 'cache_read';
   static const featureLoaded = 'feature_loaded';
   static const featureOpened = 'feature_opened';
   static const featureFailed = 'feature_failed';
   static const writeCompleted = 'write_completed';
   static const writeFailed = 'write_failed';
+  static const uiErrorShown = 'ui_error_shown';
   static const crash = 'crash';
 
   /// 生产默认事件白名单。
@@ -32,11 +36,15 @@ abstract final class TelemetryEvents {
     authFailed,
     sessionExpired,
     routeResolved,
+    routeFallback,
+    authRecovered,
+    cacheRead,
     featureLoaded,
     featureOpened,
     featureFailed,
     writeCompleted,
     writeFailed,
+    uiErrorShown,
     crash,
   };
 }
@@ -74,8 +82,17 @@ abstract final class TelemetryMetrics {
   static const firstContent = 'first_content';
   static const auth = 'auth';
   static const featureLoad = 'feature_load';
+  static const writeCommit = 'write_commit';
+  static const assistantTurn = 'assistant_turn';
 
-  static const allowed = {coldStart, firstContent, auth, featureLoad};
+  static const allowed = {
+    coldStart,
+    firstContent,
+    auth,
+    featureLoad,
+    writeCommit,
+    assistantTurn,
+  };
 
   static String bucket(Duration duration) {
     final ms = duration.inMilliseconds;
@@ -111,8 +128,13 @@ final _openedFeatures = {
   'health_cloud',
   'library_loans',
   'mail',
+  'assistant',
+  'agenda',
+  'course_hub',
+  'app_update',
+  'widget',
 };
-const _results = {'success', 'empty', 'failure'};
+const _results = {'success', 'empty', 'failure', 'partial'};
 const _errorKinds = {
   'input',
   'authentication',
@@ -216,13 +238,14 @@ class MockTelemetryClient extends InMemoryTelemetryClient {
 }
 
 /// 功能使用事件的低基数结果。
-enum TelemetryOutcome { success, empty, failure }
+enum TelemetryOutcome { success, empty, failure, partial }
 
 extension TelemetryOutcomeText on TelemetryOutcome {
   String get wireName => switch (this) {
     TelemetryOutcome.success => 'success',
     TelemetryOutcome.empty => 'empty',
     TelemetryOutcome.failure => 'failure',
+    TelemetryOutcome.partial => 'partial',
   };
 }
 

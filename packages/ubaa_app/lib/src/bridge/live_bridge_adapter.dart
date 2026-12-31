@@ -569,13 +569,16 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   }
 
   @override
-  Future<String> signinQr(String courseId, {int offsetMs = 0}) async {
+  Future<ReadResult<String>> signinQr(
+    String courseId, {
+    int offsetMs = 0,
+  }) async {
     try {
-      final (data, _) = await _client.signinQr(
+      final (data, meta) = await _client.signinQr(
         courseId: courseId,
         offsetMs: offsetMs,
       );
-      return data.content;
+      return bridgeReadResult<String>(data.content, meta);
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }
@@ -597,10 +600,7 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   }) async {
     try {
       final (data, meta) = await _client.cgyyPurposeTypes();
-      return ReadResult<CgyyPurposeTypes>(
-        data: data,
-        resolvedRoute: meta.route,
-      );
+      return bridgeReadResult<CgyyPurposeTypes>(data, meta);
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }

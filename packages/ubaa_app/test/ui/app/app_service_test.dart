@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/app_service_host.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/src/host/coordinators/app_service_popups.dart';
 import 'package:ubaa_app/src/ui/app/about.dart';
 import 'package:ubaa_app/src/ui/app/app_service/notices.dart';
 import 'package:ubaa_app/src/ui/app/app_service/settings.dart';
@@ -34,10 +39,12 @@ class _Calls {
 
   AppServiceControls controls(
     AppServiceView view, {
+    Future<AppServiceEraseOutcome> Function()? onEraseTelemetry,
     AppUpdateControls? update,
   }) => AppServiceControls(
     view: view,
     onTelemetryChanged: (value) => _record('telemetry:$value'),
+    onEraseTelemetry: onEraseTelemetry,
     update: update,
   );
 }
@@ -165,6 +172,192 @@ void main() {
       await tester.tap(finder);
       await tester.pumpAndSettle();
       expect(harness.log, ['prefetch:false']);
+    });
+
+    testWidgets('删除已上报统计数据入口按状态显隐，支持确认、成功、pending 重试与运行中禁用', (tester) async {
+      final calls = _Calls();
+      final eraseFinder = find.byKey(
+        const ValueKey('settings-erase-telemetry'),
+      );
+
+      // 未提供回调或不可删除且 idle 时隐藏。
+      await _mountSettings(tester, calls.controls(_view(canErase: false)));
+      expect(eraseFinder, findsNothing);
+      await _mountSettings(
+        tester,
+        calls.controls(
+          _view(canErase: false),
+          onEraseTelemetry: () async => AppServiceEraseOutcome.succeeded,
+        ),
+      );
+      expect(eraseFinder, findsNothing);
+
+      // running 状态禁用并显示进度指示。
+      await _mountSettings(
+        tester,
+        calls.controls(
+          _view(erase: AppServiceEraseStatus.running),
+          onEraseTelemetry: () async => AppServiceEraseOutcome.succeeded,
+        ),
+      );
+      expect(eraseFinder, findsOneWidget);
+      expect(tester.widget<ListTile>(eraseFinder).enabled, isFalse);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      // 确认后取消不触发回调；确认删除显示成功提示。
+      var eraseCalls = 0;
+      await _mountSettings(
+        tester,
+        calls.controls(
+          _view(canErase: true),
+          onEraseTelemetry: () async {
+            eraseCalls++;
+            return AppServiceEraseOutcome.succeeded;
+          },
+        ),
+      );
+      await tester.tap(eraseFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(eraseCalls, 0);
+
+      await tester.tap(eraseFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-erase-telemetry')));
+      await tester.pumpAndSettle();
+      expect(eraseCalls, 1);
+      expect(find.text('已删除本设备已上报的统计数据'), findsOneWidget);
+
+      // pending 状态暂停开关并说明原因，确认弹窗主按钮为「立即重试」且措辞统一为「已上报」。
+      await _mountSettings(
+        tester,
+        calls.controls(
+          _view(canErase: false, erase: AppServiceEraseStatus.pending),
+          onEraseTelemetry: () async {
+            eraseCalls++;
+            return AppServiceEraseOutcome.pending;
+          },
+        ),
+      );
+      final pendingSwitch = tester.widget<SwitchListTile>(
+        find.byKey(const ValueKey('settings-product-telemetry')),
+      );
+      expect(pendingSwitch.onChanged, isNull);
+      expect(find.text('删除请求完成前暂停统计'), findsOneWidget);
+      expect(find.text('删除请求待发送，点击可立即重试'), findsOneWidget);
+      expect(find.textContaining('已上传'), findsNothing);
+      await tester.tap(eraseFinder);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('已上传'), findsNothing);
+      expect(find.textContaining('网络恢复后'), findsNothing);
+      expect(find.textContaining('无法立即完成时将在下次启动或同步时自动重试'), findsOneWidget);
+      expect(find.textContaining('近 30 天匿名分钟计数不含设备标识'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '立即重试'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('confirm-erase-telemetry')));
+      await tester.pumpAndSettle();
+      expect(eraseCalls, 2);
+      expect(find.text('删除请求待发送，无法立即完成时将在下次启动或同步时自动重试'), findsOneWidget);
+    });
+
+    test('HostAppServicePopups 删除统计时先切 running 再刷新后端状态', () async {
+      final observedStatuses = <AppServiceEraseStatus>[];
+      final backend = _EraseBackend();
+      late HostAppServicePopups popups;
+      popups = HostAppServicePopups(
+        preferences: MemoryPreferenceValues(),
+        navigatorKey: GlobalKey<NavigatorState>(),
+        messengerKey: GlobalKey<ScaffoldMessengerState>(),
+        openExternalUrl: (_) async => true,
+        lifecycle: (isDisposed: () => false, isBackgrounded: () => false),
+        onChanged: () => observedStatuses.add(popups.view.erase),
+        appService: backend,
+      );
+      addTearDown(popups.dispose);
+      await Future<void>.delayed(Duration.zero);
+      observedStatuses.clear();
+
+      final outcome = await popups.controls!.onEraseTelemetry!();
+      expect(outcome, AppServiceEraseOutcome.pending);
+      expect(backend.eraseCalls, 1);
+      expect(observedStatuses, [
+        AppServiceEraseStatus.running,
+        AppServiceEraseStatus.pending,
+      ]);
+      expect(popups.view.erase, AppServiceEraseStatus.pending);
+    });
+
+    test('手动删除进行中异步 refresh 不覆盖 running 状态', () async {
+      final eraseGate = Completer<AppServiceEraseOutcome>();
+      final backend = _EraseBackend()..pendingErase = eraseGate;
+      late HostAppServicePopups popups;
+      popups = HostAppServicePopups(
+        preferences: MemoryPreferenceValues(),
+        navigatorKey: GlobalKey<NavigatorState>(),
+        messengerKey: GlobalKey<ScaffoldMessengerState>(),
+        openExternalUrl: (_) async => true,
+        lifecycle: (isDisposed: () => false, isBackgrounded: () => false),
+        appService: backend,
+      );
+      addTearDown(popups.dispose);
+      await Future<void>.delayed(Duration.zero);
+
+      final erasing = popups.controls!.onEraseTelemetry!();
+      await Future<void>.delayed(Duration.zero);
+      expect(popups.view.erase, AppServiceEraseStatus.running);
+
+      await popups.refresh(force: true);
+      expect(popups.view.erase, AppServiceEraseStatus.running);
+
+      eraseGate.complete(AppServiceEraseOutcome.pending);
+      expect(await erasing, AppServiceEraseOutcome.pending);
+      expect(popups.view.erase, AppServiceEraseStatus.pending);
+    });
+
+    test('pending 重试前后台已完成时直接刷新视图且不重复擦除', () async {
+      final backend = _EraseBackend()..erasePending = true;
+      late HostAppServicePopups popups;
+      popups = HostAppServicePopups(
+        preferences: MemoryPreferenceValues(),
+        navigatorKey: GlobalKey<NavigatorState>(),
+        messengerKey: GlobalKey<ScaffoldMessengerState>(),
+        openExternalUrl: (_) async => true,
+        lifecycle: (isDisposed: () => false, isBackgrounded: () => false),
+        appService: backend,
+      );
+      addTearDown(popups.dispose);
+      await Future<void>.delayed(Duration.zero);
+      expect(popups.view.erase, AppServiceEraseStatus.pending);
+
+      // 模拟后台同步已擦除完毕并轮换了新的 install_id。
+      backend.erasePending = false;
+      final outcome = await popups.controls!.onEraseTelemetry!();
+      expect(outcome, AppServiceEraseOutcome.succeeded);
+      expect(backend.eraseCalls, 0);
+      expect(popups.view.erase, AppServiceEraseStatus.idle);
+    });
+
+    test('eraseAppService 与回读均抛异常时不回滚为 idle 遮盖 pending', () async {
+      final backend = _EraseBackend()..eraseError = StateError('network down');
+      late HostAppServicePopups popups;
+      popups = HostAppServicePopups(
+        preferences: MemoryPreferenceValues(),
+        navigatorKey: GlobalKey<NavigatorState>(),
+        messengerKey: GlobalKey<ScaffoldMessengerState>(),
+        openExternalUrl: (_) async => true,
+        lifecycle: (isDisposed: () => false, isBackgrounded: () => false),
+        appService: backend,
+      );
+      addTearDown(popups.dispose);
+      await Future<void>.delayed(Duration.zero);
+      expect(popups.view.erase, AppServiceEraseStatus.idle);
+
+      backend.stateError = StateError('db busy');
+      await expectLater(
+        popups.controls!.onEraseTelemetry!(),
+        throwsA(isA<StateError>()),
+      );
+      expect(popups.view.erase, AppServiceEraseStatus.pending);
     });
   });
 
@@ -441,4 +634,39 @@ void main() {
       expect(find.text('错误编号：UBAA-update-2'), findsOneWidget);
     });
   });
+}
+
+class _EraseBackend extends Fake implements AppBootstrapBackend {
+  int eraseCalls = 0;
+  bool erasePending = false;
+  Completer<AppServiceEraseOutcome>? pendingErase;
+  Object? eraseError;
+  Object? stateError;
+
+  @override
+  Future<void> refreshAppBootstrap({required bool force}) async {}
+
+  @override
+  Future<AppServiceView> appServiceState() async {
+    if (stateError case final error?) throw error;
+    return _view(
+      canErase: !erasePending,
+      erase: erasePending
+          ? AppServiceEraseStatus.pending
+          : AppServiceEraseStatus.idle,
+    );
+  }
+
+  @override
+  Future<AppServiceEraseOutcome> eraseAppService() async {
+    eraseCalls++;
+    if (eraseError case final error?) throw error;
+    if (pendingErase case final gate?) {
+      final outcome = await gate.future;
+      erasePending = outcome == AppServiceEraseOutcome.pending;
+      return outcome;
+    }
+    erasePending = true;
+    return AppServiceEraseOutcome.pending;
+  }
 }

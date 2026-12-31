@@ -229,9 +229,9 @@ Future<Object?> fetchLiveCoreSlot(
           mode: BridgeReadMode.auto,
         ),
       );
-      return ReadResult<List<Term>>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<List<Term>>(
+        data,
+        meta,
         evidence: DataEvidence(
           accountId: accountId,
           origin: DataOrigin.online,
@@ -247,9 +247,9 @@ Future<Object?> fetchLiveCoreSlot(
           mode: BridgeReadMode.auto,
         ),
       );
-      return ReadResult<List<Term>>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<List<Term>>(
+        data,
+        meta,
         evidence: DataEvidence(
           accountId: accountId,
           origin: DataOrigin.online,
@@ -259,27 +259,37 @@ Future<Object?> fetchLiveCoreSlot(
         ),
       );
     case CoreSlotId.scheduleWeeks:
-      final term = await _resolveCurrentTerm(client);
+      final (term, termMeta) = await _resolveCurrentTerm(client);
       if (term == null) throw _unresolvedTerm;
-      return fetch(ScheduleWeeksKey(term));
+      return mergeBridgeReadMeta(
+        await fetch(ScheduleWeeksKey(term)) as ReadResult<List<Week>>,
+        termMeta,
+      );
     case CoreSlotId.scheduleWeek:
       return _fetchCoreScheduleWeek(client, accountId: accountId);
     case CoreSlotId.exams:
-      final term = await _resolveCurrentExamTerm(client);
+      final (term, termMeta) = await _resolveCurrentExamTerm(client);
       if (term == null) throw _unresolvedTerm;
-      return fetch(ExamArrangementKey(term));
+      return mergeBridgeReadMeta(
+        await fetch(ExamArrangementKey(term)) as ReadResult<ExamArrangement>,
+        termMeta,
+      );
     case CoreSlotId.grades:
-      final term = await _resolveCurrentTerm(client);
+      final (term, termMeta) = await _resolveCurrentTerm(client);
       if (term == null) {
-        return const ReadResult<GradeData>(
+        const empty = ReadResult<GradeData>(
           data: GradeData(termCode: '', grades: <Grade>[]),
         );
+        return mergeBridgeReadMeta(empty, termMeta);
       }
-      return fetch(GradesTermKey(term));
+      return mergeBridgeReadMeta(
+        await fetch(GradesTermKey(term)) as ReadResult<GradeData>,
+        termMeta,
+      );
     case CoreSlotId.importedSchedule:
       return _fetchImportedSchedule(client, scopeKey, forceRefresh);
     case CoreSlotId.spocCourses:
-      return (await BridgeSpocFilesService(client).courses()).data;
+      return BridgeSpocFilesService(client).courses();
     case CoreSlotId.spocAssignments:
       return bridgeFetchHomeSpoc(client, accountId);
     case CoreSlotId.judgeSummaries:
@@ -292,9 +302,9 @@ Future<Object?> fetchLiveCoreSlot(
           meta.complete &&
           meta.failedSubscopes.isEmpty &&
           data.failedScopes.isEmpty;
-      return ReadResult<EvaluationCoursesResponse>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<EvaluationCoursesResponse>(
+        data,
+        meta,
         evidence: DataEvidence(
           accountId: accountId,
           origin: DataOrigin.online,
@@ -323,9 +333,9 @@ Future<Object?> fetchLiveCoreSlot(
         await client.ygdkOverview(mode: BridgeReadMode.auto),
       );
       final complete = meta.complete && data.complete;
-      return ReadResult<YgdkOverview>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<YgdkOverview>(
+        data,
+        meta,
         evidence: DataEvidence(
           accountId: accountId,
           origin: data.retainedCounts ? DataOrigin.mixed : DataOrigin.online,
@@ -346,9 +356,9 @@ Future<Object?> fetchLiveCoreSlot(
       final (data, meta) = bridgeRequireOnlineRead(
         await client.bykcChosenCourses(mode: BridgeReadMode.auto),
       );
-      return ReadResult<List<BykcChosenCourse>>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<List<BykcChosenCourse>>(
+        data,
+        meta,
         evidence: DataEvidence(
           accountId: accountId,
           origin: DataOrigin.online,
@@ -364,9 +374,9 @@ Future<Object?> fetchLiveCoreSlot(
         await client.signinToday(mode: BridgeReadMode.auto),
       );
       final fetchedAt = DateTime.now();
-      return ReadResult<List<SigninClass>>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<List<SigninClass>>(
+        data,
+        meta,
         evidence: DataEvidence(
           origin: DataOrigin.online,
           fetchedAt: fetchedAt,
@@ -377,25 +387,31 @@ Future<Object?> fetchLiveCoreSlot(
         ),
       );
     case CoreSlotId.campusProfile:
-      final (data, _) = bridgeRequireOnlineRead(
+      final (data, meta) = bridgeRequireOnlineRead(
         await client.userProfile(mode: BridgeReadMode.auto),
       );
-      return bridgeProfileSummary(data, allowSchoolIdIdentity: true);
+      final summary = bridgeProfileSummary(data, allowSchoolIdIdentity: true);
+      return summary == null
+          ? null
+          : bridgeReadResult<UserSummary>(summary, meta);
     case CoreSlotId.portalIdentity:
-      final (data, _) = bridgeRequireOnlineRead(
+      final (data, meta) = bridgeRequireOnlineRead(
         await client.portalProfile(mode: BridgeReadMode.auto),
       );
-      return data;
+      return bridgeReadResult<PortalProfile>(data, meta);
     case CoreSlotId.campusMetrics:
-      final (data, _) = bridgeRequireOnlineRead(
+      final (data, meta) = bridgeRequireOnlineRead(
         await client.campusMetrics(mode: BridgeReadMode.auto),
       );
-      return mapBridgeCampusMetrics(data);
+      return bridgeReadResult<CampusMetrics>(
+        mapBridgeCampusMetrics(data),
+        meta,
+      );
     case CoreSlotId.networkUsage:
-      final (data, _) = bridgeRequireOnlineRead(
+      final (data, meta) = bridgeRequireOnlineRead(
         await client.networkUsage(mode: BridgeReadMode.auto),
       );
-      return data;
+      return bridgeReadResult<NetworkUsage>(data, meta);
     case CoreSlotId.homeTodos:
     case CoreSlotId.courseHub:
       return null;
@@ -438,9 +454,9 @@ Future<ReadResult<BridgeTodaySchedule>> _fetchToday(
     accountId: accountId,
     scopeDate: data.date,
   );
-  return ReadResult<BridgeTodaySchedule>(
-    data: data,
-    resolvedRoute: meta.route,
+  return bridgeReadResult<BridgeTodaySchedule>(
+    data,
+    meta,
     evidence: evidence,
     partialError: evidence.complete ? null : _incompleteTodayError,
   );
@@ -460,7 +476,7 @@ Future<List<BridgeCourseHubWeek>> _fetchImportedSchedule(
 ) async {
   final term = (scopeKey != null && scopeKey.trim().isNotEmpty)
       ? scopeKey.trim()
-      : await _resolveCurrentTerm(client);
+      : (await _resolveCurrentTerm(client)).$1;
   if (term == null) return const <BridgeCourseHubWeek>[];
   if (!forceRefresh) {
     final cached = await client.readCourseHubScheduleCached(term: term);
@@ -474,23 +490,33 @@ Future<Object?> _fetchCoreScheduleWeek(
   BridgeClient client, {
   String accountId = '',
 }) async {
-  final term = await _resolveCurrentTerm(client);
+  final (term, termMeta) = await _resolveCurrentTerm(client);
   if (term == null) throw _unresolvedTerm;
   final cachedWeeks = await client.scheduleWeeks(
     term: term,
     mode: BridgeReadMode.cached,
   );
-  final weeks = (cachedWeeks != null && cachedWeeks.$1.isNotEmpty)
-      ? cachedWeeks.$1
-      : bridgeRequireOnlineRead(
-          await client.scheduleWeeks(term: term, mode: BridgeReadMode.auto),
-        ).$1;
+  final List<Week> weeks;
+  final BridgeReadMeta? weeksMeta;
+  if (cachedWeeks != null && cachedWeeks.$1.isNotEmpty) {
+    weeks = cachedWeeks.$1;
+    weeksMeta = null;
+  } else {
+    final loaded = bridgeRequireOnlineRead(
+      await client.scheduleWeeks(term: term, mode: BridgeReadMode.auto),
+    );
+    weeks = loaded.$1;
+    weeksMeta = loaded.$2;
+  }
   final weekNum = _pickCurrentWeekNumber(weeks) ?? 1;
-  return fetchLiveDynamicSlot(
-    client,
-    ScheduleWeekKey(term: term, week: weekNum),
-    accountId: accountId,
-  );
+  final result =
+      await fetchLiveDynamicSlot(
+            client,
+            ScheduleWeekKey(term: term, week: weekNum),
+            accountId: accountId,
+          )
+          as ReadResult<WeeklySchedule>;
+  return mergeBridgeReadMeta(mergeBridgeReadMeta(result, termMeta), weeksMeta);
 }
 
 String? _selectedTerm(List<Term>? terms) =>
@@ -505,34 +531,38 @@ Future<String?> _currentCachedTermCode(BridgeClient client) async {
   return _selectedTerm(terms?.$1);
 }
 
-Future<String?> _resolveCurrentExamTerm(BridgeClient client) async {
+Future<(String?, BridgeReadMeta?)> _resolveCurrentExamTerm(
+  BridgeClient client,
+) async {
   final examTerms = await client.academicTerms(
     kind: BridgeTermDomain.exam,
     mode: BridgeReadMode.cached,
   );
   final cachedExam = _selectedTerm(examTerms?.$1);
-  if (cachedExam != null) return cachedExam;
+  if (cachedExam != null) return (cachedExam, null);
   final cachedAcademic = await _currentCachedTermCode(client);
-  if (cachedAcademic != null) return cachedAcademic;
-  final (terms, _) = bridgeRequireOnlineRead(
+  if (cachedAcademic != null) return (cachedAcademic, null);
+  final (terms, meta) = bridgeRequireOnlineRead(
     await client.academicTerms(
       kind: BridgeTermDomain.exam,
       mode: BridgeReadMode.auto,
     ),
   );
-  return _selectedTerm(terms);
+  return (_selectedTerm(terms), meta);
 }
 
-Future<String?> _resolveCurrentTerm(BridgeClient client) async {
+Future<(String?, BridgeReadMeta?)> _resolveCurrentTerm(
+  BridgeClient client,
+) async {
   final cached = await _currentCachedTermCode(client);
-  if (cached != null) return cached;
-  final (terms, _) = bridgeRequireOnlineRead(
+  if (cached != null) return (cached, null);
+  final (terms, meta) = bridgeRequireOnlineRead(
     await client.academicTerms(
       kind: BridgeTermDomain.schedule,
       mode: BridgeReadMode.auto,
     ),
   );
-  return _selectedTerm(terms);
+  return (_selectedTerm(terms), meta);
 }
 
 int? _pickCurrentWeekNumber(List<Week> weeks) {

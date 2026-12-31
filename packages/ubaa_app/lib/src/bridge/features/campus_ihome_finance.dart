@@ -15,7 +15,11 @@ import '../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../bridge_exceptions.dart' show BackendException;
 import '../live_bridge_mappers.dart';
 import '../support/mapping.dart'
-    show bridgeCacheTime, bridgeMapError, bridgeRequireOnlineRead;
+    show
+        bridgeCacheTime,
+        bridgeMapError,
+        bridgeReadResult,
+        bridgeRequireOnlineRead;
 
 Future<CampusAccountSnapshot> bridgeReadCachedCampusAccount(
   rust.BridgeClient client,
@@ -55,9 +59,9 @@ ReadResult<T> _financeResult<T>(
 ) {
   final read = meta.read;
   final cached = read.origin == rust.BridgeReadOrigin.cached;
-  return ReadResult(
-    data: data,
-    resolvedRoute: read.route,
+  return bridgeReadResult(
+    data,
+    read,
     evidence: DataEvidence(
       accountId: accountId,
       origin: cached ? DataOrigin.persisted : DataOrigin.online,
@@ -140,7 +144,7 @@ Future<ReadResult<HealthCloudPage>> bridgeFetchHealthCloudPage(
 }) async {
   try {
     final (page, meta) = await client.healthCloudPage(year: year);
-    return ReadResult(data: page, resolvedRoute: meta.route);
+    return bridgeReadResult(page, meta);
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
   }
@@ -154,11 +158,7 @@ Future<ReadResult<DormitorySnapshot>> bridgeFetchDormitorySnapshot(
     final meterError = meta.meterError == null
         ? null
         : UbaaErrorMapper.fromException(bridgeMapError(meta.meterError!));
-    return ReadResult(
-      data: snapshot,
-      resolvedRoute: meta.read.route,
-      partialError: meterError,
-    );
+    return bridgeReadResult(snapshot, meta.read, partialError: meterError);
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
   }
@@ -189,7 +189,7 @@ Future<ReadResult<IhomeAppeal>> bridgeSetIhomeReaction(
       retryable: false,
     );
   }
-  return ReadResult(data: data, resolvedRoute: route);
+  return bridgeReadResult(data, meta);
 }
 
 final class LiveIhomeService implements IhomeService {
@@ -219,7 +219,7 @@ final class LiveIhomeService implements IhomeService {
     Future<(T, rust.BridgeReadMeta)> Function() call,
   ) => _call(() async {
     final (data, meta) = await call();
-    return ReadResult(data: data, resolvedRoute: meta.route);
+    return bridgeReadResult(data, meta);
   });
 
   @override

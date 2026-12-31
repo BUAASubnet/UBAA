@@ -21,6 +21,7 @@ extension _ShellCourseHub on _UbaaMainShellState {
     final tab = targetTab ?? _activeTab;
     _runOnTabNavigator(tab, (navigator) {
       if (_host.courseHub == null) return;
+      _host.onFeatureOpened?.call('course_hub');
       unawaited(
         navigator.push(
           shellRoute<void>(

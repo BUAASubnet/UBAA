@@ -36,11 +36,14 @@ final class _Client extends Fake implements BridgeClient {
         route: responseRoute ?? expectedRoute,
         complete: true,
         failedSubscopes: const [],
+        authRecovered: false,
         decision: BridgeRouteDecision(
           initialRoute: expectedRoute,
           resolvedRoute: responseRoute ?? expectedRoute,
           network: NetworkState.unknown,
           usedFallback: false,
+          switchedFallback: false,
+          authRecovered: false,
         ),
       ),
     );

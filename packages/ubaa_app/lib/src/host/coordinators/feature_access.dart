@@ -7,6 +7,8 @@ import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
 
+import '../../services/assistant_failure.dart'
+    show assistantFailurePhase, mapAssistantError;
 import '../../ui/features/agenda/format.dart' show AgendaAccess;
 import '../../ui/features/assistant/controls.dart' show AssistantControls;
 import '../../ui/features/assistant/entry.dart' show AssistantEntry;
@@ -172,11 +174,11 @@ final class HostFeatureAccess {
     final media = _inputs().media;
     final saver = media.galleryImageSaver;
     return (
-      fetchQr: (courseId, offset) => _auth.guard(
+      fetchQr: (courseId, offset) async => (await _auth.guard(
         () => _auth.fetchSigninQr(courseId, offset),
         operation: DiagnosticOperation.signinQr,
         background: true,
-      ),
+      )).data,
       checkStatus: (courseId) => _auth.guard(
         () => _auth.checkSigninSigned(courseId),
         operation: DiagnosticOperation.readback,
@@ -341,6 +343,18 @@ final class HostFeatureAccess {
               saveCgyyDefaults: cgyySaveDefaults,
               pickSportPhoto: ygdkPickPhoto,
               captureSportPhoto: ygdkCapturePhoto,
+              onOpened: () => _auth.store.telemetry?.opened('assistant'),
+              onTurnFinished: ({required elapsed, required empty, error}) {
+                if (error != null &&
+                    assistantFailurePhase(error) == AiPhase.cancelled) {
+                  return;
+                }
+                _auth.store.telemetry?.assistantTurn(
+                  elapsed,
+                  empty: empty,
+                  error: error == null ? null : mapAssistantError(error),
+                );
+              },
               child: shell,
             ),
     );

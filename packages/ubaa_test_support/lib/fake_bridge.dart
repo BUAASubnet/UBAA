@@ -1264,8 +1264,10 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   }
 
   @override
-  Future<String> signinQr(String courseId, {int offsetMs = 0}) async =>
-      'signin:$courseId:$offsetMs';
+  Future<ReadResult<String>> signinQr(
+    String courseId, {
+    int offsetMs = 0,
+  }) async => ReadResult<String>(data: 'signin:$courseId:$offsetMs');
 
   @override
   Future<BykcCourseImage> bykcCourseImage(String src) async => BykcCourseImage(

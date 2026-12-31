@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/host/coordinators/schedule_widgets.dart';
+import 'package:ubaa_app/src/host/coordinators/telemetry_recorder.dart';
 import 'package:ubaa_app/src/host/session_bindings.dart';
 import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_test_support/lifecycle.dart';
@@ -18,10 +19,13 @@ import '../../support/host_harness.dart';
 
 void main() {
   test('组件在日程打开和变更后发布本地待办，按来源读取周索引并在账号失效时撤销', () async {
+    final sink = MockTelemetryClient();
+    final recorder = HostTelemetryRecorder(LocalDiagnostics())..connect(sink);
     final agenda = _WidgetAgenda();
     final client = FakeBridgeSessionClient()..fakeAgendaBackend = agenda;
     final session = AppSession(
       configDir: '/tmp/ubaa-widget-publish',
+      telemetry: recorder,
       bridge: FakeBridgeAdapter(
         openClientFactory: () => FakeBridgeSessionClient(),
         accountClientFactory: (_, _) => client,
@@ -194,6 +198,21 @@ void main() {
     );
     await Future<void>.delayed(Duration.zero);
     expect(gateway.snapshots.length, greaterThan(beforeTodos));
+    expect(
+      sink.records.where(
+        (r) =>
+            r.name == 'feature_loaded' &&
+            r.properties['feature'] == 'widget' &&
+            r.properties['result'] == 'success',
+      ),
+      isNotEmpty,
+    );
+    expect(
+      sink.records.where(
+        (r) => r.name == 'feature_load' && r.properties['feature'] == 'widget',
+      ),
+      isNotEmpty,
+    );
 
     client.emitEvent(const AccountInvalidatedEvent(reason: '合成失效'));
     await Future<void>.delayed(Duration.zero);

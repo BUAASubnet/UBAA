@@ -166,6 +166,7 @@ class UiError {
     this.technicalDetail,
     this.kind = UbaaErrorKind.unknown,
     this.resolvedRoute,
+    this.routeDecision,
     this.initializationFailure,
     this.authStage,
     this.authReason,
@@ -228,6 +229,7 @@ class UiError {
 
   /// 本次失败的实际路线，不能用配置策略或上一份成功快照代替。
   final ConnectionMode? resolvedRoute;
+  final BridgeRouteDecision? routeDecision;
   final InitializationFailure? initializationFailure;
   final AuthFailureStage? authStage;
   final AuthFailureReason? authReason;
@@ -251,6 +253,7 @@ class UiError {
         issueId: issueId ?? this.issueId,
         kind: kind,
         resolvedRoute: resolvedRoute,
+        routeDecision: routeDecision,
         technicalDetail: technicalDetail,
         initializationFailure: initializationFailure,
         authStage: authStage,
@@ -272,6 +275,7 @@ class UiError {
           issueId == other.issueId &&
           kind == other.kind &&
           resolvedRoute == other.resolvedRoute &&
+          routeDecision == other.routeDecision &&
           initializationFailure == other.initializationFailure &&
           authStage == other.authStage &&
           authReason == other.authReason &&
@@ -290,6 +294,7 @@ class UiError {
     issueId,
     kind,
     resolvedRoute,
+    routeDecision,
     initializationFailure,
     authStage,
     authReason,

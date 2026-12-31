@@ -50,6 +50,45 @@ AiException assistantFailure(Object error) {
   return const AiException('无法连接模型服务，请检查网络和服务地址');
 }
 
+UbaaErrorCode assistantErrorCode(Object error, [AiException? failure]) {
+  final resolved = failure ?? assistantFailure(error);
+  final reason =
+      resolved.providerIssue ??
+      (error is BridgeAiError ? error.failure.name : null);
+  return switch (reason) {
+    'transport' => UbaaErrorCode.networkError,
+    'authentication' => UbaaErrorCode.permissionDenied,
+    'invalidResponse' => UbaaErrorCode.parseError,
+    'parameters' ||
+    'configuration' ||
+    'sensitiveInput' ||
+    'contextLimit' => UbaaErrorCode.invalidInput,
+    'history' || 'workspace' => UbaaErrorCode.internalError,
+    'rateLimited' ||
+    'unavailable' ||
+    'endpoint' => UbaaErrorCode.upstreamUnavailable,
+    _ => switch (resolved.httpStatus) {
+      401 || 403 => UbaaErrorCode.permissionDenied,
+      408 || 504 => UbaaErrorCode.timeout,
+      429 => UbaaErrorCode.upstreamUnavailable,
+      final s? when s >= 500 => UbaaErrorCode.upstreamUnavailable,
+      final s? when s >= 400 => UbaaErrorCode.businessRejected,
+      _ => UbaaErrorCode.internalError,
+    },
+  };
+}
+
+UiError? mapAssistantError(Object error) {
+  if (assistantFailurePhase(error) == AiPhase.cancelled) return null;
+  final failure = assistantFailure(error);
+  return const UiErrorMapper().fromCore(
+    CoreErrorPayload(
+      code: assistantErrorCode(error, failure),
+      issueId: failure.issueId,
+    ),
+  );
+}
+
 AiException diagnoseAssistantFailure(
   Object error,
   LocalDiagnostics? log,
@@ -64,17 +103,7 @@ AiException diagnoseAssistantFailure(
   final reason =
       failure.providerIssue ??
       (error is BridgeAiError ? error.failure.name : null);
-  final code = switch (reason) {
-    'transport' => UbaaErrorCode.networkError,
-    'authentication' => UbaaErrorCode.permissionDenied,
-    'invalidResponse' => UbaaErrorCode.parseError,
-    'parameters' ||
-    'configuration' ||
-    'sensitiveInput' ||
-    'contextLimit' => UbaaErrorCode.invalidInput,
-    'history' || 'workspace' || null => UbaaErrorCode.internalError,
-    _ => UbaaErrorCode.upstreamUnavailable,
-  };
+  final code = assistantErrorCode(error, failure);
   final issue = log.record(
     operation: DiagnosticOperation.assistant,
     error: const UiErrorMapper().fromCore(CoreErrorPayload(code: code)),

@@ -297,6 +297,7 @@ final class HostLoginPresenter {
         exportReport: ancestor?.exportReport,
         exportLabel: ancestor?.exportLabel ?? '分享诊断报告',
         onLogin: ancestor?.onLogin,
+        onErrorShown: ancestor?.onErrorShown,
         openAppLink: ancestor?.openAppLink,
         child: view,
       );

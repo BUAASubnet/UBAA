@@ -278,6 +278,8 @@ void main() {
       );
     }
     expect(sink.records.map((r) => r.name), [
+      'cache_read',
+      'cache_read',
       'feature_loaded',
       'feature_load',
       'route_resolved',
@@ -287,6 +289,9 @@ void main() {
       'route_resolved',
     ]);
     expect(sink.records.first.properties['result'], 'empty');
+    expect(sink.records.first.properties['route'], 'none');
+    expect(sink.records[1].properties['result'], 'success');
+    expect(sink.records[2].properties['result'], 'empty');
     expect(sink.records.last.properties['result'], 'failure');
     final diagnostic = ErrorDiagnostic.parse(
       '{"source":"$source","stage":"submission","status":503}',
@@ -311,15 +316,491 @@ void main() {
       ),
       throwsA(isA<BackendException>()),
     );
-    final write = sink.records.last;
-    expect(write.name, 'write_failed');
+    final writeCompleted = sink.records.singleWhere(
+      (r) => r.name == 'write_completed',
+    );
+    expect(writeCompleted.properties['result'], 'failure');
+    expect(writeCompleted.properties['route'], 'webvpn');
+    final write = sink.records.singleWhere((r) => r.name == 'write_failed');
     expect(write.properties['route'], 'webvpn');
     expect(write.properties['source'], endsWith('dart:420'));
     expect(
       jsonDecode(write.properties['diagnostic'] as String),
       diagnostic!.toJson(),
     );
+    expect(sink.records.last.name, 'write_commit');
+    expect(sink.records.last.properties['route'], 'webvpn');
   });
+
+  test(
+    'partial、route_fallback、auth_recovered、cache_read 与 write_commit 口径准确',
+    () async {
+      final service = _AppService();
+      recorder.connect(
+        TelemetryClient(
+          enabled: true,
+          sink: (record) async {
+            await sink.track(record.name, properties: record.properties);
+            await bridgeRecordAppService(service, record);
+          },
+        ),
+      );
+
+      // 1. partial 成功（error == null && partialError != null）
+      recorder.read(
+        'evaluation',
+        const Duration(milliseconds: 120),
+        data: ReadResult<List<String>>(
+          data: const ['course'],
+          resolvedRoute: ConnectionMode.direct,
+          evidence: DataEvidence(
+            accountId: 'fixture',
+            origin: DataOrigin.online,
+            fetchedAt: DateTime.now(),
+            complete: false,
+            savedForOffline: true,
+          ),
+          partialError: const UiError(
+            code: UbaaErrorCode.upstreamUnavailable,
+            title: '部分失败',
+            message: '部分失败',
+          ),
+          switchedFallback: true,
+          authRecovered: true,
+        ),
+      );
+
+      // 2. 失败侧保留 routeDecision.switchedFallback（经由 BridgeError 映射为 UiError）
+      final fallbackError = UbaaErrorMapper.fromObject(
+        const frb.BridgeError(
+          code: frb.BridgeErrorCode.networkError,
+          kind: frb.ErrorKind.network,
+          retryable: true,
+          message: 'PRIVATE',
+          resolvedRoute: ConnectionMode.webVpn,
+          routeDecision: frb.BridgeRouteDecision(
+            resolvedRoute: ConnectionMode.webVpn,
+            network: frb.NetworkState.unknown,
+            initialRoute: ConnectionMode.direct,
+            usedFallback: true,
+            switchedFallback: true,
+            authRecovered: true,
+          ),
+        ),
+      );
+      recorder.read(
+        'grades',
+        const Duration(milliseconds: 300),
+        error: fallbackError,
+      );
+
+      // 3. 缓存降级（mixed / partialError）与本地缓存失败
+      recorder.read(
+        'ygdk',
+        const Duration(milliseconds: 20),
+        data: ReadResult<List<int>>(
+          data: const [1],
+          resolvedRoute: ConnectionMode.direct,
+          evidence: DataEvidence(
+            accountId: 'fixture',
+            origin: DataOrigin.mixed,
+            fetchedAt: DateTime.now(),
+            complete: false,
+            savedForOffline: false,
+          ),
+        ),
+      );
+      recorder.read(
+        'exam',
+        const Duration(milliseconds: 15),
+        cause: const BackendException(
+          UbaaErrorCode.internalError,
+          cacheFailure: CacheError.capacity,
+        ),
+      );
+
+      // 4. 写入成功耗时 write_commit
+      recorder.write('agenda', elapsed: const Duration(milliseconds: 420));
+
+      // 5. 助手轮次与 ui_error_shown（含 health_cloud 隔离）
+      recorder.assistantTurn(const Duration(milliseconds: 800), empty: false);
+      recorder.uiErrorShown(
+        const UiError(
+          code: UbaaErrorCode.timeout,
+          kind: UbaaErrorKind.network,
+          retryable: true,
+          title: '超时',
+          message: 'PRIVATE_DETAIL',
+          resolvedRoute: ConnectionMode.webVpn,
+        ),
+        feature: 'assistant',
+      );
+      recorder.uiErrorShown(
+        const UiError(
+          code: UbaaErrorCode.timeout,
+          kind: UbaaErrorKind.network,
+          retryable: true,
+          title: '超时',
+          message: 'PRIVATE_DETAIL',
+        ),
+        feature: 'health_cloud',
+      );
+
+      // 6. 高价值下载/预览/二维码/门禁 serviceRead 映射（含 void 返回值）
+      for (final op in [
+        DiagnosticOperation.spocDownload,
+        DiagnosticOperation.bhpanDownload,
+        DiagnosticOperation.bhpanLogin,
+        DiagnosticOperation.bhpanShareLink,
+        DiagnosticOperation.mailAttachment,
+        DiagnosticOperation.cloudPrintPreview,
+        DiagnosticOperation.cloudPrintScan,
+        DiagnosticOperation.signinQr,
+        DiagnosticOperation.cgyyLock,
+      ]) {
+        recorder.serviceRead(op, const Duration(milliseconds: 100));
+      }
+
+      await Future<void>.delayed(Duration.zero);
+
+      expect(
+        service.counters.where(
+          (c) =>
+              c.$1 == frb.CounterEvent.featureLoaded &&
+              c.$2 == frb.Feature.evaluation,
+        ),
+        [
+          (
+            frb.CounterEvent.featureLoaded,
+            frb.Feature.evaluation,
+            frb.Route.direct,
+            frb.CounterResult.partial,
+          ),
+        ],
+      );
+      expect(
+        service.counters.where((c) => c.$1 == frb.CounterEvent.routeFallback),
+        [
+          (
+            frb.CounterEvent.routeFallback,
+            frb.Feature.evaluation,
+            frb.Route.direct,
+            frb.CounterResult.success,
+          ),
+          (
+            frb.CounterEvent.routeFallback,
+            frb.Feature.grades,
+            frb.Route.webvpn,
+            frb.CounterResult.failure,
+          ),
+        ],
+      );
+      expect(
+        service.counters.where((c) => c.$1 == frb.CounterEvent.authRecovered),
+        [
+          (
+            frb.CounterEvent.authRecovered,
+            frb.Feature.evaluation,
+            frb.Route.direct,
+            frb.CounterResult.success,
+          ),
+          (
+            frb.CounterEvent.authRecovered,
+            frb.Feature.grades,
+            frb.Route.webvpn,
+            frb.CounterResult.success,
+          ),
+        ],
+      );
+      expect(
+        service.counters.where(
+          (c) =>
+              c.$1 == frb.CounterEvent.featureLoaded &&
+              c.$2 == frb.Feature.ygdk,
+        ),
+        [
+          (
+            frb.CounterEvent.featureLoaded,
+            frb.Feature.ygdk,
+            frb.Route.direct,
+            frb.CounterResult.partial,
+          ),
+        ],
+      );
+      expect(
+        service.counters.where((c) => c.$1 == frb.CounterEvent.cacheRead),
+        [
+          (
+            frb.CounterEvent.cacheRead,
+            frb.Feature.exam,
+            frb.Route.none,
+            frb.CounterResult.failure,
+          ),
+        ],
+      );
+      expect(service.timings, contains(frb.TimingMetric.writeCommit));
+      expect(service.timings, contains(frb.TimingMetric.assistantTurn));
+      expect(service.errors, [
+        (frb.ErrorEvent.featureFailed, frb.Feature.grades, frb.Route.webvpn),
+        (frb.ErrorEvent.uiErrorShown, frb.Feature.assistant, frb.Route.webvpn),
+      ]);
+      expect(
+        service.counters
+            .where(
+              (c) =>
+                  c.$1 == frb.CounterEvent.featureLoaded &&
+                  (c.$2 == frb.Feature.bhpan ||
+                      c.$2 == frb.Feature.mail ||
+                      c.$2 == frb.Feature.cloudPrint),
+            )
+            .length,
+        greaterThanOrEqualTo(3),
+      );
+      expect(
+        jsonEncode(sink.records.map((r) => r.toJson()).toList()),
+        isNot(contains('PRIVATE_DETAIL')),
+      );
+    },
+  );
+
+  test(
+    '在线读取带 cacheFailure 不吞掉在线失败，云打印批量提交只计一次耗时，cached* 读取精准上报 cache_read',
+    () async {
+      recorder.connect(sink);
+
+      // 1. 在线读取带 cacheFailure + 远端路由 -> 不吞掉 feature_loaded / feature_failed
+      recorder.read(
+        'schedule',
+        const Duration(milliseconds: 220),
+        error: const UiError(
+          code: UbaaErrorCode.internalError,
+          kind: UbaaErrorKind.internal,
+          title: '保存失败',
+          message: '保存失败',
+          resolvedRoute: ConnectionMode.direct,
+          cacheFailure: CacheError.capacity,
+        ),
+      );
+      expect(sink.records.map((r) => r.name), [
+        'feature_loaded',
+        'feature_failed',
+        'feature_load',
+        'route_resolved',
+      ]);
+      sink.reset();
+
+      // 2. ui_error_shown 拦截带 health_cloud 的 diagnostic.source、拦截 issueId 归属 health_cloud，并限制近期 64 条去重
+      final healthIssue = log.record(
+        operation: DiagnosticOperation.healthCloudRead,
+        error: const UiError(
+          code: UbaaErrorCode.networkError,
+          kind: UbaaErrorKind.network,
+          title: '网络异常',
+          message: '网络异常',
+        ),
+      );
+      recorder.uiErrorShown(healthIssue, feature: 'app');
+      recorder.uiErrorShown(
+        UiError(
+          code: UbaaErrorCode.parseError,
+          kind: UbaaErrorKind.parse,
+          title: '解析失败',
+          message: '解析失败',
+          diagnostic: ErrorDiagnostic.parse(
+            '{"source":"crates/ubaa_core/src/features/health_cloud/parser.rs:1"}',
+          ),
+        ),
+      );
+      expect(sink.records, isEmpty);
+
+      for (var i = 0; i < 65; i++) {
+        recorder.uiErrorShown(
+          UiError(
+            code: UbaaErrorCode.timeout,
+            kind: UbaaErrorKind.network,
+            issueId: 'id-$i',
+            title: '超时',
+            message: '超时',
+          ),
+        );
+      }
+      expect(sink.records, hasLength(65));
+      // id-64 仍在最近 64 条内 -> 被去重
+      recorder.uiErrorShown(
+        const UiError(
+          code: UbaaErrorCode.timeout,
+          kind: UbaaErrorKind.network,
+          issueId: 'id-64',
+          title: '超时',
+          message: '超时',
+        ),
+      );
+      expect(sink.records, hasLength(65));
+      // id-0 已被淘汰 -> 允许重新上报
+      recorder.uiErrorShown(
+        const UiError(
+          code: UbaaErrorCode.timeout,
+          kind: UbaaErrorKind.network,
+          issueId: 'id-0',
+          title: '超时',
+          message: '超时',
+        ),
+      );
+      expect(sink.records, hasLength(66));
+      sink.reset();
+
+      // 3. 云打印批量上传只上报一次 write_completed / write_commit
+      final fakeClient = FakeBridgeSessionClient();
+      final services = SessionServices(
+        fakeClient,
+        log,
+        () => true,
+        (_) {},
+        <T>(Future<T> f) => f,
+        recorder,
+      );
+      await services.run(
+        DiagnosticOperation.cloudPrintUpload,
+        () async => <UiError?>[null, null, null],
+        write: true,
+      );
+      expect(sink.records.map((r) => r.name), [
+        'write_completed',
+        'write_commit',
+      ]);
+      expect(sink.records.first.properties['result'], 'success');
+      sink.reset();
+
+      await services.run(
+        DiagnosticOperation.cloudPrintUpload,
+        () async => <UiError?>[
+          null,
+          const UiError(
+            code: UbaaErrorCode.upstreamUnavailable,
+            kind: UbaaErrorKind.upstream,
+            title: '失败',
+            message: '失败',
+            resolvedRoute: ConnectionMode.direct,
+          ),
+          null,
+        ],
+        write: true,
+      );
+      expect(sink.records.map((r) => r.name), [
+        'write_completed',
+        'write_failed',
+        'write_commit',
+      ]);
+      expect(sink.records.first.properties['result'], 'failure');
+      sink.reset();
+
+      // 4. cached* 服务读取与 LocalSlotHydrator 精准区分 success/partial/empty/failure
+      await services.run(
+        DiagnosticOperation.mailFolders,
+        () async => const ReadResult<List<MailFolder>>(data: []),
+        cacheOnly: true,
+      );
+      await services.run(
+        DiagnosticOperation.mailList,
+        () async => ReadResult<MailInboxSnapshot>(
+          data: const MailInboxSnapshot(
+            folder: 'INBOX',
+            uidValidity: 1,
+            totalCount: 0,
+            unreadCount: 0,
+            items: [],
+          ),
+          evidence: DataEvidence(
+            accountId: 'a',
+            origin: DataOrigin.persisted,
+            fetchedAt: DateTime.now(),
+            complete: false,
+            savedForOffline: true,
+          ),
+        ),
+        cacheOnly: true,
+      );
+      await services.run(
+        DiagnosticOperation.financeCache,
+        () async => null,
+        cacheOnly: true,
+      );
+      await expectLater(
+        services.run(
+          DiagnosticOperation.portalMetrics,
+          () async => throw StateError('cache broken'),
+          cacheOnly: true,
+        ),
+        throwsA(isA<UiError>()),
+      );
+      expect(
+        sink.records.map(
+          (r) => (
+            r.name,
+            r.properties['feature'],
+            r.properties['result'],
+            r.properties['route'],
+          ),
+        ),
+        [
+          ('cache_read', 'mail', 'success', 'none'),
+          ('cache_read', 'mail', 'partial', 'none'),
+          ('cache_read', 'finance', 'empty', 'none'),
+          ('cache_read', 'portal', 'failure', 'none'),
+        ],
+      );
+      sink.reset();
+
+      final store = ResourceStore(
+        client: fakeClient,
+        diagnostics: log,
+        telemetry: recorder,
+        now: () => DateTime.utc(2026, 12, 1, 12),
+      );
+      addTearDown(store.dispose);
+      fakeClient.localCoreData[CoreSlotId.scheduleTerms] =
+          ReadResult<List<Term>>(
+            data: const [],
+            evidence: DataEvidence(
+              accountId: 'a',
+              origin: DataOrigin.persisted,
+              fetchedAt: DateTime.utc(2026, 12, 1, 11, 59),
+              complete: true,
+              savedForOffline: true,
+            ),
+          );
+      fakeClient.localCoreData[CoreSlotId.examTerms] = ReadResult<List<Term>>(
+        data: const [],
+        evidence: DataEvidence(
+          accountId: 'a',
+          origin: DataOrigin.persisted,
+          fetchedAt: DateTime.utc(2026, 1, 1),
+          complete: true,
+          savedForOffline: true,
+        ),
+      );
+      await store.reloadSqliteBackedFromLocalCache([
+        CoreSlotId.scheduleTerms,
+        CoreSlotId.examTerms,
+        CoreSlotId.grades,
+      ]);
+      expect(
+        sink.records.map(
+          (r) => (
+            r.name,
+            r.properties['feature'],
+            r.properties['result'],
+            r.properties['route'],
+          ),
+        ),
+        [
+          ('cache_read', 'schedule', 'success', 'none'),
+          ('cache_read', 'exam', 'partial', 'none'),
+          ('cache_read', 'grades', 'empty', 'none'),
+        ],
+      );
+    },
+  );
 
   test('无 ReadMetadata 的远端槽位记录成功与空列表，缺失栈帧时不回退到遥测源码', () async {
     recorder.connect(sink);
@@ -382,6 +863,7 @@ class _AppService extends Fake implements frb.BridgeAppService {
   final counters =
       <(frb.CounterEvent, frb.Feature, frb.Route, frb.CounterResult)>[];
   final timings = <frb.TimingMetric>[];
+  final errors = <(frb.ErrorEvent, frb.Feature, frb.Route)>[];
   @override
   Future<bool> enqueueCounter({
     required frb.CounterEvent event,
@@ -390,6 +872,21 @@ class _AppService extends Fake implements frb.BridgeAppService {
     required frb.CounterResult result,
   }) async {
     counters.add((event, feature, route, result));
+    return true;
+  }
+
+  @override
+  Future<bool> enqueueError({
+    required frb.ErrorEvent event,
+    required frb.Feature feature,
+    required frb.Route route,
+    required String errorCode,
+    required frb.ErrorKind errorKind,
+    required bool retryable,
+    String? source,
+    String? diagnosticJson,
+  }) async {
+    errors.add((event, feature, route));
     return true;
   }
 

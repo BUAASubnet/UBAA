@@ -36,10 +36,8 @@ void main() {
   test('DiagnosticOperation.serviceFeatures 与遥测 Feature 和本地诊断域白名单对齐', () {
     const localDiagnosticFeatures = <String>{
       'home_todos',
-      'course_hub',
       'cache',
       'app_service',
-      'agenda',
     };
 
     for (final localFeature in localDiagnosticFeatures) {
