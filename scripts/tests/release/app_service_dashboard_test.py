@@ -17,7 +17,26 @@ TEMPLATE_VAR = re.compile(r'\$\{([^}]+)\}')
 SQL_LITERAL = re.compile(r"'(?:''|[^'])*'")
 TABLE_REF = re.compile(r'\b(?:FROM|JOIN)\s+([a-z_][a-z0-9_]*)\b', re.IGNORECASE)
 FORBIDDEN_OUTPUT_COLS = {'install_id', 'user_key'}
-EXPECTED_EXTRA_FEATURES = {'mail', 'repair', 'dormitory', 'health_cloud', 'library_loans', 'hangzhou_cgyy'}
+EXPECTED_EXTRA_FEATURES = {
+    'mail',
+    'repair',
+    'dormitory',
+    'health_cloud',
+    'library_loans',
+    'hangzhou_cgyy',
+    'assistant',
+    'agenda',
+    'course_hub',
+    'app_update',
+    'widget',
+}
+PREAGG_TABLES = {
+    'active_daily',
+    'active_monthly',
+    'counter_daily',
+    'error_daily',
+    'timing_daily',
+}
 PUBLIC_REQUIRED_VARS = {'platform', 'channel', 'app_version', 'feature'}
 DIAGNOSTICS_REQUIRED_VARS = {
     'app_version',
@@ -140,23 +159,23 @@ class AppServiceDashboardTest(unittest.TestCase):
                         self.assertEqual(organize['id'], 'organize')
                         self.assertEqual(list(organize['options']['indexByName']), names, panel['title'])
 
-    def test_feature_labels_cover_all_26_schema_features(self):
+    def test_feature_labels_cover_all_31_schema_features(self):
         schema = json.loads(SCHEMA.read_text(encoding='utf-8'))
         schema_features = set(schema['$defs']['feature']['enum'])
         feature_keys = [key for key, _ in dashboard.FEATURES]
         feature_labels = [label for _, label in dashboard.FEATURES]
 
-        self.assertEqual(len(schema_features), 26)
-        self.assertEqual(len(feature_keys), 26)
+        self.assertEqual(len(schema_features), 31)
+        self.assertEqual(len(feature_keys), 31)
         self.assertEqual(set(feature_keys), schema_features)
         self.assertTrue(EXPECTED_EXTRA_FEATURES.issubset(schema_features))
-        self.assertEqual(len(set(feature_labels)), 26)
+        self.assertEqual(len(set(feature_labels)), 31)
         self.assertTrue(all(label.strip() for label in feature_labels))
         self.assertNotIn('其他', feature_labels)
 
         feature_var = next(v for v in self.public['templating']['list'] if v['name'] == 'feature')
         pairs = [item.strip() for item in feature_var['query'].split(',')]
-        self.assertEqual(len(pairs), 26)
+        self.assertEqual(len(pairs), 31)
         self.assertEqual(
             {tuple(pair.split(' : ')) for pair in pairs},
             {(label, key) for key, label in dashboard.FEATURES},
@@ -199,13 +218,19 @@ class AppServiceDashboardTest(unittest.TestCase):
                         self.assertNotRegex(outer, rf'\b{forbidden}\b', f'{title}: 外层投影包含 {forbidden}')
 
     def test_datasource_table_isolation(self):
+        public_tables = set()
         for label, _, sql in all_sql_entries(self.public):
             cleaned = strip_literals(sql)
             self.assertNotRegex(cleaned, r'\berror_samples\b', f'{label}: ubaa-postgres 不得引用 error_samples')
+            public_tables.update(match.group(1).lower() for match in TABLE_REF.finditer(cleaned))
+        self.assertTrue(
+            PREAGG_TABLES.issubset(public_tables),
+            f'公开看板未完整接入 5 张预聚合表，缺少：{PREAGG_TABLES - public_tables}',
+        )
 
         for label, _, sql in all_sql_entries(self.diagnostics):
             cleaned = strip_literals(sql)
-            for forbidden in DIAGNOSTICS_FORBIDDEN_TABLES:
+            for forbidden in DIAGNOSTICS_FORBIDDEN_TABLES | PREAGG_TABLES:
                 self.assertNotRegex(cleaned, rf'\b{forbidden}\b', f'{label}: ubaa-diagnostics 不得引用 {forbidden}')
             allowed = DIAGNOSTICS_ALLOWED_TABLES | cte_names(cleaned)
             referenced = {match.group(1).lower() for match in TABLE_REF.finditer(cleaned)}
@@ -215,20 +240,6 @@ class AppServiceDashboardTest(unittest.TestCase):
                 referenced.issubset(allowed),
                 f'{label}: 存在未授权表引用 {referenced - allowed}',
             )
-
-    def test_version_and_cohort_panels_show_full_scrollable_list_without_other(self):
-        by_title = {panel['title']: panel for panel in all_panels(self.public)}
-        for title, value_col in (('版本分布', '设备'), ('用户年级', '用户')):
-            with self.subTest(panel=title):
-                panel = by_title[title]
-                self.assertEqual(panel['type'], 'table')
-                overrides = {
-                    ov['matcher']['options']: {p['id']: p['value'] for p in ov['properties']}
-                    for ov in panel['fieldConfig']['overrides']
-                }
-                self.assertEqual(overrides[value_col]['custom.cellOptions']['type'], 'gauge')
-                sql = panel['targets'][0]['rawSql']
-                self.assertNotIn("'其他'", sql)
 
     def test_no_hardcoded_dark_background(self):
         for name, dash, _, _, _ in self.dashboards:

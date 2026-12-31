@@ -60,6 +60,11 @@ FEATURES = [
     ("health_cloud", "健康云"),
     ("library_loans", "馆藏借阅"),
     ("repair", "随手拍"),
+    ("assistant", "校园助手"),
+    ("agenda", "日程与日历"),
+    ("course_hub", "学习汇总"),
+    ("app_update", "应用更新"),
+    ("widget", "桌面小组件"),
     ("auth", "登录"),
     ("app", "应用"),
 ]
@@ -502,12 +507,12 @@ def build():
         stat(
             "加载成功率",
             (12, y, 4, 3),
-            f"SELECT (SUM(count) FILTER (WHERE result <> 'failure'))::double precision "
+            f"SELECT COALESCE(SUM(count) FILTER (WHERE result <> 'failure'), 0)::double precision "
             f"/ NULLIF(SUM(count), 0) AS rate "
             f"FROM counter_days WHERE event = 'feature_loaded' AND feature <> 'health_cloud' "
             f"AND {RANGE} AND {FILT_FEAT}",
             [("rate", "成功率", "number")],
-            desc="所选时段内功能加载非失败占比（空数据按成功计，不含健康云外链）。绿 ≥95%，黄 ≥90%，红 <90%。",
+            desc="所选时段内功能加载非失败占比（success + empty + partial，含部分成功，不含健康云外链）。绿 ≥95%，黄 ≥90%，红 <90%。",
             unit="percentunit",
             decimals=1,
             no_value="—",
@@ -542,7 +547,8 @@ def build():
             (20, y, 4, 3),
             f"WITH ok AS (SELECT COALESCE(SUM(count), 0) AS n FROM counter_days WHERE event = 'auth_succeeded' AND {RANGE} AND {FILT_BASE}), "
             f"fail AS (SELECT COALESCE(SUM(count), 0) AS n FROM error_days WHERE event = 'auth_failed' AND {RANGE} AND {FILT_BASE}) "
-            f"SELECT LEAST(1.0, ok.n::double precision / NULLIF(ok.n + fail.n, 0)) AS rate FROM ok, fail",
+            f"SELECT CASE WHEN ok.n + fail.n = 0 THEN NULL "
+            f"ELSE LEAST(1.0, ok.n::double precision / (ok.n + fail.n)) END AS rate FROM ok, fail",
             [("rate", "登录成功率", "number")],
             desc="登录成功 ÷（登录成功 + 登录失败），排除用户中途取消，严格收敛在 [0%, 100%]。绿 ≥95%，黄 ≥85%，红 <85%。",
             unit="percentunit",
@@ -688,10 +694,12 @@ def build():
         f"COALESCE(SUM(count) FILTER (WHERE event = 'feature_opened'), 0) AS opens, "
         f"COUNT(DISTINCT install_id) FILTER (WHERE event = 'feature_opened') AS devices, "
         f"CASE WHEN feature = 'health_cloud' THEN NULL "
-        f"ELSE (SUM(count) FILTER (WHERE event = 'feature_loaded' AND result <> 'failure'))::double precision "
+        f"ELSE COALESCE(SUM(count) FILTER (WHERE event = 'feature_loaded' AND result <> 'failure'), 0)::double precision "
         f"/ NULLIF(SUM(count) FILTER (WHERE event = 'feature_loaded'), 0) END AS rate, "
         f"CASE WHEN feature = 'health_cloud' THEN NULL "
-        f"ELSE SUM(count) FILTER (WHERE event = 'feature_loaded' AND result = 'failure') END AS fails "
+        f"ELSE COALESCE(SUM(count) FILTER (WHERE event = 'feature_loaded' AND result = 'partial'), 0) END AS partials, "
+        f"CASE WHEN feature = 'health_cloud' THEN NULL "
+        f"ELSE COALESCE(SUM(count) FILTER (WHERE event = 'feature_loaded' AND result = 'failure'), 0) END AS fails "
         f"FROM counter_days WHERE event IN ('feature_opened', 'feature_loaded') AND {RANGE} AND {FILT_FEAT} "
         f"GROUP BY feature"
         f"), "
@@ -710,7 +718,7 @@ def build():
         f"(b1 + b2 + b3 + b4)::double precision / NULLIF(tot, 0) AS fast FROM t_raw"
         f"), "
         f"r AS ("
-        f"SELECT feature, (SUM(count) FILTER (WHERE route = 'webvpn'))::double precision "
+        f"SELECT feature, COALESCE(SUM(count) FILTER (WHERE route = 'webvpn'), 0)::double precision "
         f"/ NULLIF(SUM(count), 0) AS vpn "
         f"FROM counter_days WHERE event = 'route_resolved' AND route <> 'none' AND {RANGE} AND {FILT_FEAT} "
         f"GROUP BY feature"
@@ -722,6 +730,7 @@ def build():
         f"COALESCE(c.opens, 0) AS opens, "
         f"COALESCE(c.devices, 0) AS devices, "
         f"c.rate, "
+        f"CASE WHEN k.feature = 'health_cloud' OR c.rate IS NULL THEN NULL ELSE COALESCE(c.partials, 0) END AS partials, "
         f"CASE WHEN k.feature = 'health_cloud' OR c.rate IS NULL THEN NULL ELSE COALESCE(c.fails, 0) END AS fails, "
         f"t.p50, t.fast, r.vpn "
         f"FROM keys k "
@@ -741,13 +750,14 @@ def build():
                 ("opens", "打开次数", "number"),
                 ("devices", "使用设备", "number"),
                 ("rate", "加载成功率", "number"),
+                ("partials", "部分成功", "number"),
                 ("fails", "失败次数", "number"),
                 ("p50", "P50", "number"),
                 ("fast", "2 秒内", "number"),
                 ("vpn", "经 WebVPN", "number"),
             ],
         )],
-        "合并主动打开、加载结果、耗时分桶与线路解析的权威功能总表。健康云为外部跳转，不统计加载结果（显示为 —）。“经 WebVPN”分母仅含有效线路（排除 none）。",
+        "合并主动打开、加载结果（区分部分成功 partial）、耗时分桶与线路解析的权威功能总表。加载成功率按非失败（success + empty + partial）÷ 总加载次数计算。健康云为外部跳转，不统计加载结果（显示为 —）。“经 WebVPN”分母仅含有效线路（排除 none）。",
         {
             "custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": False, "filterable": False},
             "decimals": 0,
@@ -776,6 +786,17 @@ def build():
                         {"color": WARN, "value": 0.90},
                         {"color": GOOD, "value": 0.95},
                     ],
+                }),
+            ),
+            prop_override(
+                "部分成功",
+                ("noValue", "—"),
+                ("custom.width", 90),
+                ("custom.cellOptions", {"type": "color-text"}),
+                ("color", {"mode": "thresholds"}),
+                ("thresholds", {
+                    "mode": "absolute",
+                    "steps": [{"color": "text", "value": None}, {"color": WARN, "value": 1}],
                 }),
             ),
             prop_override(
@@ -921,11 +942,13 @@ def build():
         f"SELECT day, "
         f"COALESCE(SUM(count) FILTER (WHERE result = 'success'), 0) AS ok, "
         f"COALESCE(SUM(count) FILTER (WHERE result = 'empty'), 0) AS empty, "
+        f"COALESCE(SUM(count) FILTER (WHERE result = 'partial'), 0) AS partial, "
         f"COALESCE(SUM(count) FILTER (WHERE result = 'failure'), 0) AS fail "
         f"FROM counter_days WHERE event = 'feature_loaded' AND feature <> 'health_cloud' "
         f"AND day BETWEEN {FROM} AND LEAST({TO}, {TODAY}) AND {FILT_FEAT} GROUP BY day"
         f") "
-        f"SELECT {TS}, COALESCE(agg.ok, 0) AS ok, COALESCE(agg.empty, 0) AS empty, COALESCE(agg.fail, 0) AS fail "
+        f"SELECT {TS}, COALESCE(agg.ok, 0) AS ok, COALESCE(agg.empty, 0) AS empty, "
+        f"COALESCE(agg.partial, 0) AS partial, COALESCE(agg.fail, 0) AS fail "
         f"FROM d LEFT JOIN agg ON agg.day = d.day ORDER BY d.day"
     )
     panels.append(panel(
@@ -938,13 +961,178 @@ def build():
                 ("time", "时间", "timestamp_epoch"),
                 ("ok", "成功", "number"),
                 ("empty", "空数据", "number"),
+                ("partial", "部分成功", "number"),
                 ("fail", "失败", "number"),
             ],
             "timeseries",
         )],
-        "每日功能加载次数，按成功、空数据（请求成功但无内容）与失败堆叠。",
+        "每日功能加载次数，按成功、空数据（请求成功但无内容）、部分成功（partial）与失败堆叠。",
         ts_defaults(draw="bars", stack=True),
-        [color_override("成功", C[0]), color_override("空数据", MUTED), color_override("失败", CRIT)],
+        [
+            color_override("成功", C[0]),
+            color_override("空数据", MUTED),
+            color_override("部分成功", WARN),
+            color_override("失败", CRIT),
+        ],
+        TS_OPTS,
+    ))
+    y += 8
+
+    # ───────── Row 4: 线路与可靠性 ─────────
+    panels.append(row("线路与可靠性", y))
+    y += 1
+
+    panels += [
+        stat(
+            "回退成功率",
+            (0, y, 6, 3),
+            f"SELECT COALESCE(SUM(count) FILTER (WHERE result <> 'failure'), 0)::double precision "
+            f"/ NULLIF(SUM(count), 0) AS rate "
+            f"FROM counter_days WHERE event = 'route_fallback' AND {RANGE} AND {FILT_FEAT}",
+            [("rate", "回退成功率", "number")],
+            desc="真实线路回退（route_fallback）非失败占比（success + empty + partial ÷ 总回退次数）。绿 ≥90%，黄 ≥70%，红 <70%。",
+            unit="percentunit",
+            decimals=1,
+            no_value="—",
+            thresholds=[
+                {"color": CRIT, "value": None},
+                {"color": WARN, "value": 0.70},
+                {"color": GOOD, "value": 0.90},
+            ],
+            text_sizes=kpi_sizes,
+        ),
+        stat(
+            "回退总次数",
+            (6, y, 6, 3),
+            f"SELECT COALESCE(SUM(count), 0) AS n "
+            f"FROM counter_days WHERE event = 'route_fallback' AND {RANGE} AND {FILT_FEAT}",
+            [("n", "回退次数", "number")],
+            color=C[3],
+            desc="所选时段内发生的真实线路回退（route_fallback）总次数。",
+            no_value="0",
+            text_sizes=kpi_sizes,
+        ),
+        stat(
+            "静默认证恢复次数",
+            (12, y, 6, 3),
+            f"SELECT COALESCE(SUM(count), 0) AS n "
+            f"FROM counter_days WHERE event = 'auth_recovered' AND result <> 'failure' AND {RANGE} AND {FILT_BASE}",
+            [("n", "恢复次数", "number")],
+            color=GOOD,
+            desc="会话失效后静默认证自动恢复成功（auth_recovered）的真实发生次数（不受功能筛选影响；当前仅采集成功恢复事件）。",
+            no_value="0",
+            text_sizes=kpi_sizes,
+        ),
+        stat(
+            "缓存读取总次数",
+            (18, y, 6, 3),
+            f"SELECT COALESCE(SUM(count), 0) AS n "
+            f"FROM counter_days WHERE event = 'cache_read' AND {RANGE} AND {FILT_FEAT}",
+            [("n", "缓存读取", "number")],
+            color=C[4],
+            desc="所选时段内缓存读取（cache_read）总次数，涵盖命中、未命中、过期降级与读取失败。",
+            no_value="0",
+            text_sizes=kpi_sizes,
+        ),
+    ]
+    y += 3
+
+    route_reliability_sql = (
+        f"{DAYS}, "
+        f"agg AS ("
+        f"SELECT day, "
+        f"COALESCE(SUM(count) FILTER (WHERE event = 'route_resolved' AND route = 'direct'), 0) AS direct_cnt, "
+        f"COALESCE(SUM(count) FILTER (WHERE event = 'route_resolved' AND route = 'webvpn'), 0) AS vpn_cnt, "
+        f"COALESCE(SUM(count) FILTER (WHERE event = 'route_fallback' AND result <> 'failure'), 0) AS fb_ok, "
+        f"COALESCE(SUM(count) FILTER (WHERE event = 'route_fallback' AND result = 'failure'), 0) AS fb_fail "
+        f"FROM counter_days WHERE event IN ('route_resolved', 'route_fallback') "
+        f"AND day BETWEEN {FROM} AND LEAST({TO}, {TODAY}) AND {FILT_FEAT} GROUP BY day"
+        f") "
+        f"SELECT {TS}, "
+        f"COALESCE(agg.direct_cnt, 0) AS direct_cnt, "
+        f"COALESCE(agg.vpn_cnt, 0) AS vpn_cnt, "
+        f"COALESCE(agg.fb_ok, 0) AS fb_ok, "
+        f"COALESCE(agg.fb_fail, 0) AS fb_fail "
+        f"FROM d LEFT JOIN agg ON agg.day = d.day ORDER BY d.day"
+    )
+    panels.append(panel(
+        "timeseries",
+        "直连 / WebVPN 线路与回退趋势",
+        (0, y, 12, 8),
+        [target(
+            route_reliability_sql,
+            [
+                ("time", "时间", "timestamp_epoch"),
+                ("direct_cnt", "直连解析", "number"),
+                ("vpn_cnt", "WebVPN 解析", "number"),
+                ("fb_ok", "回退成功", "number"),
+                ("fb_fail", "回退失败", "number"),
+            ],
+            "timeseries",
+        )],
+        "按自然日以非堆叠折线对比有效线路解析（direct / webvpn）与真实线路回退（route_fallback）的成功/失败次数，避免将解析与回退叠加造成双重计数。",
+        ts_defaults(draw="line", stack=False, fill=8, show_points="auto"),
+        [
+            color_override("直连解析", C[0]),
+            color_override("WebVPN 解析", C[3]),
+            color_override("回退成功", GOOD),
+            color_override("回退失败", CRIT),
+        ],
+        TS_OPTS,
+    ))
+
+    cache_pie_sql = (
+        f"SELECT CASE result "
+        f"WHEN 'success' THEN '缓存命中' "
+        f"WHEN 'empty' THEN '缓存未命中' "
+        f"WHEN 'partial' THEN '过期降级' "
+        f"WHEN 'failure' THEN '读取失败' "
+        f"ELSE result END AS name, "
+        f"SUM(count) AS value "
+        f"FROM counter_days WHERE event = 'cache_read' AND {RANGE} AND {FILT_FEAT} "
+        f"GROUP BY result ORDER BY value DESC"
+    )
+    panels.append(pie(
+        "缓存命中与过期降级分布",
+        (12, y, 6, 8),
+        cache_pie_sql,
+        "结果",
+        {
+            "缓存命中": GOOD,
+            "缓存未命中": MUTED,
+            "过期降级": WARN,
+            "读取失败": CRIT,
+        },
+        "cache_read 四态结果分布：success（新鲜命中）、partial（过期/不完整降级）、empty（未命中）、failure（读取失败）。",
+        value="次数",
+        legend_placement="bottom",
+    ))
+
+    auth_recovered_sql = (
+        f"{DAYS}, "
+        f"agg AS ("
+        f"SELECT day, COALESCE(SUM(count), 0) AS n "
+        f"FROM counter_days WHERE event = 'auth_recovered' AND result <> 'failure' "
+        f"AND day BETWEEN {FROM} AND LEAST({TO}, {TODAY}) AND {FILT_BASE} GROUP BY day"
+        f") "
+        f"SELECT {TS}, COALESCE(agg.n, 0) AS n "
+        f"FROM d LEFT JOIN agg ON agg.day = d.day ORDER BY d.day"
+    )
+    panels.append(panel(
+        "timeseries",
+        "静默认证恢复趋势",
+        (18, y, 6, 8),
+        [target(
+            auth_recovered_sql,
+            [
+                ("time", "时间", "timestamp_epoch"),
+                ("n", "恢复次数", "number"),
+            ],
+            "timeseries",
+        )],
+        "按自然日展示静默认证自动恢复成功（auth_recovered）的真实发生次数（不受功能筛选影响；当前仅采集成功恢复事件）。",
+        ts_defaults(draw="bars", stack=False),
+        [color_override("恢复次数", GOOD)],
         TS_OPTS,
     ))
     y += 8
@@ -1081,28 +1269,49 @@ def build():
     y += 1
 
     blabel = case("bucket", BUCKETS)
-    perf_sql = (
-        f"WITH b AS ("
-        f"SELECT bucket, metric, SUM(count) AS n FROM timing_days "
-        f"WHERE metric IN ('cold_start', 'first_content', 'auth') AND {RANGE} AND {FILT_BASE} "
-        f"GROUP BY bucket, metric"
-        f"), "
-        f"tot AS (SELECT metric, SUM(n) AS s FROM b GROUP BY metric), "
-        f"k(bucket) AS (VALUES " + ",".join(f"('{k}')" for k, _ in BUCKETS) + ") "
-        f"SELECT {blabel} AS bucket, "
-        + ", ".join(
-            f"COALESCE((SELECT n::double precision / s FROM b JOIN tot USING(metric) "
-            f"WHERE b.bucket = k.bucket AND metric = '{m}'), 0.0) AS {m}"
-            for m in ("cold_start", "first_content", "auth")
+
+    def perf_dist_sql(metrics):
+        in_list = ", ".join(f"'{m}'" for m in metrics)
+        return (
+            f"WITH b AS ("
+            f"SELECT bucket, metric, SUM(count) AS n FROM timing_days "
+            f"WHERE metric IN ({in_list}) AND {RANGE} AND {FILT_BASE} "
+            f"GROUP BY bucket, metric"
+            f"), "
+            f"tot AS (SELECT metric, SUM(n) AS s FROM b GROUP BY metric), "
+            f"k(bucket) AS (VALUES " + ",".join(f"('{k}')" for k, _ in BUCKETS) + ") "
+            f"SELECT {blabel} AS bucket, "
+            + ", ".join(
+                f"COALESCE((SELECT n::double precision / NULLIF(s, 0) FROM b JOIN tot USING(metric) "
+                f"WHERE b.bucket = k.bucket AND metric = '{m}'), 0.0) AS {m}"
+                for m in metrics
+            )
+            + f" FROM k ORDER BY {BUCKET_ORDER}"
         )
-        + f" FROM k ORDER BY {BUCKET_ORDER}"
-    )
+
+    perf_defaults = {
+        "unit": "percentunit",
+        "decimals": 0,
+        "min": 0,
+        "color": {"mode": "palette-classic"},
+        "custom": {"fillOpacity": 85, "lineWidth": 0, "axisBorderShow": False},
+    }
+    perf_opts = {
+        "orientation": "vertical",
+        "stacking": "none",
+        "barWidth": 0.78,
+        "groupWidth": 0.76,
+        "showValue": "auto",
+        "xTickLabelRotation": 0,
+        "legend": {"displayMode": "list", "placement": "bottom", "showLegend": True},
+        "tooltip": {"mode": "multi", "sort": "none"},
+    }
     panels.append(panel(
         "barchart",
         "启动、首屏与登录耗时分布",
         (0, y, 12, 9),
         [target(
-            perf_sql,
+            perf_dist_sql(("cold_start", "first_content", "auth")),
             [
                 ("bucket", "耗时", "string"),
                 ("cold_start", "冷启动", "number"),
@@ -1110,26 +1319,36 @@ def build():
                 ("auth", "登录", "number"),
             ],
         )],
-        "各耗时区间在该指标样本中的占比，分布越集中在左侧越好。",
-        {
-            "unit": "percentunit",
-            "decimals": 0,
-            "min": 0,
-            "color": {"mode": "palette-classic"},
-            "custom": {"fillOpacity": 85, "lineWidth": 0, "axisBorderShow": False},
-        },
-        [color_override("冷启动", C[0]), color_override("首屏内容", C[2]), color_override("登录", C[3])],
-        {
-            "orientation": "vertical",
-            "stacking": "none",
-            "barWidth": 0.78,
-            "groupWidth": 0.76,
-            "showValue": "auto",
-            "xTickLabelRotation": 0,
-            "legend": {"displayMode": "list", "placement": "bottom", "showLegend": True},
-            "tooltip": {"mode": "multi", "sort": "none"},
-        },
+        "各耗时区间在冷启动、首屏内容、登录样本中的占比（不受功能筛选影响，分布越靠左越好）。",
+        perf_defaults,
+        [
+            color_override("冷启动", C[0]),
+            color_override("首屏内容", C[2]),
+            color_override("登录", C[3]),
+        ],
+        perf_opts,
     ))
+    panels.append(panel(
+        "barchart",
+        "业务写入与助手耗时分布",
+        (12, y, 12, 9),
+        [target(
+            perf_dist_sql(("write_commit", "assistant_turn")),
+            [
+                ("bucket", "耗时", "string"),
+                ("write_commit", "写入提交", "number"),
+                ("assistant_turn", "校园助手响应", "number"),
+            ],
+        )],
+        "各耗时区间在写入提交（write_commit）与校园助手响应（assistant_turn）样本中的占比（不受功能筛选影响，分布越靠左越好）。",
+        perf_defaults,
+        [
+            color_override("写入提交", C[1]),
+            color_override("校园助手响应", C[4]),
+        ],
+        perf_opts,
+    ))
+    y += 9
 
     heat_sql = (
         f"WITH raw AS ("
@@ -1175,7 +1394,7 @@ def build():
     panels.append(panel(
         "table",
         "功能加载耗时分布",
-        (12, y, 12, 9),
+        (0, y, 24, 9),
         [target(heat_sql, [(k, label, kind) for k, label, kind, _ in heat_cols])],
         "每行展示该功能的样本量、分段插值 P50 中位数及各耗时区间占比。",
         {
@@ -1264,7 +1483,159 @@ def build():
     ))
     y += 9
 
-    # ───────── Row 7: 数据管道与口径（默认折叠） ─────────
+    # ───────── Row 8: 长期趋势（预聚合，超 90 天留存） ─────────
+    panels.append(row("长期趋势（预聚合，超 90 天留存）", y))
+    y += 1
+
+    long_daily_sql = (
+        f"SELECT (extract(epoch FROM (day || 'T00:00:00+08:00')::timestamptz) * 1000)::bigint AS time, "
+        f"users, devices FROM active_daily "
+        f"WHERE dimension = 'all' AND {RANGE} ORDER BY day"
+    )
+    panels.append(panel(
+        "timeseries",
+        "长期每日活跃（预聚合）",
+        (0, y, 12, 8),
+        [target(
+            long_daily_sql,
+            [
+                ("time", "时间", "timestamp_epoch"),
+                ("users", "活跃用户", "number"),
+                ("devices", "活跃设备", "number"),
+            ],
+            "timeseries",
+        )],
+        "来自 active_daily 全局预聚合表（T-1 凌晨汇总，保留超 90 天历史趋势，不受顶部筛选条件影响）。",
+        ts_defaults(smooth=True, show_points="auto", span_nulls=False),
+        [color_override("活跃用户", C[0]), color_override("活跃设备", C[2])],
+        TS_OPTS,
+    ))
+
+    long_monthly_sql = (
+        f"SELECT month, users, devices FROM active_monthly "
+        f"WHERE dimension = 'all' AND month BETWEEN substr({FROM}, 1, 7) AND substr({TO}, 1, 7) "
+        f"ORDER BY month"
+    )
+    panels.append(panel(
+        "barchart",
+        "月度活跃趋势（预聚合）",
+        (12, y, 12, 8),
+        [target(
+            long_monthly_sql,
+            [
+                ("month", "月份", "string"),
+                ("users", "月活用户", "number"),
+                ("devices", "月活设备", "number"),
+            ],
+        )],
+        "来自 active_monthly 月度预聚合表（按自然月去重，不受顶部筛选条件影响，适用于跨季度/年度长期趋势对比）。",
+        {
+            "unit": "locale",
+            "decimals": 0,
+            "min": 0,
+            "color": {"mode": "palette-classic"},
+            "custom": {"fillOpacity": 85, "lineWidth": 0, "axisBorderShow": False},
+        },
+        [color_override("月活用户", C[3]), color_override("月活设备", C[2])],
+        {
+            "orientation": "vertical",
+            "stacking": "none",
+            "barWidth": 0.72,
+            "groupWidth": 0.7,
+            "showValue": "auto",
+            "xTickLabelRotation": 0,
+            "legend": {"displayMode": "list", "placement": "bottom", "showLegend": True},
+            "tooltip": {"mode": "multi", "sort": "none"},
+        },
+    ))
+    y += 8
+
+    long_counter_sql = (
+        f"SELECT day, "
+        f"COALESCE(SUM(count) FILTER (WHERE event = 'feature_opened'), 0) AS opens, "
+        f"COALESCE(SUM(count) FILTER (WHERE event = 'feature_loaded' AND result <> 'failure'), 0) AS loaded_ok, "
+        f"COALESCE(SUM(count) FILTER (WHERE event = 'feature_loaded' AND result = 'partial'), 0) AS loaded_partial, "
+        f"COALESCE(SUM(count) FILTER (WHERE event = 'feature_loaded' AND result = 'failure'), 0) AS loaded_fail, "
+        f"COALESCE(SUM(count) FILTER (WHERE event = 'route_fallback'), 0) AS route_fallbacks, "
+        f"COALESCE(SUM(count) FILTER (WHERE event = 'auth_recovered'), 0) AS auth_recovered, "
+        f"COALESCE(SUM(count) FILTER (WHERE event = 'cache_read'), 0) AS cache_reads "
+        f"FROM counter_daily WHERE {RANGE} AND {match_vars(('app_version', 'feature'))} "
+        f"GROUP BY day ORDER BY day DESC LIMIT 365"
+    )
+    panels.append(panel(
+        "table",
+        "长期事件汇总（预聚合）",
+        (0, y, 12, 8),
+        [target(
+            long_counter_sql,
+            [
+                ("day", "日期", "string"),
+                ("opens", "打开", "number"),
+                ("loaded_ok", "加载非失败", "number"),
+                ("loaded_partial", "部分成功", "number"),
+                ("loaded_fail", "加载失败", "number"),
+                ("route_fallbacks", "线路回退", "number"),
+                ("auth_recovered", "认证恢复", "number"),
+                ("cache_reads", "缓存读取", "number"),
+            ],
+        )],
+        "来自 counter_daily 预聚合表（T-1 凌晨汇总，支持版本与功能筛选，最多显示 365 天）。",
+        {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": False, "filterable": False},
+         "decimals": 0, "unit": "locale", "noValue": "0"},
+        [prop_override("日期", ("custom.align", "left"), ("custom.width", 104))],
+        {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
+    ))
+
+    long_err_timing_sql = (
+        f"WITH e AS ("
+        f"SELECT day, "
+        f"COALESCE(SUM(count) FILTER (WHERE {FAILURES}), 0) AS errors, "
+        f"COALESCE(SUM(count) FILTER (WHERE event = 'crash'), 0) AS crashes "
+        f"FROM error_daily WHERE {RANGE} AND {match_vars(('app_version', 'feature'))} "
+        f"GROUP BY day"
+        f"), "
+        f"t AS ("
+        f"SELECT day, "
+        f"COALESCE(SUM(count) FILTER (WHERE metric = 'feature_load'), 0) AS load_samples, "
+        f"COALESCE(SUM(count) FILTER (WHERE metric = 'write_commit'), 0) AS write_samples, "
+        f"COALESCE(SUM(count) FILTER (WHERE metric = 'assistant_turn'), 0) AS assistant_samples "
+        f"FROM timing_daily WHERE {RANGE} AND {match_vars(('app_version', 'feature'))} "
+        f"GROUP BY day"
+        f"), "
+        f"days AS (SELECT day FROM e UNION SELECT day FROM t) "
+        f"SELECT d.day, "
+        f"COALESCE(e.errors, 0) AS errors, "
+        f"COALESCE(e.crashes, 0) AS crashes, "
+        f"COALESCE(t.load_samples, 0) AS load_samples, "
+        f"COALESCE(t.write_samples, 0) AS write_samples, "
+        f"COALESCE(t.assistant_samples, 0) AS assistant_samples "
+        f"FROM days d LEFT JOIN e ON e.day = d.day LEFT JOIN t ON t.day = d.day "
+        f"ORDER BY d.day DESC LIMIT 365"
+    )
+    panels.append(panel(
+        "table",
+        "长期错误与耗时汇总（预聚合）",
+        (12, y, 12, 8),
+        [target(
+            long_err_timing_sql,
+            [
+                ("day", "日期", "string"),
+                ("errors", "错误", "number"),
+                ("crashes", "崩溃", "number"),
+                ("load_samples", "加载样本", "number"),
+                ("write_samples", "写入样本", "number"),
+                ("assistant_samples", "助手样本", "number"),
+            ],
+        )],
+        "合并 error_daily 与 timing_daily 预聚合表（T-1 凌晨汇总，支持版本与功能筛选，最多显示 365 天）。",
+        {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": False, "filterable": False},
+         "decimals": 0, "unit": "locale", "noValue": "0"},
+        [prop_override("日期", ("custom.align", "left"), ("custom.width", 104))],
+        {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
+    ))
+    y += 8
+
+    # ───────── Row 9: 数据管道与口径（默认折叠） ─────────
     py_ = y + 1
     pipe_sql = (
         "SELECT metric, value FROM (VALUES "
@@ -1300,7 +1671,12 @@ def build():
                     "「每日活跃趋势」与「每日启动趋势」将已完成自然日绘为实线，今日实时累计单独标记，避免盘中未满 24 小时造成下跌误判。\n"
                     "- **上报周期与迟到修订**：客户端约每 **6 小时**批量上传一次，冷启动首次上报通常尚未绑定账号，因此当天及近数小时数据存在滞后；"
                     "7 天内的迟到批次仍可能小幅修订近期统计。\n"
-                    "- **保留周期**：活跃明细保留 13 个月，功能/耗时/错误明细保留 90 天，匿名分钟计数（`minute_counts`）保留 30 天。\n"
+                    "- **保留周期与预聚合表**：活跃明细保留 13 个月，功能/耗时/错误明细保留 90 天，匿名分钟计数（`minute_counts`）保留 30 天。"
+                    "「长期趋势（预聚合，超 90 天留存）」面板直接读取每日 03:00 汇总的 `active_daily`、`active_monthly`、`counter_daily`、`error_daily`、`timing_daily` 五张长期预聚合表。\n"
+                    "- **加载结果与 partial 口径**：加载成功率按非失败（`success` + `empty` + `partial`）÷ 总加载次数计算；"
+                    "「功能综合明细」与「每日功能加载结果」独立拆出**部分成功（`partial`）**以便区分降级可用与完全成功。\n"
+                    "- **线路、可靠性与新耗时**：新增 `route_fallback`（真实线路回退成功率）、`auth_recovered`（静默认证恢复成功次数）、"
+                    "`cache_read`（缓存新鲜命中 / 过期或不完整降级 / 未命中 / 读取失败）以及 `write_commit`（写入提交）与 `assistant_turn`（校园助手响应）耗时分布。\n"
                     "- **用户与设备口径**：活跃用户按账号派生哈希去重，未登录设备仅计入活跃设备；活跃设备按安装标识去重，重装会产生新标识。\n"
                     "- **删除数据范围**：用户主动删除已上传数据后，与安装标识关联的活跃、计数、耗时、错误与样本明细会立即删除；"
                     "**近 30 天匿名分钟计数（`minute_counts`）不含任何设备或用户标识，为不可逆聚合计数，无法按设备回溯删除**。\n"
@@ -1364,6 +1740,9 @@ def build_maintenance():
         d_event(alias),
         match_vars(("feature", "route", "error_kind", "error_code"), alias),
     ])
+    d_ui_err = lambda alias="": match_vars(
+        ("app_version", "platform", "channel", "feature", "route", "error_kind", "error_code"), alias
+    )
     d_crash = lambda alias="": match_vars(
         ("app_version", "platform", "channel", "feature", "route", "error_kind", "error_code"), alias
     )
@@ -1371,6 +1750,7 @@ def build_maintenance():
     D_DEV = d_dev()
     D_WRITE = d_write()
     D_ERR = d_err()
+    D_UI_ERR = d_ui_err()
     D_CRASH = d_crash()
 
     variables = [
@@ -1425,7 +1805,7 @@ def build_maintenance():
         ),
         stat(
             "受影响设备",
-            (4, y, 5, 3),
+            (4, y, 4, 3),
             f"SELECT COUNT(DISTINCT install_id) AS n FROM error_days WHERE {RANGE} AND {D_ERR}",
             [("n", "受影响设备", "number")],
             color=C[1],
@@ -1436,7 +1816,7 @@ def build_maintenance():
         ),
         stat(
             "设备故障率",
-            (9, y, 5, 3),
+            (8, y, 4, 3),
             f"WITH a AS (SELECT COUNT(DISTINCT install_id) AS n FROM active_days WHERE {RANGE} AND {D_DEV}), "
             f"e AS (SELECT COUNT(DISTINCT install_id) AS n FROM error_days WHERE {RANGE} AND {D_ERR}) "
             f"SELECT CASE WHEN a.n = 0 THEN NULL ELSE LEAST(1.0, e.n::double precision / a.n) END AS rate FROM a, e",
@@ -1455,8 +1835,8 @@ def build_maintenance():
         ),
         stat(
             "写入成功率",
-            (14, y, 5, 3),
-            f"SELECT (SUM(count) FILTER (WHERE result = 'success'))::double precision "
+            (12, y, 4, 3),
+            f"SELECT COALESCE(SUM(count) FILTER (WHERE result = 'success'), 0)::double precision "
             f"/ NULLIF(SUM(count), 0) AS rate "
             f"FROM counter_days WHERE event = 'write_completed' AND {RANGE} AND {D_WRITE}",
             [("rate", "写入成功率", "number")],
@@ -1473,8 +1853,19 @@ def build_maintenance():
             text_sizes=diag_kpi_sizes,
         ),
         stat(
+            "用户可见报错",
+            (16, y, 4, 3),
+            f"SELECT COALESCE(SUM(count), 0) AS n FROM error_days WHERE event = 'ui_error_shown' AND {RANGE} AND {D_UI_ERR}",
+            [("n", "用户可见报错", "number")],
+            color=WARN,
+            desc="真实向用户界面展示的报错曝光次数（ui_error_shown），不受顶部事件筛选排除影响，用于区分底层失败与用户感知。",
+            no_value="0",
+            ds=DIAGNOSTICS_DS,
+            text_sizes=diag_kpi_sizes,
+        ),
+        stat(
             "诊断样本数",
-            (19, y, 5, 3),
+            (20, y, 4, 3),
             f"SELECT COUNT(*) AS n FROM error_samples WHERE {RANGE} AND {D_ERR}",
             [("n", "诊断样本数", "number")],
             color=C[0],
@@ -1611,6 +2002,82 @@ def build_maintenance():
                     ],
                 }),
             ),
+        ],
+        {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
+        ds=DIAGNOSTICS_DS,
+    ))
+    y += 8
+
+    ui_compare_sql = (
+        f"{DAYS}, "
+        f"agg AS ("
+        f"SELECT day, "
+        f"COALESCE(SUM(count) FILTER (WHERE {FAILURES}), 0) AS backend_fails, "
+        f"COALESCE(SUM(count) FILTER (WHERE event = 'ui_error_shown'), 0) AS ui_shown "
+        f"FROM error_days WHERE day BETWEEN {FROM} AND LEAST({TO}, {TODAY}) AND {D_UI_ERR} GROUP BY day"
+        f") "
+        f"SELECT {TS}, COALESCE(agg.backend_fails, 0) AS backend_fails, COALESCE(agg.ui_shown, 0) AS ui_shown "
+        f"FROM d LEFT JOIN agg ON agg.day = d.day ORDER BY d.day"
+    )
+    panels.append(panel(
+        "timeseries",
+        "底层失败与用户可见报错对比",
+        (0, y, 12, 8),
+        [target(
+            ui_compare_sql,
+            [
+                ("time", "时间", "timestamp_epoch"),
+                ("backend_fails", "底层失败", "number"),
+                ("ui_shown", "用户可见报错", "number"),
+            ],
+            "timeseries",
+            ds=DIAGNOSTICS_DS,
+        )],
+        "对比底层失败（功能/写入/登录失败与崩溃）与用户可见报错（ui_error_shown），不受顶部事件筛选排除影响，便于评估真实用户感知影响面。",
+        ts_defaults(draw="line", stack=False, fill=12),
+        [color_override("底层失败", C[0]), color_override("用户可见报错", WARN)],
+        TS_OPTS,
+        ds=DIAGNOSTICS_DS,
+    ))
+
+    ui_top_sql = (
+        f"SELECT app_version, {FEAT()} AS feature, {ROUTE_DISPLAY()} AS route, "
+        f"{case('error_kind', KIND)} AS kind, error_code, "
+        f"SUM(count) AS n, COUNT(DISTINCT install_id) AS devices, MAX(day) AS last_day "
+        f"FROM error_days WHERE event = 'ui_error_shown' AND {RANGE} AND {D_UI_ERR} "
+        f"GROUP BY app_version, feature, route, error_kind, error_code "
+        f"ORDER BY n DESC, devices DESC, last_day DESC LIMIT 50"
+    )
+    panels.append(panel(
+        "table",
+        "用户可见报错高频排行",
+        (12, y, 12, 8),
+        [target(
+            ui_top_sql,
+            [
+                ("app_version", "版本", "string"),
+                ("feature", "功能", "string"),
+                ("route", "线路", "string"),
+                ("kind", "类型", "string"),
+                ("error_code", "错误码", "string"),
+                ("n", "曝光次数", "number"),
+                ("devices", "设备", "number"),
+                ("last_day", "最近日期", "string"),
+            ],
+            ds=DIAGNOSTICS_DS,
+        )],
+        "汇总向用户界面实际展示的高频报错（ui_error_shown），不受顶部事件筛选排除影响（最多 50 行）。",
+        {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": True, "filterable": True},
+         "decimals": 0, "unit": "locale", "noValue": "—"},
+        [
+            prop_override("版本", ("custom.width", 104)),
+            prop_override("功能", ("custom.width", 96)),
+            prop_override("线路", ("custom.width", 74), ("custom.filterable", False)),
+            prop_override("类型", ("custom.width", 68)),
+            prop_override("错误码", ("custom.minWidth", 180)),
+            prop_override("曝光次数", ("custom.width", 88), ("custom.filterable", False)),
+            prop_override("设备", ("custom.width", 70), ("custom.filterable", False)),
+            prop_override("最近日期", ("custom.width", 100), ("custom.filterable", False)),
         ],
         {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
         ds=DIAGNOSTICS_DS,
@@ -1774,7 +2241,7 @@ def build_maintenance():
         f"SELECT app_version, {FEAT()} AS feature, {ROUTE_DISPLAY()} AS route, "
         f"COALESCE(SUM(count) FILTER (WHERE result = 'success'), 0) AS ok, "
         f"COALESCE(SUM(count) FILTER (WHERE result = 'failure'), 0) AS fail, "
-        f"(SUM(count) FILTER (WHERE result = 'success'))::double precision / NULLIF(SUM(count), 0) AS rate, "
+        f"COALESCE(SUM(count) FILTER (WHERE result = 'success'), 0)::double precision / NULLIF(SUM(count), 0) AS rate, "
         f"COUNT(DISTINCT install_id) AS devices "
         f"FROM counter_days WHERE event = 'write_completed' AND {RANGE} AND {D_WRITE} "
         f"GROUP BY app_version, feature, route ORDER BY COALESCE(SUM(count), 0) DESC, fail DESC LIMIT 100"

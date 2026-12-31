@@ -36,11 +36,12 @@
         "app", "auth", "schedule", "exam", "grades", "bykc", "classroom", "spoc",
         "judge", "libbook", "signin", "cgyy", "hangzhou_cgyy", "ygdk", "evaluation",
         "cloud_print", "bhpan", "mail", "ihome", "portal", "network", "finance", "health_cloud",
-        "library_loans", "dormitory", "repair"
+        "library_loans", "dormitory", "repair",
+        "assistant", "agenda", "course_hub", "app_update", "widget"
       ]
     },
     "route": {"type": "string", "enum": ["direct", "webvpn", "none"]},
-    "result": {"type": "string", "enum": ["success", "empty", "failure"]},
+    "result": {"type": "string", "enum": ["success", "empty", "failure", "partial"]},
     "errorKind": {
       "type": "string",
       "enum": ["input", "authentication", "network", "upstream", "parse", "internal"]
@@ -82,7 +83,11 @@
       "properties": {
         "event": {
           "type": "string",
-          "enum": ["app_started", "auth_started", "auth_succeeded", "session_expired", "route_resolved", "feature_loaded", "write_completed", "feature_opened"]
+          "enum": [
+            "app_started", "auth_started", "auth_succeeded", "session_expired",
+            "route_resolved", "feature_loaded", "write_completed", "feature_opened",
+            "route_fallback", "auth_recovered", "cache_read"
+          ]
         },
         "feature": {"$ref": "#/$defs/feature"},
         "route": {"$ref": "#/$defs/route"},
@@ -327,7 +332,7 @@
       "additionalProperties": false,
       "required": ["metric", "feature", "route", "bucket", "count"],
       "properties": {
-        "metric": {"type": "string", "enum": ["cold_start", "first_content", "auth", "feature_load"]},
+        "metric": {"type": "string", "enum": ["cold_start", "first_content", "auth", "feature_load", "write_commit", "assistant_turn"]},
         "feature": {"$ref": "#/$defs/feature", "not": {"const": "health_cloud"}},
         "route": {"$ref": "#/$defs/route"},
         "bucket": {

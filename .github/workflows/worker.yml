@@ -12,6 +12,7 @@ on:
       - Cargo.lock
       - scripts/check/app_service/**
       - scripts/release/app_service/**
+      - scripts/release/app_service_dashboard.py
       - scripts/tests/app_service/**
       - docs/contracts/app-service*
       - package.json
@@ -28,6 +29,7 @@ on:
       - Cargo.lock
       - scripts/check/app_service/**
       - scripts/release/app_service/**
+      - scripts/release/app_service_dashboard.py
       - scripts/tests/app_service/**
       - docs/contracts/app-service*
       - package.json

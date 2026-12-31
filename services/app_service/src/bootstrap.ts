@@ -28,8 +28,10 @@ export async function handleBootstrap(
   searchParams: URLSearchParams,
   headers: IncomingHttpHeaders,
   deps: BootstrapDeps,
+  remoteAddress?: string,
 ): Promise<HttpResponse> {
-  const key = headerValue(headers, "x-real-ip") ?? "unknown";
+  const key =
+    headerValue(headers, "x-real-ip")?.trim() || remoteAddress || "unknown";
   if (!deps.rateLimit.allow(key)) {
     return { status: 429 };
   }

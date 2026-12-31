@@ -114,7 +114,8 @@ SCRIPT_DIRS = ('scripts/', '.github/', '.githooks/')
 SCRIPT_ONLY = {'scripts/check/docs_links.py', 'scripts/release/site-images.sh', '.github/workflows/docs.yml',
                '.github/workflows/app-content.yml'}
 SERVICE = ('services/app_service/', 'docs/contracts/', 'docs/site/announcements/', 'fixtures/app_service/',
-           'scripts/check/app_service/', 'scripts/tests/app_service/', 'scripts/release/app_service/', CORE + 'app_service/')
+           'scripts/check/app_service/', 'scripts/tests/app_service/', 'scripts/release/app_service/',
+           'scripts/release/app_service_dashboard.py', CORE + 'app_service/')
 SITE = {'package.json', 'package-lock.json', 'docs/site/package.json', 'docs/site/package-lock.json',
         'scripts/check/app_service/content.mjs', 'services/app_service/src/version.mjs'}
 RUST_INPUTS = RUST_MANIFESTS | {'rustfmt.toml', 'deny.toml'}

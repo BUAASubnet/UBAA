@@ -16,14 +16,19 @@ export class RateLimit {
       this.windows.delete(key);
       if (this.windows.size >= this.maxEntries) {
         for (const [id, window] of this.windows) {
-          if (window.start + this.period > now) break;
-          this.windows.delete(id);
+          if (window.start + this.period <= now) {
+            this.windows.delete(id);
+          }
         }
       }
       if (this.windows.size >= this.maxEntries) {
         const oldest = this.windows.keys().next().value;
         if (oldest !== undefined) this.windows.delete(oldest);
       }
+      this.windows.set(key, entry);
+    } else {
+      // 命中时刷新 Map 顺序实现真 LRU，避免活跃限流键在满员时被过早淘汰。
+      this.windows.delete(key);
       this.windows.set(key, entry);
     }
     return ++entry.count <= this.maximum;

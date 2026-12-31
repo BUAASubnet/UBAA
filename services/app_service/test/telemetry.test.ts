@@ -143,6 +143,196 @@ describe("遥测关联约束", () => {
     },
   );
 
+  it("接受新增 5 项功能、partial 结果、3 项计数事件、2 项耗时指标并拒绝 Dart diagnostic.source", () => {
+    const [day] = base.days;
+    const newFeatures = [
+      "assistant",
+      "agenda",
+      "course_hub",
+      "app_update",
+      "widget",
+    ] as const;
+    const counters = [
+      ...newFeatures.map((feature) => ({
+        event: "feature_opened",
+        feature,
+        route: "none",
+        result: "success",
+        count: 1,
+      })),
+      {
+        event: "feature_loaded",
+        feature: "course_hub",
+        route: "direct",
+        result: "partial",
+        count: 2,
+      },
+      {
+        event: "route_fallback",
+        feature: "schedule",
+        route: "webvpn",
+        result: "success",
+        count: 1,
+      },
+      {
+        event: "auth_recovered",
+        feature: "auth",
+        route: "direct",
+        result: "success",
+        count: 1,
+      },
+      {
+        event: "cache_read",
+        feature: "agenda",
+        route: "none",
+        result: "partial",
+        count: 3,
+      },
+    ];
+    const timings = [
+      {
+        metric: "write_commit",
+        feature: "cgyy",
+        route: "webvpn",
+        bucket: "lt_1000",
+        count: 1,
+      },
+      {
+        metric: "assistant_turn",
+        feature: "assistant",
+        route: "none",
+        bucket: "lt_2000",
+        count: 2,
+      },
+    ];
+    const minutes = [
+      {
+        minute: 120,
+        event: "feature_loaded",
+        feature: "course_hub",
+        result: "partial",
+        count: 1,
+      },
+    ];
+    const errors = [
+      {
+        event: "feature_failed",
+        feature: "assistant",
+        route: "none",
+        error_code: "timeout",
+        error_kind: "network",
+        retryable: true,
+        count: 1,
+        diagnostic: {
+          source: "crates/ubaa_core/src/features/assistant.rs:42",
+          stage: "request",
+        },
+      },
+    ];
+    expect(
+      validateTelemetryRequest(
+        {
+          ...base,
+          days: [{ ...day, counters, timings, minutes, errors }],
+        },
+        2026,
+      ),
+    ).toBe(true);
+
+    // diagnostic.source 仅接受 Rust 源码路径，拒绝 Dart package 路径；error.source 仍允许 Dart 路径
+    const dartSource = "package:ubaa_app/src/controller/assistant.dart:42";
+    expect(
+      validateTelemetryRequest(
+        {
+          ...base,
+          days: [
+            {
+              ...day,
+              errors: [
+                {
+                  ...errors[0],
+                  diagnostic: { source: dartSource, stage: "request" },
+                },
+              ],
+            },
+          ],
+        },
+        2026,
+      ),
+    ).toBe(false);
+    expect(
+      validateTelemetryRequest(
+        {
+          ...base,
+          days: [
+            {
+              ...day,
+              errors: [
+                {
+                  ...errors[0],
+                  source: dartSource,
+                  diagnostic: {
+                    source: "crates/ubaa_core/src/features/assistant.rs:42",
+                    stage: "request",
+                  },
+                },
+              ],
+            },
+          ],
+        },
+        2026,
+      ),
+    ).toBe(true);
+
+    // openedDimensions 限制不变
+    for (const forbidden of ["app", "auth", "portal", "network"]) {
+      expect(
+        validateTelemetryRequest(
+          {
+            ...base,
+            days: [
+              {
+                ...day,
+                counters: [
+                  {
+                    event: "feature_opened",
+                    feature: forbidden,
+                    route: "none",
+                    result: "success",
+                    count: 1,
+                  },
+                ],
+              },
+            ],
+          },
+          2026,
+        ),
+      ).toBe(false);
+    }
+    expect(
+      validateTelemetryRequest(
+        {
+          ...base,
+          days: [
+            {
+              ...day,
+              counters: [
+                {
+                  event: "feature_loaded",
+                  feature: "health_cloud",
+                  route: "direct",
+                  result: "partial",
+                  count: 1,
+                },
+              ],
+            },
+          ],
+        },
+        2026,
+      ),
+    ).toBe(false);
+  });
+
   it("分钟条目允许空数组和 512 个不同组合，拒绝 513 项或不同计数的重复键", () => {
     const [day] = base.days;
     const minutes = Array.from({ length: 512 }, (_, minute) => ({
@@ -178,6 +368,31 @@ it("限流窗口满时清理过期项，保留仍在限流的安装", () => {
     vi.setSystemTime(90_000);
     expect(limit.allow("second")).toBe(true);
     expect(limit.allow("third")).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("限流命中时刷新 LRU 顺序，满员时不淘汰活跃限流键且仍清理过期键", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const limit = new RateLimit(1, 60_000, 2);
+    vi.setSystemTime(0);
+    expect(limit.allow("hot")).toBe(true);
+    vi.setSystemTime(10_000);
+    expect(limit.allow("cold")).toBe(true);
+    // 命中 hot 后顺序变为 [cold, hot]，插入 new 应淘汰 cold 而保留 hot
+    vi.setSystemTime(20_000);
+    expect(limit.allow("hot")).toBe(false);
+    expect(limit.allow("new")).toBe(true);
+    expect(limit.allow("hot")).toBe(false);
+    expect(limit.allow("cold")).toBe(true);
+    // 此时顺序为 [hot(start=0), cold(start=20k)]，t=60k 时 hot 过期、cold 仍活跃
+    // 先命中 cold 使其移到末尾 [hot(过期), cold(活跃)]，再插入 another 应清理 hot 并保留 cold
+    vi.setSystemTime(60_000);
+    expect(limit.allow("cold")).toBe(false);
+    expect(limit.allow("another")).toBe(true);
+    expect(limit.allow("cold")).toBe(false);
   } finally {
     vi.useRealTimers();
   }

@@ -49,14 +49,20 @@ it("从固定 v1 记录迁移并保留已有任务日期", async () => {
     "0002_minute_counts.sql",
     "0003_error_samples.sql",
     "0004_telemetry_refinements.sql",
+    "0005_telemetry_improvements.sql",
   ]);
   const tables = await pool.query(
-    "SELECT to_regclass('minute_counts')::text AS minute_counts, to_regclass('error_samples')::text AS error_samples, to_regclass('minute_counts_event_time')::text AS minute_counts_event_time",
+    "SELECT to_regclass('minute_counts')::text AS minute_counts, to_regclass('error_samples')::text AS error_samples, to_regclass('minute_counts_event_time')::text AS minute_counts_event_time, to_regclass('counter_days_day_event_feature')::text AS counter_days_day_event_feature, to_regclass('error_days_day_event_feature_code')::text AS error_days_day_event_feature_code, to_regclass('timing_days_day_metric_feature')::text AS timing_days_day_metric_feature, to_regclass('active_days_day_platform_channel_version')::text AS active_days_day_platform_channel_version",
   );
   expect(tables.rows[0]).toEqual({
     minute_counts: "minute_counts",
     error_samples: "error_samples",
     minute_counts_event_time: "minute_counts_event_time",
+    counter_days_day_event_feature: "counter_days_day_event_feature",
+    error_days_day_event_feature_code: "error_days_day_event_feature_code",
+    timing_days_day_metric_feature: "timing_days_day_metric_feature",
+    active_days_day_platform_channel_version:
+      "active_days_day_platform_channel_version",
   });
   const sampleColumns = await pool.query<{ column_name: string }>(
     `SELECT column_name FROM information_schema.columns

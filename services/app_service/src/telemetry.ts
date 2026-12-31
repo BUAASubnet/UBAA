@@ -4,7 +4,7 @@ import { campusDay, shiftDay } from "./campus_time";
 import { withTransaction } from "./database";
 import type { RateLimiter } from "./environment";
 import {
-  headerValue,
+  clientIp,
   type HttpResponse,
   INVALID_PAYLOAD,
   readJson,
@@ -17,6 +17,25 @@ export type TelemetryDeps = {
   rateLimit: RateLimiter;
   ipRateLimit?: RateLimiter;
 };
+
+const ERROR_DAYS_SOURCE_PATTERN =
+  /^(?:package:ubaa_[a-z_]+\/[A-Za-z0-9_/]+\.dart:\d+|(?:crates\/ubaa_[a-z_]+|tools\/[a-z_]+)\/src\/[A-Za-z0-9_/]+\.rs:\d+)$/;
+
+function normalizeErrorSource(
+  source: string | undefined,
+  diagnostic: { source: string } | undefined,
+): string {
+  if (source) return source;
+  const candidate = diagnostic?.source;
+  if (
+    candidate &&
+    candidate.length <= 128 &&
+    ERROR_DAYS_SOURCE_PATTERN.test(candidate)
+  ) {
+    return candidate;
+  }
+  return "";
+}
 
 const CHECK_TOMBSTONE =
   "SELECT EXISTS (SELECT 1 FROM erased_installs WHERE install_id = $1) AS erased";
@@ -90,9 +109,20 @@ const UPSERTS = {
     FROM jsonb_populate_recordset(NULL::error_samples, $6::jsonb)
     WHERE ${acceptedBatch(7)}
     ON CONFLICT (day, install_id, app_version, event, feature, route, error_code, source)
-    DO UPDATE SET diagnostic = excluded.diagnostic, platform = excluded.platform,
-      channel = excluded.channel, error_kind = excluded.error_kind, retryable = excluded.retryable,
-      sample_count = error_samples.sample_count + excluded.sample_count, updated_at = excluded.updated_at
+    DO UPDATE SET
+      diagnostic = CASE WHEN excluded.updated_at >= error_samples.updated_at
+                        THEN excluded.diagnostic ELSE error_samples.diagnostic END,
+      platform = CASE WHEN excluded.updated_at >= error_samples.updated_at
+                      THEN excluded.platform ELSE error_samples.platform END,
+      channel = CASE WHEN excluded.updated_at >= error_samples.updated_at
+                     THEN excluded.channel ELSE error_samples.channel END,
+      error_kind = CASE WHEN excluded.updated_at >= error_samples.updated_at
+                        THEN excluded.error_kind ELSE error_samples.error_kind END,
+      retryable = CASE WHEN excluded.updated_at >= error_samples.updated_at
+                       THEN excluded.retryable ELSE error_samples.retryable END,
+      sample_count = error_samples.sample_count + excluded.sample_count,
+      updated_at = CASE WHEN excluded.updated_at >= error_samples.updated_at
+                        THEN excluded.updated_at ELSE error_samples.updated_at END
   `,
   // 每个日期版本组合只占一条语句，分钟数组作为一个 JSON 参数传入。
   minute: `
@@ -138,8 +168,7 @@ export async function reportTelemetry(
   deps: TelemetryDeps,
 ): Promise<HttpResponse> {
   if (deps.ipRateLimit) {
-    const ip = headerValue(req.headers, "x-real-ip") ?? "unknown";
-    if (!deps.ipRateLimit.allow(ip)) {
+    if (!deps.ipRateLimit.allow(clientIp(req))) {
       return { status: 429 };
     }
   }
@@ -225,21 +254,35 @@ export async function reportTelemetry(
       ]);
     }
     if (errors.length) {
-      const rows = errors.map(({ source, retryable, ...error }) => ({
+      const normalized = errors.map(({ source, retryable, ...error }) => ({
         ...error,
-        source: source ?? "",
+        source: normalizeErrorSource(source, error.diagnostic),
         retryable: Number(retryable),
       }));
-      queries.push([UPSERTS.error, [...detail, JSON.stringify(rows), ...gate]]);
+      // 同批归一化后若产生相同 error_days 主键，先合并计数避免 ON CONFLICT 同行二次更新。
+      const mergedErrors = new Map<string, (typeof normalized)[number]>();
+      for (const error of normalized) {
+        const key = `${error.event}/${error.feature}/${error.route}/${error.error_code}/${error.error_kind}/${error.retryable}/${error.source}`;
+        const existing = mergedErrors.get(key);
+        if (existing) {
+          existing.count += error.count;
+        } else {
+          mergedErrors.set(key, { ...error });
+        }
+      }
+      queries.push([
+        UPSERTS.error,
+        [...detail, JSON.stringify([...mergedErrors.values()]), ...gate],
+      ]);
 
       // 样本键不含分类和重试标记。同批相同来源只写一次，保留最后的诊断。
       const samples = new Map<
         string,
-        (typeof rows)[number] & { sample_count: number }
+        (typeof normalized)[number] & { sample_count: number }
       >();
-      for (const error of rows) {
+      for (const error of normalized) {
         if (!error.diagnostic) continue;
-        const source = error.source || error.diagnostic.source;
+        const source = error.source;
         const key = `${error.event}/${error.feature}/${error.route}/${error.error_code}/${source}`;
         samples.set(key, {
           ...error,
