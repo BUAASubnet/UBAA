@@ -67,6 +67,8 @@ pub struct BridgeError {
     pub resolved_route: Option<ConnectionMode>,
     /// 与学校错误分列，不从message推断本地故障。
     pub cache_failure: Option<CacheError>,
+    /// Core 已作出路线决策时保留完整诊断。
+    pub route_decision: Option<BridgeRouteDecision>,
 }
 
 /// 一次 Core 路线决策的安全投影。
@@ -75,7 +77,12 @@ pub struct BridgeRouteDecision {
     pub resolved_route: ConnectionMode,
     pub network: NetworkState,
     pub initial_route: ConnectionMode,
+    /// 包括历史 `WebVPN` 偏好。
     pub used_fallback: bool,
+    /// 仅在本轮实际尝试回退时为真。
+    pub switched_fallback: bool,
+    /// 本轮静默认证恢复成功，后续业务请求失败时仍保留。
+    pub auth_recovered: bool,
 }
 
 /// 路线错误的安全投影。
@@ -665,6 +672,7 @@ impl BridgeError {
             retryable,
             message: message.into(),
             resolved_route: None,
+            route_decision: None,
             cache_failure: None,
             auth_stage: None,
             auth_reason: None,
@@ -727,12 +735,19 @@ impl BridgeError {
             cache_failure: error.cache_error(),
             message: error.message,
             resolved_route,
+            route_decision: None,
         }
     }
 
     pub(crate) fn from_routed(error: ubaa_core::facade::RoutedError) -> Self {
-        let route = error.resolution().map(|resolution| resolution.mode);
-        Self::from_core(error.error, route)
+        let route_decision = error.resolution.map(map_route);
+        Self {
+            route_decision,
+            ..Self::from_core(
+                error.error,
+                route_decision.map(|route| route.resolved_route),
+            )
+        }
     }
 }
 

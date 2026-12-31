@@ -327,6 +327,8 @@ impl RoutingEngine {
         RouteSelection {
             target,
             resolution: RouteResolution {
+                switched_fallback: false,
+                auth_recovered: false,
                 mode: initial_mode,
                 policy: RoutePolicy::Auto,
                 diagnostic: RouteDiagnostic {
@@ -415,6 +417,8 @@ impl RoutingEngine {
             return Some(RouteSelection {
                 target,
                 resolution: RouteResolution {
+                    switched_fallback: false,
+                    auth_recovered: false,
                     mode: pinned,
                     policy,
                     diagnostic: RouteDiagnostic::new(NetworkState::Unknown, pinned),

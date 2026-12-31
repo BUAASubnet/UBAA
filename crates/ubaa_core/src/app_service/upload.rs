@@ -144,7 +144,7 @@ impl AppService {
         };
         if deadline_expired(command_deadline)
             || (self.surface == Surface::Command && (self.telemetry_hard_closed)())
-            || (!force && !self.delivery_due()?)
+            || (!force && !self.store.read(|tx| self.delivery_due(tx))?)
         {
             return Ok(attempt);
         }
@@ -217,25 +217,45 @@ impl AppService {
         Ok(attempt)
     }
 
-    fn delivery_due(&self) -> AppServiceResult<bool> {
-        let cutoff = self.now().timestamp_millis() - DELIVERY_INTERVAL_MS;
-        self.store.read(|tx| {
-            Ok(tx.query_row(
-                "SELECT last_delivery_attempt IS NULL OR last_delivery_attempt <= ?1
-                FROM app_service_state WHERE id = 1",
-                [cutoff],
-                |row| row.get(0),
-            )?)
-        })
+    fn delivery_due(&self, tx: &Transaction<'_>) -> AppServiceResult<bool> {
+        let now = self.now().timestamp_millis();
+        Ok(tx.query_row(
+            "SELECT COALESCE(next_retry_at <= ?1, last_delivery_attempt <= ?2, 1)
+             FROM app_service_state WHERE id = 1",
+            params![now, now - DELIVERY_INTERVAL_MS],
+            |row| row.get(0),
+        )?)
     }
 
     fn claim_delivery(&self, tx: &Transaction<'_>, force: bool) -> AppServiceResult<bool> {
-        let now = self.now().timestamp_millis();
+        if !force && !self.delivery_due(tx)? {
+            return Ok(false);
+        }
+        // 在同一写事务内占用本次重试机会，避免另一宿主也按已到期的时间发送。
         Ok(tx.execute(
-            "UPDATE app_service_state SET last_delivery_attempt = ?1 WHERE id = 1
-                AND (?2 OR last_delivery_attempt IS NULL OR last_delivery_attempt <= ?3)",
-            params![now, force, now - DELIVERY_INTERVAL_MS],
+            "UPDATE app_service_state SET last_delivery_attempt = ?1, next_retry_at = NULL WHERE id = 1",
+            [self.now().timestamp_millis()],
         )? == 1)
+    }
+
+    pub(super) fn schedule_retry(&self, tx: &Transaction<'_>) -> AppServiceResult<()> {
+        let failures: i64 = tx.query_row(
+            "SELECT consecutive_failures FROM app_service_state WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )?;
+        let delay = match failures {
+            0 => 5 * 60_000,
+            1 => 15 * 60_000,
+            2 => 60 * 60_000,
+            _ => DELIVERY_INTERVAL_MS,
+        };
+        tx.execute(
+            "UPDATE app_service_state SET consecutive_failures = consecutive_failures + 1,
+             next_retry_at = ?1 WHERE id = 1",
+            [self.now().timestamp_millis() + delay],
+        )?;
+        Ok(())
     }
 
     async fn send_erase(

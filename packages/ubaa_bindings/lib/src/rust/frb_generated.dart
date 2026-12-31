@@ -15711,8 +15711,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeError dco_decode_bridge_error(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return BridgeError(
       authStage: dco_decode_opt_String(arr[0]),
       authReason: dco_decode_opt_String(arr[1]),
@@ -15723,6 +15723,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       message: dco_decode_String(arr[6]),
       resolvedRoute: dco_decode_opt_box_autoadd_connection_mode(arr[7]),
       cacheFailure: dco_decode_opt_box_autoadd_cache_error(arr[8]),
+      routeDecision: dco_decode_opt_box_autoadd_bridge_route_decision(arr[9]),
     );
   }
 
@@ -16220,8 +16221,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeReadMeta dco_decode_bridge_read_meta(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return BridgeReadMeta(
       origin: dco_decode_bridge_read_origin(arr[0]),
       route: dco_decode_connection_mode(arr[1]),
@@ -16229,6 +16230,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       fetchedAt: dco_decode_opt_box_autoadd_i_64(arr[3]),
       complete: dco_decode_bool(arr[4]),
       failedSubscopes: dco_decode_list_String(arr[5]),
+      authRecovered: dco_decode_bool(arr[6]),
     );
   }
 
@@ -16248,13 +16250,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeRouteDecision dco_decode_bridge_route_decision(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return BridgeRouteDecision(
       resolvedRoute: dco_decode_connection_mode(arr[0]),
       network: dco_decode_network_state(arr[1]),
       initialRoute: dco_decode_connection_mode(arr[2]),
       usedFallback: dco_decode_bool(arr[3]),
+      switchedFallback: dco_decode_bool(arr[4]),
+      authRecovered: dco_decode_bool(arr[5]),
     );
   }
 
@@ -26668,6 +26672,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       deserializer,
     );
     var var_cacheFailure = sse_decode_opt_box_autoadd_cache_error(deserializer);
+    var var_routeDecision = sse_decode_opt_box_autoadd_bridge_route_decision(
+      deserializer,
+    );
     return BridgeError(
       authStage: var_authStage,
       authReason: var_authReason,
@@ -26678,6 +26685,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       message: var_message,
       resolvedRoute: var_resolvedRoute,
       cacheFailure: var_cacheFailure,
+      routeDecision: var_routeDecision,
     );
   }
 
@@ -27273,6 +27281,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_fetchedAt = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_complete = sse_decode_bool(deserializer);
     var var_failedSubscopes = sse_decode_list_String(deserializer);
+    var var_authRecovered = sse_decode_bool(deserializer);
     return BridgeReadMeta(
       origin: var_origin,
       route: var_route,
@@ -27280,6 +27289,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       fetchedAt: var_fetchedAt,
       complete: var_complete,
       failedSubscopes: var_failedSubscopes,
+      authRecovered: var_authRecovered,
     );
   }
 
@@ -27306,11 +27316,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_network = sse_decode_network_state(deserializer);
     var var_initialRoute = sse_decode_connection_mode(deserializer);
     var var_usedFallback = sse_decode_bool(deserializer);
+    var var_switchedFallback = sse_decode_bool(deserializer);
+    var var_authRecovered = sse_decode_bool(deserializer);
     return BridgeRouteDecision(
       resolvedRoute: var_resolvedRoute,
       network: var_network,
       initialRoute: var_initialRoute,
       usedFallback: var_usedFallback,
+      switchedFallback: var_switchedFallback,
+      authRecovered: var_authRecovered,
     );
   }
 
@@ -39183,6 +39197,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.message, serializer);
     sse_encode_opt_box_autoadd_connection_mode(self.resolvedRoute, serializer);
     sse_encode_opt_box_autoadd_cache_error(self.cacheFailure, serializer);
+    sse_encode_opt_box_autoadd_bridge_route_decision(
+      self.routeDecision,
+      serializer,
+    );
   }
 
   @protected
@@ -39634,6 +39652,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_64(self.fetchedAt, serializer);
     sse_encode_bool(self.complete, serializer);
     sse_encode_list_String(self.failedSubscopes, serializer);
+    sse_encode_bool(self.authRecovered, serializer);
   }
 
   @protected
@@ -39664,6 +39683,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_network_state(self.network, serializer);
     sse_encode_connection_mode(self.initialRoute, serializer);
     sse_encode_bool(self.usedFallback, serializer);
+    sse_encode_bool(self.switchedFallback, serializer);
+    sse_encode_bool(self.authRecovered, serializer);
   }
 
   @protected

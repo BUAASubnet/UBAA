@@ -1,5 +1,6 @@
 //! 同查询单飞合并（`QuerySingleflight`）：相同查询并发合并，写失效主动取消陈旧在途。
 
+use std::any::Any;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
@@ -25,7 +26,8 @@ impl SingleflightKey {
     }
 }
 
-type FlightResult = Result<Arc<[u8]>>;
+// 进程内共享原始类型，保留路线和错误中不参与序列化的会话信息。
+type FlightResult = Result<Arc<dyn Any + Send + Sync>>;
 
 struct InFlightSlot {
     id: u64,
@@ -142,7 +144,7 @@ impl QuerySingleflight {
 
     pub(crate) async fn run<T, F, Fut>(&self, key: SingleflightKey, work: F) -> Result<T>
     where
-        T: serde::Serialize + serde::de::DeserializeOwned + Send + 'static,
+        T: Clone + Send + Sync + 'static,
         F: FnOnce(CancellationToken) -> Fut + Send,
         Fut: Future<Output = Result<T>> + Send + 'static,
     {
@@ -186,17 +188,19 @@ impl QuerySingleflight {
                     () = cancel.cancelled() => Err(cancelled()),
                     result = task => result,
                 };
-                worker.finish(result.and_then(|value| {
-                    serde_json::to_vec(&value)
-                        .map(Arc::from)
-                        .map_err(|_| UbaaError::upstream_changed("单飞共享结果序列化失败"))
-                }));
+                worker.finish(result.map(|value| Arc::new(value) as Arc<dyn Any + Send + Sync>));
             });
         }
         loop {
             if let Some(result) = rx.borrow_and_update().clone() {
-                return serde_json::from_slice(&result?)
-                    .map_err(|_| UbaaError::upstream_changed("单飞共享结果解析失败"));
+                return result?.downcast_ref::<T>().cloned().ok_or_else(|| {
+                    UbaaError::new(
+                        ErrorCode::InternalError,
+                        ErrorKind::Internal,
+                        false,
+                        "共享查询结果类型不一致",
+                    )
+                });
             }
             rx.changed().await.map_err(|_| cancelled())?;
         }

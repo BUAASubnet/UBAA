@@ -458,12 +458,20 @@ async fn 配置停用时不发删除或上传请求() {
 }
 
 #[tokio::test]
-async fn 最近交付尝试跨宿主共享且六小时后才能重试() {
+async fn 失败阶梯退避跨宿主共享且成功后恢复六小时间隔() {
     let root = TestDirectory::new();
     let gui = root.open(Surface::Gui, false);
     gui.agree(1).unwrap();
-    let transport = ScriptedTransport::new([Some(503), Some(204)]);
-    // 没有数据时不占用之后的交付机会。
+    let transport = ScriptedTransport::new([
+        Some(503),
+        None,
+        Some(429),
+        Some(500),
+        Some(503),
+        Some(204),
+        Some(503),
+        Some(204),
+    ]);
     assert_eq!(
         gui.upload_scheduled_with(&transport, false, None)
             .await
@@ -473,43 +481,79 @@ async fn 最近交付尝试跨宿主共享且六小时后才能重试() {
     );
     enqueue(&gui);
     assert_eq!(
-        gui.upload_scheduled_with(&transport, true, None)
+        gui.upload_scheduled_with(&transport, false, None)
             .await
             .unwrap()
             .batches_sent,
         1
     );
+    let mut now = gui.now();
+    for minutes in [5, 15, 60, 360, 360, 360, 5] {
+        now += chrono::TimeDelta::minutes(minutes);
+        let before = root
+            .open(Surface::Command, false)
+            .with_runtime(move || now - chrono::TimeDelta::milliseconds(1), false);
+        assert_eq!(
+            before
+                .upload_scheduled_with(&transport, true, None)
+                .await
+                .unwrap()
+                .batches_sent,
+            0
+        );
+        let command = root
+            .open(Surface::Command, false)
+            .with_runtime(move || now, false);
+        assert_eq!(
+            command
+                .upload_scheduled_with(&transport, false, Some(Duration::ZERO))
+                .await
+                .unwrap()
+                .batches_sent,
+            0
+        );
+        let sent = command
+            .upload_scheduled_with(&transport, false, None)
+            .await
+            .unwrap();
+        assert_eq!(sent.batches_sent, 1);
+        if sent.last_batch == Some(BatchDisposition::Accepted) {
+            enqueue(&command);
+        }
+    }
+    assert_eq!(transport.take_requests().len(), 8);
+}
+
+#[tokio::test]
+async fn 图形强制发送跳过退避且清空队列后不再按失败时间重试() {
+    let root = TestDirectory::new();
+    let gui = root.open(Surface::Gui, false);
+    gui.agree(1).unwrap();
+    enqueue(&gui);
+    let transport = ScriptedTransport::new([None, Some(503)]);
+    for force in [false, true] {
+        assert_eq!(
+            gui.upload_scheduled_with(&transport, force, None)
+                .await
+                .unwrap()
+                .batches_sent,
+            1
+        );
+    }
+    gui.set_telemetry(false).unwrap();
+    gui.set_telemetry(true).unwrap();
+    enqueue(&gui);
     let command = root
         .open(Surface::Command, false)
-        .with_runtime(|| "2026-11-11T05:59:59Z".parse().unwrap(), false);
-    assert_eq!(
-        command
-            .upload_scheduled_with(&transport, true, None)
-            .await
-            .unwrap()
-            .batches_sent,
-        0
-    );
-    let command = root
-        .open(Surface::Command, false)
-        .with_runtime(|| "2026-11-11T06:00:00Z".parse().unwrap(), false);
-    assert_eq!(
-        command
-            .upload_scheduled_with(&transport, false, Some(Duration::ZERO))
-            .await
-            .unwrap()
-            .batches_sent,
-        0
-    );
+        .with_runtime(|| "2026-11-11T00:15:00Z".parse().unwrap(), false);
     assert_eq!(
         command
             .upload_scheduled_with(&transport, false, None)
             .await
             .unwrap()
             .batches_sent,
-        1
+        0
     );
-    assert_eq!(transport.take_requests().len(), 2);
 }
 
 #[tokio::test]

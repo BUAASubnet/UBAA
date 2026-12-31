@@ -146,6 +146,8 @@ async fn 并发指定读取路线互不覆盖且不改变客户端默认策略()
         assert_eq!(mode, expected);
         assert_eq!(meta.route, expected);
         assert_eq!(meta.origin, BridgeReadOrigin::Online);
+        assert!(!meta.auth_recovered);
+        assert!(!meta.decision.unwrap().switched_fallback);
     }
     assert_eq!(client.default_route_policy(), RoutePolicy::Auto);
     std::fs::remove_dir_all(root).unwrap();
@@ -823,6 +825,8 @@ async fn 共享运行时在读取返回前拒绝旧代次即使客户端已重�
                     Ok(Routed {
                         data: 7,
                         resolution: RouteResolution {
+                            switched_fallback: false,
+                            auth_recovered: false,
                             mode,
                             policy: RoutePolicy::Direct,
                             diagnostic: RouteDiagnostic::new(NetworkState::Campus, mode),
@@ -897,6 +901,8 @@ async fn 共享运行时读取只恢复一次且无许可或无目标不补跑()
                     Err::<ubaa_core::facade::Routed<()>, _>(RoutedError {
                         error: UbaaError::authentication_required("合成过期"),
                         resolution: Some(RouteResolution {
+                            switched_fallback: false,
+                            auth_recovered: false,
                             mode,
                             policy: RoutePolicy::Direct,
                             diagnostic: RouteDiagnostic::new(NetworkState::Campus, mode),

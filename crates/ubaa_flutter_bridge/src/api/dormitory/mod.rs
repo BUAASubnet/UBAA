@@ -47,19 +47,11 @@ impl BridgeClient {
 mod tests {
     use super::*;
     use crate::api::client::BridgeErrorCode;
-    use crate::api::read::BridgeReadOrigin;
     use ubaa_core::facade::{ConnectionMode, ErrorDiagnostic};
 
     #[test]
     fn 电表匹配异常在桥接元数据中保留完整度与诊断错误() {
-        let base = BridgeReadMeta {
-            origin: BridgeReadOrigin::Online,
-            route: ConnectionMode::Direct,
-            decision: None,
-            fetched_at: None,
-            complete: true,
-            failed_subscopes: vec![],
-        };
+        let base = BridgeReadMeta::pinned(ConnectionMode::Direct);
         let ok = BridgeDormitoryMeta::from_read(base.clone(), None);
         assert!(ok.read.complete);
         assert!(ok.meter_error.is_none());

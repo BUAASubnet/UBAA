@@ -411,7 +411,7 @@ pub struct RouteDiagnostic {
     pub initial_route: ConnectionMode,
     /// 预检查回退后的最终路线。
     pub mode: ConnectionMode,
-    /// 是否由另一条就绪路线替代了初始路线。
+    /// 是否使用了回退路线，包含命中历史 `WebVPN` 偏好。
     pub used_fallback: bool,
 }
 
@@ -437,6 +437,19 @@ pub struct RouteResolution {
     pub policy: RoutePolicy,
     /// 安全决策元数据。
     pub diagnostic: RouteDiagnostic,
+    /// 本轮实际尝试从直连回退到 `WebVPN`，包括准备网关失败。
+    pub switched_fallback: bool,
+    /// 本轮读取亲自刷新了主会话，复用其他请求的刷新结果时为 false。
+    pub auth_recovered: bool,
+}
+
+impl RouteResolution {
+    pub(crate) fn switch_to_webvpn(&mut self) {
+        self.mode = ConnectionMode::WebVpn;
+        self.diagnostic.mode = self.mode;
+        self.diagnostic.used_fallback = true;
+        self.switched_fallback = true;
+    }
 }
 
 /// 根据有效策略和矩阵行解析唯一初始路线。

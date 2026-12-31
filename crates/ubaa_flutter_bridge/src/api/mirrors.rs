@@ -409,6 +409,9 @@ pub enum _CounterEvent {
     FeatureLoaded,
     WriteCompleted,
     FeatureOpened,
+    RouteFallback,
+    AuthRecovered,
+    CacheRead,
 }
 
 #[frb(mirror(Feature))]
@@ -439,6 +442,11 @@ pub enum _Feature {
     Dormitory,
     Repair,
     Mail,
+    Assistant,
+    Agenda,
+    CourseHub,
+    AppUpdate,
+    Widget,
 }
 
 #[frb(mirror(Route))]
@@ -453,6 +461,7 @@ pub enum _CounterResult {
     Success,
     Empty,
     Failure,
+    Partial,
 }
 
 #[frb(mirror(ErrorEvent))]
@@ -470,6 +479,8 @@ pub enum _TimingMetric {
     FirstContent,
     Auth,
     FeatureLoad,
+    WriteCommit,
+    AssistantTurn,
 }
 
 #[frb(mirror(TimingBucket))]

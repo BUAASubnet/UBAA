@@ -322,6 +322,7 @@ async fn 冷启动所需路线无密码时可用本机原生票据恢复() {
         .await
         .unwrap();
 
+    assert!(recovered.resolution.auth_recovered);
     assert_eq!(recovered.data.user.school_id.as_deref(), Some(ACCOUNT));
     assert_eq!(
         &fixture.native.commands()[NATIVE_LOGIN.len()..],
@@ -491,6 +492,42 @@ async fn 票据恢复遇到桥接超时直接返回且不进入密码登录() {
 }
 
 #[tokio::test]
+async fn 完整补跑仅在本轮刷新主会话时标记恢复() {
+    use ubaa_core::facade::{RecoveryTarget, Routed, RoutedError, read_with_recovery};
+
+    let fixture = Fixture::new();
+    仅保留原生票据(&fixture).await;
+    let mut client = fixture.client();
+    client.bind_account_fence_with_diagnostics(Some(AccountFence::new(1)), Some(ACCOUNT.into()));
+    Fixture::bind(&mut client);
+    for refreshed in [true, false] {
+        let resolution = client
+            .resolve_route_for_feature(ReadonlyFeature::Schedule)
+            .await;
+        let mut first = true;
+        let result = read_with_recovery(&client, Some(RecoveryTarget::Schedule), || {
+            let expired = std::mem::take(&mut first);
+            async move {
+                if expired {
+                    Err(RoutedError {
+                        error: UbaaError::authentication_required("合成会话失效"),
+                        resolution: Some(resolution),
+                    })
+                } else {
+                    Ok(Routed {
+                        data: (),
+                        resolution,
+                    })
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(result.resolution.auth_recovered, refreshed);
+    }
+}
+
+#[tokio::test]
 async fn 只读恢复不会重复执行已失败的票据桥接() {
     use std::sync::atomic::AtomicUsize;
     use ubaa_core::facade::testing::{FnTransport, HttpRequest, HttpResponse};
@@ -592,6 +629,8 @@ async fn 恢复过期网关(status: u16) {
     assert!(client.active_routes().contains(&ConnectionMode::WebVpn));
     let read = client.portal_profile().await.unwrap();
     assert!(read.resolution.diagnostic.used_fallback);
+    assert!(read.resolution.switched_fallback);
+    assert!(read.resolution.auth_recovered);
     assert_eq!(read.resolution.mode, ConnectionMode::WebVpn);
     assert!(!transport.expired.load(Ordering::SeqCst));
     assert_eq!(

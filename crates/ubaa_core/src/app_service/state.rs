@@ -17,6 +17,10 @@ CREATE TABLE app_service_state (
 INSERT INTO app_service_state (id, policy_version, basic) VALUES (1, 1, 0);
 ";
 
+pub(super) const RETRY_SCHEMA: &str = "
+ALTER TABLE app_service_state ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE app_service_state ADD COLUMN next_retry_at INTEGER;";
+
 /// 安装级隐私政策选择；版本为当前等待同意或已同意的政策版本。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Consent {
@@ -269,4 +273,12 @@ impl AppService {
         }
         Ok(())
     }
+}
+
+pub(super) fn reset_retry(tx: &Transaction<'_>) -> AppServiceResult<()> {
+    tx.execute(
+        "UPDATE app_service_state SET consecutive_failures = 0, next_retry_at = NULL WHERE id = 1",
+        [],
+    )?;
+    Ok(())
 }

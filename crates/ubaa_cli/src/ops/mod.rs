@@ -79,6 +79,15 @@ pub struct OpSuccess<T = Value> {
     #[serde(rename = "partialError", skip_serializing_if = "Option::is_none")]
     pub partial_error: Option<OpError>,
 }
+impl OpSuccess {
+    /// 只看本次操作的完整度，忽略列表项和历史缓存中的同名字段。
+    pub(crate) fn is_partial(&self) -> bool {
+        self.partial_error.is_some()
+            || self.data.get("complete").and_then(Value::as_bool) == Some(false)
+            || self.data.get("completeness").and_then(Value::as_str) == Some("Partial")
+    }
+}
+
 impl<T> OpSuccess<T> {
     fn map<U>(self, convert: impl FnOnce(T) -> U) -> OpSuccess<U> {
         OpSuccess {

@@ -20024,6 +20024,8 @@ impl SseDecode for crate::api::client::BridgeError {
             <Option<crate::api::mirrors::ConnectionMode>>::sse_decode(deserializer);
         let mut var_cacheFailure =
             <Option<crate::api::mirrors::CacheError>>::sse_decode(deserializer);
+        let mut var_routeDecision =
+            <Option<crate::api::client::BridgeRouteDecision>>::sse_decode(deserializer);
         return crate::api::client::BridgeError {
             auth_stage: var_authStage,
             auth_reason: var_authReason,
@@ -20034,6 +20036,7 @@ impl SseDecode for crate::api::client::BridgeError {
             message: var_message,
             resolved_route: var_resolvedRoute,
             cache_failure: var_cacheFailure,
+            route_decision: var_routeDecision,
         };
     }
 }
@@ -20696,6 +20699,7 @@ impl SseDecode for crate::api::read::BridgeReadMeta {
         let mut var_fetchedAt = <Option<i64>>::sse_decode(deserializer);
         let mut var_complete = <bool>::sse_decode(deserializer);
         let mut var_failedSubscopes = <Vec<String>>::sse_decode(deserializer);
+        let mut var_authRecovered = <bool>::sse_decode(deserializer);
         return crate::api::read::BridgeReadMeta {
             origin: var_origin,
             route: var_route,
@@ -20703,6 +20707,7 @@ impl SseDecode for crate::api::read::BridgeReadMeta {
             fetched_at: var_fetchedAt,
             complete: var_complete,
             failed_subscopes: var_failedSubscopes,
+            auth_recovered: var_authRecovered,
         };
     }
 }
@@ -20740,11 +20745,15 @@ impl SseDecode for crate::api::client::BridgeRouteDecision {
         let mut var_network = <crate::api::mirrors::NetworkState>::sse_decode(deserializer);
         let mut var_initialRoute = <crate::api::mirrors::ConnectionMode>::sse_decode(deserializer);
         let mut var_usedFallback = <bool>::sse_decode(deserializer);
+        let mut var_switchedFallback = <bool>::sse_decode(deserializer);
+        let mut var_authRecovered = <bool>::sse_decode(deserializer);
         return crate::api::client::BridgeRouteDecision {
             resolved_route: var_resolvedRoute,
             network: var_network,
             initial_route: var_initialRoute,
             used_fallback: var_usedFallback,
+            switched_fallback: var_switchedFallback,
+            auth_recovered: var_authRecovered,
         };
     }
 }
@@ -22071,6 +22080,9 @@ impl SseDecode for crate::api::mirrors::CounterEvent {
             5 => crate::api::mirrors::CounterEvent::FeatureLoaded,
             6 => crate::api::mirrors::CounterEvent::WriteCompleted,
             7 => crate::api::mirrors::CounterEvent::FeatureOpened,
+            8 => crate::api::mirrors::CounterEvent::RouteFallback,
+            9 => crate::api::mirrors::CounterEvent::AuthRecovered,
+            10 => crate::api::mirrors::CounterEvent::CacheRead,
             _ => unreachable!("Invalid variant for CounterEvent: {}", inner),
         };
     }
@@ -22084,6 +22096,7 @@ impl SseDecode for crate::api::mirrors::CounterResult {
             0 => crate::api::mirrors::CounterResult::Success,
             1 => crate::api::mirrors::CounterResult::Empty,
             2 => crate::api::mirrors::CounterResult::Failure,
+            3 => crate::api::mirrors::CounterResult::Partial,
             _ => unreachable!("Invalid variant for CounterResult: {}", inner),
         };
     }
@@ -22460,6 +22473,11 @@ impl SseDecode for crate::api::mirrors::Feature {
             23 => crate::api::mirrors::Feature::Dormitory,
             24 => crate::api::mirrors::Feature::Repair,
             25 => crate::api::mirrors::Feature::Mail,
+            26 => crate::api::mirrors::Feature::Assistant,
+            27 => crate::api::mirrors::Feature::Agenda,
+            28 => crate::api::mirrors::Feature::CourseHub,
+            29 => crate::api::mirrors::Feature::AppUpdate,
+            30 => crate::api::mirrors::Feature::Widget,
             _ => unreachable!("Invalid variant for Feature: {}", inner),
         };
     }
@@ -29465,6 +29483,8 @@ impl SseDecode for crate::api::mirrors::TimingMetric {
             1 => crate::api::mirrors::TimingMetric::FirstContent,
             2 => crate::api::mirrors::TimingMetric::Auth,
             3 => crate::api::mirrors::TimingMetric::FeatureLoad,
+            4 => crate::api::mirrors::TimingMetric::WriteCommit,
+            5 => crate::api::mirrors::TimingMetric::AssistantTurn,
             _ => unreachable!("Invalid variant for TimingMetric: {}", inner),
         };
     }
@@ -33381,6 +33401,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::client::BridgeError {
             self.message.into_into_dart().into_dart(),
             self.resolved_route.into_into_dart().into_dart(),
             self.cache_failure.into_into_dart().into_dart(),
+            self.route_decision.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -34242,6 +34263,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::read::BridgeReadMeta {
             self.fetched_at.into_into_dart().into_dart(),
             self.complete.into_into_dart().into_dart(),
             self.failed_subscopes.into_into_dart().into_dart(),
+            self.auth_recovered.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -34309,6 +34331,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::client::BridgeRouteDecision {
             self.network.into_into_dart().into_dart(),
             self.initial_route.into_into_dart().into_dart(),
             self.used_fallback.into_into_dart().into_dart(),
+            self.switched_fallback.into_into_dart().into_dart(),
+            self.auth_recovered.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -36070,6 +36094,9 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::CounterEv
             crate::api::mirrors::CounterEvent::FeatureLoaded => 5.into_dart(),
             crate::api::mirrors::CounterEvent::WriteCompleted => 6.into_dart(),
             crate::api::mirrors::CounterEvent::FeatureOpened => 7.into_dart(),
+            crate::api::mirrors::CounterEvent::RouteFallback => 8.into_dart(),
+            crate::api::mirrors::CounterEvent::AuthRecovered => 9.into_dart(),
+            crate::api::mirrors::CounterEvent::CacheRead => 10.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -36092,6 +36119,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::CounterRe
             crate::api::mirrors::CounterResult::Success => 0.into_dart(),
             crate::api::mirrors::CounterResult::Empty => 1.into_dart(),
             crate::api::mirrors::CounterResult::Failure => 2.into_dart(),
+            crate::api::mirrors::CounterResult::Partial => 3.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -36597,6 +36625,11 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::Feature> 
             crate::api::mirrors::Feature::Dormitory => 23.into_dart(),
             crate::api::mirrors::Feature::Repair => 24.into_dart(),
             crate::api::mirrors::Feature::Mail => 25.into_dart(),
+            crate::api::mirrors::Feature::Assistant => 26.into_dart(),
+            crate::api::mirrors::Feature::Agenda => 27.into_dart(),
+            crate::api::mirrors::Feature::CourseHub => 28.into_dart(),
+            crate::api::mirrors::Feature::AppUpdate => 29.into_dart(),
+            crate::api::mirrors::Feature::Widget => 30.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -40082,6 +40115,8 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::TimingMet
             crate::api::mirrors::TimingMetric::FirstContent => 1.into_dart(),
             crate::api::mirrors::TimingMetric::Auth => 2.into_dart(),
             crate::api::mirrors::TimingMetric::FeatureLoad => 3.into_dart(),
+            crate::api::mirrors::TimingMetric::WriteCommit => 4.into_dart(),
+            crate::api::mirrors::TimingMetric::AssistantTurn => 5.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -42778,6 +42813,10 @@ impl SseEncode for crate::api::client::BridgeError {
         <String>::sse_encode(self.message, serializer);
         <Option<crate::api::mirrors::ConnectionMode>>::sse_encode(self.resolved_route, serializer);
         <Option<crate::api::mirrors::CacheError>>::sse_encode(self.cache_failure, serializer);
+        <Option<crate::api::client::BridgeRouteDecision>>::sse_encode(
+            self.route_decision,
+            serializer,
+        );
     }
 }
 
@@ -43248,6 +43287,7 @@ impl SseEncode for crate::api::read::BridgeReadMeta {
         <Option<i64>>::sse_encode(self.fetched_at, serializer);
         <bool>::sse_encode(self.complete, serializer);
         <Vec<String>>::sse_encode(self.failed_subscopes, serializer);
+        <bool>::sse_encode(self.auth_recovered, serializer);
     }
 }
 
@@ -43292,6 +43332,8 @@ impl SseEncode for crate::api::client::BridgeRouteDecision {
         <crate::api::mirrors::NetworkState>::sse_encode(self.network, serializer);
         <crate::api::mirrors::ConnectionMode>::sse_encode(self.initial_route, serializer);
         <bool>::sse_encode(self.used_fallback, serializer);
+        <bool>::sse_encode(self.switched_fallback, serializer);
+        <bool>::sse_encode(self.auth_recovered, serializer);
     }
 }
 
@@ -44262,6 +44304,9 @@ impl SseEncode for crate::api::mirrors::CounterEvent {
                 crate::api::mirrors::CounterEvent::FeatureLoaded => 5,
                 crate::api::mirrors::CounterEvent::WriteCompleted => 6,
                 crate::api::mirrors::CounterEvent::FeatureOpened => 7,
+                crate::api::mirrors::CounterEvent::RouteFallback => 8,
+                crate::api::mirrors::CounterEvent::AuthRecovered => 9,
+                crate::api::mirrors::CounterEvent::CacheRead => 10,
                 _ => {
                     unimplemented!("");
                 }
@@ -44279,6 +44324,7 @@ impl SseEncode for crate::api::mirrors::CounterResult {
                 crate::api::mirrors::CounterResult::Success => 0,
                 crate::api::mirrors::CounterResult::Empty => 1,
                 crate::api::mirrors::CounterResult::Failure => 2,
+                crate::api::mirrors::CounterResult::Partial => 3,
                 _ => {
                     unimplemented!("");
                 }
@@ -44586,6 +44632,11 @@ impl SseEncode for crate::api::mirrors::Feature {
                 crate::api::mirrors::Feature::Dormitory => 23,
                 crate::api::mirrors::Feature::Repair => 24,
                 crate::api::mirrors::Feature::Mail => 25,
+                crate::api::mirrors::Feature::Assistant => 26,
+                crate::api::mirrors::Feature::Agenda => 27,
+                crate::api::mirrors::Feature::CourseHub => 28,
+                crate::api::mirrors::Feature::AppUpdate => 29,
+                crate::api::mirrors::Feature::Widget => 30,
                 _ => {
                     unimplemented!("");
                 }
@@ -50161,6 +50212,8 @@ impl SseEncode for crate::api::mirrors::TimingMetric {
                 crate::api::mirrors::TimingMetric::FirstContent => 1,
                 crate::api::mirrors::TimingMetric::Auth => 2,
                 crate::api::mirrors::TimingMetric::FeatureLoad => 3,
+                crate::api::mirrors::TimingMetric::WriteCommit => 4,
+                crate::api::mirrors::TimingMetric::AssistantTurn => 5,
                 _ => {
                     unimplemented!("");
                 }

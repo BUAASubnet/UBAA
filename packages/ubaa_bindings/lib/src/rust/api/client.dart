@@ -1046,6 +1046,9 @@ class BridgeError implements FrbException {
   /// 与学校错误分列，不从message推断本地故障。
   final CacheError? cacheFailure;
 
+  /// Core 已作出路线决策时保留完整诊断。
+  final BridgeRouteDecision? routeDecision;
+
   const BridgeError({
     this.authStage,
     this.authReason,
@@ -1056,6 +1059,7 @@ class BridgeError implements FrbException {
     required this.message,
     this.resolvedRoute,
     this.cacheFailure,
+    this.routeDecision,
   });
 
   @override
@@ -1068,7 +1072,8 @@ class BridgeError implements FrbException {
       retryable.hashCode ^
       message.hashCode ^
       resolvedRoute.hashCode ^
-      cacheFailure.hashCode;
+      cacheFailure.hashCode ^
+      routeDecision.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1083,7 +1088,8 @@ class BridgeError implements FrbException {
           retryable == other.retryable &&
           message == other.message &&
           resolvedRoute == other.resolvedRoute &&
-          cacheFailure == other.cacheFailure;
+          cacheFailure == other.cacheFailure &&
+          routeDecision == other.routeDecision;
 }
 
 /// Core 与 bridge 共用的机器错误码。
@@ -1237,13 +1243,23 @@ class BridgeRouteDecision {
   final ConnectionMode resolvedRoute;
   final NetworkState network;
   final ConnectionMode initialRoute;
+
+  /// 包括历史 `WebVPN` 偏好。
   final bool usedFallback;
+
+  /// 仅在本轮实际尝试回退时为真。
+  final bool switchedFallback;
+
+  /// 本轮静默认证恢复成功，后续业务请求失败时仍保留。
+  final bool authRecovered;
 
   const BridgeRouteDecision({
     required this.resolvedRoute,
     required this.network,
     required this.initialRoute,
     required this.usedFallback,
+    required this.switchedFallback,
+    required this.authRecovered,
   });
 
   @override
@@ -1251,7 +1267,9 @@ class BridgeRouteDecision {
       resolvedRoute.hashCode ^
       network.hashCode ^
       initialRoute.hashCode ^
-      usedFallback.hashCode;
+      usedFallback.hashCode ^
+      switchedFallback.hashCode ^
+      authRecovered.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1261,7 +1279,9 @@ class BridgeRouteDecision {
           resolvedRoute == other.resolvedRoute &&
           network == other.network &&
           initialRoute == other.initialRoute &&
-          usedFallback == other.usedFallback;
+          usedFallback == other.usedFallback &&
+          switchedFallback == other.switchedFallback &&
+          authRecovered == other.authRecovered;
 }
 
 /// 单条路线登录结果。

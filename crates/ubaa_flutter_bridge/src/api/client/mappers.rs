@@ -238,6 +238,8 @@ pub(crate) fn map_route(resolution: RouteResolution) -> BridgeRouteDecision {
         network: resolution.diagnostic.network,
         initial_route: resolution.diagnostic.initial_route,
         used_fallback: resolution.diagnostic.used_fallback,
+        switched_fallback: resolution.switched_fallback,
+        auth_recovered: resolution.auth_recovered,
     }
 }
 pub(crate) fn masked_profile(value: &ubaa_core::facade::CachedMaskedProfile) -> UserProfile {

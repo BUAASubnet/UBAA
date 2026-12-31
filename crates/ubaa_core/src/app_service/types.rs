@@ -138,6 +138,11 @@ wire_enum! {
         Dormitory,
         Repair,
         Mail,
+        Assistant,
+        Agenda,
+        CourseHub,
+        AppUpdate,
+        Widget,
     }
 }
 
@@ -163,6 +168,9 @@ wire_enum! {
         FeatureLoaded,
         WriteCompleted,
         FeatureOpened,
+        RouteFallback,
+        AuthRecovered,
+        CacheRead,
     }
 }
 
@@ -173,6 +181,7 @@ wire_enum! {
         Success,
         Empty,
         Failure,
+        Partial,
     }
 }
 
@@ -222,6 +231,8 @@ wire_enum! {
         FirstContent,
         Auth,
         FeatureLoad,
+        WriteCommit,
+        AssistantTurn,
     }
 }
 

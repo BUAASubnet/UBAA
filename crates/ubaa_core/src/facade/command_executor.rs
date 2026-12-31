@@ -169,10 +169,9 @@ impl UbaaClient {
                     .failure_domain
                     .as_deref()
                     .or_else(|| domains_for(spec.target).first().copied());
-                resolution.mode = ConnectionMode::WebVpn;
-                resolution.diagnostic.mode = ConnectionMode::WebVpn;
-                resolution.diagnostic.used_fallback = true;
-                if let Err(error) = Box::pin(self.prepare_webvpn_fallback(domain)).await {
+                if let Err(error) =
+                    Box::pin(self.prepare_webvpn_fallback(&mut resolution, domain)).await
+                {
                     return Err(super::routing::routed_error(error, resolution));
                 }
                 let (vpn_res, vpn_sent, _) = self

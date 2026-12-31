@@ -109,7 +109,7 @@ pub(super) fn clear(tx: &Transaction<'_>) -> AppServiceResult<()> {
          DELETE FROM app_service_registrations
          WHERE pending_body IS NOT NULL OR batch_id IS NOT NULL;",
     )?;
-    Ok(())
+    super::state::reset_retry(tx)
 }
 
 pub(super) fn reset(tx: &Transaction<'_>) -> AppServiceResult<()> {
@@ -265,9 +265,17 @@ fn purge_expired(tx: &Transaction<'_>, today: NaiveDate) -> AppServiceResult<()>
         "DELETE FROM app_service_daily_accounts WHERE day < ?1",
         [&cutoff],
     )?;
-    tx.execute(
+    if tx.execute(
         "DELETE FROM app_service_batches WHERE last_day < ?1",
         [&cutoff],
-    )?;
+    )? > 0
+        && tx.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM app_service_batches)",
+            [],
+            |row| row.get::<_, bool>(0),
+        )?
+    {
+        super::state::reset_retry(tx)?;
+    }
     Ok(())
 }

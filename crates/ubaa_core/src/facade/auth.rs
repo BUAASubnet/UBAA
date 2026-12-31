@@ -84,7 +84,7 @@ impl UbaaClient {
 
     pub(super) async fn recover_resolved_session(
         &self,
-        resolution: super::RouteResolution,
+        mut resolution: super::RouteResolution,
     ) -> RoutedResult<AuthStatus> {
         let fast_connect = resolution.policy == super::RoutePolicy::Auto
             && resolution.mode == ConnectionMode::Direct
@@ -106,11 +106,15 @@ impl UbaaClient {
             Err(err) if err.permits_primary_reauth() => {
                 if self.guard_latest_session_ownership().is_err() {
                     Err(err)
-                } else if let Err(reauth_err) =
-                    self.auth_tree.ensure_l1_reauth(&mut rt, observed_gen).await
-                {
-                    Err(reauth_err)
                 } else {
+                    let outcome = self.auth_tree.ensure_l1_reauth(&mut rt, observed_gen).await;
+                    match outcome {
+                        Err(error) => return self.finish_session_recovery(resolution, Err(error)),
+                        Ok(crate::auth::tree::ReauthOutcome::Refreshed { .. }) => {
+                            resolution.auth_recovered = true;
+                        }
+                        Ok(crate::auth::tree::ReauthOutcome::Coalesced { .. }) => {}
+                    }
                     crate::facade::operation_control::with_fast_connect(fast_connect, async {
                         let mut workflow = self
                             .auth_tree

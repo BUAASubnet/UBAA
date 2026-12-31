@@ -12,6 +12,8 @@ use ubaa_core::facade::{
     reason = "接口分别表达可重试性、结果未知、登录要求与过期状态"
 )]
 pub struct OpError {
+    #[serde(skip)]
+    pub(crate) route: Option<ubaa_core::facade::ConnectionMode>,
     pub code: String,
     pub kind: String,
     pub message: String,
@@ -64,6 +66,7 @@ impl From<UbaaError> for OpError {
         let outcome_unknown = error.code == ErrorCode::OutcomeUnknown;
         let auth_required = error.code == ErrorCode::AuthenticationRequired;
         Self {
+            route: None,
             code: match error.code {
                 ErrorCode::InvalidInput => "invalid_params".into(),
                 ErrorCode::AuthenticationRequired if stale => "stale".into(),
@@ -82,7 +85,10 @@ impl From<UbaaError> for OpError {
 }
 impl From<RoutedError> for OpError {
     fn from(error: RoutedError) -> Self {
-        error.error.into()
+        Self {
+            route: error.resolution.map(|r| r.mode),
+            ..error.error.into()
+        }
     }
 }
 impl From<CacheError> for OpError {

@@ -99,7 +99,7 @@ impl UbaaClient {
         read: impl Fn(Arc<Repository>, ClientRuntime, IhomeReadScope) -> F + Send + Sync + 'static,
     ) -> RoutedResult<T>
     where
-        T: serde::Serialize + serde::de::DeserializeOwned + Send + Sync + 'static,
+        T: Clone + Send + Sync + 'static,
         F: std::future::Future<Output = Result<T>> + Send + 'static,
     {
         let scope = self.ihome_read_scope();
@@ -116,10 +116,12 @@ impl UbaaClient {
                 route.resolution.mode
             ),
         );
-        let result = self
+        let mut started = false;
+        let (mut resolved_route, result) = self
             .repository
             .singleflight()
-            .run(key, move |_cancel| {
+            .run(key, |_cancel| {
+                started = true;
                 let client = self.clone_shared_handle();
                 async move {
                     let (next_route, outcome) = crate::facade::routing::read_with_fallback!(
@@ -136,19 +138,24 @@ impl UbaaClient {
                         }
                         .await
                     );
-                    outcome.map(|(data, auth)| (data, next_route.mode, auth))
+                    Ok((next_route, outcome))
                 }
             })
-            .await;
-        let result = result.and_then(|(data, mode, auth)| {
+            .await
+            .unwrap_or_else(|error| (route.resolution, Err(error)));
+        resolved_route.auth_recovered &= started;
+        resolved_route.switched_fallback &= started;
+        let result = result.and_then(|(data, auth)| {
             if self.ihome_read_scope() != scope
-                || self.state_for(mode).authentication_generation() != auth
+                || self
+                    .state_for(resolved_route.mode)
+                    .authentication_generation()
+                    != auth
             {
                 return Err(UbaaError::replaced_session());
             }
-            Ok((data, mode))
+            Ok(data)
         });
-        let (resolved_route, result) = singleflight_route(route.resolution, result);
         self.finish_routed(resolved_route, result)
     }
     pub async fn ihome_notice(&self, id: i64) -> RoutedResult<IhomeNotice> {
@@ -189,21 +196,6 @@ impl UbaaClient {
         )
         .await
     }
-}
-
-fn singleflight_route<T>(
-    mut route: crate::connection::RouteResolution,
-    result: crate::error::Result<(T, ConnectionMode)>,
-) -> (crate::connection::RouteResolution, crate::error::Result<T>) {
-    let result = result.map(|(data, mode)| {
-        if route.mode != mode {
-            route.mode = mode;
-            route.diagnostic.mode = mode;
-            route.diagnostic.used_fallback = true;
-        }
-        data
-    });
-    (route, result)
 }
 
 #[cfg(all(test, feature = "test-support"))]
@@ -294,6 +286,7 @@ mod tests {
 
     struct Notices {
         direct: bool,
+        fail_vpn: bool,
         entered: Arc<Notify>,
         release: Arc<Notify>,
     }
@@ -305,6 +298,9 @@ mod tests {
                 self.release.notified().await;
                 return Err(zero_byte_connect_error("合成 iHome 直连失败"));
             }
+            if self.fail_vpn {
+                return Err(zero_byte_connect_error("合成 iHome 网关失败"));
+            }
             Ok(HttpResponse::new(
                 200,
                 request.url,
@@ -315,11 +311,18 @@ mod tests {
 
     #[tokio::test]
     async fn notices_follower_uses_leaders_webvpn_route() {
+        for fail_vpn in [false, true] {
+            shared_notices(fail_vpn).await;
+        }
+    }
+
+    async fn shared_notices(fail_vpn: bool) {
         let root = ubaa_test_support::test_temp_dir("ubaa_ihome_follower").unwrap();
         let entered = Arc::new(Notify::new());
         let release = Arc::new(Notify::new());
         let transport = |direct| Notices {
             direct,
+            fail_vpn,
             entered: Arc::clone(&entered),
             release: Arc::clone(&release),
         };
@@ -363,10 +366,15 @@ mod tests {
         })
         .await
         .unwrap();
-        for result in [leader, follower] {
-            let routed = result.unwrap();
-            assert_eq!(routed.resolution.mode, ConnectionMode::WebVpn);
-            assert!(routed.resolution.diagnostic.used_fallback);
+        for (result, started) in [(leader, true), (follower, false)] {
+            let route = if fail_vpn {
+                result.unwrap_err().resolution.unwrap()
+            } else {
+                result.unwrap().resolution
+            };
+            assert_eq!(route.mode, ConnectionMode::WebVpn);
+            assert!(route.diagnostic.used_fallback);
+            assert_eq!(route.switched_fallback, started);
         }
     }
 }

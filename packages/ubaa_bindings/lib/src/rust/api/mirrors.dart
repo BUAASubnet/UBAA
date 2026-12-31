@@ -2137,9 +2137,12 @@ enum CounterEvent {
   featureLoaded,
   writeCompleted,
   featureOpened,
+  routeFallback,
+  authRecovered,
+  cacheRead,
 }
 
-enum CounterResult { success, empty, failure }
+enum CounterResult { success, empty, failure, partial }
 
 class CourseClass {
   final String courseCode;
@@ -2627,6 +2630,11 @@ enum Feature {
   dormitory,
   repair,
   mail,
+  assistant,
+  agenda,
+  courseHub,
+  appUpdate,
+  widget,
 }
 
 enum FileWriteKind { uploadBhpan, submitSpoc, cloudPrint }
@@ -6413,7 +6421,14 @@ class Term {
 
 enum TimingBucket { lt250, lt500, lt1000, lt2000, lt5000, lt10000, ge10000 }
 
-enum TimingMetric { coldStart, firstContent, auth, featureLoad }
+enum TimingMetric {
+  coldStart,
+  firstContent,
+  auth,
+  featureLoad,
+  writeCommit,
+  assistantTurn,
+}
 
 class TodayClass {
   final String bizName;

@@ -103,7 +103,7 @@ async fn 标准流刷新后才开始统计且断管与取消跳过收尾() {
             control.clone(),
             streams,
             |_| async { panic!("版本不打开材料") },
-            &mut None,
+            None,
         ))
         .await;
         if cancelled {
@@ -137,4 +137,127 @@ async fn 统计挂起只消耗剩余期限不覆盖业务退出码() {
     .unwrap();
     assert!(called);
     assert_eq!(exit, 3);
+}
+
+#[test]
+fn 读取统计按本次结果完整度区分部分成功且不虚构错误() {
+    use crate::app_service::operation_events;
+    use crate::ops::{OpSuccess, find_by_id};
+    use serde_json::json;
+    use ubaa_core::facade::{
+        CacheCompleteness,
+        app_service::{CounterResult, TelemetryEvent},
+    };
+
+    for (id, data, expected) in [
+        (
+            "judge.assignments",
+            json!({"completeness": CacheCompleteness::Partial}),
+            CounterResult::Partial,
+        ),
+        (
+            "judge.assignments",
+            json!({"completeness": CacheCompleteness::Complete}),
+            CounterResult::Success,
+        ),
+        (
+            "spoc.assignments",
+            json!({"complete": false}),
+            CounterResult::Partial,
+        ),
+        (
+            "spoc.assignments",
+            json!({"complete": true}),
+            CounterResult::Success,
+        ),
+        (
+            "cgyy.sites",
+            json!({"complete": false}),
+            CounterResult::Partial,
+        ),
+        (
+            "bhpan.list",
+            json!({"complete": false, "range": "first_hundred"}),
+            CounterResult::Partial,
+        ),
+        (
+            "agenda.list",
+            json!({"sources": [{"observations": [{"completeness": CacheCompleteness::Partial}]}]}),
+            CounterResult::Success,
+        ),
+    ] {
+        let events = operation_events(
+            find_by_id(id).unwrap(),
+            &Ok(OpSuccess::new(data)),
+            Duration::ZERO,
+        );
+        assert!(
+            matches!(
+                events.as_slice(),
+                [TelemetryEvent::Counter(counter), TelemetryEvent::Timing(_)] if counter.result == expected
+            ),
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn 功能统计区分部分读取和写入失败且不携带业务原文() {
+    use crate::app_service::operation_events;
+    use crate::ops::{OpError, OpSuccess, find_by_id};
+    let dir = test_temp_dir("cli_operation").unwrap();
+    service(&dir, Surface::Gui, POLICY).agree(POLICY).unwrap();
+    let command = service(&dir, Surface::Command, POLICY);
+    let mut partial = OpSuccess::new(serde_json::json!("synthetic-private-data"));
+    partial.partial_error = Some(OpError::internal("synthetic-private-message"));
+    for (id, result) in [
+        ("agenda.list", Ok(partial)),
+        (
+            "cgyy.hangzhou.reserve",
+            Err(OpError::invalid("synthetic-private-input")),
+        ),
+        ("schedule.week", Ok(OpSuccess::new(serde_json::Value::Null))),
+    ] {
+        for event in operation_events(find_by_id(id).unwrap(), &result, Duration::from_millis(250))
+        {
+            assert!(command.enqueue(&event, None).unwrap());
+        }
+    }
+    let batch = command.freeze_next().unwrap().unwrap();
+    let payload: serde_json::Value = serde_json::from_slice(batch.body()).unwrap();
+    assert!(!String::from_utf8_lossy(batch.body()).contains("synthetic-private"));
+    let day = &payload["days"][0];
+    let item = |group: &str, feature: &str| {
+        day[group]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["feature"] == feature)
+            .unwrap()
+    };
+    assert_eq!(item("counters", "agenda")["result"], "partial");
+    assert_eq!(item("errors", "agenda")["event"], "feature_failed");
+    assert_eq!(item("counters", "schedule")["result"], "success");
+    assert_eq!(item("timings", "schedule")["bucket"], "lt_500");
+    assert_eq!(
+        item("counters", "hangzhou_cgyy")["event"],
+        "write_completed"
+    );
+    assert_eq!(item("errors", "hangzhou_cgyy")["event"], "write_failed");
+    assert_eq!(item("timings", "hangzhou_cgyy")["metric"], "write_commit");
+    for id in [
+        "cache.read",
+        "auth.status",
+        "health_cloud.page",
+        "webpage.fetch",
+    ] {
+        assert!(
+            operation_events(
+                find_by_id(id).unwrap(),
+                &Err(OpError::internal("合成错误")),
+                Duration::ZERO
+            )
+            .is_empty()
+        );
+    }
 }

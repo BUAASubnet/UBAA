@@ -92,7 +92,6 @@ impl BridgeClient {
 mod tests {
     use super::*;
     use crate::api::mirrors::ConnectionMode;
-    use crate::api::read::BridgeReadOrigin;
 
     #[test]
     fn 完整的在线财务结果仅在本次落盘后标记已保存() {
@@ -102,14 +101,7 @@ mod tests {
             (Ok(None), false, None),
             (Err(CacheError::Capacity), false, Some(CacheError::Capacity)),
         ] {
-            let read = BridgeReadMeta {
-                origin: BridgeReadOrigin::Online,
-                route: ConnectionMode::Direct,
-                decision: None,
-                fetched_at: None,
-                complete: true,
-                failed_subscopes: vec![],
-            };
+            let read = BridgeReadMeta::pinned(ConnectionMode::Direct);
             let meta = BridgeFinanceMeta::online(read, publication);
             assert!(meta.read.complete);
             assert_eq!((meta.saved_for_offline, meta.save_error), (saved, error));

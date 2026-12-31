@@ -346,3 +346,30 @@ fn app_service_minutes_单键计数跨批拆分而不在同批重复() {
     }
     assert!(service.freeze_next().unwrap().is_none());
 }
+
+#[test]
+fn 部分加载保留分钟结果而路线认证和缓存信号只计入日统计() {
+    let clock = CampusClock::new();
+    let service = clock.open(VERSION);
+    for (event, feature, result) in [
+        ("feature_loaded", "course_hub", "partial"),
+        ("route_fallback", "assistant", "success"),
+        ("auth_recovered", "agenda", "success"),
+        ("cache_read", "widget", "empty"),
+    ] {
+        let counter = serde_json::from_value(
+            json!({"event":event,"feature":feature,"route":"none","result":result}),
+        )
+        .unwrap();
+        track(&service, &TelemetryEvent::Counter(counter));
+    }
+    let batch = service.freeze_next().unwrap().unwrap();
+    let group = &days(&batch)[0];
+    assert_eq!(group["counters"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        minute_items(group),
+        &[
+            json!({"minute":0,"event":"feature_loaded","feature":"course_hub","result":"partial","count":1})
+        ]
+    );
+}
