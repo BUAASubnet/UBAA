@@ -266,10 +266,9 @@ fn endpoint(address: &str, protocol: ProtocolFamily) -> Result<(Url, bool), AiEr
 }
 
 fn network(address: &str, protocol: ProtocolFamily) -> Result<rig_reqwest::ReqwestClient, AiError> {
-    let (_, local) = endpoint(address, protocol)?;
-    let client = reqwest::Client::builder();
-    let client = if local { client.no_proxy() } else { client };
-    client
+    let _ = endpoint(address, protocol)?;
+    reqwest::Client::builder()
+        .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .connect_timeout(Duration::from_secs(10))

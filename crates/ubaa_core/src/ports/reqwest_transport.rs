@@ -91,6 +91,8 @@ impl ClientKind {
                 single_attempt,
             } => {
                 let mut builder = reqwest::Client::builder()
+                    // 六端均不读取系统/环境 HTTP 代理，避免校园直连与本地服务被系统代理误劫持。
+                    .no_proxy()
                     .redirect(reqwest::redirect::Policy::none())
                     // 只协商响应压缩；正文上限继续由流式解压后的累计字节数检查。
                     .gzip(true)
@@ -123,6 +125,7 @@ impl ClientKind {
                 })
             }
             Self::Object => reqwest::Client::builder()
+                .no_proxy()
                 .redirect(reqwest::redirect::Policy::none())
                 .retry(reqwest::retry::never())
                 .gzip(false)

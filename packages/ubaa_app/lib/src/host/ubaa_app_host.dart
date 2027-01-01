@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show HttpOverrides;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
@@ -29,6 +30,12 @@ part 'startup.dart';
 
 const _expectedBridgeHello = 'UBAA FRB 2.13.0';
 
+final class _DirectHttpOverrides extends HttpOverrides {
+  @override
+  String findProxyFromEnvironment(Uri url, Map<String, String>? environment) =>
+      'DIRECT';
+}
+
 /// 按固定顺序初始化平台边界并启动共享宿主。
 Future<void> bootstrapUbaaHost({
   required void Function() ensureFlutterInitialized,
@@ -45,6 +52,10 @@ Future<void> bootstrapUbaaHost({
 }) async {
   final startup = Stopwatch()..start();
   ensureFlutterInitialized();
+  // 六端 Dart 层 HTTP 客户端也不跟随系统或环境代理，与 Rust 传输层保持一致。
+  if (HttpOverrides.current == null) {
+    HttpOverrides.global = _DirectHttpOverrides();
+  }
   final preferences = preferenceValues ?? PluginPreferenceValues();
   final information = appInformation ?? SystemAppInformation();
   final diagnostics = newStartupDiagnostics(preferences);
