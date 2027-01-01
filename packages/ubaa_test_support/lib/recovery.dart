@@ -32,8 +32,6 @@ Future<LocalAccountStore> savedAccounts() async {
   return accounts;
 }
 
-class MemoryMaterials extends MemorySecureStorageTransport {}
-
 Future<WidgetAccounts> widgetAccounts(
   WidgetTester tester, {
   String username = 'fixture-user',
@@ -45,6 +43,7 @@ Future<WidgetAccounts> widgetAccounts(
 }
 
 class WidgetAccounts extends LocalAccountStore {
-  WidgetAccounts() : super(SecureStorage(transport: MemoryMaterials()));
+  WidgetAccounts()
+    : super(SecureStorage(transport: MemorySecureStorageTransport()));
   Future<void> settle(WidgetTester tester) => tester.pump();
 }

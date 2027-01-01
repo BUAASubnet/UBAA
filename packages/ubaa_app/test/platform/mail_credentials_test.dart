@@ -13,7 +13,7 @@ import 'package:ubaa_test_support/ubaa_test_support.dart';
 void main() {
   test('凭据与别名分开存储，移除失败会报告，其他账号读不到原账号邮箱', () async {
     final transport = _MemoryMaterialTransport();
-    final accounts = syntheticMaterials(transport);
+    final accounts = LocalAccountStore(SecureStorage(transport: transport));
     final a = await accounts.activate('a', 'pw');
     await accounts.attach(a, initialPrefs: {});
     final box = accounts.secrets;
@@ -43,7 +43,7 @@ void main() {
     final root = await Directory.systemTemp.createTemp('mail-session-');
     addTearDown(() => root.delete(recursive: true));
     final transport = _MemoryMaterialTransport();
-    final accounts = syntheticMaterials(transport);
+    final accounts = LocalAccountStore(SecureStorage(transport: transport));
     final account = await accounts.activate('20260002', 'pw');
     final accountId = account.id;
     await accounts.attach(account, initialPrefs: {});
@@ -88,7 +88,7 @@ void main() {
 
   test('AccountSecretBox 邮箱变更经 _edit 串行化，不发生交错覆盖；解绑清理临时附件目录', () async {
     final transport = _DelayedWriteTransport();
-    final accounts = syntheticMaterials(transport);
+    final accounts = LocalAccountStore(SecureStorage(transport: transport));
     final account = await accounts.activate('20260003', 'pw');
     await accounts.attach(account, initialPrefs: {});
 
@@ -164,24 +164,13 @@ final class _DelayedWriteTransport extends _MemoryMaterialTransport {
   }
 }
 
-final class _MemoryMaterialTransport implements SecureStorageTransport {
-  final Map<String, String> _values = <String, String>{};
-  @override
-  Future<Map<String, String>> readAll() async => Map.of(_values);
+final class _MemoryMaterialTransport extends MemorySecureStorageTransport {
   bool failDelete = false;
 
   @override
-  Future<String?> read(String key) async => _values[key];
-
-  @override
-  Future<void> write(String key, String value) async {
-    _values[key] = value;
-  }
-
-  @override
   Future<void> delete(String key) async {
-    if (failDelete) throw StateError('simulated keychain delete failure');
-    _values.remove(key);
+    if (failDelete) throw StateError('合成删除失败');
+    await super.delete(key);
   }
 }
 

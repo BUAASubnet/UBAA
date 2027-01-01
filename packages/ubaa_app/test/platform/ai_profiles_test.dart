@@ -4,6 +4,7 @@ import 'package:ubaa_bindings/ubaa_bindings.dart' show ValueDomain;
 import 'package:test/test.dart';
 import 'package:ubaa_app/ai_endpoint.dart';
 import 'package:ubaa_app/shared_accounts.dart';
+import 'package:ubaa_test_support/memory_stores.dart';
 
 AiProfile _profile({
   String id = '',
@@ -287,24 +288,12 @@ void main() {
   });
 }
 
-final class _Transport implements SecureStorageTransport {
-  final values = <String, String>{};
-  @override
-  Future<Map<String, String>> readAll() async => Map.of(values);
-  final reads = <String>[];
-  final deleted = <String>[];
-  bool failDelete = false;
+final class _Transport extends MemorySecureStorageTransport {
   bool failProfileMutation = false;
 
   @override
-  Future<String?> read(String key) async {
-    reads.add(key);
-    return values[key];
-  }
-
-  @override
   Future<void> write(String key, String value) async {
-    values[key] = value;
+    await super.write(key, value);
     if (failProfileMutation && key.contains('ai_keys.')) {
       throw StateError('合成写入中断');
     }
@@ -312,9 +301,7 @@ final class _Transport implements SecureStorageTransport {
 
   @override
   Future<void> delete(String key) async {
-    if (failDelete) throw StateError('合成删除失败');
-    deleted.add(key);
-    values.remove(key);
+    await super.delete(key);
     if (failProfileMutation && key.contains('ai_keys.')) {
       throw StateError('合成删除中断');
     }

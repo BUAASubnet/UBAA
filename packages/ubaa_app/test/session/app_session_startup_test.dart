@@ -141,7 +141,7 @@ void main() {
   test('SecureStorage 锁定或密钥缺失时安全回退登录页而非崩溃', () async {
     final accounts = MemoryLocalAccountStore(
       initialAccount: const LocalAccount(id: 'id-1', username: 'user1'),
-    )..cacheKeyError = const SecureMaterialException();
+    )..accountKeyError = const SecureMaterialException();
     final adapter = FakeBridgeAdapter();
     final session = AppSession(
       configDir: '/tmp/ubaa-locked',

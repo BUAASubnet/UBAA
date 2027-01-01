@@ -2,12 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
-final class _Unavailable extends MemoryMaterials {
+final class _Unavailable extends MemorySecureStorageTransport {
   @override
   Future<Map<String, String>> readAll() async => throw StateError('synthetic');
 }
 
-final class _ReadOnly extends MemoryMaterials {
+final class _ReadOnly extends MemorySecureStorageTransport {
   @override
   Future<void> write(String key, String value) async =>
       throw StateError('无法写入');

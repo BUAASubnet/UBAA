@@ -44,7 +44,7 @@ final class _Client extends FakeBridgeSessionClient {
   }
 }
 
-final class _Vault extends MemoryMaterials {
+final class _Vault extends MemorySecureStorageTransport {
   _Vault(this.client);
   final _Client client;
   int reads = 0;

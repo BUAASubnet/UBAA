@@ -134,8 +134,6 @@ done
 [[ -n "$config_dir" ]]
 printf '%s\n' "$*" >"$config_dir/argv.txt"
 printf '%s\n' "$@" >"$config_dir/args.txt"
-printf '%s\n' 'session-material' >"$config_dir/session.json"
-printf '%s\n' 'lock-material' >"$config_dir/.session.lock"
 if [[ ${FAKE_CORE_LIVE_SLEEP:-no} == yes ]]; then
   : >"$TMPDIR/core-live-ready"
   sleep 10
@@ -169,11 +167,14 @@ FAKE_CORE_LIVE_EXIT=31 run_core_live 31 route=webvpn feature=cgyy
 automatic_dir=$(find "${TMPDIR:-/tmp}" -maxdepth 1 -type d -name 'ubaa-core-live.*' -print -quit)
 [[ -z "$automatic_dir" ]]
 
+# 工具会话只驻留内存。显式目录内可能已有前台账号的加密会话。
 explicit_dir="$test_root/explicit"
-mkdir -p "$explicit_dir"
+account_dir="$explicit_dir/accounts/0123456789abcdef0123456789abcdef"
+mkdir -p "$account_dir"
+printf '%s\n' 'synthetic' >"$account_dir/session.enc"
 UBAA_CORE_LIVE_BINARY="$test_root/scripts/fake-core-live-runtime.sh" UBAA_CORE_LIVE_BUILD=no \
   "$repo_root/scripts/live/core-live.sh" route=direct feature=auth config-dir="$explicit_dir" >/dev/null 2>"$test_root/explicit.err"
-[[ -f "$explicit_dir/session.json" && -f "$explicit_dir/.session.lock" ]]
+[[ $(cat "$account_dir/session.enc") == synthetic ]]
 grep -F -- '--route direct --feature auth --config-dir' "$explicit_dir/argv.txt" >/dev/null
 run_core_live 0 route=webvpn feature=spoc_classroom config-dir="$explicit_dir"
 grep -F -- '--route webvpn --feature spoc_classroom --config-dir' "$explicit_dir/argv.txt" >/dev/null

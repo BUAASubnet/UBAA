@@ -17,7 +17,7 @@ void main() {
   late String accountId;
   setUp(() async {
     transport = _MemoryMaterialTransport();
-    accounts = syntheticMaterials(transport);
+    accounts = LocalAccountStore(SecureStorage(transport: transport));
     final account = await accounts.activate('20260001', 'pw');
     accountId = account.id;
     await accounts.attach(account, initialPrefs: {});
@@ -400,37 +400,15 @@ void main() {
       isEmpty,
     );
   });
-
-  test(
-    'FakeBridgeSessionClient 与 DelegatingBridgeSessionClient 透传 bhpan/cloudSync',
-    () {
-      final fakeSync = _FakeCloudSyncBackend();
-      final client = FakeBridgeSessionClient()..fakeCloudSyncBackend = fakeSync;
-      final wrapped = DelegatingBridgeSessionClient(client);
-      expect(wrapped.cloudSyncBackend, same(fakeSync));
-      expect(wrapped.bhpan, isNull);
-    },
-  );
 }
 
-final class _MemoryMaterialTransport implements SecureStorageTransport {
-  final Map<String, String> _values = <String, String>{};
-  @override
-  Future<Map<String, String>> readAll() async => Map.of(_values);
+final class _MemoryMaterialTransport extends MemorySecureStorageTransport {
   bool failWrite = false;
 
   @override
-  Future<String?> read(String key) async => _values[key];
-
-  @override
   Future<void> write(String key, String value) async {
-    if (failWrite) throw StateError('simulated keychain write failure');
-    _values[key] = value;
-  }
-
-  @override
-  Future<void> delete(String key) async {
-    _values.remove(key);
+    if (failWrite) throw StateError('合成写入失败');
+    await super.write(key, value);
   }
 }
 

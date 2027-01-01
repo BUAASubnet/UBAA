@@ -39,18 +39,17 @@ final class MemoryLocalAccountStore extends LocalAccountStore {
     }
   }
   Future<void>? _seed;
-  Object? readError, cacheKeyError;
+  Object? accountKeyError;
   final removedAccountIds = <String>[];
   @override
   Future<void> load() async {
-    if (readError != null) throw readError!;
     await _seed;
     await super.load();
   }
 
   @override
   Future<Uint8List> accountKey(String id) async {
-    if (cacheKeyError != null) throw cacheKeyError!;
+    if (accountKeyError != null) throw accountKeyError!;
     return super.accountKey(id);
   }
 

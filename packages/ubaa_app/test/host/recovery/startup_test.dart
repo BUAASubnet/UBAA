@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/platform.dart';
-import 'package:ubaa_test_support/materials.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as recovery;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -17,11 +16,9 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final materials = syntheticMaterials(
-        recovery.MemoryMaterials(),
-        tester: tester,
+      final accounts = LocalAccountStore(
+        SecureStorage(transport: MemorySecureStorageTransport()),
       );
-      final accounts = materials;
       await accounts.activate('fixture-user', 'pw');
       final schedulePause = AsyncPause();
       final client = FakeBridgeSessionClient()

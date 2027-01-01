@@ -451,7 +451,7 @@ void main() {
   );
 }
 
-final class _ThrowingReadVault extends MemoryMaterials {
+final class _ThrowingReadVault extends MemorySecureStorageTransport {
   bool fail = true;
   @override
   Future<String?> read(String key) async {
@@ -463,7 +463,7 @@ final class _ThrowingReadVault extends MemoryMaterials {
   }
 }
 
-final class _PausedVault extends MemoryMaterials {
+final class _PausedVault extends MemorySecureStorageTransport {
   _PausedVault(this.pause);
   final AsyncPause pause;
   @override

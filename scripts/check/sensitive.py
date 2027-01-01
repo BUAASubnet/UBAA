@@ -10,7 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
 from repo import ROOT
 
 FORBIDDEN = re.compile(
-    r"(^|/)\.env(?:\.(local|toolchain))?$|(^|/)\.sign(/|$)|(^|/)(session\.json|.*\.session\.json)$"
+    r"(^|/)\.env(?:\.(local|toolchain))?$|(^|/)\.sign(/|$)"
+    r"|(^|/)(?:[^/]*\.)?(?:session\.(?:json|enc)|notification-grant\.enc)$"
 )
 PATTERNS = tuple(re.compile(pattern) for pattern in (
     rb"(?:UBAA_(?:TEST_)?(?:USERNAME|PASSWORD)|CLOUDFLARE_API_TOKEN)[ \t]*=[ \t]*[\"']?[^\s\"'#<\$\\]",

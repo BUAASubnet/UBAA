@@ -249,6 +249,8 @@ def main():
     for entry in runs:
         entry_environment = environment_for_entry(entry, environment)
         command = build_command(entry, flutter, args.platform, device)
+        if entry["path"] == "platform/orientation/rotation_test.dart":
+            command.append(f"--dart-define=UBAA_ROTATION_RUN_ID={entry_environment['UBAA_ROTATION_RUN_ID']}")
         commands.append((command, entry_environment))
     if not args.dry_run:
         subprocess.run(bash_command(ROOT / "scripts/check/flutter-toolchains.sh", "official", environment=environment),

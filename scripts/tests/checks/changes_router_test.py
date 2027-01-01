@@ -55,6 +55,22 @@ class RouterTest(unittest.TestCase):
                          [['just', 'integration-test', 'suite=ci', 'platform=ios']])
         self.assertEqual(changes.local_plan(['unknown/file.xyz'], 'commit')['级别'], 'full')
 
+    @patch.object(sys, 'platform', 'darwin')
+    def test_账号存储和原生通知授权触发材料检查(self):
+        material = ['just', 'integration-test', 'suite=platform/credentials/material_test.dart', 'platform=macos']
+        for name in ('secure_storage', 'account_secret_box', 'local_account_store', 'storage_cutover', 'device_preferences'):
+            with self.subTest(name=name):
+                self.assertIn(material, changes.native_checks([f'packages/ubaa_app/lib/src/platform/{name}.dart']))
+        for platform, source in (('android', 'app/src/main/kotlin/notifications/NotificationGrantStore.kt'),
+                                 ('ios', 'Runner/NotificationGrantStore.swift')):
+            with self.subTest(platform=platform):
+                commands = changes.native_checks([f'apps/ubaa_flutter/{platform}/{source}'])
+                self.assertIn(material, commands)
+                self.assertIn(['just', 'integration-test', 'suite=ci', f'platform={platform}'], commands)
+        ohos = 'apps/ubaa_ohos/ohos/entry/src/main/ets/notifications/NotificationGrantStore.ets'
+        self.assertEqual(changes.build_targets([ohos]), ['ohos'])
+        self.assertEqual(changes.native_checks([ohos]), [])
+
     def test_测试依赖不进入生产构建(self):
         for path in ('crates/ubaa_test_support/src/lib.rs', 'packages/ubaa_test_support/lib/example.dart'):
             self.assertEqual(changes.build_targets([path]), [])

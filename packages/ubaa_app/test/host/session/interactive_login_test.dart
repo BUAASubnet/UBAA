@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
-import 'package:ubaa_test_support/materials.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as offline;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -273,11 +272,9 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final materials = syntheticMaterials(
-        offline.MemoryMaterials(),
-        tester: tester,
+      final accounts = LocalAccountStore(
+        SecureStorage(transport: MemorySecureStorageTransport()),
       );
-      final accounts = materials;
       final before = await accounts.activate(
         'synthetic-account',
         'old-password',

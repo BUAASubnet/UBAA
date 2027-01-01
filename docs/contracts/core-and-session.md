@@ -14,7 +14,7 @@ GUI 和桌面命令分别保存账号材料，复用 Core 的会话恢复策略�
 - **验票与资料分离。** SSO 验证一次性票据才确认学校身份，跳转或落地页成功不能代替验票。WebVPN 另外核验网关会话，UC 按需激活，资料读取失败不直接撤销 SSO 会话。认证跳转由 Core 校验主机、路线和 TLS。在线学业入口按已核实的门户身份分流，不从学号或缓存推断。
 - **挑战绑定当前准备。** 普通非交互入口不暴露验证码。交互调用使用同一路线、同一次准备对应的短期挑战，不能跨路线复用或在提交前重取登录页替换准备状态。静默尝试耗尽后仅交接仍有效的挑战；更换账号、客户端、会话或路线后重新准备。风险确认不自动循环。
 - **图片验证码识别。** `ubaa-core` 默认启用 `ocr` 在本机识别图片；关闭 `ocr` 后，自动登录遇到首个图片挑战即保留当前页面和图片并返回需人工输入错误。`ubaa-bhpan-publish` 关闭该功能，不打包识别模型。
-- **登录许可与会话所有权独立。** `canRestore` 约束重启和其他进程的恢复；不记住密码仍允许当前控制器使用已核验的本次会话，不允许后台读取密码重登。主动退出先撤销共享恢复许可，再清理槽位。持久冲突不能用外部新版本重试覆盖。
+- **登录许可与会话所有权独立。** 宿主决定是否允许重启恢复和提供密码。不保存密码时，当前客户端仍可使用本次已核验的会话。主动退出先撤销恢复许可，再清理会话。CLI 即使缺少账号密钥或缓存损坏，也会删除指定账号的 `session.enc` 并报告清理错误。无法解密路线时，不能据此确认远端已注销。
 - **稳定输出。** CLI JSON Schema v29 的 `ok` 表示操作是否成功，部分失败时保留 `data` 和 `error`。调用方按退出码和结构化字段判断结果。见[命令输出实现](../../crates/ubaa_cli/src/command/io/)和 `ubaa-cli schema [op_id]`。
 
 ### 错误语义
@@ -27,29 +27,39 @@ GUI 和桌面命令分别保存账号材料，复用 Core 的会话恢复策略�
 
 ### 概念
 
-Core `TransportHub`、`RequestContext` 与三级单飞 `AuthTree` 负责 Direct/WebVPN 地址转换、物理隔离的连接池与 CookieJar、主会话 CAS 持久化及按业务域隔离的子系统会话。实现以[传输中枢](../../crates/ubaa_core/src/transport/)、[三级认证树](../../crates/ubaa_core/src/auth/tree.rs)、[连接与地址校验](../../crates/ubaa_core/src/connection.rs)、[地址转换](../../crates/ubaa_core/src/connection_codec.rs)及[会话模块](../../crates/ubaa_core/src/session/)为准；网络变化监听以 [LocalNetworkMonitor](../../packages/ubaa_app/lib/src/platform/infrastructure/network_monitor.dart) 为准。
+Core `TransportHub`、`RequestContext` 与三级单飞 `AuthTree` 负责 Direct/WebVPN 地址转换、物理隔离的连接池与 CookieJar、会话快照的比较交换（CAS）及按业务域隔离的子系统会话。实现以[传输中枢](../../crates/ubaa_core/src/transport/)、[三级认证树](../../crates/ubaa_core/src/auth/tree.rs)、[连接与地址校验](../../crates/ubaa_core/src/connection.rs)、[地址转换](../../crates/ubaa_core/src/connection_codec.rs)及[会话模块](../../crates/ubaa_core/src/session/)为准；网络变化监听以 [LocalNetworkMonitor](../../packages/ubaa_app/lib/src/platform/infrastructure/network_monitor.dart) 为准。
 
 ### 不变量
 
 - **无 `&mut` 共享 `TransportHub` 与栈上 `RequestContext`。** `TransportHub` 以不可变 `&self` 持有 `direct_http`（普通池 / 1.5s 快连池 / `retry::never()` 写池）、`webvpn_http`（普通池 / `retry::never()` 写池）及 `ibuaa_http`（公网直连池），维护两条物理隔离的 `RwLock<CookieJar>`（`direct_jar` / `webvpn_jar`）。临时观测状态全部栈上分配于 `RequestContext`。TLS 校验在所有通道始终强制开启。
 - **跨平台网络监听收敛与防抖。** `LocalNetworkMonitor` 对全平台网络接口集合去重：为空时取消防抖定时器并 **0ms** 发布 `offline = true`；恢复或切换非空接口时 **800ms** 防抖后发布 `online = true`，通知 Core 调用 `reset_connections()` 并按 SWR 重验当前可见超期槽位，不取消健康在途请求。
 - **`AuthTree`（L0 → L1 → L2 单飞凭证树）。**
-  - **L0a（`IbuaaCoordinator`）**：经 `ibuaa_http` 优先使用本机加密原生票据（`TicketStore`）静默换取 CAS TGT/ST 并桥接进入 L1。
-  - **L0b（单向事件流 + 5s `oneshot` + `zeroize`）**：仅当 L0a 不可用或被拒时，在 L0 单飞锁内生成唯一 `request_id`、挂载 **5 秒硬超时**的 `oneshot` 并推送 `CoreEvent::RequestL0bCredential`；宿主仅在允许自动登录时调正向 FFI `supply_l0b_credential`（移入 `Zeroizing<String>` 并在 SSO POST 后清零），否则调 `decline_l0b_credential`。超时、拒绝、验证码或密码错误立即释放锁、进入冷却并广播 `AuthNeedsInteraction`，**保留已缓存页面可读，不踢回登录页**。
+  - **L0a（`IbuaaCoordinator`）**：经 `ibuaa_http` 优先使用会话快照中的 `ibuaa` 原生票据静默换取 CAS TGT/ST 并桥接进入 L1。
+  - **L0b（密码恢复）**。需要密码时，已注入 `CredentialProvider` 的客户端向提供方请求当前账号的密码。未注入且允许交互时，Core 通过 `CoreEvent::RequestL0bCredential` 发出唯一的 `request_id`，用 `oneshot` 最多等待 5 秒。宿主仅在允许自动登录时调用 `supply_l0b_credential`，否则调用 `decline_l0b_credential`。凭据使用 `Zeroizing<String>` 管理，认证需要用户介入时保留可读缓存。
   - **L1（双路线独立 `SingleflightGate`）**：`direct_gate` 与 `webvpn_gate` 各自持有 `AsyncMutex<()>` 与 `auth_gen: AtomicU64`。并发 401 时仅首位执行一次重认证并推进 `auth_gen`，其余等待者跳过重登直接重放（零惊群）。
   - **L2（业务锁 `SubsystemGate`）** 按业务操作隔离。例如，`Judge` 锁串行保护 `select_course`。学生收入与报销款各用一把锁，同一客户端的同类查询从选路到缓存提交依次执行，两类查询可以并行。
-- **主会话双槽 CAS 与退出边界。** `DualSessionCoordinator` 在私有目录 `session.json` 中保留 Direct 与 WebVPN 两个独立槽位，单次 compare-exchange 原子落盘，不含密码、L0b 材料与业务令牌。退出按操作范围清理槽位并尝试远端注销，新会话发布前撤销旧撤销令牌。
+
+### 会话存储与运行模式
+
+[SessionCoordinator](../../crates/ubaa_core/src/session/coordinator.rs) 统一管理 `SessionSnapshot` 的四个槽位。Direct、WebVPN 各有独立的 Cookie 和路线修订号，`business` 保存按路线区分的业务材料，`ibuaa` 保存原生票据。四个槽位共用一个快照修订号，快照不含登录密码。候选登录只改副本，至少一条路线通过认证且原修订号仍匹配时才提交，放弃候选可恢复原快照。
+
+[ClientOptions](../../crates/ubaa_core/src/facade/client.rs) 分别指定 `RuntimeMode` 和 [SessionStore](../../crates/ubaa_core/src/session/store.rs)。默认的 `MemorySessionStore` 不落盘。`EncryptedFileSessionStore` 按账号认证并原子替换整个快照，允许按账号直接删除无法解密的旧文件。CLI 通过 `with_process_lock` 复用保险库的跨进程锁，锁文件独立于会被替换的会话文件。
+
+- `Foreground` 是默认模式。前台可在内存中登录后激活账号，将会话交给加密文件存储，也可从已有账号恢复。
+- `BackgroundIsolated` 只接受允许后台隔离的存储，禁用原生票据认证，拒绝绑定前台离线缓存。后台凭据遭拒后停止自动尝试。
+- `Tool` 用于工具调用。`ClientOptions::tool` 固定指定路线，默认使用内存会话。
+
+IMAP 的[连接与读写](../../crates/ubaa_core/src/features/mail/imap.rs)接入 `operation_control`。等待网络时也能响应操作停止和邮箱授权撤销，已停止的操作不能按正常成功返回。
 
 ### 业务会话缓存
 
-- `BusinessSessionCache` 仅保存 Core 白名单内的有状态子系统业务材料，配合 L2 `SubsystemGate` 跨进程复用。播种前核验主会话账号与路线撤销令牌，在线更新成功才写回。
-- 失效事件在认领旧材料前产生墓碑；撤销轮换令牌，使在途旧任务不能回填。锁顺序为主会话在前、旁车在后，旁车内不反向拿锁。实现以[业务缓存实现](../../crates/ubaa_core/src/session/business_cache/)为准。业务缓存与[离线业务内容](#离线缓存与恢复)互相独立。
+[业务会话](../../crates/ubaa_core/src/session/business_cache.rs)只复用同账号、同路线下白名单允许且仍有效的材料。回填时检查账号、路线修订号、来源有效性和各业务域版本。撤销后，旧任务不能覆盖新材料。业务会话随快照保存，与[离线业务内容](#离线缓存与恢复)分开管理。
 
 ### 连接错误语义
 
 - 明确主会话失效撤销对应槽位并按 L0a → L0b → `AuthNeedsInteraction` 降级；超时、网络故障或暂不可用不撤销有效会话。主会话修订冲突返回安全错误并丢弃旧内存状态。
 - L2 业务材料被拒时仅清理匹配的子系统材料并允许安全重连一次，不重发已跨 POST 边界的非幂等写入。
-- 旁车读写失败只记录脱敏诊断。原地重认证绑定当前本机账号，结束时释放表单密码和验证码引用；明确密码拒绝时仅清除仍与本次尝试相符的保险箱记录。
+- 原地重认证绑定当前本机账号，结束时释放表单密码和验证码引用；明确密码拒绝时仅清除仍与本次尝试相符的保险箱记录。
 
 ## 路由策略
 
@@ -83,19 +93,39 @@ Core `RoutingEngine` 负责纯 `Auto` 软路由决策、校园网网关探测、
 
 ### 概念
 
-Core 持有统一仓储 `Repository`（SQLite v9 加密持久化 + `MemoryOnlyStore` 有界内存缓存）与本地读取票据；平台持有私有目录、随机账号索引和安全密钥。实现以 [Core 缓存](../../crates/ubaa_core/src/cache/)、[Core 仓储](../../crates/ubaa_core/src/repository/)、[离线 facade](../../crates/ubaa_core/src/facade/offline.rs)、[Dart 会话](../../packages/ubaa_app/lib/src/session/)、[Dart 资源存储](../../packages/ubaa_app/lib/src/store/)和[平台账号材料](../../packages/ubaa_app/lib/src/platform/material/)为准。
+Core 通过 [Repository](../../crates/ubaa_core/src/repository/) 统一读取持久缓存和有界内存缓存。宿主通过[离线 facade](../../crates/ubaa_core/src/facade/offline.rs)绑定账号，管理[平台安全材料](../../packages/ubaa_app/lib/src/platform/local_account_store.dart)和恢复许可。
+
+### v3 目录与密钥
+
+[AccountPaths](../../crates/ubaa_core/src/internal/account.rs) 只接受 32 位小写十六进制的随机账号标识。文件按需创建，目录名不使用学号或路线。
+
+```text
+<config_dir>/
+  app_service.sqlite3
+  accounts/<32-hex>/
+    session.enc
+    cache.sqlite
+    user.sqlite
+    ai.sqlite
+    agenda_sync/
+```
+
+[安装级应用服务库](../../crates/ubaa_core/src/app_service/sqlite.rs)以 WAL 模式读写，独立于各账号。核验最低支持版本时，`UpdateGate::open` 经 `open_gate_read_only` 只读打开已有库，缺库返回 `None`，不建库、不迁移。`agenda_sync/` 仅用于日程同步临时文件。
+
+[AccountKey](../../crates/ubaa_core/src/internal/crypto.rs) 是每个账号独立的 32 字节主密钥。HKDF-SHA256 使用盐 `ubaa.account.v3.hkdf` 和不同用途标签，分别派生 `Session`、`UserPrivate`、`Ai`、`Cache`、`Notifications` 五个域的密钥。AES-256-GCM 封装依次为版本字节 `0x01`、12 字节随机 nonce、密文和 16 字节认证标签。附加认证数据（AAD）由读取方按目标位置重建，密文不能跨账号、用途或记录替换。会话的 AAD 为 `ubaa.session.v3`、一个零字节和账号标识，解密后还要核对快照中的账号。
+
+### 账号数据与清理范围
+
+- [UserDb](../../crates/ubaa_core/src/sync/store/) 管理 `user.sqlite`。`account_meta` 记录邮箱绑定代次等账号元数据，`agenda_*` 保存日程与日程同步状态，`sync_*` 保存设备身份、同步开关、域状态、游标和待确认操作。
+- `account_values` 按域和键保存配置及版本。`PrivatePreferences` 的值使用 `UserPrivate` 域加密，AAD 绑定账号、域和键。`SecretsVault` 只记材料是否存在。普通偏好和本机日程以明文存储。`grade_baselines` 使用同一私有域按账号、表名、培养层次和学期认证正文，在同一事务中读取旧基线并写入新基线。
+- [助手历史库](../../crates/ubaa_ai/src/history.rs)对 `ai.sqlite` 中的会话标题、问答、回合本地元数据和个人记忆等列使用 `Ai` 域加密，AAD 绑定账号、列名和记录 ID。`vault_id` 隔离不同同步保险库的历史分块。清除账号目录前，`History::close_account` 撤销已有句柄及其副本的访问权并释放连接。
+- 普通清缓存只淘汰可再取得的内容。普通退出保留账号映射、主密钥、日程、导入课表、成绩基线和希冀课程关联设置。显式清除账号数据时，`clear_account_data` 只删除指定账号目录。
 
 ### 不变量
 
-- **账号和安全材料。** 稳定随机账号别名配合账号密钥认证加密（与密码分开保存），不降级明文。退出或普通清缓存保留账号映射、原密钥和用户不可再生配置，不连带清除日程。希冀课程关联覆盖仅保存本账号在指定学期取消关联的希冀课程编号；退出并清除账号时删除。
-- **SQLite v9 四表结构与双模式存储。** `CACHE_SCHEMA_VERSION = 9`：
-  1. `control(id=1, body)`：加密记录 `{ schema_version: 9, database_id, account_epoch, mutation_seq, active, generation }`；
-  2. `user_state(key, body)`：非淘汰、普通 `clear()` 不误删的用户配置与基线（`JudgeLinkOverrides`、`GradeScoreBaseline`、`ImportedSchedules`）；
-  3. `entries(key, body, accessed)`：可淘汰业务缓存，键为 HMAC 索引（不含 `route`）；
-  4. `scope_watermarks(key, invalidated_seq)`：记录写操作或显式清理推进的范围失效水位。
-  实时空座/空场地/教室网格、博雅分页、云盘目录、云打印队列、iHome 配置与图书借阅等瞬态查询归入 `MemoryOnly`，不落 SQLite。
-- **旧缓存重建。** 版本 1 至 8 在 `Immediate` 事务内重建为空 v9 库（独立 `agenda` 库不受影响）；高于 v9 的库拒绝打开并保留原数据。
-- **无锁 `ReadFence`、水位校验与 `QuerySingleflight`。** 读取前捕获 `ReadFence { database_id, account_epoch, started_seq }`；落盘校验 `active`、账号代次匹配及 `fence.started_seq >= scope_watermarks[key]`。`repo.invalidate` 原子推进 `mutation_seq`、写水位、取消命中键的在途 `QuerySingleflight` 并触发静默重验。
+- **缓存索引与载荷。** [cache.sqlite](../../crates/ubaa_core/src/cache/store/) 使用 SQLite schema v10。`meta` 保存库标识、代次、修订号、变更序号及激活状态。`entries` 以明文 SQL 字段索引完整查询键、范围、主题、过期时间、保留类别、访问时间和大小。查询键不含路线。所有 `payload` 统一使用 `Cache` 域认证加密，AAD 绑定账号与完整查询键。单条记录损坏只影响对应范围。未知版本拒绝打开，只有空库自动初始化。
+- **内存缓存。** 实时空座、空场地、教室网格、博雅分页、云盘目录、云打印队列、iHome 配置与图书借阅等瞬态查询使用 `MemoryOnly`，不落 SQLite。
+- **无锁 `ReadFence`、水位校验与 `QuerySingleflight`。** 读取前捕获 `ReadFence { database_id, account_epoch, started_seq }`。落盘时检查库标识、账号代次和激活状态。查询键及关联范围在 `scope_watermarks` 中的失效序号都不能晚于 `started_seq`。`repo.invalidate` 原子推进 `mutation_seq`、写水位、取消命中键的在途 `QuerySingleflight` 并触发静默重验。
 - **子作用域合并与自驱动扫描。** 聚合资源（`JudgeSummaries`、`CampusMetrics`）采用子作用域合并：成功项覆盖对应子项，失败项保留旧缓存值并记录 `failed_subscopes`。SPOC、希冀（跨课串行、同课内 `buffer_unordered(4)` 禁 `3xx` 跟随、衰减 TTL `15m`/`6h`/`7d`）、评教与 20 周课表导入均由 Rust 自驱动并推流。阳光打卡非打卡期 `term_id` 为空视为合法 `Complete`。
 - **缓存不可写与按需恢复。** 不缓存写意图、写资格、敏感位置、照片、锁码、原始响应和认证材料。L0a/L0b 失败时广播 `AuthNeedsInteraction`，保持已缓存页面可读。
 
@@ -108,7 +138,7 @@ Core 持有统一仓储 `Repository`（SQLite v9 加密持久化 + `MemoryOnlySt
 ### 缓存错误语义
 
 - 缓存缺失、密钥错误、损坏、版本不支持、资源忙和超限分别处理；格式不兼容只允许用户显式重建。保存失败不掩盖已取得的在线结果。
-- 过期 `ReadFence` 或被 `scope_watermarks` 拦截的迟到提交静默收敛，不返回错误。
+- 读取期间若账号代次改变或相关范围已失效，缓存层返回 `CacheError::Superseded`，旧结果不能回填。
 - 写请求发后遵守[直接写入与发后不重试](flutter-bridge.md#6-写-intent)。
 
 ## 只读功能
@@ -152,7 +182,7 @@ Core 管理本机事项、重复展开、学校事项投影、本机覆盖、范
 
 ### 持久化与修改
 
-- **账号独立的明文库。** 按随机本机账号别名存入独立私有 SQLite，不区分路线、不依赖缓存密钥、不提供密码学保密。禁止扫描或认领其他库；损坏或不支持的库不自动重建。缓存清除、重建及退出不清除日程。见[存储决定](../protocol/decision-log.md#2026-10-31日程改为逐记录明文-sqlite)。
+- **日程与用户数据共用账号库。** 本机事项和覆盖分别存于 `user.sqlite` 的 `agenda_items` 和 `agenda_overlays`，按账号隔离、跨路线共享。日程正文采用明文 JSON。禁止扫描或认领其他账号的库，损坏或版本不支持时不自动重建。缓存清除、重建及普通退出均保留日程。
 - **关闭先撤销，再收尾。** 退出、换号或重建立即撤销旧代次的新访问，等待已交后端的写入收尾后才释放并重开；失败写入不自动重试。
 
 ### 学校投影与合并查询
