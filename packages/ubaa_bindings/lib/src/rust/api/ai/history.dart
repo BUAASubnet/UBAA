@@ -57,6 +57,10 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
   Future<void> delete({required String id});
 
   /// # Errors
+  /// 历史库不可读或账号已失效。
+  Future<bool> hasUndownloadedChunks({required String conversationId});
+
+  /// # Errors
   /// 读取历史标题失败。
   Future<List<ConversationSummary>> list();
 

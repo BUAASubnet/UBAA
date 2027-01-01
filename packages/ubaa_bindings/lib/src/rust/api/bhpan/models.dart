@@ -7,7 +7,48 @@ import '../../frb_generated.dart';
 import '../mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`
+
+enum BridgeBhpanDupPolicy { fail, rename, overwrite }
+
+class BridgeBhpanFileRevision {
+  final String rev;
+  final String name;
+  final PlatformInt64 size;
+  final PlatformInt64 modifiedAt;
+  final PlatformInt64? clientMtime;
+  final String editor;
+
+  const BridgeBhpanFileRevision({
+    required this.rev,
+    required this.name,
+    required this.size,
+    required this.modifiedAt,
+    this.clientMtime,
+    required this.editor,
+  });
+
+  @override
+  int get hashCode =>
+      rev.hashCode ^
+      name.hashCode ^
+      size.hashCode ^
+      modifiedAt.hashCode ^
+      clientMtime.hashCode ^
+      editor.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeBhpanFileRevision &&
+          runtimeType == other.runtimeType &&
+          rev == other.rev &&
+          name == other.name &&
+          size == other.size &&
+          modifiedAt == other.modifiedAt &&
+          clientMtime == other.clientMtime &&
+          editor == other.editor;
+}
 
 enum BridgeBhpanMutationKind {
   createFolder,
@@ -20,6 +61,8 @@ enum BridgeBhpanMutationKind {
   createShare,
   updateShare,
   cancelShare,
+  restoreWithPolicy,
+  restoreRevision,
 }
 
 class BridgeBhpanQuery {
@@ -57,7 +100,135 @@ class BridgeBhpanQuery {
           password == other.password;
 }
 
-enum BridgeBhpanReadView { personalRoot, roots, list, recycle, openShare }
+class BridgeBhpanQuota {
+  final PlatformInt64 allocatedBytes;
+  final PlatformInt64 usedBytes;
+
+  const BridgeBhpanQuota({
+    required this.allocatedBytes,
+    required this.usedBytes,
+  });
+
+  @override
+  int get hashCode => allocatedBytes.hashCode ^ usedBytes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeBhpanQuota &&
+          runtimeType == other.runtimeType &&
+          allocatedBytes == other.allocatedBytes &&
+          usedBytes == other.usedBytes;
+}
+
+enum BridgeBhpanReadView {
+  personalRoot,
+  roots,
+  list,
+  recycle,
+  openShare,
+  completeList,
+}
+
+class BridgeBhpanRecyclePage {
+  final List<BhpanItem> items;
+  final PlatformInt64? serverTime;
+  final int start;
+  final int limit;
+  final bool hasMore;
+
+  const BridgeBhpanRecyclePage({
+    required this.items,
+    this.serverTime,
+    required this.start,
+    required this.limit,
+    required this.hasMore,
+  });
+
+  @override
+  int get hashCode =>
+      items.hashCode ^
+      serverTime.hashCode ^
+      start.hashCode ^
+      limit.hashCode ^
+      hasMore.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeBhpanRecyclePage &&
+          runtimeType == other.runtimeType &&
+          items == other.items &&
+          serverTime == other.serverTime &&
+          start == other.start &&
+          limit == other.limit &&
+          hasMore == other.hasMore;
+}
+
+class BridgeBhpanRecycleRetention {
+  final bool adminControl;
+  final PlatformInt64 days;
+
+  const BridgeBhpanRecycleRetention({
+    required this.adminControl,
+    required this.days,
+  });
+
+  @override
+  int get hashCode => adminControl.hashCode ^ days.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeBhpanRecycleRetention &&
+          runtimeType == other.runtimeType &&
+          adminControl == other.adminControl &&
+          days == other.days;
+}
+
+class BridgeBhpanSearchHit {
+  final BhpanItem item;
+  final String? parentPath;
+
+  const BridgeBhpanSearchHit({required this.item, this.parentPath});
+
+  @override
+  int get hashCode => item.hashCode ^ parentPath.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeBhpanSearchHit &&
+          runtimeType == other.runtimeType &&
+          item == other.item &&
+          parentPath == other.parentPath;
+}
+
+class BridgeBhpanSearchResult {
+  final List<BridgeBhpanSearchHit> hits;
+  final PlatformInt64 totalHits;
+
+  /// 整数分页值原样返回。布尔标记用 0 和 1 表示。
+  final PlatformInt64 next;
+
+  const BridgeBhpanSearchResult({
+    required this.hits,
+    required this.totalHits,
+    required this.next,
+  });
+
+  @override
+  int get hashCode => hits.hashCode ^ totalHits.hashCode ^ next.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeBhpanSearchResult &&
+          runtimeType == other.runtimeType &&
+          hits == other.hits &&
+          totalHits == other.totalHits &&
+          next == other.next;
+}
 
 class BridgeBhpanShareSettings {
   final String title;
@@ -104,6 +275,8 @@ class BridgeBhpanWrite {
   final String? name;
   final String? destination;
   final BridgeBhpanShareSettings? settings;
+  final BridgeBhpanDupPolicy? policy;
+  final String? rev;
 
   const BridgeBhpanWrite({
     required this.kind,
@@ -111,6 +284,8 @@ class BridgeBhpanWrite {
     this.name,
     this.destination,
     this.settings,
+    this.policy,
+    this.rev,
   });
 
   @override
@@ -119,7 +294,9 @@ class BridgeBhpanWrite {
       target.hashCode ^
       name.hashCode ^
       destination.hashCode ^
-      settings.hashCode;
+      settings.hashCode ^
+      policy.hashCode ^
+      rev.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -130,5 +307,7 @@ class BridgeBhpanWrite {
           target == other.target &&
           name == other.name &&
           destination == other.destination &&
-          settings == other.settings;
+          settings == other.settings &&
+          policy == other.policy &&
+          rev == other.rev;
 }

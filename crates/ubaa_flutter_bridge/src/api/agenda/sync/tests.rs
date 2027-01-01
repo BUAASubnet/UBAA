@@ -139,6 +139,10 @@ async fn 旧创建作用域在客户端锁后拒绝换路线和同路线重开()
                 BridgeErrorCode::AuthenticationRequired
             );
             assert!(agenda.sync_enabled().await.unwrap());
+            assert_eq!(service.phase(), AgendaSyncPhase::Idle);
+            assert_eq!(agenda.last_synced_at().await.unwrap(), None);
+            agenda.disable_sync().await.unwrap();
+            assert!(!agenda.sync_enabled().await.unwrap());
         } else {
             assert!(matches!(
                 bridge.capture_agenda_sync_scope(),

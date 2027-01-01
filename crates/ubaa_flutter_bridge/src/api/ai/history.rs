@@ -9,7 +9,7 @@ use ubaa_ai::{
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAiHistory {
-    pub(super) inner: History,
+    pub(crate) inner: History,
 }
 
 pub struct BridgeAiPreview {
@@ -61,6 +61,16 @@ impl BridgeAiHistory {
     pub async fn list(&self) -> Result<Vec<ConversationSummary>, BridgeAiError> {
         let db = self.inner.clone();
         task(move || db.list()).await
+    }
+
+    /// # Errors
+    /// 历史库不可读或账号已失效。
+    pub async fn has_undownloaded_chunks(
+        &self,
+        conversation_id: String,
+    ) -> Result<bool, BridgeAiError> {
+        let db = self.inner.clone();
+        task(move || db.has_undownloaded_chunks(&conversation_id)).await
     }
 
     /// 搜索本账号的普通对话正文，不跨桥传递问答。

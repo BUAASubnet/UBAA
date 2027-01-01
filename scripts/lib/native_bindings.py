@@ -27,6 +27,12 @@ def normalize(root):
         )
         if override_count > 1:
             raise ValueError('BridgeClient.dispose 注解结构重复，请先审阅生成器')
+        # 包入口已导出 client.dart。云同步类型和独立的恢复口令函数随客户端一起公开。
+        sync_files = sorted((client.parent / 'cloud_sync').glob('*.dart'))
+        if sync_files:
+            exports = ''.join(f"export 'cloud_sync/{file.name}';\n" for file in sync_files)
+            end = client_source.index(';\n', client_source.rindex('\nimport ')) + 2
+            client_source = client_source[:end] + '\n' + exports + client_source[end:]
         client.write_text(client_source)
 
 

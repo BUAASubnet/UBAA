@@ -24,12 +24,12 @@ struct EventPumpControl {
     handle: JoinHandle<()>,
 }
 
-pub(crate) struct EventPumpState {
+pub(crate) struct EventPumpState<E = BridgeEvent> {
     next_generation: AtomicU32,
     disposed: AtomicBool,
     active: Mutex<Option<EventPumpControl>>,
     active_tasks: Arc<AtomicU32>,
-    local_sender: broadcast::Sender<BridgeEvent>,
+    local_sender: broadcast::Sender<E>,
 }
 
 struct TaskGuard {
@@ -42,7 +42,7 @@ impl Drop for TaskGuard {
     }
 }
 
-impl Default for EventPumpState {
+impl<E: Clone> Default for EventPumpState<E> {
     fn default() -> Self {
         let (local_sender, _) = broadcast::channel(64);
         Self {
@@ -55,8 +55,8 @@ impl Default for EventPumpState {
     }
 }
 
-impl EventPumpState {
-    pub(crate) fn emit_local(&self, event: BridgeEvent) {
+impl<E: Clone + Send + 'static> EventPumpState<E> {
+    pub(crate) fn emit_local(&self, event: E) {
         let _ = self.local_sender.send(event);
     }
 
@@ -71,10 +71,9 @@ impl EventPumpState {
         stop_active(&mut active).await;
     }
 
-    pub(crate) async fn start<S: EventSink>(
+    pub(crate) async fn start_with<F: Future<Output = ()> + Send + 'static>(
         &self,
-        client: &Arc<ubaa_core::facade::UbaaClient>,
-        sink: S,
+        pump: impl FnOnce(watch::Receiver<bool>, broadcast::Receiver<E>) -> F,
     ) {
         let generation = self.next_generation.fetch_add(1, Ordering::SeqCst);
         let mut active = self.active.lock().await;
@@ -86,17 +85,15 @@ impl EventPumpState {
             return;
         }
 
-        client.enable_interactive_l0b();
         let (cancel_tx, cancel_rx) = watch::channel(false);
-        let core_rx = client.subscribe_events();
         let local_rx = self.local_sender.subscribe();
-        let weak_client = Arc::downgrade(client);
+        let future = pump(cancel_rx, local_rx);
         let active_tasks = Arc::clone(&self.active_tasks);
         active_tasks.fetch_add(1, Ordering::SeqCst);
         let guard = TaskGuard { active_tasks };
         let handle = tokio::spawn(async move {
             let _guard = guard;
-            pump_events(weak_client, sink, cancel_rx, core_rx, local_rx).await;
+            future.await;
         });
         *active = Some(EventPumpControl { cancel_tx, handle });
     }
@@ -104,6 +101,26 @@ impl EventPumpState {
     fn start_is_stale(&self, generation: u32) -> bool {
         self.disposed.load(Ordering::SeqCst)
             || self.next_generation.load(Ordering::SeqCst) != generation.wrapping_add(1)
+    }
+}
+
+impl EventPumpState {
+    pub(crate) async fn start<S: EventSink>(
+        &self,
+        client: &Arc<ubaa_core::facade::UbaaClient>,
+        sink: S,
+    ) {
+        self.start_with(|cancel, local| {
+            client.enable_interactive_l0b();
+            pump_events(
+                Arc::downgrade(client),
+                sink,
+                cancel,
+                client.subscribe_events(),
+                local,
+            )
+        })
+        .await;
     }
 }
 
