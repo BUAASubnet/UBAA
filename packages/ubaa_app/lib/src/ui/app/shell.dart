@@ -15,6 +15,8 @@ import '../features/assistant/assistant_shell.dart';
 import '../features/assistant/entry.dart';
 import '../features/bhpan/view.dart' show BhpanAccess, BhpanBackHandle;
 import '../features/bhpan/write_flow.dart';
+import '../features/cloud_sync/scope.dart' show CloudSyncScope;
+import '../../services/cloud_sync.dart' show CloudSyncService;
 import '../features/bykc/agenda_conflicts.dart';
 import '../features/bykc/page.dart'
     show BykcChosenDetailPage, BykcCourseDetailPage, BykcPage, BykcTab;
@@ -136,6 +138,7 @@ abstract interface class UbaaShellHost {
   SetJudgeLink? get setCourseHubJudgeLink;
 
   BhpanService? get bhpanService;
+  CloudSyncService? get cloudSync;
   Future<BhpanLocalFile?> Function()? get pickBhpanFile;
   Future<BhpanDownloadDestination?> Function(String, bool Function())?
   get pickBhpanDownload;

@@ -102,6 +102,92 @@ final class AiProfile {
     }
   }
 
+  /// 导出可同步的非密钥模板（严格剥离 apiKey / consentConfirmed / probe）。
+  Map<String, Object> toSyncTemplate() => {
+    'id': id,
+    'name': name,
+    'baseUrl': baseUrl,
+    'model': model,
+    'protocol': protocol.name,
+    if (protocolLocked) 'protocolLocked': true,
+    'dialect': dialect.name,
+    if (reasoningEffort != AiReasoningEffort.auto)
+      'reasoningEffort': reasoningEffort.name,
+  };
+
+  /// 从同步模板和可选的 E2EE 密钥构造配置；远端新导入或变更连接必须重新确认外发授权并清空探测。
+  static AiProfile? fromSyncTemplate(
+    Object? rawTemplate, {
+    required String apiKey,
+    AiProfile? existing,
+  }) {
+    if (rawTemplate is! Map<String, Object?>) return null;
+    final id = rawTemplate['id'];
+    final name = rawTemplate['name'];
+    final baseUrl = rawTemplate['baseUrl'];
+    final model = rawTemplate['model'];
+    if (id is! String ||
+        name is! String ||
+        baseUrl is! String ||
+        model is! String) {
+      return null;
+    }
+    final protocol = AiProtocol.values
+        .where((item) => item.name == (rawTemplate['protocol'] ?? 'openAiChat'))
+        .firstOrNull;
+    if (protocol == null) return null;
+    final rawDialect = rawTemplate['dialect'];
+    final dialect = rawDialect == null
+        ? AiDialect.auto
+        : AiDialect.values.where((item) => item.name == rawDialect).firstOrNull;
+    if (dialect == null) return null;
+    final rawReasoning = rawTemplate['reasoningEffort'];
+    final reasoningEffort = rawReasoning == null
+        ? AiReasoningEffort.auto
+        : AiReasoningEffort.values
+              .where((item) => item.name == rawReasoning)
+              .firstOrNull;
+    if (reasoningEffort == null) return null;
+    final effectiveKey = apiKey.trim();
+    if (!validAiEndpoint(baseUrl) ||
+        (effectiveKey.isEmpty && aiEndpointRequiresKey(baseUrl))) {
+      return null;
+    }
+    final sameConnection =
+        existing != null &&
+        sameAiRecipient(
+          existing.baseUrl,
+          baseUrl,
+          previous: existing.protocol,
+          protocol: protocol,
+        ) &&
+        existing.model == model &&
+        existing.protocol == protocol &&
+        existing.dialect == dialect &&
+        existing.apiKey == effectiveKey;
+    final candidate = AiProfile(
+      id: id,
+      name: name,
+      baseUrl: baseUrl,
+      model: model,
+      apiKey: effectiveKey,
+      protocol: protocol,
+      protocolLocked: rawTemplate['protocolLocked'] == true,
+      dialect: dialect,
+      reasoningEffort: reasoningEffort,
+      // 强制护栏：远端导入的新配置必须重置 consentConfirmed=false 与 probe=null！
+      consentConfirmed: sameConnection ? existing.consentConfirmed : false,
+      probe: sameConnection ? existing.probe : null,
+      webSearchDisabled: sameConnection ? existing.webSearchDisabled : false,
+    );
+    try {
+      candidate._validate();
+      return candidate;
+    } on SecureMaterialException {
+      return null;
+    }
+  }
+
   Map<String, Object> _encode({
     AiProbeRecord? tested,
     AiProtocol? testedProtocol,
@@ -466,6 +552,64 @@ final class AiProfileStore {
   // 写入空列表，避免配置删除中断后触发整个账号的重置。
   Future<void> clear() => _access((owner) async {
     await _put(owner, AssistantMaterial.profiles, null, '[]');
+  });
+
+  /// 合入来自云端同步的非密钥模板与 E2EE API Key。
+  ///
+  /// 强制护栏：远端新导入的配置（或连接/模型/密钥变化的已有配置）一律置
+  /// `consentConfirmed = false`、`probe = null`，确保首次发送前由用户重新确认外部模型外发。
+  Future<int> applySyncedProfiles({
+    required Map<String, Map<String, Object?>> templates,
+    required Map<String, String> apiKeys,
+    Set<String> deletedIds = const {},
+  }) => _access((owner) async {
+    final rows = await _rows(owner);
+    final byId = <String, AiProfile>{for (final p in rows.profiles) p.id: p};
+    var changed = 0;
+    for (final id in deletedIds) {
+      if (byId.remove(id) != null) changed++;
+    }
+    for (final entry in templates.entries) {
+      final id = entry.key;
+      if (deletedIds.contains(id)) continue;
+      final existing = byId[id];
+      final resolvedKey = apiKeys[id] ?? existing?.apiKey ?? '';
+      final merged = AiProfile.fromSyncTemplate(
+        entry.value,
+        apiKey: resolvedKey,
+        existing: existing,
+      );
+      if (merged == null) continue;
+      final identicalToExisting =
+          existing != null &&
+          existing.name == merged.name &&
+          existing.baseUrl == merged.baseUrl &&
+          existing.model == merged.model &&
+          existing.apiKey == merged.apiKey &&
+          existing.protocol == merged.protocol &&
+          existing.protocolLocked == merged.protocolLocked &&
+          existing.dialect == merged.dialect &&
+          existing.reasoningEffort == merged.reasoningEffort &&
+          existing.consentConfirmed == merged.consentConfirmed &&
+          existing.probe == merged.probe;
+      if (!identicalToExisting) {
+        byId[id] = merged;
+        changed++;
+      }
+    }
+    if (changed > 0) {
+      final ordered = <AiProfile>[];
+      for (final p in rows.profiles) {
+        final next = byId.remove(p.id);
+        if (next != null) ordered.add(next);
+      }
+      ordered.addAll(byId.values);
+      rows.profiles
+        ..clear()
+        ..addAll(ordered);
+      await _write(rows);
+    }
+    return changed;
   });
 
   static int _indexOf(List<AiProfile> profiles, String id) {

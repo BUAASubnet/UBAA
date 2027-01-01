@@ -7,8 +7,10 @@ import 'package:ubaa_app/shared_accounts.dart';
 
 import '../bridge/bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
+import '../bridge/cloud_sync/live_cloud_sync_backend.dart';
 import '../bridge/live_bridge_adapter.dart';
 import '../services/assistant.dart';
+import '../services/cloud_sync.dart';
 import '../store/resource_store.dart';
 import 'app_session_reads.dart';
 import 'app_session_writes.dart';
@@ -86,8 +88,38 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
         ? null
         : _agenda = AgendaService(
             backend,
-            syncDebounce: const Duration(seconds: 3),
+            syncDebounce: const Duration(seconds: 5),
           );
+  }
+
+  CloudSyncService? _cloudSync;
+  CloudSyncService? get cloudSync {
+    if (!isActive) return null;
+    if (_cloudSync != null) return _cloudSync;
+    final backend = client.cloudSyncBackend;
+    if (backend == null) return null;
+    if (backend is LiveCloudSyncBackend) {
+      backend.attachAiHistoryOpener(
+        () async => await assistant?.openHistoryForSync(),
+      );
+    }
+    return _cloudSync = CloudSyncService(
+      backend,
+      vaultKeyStore: () => _vaultKeys,
+      agenda: () => _agenda,
+      aiProfiles: () => _profiles,
+      mailCredentials: () => _mailCredentials,
+      recoverAuth: () async {
+        final bhpan = client.bhpan;
+        if (bhpan == null) return false;
+        try {
+          await bhpan.recoverAuth();
+          return true;
+        } on Object {
+          return false;
+        }
+      },
+    );
   }
 
   Future<void> Function()? clearPlatformState;
@@ -115,6 +147,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
 
   AiProfileStore? _profiles;
   MailCredentialStore? _mailCredentials;
+  SyncVaultKeyStore? _vaultKeys;
   Future<MailBindingStatus?>? _mailRestore;
   bool? _enabled;
   bool _explicitlyDisabled = false;
@@ -123,6 +156,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   AiProfileStore get profiles =>
       _profiles ?? (throw const SecureMaterialException());
   MailCredentialStore? get mailCredentials => _mailCredentials;
+  SyncVaultKeyStore? get vaultKeys => _vaultKeys;
   bool get canManageAssistant => isActive && _profiles != null;
   bool get assistantExplicitlyDisabled => _explicitlyDisabled;
 
@@ -138,6 +172,9 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     _profiles = bound ? AiProfileStore.fromSnapshot(accounts, snapshot) : null;
     _mailCredentials = bound
         ? MailCredentialStore.fromSnapshot(accounts, snapshot)
+        : null;
+    _vaultKeys = bound
+        ? SyncVaultKeyStore.fromSnapshot(accounts, snapshot)
         : null;
   }
 
@@ -230,6 +267,10 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
       models: previous.models,
       openHistory: previous.openHistory,
       openMemories: previous.openMemories,
+      onMemoriesChanged: previous.onMemoriesChanged,
+      onHistoryChanged: previous.onHistoryChanged,
+      onFlushHistory: previous.onFlushHistory,
+      onFetchConversationChunks: previous.onFetchConversationChunks,
     );
   }
 
@@ -285,6 +326,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     _stopping = true;
     store.stopAcceptingRequests();
     _agenda?.stopAcceptingRequests();
+    unawaited(_cloudSync?.handleLogout() ?? Future<void>.value());
     _retiringAssistant = assistant?..stopAcceptingRequests();
     _assistant.value = null;
     _onAssistantChanged?.call();
@@ -305,7 +347,13 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   Future<bool> deactivateAgendaForLogout(String accountId) async {
     final agenda = _agenda;
     _agenda = null;
+    final syncService = _cloudSync;
+    _cloudSync = null;
     try {
+      if (syncService != null) {
+        await syncService.handleLogout();
+        syncService.dispose();
+      }
       final live = client is LiveBridgeSessionClient
           ? (client as LiveBridgeSessionClient).openAgendaBackend
           : null;
@@ -347,6 +395,9 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
         try {
           final agenda = _agenda;
           _agenda = null;
+          final syncService = _cloudSync;
+          _cloudSync = null;
+          syncService?.dispose();
           await agenda?.dispose();
         } finally {
           await _releaseClient();

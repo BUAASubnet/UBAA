@@ -229,6 +229,8 @@ final class _PausedLocalClient implements BridgeSessionClient {
   @override
   Stream<AppBridgeEvent> subscribeEvents() => inner.subscribeEvents();
   @override
+  CloudSyncBackend? get cloudSyncBackend => inner.cloudSyncBackend;
+  @override
   void supplyL0bCredential(String requestId, String password) =>
       inner.supplyL0bCredential(requestId, password);
   @override

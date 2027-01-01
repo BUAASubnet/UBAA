@@ -96,6 +96,15 @@ class _ControlledFiles extends Files {
   }
 
   @override
+  Future<BhpanRecycleListPage> recycleListPage(int start, int limit) async =>
+      BhpanRecycleListPage(
+        items: start == 0 ? recycleItems : const [],
+        start: start,
+        limit: limit,
+        hasMore: false,
+      );
+
+  @override
   Future<List<BhpanShare>> shares({String? item}) async => shareList;
 }
 

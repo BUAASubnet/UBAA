@@ -12,7 +12,7 @@ import '../../shared/feedback.dart';
 import '../../shared/refresh.dart';
 import '../../common/state_panel.dart';
 
-/// 回收站独立页面：恢复或永久删除；来源只提供最近 100 项。
+/// 回收站独立页面：支持完整分页加载、保留策略展示、自动重命名还原与永久删除。
 class BhpanRecyclePage extends StatefulWidget {
   const BhpanRecyclePage({
     super.key,
@@ -30,9 +30,14 @@ class BhpanRecyclePage extends StatefulWidget {
 }
 
 class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
-  BhpanPage? _page;
+  static const _pageSize = 100;
+
+  List<BhpanItem>? _items;
+  bool _hasMore = false;
+  int _nextStart = 0;
+  BhpanRecycleRetention? _retention;
   Object? _error;
-  bool _loading = false, _working = false;
+  bool _loading = false, _loadingMore = false, _working = false;
   int _generation = 0;
   final _selected = <String>{};
   List<(String, BhpanBatchStatus)>? _results;
@@ -43,6 +48,7 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
   void initState() {
     super.initState();
     unawaited(_load());
+    unawaited(_loadRetention());
   }
 
   @override
@@ -55,6 +61,26 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
   Widget _boundary(Widget child) =>
       UiScopeBoundary(generation: widget.scope, child: child);
 
+  Future<void> _loadRetention() async {
+    try {
+      final retention = await widget.service.recycleRetention();
+      if (mounted) setState(() => _retention = retention);
+    } on Object {
+      // 保留期为补充信息，失败不阻塞回收站主列表。
+    }
+  }
+
+  String _retentionBannerText() {
+    final retention = _retention;
+    if (retention == null) {
+      return '永久删除的文件无法找回，请先确认不再需要。';
+    }
+    if (retention.days == -1) {
+      return '永久保留，手动清空前持续占用空间。永久删除的文件无法找回。';
+    }
+    return '回收站文件保留 ${retention.days} 天后自动清理。永久删除的文件无法找回。';
+  }
+
   Future<void> _load() async {
     final generation = ++_generation;
     setState(() {
@@ -63,14 +89,45 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
       _selected.clear();
     });
     try {
-      final page = (await widget.service.read(
-        const BhpanRead(BhpanReadView.recycle),
-      )).data;
-      if (_current(generation)) setState(() => _page = page);
+      final page = await widget.service.recycleListPage(0, _pageSize);
+      if (_current(generation)) {
+        setState(() {
+          _items = List.of(page.items);
+          _hasMore = page.hasMore;
+          _nextStart = page.start + page.items.length;
+        });
+      }
     } on Object catch (e) {
       if (_current(generation)) setState(() => _error = e);
     } finally {
       if (_current(generation)) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore || _loading) return;
+    final generation = _generation;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await widget.service.recycleListPage(_nextStart, _pageSize);
+      if (_current(generation)) {
+        setState(() {
+          _items = [...?_items, ...page.items];
+          _hasMore = page.hasMore;
+          _nextStart = page.start + page.items.length;
+        });
+      }
+    } on Object catch (e) {
+      if (_current(generation)) {
+        UbaaFeedback.show(
+          context,
+          e is UiError ? e.message : '加载更多失败，请重试',
+          error: e is UiError ? e : null,
+          kind: UbaaFeedbackKind.error,
+        );
+      }
+    } finally {
+      if (_current(generation)) setState(() => _loadingMore = false);
     }
   }
 
@@ -95,6 +152,15 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
       );
       if (result != null && result.success) widget.onChanged?.call();
       if (!_current(generation) || result == null) return result;
+      if (action == BhpanAction.restore &&
+          !result.success &&
+          _isConflictMessage(result.message)) {
+        final rename = await _askRenameRestore(item);
+        if (rename && _current(generation)) {
+          await _restoreRename(item);
+        }
+        return result;
+      }
       bhpanShowOutcome(
         context,
         action == BhpanAction.restore
@@ -104,14 +170,86 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
       );
       return result;
     } on Object catch (e) {
-      if (_current(generation))
+      if (_current(generation)) {
+        if (action == BhpanAction.restore && _isConflictError(e)) {
+          final rename = await _askRenameRestore(item);
+          if (rename && _current(generation)) {
+            await _restoreRename(item);
+          }
+          return null;
+        }
         UbaaFeedback.show(
           context,
           e is UiError ? e.message : '操作失败，请检查网络后重试',
           error: e is UiError ? e : null,
           kind: UbaaFeedbackKind.error,
         );
+      }
       return null;
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  bool _isConflictError(Object e) =>
+      (e is UiError && e.code == UbaaErrorCode.operationConflict) ||
+      _isConflictMessage(e is UiError ? e.message : e.toString());
+
+  bool _isConflictMessage(String? msg) {
+    if (msg == null) return false;
+    return msg.contains('同名') ||
+        msg.contains('已存在') ||
+        msg.toLowerCase().contains('conflict');
+  }
+
+  Future<bool> _askRenameRestore(BhpanItem item) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => _boundary(
+          AlertDialog(
+            title: const Text('还原位置存在同名文件'),
+            content: Text('原目录已存在「${item.name}」，是否自动重命名并还原？'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('自动重命名并还原'),
+              ),
+            ],
+          ),
+        ),
+      ) ==
+      true;
+
+  Future<void> _restoreRename(BhpanItem item) async {
+    final generation = _generation;
+    setState(() => _working = true);
+    try {
+      await widget.service.restoreWithPolicy(
+        item.handle,
+        BhpanDupPolicy.rename,
+      );
+      widget.onChanged?.call();
+      if (_current(generation)) {
+        UbaaFeedback.show(
+          context,
+          '已自动重命名并还原「${item.name}」',
+          kind: UbaaFeedbackKind.success,
+        );
+        await _reload();
+      }
+    } on Object catch (e) {
+      if (_current(generation)) {
+        UbaaFeedback.show(
+          context,
+          e is UiError ? e.message : '自动重命名还原失败，请重试',
+          error: e is UiError ? e : null,
+          kind: UbaaFeedbackKind.error,
+        );
+      }
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -127,6 +265,10 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
       );
       return;
     }
+    if (action == BhpanAction.restoreRename) {
+      await _restoreRename(item);
+      return;
+    }
     final result = await _run(action, item);
     if (mounted && result != null) await _reload();
   }
@@ -134,10 +276,14 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
   Future<void> _reload() async {
     final generation = _generation;
     try {
-      final page = (await widget.service.read(
-        const BhpanRead(BhpanReadView.recycle),
-      )).data;
-      if (_current(generation)) setState(() => _page = page);
+      final page = await widget.service.recycleListPage(0, _pageSize);
+      if (_current(generation)) {
+        setState(() {
+          _items = List.of(page.items);
+          _hasMore = page.hasMore;
+          _nextStart = page.start + page.items.length;
+        });
+      }
     } on Object catch (_) {
       // 回读失败时保留当前列表，用户可下拉重试。
     }
@@ -145,7 +291,7 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
 
   Future<void> _batch(BhpanAction action) async {
     final items =
-        _page?.items.where((i) => _selected.contains(i.handle)).toList() ??
+        _items?.where((i) => _selected.contains(i.handle)).toList() ??
         const <BhpanItem>[];
     if (items.isEmpty ||
         !await bhpanConfirmBatch(
@@ -178,6 +324,7 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
       item: item,
       actions: const [
         BhpanAction.restore,
+        BhpanAction.restoreRename,
         BhpanAction.details,
         BhpanAction.deleteForever,
       ],
@@ -192,7 +339,7 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final items = _page?.items ?? const <BhpanItem>[];
+    final items = _items ?? const <BhpanItem>[];
     final selecting = _selected.isNotEmpty;
     Widget content;
     if (_error case final error?) {
@@ -209,7 +356,7 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
           ),
         ),
       );
-    } else if (_page == null) {
+    } else if (_items == null) {
       content = const LoadingPlaceholder();
     } else if (items.isEmpty) {
       content = PullToRefresh(
@@ -225,19 +372,33 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
           padding: const EdgeInsets.only(bottom: 16),
           itemCount: items.length + 1,
           itemBuilder: (context, index) {
-            if (index == items.length)
+            if (index == items.length) {
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Text(
-                  _page!.range == BhpanListRange.firstHundred
-                      ? '仅显示最近 100 项'
-                      : '共 ${items.length} 项',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.outline,
-                  ),
+                child: Column(
+                  children: [
+                    if (_hasMore)
+                      TextButton.icon(
+                        key: const ValueKey('bhpan-recycle-load-more'),
+                        onPressed: _loadingMore ? null : _loadMore,
+                        icon: _loadingMore
+                            ? const LoadingGlyph(dimension: 16)
+                            : const Icon(Icons.expand_more),
+                        label: Text(_loadingMore ? '正在加载…' : '加载更多'),
+                      ),
+                    Text(
+                      _hasMore
+                          ? '已加载 ${items.length} 项'
+                          : '共 ${items.length} 项',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.outline,
+                      ),
+                    ),
+                  ],
                 ),
               );
+            }
             final item = items[index];
             void toggle() => setState(() {
               if (!_selected.remove(item.handle)) _selected.add(item.handle);
@@ -264,9 +425,12 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Text(
-              '永久删除的文件无法找回，请先确认不再需要。',
+              _retentionBannerText(),
+              key: const ValueKey('bhpan-recycle-retention'),
               style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
+                color: _retention?.days == -1
+                    ? colors.onTertiaryContainer
+                    : colors.onSurfaceVariant,
               ),
             ),
           ),

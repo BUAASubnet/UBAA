@@ -354,6 +354,9 @@ final class _Pan implements BhpanService {
   Future<void> login() =>
       scope.run(DiagnosticOperation.bhpanLogin, service.login);
   @override
+  Future<void> recoverAuth() =>
+      scope.run(DiagnosticOperation.bhpanLogin, service.recoverAuth);
+  @override
   Future<ReadResult<BhpanPage>> read(BhpanRead query) =>
       scope.run(DiagnosticOperation.bhpanList, () => service.read(query));
   @override
@@ -378,6 +381,88 @@ final class _Pan implements BhpanService {
   Future<BhpanReceipt> execute(BhpanMutation request) => scope.write(
     DiagnosticOperation.bhpanWrite,
     () => service.execute(request),
+  );
+  @override
+  Future<BhpanQuota> quota() =>
+      scope.run(DiagnosticOperation.bhpanSize, service.quota);
+  @override
+  Future<BhpanQuota> docLibQuota(String rootHandle) => scope.run(
+    DiagnosticOperation.bhpanSize,
+    () => service.docLibQuota(rootHandle),
+  );
+  @override
+  Future<BhpanRecycleRetention> recycleRetention() =>
+      scope.run(DiagnosticOperation.bhpanList, service.recycleRetention);
+  @override
+  Future<BhpanRecycleListPage> recycleListPage(int start, int limit) =>
+      scope.run(
+        DiagnosticOperation.bhpanList,
+        () => service.recycleListPage(start, limit),
+      );
+  @override
+  Future<BhpanSearchResult> search(
+    String keyword, {
+    String? scopeFolder,
+    int start = 0,
+    int rows = 50,
+  }) => scope.run(
+    DiagnosticOperation.bhpanList,
+    () => service.search(
+      keyword,
+      scopeFolder: scopeFolder,
+      start: start,
+      rows: rows,
+    ),
+  );
+  @override
+  Future<List<BhpanFileRevision>> fileRevisions(String fileHandle) => scope.run(
+    DiagnosticOperation.bhpanList,
+    () => service.fileRevisions(fileHandle),
+  );
+  @override
+  Future<BhpanDownloadReceipt> downloadRevision({
+    required String fileHandle,
+    required String rev,
+    required String destPath,
+    required bool overwrite,
+    required BhpanTransferTask transfer,
+  }) => scope.run(
+    DiagnosticOperation.bhpanDownload,
+    () => service.downloadRevision(
+      fileHandle: fileHandle,
+      rev: rev,
+      destPath: destPath,
+      overwrite: overwrite,
+      transfer: transfer,
+    ),
+  );
+  @override
+  Future<BhpanReceipt> uploadWithPolicy({
+    required String parent,
+    required String path,
+    required String name,
+    required BhpanDupPolicy policy,
+    BhpanTransferTask? transfer,
+  }) => scope.write(
+    DiagnosticOperation.bhpanWrite,
+    () => service.uploadWithPolicy(
+      parent: parent,
+      path: path,
+      name: name,
+      policy: policy,
+      transfer: transfer,
+    ),
+  );
+  @override
+  Future<BhpanReceipt> restoreWithPolicy(String item, BhpanDupPolicy policy) =>
+      scope.write(
+        DiagnosticOperation.bhpanWrite,
+        () => service.restoreWithPolicy(item, policy),
+      );
+  @override
+  Future<BhpanReceipt> restoreRevision(String item, String rev) => scope.write(
+    DiagnosticOperation.bhpanWrite,
+    () => service.restoreRevision(item, rev),
   );
 }
 

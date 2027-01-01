@@ -266,13 +266,17 @@ class _AuthenticatedHostState extends State<AuthenticatedHost> {
           scope: _session.accountScope.value,
           onCampusPreferenceChanged: _localData.campusPreferenceChanged,
         ),
-        child: _SessionShell(
-          shell: _shell == null
-              ? const UbaaSplashView()
-              : _features.withAssistant(_shell!, _shellKey),
-          child: AbsorbPointer(
-            absorbing: !_auth.isActive,
-            child: widget.navigator,
+        child: CloudSyncScope(
+          service: _auth.cloudSync,
+          bhpanService: _features.bhpan,
+          child: _SessionShell(
+            shell: _shell == null
+                ? const UbaaSplashView()
+                : _features.withAssistant(_shell!, _shellKey),
+            child: AbsorbPointer(
+              absorbing: !_auth.isActive,
+              child: widget.navigator,
+            ),
           ),
         ),
       );
@@ -480,6 +484,8 @@ final class _HostShellAdapter implements UbaaShellHost {
 
   @override
   final CampusAccountService? campusAccountService;
+  @override
+  CloudSyncService? get cloudSync => _auth.cloudSync;
   @override
   ValueListenable<CampusAccountOverview>? get campusOverview =>
       _bindings.campusOverview;

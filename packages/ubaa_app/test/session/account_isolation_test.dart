@@ -391,6 +391,9 @@ final class _FrbSinkOrderClient implements BridgeSessionClient {
   Stream<AppBridgeEvent> subscribeEvents() => _controller.stream;
 
   @override
+  CloudSyncBackend? get cloudSyncBackend => null;
+
+  @override
   void declineL0bCredentialTransient(String requestId) =>
       _inner.declineL0bCredentialTransient(requestId);
 

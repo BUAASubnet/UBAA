@@ -85,14 +85,24 @@ final class AgendaService {
   bool get supportsSync => _backend is AgendaSyncBackend;
   bool _syncEnabled = false;
   bool get syncEnabled => _syncEnabled;
+  int? get lastSyncedAt =>
+      _syncState.lastSyncedAt ?? _syncState.report?.lastSyncedAt;
+  int get strayCount => _syncState.report?.strayCount ?? _syncState.strayCount;
+
   void _setSync(AgendaSyncState state) {
+    final nextReport = state.report;
     _syncState = AgendaSyncState(
-      report: state.report,
+      report: nextReport,
       running: state.running,
       phase: state.running ? state.phase : null,
       error: state.error,
       localPendingCount:
           state.localPendingCount ?? _syncState.localPendingCount,
+      lastSyncedAt:
+          nextReport?.lastSyncedAt ??
+          state.lastSyncedAt ??
+          _syncState.lastSyncedAt,
+      strayCount: nextReport?.strayCount ?? state.strayCount,
     );
     if (!_disposed && !_syncUpdates.isClosed) _syncUpdates.add(_syncState);
   }
@@ -105,6 +115,83 @@ final class AgendaService {
 
   Future<AgendaSyncReport> sync(AgendaSyncAction action, AgendaTime now) =>
       Future.sync(() => prepareSync(action, now)());
+
+  /// 停用本机日程自动同步，取消挂起的防抖与自动推送，保留本机与云端数据。
+  Future<void> disableSync() async {
+    final backend = _backend;
+    if (backend is! AgendaSyncControlBackend) {
+      throw const AgendaException(AgendaFailure.unavailable);
+    }
+    final generation = _generation;
+    _cancelDebounce();
+    _pushQueued = false;
+    _queuedPushNow = null;
+    await _run(() async {
+      await (backend as AgendaSyncControlBackend).disableSync();
+      if (generation == _generation && !_disposed) {
+        _syncEnabled = false;
+        _setSync(
+          AgendaSyncState(
+            report: _syncState.report,
+            localPendingCount: _syncState.localPendingCount,
+            lastSyncedAt: _syncState.lastSyncedAt,
+            strayCount: _syncState.strayCount,
+          ),
+        );
+      }
+    });
+  }
+
+  /// 放弃未知状态并从本机重发完整快照。
+  Future<AgendaSyncReport> forceRepublish(AgendaTime now) => _runControlSync(
+    now,
+    (control, onPhase) => control.prepareForceRepublish(now, onPhase: onPhase),
+  );
+
+  /// 丢弃已清除本机数据后残留的待核对记录。
+  Future<AgendaSyncReport> discardClearedPending(AgendaTime now) =>
+      _runControlSync(
+        now,
+        (control, onPhase) =>
+            control.prepareDiscardClearedPending(now, onPhase: onPhase),
+      );
+
+  Future<AgendaSyncReport> _runControlSync(
+    AgendaTime now,
+    AgendaSyncJob Function(
+      AgendaSyncControlBackend control,
+      void Function(AgendaSyncPhase phase) onPhase,
+    )
+    prepare,
+  ) {
+    _cancelDebounce();
+    final backend = _backend;
+    if (backend is! AgendaSyncBackend || backend is! AgendaSyncControlBackend) {
+      throw const AgendaException(AgendaFailure.unavailable);
+    }
+    final generation = _generation;
+    void Function(AgendaSyncPhase)? emitPhase;
+    AgendaSyncJob prepareWork() => prepare(
+      backend as AgendaSyncControlBackend,
+      (phase) => emitPhase?.call(phase),
+    );
+    final initialWork = prepareWork();
+    final result = _syncTail.then((_) {
+      if (generation != _generation || _disposed) {
+        throw const AgendaException(AgendaFailure.superseded);
+      }
+      return _executeSyncBody(
+        backend: backend as AgendaSyncBackend,
+        generation: generation,
+        action: AgendaSyncAction.push,
+        prepareWork: prepareWork,
+        initialWork: initialWork,
+        setEmitPhase: (fn) => emitPhase = fn,
+      );
+    });
+    _syncTail = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
 
   /// 在进入确认和排队之前固定账号代次与后端作用域。
   AgendaSyncJob prepareSync(
@@ -422,6 +509,21 @@ final class AgendaService {
         if (generation != _generation || _disposed)
           throw const AgendaException(AgendaFailure.superseded);
         _syncEnabled = enabled;
+        if (backend is AgendaSyncControlBackend) {
+          final lastSynced = await (backend as AgendaSyncControlBackend)
+              .lastSyncedAt();
+          if (generation != _generation || _disposed)
+            throw const AgendaException(AgendaFailure.superseded);
+          if (lastSynced != null) {
+            _setSync(
+              AgendaSyncState(
+                report: _syncState.report,
+                localPendingCount: _syncState.localPendingCount,
+                lastSyncedAt: lastSynced,
+              ),
+            );
+          }
+        }
         await _refreshLocalPendingCount();
       }
       if (generation != _generation || _disposed) {

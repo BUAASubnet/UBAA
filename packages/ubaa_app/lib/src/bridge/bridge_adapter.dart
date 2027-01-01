@@ -279,6 +279,8 @@ abstract interface class BridgeSessionClient {
 
   AgendaBackend? get agendaBackend;
 
+  CloudSyncBackend? get cloudSyncBackend;
+
   Future<BridgeCacheUsage> cacheUsage();
 
   Future<CacheClearOutcome> clearBusinessCache();

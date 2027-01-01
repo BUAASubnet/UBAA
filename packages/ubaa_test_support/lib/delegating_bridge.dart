@@ -279,6 +279,9 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
   AgendaBackend? get agendaBackend => inner.agendaBackend;
 
   @override
+  CloudSyncBackend? get cloudSyncBackend => inner.cloudSyncBackend;
+
+  @override
   Future<BridgeCacheUsage> cacheUsage() => inner.cacheUsage();
 
   @override

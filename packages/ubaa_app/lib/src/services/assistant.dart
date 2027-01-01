@@ -29,6 +29,10 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
     this.models = listAssistantModels,
     this.openHistory = BridgeAiHistory.open,
     this.openMemories = openAccountMemories,
+    this.onMemoriesChanged,
+    this.onHistoryChanged,
+    this.onFlushHistory,
+    this.onFetchConversationChunks,
   });
   final String configDir;
   final AssistantCampus? campus;
@@ -36,10 +40,17 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
   final ResourceStore? resources;
   @override
   final AssistantBusiness? business;
+  final void Function()? onMemoriesChanged;
+  final void Function()? onHistoryChanged;
+  final Future<void> Function()? onFlushHistory;
+  final Future<int> Function(String conversationId)? onFetchConversationChunks;
   final Future<BridgeAiMemories> Function({required BridgeAiHistory history})
   openMemories;
   @override
-  late final AccountMemories memories = AccountMemories(withMemories);
+  late final AccountMemories memories = AccountMemories(
+    withMemories,
+    onChanged: onMemoriesChanged,
+  );
 
   final Future<BridgeAiHistory> Function({
     required String configDir,
@@ -159,6 +170,25 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
     await _access(_store.validateOwner);
   }
 
+  /// 供统一云同步服务复用当前账号的 `BridgeAiHistory` 句柄（避免双开 SQLite）。
+  Future<BridgeAiHistory?> openHistoryForSync() async {
+    if (_closed) return null;
+    try {
+      return await _database();
+    } on Object {
+      return null;
+    }
+  }
+
+  /// 查询指定对话是否存在尚未下载的远端加密分块。
+  Future<bool> hasUndownloadedChunks(String conversationId) =>
+      _saved((db) => db.hasUndownloadedChunks(conversationId: conversationId));
+
+  /// 离开对话页时立即冲刷挂起的 AI 对话历史防抖同步。
+  Future<void> flushHistorySync() async {
+    await onFlushHistory?.call();
+  }
+
   Future<BridgeAiHistory> _database() async {
     final revision = _revision;
     await _validateOwner(revision);
@@ -269,6 +299,15 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
 
   @override
   Future<AiPreview> messages(String id) => _saved((db) async {
+    if (onFetchConversationChunks case final fetch?) {
+      try {
+        if (await db.hasUndownloadedChunks(conversationId: id)) {
+          await fetch(id);
+        }
+      } on Object {
+        // 按需拉取失败时仍保留展示本机已有消息。
+      }
+    }
     final data = await db.messages(id: id);
     return (
       revision: data.revision.toInt(),
@@ -335,15 +374,21 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
   Future<void> renameConversation(String id, String title) =>
       _saved((db) async {
         await _checkTitle(title);
-        return db.rename(id: id, title: title);
+        await db.rename(id: id, title: title);
+        onHistoryChanged?.call();
       });
 
   @override
-  Future<void> deleteConversation(String id) =>
-      _saved((db) => db.delete(id: id));
+  Future<void> deleteConversation(String id) => _saved((db) async {
+    await db.delete(id: id);
+    onHistoryChanged?.call();
+  });
 
   @override
-  Future<void> clearConversations() => _saved((db) => db.clear());
+  Future<void> clearConversations() => _saved((db) async {
+    await db.clear();
+    onHistoryChanged?.call();
+  });
 
   @override
   Future<void> clearLocalData() async {
@@ -388,13 +433,22 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
     required AiModelProfile expectedProfile,
     required String conversationId,
     required AiTurnTools tools,
-  }) => _chat.send(
-    prompt,
-    expectedProfile,
-    conversationId,
-    tools,
-    images,
-    files: files,
-    webSearch: webSearch,
-  );
+  }) => _chat
+      .send(
+        prompt,
+        expectedProfile,
+        conversationId,
+        tools,
+        images,
+        files: files,
+        webSearch: webSearch,
+      )
+      .transform(
+        StreamTransformer<String, String>.fromHandlers(
+          handleDone: (sink) {
+            onHistoryChanged?.call();
+            sink.close();
+          },
+        ),
+      );
 }

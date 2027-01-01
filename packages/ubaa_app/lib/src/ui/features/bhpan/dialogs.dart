@@ -213,6 +213,65 @@ Future<BhpanItem?> bhpanDestination(
   ),
 );
 
+/// 上传同名冲突策略选择弹窗。
+Future<BhpanDupPolicy?> bhpanUploadPolicyDialog(
+  BuildContext context, {
+  required ValueListenable<int> scope,
+  required String fileName,
+  bool isConflictRetry = false,
+}) => showDialog<BhpanDupPolicy>(
+  context: context,
+  builder: (dialogContext) => UiScopeBoundary(
+    generation: scope,
+    child: AlertDialog(
+      title: Text(isConflictRetry ? '存在同名文件' : '上传同名处理方式'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            isConflictRetry
+                ? '目标目录已存在「$fileName」，请选择处理方式：'
+                : '如果目标目录已存在「$fileName」，该如何处理？',
+          ),
+          const SizedBox(height: 12),
+          if (!isConflictRetry)
+            ListTile(
+              key: const ValueKey('bhpan-policy-fail'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.error_outline),
+              title: const Text('默认失败提示'),
+              subtitle: const Text('不覆盖已有文件，遇重名时提示'),
+              onTap: () => Navigator.pop(dialogContext, BhpanDupPolicy.fail),
+            ),
+          ListTile(
+            key: const ValueKey('bhpan-policy-rename'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.drive_file_rename_outline),
+            title: Text(isConflictRetry ? '自动重命名重试' : '自动重命名'),
+            subtitle: const Text('保留原文件，为新文件追加序号'),
+            onTap: () => Navigator.pop(dialogContext, BhpanDupPolicy.rename),
+          ),
+          ListTile(
+            key: const ValueKey('bhpan-policy-overwrite'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.published_with_changes_outlined),
+            title: Text(isConflictRetry ? '覆盖上传' : '覆盖原文件'),
+            subtitle: const Text('替换目标目录中的同名文件'),
+            onTap: () => Navigator.pop(dialogContext, BhpanDupPolicy.overwrite),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('取消'),
+        ),
+      ],
+    ),
+  ),
+);
+
 /// 目标文件夹选择：从当前位置开始，排除正在移动的条目，原目录不能作为移动目标。
 class _Destination extends StatefulWidget {
   const _Destination({

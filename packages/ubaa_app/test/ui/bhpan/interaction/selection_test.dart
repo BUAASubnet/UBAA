@@ -6,6 +6,25 @@ import '../support.dart';
 import 'support.dart';
 
 class RecycleFiles extends Files {
+  List<BhpanItem> get _items => [
+    for (final item in [folder, file])
+      BhpanItem(
+        handle: 'deleted-${item.handle}',
+        name: item.name,
+        kind: item.kind,
+        scope: BhpanScope.recycle,
+      ),
+  ];
+
+  @override
+  Future<BhpanRecycleListPage> recycleListPage(int start, int limit) async =>
+      BhpanRecycleListPage(
+        items: start == 0 ? _items : const [],
+        start: start,
+        limit: limit,
+        hasMore: false,
+      );
+
   @override
   Future<ReadResult<BhpanPage>> read(BhpanRead query) async {
     if (query.view != BhpanReadView.recycle) return super.read(query);
@@ -13,15 +32,7 @@ class RecycleFiles extends Files {
     return ReadResult(
       resolvedRoute: ConnectionMode.direct,
       data: BhpanPage(
-        items: [
-          for (final item in [folder, file])
-            BhpanItem(
-              handle: 'deleted-${item.handle}',
-              name: item.name,
-              kind: item.kind,
-              scope: BhpanScope.recycle,
-            ),
-        ],
+        items: _items,
         range: BhpanListRange.firstHundred,
         route: ConnectionMode.direct,
         fetchedAt: DateTime.utc(2026, 11, 5).millisecondsSinceEpoch ~/ 1000,
@@ -119,7 +130,7 @@ void main() {
         ),
       );
       await openPlace(tester, '回收站');
-      expect(find.text('仅显示最近 100 项'), findsOneWidget);
+      expect(find.text('共 2 项'), findsWidgets);
       expect(
         _topLayer(find.byKey(const ValueKey('bhpan-create'))),
         findsNothing,

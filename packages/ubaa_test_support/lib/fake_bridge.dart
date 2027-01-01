@@ -225,14 +225,18 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   RepairService? get repair => null;
   @override
-  BhpanService? get bhpan => null;
+  BhpanService? get bhpan => fakeBhpanService;
   @override
   CloudPrintService? get cloudPrint => null;
   @override
   AgendaBackend? get agendaBackend => fakeAgendaBackend;
+  @override
+  CloudSyncBackend? get cloudSyncBackend => fakeCloudSyncBackend;
 
   MailService? fakeMailService;
+  BhpanService? fakeBhpanService;
   AgendaBackend? fakeAgendaBackend;
+  CloudSyncBackend? fakeCloudSyncBackend;
 
   final StreamController<AppBridgeEvent> _events =
       StreamController<AppBridgeEvent>.broadcast(sync: true);

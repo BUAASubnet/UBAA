@@ -20,6 +20,9 @@ export '../features/home/shortcuts.dart' show uiQuickEntryLabel;
 import '../features/home/todo_grid.dart';
 import '../shared/loading.dart' show LoadingPlaceholder;
 import '../features/grades/notice.dart' show GradeScoreBanner;
+import '../features/cloud_sync/format.dart' show CloudSyncRestoreBanner;
+import '../features/cloud_sync/scope.dart' show CloudSyncScope;
+import '../../services/cloud_sync.dart' show CloudSyncService;
 import 'account/account_scope.dart' show AccountScopeScope;
 import 'app_service/notices.dart' show AppServiceNoticeList, AppServiceNotices;
 import '../shared/feature_catalog.dart' show UiDestination, uiFeatureIcon;
@@ -47,6 +50,8 @@ class HomeView extends StatefulWidget {
     this.ygdkReminderEnabled = true,
     this.shortcuts,
     this.onPullRefresh,
+    this.cloudSync,
+    this.onOpenCloudSync,
   });
   final HomeState state;
   final ValueChanged<bool>? onVisibilityChanged;
@@ -72,6 +77,8 @@ class HomeView extends StatefulWidget {
   })?
   shortcuts;
   final Future<void> Function(Future<void> Function() refresh)? onPullRefresh;
+  final CloudSyncService? cloudSync;
+  final VoidCallback? onOpenCloudSync;
   @override
   State<HomeView> createState() => HomeViewState();
 }
@@ -111,6 +118,7 @@ class HomeViewState extends State<HomeView> {
   String? _refreshingSignin;
   (Week, YgdkOverview)? _lastObservedProgress;
   bool _todosExpanded = false;
+  bool _cloudSyncBannerDismissed = false;
 
   Future<void> _openSigninQr(HomeTodo item) async {
     if (_signinQrOpen || !widget.visible) return;
@@ -294,6 +302,28 @@ class HomeViewState extends State<HomeView> {
   List<Widget> _buildNotices() => [
     if (widget.appNotices case final notices? when !notices.isEmpty)
       AppServiceNoticeList(notices: notices),
+    if (!_cloudSyncBannerDismissed)
+      if ((widget.cloudSync ?? CloudSyncScope.maybeOf(context))
+          case final sync?)
+        ValueListenableBuilder<CloudSyncSnapshot>(
+          valueListenable: sync,
+          builder: (context, snapshot, _) {
+            final show =
+                !snapshot.masterEnabled &&
+                snapshot.detectedCloudPresence?.hasAnyData == true;
+            if (!show) return const SizedBox.shrink();
+            return CloudSyncRestoreBanner(
+              onRestore: () {
+                if (widget.onOpenCloudSync case final open?) {
+                  open();
+                } else {
+                  unawaited(CloudSyncScope.openPage(context, service: sync));
+                }
+              },
+              onDismiss: () => setState(() => _cloudSyncBannerDismissed = true),
+            );
+          },
+        ),
     if (widget.gradeScoreNotice case final notice?) ...[
       GradeScoreBanner(
         notice: notice,

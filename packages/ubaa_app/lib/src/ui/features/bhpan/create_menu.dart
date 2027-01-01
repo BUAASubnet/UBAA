@@ -7,10 +7,11 @@ class BhpanCreateMenu extends StatefulWidget {
     super.key,
     required this.enabled,
     this.onUpload,
+    this.onUploadWithPolicy,
     this.onNewFolder,
   });
   final bool enabled;
-  final VoidCallback? onUpload, onNewFolder;
+  final VoidCallback? onUpload, onUploadWithPolicy, onNewFolder;
   @override
   State<BhpanCreateMenu> createState() => BhpanCreateMenuState();
 }
@@ -154,6 +155,16 @@ class BhpanCreateMenuState extends State<BhpanCreateMenu>
                                     Icons.create_new_folder_outlined,
                                     widget.onNewFolder,
                                     const ValueKey('bhpan-create-folder'),
+                                  ),
+                                if (widget.onUploadWithPolicy != null)
+                                  _buildOption(
+                                    colors,
+                                    '上传（重命名/覆盖）',
+                                    Icons.published_with_changes_outlined,
+                                    widget.onUploadWithPolicy,
+                                    const ValueKey(
+                                      'bhpan-create-upload-policy',
+                                    ),
                                   ),
                                 if (widget.onUpload != null)
                                   _buildOption(

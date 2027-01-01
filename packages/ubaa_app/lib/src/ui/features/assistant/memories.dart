@@ -10,6 +10,8 @@ import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/layout/sub_page_scaffold.dart';
 import '../../shared/loading.dart';
 import '../../theme.dart';
+import '../cloud_sync/format.dart' show CloudSyncWeakBanner;
+import '../cloud_sync/scope.dart' show CloudSyncScope;
 import 'memory_editor.dart';
 
 class AiMemoriesPage extends StatefulWidget {
@@ -230,10 +232,43 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
     );
   }
 
+  Widget _cloudSyncBanner() {
+    final cloudSync = CloudSyncScope.maybeOf(context);
+    if (cloudSync == null) return const SizedBox.shrink();
+    return ValueListenableBuilder<CloudSyncSnapshot>(
+      valueListenable: cloudSync,
+      builder: (context, snapshot, _) {
+        final needsUnlock =
+            snapshot.masterEnabled &&
+            !snapshot.vaultUnlocked &&
+            (snapshot.vaultIdentity != null ||
+                (snapshot.domains[SyncDomain.aiMemory]?.enabled ?? false));
+        if (snapshot.masterEnabled && !needsUnlock) {
+          return const SizedBox.shrink();
+        }
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: CloudSyncWeakBanner(
+            key: const ValueKey('ai-memories-cloud-sync-banner'),
+            icon: needsUnlock ? Icons.lock_outline : Icons.cloud_sync_outlined,
+            warning: needsUnlock,
+            message: needsUnlock
+                ? '同步口令待解锁，解锁后可同步个人记忆'
+                : '开启云端同步，在手机与电脑间加密同步个人记忆',
+            onTap: () => CloudSyncScope.openPage(context, service: cloudSync),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _body(List<AiMemory> all) {
     final pad = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
     if (all.isEmpty && _error == null && _undoable == null && !_busy) {
-      return _emptyState();
+      return ListView(
+        padding: EdgeInsets.fromLTRB(pad, 10, pad, pad),
+        children: [_cloudSyncBanner(), _emptyState()],
+      );
     }
     final query = _search.text.trim().toLowerCase();
     final items = query.isEmpty
@@ -244,6 +279,7 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
     return ListView(
       padding: EdgeInsets.fromLTRB(pad, 10, pad, pad),
       children: [
+        _cloudSyncBanner(),
         if (all.isNotEmpty) _summaryHeader(all.length),
         if (_showSearch)
           Padding(

@@ -4,7 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/ubaa_app.dart' show ResourceStore;
+import 'package:ubaa_app/ubaa_app.dart' show CloudSyncService, ResourceStore;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/home_todos.dart';
 
@@ -57,6 +57,7 @@ class ShellFixture {
     this.ihomeService,
     this.repairAccess,
     this.bhpanService,
+    this.cloudSync,
     this.onPickBhpanFile,
     this.onPickBhpanDownload,
     this.onPreviewBhpanFile,
@@ -158,6 +159,7 @@ class ShellFixture {
   final IhomeService? ihomeService;
   final RepairAccess? repairAccess;
   final BhpanService? bhpanService;
+  final CloudSyncService? cloudSync;
   final Future<BhpanLocalFile?> Function()? onPickBhpanFile;
   final Future<BhpanDownloadDestination?> Function(String, bool Function())?
   onPickBhpanDownload;
@@ -345,6 +347,8 @@ final class _FixtureShellHost implements UbaaShellHost {
 
   @override
   BhpanService? get bhpanService => _f.bhpanService;
+  @override
+  CloudSyncService? get cloudSync => _f.cloudSync;
   @override
   Future<BhpanLocalFile?> Function()? get pickBhpanFile => _f.onPickBhpanFile;
   @override

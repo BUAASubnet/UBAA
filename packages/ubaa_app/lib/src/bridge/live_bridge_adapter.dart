@@ -8,6 +8,7 @@ import 'package:ubaa_app/domain.dart';
 import '../store/resource_keys.dart';
 import 'agenda/live_agenda_backend.dart';
 import 'bridge_adapter.dart';
+import 'cloud_sync/live_cloud_sync_backend.dart';
 import 'features/bhpan_cloud_print.dart';
 import 'features/campus_ihome_finance.dart';
 import 'features/cgyy/lock_display.dart';
@@ -128,6 +129,7 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   String? accountId;
   bool _accountGenerationBound = false;
   LiveAgendaBackend? _agendaBackend;
+  LiveCloudSyncBackend? _cloudSyncBackend;
   bool _disposed = false;
   late final ClassroomService _classroom = BridgeClassroomService(_client);
   late final SpocFilesService _spocFiles = BridgeSpocFilesService(_client);
@@ -172,6 +174,16 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
     client: () => _client,
     boundClient: () => _accountGenerationBound ? _client : null,
   );
+
+  LiveCloudSyncBackend? get openCloudSyncBackend => _cloudSyncBackend;
+
+  @override
+  CloudSyncBackend get cloudSyncBackend =>
+      _cloudSyncBackend ??= LiveCloudSyncBackend(
+        configDir: configDir,
+        client: () => _client,
+        boundClient: () => _accountGenerationBound ? _client : null,
+      );
 
   @override
   Stream<AppBridgeEvent> subscribeEvents() =>
@@ -260,6 +272,7 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   Future<void> logout() async {
     try {
       _agendaBackend?.close();
+      unawaited(_cloudSyncBackend?.deactivate());
       await _client.logout();
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
@@ -270,6 +283,7 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   Future<void> dispose() async {
     _disposed = true;
     _agendaBackend?.close();
+    unawaited(_cloudSyncBackend?.deactivate());
     await _client.dispose();
   }
 
@@ -323,6 +337,7 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
       );
       _accountGenerationBound = true;
       _agendaBackend?.bindClient(_client);
+      _cloudSyncBackend?.bindClient(_client);
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }

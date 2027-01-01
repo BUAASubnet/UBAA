@@ -7,6 +7,8 @@ import '../../common/tag.dart';
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
 import '../../shared/loading.dart' show LoadingGlyph;
 import '../../theme.dart';
+import '../cloud_sync/format.dart' show CloudSyncWeakBanner;
+import '../cloud_sync/scope.dart' show CloudSyncScope;
 import 'access.dart';
 import 'format.dart';
 import 'webview_auth_page.dart';
@@ -285,6 +287,41 @@ class _MailSetupPageState extends State<MailSetupPage> {
                       ),
                     ],
                   ),
+                ),
+              if (CloudSyncScope.maybeOf(context) case final cloudSync?)
+                ValueListenableBuilder<CloudSyncSnapshot>(
+                  valueListenable: cloudSync,
+                  builder: (context, snapshot, _) {
+                    final needsUnlock =
+                        snapshot.masterEnabled &&
+                        !snapshot.vaultUnlocked &&
+                        (snapshot.vaultIdentity != null ||
+                            (snapshot
+                                    .domains[SyncDomain.secretsVault]
+                                    ?.enabled ??
+                                false));
+                    if (snapshot.masterEnabled && !needsUnlock) {
+                      return const SizedBox.shrink();
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: CloudSyncWeakBanner(
+                        key: const ValueKey('mail-setup-cloud-sync-banner'),
+                        icon: needsUnlock
+                            ? Icons.lock_outline
+                            : Icons.cloud_sync_outlined,
+                        warning: needsUnlock,
+                        message: needsUnlock
+                            ? '检测到已同步的邮箱配置'
+                            : '北航邮箱最多支持 6 个客户端专用密码，也可开启云端同步加密漫游',
+                        actionLabel: needsUnlock ? '去解锁恢复' : '开启同步',
+                        onTap: () => CloudSyncScope.openPage(
+                          context,
+                          service: cloudSync,
+                        ),
+                      ),
+                    );
+                  },
                 ),
               // 顶部紧凑引导头
               Padding(

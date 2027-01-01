@@ -7,6 +7,8 @@ import '../../shared/feedback.dart';
 import '../../shared/layout/sub_page_scaffold.dart';
 import '../../shared/loading.dart';
 import '../../theme.dart';
+import '../cloud_sync/format.dart' show CloudSyncWeakBanner;
+import '../cloud_sync/scope.dart' show CloudSyncScope;
 import 'settings_editor.dart';
 import 'settings_models.dart';
 
@@ -212,12 +214,43 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     );
   }
 
+  Widget _cloudSyncBanner() {
+    final cloudSync = CloudSyncScope.maybeOf(context);
+    if (cloudSync == null) return const SizedBox.shrink();
+    return ValueListenableBuilder<CloudSyncSnapshot>(
+      valueListenable: cloudSync,
+      builder: (context, snapshot, _) {
+        final needsUnlock =
+            snapshot.masterEnabled &&
+            !snapshot.vaultUnlocked &&
+            (snapshot.vaultIdentity != null ||
+                (snapshot.domains[SyncDomain.secretsVault]?.enabled ?? false));
+        if (snapshot.masterEnabled && !needsUnlock) {
+          return const SizedBox.shrink();
+        }
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: CloudSyncWeakBanner(
+            key: const ValueKey('ai-settings-cloud-sync-banner'),
+            icon: needsUnlock ? Icons.lock_outline : Icons.cloud_sync_outlined,
+            warning: needsUnlock,
+            message: needsUnlock
+                ? '同步口令待解锁，解锁后可跨端恢复模型配置与密钥'
+                : '开启云端同步，端到端加密漫游模型配置与 API 密钥',
+            onTap: () => CloudSyncScope.openPage(context, service: cloudSync),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _list(List<AiModelProfile> items) {
     final theme = Theme.of(context);
     final pad = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
     return ListView(
       padding: EdgeInsets.fromLTRB(pad, 8, pad, pad),
       children: [
+        _cloudSyncBanner(),
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: Text(

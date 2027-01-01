@@ -558,6 +558,7 @@ void main() {
         'ubaa.material.v2.$key',
         'ubaa.material.v2.ai-enabled.v1.${account.id}',
         'ubaa.material.v2.mail-credential.v1.${account.id}',
+        'ubaa.material.v2.sync-rvk.v1.${account.id}',
         'ubaa.material.v2.cache-key.${account.id}',
       ]),
     );
