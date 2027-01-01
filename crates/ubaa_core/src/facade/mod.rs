@@ -207,3 +207,8 @@ pub use crate::sync::{
     FolderCursor, RemoteCursor, SyncDomain, SyncDomainSummary, SyncEvent, SyncPhase, SyncStatus,
     SyncVersion,
 };
+pub mod cloud_sync;
+pub use crate::sync::{
+    KvSyncDocument, KvSyncValue, MergeOutcome, PreparedKvPublish, SyncKvEntry, SyncStore,
+};
+pub use cloud_sync::{CloudSyncError, CloudSyncPresence};

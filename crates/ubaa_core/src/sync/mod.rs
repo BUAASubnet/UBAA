@@ -6,3 +6,10 @@ pub use crate::agenda::sync::AgendaSyncAction;
 pub use codec::{gzip_compress, gzip_decompress_bounded};
 pub use remote::{FolderLocation, ListedSyncObject, SyncRemoteError};
 pub use types::*;
+
+pub mod kv_sync;
+mod store;
+#[cfg(test)]
+mod tests;
+pub use kv_sync::{KvSyncDocument, KvSyncValue, MergeOutcome, PreparedKvPublish, SyncKvEntry};
+pub use store::SyncStore;

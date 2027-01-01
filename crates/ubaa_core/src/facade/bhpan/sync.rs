@@ -24,6 +24,26 @@ impl UbaaClient {
         policy: BhpanDupPolicy,
         editedrev: Option<&str>,
     ) -> Result<(String, String)> {
+        self.bhpan_upload_tracked(
+            parent_or_file_docid,
+            name,
+            bytes,
+            policy,
+            editedrev,
+            |_, _| Ok(()),
+        )
+        .await
+    }
+
+    pub(crate) async fn bhpan_upload_tracked(
+        &self,
+        parent_or_file_docid: &str,
+        name: &str,
+        bytes: &[u8],
+        policy: BhpanDupPolicy,
+        editedrev: Option<&str>,
+        on_begin: impl FnOnce(&str, &str) -> Result<()>,
+    ) -> Result<(String, String)> {
         if parent_or_file_docid.trim().is_empty() || bytes.len() > MAX_SYNC_MEMORY_BYTES {
             return Err(UbaaError::invalid_input("云盘目标为空或同步对象超过 1 MiB"));
         }
@@ -78,6 +98,7 @@ impl UbaaClient {
         {
             return Err(parse::invalid());
         }
+        on_begin(&docid, &rev)?;
         let original = put.clone();
         put.body = bytes.to_vec();
         let response = rt

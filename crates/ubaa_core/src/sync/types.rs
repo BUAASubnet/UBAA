@@ -12,6 +12,15 @@ pub enum SyncDomain {
 }
 
 impl SyncDomain {
+    pub const ALL: [Self; 7] = [
+        Self::Agenda,
+        Self::Preferences,
+        Self::AiMemory,
+        Self::AiHistory,
+        Self::PrivatePreferences,
+        Self::ImportedSchedules,
+        Self::SecretsVault,
+    ];
     #[must_use]
     pub const fn slug(self) -> &'static str {
         match self {
@@ -44,7 +53,9 @@ impl SyncDomain {
 }
 
 /// 字段顺序即最后写入优先的比较顺序。
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+)]
 pub struct SyncVersion {
     pub updated_at: i64,
     pub device_id: Uuid,

@@ -78,6 +78,18 @@ async fn folder(client: &UbaaClient, item: BhpanItem) -> Result<FolderCursor> {
     })
 }
 
+pub(crate) async fn personal_base(client: &UbaaClient) -> Result<String> {
+    let root = client
+        .bhpan_personal_root()
+        .await?
+        .items
+        .into_iter()
+        .next()
+        .ok_or_else(|| UbaaError::upstream_changed("个人目录缺失"))?;
+    let base = client.bhpan_convert_path(&root.handle).await?;
+    Ok(base)
+}
+
 /// 目录版本在列举前取得，避免把列举期间的写入算入已读版本。
 /// # Errors
 /// 路径无效、认证失败或目录读取不完整时失败。
@@ -102,14 +114,7 @@ pub async fn locate_folder_fast(
             _ => {}
         }
     }
-    let root = client
-        .bhpan_personal_root()
-        .await?
-        .items
-        .into_iter()
-        .next()
-        .ok_or_else(|| UbaaError::upstream_changed("个人目录缺失"))?;
-    let base = client.bhpan_convert_path(&root.handle).await?;
+    let base = personal_base(client).await?;
     let namepath = format!("{}/{}", base.trim_end_matches('/'), parts.join("/"));
     match client.bhpan_info_by_path(&namepath).await {
         Ok(info) if info.kind() == BhpanItemKind::Folder && parts.last() == Some(&info.name) => {
@@ -195,13 +200,14 @@ pub struct ListedSyncObject {
     pub size: i64,
 }
 
-fn identity(name: &str) -> Option<(&str, Uuid, u64)> {
+pub(crate) fn identity(name: &str) -> Option<(&str, Uuid, u64)> {
     let (prefix, rest) = name.split_once('_')?;
     let (stem, extension) = rest.split_once('.')?;
     match prefix {
         "key" if extension == "json" => {}
         "idx" | "chk" | "priv" | "sec" if extension == "enc" => {}
-        "pref" | "aimem" | "sched" if matches!(extension, "json" | "json.gz" | "enc") => {}
+        "pref" if extension == "json.gz" && !stem.contains('_') => {}
+        "aimem" | "sched" if matches!(extension, "json" | "json.gz" | "enc") => {}
         _ => return None,
     }
     let (device, publication) = if let Some((device, seq)) = stem.split_once('_') {
@@ -270,13 +276,33 @@ pub async fn upload_state_object(
     existing_cursor: Option<(&str, &str)>,
     force_overwrite: bool,
 ) -> Result<(String, String)> {
-    if !force_overwrite && let Some((file, rev)) = existing_cursor {
-        return Ok(client
-            .bhpan_upload_bytes_sync(file, "", bytes, BhpanDupPolicy::Fail, Some(rev))
-            .await?);
-    }
+    upload_state_object_tracked(
+        client,
+        folder_docid,
+        name,
+        bytes,
+        existing_cursor,
+        force_overwrite,
+        |_, _| Ok(()),
+    )
+    .await
+}
+
+pub(crate) async fn upload_state_object_tracked(
+    client: &UbaaClient,
+    folder_docid: &str,
+    name: &str,
+    bytes: &[u8],
+    existing_cursor: Option<(&str, &str)>,
+    force_overwrite: bool,
+    on_begin: impl FnOnce(&str, &str) -> crate::error::Result<()>,
+) -> Result<(String, String)> {
+    let (target, name, policy, base) = match existing_cursor {
+        Some((file, rev)) if !force_overwrite => (file, "", BhpanDupPolicy::Fail, Some(rev)),
+        _ => (folder_docid, name, BhpanDupPolicy::Overwrite, None),
+    };
     Ok(client
-        .bhpan_upload_bytes_sync(folder_docid, name, bytes, BhpanDupPolicy::Overwrite, None)
+        .bhpan_upload_tracked(target, name, bytes, policy, base, on_begin)
         .await?)
 }
 

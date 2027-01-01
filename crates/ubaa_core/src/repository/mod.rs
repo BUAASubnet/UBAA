@@ -161,7 +161,7 @@ impl Repository {
         self.with_sqlite_slot(|repo| f(repo.ok_or(CacheError::Unavailable)?))
     }
 
-    fn with_sqlite_slot<T>(
+    pub(crate) fn with_sqlite_slot<T>(
         &self,
         f: impl FnOnce(Option<&mut OfflineRepository>) -> CacheResult<T>,
     ) -> CacheResult<T> {

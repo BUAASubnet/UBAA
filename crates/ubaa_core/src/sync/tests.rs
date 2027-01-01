@@ -1,0 +1,215 @@
+use super::*;
+use crate::{cache::CacheError, facade::AccountFence};
+use SyncDomain::Preferences as PREF;
+use uuid::Uuid;
+const ALIAS: &str = "0123456789abcdef0123456789abcdef";
+fn fixture() -> (ubaa_test_support::TestTempDir, SyncStore) {
+    let root = ubaa_test_support::test_temp_dir("sync").unwrap();
+    let store = SyncStore::open(&root, ALIAS).unwrap();
+    (root, store)
+}
+fn folder() -> FolderCursor {
+    FolderCursor {
+        docid: "folder".into(),
+        dir_rev: "v".into(),
+    }
+}
+fn remote(doc: KvSyncDocument) -> (RemoteCursor, KvSyncDocument) {
+    (
+        RemoteCursor {
+            device_id: doc.publisher,
+            publication: 0,
+            docid: "file".into(),
+            rev: "r".into(),
+            sha256: None,
+        },
+        doc,
+    )
+}
+#[test]
+fn 退出撤销清理和开关隔离() {
+    let (root, s) = fixture();
+    assert!(SyncStore::open(&root, "../").is_err());
+    assert!(!s.master_enabled().unwrap());
+    assert_eq!(s.all_domain_summaries().unwrap().len(), 7);
+    assert!(s.all_domain_summaries().unwrap().iter().all(|d| d.enabled));
+    let id = s.device_id().unwrap();
+    s.set_master_enabled(true).unwrap();
+    s.set_domain_enabled(PREF, false).unwrap();
+    s.set_kv(PREF, "accent", None, 3).unwrap();
+    let fence = AccountFence::new(1);
+    let other = SyncStore::open_shared(&root, ALIAS, fence.clone()).unwrap();
+    s.deactivate().unwrap();
+    assert_eq!(other.list_kv(PREF), Err(CacheError::Inactive));
+    s.activate().unwrap();
+    assert!(!other.domain_enabled(PREF).unwrap());
+    fence.revoke();
+    assert_eq!(other.activate(), Err(CacheError::Superseded));
+    s.clear_local_data().unwrap();
+    assert_eq!(s.device_id().unwrap(), id);
+    assert!(!s.master_enabled().unwrap());
+    assert_eq!(s.list_kv(PREF).unwrap(), Vec::<SyncKvEntry>::new());
+    assert!(s.prepare_kv_publish(PREF, 10).unwrap().is_none());
+}
+#[test]
+fn 导入只补缺且云端优先并保留发布期间重置() {
+    let (_a, s) = fixture();
+    let (_b, t) = fixture();
+    s.set_kv(PREF, "home_shortcuts", None, 4).unwrap();
+    s.import_legacy_preferences(
+        vec![
+            ("accent".into(), "1".into()),
+            ("home_shortcuts".into(), "[]".into()),
+        ],
+        10,
+    )
+    .unwrap();
+    s.import_legacy_preferences(vec![("ignored".into(), "1".into())], 20)
+        .unwrap();
+    assert_eq!(s.list_kv(PREF).unwrap().len(), 2);
+    t.set_kv(PREF, "accent", Some("2".into()), 3).unwrap();
+    let doc = t.prepare_kv_publish(PREF, 5).unwrap().unwrap().document;
+    let result = s
+        .merge_remote_kv_documents(PREF, vec![remote(doc)], folder(), 2, 30)
+        .unwrap();
+    assert_eq!((result.changed_count, result.pending_count), (1, 1));
+    assert_eq!(
+        s.get_kv(PREF, "accent")
+            .unwrap()
+            .unwrap()
+            .value_json
+            .as_deref(),
+        Some("2")
+    );
+    let p = s.prepare_kv_publish(PREF, 31).unwrap().unwrap();
+    assert!(p.document.entries["home_shortcuts"].value.is_none());
+    s.set_kv(PREF, "home_shortcuts", Some("[]".into()), 2)
+        .unwrap();
+    s.confirm_kv_publish(PREF, "file", "v", &p.sha256, &p.versions, 32)
+        .unwrap();
+    assert_eq!(s.domain_summary(PREF).unwrap().pending_count, 1);
+    assert_eq!(
+        s.get_kv(PREF, "home_shortcuts")
+            .unwrap()
+            .unwrap()
+            .version
+            .updated_at,
+        5
+    );
+}
+#[test]
+fn 冲突撤销整批正文和游标() {
+    let (_root, s) = fixture();
+    s.set_kv(PREF, "z", Some("1".into()), 3).unwrap();
+    let mut doc = s.prepare_kv_publish(PREF, 5).unwrap().unwrap().document;
+    let e = doc.entries.get_mut("z").unwrap();
+    e.value = Some(2.into());
+    let first = e.clone();
+    doc.entries.insert("a".into(), first);
+    assert_eq!(
+        s.merge_remote_kv_documents(PREF, vec![remote(doc)], folder(), 3, 10),
+        Err(CacheError::Corrupt)
+    );
+    assert_eq!(s.list_kv(PREF).unwrap().len(), 1);
+    assert_eq!(s.domain_summary(PREF).unwrap().last_synced_at, None);
+    assert!(s.folder_cursor(PREF).unwrap().is_none());
+}
+#[test]
+fn 凭据与探测结果禁止入库且主题须本机同意() {
+    let (_r, s) = fixture();
+    for (key, value) in [
+        ("apiKey", "1"),
+        ("x.password", "1"),
+        ("ai_template.test", r#"{"x":[{"api_key":"sample"}]}"#),
+        ("ai_template.test", r#"{"probe":{}}"#),
+        ("ai_template.test", r#"{"consentConfirmed":true}"#),
+    ] {
+        assert!(s.set_kv(PREF, key, Some(value.into()), 2).is_err());
+    }
+    s.set_kv(PREF, "theme", Some("1".into()), 2).unwrap();
+    assert!(s.prepare_kv_publish(PREF, 3).unwrap().is_none());
+    s.set_kv(PREF, "sync_theme_mode", Some("true".into()), 4)
+        .unwrap();
+    let p = s.prepare_kv_publish(PREF, 5).unwrap().unwrap();
+    assert!(p.document.entries.contains_key("theme"));
+    assert!(KvSyncDocument::decode(&p.bytes, PREF, Uuid::new_v4()).is_err());
+    let doc = KvSyncDocument::decode(&p.bytes, PREF, s.device_id().unwrap()).unwrap();
+    let (_t, target) = fixture();
+    target
+        .merge_remote_kv_documents(PREF, vec![remote(doc)], folder(), 0, 6)
+        .unwrap();
+    assert!(target.get_kv(PREF, "theme").unwrap().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn 私有目录文件权限和旁路链接检查() {
+    use std::{
+        fs,
+        os::unix::fs::{PermissionsExt, symlink},
+    };
+    let (root, store) = fixture();
+    let dir = root.join("sync");
+    let db = dir.join(format!("{ALIAS}.sqlite"));
+    assert_eq!(
+        fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        fs::metadata(&db).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    drop(store);
+    symlink(&db, dir.join(format!("{ALIAS}.sqlite-wal"))).unwrap();
+    assert!(SyncStore::open(&root, ALIAS).is_err());
+}
+
+#[test]
+fn 导入回滚后可以重新导入并拒收含凭据的远端文档() {
+    let (_root, s) = fixture();
+    assert!(
+        s.import_legacy_preferences(
+            vec![
+                ("accent".into(), "1".into()),
+                ("password".into(), "1".into())
+            ],
+            3
+        )
+        .is_err()
+    );
+    assert!(s.get_kv(PREF, "accent").unwrap().is_none());
+    s.import_legacy_preferences(vec![("accent".into(), "2".into())], 4)
+        .unwrap();
+    let mut doc = s.prepare_kv_publish(PREF, 5).unwrap().unwrap().document;
+    let entry = doc.entries.get_mut("accent").unwrap();
+    assert_eq!(entry.updated_at, 0);
+    entry.value = Some(serde_json::json!({"nested":{"apiKey":"sample"}}));
+    let bytes = gzip_compress(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    assert!(KvSyncDocument::decode(&bytes, PREF, doc.publisher).is_err());
+    assert!(
+        s.merge_remote_kv_documents(PREF, vec![remote(doc)], folder(), 0, 6)
+            .is_err()
+    );
+    assert_eq!(
+        s.get_kv(PREF, "accent")
+            .unwrap()
+            .unwrap()
+            .value_json
+            .as_deref(),
+        Some("2")
+    );
+}
+#[test]
+fn 缺值不当作重置且解压和传输均有限额() {
+    let id = Uuid::new_v4();
+    let wire = serde_json::json!({"schema":1,"domain":"preferences","publisher":id,
+        "entries":{"accent":{"device_id":id,"updated_at":1,"sequence":1}}});
+    let bytes = gzip_compress(&serde_json::to_vec(&wire).unwrap()).unwrap();
+    assert!(KvSyncDocument::decode(&bytes, PREF, id).is_err());
+    let big = gzip_compress(&vec![b' '; 2 * 1024 * 1024 + 1]).unwrap();
+    assert!(KvSyncDocument::decode(&big, PREF, id).is_err());
+    assert_eq!(
+        KvSyncDocument::decode(&vec![0; 1024 * 1024], PREF, id),
+        Err(CacheError::Capacity)
+    );
+}

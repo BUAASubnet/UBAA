@@ -639,3 +639,5 @@ async fn 共享目录逐级创建并核对中间目录未知回执() {
     assert_eq!(folder.dir_rev, "rev");
     f.finish();
 }
+
+mod preferences;
