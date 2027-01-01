@@ -192,6 +192,49 @@ Future<ReadResult<IhomeAppeal>> bridgeSetIhomeReaction(
   return bridgeReadResult(data, meta);
 }
 
+/// 发起诉求携带读取配置时的路线；回执路线不一致时视为结果未知且不重发。
+Future<ReadResult<void>> bridgeCreateIhomeAppeal(
+  rust.BridgeClient client,
+  IhomeCreateAppealRequest request,
+  ConnectionMode expectedRoute,
+) async {
+  final meta = await client.ihomeCreateAppeal(
+    request: request,
+    expectedRoute: expectedRoute,
+  );
+  final route = meta.route;
+  if (route != expectedRoute) {
+    throw BackendException(
+      UbaaErrorCode.outcomeUnknown,
+      resolvedRoute: route,
+      retryable: false,
+    );
+  }
+  return bridgeReadResult<void>(null, meta);
+}
+
+/// 提交评价携带读取待评价部门时的路线；回执路线不一致时视为结果未知且不重发。
+Future<ReadResult<IhomePendingEvaluationDepartment?>>
+bridgeSubmitIhomeEvaluation(
+  rust.BridgeClient client,
+  IhomeSubmitEvaluationRequest request,
+  ConnectionMode expectedRoute,
+) async {
+  final (data, meta) = await client.ihomeSubmitEvaluation(
+    request: request,
+    expectedRoute: expectedRoute,
+  );
+  final route = meta.route;
+  if (route != expectedRoute) {
+    throw BackendException(
+      UbaaErrorCode.outcomeUnknown,
+      resolvedRoute: route,
+      retryable: false,
+    );
+  }
+  return bridgeReadResult(data, meta);
+}
+
 final class LiveIhomeService implements IhomeService {
   const LiveIhomeService(this._client);
 
@@ -256,4 +299,22 @@ final class LiveIhomeService implements IhomeService {
   ) => _call(
     () => bridgeSetIhomeReaction(_client, id, reaction, enabled, expectedRoute),
   );
+
+  @override
+  Future<ReadResult<void>> createAppeal(
+    IhomeCreateAppealRequest request,
+    ConnectionMode expectedRoute,
+  ) => _call(() => bridgeCreateIhomeAppeal(_client, request, expectedRoute));
+
+  @override
+  Future<ReadResult<IhomePendingEvaluationDepartment?>>
+  waitEvaluationDepartment(int appealId) =>
+      _read(() => _client.ihomeWaitEvaluationDepartment(appealId: appealId));
+
+  @override
+  Future<ReadResult<IhomePendingEvaluationDepartment?>> submitEvaluation(
+    IhomeSubmitEvaluationRequest request,
+    ConnectionMode expectedRoute,
+  ) =>
+      _call(() => bridgeSubmitIhomeEvaluation(_client, request, expectedRoute));
 }

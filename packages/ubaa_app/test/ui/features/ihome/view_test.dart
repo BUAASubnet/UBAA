@@ -11,6 +11,8 @@ import 'package:ubaa_app/src/ui/features/ihome/view.dart';
 IhomeAppeal appeal(
   int id, {
   String content = '测试诉求',
+  bool isMine = false,
+  bool canEvaluate = false,
   bool followed = false,
   bool supported = false,
   List<IhomeReply> replies = const [
@@ -24,7 +26,8 @@ IhomeAppeal appeal(
   category: '校园服务',
   publishedAt: '2026-10-25',
   departments: const ['服务中心'],
-  isMine: false,
+  isMine: isMine,
+  canEvaluate: canEvaluate,
   isFollowed: followed,
   isSupported: supported,
   followCount: 1,
@@ -55,11 +58,26 @@ class Service implements IhomeService {
   Future<ReadResult<IhomePage>> Function(IhomeQuery)? load;
   Future<ReadResult<IhomeConfig>> Function()? loadConfig;
   Future<ReadResult<void>> Function()? onAcceptAgreement;
+  Future<ReadResult<void>> Function(
+    IhomeCreateAppealRequest request,
+    ConnectionMode expectedRoute,
+  )?
+  onCreateAppeal;
+  Future<ReadResult<IhomePendingEvaluationDepartment?>> Function(int appealId)?
+  onWaitEvaluationDepartment;
+  Future<ReadResult<IhomePendingEvaluationDepartment?>> Function(
+    IhomeSubmitEvaluationRequest request,
+    ConnectionMode expectedRoute,
+  )?
+  onSubmitEvaluation;
   int detailCalls = 0;
   int agreeCalls = 0;
   int configCalls = 0;
   IhomeAppeal? detailValue;
   final writes = <(int, IhomeReaction, bool, ConnectionMode)>[];
+  final createCalls = <(IhomeCreateAppealRequest, ConnectionMode)>[];
+  final waitEvaluationCalls = <int>[];
+  final evaluationCalls = <(IhomeSubmitEvaluationRequest, ConnectionMode)>[];
   bool failWrite = false;
   ConnectionMode? responseRoute;
   @override
@@ -87,7 +105,14 @@ class Service implements IhomeService {
           data: IhomeConfig(
             supportEnabled: true,
             supportLabel: '支持',
-            categories: [IhomeCategory(id: 7, name: '生活服务')],
+            appealTitle: '我要提诉求',
+            appealPrompt: '请描述具体问题',
+            openToUsersEnabled: true,
+            anonymousEnabled: true,
+            distributionDepartment: '接诉中心',
+            categories: [
+              IhomeCategory(id: 7, name: '生活服务', desc: '宿管、餐饮、校园卡等'),
+            ],
           ),
           resolvedRoute: ConnectionMode.webVpn,
         );
@@ -150,6 +175,49 @@ class Service implements IhomeService {
         supported: reaction == IhomeReaction.support && enabled,
       ),
       resolvedRoute: responseRoute ?? route,
+    );
+  }
+
+  @override
+  Future<ReadResult<void>> createAppeal(
+    IhomeCreateAppealRequest request,
+    ConnectionMode expectedRoute,
+  ) async {
+    createCalls.add((request, expectedRoute));
+    if (onCreateAppeal case final handler?) {
+      return handler(request, expectedRoute);
+    }
+    return ReadResult<void>(
+      data: null,
+      resolvedRoute: responseRoute ?? expectedRoute,
+    );
+  }
+
+  @override
+  Future<ReadResult<IhomePendingEvaluationDepartment?>>
+  waitEvaluationDepartment(int appealId) async {
+    waitEvaluationCalls.add(appealId);
+    if (onWaitEvaluationDepartment case final handler?) {
+      return handler(appealId);
+    }
+    return const ReadResult(
+      data: IhomePendingEvaluationDepartment(code: 'dept_a', name: '后勤服务中心'),
+      resolvedRoute: ConnectionMode.webVpn,
+    );
+  }
+
+  @override
+  Future<ReadResult<IhomePendingEvaluationDepartment?>> submitEvaluation(
+    IhomeSubmitEvaluationRequest request,
+    ConnectionMode expectedRoute,
+  ) async {
+    evaluationCalls.add((request, expectedRoute));
+    if (onSubmitEvaluation case final handler?) {
+      return handler(request, expectedRoute);
+    }
+    return ReadResult(
+      data: null,
+      resolvedRoute: responseRoute ?? expectedRoute,
     );
   }
 }
@@ -615,7 +683,12 @@ void main() {
           data: IhomeConfig(
             supportEnabled: true,
             supportLabel: '支持',
-            categories: [IhomeCategory(id: 7, name: '生活服务')],
+            appealTitle: '我要提诉求',
+            appealPrompt: '请描述具体问题',
+            openToUsersEnabled: false,
+            anonymousEnabled: false,
+            distributionDepartment: '接诉中心',
+            categories: [IhomeCategory(id: 7, name: '生活服务', desc: '宿管、餐饮等')],
           ),
           resolvedRoute: ConnectionMode.webVpn,
         );
@@ -665,6 +738,11 @@ void main() {
           data: IhomeConfig(
             supportEnabled: true,
             supportLabel: '支持',
+            appealTitle: '我要提诉求',
+            appealPrompt: '请描述具体问题',
+            openToUsersEnabled: false,
+            anonymousEnabled: false,
+            distributionDepartment: null,
             categories: [],
           ),
           resolvedRoute: ConnectionMode.webVpn,
@@ -709,7 +787,12 @@ void main() {
           data: IhomeConfig(
             supportEnabled: true,
             supportLabel: '支持',
-            categories: [IhomeCategory(id: 7, name: '生活服务')],
+            appealTitle: '我要提诉求',
+            appealPrompt: '请描述具体问题',
+            openToUsersEnabled: false,
+            anonymousEnabled: false,
+            distributionDepartment: '接诉中心',
+            categories: [IhomeCategory(id: 7, name: '生活服务', desc: '宿管、餐饮等')],
           ),
           resolvedRoute: ConnectionMode.webVpn,
         );
@@ -724,6 +807,401 @@ void main() {
     expect(service.configCalls, 2);
     expect(find.text('恢复后的诉求'), findsOneWidget);
     expect(find.text('全部分类'), findsOneWidget);
+  });
+
+  testWidgets('提诉求入口受默认受理部门、分类与连接状态门控', (tester) async {
+    final noDept = Service()
+      ..loadConfig = () async => const ReadResult(
+        data: IhomeConfig(
+          supportEnabled: false,
+          supportLabel: '支持',
+          appealTitle: '我要提诉求',
+          appealPrompt: '请描述',
+          openToUsersEnabled: false,
+          anonymousEnabled: false,
+          distributionDepartment: null,
+          categories: [IhomeCategory(id: 7, name: '生活服务', desc: '')],
+        ),
+        resolvedRoute: ConnectionMode.webVpn,
+      );
+    await mount(tester, noDept);
+    expect(find.byKey(const ValueKey('ihome-create')), findsNothing);
+
+    final noCategory = Service()
+      ..loadConfig = () async => const ReadResult(
+        data: IhomeConfig(
+          supportEnabled: false,
+          supportLabel: '支持',
+          appealTitle: '我要提诉求',
+          appealPrompt: '请描述',
+          openToUsersEnabled: false,
+          anonymousEnabled: false,
+          distributionDepartment: '接诉中心',
+          categories: [],
+        ),
+        resolvedRoute: ConnectionMode.webVpn,
+      );
+    await mount(tester, noCategory);
+    expect(find.byKey(const ValueKey('ihome-create')), findsNothing);
+
+    final ready = Service();
+    await mount(tester, ready);
+    final createFinder = find.byKey(const ValueKey('ihome-create'));
+    expect(createFinder, findsOneWidget);
+    final button = tester.widget<FloatingActionButton>(createFinder);
+    expect(button.onPressed, isNotNull);
+    expect(button.tooltip, '我要提诉求');
+  });
+
+  testWidgets('提诉求按配置控制开关、校验空内容、确认后单次提交并切换至我的诉求', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1000, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final service = Service()
+      ..loadConfig = () async => const ReadResult(
+        data: IhomeConfig(
+          supportEnabled: true,
+          supportLabel: '支持',
+          appealTitle: '我要提诉求',
+          appealPrompt: '请输入诉求详情',
+          openToUsersEnabled: true,
+          anonymousEnabled: true,
+          distributionDepartment: '接诉中心',
+          categories: [
+            IhomeCategory(id: 7, name: '生活服务', desc: '宿管、餐饮、校园卡等'),
+            IhomeCategory(id: 8, name: '教学科研', desc: '课程与教务问题'),
+          ],
+        ),
+        resolvedRoute: ConnectionMode.direct,
+      );
+    await mount(tester, service);
+    await tester.tap(find.byKey(const ValueKey('ihome-create')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('我要提诉求'), findsOneWidget);
+    expect(find.text('宿管、餐饮、校园卡等'), findsOneWidget);
+    expect(find.text('公开，其他同学可见'), findsOneWidget);
+    expect(find.text('诉求将会被审核，审核通过后显示该诉求（一天限用一次）'), findsOneWidget);
+
+    await tester.tap(find.text('提交诉求'));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入诉求内容'), findsOneWidget);
+    expect(service.createCalls, isEmpty);
+
+    await tester.tap(find.text('教学科研'));
+    await tester.pumpAndSettle();
+    expect(find.text('课程与教务问题'), findsOneWidget);
+
+    await tester.enterText(
+      find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == '请输入诉求详情',
+      ),
+      '  希望延长自习室开放时间  ',
+    );
+    await Scrollable.ensureVisible(
+      tester.element(find.text('公开可见')),
+      alignment: 0.5,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('公开可见'));
+    await tester.pumpAndSettle();
+    await Scrollable.ensureVisible(
+      tester.element(find.text('匿名发布')),
+      alignment: 0.5,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('匿名发布'));
+    await tester.pumpAndSettle();
+    expect(find.text('仅自己可见'), findsOneWidget);
+
+    await tester.tap(find.text('提交诉求'));
+    await tester.pumpAndSettle();
+    expect(find.text('确认提交诉求'), findsOneWidget);
+    expect(find.textContaining('分类：教学科研'), findsOneWidget);
+    expect(find.textContaining('可见性：仅自己可见'), findsOneWidget);
+    expect(find.textContaining('匿名：是'), findsOneWidget);
+
+    await tester.tap(find.text('提交'));
+    await tester.pumpAndSettle();
+
+    expect(service.createCalls, [
+      (
+        const IhomeCreateAppealRequest(
+          categoryId: 8,
+          content: '希望延长自习室开放时间',
+          publicVisible: false,
+          anonymous: true,
+        ),
+        ConnectionMode.direct,
+      ),
+    ]);
+    expect(service.queries.last.scope, IhomeScope.mine);
+  });
+
+  testWidgets('提诉求隐藏未开启开关且结果未知时锁定表单并返回核对', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1000, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final service = Service()
+      ..onCreateAppeal = (_, _) async {
+        throw const UiError(
+          code: UbaaErrorCode.outcomeUnknown,
+          title: '结果未知',
+          message: '提交结果未确认',
+        );
+      }
+      ..loadConfig = () async => const ReadResult(
+        data: IhomeConfig(
+          supportEnabled: true,
+          supportLabel: '支持',
+          appealTitle: '我要提诉求',
+          appealPrompt: '请输入诉求',
+          openToUsersEnabled: false,
+          anonymousEnabled: false,
+          distributionDepartment: '接诉中心',
+          categories: [IhomeCategory(id: 7, name: '生活服务', desc: '')],
+        ),
+        resolvedRoute: ConnectionMode.webVpn,
+      );
+    await mount(tester, service);
+    await tester.tap(find.byKey(const ValueKey('ihome-create')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('公开可见'), findsNothing);
+    expect(find.text('匿名发布'), findsNothing);
+
+    await tester.enterText(
+      find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == '请输入诉求',
+      ),
+      '测试内容',
+    );
+    await tester.tap(find.text('提交诉求'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交'));
+    await tester.pumpAndSettle();
+
+    expect(service.createCalls, hasLength(1));
+    expect(find.text('诉求提交结果未确认，请勿重复提交，返回「我的诉求」核对。'), findsOneWidget);
+    expect(find.text('返回列表核对'), findsOneWidget);
+
+    await tester.tap(find.text('返回列表核对'));
+    await tester.pumpAndSettle();
+    expect(service.queries.last.scope, IhomeScope.mine);
+  });
+
+  testWidgets('提诉求非未知错误保留表单可修改重试', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1000, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var fail = true;
+    final service = Service()
+      ..onCreateAppeal = (_, _) async {
+        if (fail) {
+          fail = false;
+          throw const UiError(
+            code: UbaaErrorCode.businessRejected,
+            title: '提交被拒绝',
+            message: '今日匿名次数已用完',
+          );
+        }
+        return const ReadResult<void>(
+          data: null,
+          resolvedRoute: ConnectionMode.webVpn,
+        );
+      };
+    await mount(tester, service);
+    await tester.tap(find.byKey(const ValueKey('ihome-create')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == '请描述具体问题',
+      ),
+      '测试诉求',
+    );
+    await tester.tap(find.text('提交诉求'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('今日匿名次数已用完'), findsOneWidget);
+    expect(find.text('提交诉求'), findsOneWidget);
+    await tester.tap(find.text('提交诉求'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交'));
+    await tester.pumpAndSettle();
+    expect(service.createCalls, hasLength(2));
+    expect(service.queries.last.scope, IhomeScope.mine);
+  });
+
+  testWidgets('去评价按钮仅在我的诉求且可评价时显示，支持多部门连续评价后刷新', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1000, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var step = 0;
+    final service = Service()
+      ..onWaitEvaluationDepartment = (_) async {
+        return const ReadResult(
+          data: IhomePendingEvaluationDepartment(code: 'dept_a', name: '部门甲'),
+          resolvedRoute: ConnectionMode.direct,
+        );
+      }
+      ..onSubmitEvaluation = (_, route) async {
+        step++;
+        return ReadResult(
+          data: step == 1
+              ? const IhomePendingEvaluationDepartment(
+                  code: 'dept_b',
+                  name: '部门乙',
+                )
+              : null,
+          resolvedRoute: route,
+        );
+      }
+      ..load = (q) async => ReadResult(
+        data: IhomePage(
+          entries: [
+            IhomeEntry(
+              appeal: appeal(
+                42,
+                content: '报修反馈',
+                isMine: q.scope == IhomeScope.mine,
+                canEvaluate: true,
+              ),
+              evaluation: null,
+            ),
+          ],
+          page: 1,
+          lastPage: 1,
+          total: 1,
+        ),
+        resolvedRoute: ConnectionMode.webVpn,
+      );
+    await mount(tester, service);
+    expect(find.text('去评价'), findsNothing);
+
+    await tester.tap(find.text('我的诉求'));
+    await tester.pumpAndSettle();
+    final queriesBefore = service.queries.length;
+    await tester.tap(find.text('去评价'));
+    await tester.pumpAndSettle();
+
+    expect(service.waitEvaluationCalls, [42]);
+    expect(find.text('部门甲'), findsOneWidget);
+    await tester.tap(find.byTooltip('响应时间 5 星'));
+    await tester.tap(find.byTooltip('回复满意度 4 星'));
+    await tester.tap(find.byTooltip('问题解决程度 5 星'));
+    await tester.enterText(
+      find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == '请输入评价内容（选填）',
+      ),
+      '响应及时',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交评价'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('已完成对「部门甲」的评价'), findsOneWidget);
+    expect(find.text('部门乙'), findsOneWidget);
+    await tester.tap(find.byTooltip('响应时间 3 星'));
+    await tester.tap(find.byTooltip('回复满意度 4 星'));
+    await tester.tap(find.byTooltip('问题解决程度 4 星'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交评价'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交'));
+    await tester.pumpAndSettle();
+
+    expect(service.evaluationCalls, [
+      (
+        const IhomeSubmitEvaluationRequest(
+          appealId: 42,
+          departmentCode: 'dept_a',
+          speed: 5,
+          satisfaction: 4,
+          degree: 5,
+          content: '响应及时',
+        ),
+        ConnectionMode.direct,
+      ),
+      (
+        const IhomeSubmitEvaluationRequest(
+          appealId: 42,
+          departmentCode: 'dept_b',
+          speed: 3,
+          satisfaction: 4,
+          degree: 4,
+          content: '',
+        ),
+        ConnectionMode.direct,
+      ),
+    ]);
+    expect(service.queries.length, queriesBefore + 1);
+  });
+
+  testWidgets('评价页在已完成评价和结果未知时提供返回刷新', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1000, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var alreadyDone = true;
+    final service = Service()
+      ..onWaitEvaluationDepartment = (_) async {
+        return ReadResult(
+          data: alreadyDone
+              ? null
+              : const IhomePendingEvaluationDepartment(
+                  code: 'dept_a',
+                  name: '部门甲',
+                ),
+          resolvedRoute: ConnectionMode.webVpn,
+        );
+      }
+      ..onSubmitEvaluation = (_, _) async {
+        throw const UiError(
+          code: UbaaErrorCode.outcomeUnknown,
+          title: '结果未知',
+          message: '评价结果未确认',
+        );
+      }
+      ..load = (q) async => ReadResult(
+        data: IhomePage(
+          entries: [
+            IhomeEntry(
+              appeal: appeal(42, isMine: true, canEvaluate: true),
+              evaluation: null,
+            ),
+          ],
+          page: 1,
+          lastPage: 1,
+          total: 1,
+        ),
+        resolvedRoute: ConnectionMode.webVpn,
+      );
+    await mount(tester, service);
+    await tester.tap(find.text('我的诉求'));
+    await tester.pumpAndSettle();
+    final queriesBefore = service.queries.length;
+
+    await tester.tap(find.text('去评价'));
+    await tester.pumpAndSettle();
+    expect(find.text('该诉求已完成评价'), findsOneWidget);
+    await tester.tap(find.text('返回并刷新'));
+    await tester.pumpAndSettle();
+    expect(service.queries.length, queriesBefore + 1);
+
+    alreadyDone = false;
+    await tester.tap(find.text('去评价'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('响应时间 5 星'));
+    await tester.tap(find.byTooltip('回复满意度 5 星'));
+    await tester.tap(find.byTooltip('问题解决程度 5 星'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交评价'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交'));
+    await tester.pumpAndSettle();
+    expect(find.text('评价提交结果未确认，请返回列表刷新核对，勿重复提交。'), findsOneWidget);
+    await tester.tap(find.text('返回并刷新'));
+    await tester.pumpAndSettle();
+    expect(service.queries.length, queriesBefore + 2);
   });
 }
 

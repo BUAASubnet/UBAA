@@ -5,7 +5,8 @@ use super::types::Operation;
 use super::{RoutedResult, UbaaClient};
 use crate::auth::tree::SubsystemKind;
 use crate::domain::{
-    ConnectionMode, IhomeAppeal, IhomeConfig, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction,
+    ConnectionMode, IhomeAppeal, IhomeConfig, IhomeCreateAppealRequest, IhomeNotice, IhomePage,
+    IhomePendingEvaluationDepartment, IhomeQuery, IhomeReaction, IhomeSubmitEvaluationRequest,
     ReadonlyFeature,
 };
 use crate::error::{Result, UbaaError};
@@ -24,6 +25,17 @@ const DOMAIN: &str = "ihome";
 struct IhomeReadScope {
     memory: MemoryReadGeneration,
     routing: u64,
+}
+
+fn write_spec() -> WriteCommandSpec<'static> {
+    WriteCommandSpec {
+        target: RouteTarget::Feature(ReadonlyFeature::Ihome),
+        subsystem: Some(SubsystemKind::Ihome),
+        impacts: Vec::new(),
+        extra_queries: Vec::new(),
+        singleflight_domains: &[DOMAIN],
+        resource_name: DOMAIN,
+    }
 }
 
 impl UbaaClient {
@@ -169,24 +181,60 @@ impl UbaaClient {
         );
         self.finish_routed(route, result)
     }
-    /// 用户在阅读《用户须知》并显式点击同意后提交一次 `POST /api/user_agree`，发后不自动重试。
-    pub async fn ihome_accept_agreement(&self) -> RoutedResult<()> {
-        self.execute_command_write(
-            WriteCommandSpec {
-                target: RouteTarget::Feature(ReadonlyFeature::Ihome),
-                subsystem: Some(SubsystemKind::Ihome),
-                impacts: Vec::new(),
-                extra_queries: Vec::new(),
-                singleflight_domains: &["ihome"],
-                resource_name: "ihome",
-            },
-            move |rt| {
-                Box::pin(async move {
-                    rt.begin_non_idempotent_operation();
-                    ihome::accept_agreement(rt).await
-                })
+    /// 在确认的路线提交一次新诉求。
+    pub async fn ihome_create_appeal(
+        &self,
+        request: IhomeCreateAppealRequest,
+        expected_route: ConnectionMode,
+    ) -> RoutedResult<()> {
+        self.execute_command_write_if_route_matches(write_spec(), expected_route, move |rt| {
+            let request = request.clone();
+            Box::pin(async move {
+                rt.begin_non_idempotent_operation();
+                ihome::create_appeal(rt, &request).await
+            })
+        })
+        .await
+    }
+
+    /// 查询这条诉求的下一个待评价部门。
+    pub async fn ihome_wait_evaluation_department(
+        &self,
+        appeal_id: i64,
+    ) -> RoutedResult<Option<IhomePendingEvaluationDepartment>> {
+        self.ihome_shared_read(
+            &format!("wait_department:{appeal_id}"),
+            move |_, mut runtime, _| async move {
+                ihome::get_wait_evaluation_department(&mut runtime, appeal_id).await
             },
         )
+        .await
+    }
+
+    /// 提交一次评价，成功后尝试获取下一个待评价部门。
+    pub async fn ihome_submit_evaluation(
+        &self,
+        request: IhomeSubmitEvaluationRequest,
+        expected_route: ConnectionMode,
+    ) -> RoutedResult<Option<IhomePendingEvaluationDepartment>> {
+        self.execute_command_write_if_route_matches(write_spec(), expected_route, move |rt| {
+            let request = request.clone();
+            Box::pin(async move {
+                rt.begin_non_idempotent_operation();
+                ihome::submit_evaluation(rt, &request).await
+            })
+        })
+        .await
+    }
+
+    /// 用户在阅读《用户须知》并显式点击同意后提交一次 `POST /api/user_agree`，发后不自动重试。
+    pub async fn ihome_accept_agreement(&self) -> RoutedResult<()> {
+        self.execute_command_write(write_spec(), move |rt| {
+            Box::pin(async move {
+                rt.begin_non_idempotent_operation();
+                ihome::accept_agreement(rt).await
+            })
+        })
         .await
     }
     /// 用户确认后通过 `CommandExecutor` 提交一次并回读目标状态（`&self`）；结果未知语义已移除，POST 后不重试。
@@ -197,23 +245,12 @@ impl UbaaClient {
         enabled: bool,
         expected_route: ConnectionMode,
     ) -> RoutedResult<IhomeAppeal> {
-        self.execute_command_write_if_route_matches(
-            WriteCommandSpec {
-                target: RouteTarget::Feature(ReadonlyFeature::Ihome),
-                subsystem: Some(SubsystemKind::Ihome),
-                impacts: Vec::new(),
-                extra_queries: Vec::new(),
-                singleflight_domains: &["ihome"],
-                resource_name: "ihome",
-            },
-            expected_route,
-            move |rt| {
-                Box::pin(async move {
-                    rt.begin_non_idempotent_operation();
-                    ihome::set_reaction(rt, id, reaction, enabled).await
-                })
-            },
-        )
+        self.execute_command_write_if_route_matches(write_spec(), expected_route, move |rt| {
+            Box::pin(async move {
+                rt.begin_non_idempotent_operation();
+                ihome::set_reaction(rt, id, reaction, enabled).await
+            })
+        })
         .await
     }
 }

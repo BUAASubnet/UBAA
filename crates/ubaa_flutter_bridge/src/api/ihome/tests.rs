@@ -1,6 +1,6 @@
 use super::BridgeClient;
 use crate::api::client::BridgeErrorCode;
-use crate::api::mirrors::IhomeReaction;
+use crate::api::mirrors::{IhomeCreateAppealRequest, IhomeReaction, IhomeSubmitEvaluationRequest};
 use ubaa_core::facade::UbaaClient;
 use ubaa_core::facade::testing::{FileSessionStore, MockTransport, TestProbe};
 use ubaa_test_support::test_temp_dir;
@@ -26,13 +26,38 @@ async fn 原路线已变化时发送前拒绝且保留实际路线() {
             )
             .unwrap(),
         );
-        let error = client
-            .ihome_set_reaction(42, IhomeReaction::Follow, true, expected)
-            .await
-            .unwrap_err();
-        assert_eq!(error.code, BridgeErrorCode::InvalidInput);
-        assert_eq!(error.resolved_route, Some(actual));
-        assert!(!error.retryable);
+        let appeal = IhomeCreateAppealRequest {
+            category_id: 1,
+            content: "维修".into(),
+            public_visible: true,
+            anonymous: false,
+        };
+        let evaluation = IhomeSubmitEvaluationRequest {
+            appeal_id: 42,
+            department_code: "A".into(),
+            speed: 5,
+            satisfaction: 4,
+            degree: 3,
+            content: String::new(),
+        };
+        for error in [
+            client
+                .ihome_set_reaction(42, IhomeReaction::Follow, true, expected)
+                .await
+                .unwrap_err(),
+            client
+                .ihome_create_appeal(appeal, expected)
+                .await
+                .unwrap_err(),
+            client
+                .ihome_submit_evaluation(evaluation, expected)
+                .await
+                .unwrap_err(),
+        ] {
+            assert_eq!(error.code, BridgeErrorCode::InvalidInput);
+            assert_eq!(error.resolved_route, Some(actual));
+            assert!(!error.retryable);
+        }
         assert_eq!(
             transport.requests().unwrap(),
             [] as [ubaa_core::facade::testing::HttpRequest; 0]

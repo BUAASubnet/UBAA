@@ -388,6 +388,11 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   Future<(IhomeConfig, BridgeReadMeta)> ihomeConfig();
 
+  Future<BridgeReadMeta> ihomeCreateAppeal({
+    required IhomeCreateAppealRequest request,
+    required ConnectionMode expectedRoute,
+  });
+
   Future<(IhomeAppeal, BridgeReadMeta)> ihomeDetail({
     required PlatformInt64 id,
     required bool mine,
@@ -407,6 +412,15 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required bool enabled,
     required ConnectionMode expectedRoute,
   });
+
+  Future<(IhomePendingEvaluationDepartment?, BridgeReadMeta)>
+  ihomeSubmitEvaluation({
+    required IhomeSubmitEvaluationRequest request,
+    required ConnectionMode expectedRoute,
+  });
+
+  Future<(IhomePendingEvaluationDepartment?, BridgeReadMeta)>
+  ihomeWaitEvaluationDepartment({required PlatformInt64 appealId});
 
   Future<(JudgeAssignmentDetail, BridgeReadMeta)?> judgeAssignment({
     required JudgeAssignmentKey key,

@@ -235,6 +235,28 @@ final class _Ihome implements IhomeService {
     DiagnosticOperation.ihomeReaction,
     () => service.setReaction(id, reaction, enabled, expectedRoute),
   );
+  @override
+  Future<ReadResult<void>> createAppeal(
+    IhomeCreateAppealRequest request,
+    ConnectionMode expectedRoute,
+  ) => scope.write(
+    DiagnosticOperation.ihomeCreate,
+    () => service.createAppeal(request, expectedRoute),
+  );
+  @override
+  Future<ReadResult<IhomePendingEvaluationDepartment?>>
+  waitEvaluationDepartment(int appealId) => scope.run(
+    DiagnosticOperation.ihomeWaitEvaluation,
+    () => service.waitEvaluationDepartment(appealId),
+  );
+  @override
+  Future<ReadResult<IhomePendingEvaluationDepartment?>> submitEvaluation(
+    IhomeSubmitEvaluationRequest request,
+    ConnectionMode expectedRoute,
+  ) => scope.write(
+    DiagnosticOperation.ihomeEvaluate,
+    () => service.submitEvaluation(request, expectedRoute),
+  );
 }
 
 final class _Print implements CloudPrintService {

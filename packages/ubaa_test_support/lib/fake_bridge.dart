@@ -833,6 +833,11 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       data: IhomeConfig(
         supportEnabled: false,
         supportLabel: '',
+        appealTitle: '我要提诉求',
+        appealPrompt: '',
+        openToUsersEnabled: false,
+        anonymousEnabled: false,
+        distributionDepartment: null,
         categories: <IhomeCategory>[],
       ),
       resolvedRoute: ConnectionMode.direct,

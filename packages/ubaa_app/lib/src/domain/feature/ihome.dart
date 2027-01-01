@@ -2,10 +2,13 @@ import 'package:ubaa_bindings/ubaa_bindings.dart'
     show
         IhomeAppeal,
         IhomeConfig,
+        IhomeCreateAppealRequest,
         IhomeNotice,
         IhomePage,
+        IhomePendingEvaluationDepartment,
         IhomeQuery,
-        IhomeReaction;
+        IhomeReaction,
+        IhomeSubmitEvaluationRequest;
 
 import '../common/route.dart';
 import '../store/read_result.dart';
@@ -15,16 +18,19 @@ export 'package:ubaa_bindings/ubaa_bindings.dart'
         IhomeAppeal,
         IhomeCategory,
         IhomeConfig,
+        IhomeCreateAppealRequest,
         IhomeEntry,
         IhomeEvaluation,
         IhomeFilter,
         IhomeHistory,
         IhomeNotice,
         IhomePage,
+        IhomePendingEvaluationDepartment,
         IhomeQuery,
         IhomeReaction,
         IhomeReply,
-        IhomeScope;
+        IhomeScope,
+        IhomeSubmitEvaluationRequest;
 
 const int ihomeFirstPage = 1;
 const int ihomeDefaultLimit = 15;
@@ -41,6 +47,16 @@ abstract interface class IhomeService {
     int id,
     IhomeReaction reaction,
     bool enabled,
+    ConnectionMode expectedRoute,
+  );
+  Future<ReadResult<void>> createAppeal(
+    IhomeCreateAppealRequest request,
+    ConnectionMode expectedRoute,
+  );
+  Future<ReadResult<IhomePendingEvaluationDepartment?>>
+  waitEvaluationDepartment(int appealId);
+  Future<ReadResult<IhomePendingEvaluationDepartment?>> submitEvaluation(
+    IhomeSubmitEvaluationRequest request,
     ConnectionMode expectedRoute,
   );
 }

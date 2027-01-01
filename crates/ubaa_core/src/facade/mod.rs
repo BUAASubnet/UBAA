@@ -62,8 +62,9 @@ mod interactive_auth;
 mod read;
 mod repair;
 pub use crate::domain::{
-    IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry, IhomeEvaluation, IhomeFilter,
-    IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction, IhomeReply, IhomeScope,
+    IhomeAppeal, IhomeCategory, IhomeConfig, IhomeCreateAppealRequest, IhomeEntry, IhomeEvaluation,
+    IhomeFilter, IhomeHistory, IhomeNotice, IhomePage, IhomePendingEvaluationDepartment,
+    IhomeQuery, IhomeReaction, IhomeReply, IhomeScope, IhomeSubmitEvaluationRequest,
 };
 pub use crate::domain::{
     RepairAppointmentForm, RepairChoice, RepairCreateInput, RepairCreated, RepairDetail,

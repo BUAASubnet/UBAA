@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../../store/resource_keys.dart';
@@ -10,14 +11,20 @@ import '../../common/slot_visibility_scope.dart';
 import '../../common/state_panel.dart';
 import '../../shared/app_bar_slot.dart'
     show UiUtilitySyncScope, UiUtilitySyncState;
+import '../../shared/create_button.dart';
 import '../../shared/dialogs/confirmation.dart' show uiConfirmIrreversible;
+import '../../shared/dialogs/form_page.dart';
+import '../../shared/dialogs/scope_boundary.dart';
+import '../../shared/feedback.dart';
 import '../../shared/infinite_scroll.dart';
 import '../../shared/loading.dart';
 import '../../shared/refresh.dart';
 import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../../theme.dart';
 part 'agreement.dart';
+part 'create_appeal.dart';
 part 'detail.dart';
+part 'evaluate_appeal.dart';
 part 'filters.dart';
 part 'actions.dart';
 
@@ -28,6 +35,12 @@ UiError _ihomeError(Object error, String fallback) => error is UiError
         title: fallback,
         message: fallback,
       );
+
+bool _ihomeUnknown(Object error, UiError issue) =>
+    error is! UiError ||
+    issue.action == UiErrorAction.verify ||
+    issue.code == UbaaErrorCode.networkError ||
+    issue.code == UbaaErrorCode.timeout;
 
 /// 校园服务独立页面，按用户选择读取，不参与首页后台刷新。
 class IhomeView extends StatefulWidget {
@@ -58,12 +71,14 @@ class _IhomeViewState extends State<IhomeView> {
   List<IhomeEntry> _entries = [];
   List<IhomeNotice> _announcements = [];
   IhomeConfig? _config;
+  ConnectionMode? _configRoute;
   ResourceSlot<ReadResult<IhomeConfig>>? _configSlot;
   UiError? _error, _configError, _agreementError;
   String? _moreError;
-  bool _loadingMore = false, _agreeing = false;
+  bool _loadingMore = false, _agreeing = false, _openingModal = false;
   ConnectionMode? _route;
   int _epoch = 0;
+  final _modalScope = ValueNotifier<int>(0);
   final _details = <int, ReadResult<IhomeAppeal>>{};
   final _expanded = <String>{};
   final _detailLoading = <int>{};
@@ -73,6 +88,12 @@ class _IhomeViewState extends State<IhomeView> {
   final _uncertain = <int>{};
   void _update(VoidCallback action) => setState(action);
 
+  bool get _canCreateAppeal =>
+      _config != null &&
+      _config!.categories.isNotEmpty &&
+      _config!.distributionDepartment != null &&
+      _configRoute != null;
+
   DateTime Function() _nowReader() =>
       widget.store?.currentTimestamp ?? DateTime.now;
 
@@ -80,10 +101,13 @@ class _IhomeViewState extends State<IhomeView> {
     if (!mounted) return;
     final slot = _configSlot;
     if (slot == null || slot.isDisposed) return;
-    final next = slot.value.data?.data;
-    if (next != null && !identical(next, _config)) {
+    final entry = slot.value.data;
+    if (entry != null &&
+        (!identical(entry.data, _config) ||
+            entry.resolvedRoute != _configRoute)) {
       setState(() {
-        _config = next;
+        _config = entry.data;
+        _configRoute = entry.resolvedRoute;
         _configError = null;
       });
     }
@@ -102,9 +126,10 @@ class _IhomeViewState extends State<IhomeView> {
       const IhomeConfigKey(),
     );
     _attachConfigSlot(next);
-    final cached = _configSlot?.value.data?.data;
+    final cached = _configSlot?.value.data;
     if (cached != null) {
-      _config = cached;
+      _config = cached.data;
+      _configRoute = cached.resolvedRoute;
     }
   }
 
@@ -135,9 +160,14 @@ class _IhomeViewState extends State<IhomeView> {
         (oldWidget.connecting && !widget.connecting)) {
       final sameAccount =
           widget.scopeKey != null && oldWidget.scopeKey == widget.scopeKey;
+      final scopeReset =
+          !sameAccount ||
+          !identical(oldWidget.service, widget.service) ||
+          !identical(oldWidget.store, widget.store);
       _revision++;
       _configRevision++;
       _epoch++;
+      if (scopeReset) _modalScope.value++;
       _pendingRead = null;
       _loading = _loadingMore = _agreeing = false;
       _moreError = null;
@@ -155,6 +185,7 @@ class _IhomeViewState extends State<IhomeView> {
         _entries = [];
         _announcements = [];
         _config = null;
+        _configRoute = null;
         _hasMore = false;
         _page = ihomeFirstPage;
       }
@@ -176,6 +207,8 @@ class _IhomeViewState extends State<IhomeView> {
   void dispose() {
     _revision++;
     _configRevision++;
+    _modalScope.value++;
+    _modalScope.dispose();
     _configSlot?.removeListener(_onConfigSlotChanged);
     _search.dispose();
     super.dispose();
@@ -206,6 +239,7 @@ class _IhomeViewState extends State<IhomeView> {
     final slot = _configSlot;
     try {
       final IhomeConfig config;
+      final ConnectionMode? configRoute;
       final store = widget.store;
       if (store != null && store.activeBridgeClient != null) {
         await store.refreshDynamicSlot<ReadResult<IhomeConfig>>(
@@ -224,9 +258,10 @@ class _IhomeViewState extends State<IhomeView> {
           setState(() => _configError = issue);
           return;
         }
-        final data = activeSlot?.value.data?.data;
-        if (data == null) return;
-        config = data;
+        final entry = activeSlot?.value.data;
+        if (entry == null) return;
+        config = entry.data;
+        configRoute = entry.resolvedRoute;
       } else if (slot != null && !slot.isDisposed) {
         final now = store?.currentTimestamp ?? DateTime.now;
         await slot.load(
@@ -245,9 +280,10 @@ class _IhomeViewState extends State<IhomeView> {
           setState(() => _configError = issue);
           return;
         }
-        final data = slot.value.data?.data;
-        if (data == null) return;
-        config = data;
+        final entry = slot.value.data;
+        if (entry == null) return;
+        config = entry.data;
+        configRoute = entry.resolvedRoute;
       } else {
         final result = await service.config();
         if (!mounted ||
@@ -256,9 +292,11 @@ class _IhomeViewState extends State<IhomeView> {
           return;
         }
         config = result.data;
+        configRoute = result.resolvedRoute;
       }
       setState(() {
         _config = config;
+        _configRoute = configRoute;
         _configError = null;
       });
     } on Object catch (error) {
@@ -270,9 +308,99 @@ class _IhomeViewState extends State<IhomeView> {
     }
   }
 
+  Future<void> _openCreateAppeal() async {
+    final service = widget.service;
+    final config = _config;
+    final route = _configRoute;
+    if (service == null ||
+        config == null ||
+        route == null ||
+        !_canCreateAppeal ||
+        widget.connecting ||
+        _openingModal) {
+      return;
+    }
+    setState(() => _openingModal = true);
+    final generation = _modalScope.value;
+    final IhomeCreateOutcome? outcome;
+    try {
+      outcome = await showUiPage<IhomeCreateOutcome>(
+        context,
+        builder: (_) => UiScopeBoundary(
+          generation: _modalScope,
+          child: IhomeCreateAppealPage(
+            service: service,
+            config: config,
+            expectedRoute: route,
+            generation: _modalScope,
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _openingModal = false);
+      } else {
+        _openingModal = false;
+      }
+    }
+    if (!mounted || outcome == null || generation != _modalScope.value) return;
+    setState(() {
+      _scope = IhomeScope.mine;
+      _notices = false;
+      _filter = IhomeFilter.newest;
+      _keyword = '';
+      _search.clear();
+      _category = null;
+    });
+    if (outcome == IhomeCreateOutcome.created) {
+      UbaaFeedback.show(context, '诉求已提交，请等待审核', kind: UbaaFeedbackKind.success);
+    } else {
+      UbaaFeedback.showWarning(context, '已刷新，请核对最新诉求，避免重复提交', null);
+    }
+    await _load(reset: true);
+  }
+
+  Future<void> _openEvaluateAppeal(IhomeAppeal appeal) async {
+    final service = widget.service;
+    if (service == null || widget.connecting || _openingModal) return;
+    setState(() => _openingModal = true);
+    final generation = _modalScope.value;
+    final IhomeEvaluateOutcome? outcome;
+    try {
+      outcome = await showUiPage<IhomeEvaluateOutcome>(
+        context,
+        builder: (_) => UiScopeBoundary(
+          generation: _modalScope,
+          child: IhomeEvaluateAppealPage(
+            service: service,
+            appeal: appeal,
+            generation: _modalScope,
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _openingModal = false);
+      } else {
+        _openingModal = false;
+      }
+    }
+    if (!mounted || outcome == null || generation != _modalScope.value) return;
+    _details.remove(appeal.id);
+    _detailErrors.remove(appeal.id);
+    if (outcome == IhomeEvaluateOutcome.submitted) {
+      UbaaFeedback.show(context, '评价已提交', kind: UbaaFeedbackKind.success);
+    } else {
+      UbaaFeedback.showWarning(context, '已刷新，请核对评价状态', null);
+    }
+    await _load(reset: true);
+  }
+
   Future<void>? _pendingRead;
   Future<void> _refresh() {
-    if (_config == null || _configError != null) {
+    if (_config == null ||
+        _configError != null ||
+        (_configRoute != null && _route != null && _configRoute != _route)) {
       unawaited(_loadConfig(forceRefresh: true));
     }
     return _load();
@@ -385,6 +513,9 @@ class _IhomeViewState extends State<IhomeView> {
               result.data.page < result.data.lastPage;
           _route = result.resolvedRoute;
         });
+        if (_configRoute != null && _route != null && _configRoute != _route) {
+          unawaited(_loadConfig(forceRefresh: true));
+        }
         if (!more) {
           for (final entry in _entries) {
             if (_expanded.contains(_entryKey(entry))) {
@@ -489,7 +620,7 @@ class _IhomeViewState extends State<IhomeView> {
           if (showInlineRefresh)
             IconButton(
               tooltip: '刷新',
-              onPressed: _loading || _busy.isNotEmpty ? null : () => _load(),
+              onPressed: _loading || _busy.isNotEmpty ? null : _refresh,
               icon: const Icon(Icons.refresh),
             ),
         ],
@@ -526,6 +657,46 @@ class _IhomeViewState extends State<IhomeView> {
           _notices ? '$_epoch:${_announcements[i].id}' : _entryKey(_entries[i]),
         ): headers.length + i,
     };
+    final list = PullToRefresh(
+      onRefresh: _refresh,
+      child: ListView.builder(
+        padding: UbaaTheme.pageInsets(
+          context,
+          top: 8,
+          bottom: _canCreateAppeal ? 96 : 24,
+        ),
+        itemCount: headers.length + count + (_loadingMore ? 1 : 0),
+        findChildIndexCallback: (key) => indices[key],
+        itemBuilder: (context, index) {
+          if (index < headers.length) return headers[index];
+          final item = index - headers.length;
+          if (item == count) return const LoadingPlaceholder(compact: true);
+          if (_notices) {
+            final notice = _announcements[item];
+            return _IhomeNoticeCard(
+              key: ValueKey('$_epoch:${notice.id}'),
+              service: widget.service!,
+              notice: notice,
+            );
+          }
+          return _appealCard(context, _entries[item]);
+        },
+      ),
+    );
+    final content = _canCreateAppeal
+        ? Stack(
+            children: [
+              Positioned.fill(child: list),
+              ubaaPositionedCreateButton(
+                key: const ValueKey('ihome-create'),
+                tooltip: _config!.appealTitle,
+                onPressed: widget.connecting || _openingModal
+                    ? null
+                    : _openCreateAppeal,
+              ),
+            ],
+          )
+        : list;
     final body = InfiniteScroll(
       loading: _loading,
       hasMore: _hasMore && _error == null && !_notices,
@@ -533,28 +704,7 @@ class _IhomeViewState extends State<IhomeView> {
       onLoadMore: widget.connecting || _busy.isNotEmpty
           ? null
           : () => _load(more: true),
-      child: PullToRefresh(
-        onRefresh: () => _load(),
-        child: ListView.builder(
-          padding: UbaaTheme.pageInsets(context, top: 8),
-          itemCount: headers.length + count + (_loadingMore ? 1 : 0),
-          findChildIndexCallback: (key) => indices[key],
-          itemBuilder: (context, index) {
-            if (index < headers.length) return headers[index];
-            final item = index - headers.length;
-            if (item == count) return const LoadingPlaceholder(compact: true);
-            if (_notices) {
-              final notice = _announcements[item];
-              return _IhomeNoticeCard(
-                key: ValueKey('$_epoch:${notice.id}'),
-                service: widget.service!,
-                notice: notice,
-              );
-            }
-            return _appealCard(context, _entries[item]);
-          },
-        ),
-      ),
+      child: content,
     );
     final configSlot = _configSlot;
     return configSlot == null

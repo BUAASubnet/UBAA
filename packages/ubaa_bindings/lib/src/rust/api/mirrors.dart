@@ -3220,6 +3220,7 @@ class IhomeAppeal {
   final String publishedAt;
   final List<String> departments;
   final bool isMine;
+  final bool canEvaluate;
   final bool? isFollowed;
   final bool? isSupported;
   final int? followCount;
@@ -3236,6 +3237,7 @@ class IhomeAppeal {
     required this.publishedAt,
     required this.departments,
     required this.isMine,
+    required this.canEvaluate,
     this.isFollowed,
     this.isSupported,
     this.followCount,
@@ -3254,6 +3256,7 @@ class IhomeAppeal {
       publishedAt.hashCode ^
       departments.hashCode ^
       isMine.hashCode ^
+      canEvaluate.hashCode ^
       isFollowed.hashCode ^
       isSupported.hashCode ^
       followCount.hashCode ^
@@ -3274,6 +3277,7 @@ class IhomeAppeal {
           publishedAt == other.publishedAt &&
           departments == other.departments &&
           isMine == other.isMine &&
+          canEvaluate == other.canEvaluate &&
           isFollowed == other.isFollowed &&
           isSupported == other.isSupported &&
           followCount == other.followCount &&
@@ -3286,11 +3290,16 @@ class IhomeAppeal {
 class IhomeCategory {
   final PlatformInt64 id;
   final String name;
+  final String desc;
 
-  const IhomeCategory({required this.id, required this.name});
+  const IhomeCategory({
+    required this.id,
+    required this.name,
+    required this.desc,
+  });
 
   @override
-  int get hashCode => id.hashCode ^ name.hashCode;
+  int get hashCode => id.hashCode ^ name.hashCode ^ desc.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3298,23 +3307,41 @@ class IhomeCategory {
       other is IhomeCategory &&
           runtimeType == other.runtimeType &&
           id == other.id &&
-          name == other.name;
+          name == other.name &&
+          desc == other.desc;
 }
 
 class IhomeConfig {
   final bool supportEnabled;
   final String supportLabel;
+  final String appealTitle;
+  final String appealPrompt;
+  final bool openToUsersEnabled;
+  final bool anonymousEnabled;
+  final String? distributionDepartment;
   final List<IhomeCategory> categories;
 
   const IhomeConfig({
     required this.supportEnabled,
     required this.supportLabel,
+    required this.appealTitle,
+    required this.appealPrompt,
+    required this.openToUsersEnabled,
+    required this.anonymousEnabled,
+    this.distributionDepartment,
     required this.categories,
   });
 
   @override
   int get hashCode =>
-      supportEnabled.hashCode ^ supportLabel.hashCode ^ categories.hashCode;
+      supportEnabled.hashCode ^
+      supportLabel.hashCode ^
+      appealTitle.hashCode ^
+      appealPrompt.hashCode ^
+      openToUsersEnabled.hashCode ^
+      anonymousEnabled.hashCode ^
+      distributionDepartment.hashCode ^
+      categories.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3323,7 +3350,43 @@ class IhomeConfig {
           runtimeType == other.runtimeType &&
           supportEnabled == other.supportEnabled &&
           supportLabel == other.supportLabel &&
+          appealTitle == other.appealTitle &&
+          appealPrompt == other.appealPrompt &&
+          openToUsersEnabled == other.openToUsersEnabled &&
+          anonymousEnabled == other.anonymousEnabled &&
+          distributionDepartment == other.distributionDepartment &&
           categories == other.categories;
+}
+
+class IhomeCreateAppealRequest {
+  final PlatformInt64 categoryId;
+  final String content;
+  final bool publicVisible;
+  final bool anonymous;
+
+  const IhomeCreateAppealRequest({
+    required this.categoryId,
+    required this.content,
+    required this.publicVisible,
+    required this.anonymous,
+  });
+
+  @override
+  int get hashCode =>
+      categoryId.hashCode ^
+      content.hashCode ^
+      publicVisible.hashCode ^
+      anonymous.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is IhomeCreateAppealRequest &&
+          runtimeType == other.runtimeType &&
+          categoryId == other.categoryId &&
+          content == other.content &&
+          publicVisible == other.publicVisible &&
+          anonymous == other.anonymous;
 }
 
 class IhomeEntry {
@@ -3463,6 +3526,27 @@ class IhomePage {
           total == other.total;
 }
 
+class IhomePendingEvaluationDepartment {
+  final String code;
+  final String name;
+
+  const IhomePendingEvaluationDepartment({
+    required this.code,
+    required this.name,
+  });
+
+  @override
+  int get hashCode => code.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is IhomePendingEvaluationDepartment &&
+          runtimeType == other.runtimeType &&
+          code == other.code &&
+          name == other.name;
+}
+
 class IhomeQuery {
   final IhomeScope scope;
   final int page;
@@ -3530,6 +3614,45 @@ class IhomeReply {
 }
 
 enum IhomeScope { public, mine, followed, appraised }
+
+class IhomeSubmitEvaluationRequest {
+  final PlatformInt64 appealId;
+  final String departmentCode;
+  final int speed;
+  final int satisfaction;
+  final int degree;
+  final String content;
+
+  const IhomeSubmitEvaluationRequest({
+    required this.appealId,
+    required this.departmentCode,
+    required this.speed,
+    required this.satisfaction,
+    required this.degree,
+    required this.content,
+  });
+
+  @override
+  int get hashCode =>
+      appealId.hashCode ^
+      departmentCode.hashCode ^
+      speed.hashCode ^
+      satisfaction.hashCode ^
+      degree.hashCode ^
+      content.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is IhomeSubmitEvaluationRequest &&
+          runtimeType == other.runtimeType &&
+          appealId == other.appealId &&
+          departmentCode == other.departmentCode &&
+          speed == other.speed &&
+          satisfaction == other.satisfaction &&
+          degree == other.degree &&
+          content == other.content;
+}
 
 enum InitializationFailure {
   configuration,

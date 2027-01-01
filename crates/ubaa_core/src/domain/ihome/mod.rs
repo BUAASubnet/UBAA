@@ -66,6 +66,7 @@ pub struct IhomeAppeal {
     pub published_at: String,
     pub departments: Vec<String>,
     pub is_mine: bool,
+    pub can_evaluate: bool,
     pub is_followed: Option<bool>,
     pub is_supported: Option<bool>,
     pub follow_count: Option<i32>,
@@ -103,13 +104,43 @@ pub struct IhomeEvaluation {
 pub struct IhomeCategory {
     pub id: i64,
     pub name: String,
+    pub desc: String,
 }
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct IhomeConfig {
     pub support_enabled: bool,
     pub support_label: String,
+    pub appeal_title: String,
+    pub appeal_prompt: String,
+    pub open_to_users_enabled: bool,
+    pub anonymous_enabled: bool,
+    pub distribution_department: Option<String>,
     pub categories: Vec<IhomeCategory>,
+}
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct IhomeCreateAppealRequest {
+    pub category_id: i64,
+    pub content: String,
+    pub public_visible: bool,
+    pub anonymous: bool,
+}
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct IhomePendingEvaluationDepartment {
+    pub code: String,
+    pub name: String,
+}
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct IhomeSubmitEvaluationRequest {
+    pub appeal_id: i64,
+    pub department_code: String,
+    pub speed: i32,
+    pub satisfaction: i32,
+    pub degree: i32,
+    pub content: String,
 }
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]

@@ -42,27 +42,29 @@ pub use ubaa_core::facade::{
     FinanceReimbursementStatus, FormattedClassroomNotes, Grade, GradeBaselineDegree, GradeData,
     GradeOverview, GradeStatistics, GradeTermStatistics, HangzhouCgyyCancelRequest,
     HangzhouCgyyReservationReceipt, HealthCloudEvent, HealthCloudPage, HealthCloudReport,
-    HealthCloudYear, IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry, IhomeEvaluation,
-    IhomeFilter, IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction, IhomeReply,
-    IhomeScope, InitializationFailure, InteractiveRouteState, JudgeAssignmentDetail,
-    JudgeAssignmentKey, JudgeAssignmentSummary, JudgeProblem, JudgeSubmissionStatus, LibBookArea,
-    LibBookAreaSchedule, LibBookBooking, LibBookBookingsPage, LibBookCancelRequest,
-    LibBookDaySchedule, LibBookLibrary, LibBookReserveRequest, LibBookSeat, LibBookStorey,
-    LibBookTimeSlot, LibraryLoan, LibraryLoanRenewRequest, LibraryLoanStatus, LibraryLoans,
-    LoginReadiness, MeterKind, NetworkProductUsage, NetworkState, NetworkUsage, PlaybackKind,
-    PlaybackSource, PortalProfile, PrintDocument, PrintRecord, PrintRecords, PrintStation,
-    RepairAppointmentForm, RepairChoice, RepairCreateInput, RepairCreated, RepairDetail,
-    RepairField, RepairImage, RepairKind, RepairListQuery, RepairOption, RepairPage, RepairPhoto,
-    RepairPhotoUpload, RepairProgress, RepairRecord, RepairRequestForm, RepairReviewInput,
-    RepairReviewState, RepairReviewTarget, RepairReviewView, RepairScores, RouteLoginState,
-    ScannedSigninQr, SchoolAgendaKey, SectionTime, SigninActionResult, SigninAttendanceCourses,
-    SigninAttendanceRecord, SigninClass, SigninCourse, SigninCourseAttendance, SigninQr,
-    SigninTerm, SlideTimeline, SpocAssignmentDetail, SpocAssignmentSummary, SpocAssignments,
-    SpocAttachment, SpocCourse, SpocCourseFile, SpocDownloadReceipt, SpocSubmissionStatus,
-    SpocSubmitAction, SpocSubmitReceipt, SpocSubmittedFile, StudentKind, TeachingWeekPattern, Term,
-    TodayClass, Transcript, TranscriptSegment, UndergraduateGradeStatistics, UserProfile, Week,
-    WeeklySchedule, YgdkClockinSubmitRequest, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord,
-    YgdkRecordsPage, YgdkSubmitTarget, YgdkTermSummary,
+    HealthCloudYear, IhomeAppeal, IhomeCategory, IhomeConfig, IhomeCreateAppealRequest, IhomeEntry,
+    IhomeEvaluation, IhomeFilter, IhomeHistory, IhomeNotice, IhomePage,
+    IhomePendingEvaluationDepartment, IhomeQuery, IhomeReaction, IhomeReply, IhomeScope,
+    IhomeSubmitEvaluationRequest, InitializationFailure, InteractiveRouteState,
+    JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary, JudgeProblem,
+    JudgeSubmissionStatus, LibBookArea, LibBookAreaSchedule, LibBookBooking, LibBookBookingsPage,
+    LibBookCancelRequest, LibBookDaySchedule, LibBookLibrary, LibBookReserveRequest, LibBookSeat,
+    LibBookStorey, LibBookTimeSlot, LibraryLoan, LibraryLoanRenewRequest, LibraryLoanStatus,
+    LibraryLoans, LoginReadiness, MeterKind, NetworkProductUsage, NetworkState, NetworkUsage,
+    PlaybackKind, PlaybackSource, PortalProfile, PrintDocument, PrintRecord, PrintRecords,
+    PrintStation, RepairAppointmentForm, RepairChoice, RepairCreateInput, RepairCreated,
+    RepairDetail, RepairField, RepairImage, RepairKind, RepairListQuery, RepairOption, RepairPage,
+    RepairPhoto, RepairPhotoUpload, RepairProgress, RepairRecord, RepairRequestForm,
+    RepairReviewInput, RepairReviewState, RepairReviewTarget, RepairReviewView, RepairScores,
+    RouteLoginState, ScannedSigninQr, SchoolAgendaKey, SectionTime, SigninActionResult,
+    SigninAttendanceCourses, SigninAttendanceRecord, SigninClass, SigninCourse,
+    SigninCourseAttendance, SigninQr, SigninTerm, SlideTimeline, SpocAssignmentDetail,
+    SpocAssignmentSummary, SpocAssignments, SpocAttachment, SpocCourse, SpocCourseFile,
+    SpocDownloadReceipt, SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt,
+    SpocSubmittedFile, StudentKind, TeachingWeekPattern, Term, TodayClass, Transcript,
+    TranscriptSegment, UndergraduateGradeStatistics, UserProfile, Week, WeeklySchedule,
+    YgdkClockinSubmitRequest, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage,
+    YgdkSubmitTarget, YgdkTermSummary,
 };
 pub use ubaa_core::facade::{
     MailAddress, MailAttachmentMeta, MailBindingStatus, MailComposeAttachment, MailComposeRequest,
@@ -1855,6 +1857,7 @@ pub struct _IhomeAppeal {
     pub published_at: String,
     pub departments: Vec<String>,
     pub is_mine: bool,
+    pub can_evaluate: bool,
     pub is_followed: Option<bool>,
     pub is_supported: Option<bool>,
     pub follow_count: Option<i32>,
@@ -1892,13 +1895,43 @@ pub struct _IhomeEvaluation {
 pub struct _IhomeCategory {
     pub id: i64,
     pub name: String,
+    pub desc: String,
 }
 
 #[frb(mirror(IhomeConfig))]
 pub struct _IhomeConfig {
     pub support_enabled: bool,
     pub support_label: String,
+    pub appeal_title: String,
+    pub appeal_prompt: String,
+    pub open_to_users_enabled: bool,
+    pub anonymous_enabled: bool,
+    pub distribution_department: Option<String>,
     pub categories: Vec<IhomeCategory>,
+}
+
+#[frb(mirror(IhomeCreateAppealRequest))]
+pub struct _IhomeCreateAppealRequest {
+    pub category_id: i64,
+    pub content: String,
+    pub public_visible: bool,
+    pub anonymous: bool,
+}
+
+#[frb(mirror(IhomePendingEvaluationDepartment))]
+pub struct _IhomePendingEvaluationDepartment {
+    pub code: String,
+    pub name: String,
+}
+
+#[frb(mirror(IhomeSubmitEvaluationRequest))]
+pub struct _IhomeSubmitEvaluationRequest {
+    pub appeal_id: i64,
+    pub department_code: String,
+    pub speed: i32,
+    pub satisfaction: i32,
+    pub degree: i32,
+    pub content: String,
 }
 
 #[frb(mirror(IhomeNotice))]

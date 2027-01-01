@@ -3,6 +3,8 @@ use crate::domain::ConnectionMode;
 use crate::facade::testing::FnTransport;
 #[path = "session_tests.rs"]
 mod session_tests;
+#[path = "submission_tests.rs"]
+mod submission_tests;
 #[test]
 fn ihome_公共与本人筛选独立() {
     let q = IhomeQuery {
@@ -122,28 +124,25 @@ fn transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
         }
         if request.method == HttpMethod::Post {
             s.posts += 1;
-            if url.path() == "/api/user_agree" {
-                assert_eq!(request.body.len(), 0);
-                assert!(!request.headers.contains_key("Content-Type"));
-                s.not_activated = false;
-                if s.lose_post {
-                    return Err(UbaaError::new(
-                        ErrorCode::NetworkError,
-                        ErrorKind::Network,
-                        false,
-                        "模拟响应丢失",
-                    ));
+            match url.path() {
+                "/api/user_agree" => {
+                    assert_eq!(request.body, [] as [u8; 0]);
+                    assert!(!request.headers.contains_key("Content-Type"));
+                    s.not_activated = false;
                 }
-                response.body = br#"{"code":20000,"success":true,"message":"success"}"#.to_vec();
-                return Ok(response);
-            } else if url.path() == "/api/appeal_follow/42" {
-                assert_eq!(request.body, b"{}");
-                s.followed = !s.followed;
-            } else {
-                assert_eq!(url.path(), "/api/appeal/appeal_praise/42");
-                assert_eq!(request.body.len(), 0);
-                assert!(!request.headers.contains_key("Content-Type"));
-                s.supported = !s.supported;
+                "/api/appeal_follow/42" => {
+                    assert_eq!(request.body, b"{}");
+                    s.followed = !s.followed;
+                }
+                "/api/appeal/appeal_praise/42" => {
+                    assert_eq!(request.body, [] as [u8; 0]);
+                    assert!(!request.headers.contains_key("Content-Type"));
+                    s.supported = !s.supported;
+                }
+                "/api/appeal" | "/api/appeal/42/appraise" => {
+                    assert_eq!(request.headers["Content-Type"], "application/json");
+                }
+                path => panic!("未预期的写入路径 {path}"),
             }
             if s.lose_post {
                 return Err(UbaaError::new(
@@ -153,6 +152,8 @@ fn transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
                     "模拟响应丢失",
                 ));
             }
+            response.body = br#"{"code":20000,"success":true}"#.to_vec();
+            return Ok(response);
         } else if s.posts > 0 && s.lose_readback {
             return Err(UbaaError::new(
                 ErrorCode::Timeout,
@@ -176,13 +177,23 @@ fn response_data(url: &url::Url, s: &Scenario) -> serde_json::Value {
             url.query_pairs().collect::<Vec<_>>(),
             vec![
                 ("key[]".into(), "fabulous".into()),
-                ("key[]".into(), "fabulous_show".into())
+                ("key[]".into(), "fabulous_show".into()),
+                ("key[]".into(), "open_to_users".into()),
+                ("key[]".into(), "distribution".into()),
+                ("key[]".into(), "appeal_title".into()),
+                ("key[]".into(), "prompt_content".into()),
+                ("key[]".into(), "anonymous".into()),
             ]
         );
-        serde_json::json!([{"key":"fabulous","value":if s.support_enabled{"1"}else{"0"}},{"key":"fabulous_show","value":"支持"}])
+        serde_json::json!([{"key":"fabulous","value":if s.support_enabled{"1"}else{"0"}},{"key":"fabulous_show","value":"支持"},
+            {"key":"distribution","value":" A "},{"key":"open_to_users","value":"1"},
+            {"key":"anonymous","value":"0"},{"key":"appeal_title","value":"提诉求"},
+            {"key":"prompt_content","value":"请填写诉求"}])
+    } else if url.path() == "/api/appraise/wait_department/42" {
+        serde_json::json!({"code": 2, "name":"乙部门"})
     } else if url.path() == "/api/mobile/types" {
         assert_eq!(url.query(), Some("type_mark=SQLB"));
-        serde_json::json!({"SQLB":[{"id":1,"type_name":"诉求"}]})
+        serde_json::json!({"SQLB":[{"id":1,"type_name":"诉求","desc":null}]})
     } else if url.path() == "/api/appeal" {
         serde_json::json!({"current_page":1,"last_page":2,"total":2,"data":[appeal]})
     } else {

@@ -891,10 +891,23 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
+  IhomeCreateAppealRequest dco_decode_box_autoadd_ihome_create_appeal_request(
+    dynamic raw,
+  );
+
+  @protected
   IhomeEvaluation dco_decode_box_autoadd_ihome_evaluation(dynamic raw);
 
   @protected
+  IhomePendingEvaluationDepartment
+  dco_decode_box_autoadd_ihome_pending_evaluation_department(dynamic raw);
+
+  @protected
   IhomeQuery dco_decode_box_autoadd_ihome_query(dynamic raw);
+
+  @protected
+  IhomeSubmitEvaluationRequest
+  dco_decode_box_autoadd_ihome_submit_evaluation_request(dynamic raw);
 
   @protected
   JudgeAssignmentKey dco_decode_box_autoadd_judge_assignment_key(dynamic raw);
@@ -1937,6 +1950,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   IhomeConfig dco_decode_ihome_config(dynamic raw);
 
   @protected
+  IhomeCreateAppealRequest dco_decode_ihome_create_appeal_request(dynamic raw);
+
+  @protected
   IhomeEntry dco_decode_ihome_entry(dynamic raw);
 
   @protected
@@ -1955,6 +1971,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   IhomePage dco_decode_ihome_page(dynamic raw);
 
   @protected
+  IhomePendingEvaluationDepartment
+  dco_decode_ihome_pending_evaluation_department(dynamic raw);
+
+  @protected
   IhomeQuery dco_decode_ihome_query(dynamic raw);
 
   @protected
@@ -1965,6 +1985,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   IhomeScope dco_decode_ihome_scope(dynamic raw);
+
+  @protected
+  IhomeSubmitEvaluationRequest dco_decode_ihome_submit_evaluation_request(
+    dynamic raw,
+  );
 
   @protected
   InitializationFailure dco_decode_initialization_failure(dynamic raw);
@@ -2818,6 +2843,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   IhomeEvaluation? dco_decode_opt_box_autoadd_ihome_evaluation(dynamic raw);
 
   @protected
+  IhomePendingEvaluationDepartment?
+  dco_decode_opt_box_autoadd_ihome_pending_evaluation_department(dynamic raw);
+
+  @protected
   MailSendStatus? dco_decode_opt_box_autoadd_mail_send_status(dynamic raw);
 
   @protected
@@ -3330,6 +3359,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (NetworkUsage, BridgeReadMeta)
   dco_decode_record_network_usage_bridge_read_meta(dynamic raw);
+
+  @protected
+  (IhomePendingEvaluationDepartment?, BridgeReadMeta)
+  dco_decode_record_opt_box_autoadd_ihome_pending_evaluation_department_bridge_read_meta(
+    dynamic raw,
+  );
 
   @protected
   (PortalProfile, BridgeReadMeta)
@@ -4536,12 +4571,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  IhomeCreateAppealRequest sse_decode_box_autoadd_ihome_create_appeal_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   IhomeEvaluation sse_decode_box_autoadd_ihome_evaluation(
     SseDeserializer deserializer,
   );
 
   @protected
+  IhomePendingEvaluationDepartment
+  sse_decode_box_autoadd_ihome_pending_evaluation_department(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   IhomeQuery sse_decode_box_autoadd_ihome_query(SseDeserializer deserializer);
+
+  @protected
+  IhomeSubmitEvaluationRequest
+  sse_decode_box_autoadd_ihome_submit_evaluation_request(
+    SseDeserializer deserializer,
+  );
 
   @protected
   JudgeAssignmentKey sse_decode_box_autoadd_judge_assignment_key(
@@ -5900,6 +5952,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   IhomeConfig sse_decode_ihome_config(SseDeserializer deserializer);
 
   @protected
+  IhomeCreateAppealRequest sse_decode_ihome_create_appeal_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   IhomeEntry sse_decode_ihome_entry(SseDeserializer deserializer);
 
   @protected
@@ -5918,6 +5975,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   IhomePage sse_decode_ihome_page(SseDeserializer deserializer);
 
   @protected
+  IhomePendingEvaluationDepartment
+  sse_decode_ihome_pending_evaluation_department(SseDeserializer deserializer);
+
+  @protected
   IhomeQuery sse_decode_ihome_query(SseDeserializer deserializer);
 
   @protected
@@ -5928,6 +5989,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   IhomeScope sse_decode_ihome_scope(SseDeserializer deserializer);
+
+  @protected
+  IhomeSubmitEvaluationRequest sse_decode_ihome_submit_evaluation_request(
+    SseDeserializer deserializer,
+  );
 
   @protected
   InitializationFailure sse_decode_initialization_failure(
@@ -7027,6 +7093,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  IhomePendingEvaluationDepartment?
+  sse_decode_opt_box_autoadd_ihome_pending_evaluation_department(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   MailSendStatus? sse_decode_opt_box_autoadd_mail_send_status(
     SseDeserializer deserializer,
   );
@@ -7669,6 +7741,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (NetworkUsage, BridgeReadMeta)
   sse_decode_record_network_usage_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (IhomePendingEvaluationDepartment?, BridgeReadMeta)
+  sse_decode_record_opt_box_autoadd_ihome_pending_evaluation_department_bridge_read_meta(
     SseDeserializer deserializer,
   );
 
@@ -9139,14 +9217,32 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_ihome_create_appeal_request(
+    IhomeCreateAppealRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_ihome_evaluation(
     IhomeEvaluation self,
     SseSerializer serializer,
   );
 
   @protected
+  void sse_encode_box_autoadd_ihome_pending_evaluation_department(
+    IhomePendingEvaluationDepartment self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_ihome_query(
     IhomeQuery self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_ihome_submit_evaluation_request(
+    IhomeSubmitEvaluationRequest self,
     SseSerializer serializer,
   );
 
@@ -10882,6 +10978,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_ihome_config(IhomeConfig self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ihome_create_appeal_request(
+    IhomeCreateAppealRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_ihome_entry(IhomeEntry self, SseSerializer serializer);
 
   @protected
@@ -10903,6 +11005,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_ihome_page(IhomePage self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ihome_pending_evaluation_department(
+    IhomePendingEvaluationDepartment self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_ihome_query(IhomeQuery self, SseSerializer serializer);
 
   @protected
@@ -10913,6 +11021,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_ihome_scope(IhomeScope self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ihome_submit_evaluation_request(
+    IhomeSubmitEvaluationRequest self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_initialization_failure(
@@ -12294,6 +12408,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_ihome_pending_evaluation_department(
+    IhomePendingEvaluationDepartment? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_mail_send_status(
     MailSendStatus? self,
     SseSerializer serializer,
@@ -12989,6 +13109,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_record_network_usage_bridge_read_meta(
     (NetworkUsage, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_record_opt_box_autoadd_ihome_pending_evaluation_department_bridge_read_meta(
+    (IhomePendingEvaluationDepartment?, BridgeReadMeta) self,
     SseSerializer serializer,
   );
 
