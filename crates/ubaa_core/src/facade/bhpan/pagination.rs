@@ -182,3 +182,46 @@ impl UbaaClient {
         Ok(items)
     }
 }
+
+impl UbaaClient {
+    /// 仅在个人同步目录已按缓存标识重新核对后恢复大文件传输和清理所需的句柄。
+    pub(in crate::facade) async fn bhpan_sync_folder(
+        &self,
+        attr: crate::domain::bhpan::BhpanDirAttribute,
+    ) -> Result<BhpanItem> {
+        let (root, binding) = self.bhpan_personal_bound().await?;
+        let item = parse::Item {
+            id: attr.id,
+            name: attr.name,
+            rev: Some(attr.rev),
+            kind: BhpanItemKind::Folder,
+            bytes: None,
+            created: None,
+            modified: None,
+        };
+        self.bhpan_page(
+            (vec![item], binding),
+            super::BhpanScope::Personal,
+            super::BhpanRootKind::Personal,
+            Some(&root.id),
+            None,
+            "",
+        )?
+        .items
+        .into_iter()
+        .next()
+        .ok_or_else(parse::invalid)
+    }
+
+    pub(in crate::facade) fn bhpan_listed_version(
+        &self,
+        file: &BhpanItem,
+    ) -> Result<crate::domain::bhpan::BhpanFileVersion> {
+        self.bhpan_scope()?;
+        let authority = self.lock_bhpan().item(&file.handle)?;
+        authority.personal()?;
+        let rev = file.rev.clone().ok_or_else(parse::invalid)?;
+        let bytes = file.bytes.ok_or_else(parse::invalid)?;
+        Ok(self.publish_bhpan_version(authority, rev, bytes, file.name.clone()))
+    }
+}

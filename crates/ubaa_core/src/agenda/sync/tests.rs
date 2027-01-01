@@ -437,3 +437,24 @@ fn compact_deletion_propagates_after_purge_and_prevents_another_device_reviving_
         "新设备必须从快照取得清理后的删除版本"
     );
 }
+
+#[test]
+fn 增量合并不把未出现的本机和远端记录重新标脏() {
+    let store = open();
+    store.create(event()).unwrap();
+    let sent = store.sync_snapshot().unwrap();
+    store.confirm_sync(&sent, sent.document()).unwrap();
+    let peer = open();
+    peer.create(event()).unwrap();
+    store
+        .merge_sync(&sent, peer.sync_snapshot().unwrap().document())
+        .unwrap();
+    assert_eq!(store.unsynced_count().unwrap(), 0);
+    assert_eq!(
+        store
+            .merge_sync(&sent, &super::AgendaSyncDocument::default())
+            .unwrap(),
+        0
+    );
+    assert_eq!(store.unsynced_count().unwrap(), 0);
+}

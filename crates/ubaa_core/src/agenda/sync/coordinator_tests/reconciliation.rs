@@ -27,7 +27,7 @@ fn unknown_directory_creation_is_reconciled_without_publishing_the_file() {
                 .await
                 .unwrap()
                 .status,
-            AgendaSyncStatus::NeedsCreation
+            AgendaSyncStatus::Pending
         );
         assert!(store.restore_sync_attempt().unwrap().is_none());
         assert_eq!(server.lock().unwrap().directory_creates, 1);
@@ -549,4 +549,106 @@ fn present_unknown_none_publication_reconciles_to_up_to_date_without_reupload() 
         assert!(store.restore_sync_attempt().unwrap().is_none());
         assert_eq!(server.lock().unwrap().published.len(), 1);
     });
+}
+
+#[tokio::test]
+async fn 强制重发跳过冲突正文且高于本机远端序号() {
+    let (store, remote, server) = setup();
+    let item = event();
+    let id = item.id;
+    store.create(item).unwrap();
+    store.enable_sync().unwrap();
+    server.lock().unwrap().unknown = true;
+    let mut driver = SyncCoordinator::new(store.clone(), remote);
+    assert_eq!(
+        driver
+            .run(AgendaSyncAction::Push, now())
+            .await
+            .unwrap()
+            .status,
+        AgendaSyncStatus::OutcomeUnknown
+    );
+    let pending = store.restore_sync_attempt().unwrap().unwrap().snapshot;
+    store.disable_sync().unwrap();
+    assert!(!store.sync_enabled().unwrap());
+    assert_eq!(
+        store
+            .restore_sync_attempt()
+            .unwrap()
+            .unwrap()
+            .snapshot
+            .attempt,
+        pending.attempt
+    );
+    let high = insert_snapshot(&server, &store, 19);
+    {
+        let mut state = server.lock().unwrap();
+        state.unknown = false;
+        state.files.get_mut(&high).unwrap().1.clear();
+    }
+    assert!(
+        driver
+            .run(AgendaSyncAction::DiscardClearedPending, now())
+            .await
+            .is_err()
+    );
+    assert!(store.get(id).unwrap().unwrap().locally_modified);
+    let report = driver
+        .run(AgendaSyncAction::ForceRepublish, now())
+        .await
+        .unwrap();
+    assert_eq!(report.status, AgendaSyncStatus::UpToDate);
+    assert_eq!(
+        server.lock().unwrap().published.last().unwrap().sequence,
+        20
+    );
+    assert!(!store.get(id).unwrap().unwrap().locally_modified);
+}
+
+#[tokio::test]
+async fn 丢弃已清理的发布身份不触发读写或恢复旧记录() {
+    let (store, remote, server) = setup();
+    let item = event();
+    let id = item.id;
+    store.create(item).unwrap();
+    server.lock().unwrap().unknown = true;
+    let mut driver = SyncCoordinator::new(store.clone(), remote);
+    driver.run(AgendaSyncAction::Push, now()).await.unwrap();
+    store.clear_local_data().unwrap();
+    assert!(
+        driver
+            .run(AgendaSyncAction::ForceRepublish, now())
+            .await
+            .is_err()
+    );
+    let lookups = server.lock().unwrap().lookups;
+    driver
+        .run(AgendaSyncAction::DiscardClearedPending, now())
+        .await
+        .unwrap();
+    assert_eq!(server.lock().unwrap().lookups, lookups);
+    assert!(store.restore_sync_attempt().unwrap().is_none());
+    assert!(store.get(id).unwrap().is_none());
+}
+
+#[tokio::test]
+async fn 删除摘要只发布一次() {
+    let (store, remote, server) = setup();
+    let item = event();
+    let id = item.id;
+    store.create(item).unwrap();
+    let mut driver = SyncCoordinator::new(store.clone(), remote);
+    driver.run(AgendaSyncAction::Push, now()).await.unwrap();
+    store.delete(id, AgendaEditScope::All, None, now()).unwrap();
+    for _ in 0..2 {
+        assert_eq!(
+            driver
+                .run(AgendaSyncAction::Push, now())
+                .await
+                .unwrap()
+                .pending_count,
+            0
+        );
+    }
+    assert_eq!(server.lock().unwrap().published.len(), 2);
 }

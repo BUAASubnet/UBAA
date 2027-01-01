@@ -1,4 +1,4 @@
-//! 日程 schema 4：逐记录明文、发布身份、启用许可与删除摘要。
+//! 日程 schema 5，日程和同步游标在同一事务内更新。
 use super::{operations::overlay_key, recurrence::validate_item, store::AgendaData};
 use crate::{
     cache::{CacheError, CacheResult},
@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
-pub(super) const SCHEMA: i64 = 4;
+pub(super) const SCHEMA: i64 = 5;
 const RECORD_LIMIT: usize = 16 * 1024 * 1024;
 
 #[cfg(test)]
@@ -63,6 +63,7 @@ pub(super) fn open(
             params![SCHEMA, account],
         )?;
         super::sync::sqlite::initialize(&tx, &AgendaData::default())?;
+        super::sync::sqlite::migrate(&tx)?;
         tx.pragma_update(None, "user_version", SCHEMA)?;
         tx.commit()?;
         None
@@ -70,18 +71,14 @@ pub(super) fn open(
         // 重新检查打开窗口内的替换或版本变化；仍未执行持久配置。
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        let data = if version == 2 {
-            let legacy = load_version(&tx, account, 2)?;
-            super::sync::sqlite::initialize(&tx, &legacy)?;
-            tx.execute(
-                "UPDATE agenda_meta SET schema_version=?1 WHERE id=1",
-                [SCHEMA],
-            )?;
-            tx.pragma_update(None, "user_version", SCHEMA)?;
-            Some(load(&tx, account)?)
-        } else if version == 3 {
-            let mut legacy = load_version(&tx, account, 3)?;
-            super::sync::sqlite::upgrade(&tx, &mut legacy)?;
+        let data = if (2..=4).contains(&version) {
+            let mut legacy = load_version(&tx, account, version)?;
+            match version {
+                2 => super::sync::sqlite::initialize(&tx, &legacy)?,
+                3 => super::sync::sqlite::upgrade(&tx, &mut legacy)?,
+                _ => super::sync::sqlite::load_v4(&tx, &mut legacy)?,
+            }
+            super::sync::sqlite::migrate(&tx)?;
             tx.execute(
                 "UPDATE agenda_meta SET schema_version=?1 WHERE id=1",
                 [SCHEMA],
@@ -154,6 +151,10 @@ fn load_existing(tx: &Transaction<'_>, account: &str) -> CacheResult<AgendaData>
     } else if version == 3 {
         let mut data = load_version(tx, account, 3)?;
         super::sync::sqlite::load_legacy(tx, &mut data)?;
+        Ok(data)
+    } else if version == 4 {
+        let mut data = load_version(tx, account, 4)?;
+        super::sync::sqlite::load_v4(tx, &mut data)?;
         Ok(data)
     } else {
         load(tx, account)

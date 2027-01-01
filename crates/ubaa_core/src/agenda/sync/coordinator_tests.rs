@@ -77,7 +77,10 @@ impl SyncRemote for Remote {
     fn object_key(&self, v: &Version) -> String {
         format!("{}:{}", v.identity.file_name(), v.revision)
     }
-    async fn locate(&mut self) -> Result<RemoteLocation<Vec<Version>>, RemoteError> {
+    async fn locate(
+        &mut self,
+        _: Option<&crate::sync::FolderCursor>,
+    ) -> Result<RemoteLocation<Vec<Version>>, RemoteError> {
         let mut s = self.server.lock().unwrap();
         s.lookups += 1;
         Ok(if self.unknown_location {
@@ -133,7 +136,7 @@ impl SyncRemote for Remote {
         identity: Publication,
         body: &[u8],
         before: BeforeCommit<'_>,
-    ) -> Result<RemoteCommit<Version>, RemoteError> {
+    ) -> Result<RemoteCommit, RemoteError> {
         if let Some(gate) = self.publish_gate.take() {
             gate.entered.notify_one();
             gate.released.notified().await;
@@ -152,9 +155,9 @@ impl SyncRemote for Remote {
                 s.files.insert(identity, (v.clone(), body.to_vec()));
                 s.published.push(identity);
                 if s.unknown {
-                    RemoteCommit::OutcomeUnknown(Some(v))
+                    RemoteCommit::OutcomeUnknown(Some(self.object_key(&v)))
                 } else {
-                    RemoteCommit::Committed(v)
+                    RemoteCommit::Committed(self.object_key(&v))
                 }
             }
         };

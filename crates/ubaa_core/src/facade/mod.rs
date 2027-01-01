@@ -198,6 +198,12 @@ pub use crate::agenda::{
 };
 pub use crate::agenda::{AgendaSyncItemDeletion, AgendaSyncOverlayDeletion};
 
-pub use crate::agenda::{AgendaSyncAction, AgendaSyncReport, AgendaSyncStatus};
+pub use crate::agenda::{AgendaSyncReport, AgendaSyncStatus};
+pub use agenda_sync::AgendaSyncAction;
 
 pub use write::PreparedSigninScan;
+
+pub use crate::sync::{
+    FolderCursor, RemoteCursor, SyncDomain, SyncDomainSummary, SyncEvent, SyncPhase, SyncStatus,
+    SyncVersion,
+};

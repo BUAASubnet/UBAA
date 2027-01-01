@@ -3,18 +3,17 @@ mod remote;
 mod scratch;
 #[cfg(all(test, feature = "test-support"))]
 mod tests;
+use crate::sync::{AgendaSyncAction as Action, SyncDomain, SyncDomainSummary, SyncEvent};
 use crate::{
     agenda::{
         AgendaStore,
-        sync::coordinator::{Committed, SyncCoordinator, SyncPhaseTracker},
+        sync::coordinator::{SyncCoordinator, SyncPhaseTracker},
     },
     cache::{CacheError, CacheResult},
-    domain::{ConnectionMode, RoutePolicy, bhpan::BhpanFileVersion},
-    facade::{
-        AgendaSyncAction, AgendaSyncError, AgendaSyncPhase, AgendaSyncReport, AgendaTime,
-        UbaaClient,
-    },
+    domain::{ConnectionMode, RoutePolicy},
+    facade::{AgendaSyncError, AgendaSyncPhase, AgendaSyncReport, AgendaTime, UbaaClient},
 };
+
 use std::{
     path::PathBuf,
     sync::{
@@ -22,6 +21,24 @@ use std::{
         atomic::{AtomicU8, Ordering},
     },
 };
+
+/// 已发布的 Bridge 动作集合。完整动作由 `crate::sync::AgendaSyncAction` 提供。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AgendaSyncAction {
+    Pull,
+    Push,
+    CreateConfirmed,
+}
+
+impl From<AgendaSyncAction> for Action {
+    fn from(value: AgendaSyncAction) -> Self {
+        match value {
+            AgendaSyncAction::Pull => Self::Pull,
+            AgendaSyncAction::Push => Self::Push,
+            AgendaSyncAction::CreateConfirmed => Self::CreateConfirmed,
+        }
+    }
+}
 
 #[derive(Clone, Eq, PartialEq)]
 struct Binding {
@@ -75,10 +92,10 @@ impl UbaaClient {
     }
 }
 
-struct PhaseResetGuard(Arc<AtomicU8>);
+struct PhaseResetGuard(SyncPhaseTracker);
 impl Drop for PhaseResetGuard {
     fn drop(&mut self) {
-        self.0.store(AgendaSyncPhase::Idle as u8, Ordering::Relaxed);
+        self.0.set(AgendaSyncPhase::Idle);
     }
 }
 
@@ -86,9 +103,7 @@ impl Drop for PhaseResetGuard {
 pub struct AgendaSyncService {
     store: AgendaStore,
     scratch_root: PathBuf,
-    committed: Option<Committed<BhpanFileVersion>>,
-    binding: Option<Binding>,
-    phase: Arc<AtomicU8>,
+    phase: SyncPhaseTracker,
 }
 impl AgendaSyncService {
     #[must_use]
@@ -96,18 +111,34 @@ impl AgendaSyncService {
         Self {
             store,
             scratch_root,
-            committed: None,
-            binding: None,
-            phase: Arc::new(AtomicU8::new(AgendaSyncPhase::Idle as u8)),
+            phase: SyncPhaseTracker::default(),
         }
     }
     #[must_use]
     pub fn phase(&self) -> AgendaSyncPhase {
-        AgendaSyncPhase::from_u8(self.phase.load(Ordering::Relaxed))
+        AgendaSyncPhase::from_u8(self.phase.handle.load(Ordering::Relaxed))
     }
     #[must_use]
     pub fn phase_handle(&self) -> Arc<AtomicU8> {
-        Arc::clone(&self.phase)
+        Arc::clone(&self.phase.handle)
+    }
+    #[must_use]
+    pub fn subscribe_phase(&self) -> tokio::sync::watch::Receiver<AgendaSyncPhase> {
+        self.phase.phase.subscribe()
+    }
+    #[must_use]
+    pub fn subscribe_events(&self) -> crate::sync::SyncEventReceiver {
+        self.phase.events.subscribe()
+    }
+    /// # Errors
+    /// 账号失效或数据库不可写时失败。
+    pub fn disable_sync(&self) -> CacheResult<()> {
+        self.store.disable_sync()
+    }
+    /// # Errors
+    /// 账号失效或数据库不可读时失败。
+    pub fn last_synced_at(&self) -> CacheResult<Option<i64>> {
+        self.store.last_synced_at()
     }
     async fn store_blocking<T: Send + 'static>(
         &self,
@@ -151,12 +182,13 @@ impl AgendaSyncService {
     pub async fn run(
         &mut self,
         client: &UbaaClient,
-        action: AgendaSyncAction,
+        action: impl Into<Action>,
         now: AgendaTime,
     ) -> Result<AgendaSyncReport, AgendaSyncError> {
-        let tracker = SyncPhaseTracker::from_handle(self.phase_handle());
+        let action = action.into();
+        let tracker = self.phase.clone();
         tracker.set(AgendaSyncPhase::Connecting);
-        let _reset = PhaseResetGuard(self.phase_handle());
+        let _reset = PhaseResetGuard(tracker.clone());
         let binding = Binding::capture(client);
         let guard = client.account_fence();
         if !self
@@ -165,28 +197,39 @@ impl AgendaSyncService {
         {
             return Err(crate::cache::CacheError::Superseded.into());
         }
-        client
-            .check_school_requests()
-            .map_err(AgendaSyncError::Remote)?;
-        if action == AgendaSyncAction::CreateConfirmed
-            && client.default_route_policy() != RoutePolicy::WebVpn
+        if action != Action::DiscardClearedPending {
+            client
+                .check_school_requests()
+                .map_err(AgendaSyncError::Remote)?;
+        }
+        if action == Action::CreateConfirmed && client.default_route_policy() != RoutePolicy::WebVpn
         {
             client.agenda_sync_scope()?;
             // 明确确认已进入当前客户端和账号作用域，网络失败也保留用户许可。
             self.store_blocking(AgendaStore::enable_sync).await?;
         }
-        if self.binding.as_ref().is_some_and(|old| old != &binding) {
-            self.committed = None;
-        }
-        self.binding = Some(binding.clone());
         let mut coordinator = Box::new(SyncCoordinator::new(
             self.store.clone(),
             remote::BhpanRemote::new(client, binding, &self.scratch_root),
         ));
         coordinator.phase = tracker;
-        coordinator.committed = self.committed.take();
         let result = Box::pin(coordinator.run(action, now)).await;
-        self.committed = coordinator.committed;
+        if let Ok(report) = &result
+            && self.phase.events.receiver_count() > 0
+            && let Ok(enabled) = self.store_blocking(AgendaStore::sync_enabled).await
+        {
+            let _ = self
+                .phase
+                .events
+                .send(SyncEvent::Summary(SyncDomainSummary {
+                    domain: SyncDomain::Agenda,
+                    enabled,
+                    status: report.status,
+                    last_synced_at: report.last_synced_at,
+                    pending_count: u32::try_from(report.pending_count).unwrap_or(u32::MAX),
+                    stray_count: report.stray_count,
+                }));
+        }
         result
     }
 }

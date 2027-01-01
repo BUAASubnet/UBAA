@@ -494,3 +494,148 @@ async fn 同名改名后版本收据使用最终登记返回的名称() {
     assert_eq!(version.name, "sample(1)");
     f.finish();
 }
+
+#[tokio::test]
+async fn 状态更新基版冲突不自动覆盖且强制覆盖和不可变上传分开() {
+    use crate::sync::remote::{SyncRemoteError, upload_immutable_object, upload_state_object};
+    let f = Fixture::new();
+    f.post(
+        BEGIN,
+        json!({"docid":"file","name":"","length":1,"ondup":1,"editedrev":"old"}),
+        &json!({"code":403_002_203}),
+    );
+    f.transport.status(403);
+    let cursor = Some(("file", "old"));
+    assert_eq!(
+        upload_state_object(&f.client, "folder", "state", b"x", cursor, false).await,
+        Err(SyncRemoteError::VersionConflict)
+    );
+    for (name, policy) in [("state", 3), ("key_sample.json", 1)] {
+        f.post(BEGIN,json!({"docid":"folder","name":name,"length":1,"ondup":policy}),&json!({"docid":"gns://fixture/created","rev":"upload-revision","authrequest":["PUT",OBJECT,"Authorization: object-only"]}));
+        f.transport.push_object(ObjectStep::ok(1));
+        f.end(b"{}");
+        let result = if policy == 3 {
+            upload_state_object(&f.client, "folder", name, b"x", cursor, true).await
+        } else {
+            upload_immutable_object(&f.client, "folder", name, b"x").await
+        };
+        assert_eq!(result.unwrap().1, "upload-revision");
+    }
+    f.finish();
+}
+
+#[tokio::test]
+async fn 共享目录只返回指定前缀并按版本读取() {
+    use crate::sync::{FolderCursor, remote::*};
+    let f = Fixture::new();
+    let cached = FolderCursor {
+        docid: "folder".into(),
+        dir_rev: "r".into(),
+    };
+    f.post("/api/efast/v1/dir/attribute",json!({"docid":"folder"}),&json!({"id":"folder","name":"state","rev":"r","modified":1,"modified_at":"2026-11-05T01:00:00Z"}));
+    assert_eq!(
+        locate_folder_fast(&f.client, STATE_PATH, Some(&cached))
+            .await
+            .unwrap(),
+        FolderLocation::Unchanged
+    );
+    let id = uuid::Uuid::new_v4();
+    let entry = |prefix: &str| json!({"id":prefix,"name":format!("{prefix}_{}.json.gz",id.simple()),"rev":"r","size":1,"created_at":"2026-11-05T01:00:00Z","modified_at":"2026-11-05T01:00:00Z"});
+    f.transport.add(HttpMethod::Get,"/api/efast/v1/folders/folder/sub_objects?limit=1000",None,&serde_json::to_vec(&json!({"files":[entry("pref"),entry("aimem"),entry("prefx")],"dirs":[],"next_marker":""})).unwrap());
+    let (objects, strays) = list_domain_objects(&f.client, "folder", "pref")
+        .await
+        .unwrap();
+    assert_eq!(strays, 1);
+    assert_eq!(objects.len(), 1);
+    assert_eq!(objects[0].device_id, id);
+    f.memory_get(1, b"x".to_vec());
+    assert_eq!(
+        download_object(&f.client, "file", "r", 1).await.unwrap(),
+        b"x"
+    );
+    f.finish();
+}
+
+#[tokio::test]
+async fn 缓存目录失效后使用个人根的完整名称路径定位() {
+    use crate::sync::{
+        FolderCursor,
+        remote::{FolderLocation, STATE_PATH, locate_folder_fast},
+    };
+    let f = Fixture::new();
+    let cached = FolderCursor {
+        docid: "old".into(),
+        dir_rev: "r".into(),
+    };
+    f.post(
+        "/api/efast/v1/dir/attribute",
+        json!({"docid":"old"}),
+        &json!({}),
+    );
+    f.transport.status(404);
+    f.transport.add(
+        HttpMethod::Get,
+        "/api/efast/v1/owned-doc-lib",
+        None,
+        br#"[{"id":"root","name":"root"}]"#,
+    );
+    f.post(
+        "/api/efast/v1/file/convertpath",
+        json!({"docid":"root"}),
+        &json!({"namepath":"root"}),
+    );
+    f.post("/api/efast/v1/file/getinfobypath",json!({"namepath":"root/UBAA/sync/state"}),
+        &json!({"name":"state","docid":"new","size":-1,"rev":"new-rev","modified":1,"client_mtime":1}));
+    assert_eq!(
+        locate_folder_fast(&f.client, STATE_PATH, Some(&cached))
+            .await
+            .unwrap(),
+        FolderLocation::Found(FolderCursor {
+            docid: "new".into(),
+            dir_rev: "new-rev".into()
+        })
+    );
+    f.finish();
+}
+
+#[tokio::test]
+async fn 共享目录逐级创建并核对中间目录未知回执() {
+    use crate::sync::remote::{STATE_PATH, ensure_folder_path};
+    let f = Fixture::new();
+    f.transport.add(
+        HttpMethod::Get,
+        "/api/efast/v1/owned-doc-lib",
+        None,
+        br#"[{"id":"root","name":"root"}]"#,
+    );
+    let list = "/api/efast/v1/folders/root/sub_objects?limit=1000";
+    f.transport.add(
+        HttpMethod::Get,
+        list,
+        None,
+        br#"{"dirs":[],"files":[],"next_marker":""}"#,
+    );
+    let create = "/api/efast/v1/dir/create";
+    f.post(
+        create,
+        json!({"docid":"root","name":"UBAA","ondup":1}),
+        &json!({}),
+    );
+    f.transport.status(500);
+    f.transport.add(HttpMethod::Get,list,None,br#"{"dirs":[{"id":"a","name":"UBAA","size":-1,"rev":"v","modified_at":"2026-11-05T01:00:00Z","created_at":"2026-11-05T01:00:00Z"}],"files":[],"next_marker":""}"#);
+    f.post(
+        create,
+        json!({"docid":"a","name":"sync","ondup":1}),
+        &json!({"docid":"b"}),
+    );
+    f.post(
+        create,
+        json!({"docid":"b","name":"state","ondup":1}),
+        &json!({"docid":"c"}),
+    );
+    f.post("/api/efast/v1/dir/attribute",json!({"docid":"c"}),&json!({"id":"c","name":"state","rev":"rev","modified":1,"modified_at":"2026-11-05T01:00:00Z"}));
+    let folder = ensure_folder_path(&f.client, STATE_PATH).await.unwrap();
+    assert_eq!(folder.docid, "c");
+    assert_eq!(folder.dir_rev, "rev");
+    f.finish();
+}

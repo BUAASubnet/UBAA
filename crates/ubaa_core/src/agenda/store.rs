@@ -25,6 +25,9 @@ impl AgendaData {
             .pending
             .take()
             .and_then(StoredPending::retain_publication_identity);
+        self.sync.last_synced_at = None;
+        self.sync.folder = None;
+        self.sync.remote_cursors.clear();
         self.sync.item_deletions.clear();
         self.sync.overlay_deletions.clear();
         self.items.clear();
