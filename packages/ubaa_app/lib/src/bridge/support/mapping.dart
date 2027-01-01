@@ -130,11 +130,6 @@ BackendException bridgeMapError(BridgeError error) {
     authStage: AuthFailureStage.parse(error.authStage),
     authReason: AuthFailureReason.parse(error.authReason),
     diagnostic: diagnostic,
-    libraryLoanRejectionReason:
-        error.code == BridgeErrorCode.businessRejected &&
-            diagnostic?.reason == 'library_renew_rejected_with_message'
-        ? bridgeNonBlank(error.message)
-        : null,
     cacheFailure: error.cacheFailure,
     accountMismatch: error.code == BridgeErrorCode.cacheIdentityMismatch,
     clientDisposed: error.code == BridgeErrorCode.clientDisposed,

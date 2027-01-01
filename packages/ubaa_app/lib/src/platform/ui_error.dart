@@ -519,6 +519,11 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
     message: '续借目标已变化，请刷新后重试',
     actionLabel: '刷新',
   ),
+  (UbaaErrorCode.businessRejected, 'library_renew_rejected_with_message') => (
+    title: '暂未到续借时间',
+    message: '尚未进入续借窗口，请稍后再试',
+    actionLabel: null,
+  ),
   (UbaaErrorCode.timeout, _)
       when kind == UiErrorKind.internal && diagnostic?.isCacheBusy == true =>
     (title: '本机缓存暂时繁忙', message: '本机缓存正在使用，请稍后重试', actionLabel: '重试'),

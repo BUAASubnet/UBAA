@@ -974,9 +974,30 @@ fn 续借业务拒绝与结果未知分别归类() {
             .unwrap_err();
             assert_eq!((error.code, error.retryable), (code, false));
             assert!(!error.message.contains("不得公开"));
+            assert!(
+                !serde_json::to_string(&error)
+                    .unwrap()
+                    .contains("META-403060")
+            );
+            assert!(
+                !error
+                    .diagnostic()
+                    .to_json()
+                    .unwrap()
+                    .contains("META-403060")
+            );
             if let Some(reason) = reason {
-                assert!(!serde_json::to_string(&error).unwrap().contains(reason));
-                assert!(!error.diagnostic().to_json().unwrap().contains(reason));
+                assert_eq!(error.message, reason);
+                assert_eq!(
+                    error.diagnostic().reason.as_deref(),
+                    Some("library_renew_rejected_with_message")
+                );
+            } else if code == BusinessRejected {
+                assert_eq!(error.message, "学校未接受本次续借，请刷新后查看借阅记录");
+                assert_eq!(
+                    error.diagnostic().reason.as_deref(),
+                    Some("library_renew_rejected")
+                );
             }
         }
     });

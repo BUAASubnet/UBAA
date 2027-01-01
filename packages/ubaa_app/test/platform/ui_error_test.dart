@@ -44,27 +44,39 @@ void main() {
       );
       expect(error.message, '图书馆借阅暂不支持 WebVPN，请切换为自动或直连');
     });
-    test('续借复核按原因显示不可续借或目标已变化', () {
-      for (final (code, reason, message) in [
+    test('续借复核与业务拒绝按原因显示提示', () {
+      for (final (code, stage, reason, title, message) in [
         (
           UbaaErrorCode.invalidInput,
+          'preflight',
           'library_renew_unavailable',
+          '当前不可续借',
           '这本书当前不可续借，请刷新后查看借阅记录',
         ),
         (
           UbaaErrorCode.operationConflict,
+          'preflight',
           'library_renew_changed',
+          '续借目标已变化',
           '续借目标已变化，请刷新后重试',
+        ),
+        (
+          UbaaErrorCode.businessRejected,
+          'response',
+          'library_renew_rejected_with_message',
+          '暂未到续借时间',
+          '尚未进入续借窗口，请稍后再试',
         ),
       ]) {
         final error = const UiErrorMapper().fromCore(
           CoreErrorPayload(
             code: code,
             diagnostic: ErrorDiagnostic.parse(
-              '{"source":"crates/ubaa_core/src/features/campus/library_loans.rs:1","stage":"preflight","reason":"$reason"}',
+              '{"source":"crates/ubaa_core/src/features/campus/library_loans.rs:1","stage":"$stage","reason":"$reason"}',
             ),
           ),
         );
+        expect(error.title, title);
         expect(error.message, message);
       }
     });
