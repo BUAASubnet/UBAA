@@ -24,8 +24,6 @@ pub(crate) struct AccountState {
     pub revision: u64,
     #[serde(default)]
     pub mail_revision: u64,
-    #[serde(default)]
-    pub campus_preference: Option<ubaa_core::facade::CampusPreference>,
     pub pending: Option<PendingTransition>,
 }
 

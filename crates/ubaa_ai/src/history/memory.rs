@@ -52,13 +52,27 @@ impl PersonalMemories {
         let content = trimmed(content)?;
         let id = Uuid::new_v4().simple().to_string();
         let mut db = self.history().db()?;
-        let tx = db.conn.transaction()?;
+        let columns = db.columns.clone();
+        let tx = db
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if skip_duplicate {
+            let mut q =
+                tx.prepare("SELECT id,content FROM personal_memories WHERE deleted_at IS NULL")?;
+            let mut rows = q.query([])?;
+            while let Some(r) = rows.next()? {
+                if columns.read(
+                    "personal_memories.content",
+                    &r.get::<_, String>(0)?,
+                    &r.get::<_, Vec<u8>>(1)?,
+                )? == content
+                {
+                    return Ok(None);
+                }
+            }
+        }
         let (device, seq) = super::store::next_version(&tx)?;
-        let rows = tx.execute(
-            "INSERT INTO personal_memories(id,content,updated,device_id,sequence,locally_modified) SELECT ?1,?2,?3,?5,?6,1
-             WHERE NOT ?4 OR NOT EXISTS(SELECT 1 FROM personal_memories WHERE deleted_at IS NULL AND content=?2)",
-            params![id, content, Utc::now().timestamp_millis(), skip_duplicate,device,seq],
-        )?;
+        let rows=tx.execute("INSERT INTO personal_memories(id,content,updated,device_id,sequence,locally_modified) VALUES(?1,seal('personal_memories.content',?1,?2),?3,?4,?5,1)",params![id,content,Utc::now().timestamp_millis(),device,seq])?;
         tx.commit()?;
         Ok((rows > 0).then_some(id))
     }
@@ -86,7 +100,7 @@ impl PersonalMemories {
     pub fn list_memories(&self) -> Result<Vec<PersonalMemory>, AiError> {
         let db = self.history().db()?;
         let mut stmt = db.conn.prepare(
-            "SELECT id,content,updated FROM personal_memories WHERE deleted_at IS NULL ORDER BY updated DESC,rowid DESC",
+            "SELECT id,unseal('personal_memories.content',id,content),updated FROM personal_memories WHERE deleted_at IS NULL ORDER BY updated DESC,rowid DESC",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok(PersonalMemory {
@@ -117,7 +131,7 @@ impl PersonalMemories {
         let tx = db.conn.transaction()?;
         let (device, seq) = super::store::next_version(&tx)?;
         let rows = tx.execute(
-            "UPDATE personal_memories SET content=coalesce(?3,''),
+            "UPDATE personal_memories SET content=seal('personal_memories.content',id,coalesce(?3,'')),
             updated=max(updated+1,?4),device_id=?5,sequence=?6,locally_modified=1,
             deleted_at=CASE WHEN ?3 IS NULL THEN ?4 END
             WHERE deleted_at IS NULL AND (?1 IS NULL OR id=?1) AND (?2 IS NULL OR updated=?2)",

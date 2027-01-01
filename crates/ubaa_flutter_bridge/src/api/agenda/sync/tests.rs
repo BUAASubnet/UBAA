@@ -68,7 +68,7 @@ async fn gui未登录时保留日程并返回认证错误() {
         )
         .await
         .unwrap();
-    let service = BridgeAgendaSyncService::open(&agenda, directory.to_string_lossy().into());
+    let service = BridgeAgendaSyncService::open(&agenda);
     let report = bridge
         .sync_agenda(&service, AgendaSyncAction::Pull, now())
         .await
@@ -108,7 +108,7 @@ async fn 旧创建作用域在客户端锁后拒绝换路线和同路线重开()
         .await
         .unwrap()
         .bind_client(&bridge);
-        let service = BridgeAgendaSyncService::open(&agenda, directory.to_string_lossy().into());
+        let service = BridgeAgendaSyncService::open(&agenda);
         let scope = bridge.capture_agenda_sync_scope().unwrap();
         let replacement = bridge_client(&root.join("replacement"), policy);
         replacement

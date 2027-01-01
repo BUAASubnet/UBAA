@@ -24,6 +24,7 @@ pub enum HomeAgendaRead {
     Spoc(Vec<SpocAssignmentSummary>),
     Judge(Vec<JudgeAssignmentSummary>),
     Cgyy(Vec<CachedCgyyOrder>),
+    HangzhouCgyy(Vec<CachedCgyyOrder>),
     Signin {
         date: NaiveDate,
         fresh: bool,
@@ -44,6 +45,32 @@ pub fn project_home_agenda(
     reads: &[HomeAgendaRead],
     context: &SchoolAgendaContext,
     agenda: Option<&AgendaStore>,
+) -> CacheResult<Vec<AgendaEntry>> {
+    if let Some(agenda) = agenda {
+        agenda.access(true, false, |data| project_rows(reads, context, Some(data)))
+    } else {
+        project_rows(reads, context, None)
+    }
+}
+
+pub(crate) fn project_saved_home(
+    reads: &[HomeAgendaRead],
+    context: &SchoolAgendaContext,
+    user: &crate::sync::UserDb,
+) -> CacheResult<Vec<AgendaEntry>> {
+    let data = user.access(true, false, |tx| {
+        super::sqlite::load(tx, user.account_alias())
+    })?;
+    if !data.active {
+        return Err(CacheError::Inactive);
+    }
+    project_rows(reads, context, Some(&data))
+}
+
+fn project_rows(
+    reads: &[HomeAgendaRead],
+    context: &SchoolAgendaContext,
+    data: Option<&super::store::AgendaData>,
 ) -> CacheResult<Vec<AgendaEntry>> {
     if !context.now.valid() {
         return Err(CacheError::InvalidInput);
@@ -74,7 +101,12 @@ pub fn project_home_agenda(
                     items.extend(school::judge(v, now));
                 }
             }
-            HomeAgendaRead::Cgyy(v) => items.extend(v.iter().filter_map(|v| school::cgyy(v, now))),
+            HomeAgendaRead::Cgyy(v) => {
+                items.extend(v.iter().filter_map(|v| school::cgyy(v, now, false)));
+            }
+            HomeAgendaRead::HangzhouCgyy(v) => {
+                items.extend(v.iter().filter_map(|v| school::cgyy(v, now, true)));
+            }
             HomeAgendaRead::Signin {
                 date,
                 classes,
@@ -105,10 +137,8 @@ pub fn project_home_agenda(
         _ => 6,
     });
     items.sort_by_key(|v| v.sort_time);
-    if let Some(agenda) = agenda {
-        agenda.access(true, false, |data| {
-            merge_home_agenda_rows(items, &reopened, &data.overlays, &data.items, now)
-        })
+    if let Some(data) = data {
+        merge_home_agenda_rows(items, &reopened, &data.overlays, &data.items, now)
     } else {
         merge_home_agenda_rows(items, &reopened, &BTreeMap::new(), &BTreeMap::new(), now)
     }

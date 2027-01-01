@@ -472,7 +472,7 @@ fn stopping_after_possible_send_preserves_read_only_reconciliation() {
 fn failure_to_persist_attempt_stops_before_the_first_remote_write() {
     runtime().block_on(async {
         let directory=root(); let store=AgendaStore::open(&directory,ACCOUNT).unwrap(); store.create(event()).unwrap(); let (_,remote,server)=setup();
-        let db=rusqlite::Connection::open(directory.join("agenda").join(format!("{ACCOUNT}.sqlite"))).unwrap();
+        let db=rusqlite::Connection::open(directory.join("accounts").join(ACCOUNT).join("user.sqlite")).unwrap();
         db.execute_batch("CREATE TRIGGER reject_attempt BEFORE INSERT ON agenda_sync_pending BEGIN SELECT RAISE(FAIL,'合成写入失败'); END;").unwrap();
         let mut d=SyncCoordinator::new(store.clone(),remote);
         assert!(matches!(d.run(AgendaSyncAction::Push,now()).await,Err(super::AgendaSyncError::Local(_))));

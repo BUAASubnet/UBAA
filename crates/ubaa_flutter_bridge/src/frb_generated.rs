@@ -55,7 +55,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -463443203;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -931695483;
 
 // Section: executor
 
@@ -230,6 +230,62 @@ fn wire__crate__api__agenda__BridgeAgendaStore_clear_local_data_impl(
                             &*api_that_guard,
                         )
                         .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__agenda__BridgeAgendaStore_close_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeAgendaStore_close",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgendaStore>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::agenda::models::BridgeAgendaError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::agenda::BridgeAgendaStore::close(&*api_that_guard).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1250,7 +1306,6 @@ fn wire__crate__api__agenda__sync__BridgeAgendaSyncService_open_impl(
             let api_agenda = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgendaStore>,
             >>::sse_decode(&mut deserializer);
-            let api_config_dir = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, ()>((move || {
@@ -1270,11 +1325,9 @@ fn wire__crate__api__agenda__sync__BridgeAgendaSyncService_open_impl(
                         }
                     }
                     let api_agenda_guard = api_agenda_guard.unwrap();
-                    let output_ok =
-                        Ok::<_, ()>(crate::api::agenda::sync::BridgeAgendaSyncService::open(
-                            &*api_agenda_guard,
-                            api_config_dir,
-                        ))?;
+                    let output_ok = Ok::<_, ()>(
+                        crate::api::agenda::sync::BridgeAgendaSyncService::open(&*api_agenda_guard),
+                    )?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -2214,6 +2267,47 @@ fn wire__crate__api__ai__history__BridgeAiHistory_clear_impl(
         },
     )
 }
+fn wire__crate__api__ai__history__BridgeAiHistory_close_account_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeAiHistory_close_account",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_config_dir = <String>::sse_decode(&mut deserializer);
+            let api_account_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::ai::BridgeAiError>(
+                    (move || async move {
+                        let output_ok = crate::api::ai::history::BridgeAiHistory::close_account(
+                            api_config_dir,
+                            api_account_id,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__ai__history__BridgeAiHistory_create_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2538,6 +2632,7 @@ fn wire__crate__api__ai__history__BridgeAiHistory_open_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_config_dir = <String>::sse_decode(&mut deserializer);
             let api_account_id = <String>::sse_decode(&mut deserializer);
+            let api_account_key = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, crate::api::ai::BridgeAiError>(
@@ -2545,6 +2640,7 @@ fn wire__crate__api__ai__history__BridgeAiHistory_open_impl(
                         let output_ok = crate::api::ai::history::BridgeAiHistory::open(
                             api_config_dir,
                             api_account_id,
+                            api_account_key,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -2715,6 +2811,66 @@ fn wire__crate__api__ai__history__BridgeAiHistory_search_messages_impl(
                         let output_ok = crate::api::ai::history::BridgeAiHistory::search_messages(
                             &*api_that_guard,
                             api_query,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__ai__history__BridgeAiHistory_select_vault_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeAiHistory_select_vault",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiHistory>,
+            >>::sse_decode(&mut deserializer);
+            let api_vault_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::ai::BridgeAiError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::ai::history::BridgeAiHistory::select_vault(
+                            &*api_that_guard,
+                            api_vault_id,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -4827,7 +4983,7 @@ fn wire__crate__api__client__BridgeClient_activate_account_impl(
             >>::sse_decode(&mut deserializer);
             let api_account_id = <String>::sse_decode(&mut deserializer);
             let api_expected_identity = <String>::sse_decode(&mut deserializer);
-            let api_cache_key = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_account_key = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, crate::api::client::BridgeError>(
@@ -4853,9 +5009,70 @@ fn wire__crate__api__client__BridgeClient_activate_account_impl(
                             &*api_that_guard,
                             api_account_id,
                             api_expected_identity,
-                            api_cache_key,
+                            api_account_key,
                         )
                         .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_activate_ephemeral_account_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_activate_ephemeral_account",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_expected_identity = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::client::BridgeError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::client::BridgeClient::activate_ephemeral_account(
+                                &*api_that_guard,
+                                api_expected_identity,
+                            )
+                            .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -6585,68 +6802,6 @@ fn wire__crate__api__client__BridgeClient_bind_account_generation_impl(
                 )?;
                 std::result::Result::Ok(output_ok)
             })())
-        },
-    )
-}
-fn wire__crate__api__client__BridgeClient_bind_ibuaa_ticket_key_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "BridgeClient_bind_ibuaa_ticket_key",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
-            >>::sse_decode(&mut deserializer);
-            let api_account_id = <Option<String>>::sse_decode(&mut deserializer);
-            let api_key = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| async move {
-                transform_result_sse::<_, crate::api::client::BridgeError>(
-                    (move || async move {
-                        let mut api_that_guard = None;
-                        let decode_indices_ =
-                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
-                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, false,
-                                )],
-                            );
-                        for i in decode_indices_ {
-                            match i {
-                                0 => {
-                                    api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref().await)
-                                }
-                                _ => unreachable!(),
-                            }
-                        }
-                        let api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::api::client::BridgeClient::bind_ibuaa_ticket_key(
-                            &*api_that_guard,
-                            api_account_id,
-                            api_key,
-                        )
-                        .await?;
-                        std::result::Result::Ok(output_ok)
-                    })()
-                    .await,
-                )
-            }
         },
     )
 }
@@ -9583,6 +9738,127 @@ fn wire__crate__api__client__BridgeClient_commit_signin_scan_impl(
         },
     )
 }
+fn wire__crate__api__client__BridgeClient_compare_and_update_grade_baseline_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_compare_and_update_grade_baseline",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_route = <crate::api::mirrors::ConnectionMode>::sse_decode(&mut deserializer);
+            let api_baseline =
+                <crate::api::mirrors::GradeScoreBaseline>::sse_decode(&mut deserializer);
+            let api_degree =
+                <crate::api::mirrors::GradeBaselineDegree>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::client::BridgeError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::client::BridgeClient::compare_and_update_grade_baseline(
+                                &*api_that_guard,
+                                api_route,
+                                api_baseline,
+                                api_degree,
+                            )
+                            .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_compare_and_update_graduate_grade_baselines_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec,_,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "BridgeClient_compare_and_update_graduate_grade_baselines", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>>>::sse_decode(&mut deserializer);
+let api_route = <crate::api::mirrors::ConnectionMode>::sse_decode(&mut deserializer);
+let api_data = <crate::api::mirrors::GradeOverview>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
+                    transform_result_sse::<_, crate::api::client::BridgeError>((move || async move {
+                        let mut api_that_guard = None;
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
+        for i in decode_indices_ {
+            match i {
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref().await),
+                _ => unreachable!(),
+            }
+        }
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::api::client::BridgeClient::compare_and_update_graduate_grade_baselines(&*api_that_guard, api_route, api_data).await?;   std::result::Result::Ok(output_ok)
+                    })().await)
+                } })
+}
+fn wire__crate__api__client__BridgeClient_compare_and_update_undergraduate_grade_baseline_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec,_,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "BridgeClient_compare_and_update_undergraduate_grade_baseline", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>>>::sse_decode(&mut deserializer);
+let api_route = <crate::api::mirrors::ConnectionMode>::sse_decode(&mut deserializer);
+let api_term_code = <String>::sse_decode(&mut deserializer);
+let api_term_name = <String>::sse_decode(&mut deserializer);
+let api_data = <crate::api::mirrors::GradeData>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
+                    transform_result_sse::<_, crate::api::client::BridgeError>((move || async move {
+                        let mut api_that_guard = None;
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
+        for i in decode_indices_ {
+            match i {
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref().await),
+                _ => unreachable!(),
+            }
+        }
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::api::client::BridgeClient::compare_and_update_undergraduate_grade_baseline(&*api_that_guard, api_route, api_term_code, api_term_name, api_data).await?;   std::result::Result::Ok(output_ok)
+                    })().await)
+                } })
+}
 fn wire__crate__api__client__BridgeClient_continue_interactive_login_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -11423,6 +11699,54 @@ fn wire__crate__api__client__BridgeClient_ihome_wait_evaluation_department_impl(
         },
     )
 }
+fn wire__crate__api__client__BridgeClient_is_ephemeral_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_is_ephemeral",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>(crate::api::client::BridgeClient::is_ephemeral(
+                    &*api_that_guard,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__client__BridgeClient_judge_assignment_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -11700,6 +12024,7 @@ fn wire__crate__api__client__BridgeClient_libbook_bookings_impl(
             >>::sse_decode(&mut deserializer);
             let api_page = <i32>::sse_decode(&mut deserializer);
             let api_limit = <i32>::sse_decode(&mut deserializer);
+            let api_mode = <crate::api::read::BridgeReadMode>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, crate::api::client::BridgeError>(
@@ -11725,6 +12050,7 @@ fn wire__crate__api__client__BridgeClient_libbook_bookings_impl(
                             &*api_that_guard,
                             api_page,
                             api_limit,
+                            api_mode,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -13421,7 +13747,7 @@ fn wire__crate__api__client__BridgeClient_open_account_impl(
             let api_config_dir = <String>::sse_decode(&mut deserializer);
             let api_account_id = <String>::sse_decode(&mut deserializer);
             let api_expected_identity = <String>::sse_decode(&mut deserializer);
-            let api_cache_key = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_account_key = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::initialization::BridgeInitializationError>(
                 (move || {
@@ -13429,7 +13755,7 @@ fn wire__crate__api__client__BridgeClient_open_account_impl(
                         api_config_dir,
                         api_account_id,
                         api_expected_identity,
-                        api_cache_key,
+                        api_account_key,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })(),
@@ -13492,6 +13818,39 @@ fn wire__crate__api__client__BridgeClient_open_cgyy_lock_display_impl(
                     .await,
                 )
             }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_open_ephemeral_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_open_ephemeral",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_config_dir = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, crate::api::initialization::BridgeInitializationError>(
+                (move || {
+                    let output_ok =
+                        crate::api::client::BridgeClient::open_ephemeral(api_config_dir)?;
+                    std::result::Result::Ok(output_ok)
+                })(),
+            )
         },
     )
 }
@@ -13831,6 +14190,87 @@ fn wire__crate__api__client__BridgeClient_prepare_signin_scan_impl(
                         let output_ok =
                             crate::api::client::BridgeClient::prepare_signin_scan(&*api_that_guard)
                                 .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__client__BridgeClient_project_local_reminders_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeClient_project_local_reminders",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            let api_agenda = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgendaStore>,
+            >>::sse_decode(&mut deserializer);
+            let api_query =
+                <crate::api::agenda::school::BridgeAgendaQuery>::sse_decode(&mut deserializer);
+            let api_route =
+                <Option<crate::api::mirrors::ConnectionMode>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::agenda::models::BridgeAgendaError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let mut api_agenda_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![
+                                    flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                        &api_that, 0, false,
+                                    ),
+                                    flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                        &api_agenda,
+                                        1,
+                                        false,
+                                    ),
+                                ],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                1 => {
+                                    api_agenda_guard =
+                                        Some(api_agenda.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let api_agenda_guard = api_agenda_guard.unwrap();
+                        let output_ok = crate::api::client::BridgeClient::project_local_reminders(
+                            &*api_that_guard,
+                            &*api_agenda_guard,
+                            api_query,
+                            api_route,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -16813,7 +17253,7 @@ fn wire__crate__api__client__BridgeClient_update_grade_score_baseline_impl(
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
             >>::sse_decode(&mut deserializer);
             let api_latest =
-                <crate::api::mirrors::CachedGradeScoreBaseline>::sse_decode(&mut deserializer);
+                <crate::api::mirrors::GradeScoreBaseline>::sse_decode(&mut deserializer);
             let api_degree =
                 <Option<crate::api::mirrors::GradeBaselineDegree>>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -17523,65 +17963,6 @@ fn wire__crate__api__cloud_sync__store__BridgeSyncStore_bind_client_impl(
         },
     )
 }
-fn wire__crate__api__cloud_sync__store__BridgeSyncStore_clear_local_data_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "BridgeSyncStore_clear_local_data",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeSyncStore>,
-            >>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| async move {
-                transform_result_sse::<_, crate::api::cloud_sync::models::BridgeCloudSyncError>(
-                    (move || async move {
-                        let mut api_that_guard = None;
-                        let decode_indices_ =
-                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
-                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, false,
-                                )],
-                            );
-                        for i in decode_indices_ {
-                            match i {
-                                0 => {
-                                    api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref().await)
-                                }
-                                _ => unreachable!(),
-                            }
-                        }
-                        let api_that_guard = api_that_guard.unwrap();
-                        let output_ok =
-                            crate::api::cloud_sync::store::BridgeSyncStore::clear_local_data(
-                                &*api_that_guard,
-                            )
-                            .await?;
-                        std::result::Result::Ok(output_ok)
-                    })()
-                    .await,
-                )
-            }
-        },
-    )
-}
 fn wire__crate__api__cloud_sync__store__BridgeSyncStore_clear_pending_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -17636,6 +18017,63 @@ fn wire__crate__api__cloud_sync__store__BridgeSyncStore_clear_pending_impl(
                                 api_domain,
                             )
                             .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__cloud_sync__store__BridgeSyncStore_close_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeSyncStore_close",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeSyncStore>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::cloud_sync::models::BridgeCloudSyncError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::cloud_sync::store::BridgeSyncStore::close(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -17719,6 +18157,130 @@ fn wire__crate__api__cloud_sync__store__BridgeSyncStore_deactivate_impl(
                             &*api_that_guard,
                         )
                         .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__cloud_sync__store__BridgeSyncStore_delete_value_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeSyncStore_delete_value",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeSyncStore>,
+            >>::sse_decode(&mut deserializer);
+            let api_domain = <crate::api::mirrors::ValueDomain>::sse_decode(&mut deserializer);
+            let api_key = <String>::sse_decode(&mut deserializer);
+            let api_now_ms = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::cloud_sync::models::BridgeCloudSyncError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::cloud_sync::store::BridgeSyncStore::delete_value(
+                                &*api_that_guard,
+                                api_domain,
+                                api_key,
+                                api_now_ms,
+                            )
+                            .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__cloud_sync__store__BridgeSyncStore_disable_sync_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeSyncStore_disable_sync",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeSyncStore>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::cloud_sync::models::BridgeCloudSyncError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::cloud_sync::store::BridgeSyncStore::disable_sync(
+                                &*api_that_guard,
+                            )
+                            .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -17851,6 +18413,58 @@ fn wire__crate__api__cloud_sync__store__BridgeSyncStore_domain_summary_impl(
         },
     )
 }
+fn wire__crate__api__cloud_sync__store__BridgeSyncStore_from_client_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeSyncStore_from_client",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_client = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, crate::api::cloud_sync::models::BridgeCloudSyncError>(
+                (move || {
+                    let mut api_client_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_client,
+                                0,
+                                false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_client_guard = Some(api_client.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_client_guard = api_client_guard.unwrap();
+                    let output_ok = crate::api::cloud_sync::store::BridgeSyncStore::from_client(
+                        &*api_client_guard,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })(),
+            )
+        },
+    )
+}
 fn wire__crate__api__cloud_sync__store__BridgeSyncStore_get_kv_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -17914,18 +18528,16 @@ fn wire__crate__api__cloud_sync__store__BridgeSyncStore_get_kv_impl(
         },
     )
 }
-fn wire__crate__api__cloud_sync__store__BridgeSyncStore_import_legacy_preferences_impl(
+fn wire__crate__api__cloud_sync__store__BridgeSyncStore_increment_mail_binding_epoch_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
 ) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec,_,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "BridgeSyncStore_import_legacy_preferences", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec,_,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "BridgeSyncStore_increment_mail_binding_epoch", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeSyncStore>>>::sse_decode(&mut deserializer);
-let api_entries = <std::collections::HashMap<String, String>>::sse_decode(&mut deserializer);
-let api_now_ms = <i64>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeSyncStore>>>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::api::cloud_sync::models::BridgeCloudSyncError>((move || async move {
                         let mut api_that_guard = None;
 let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
@@ -17936,7 +18548,7 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
             }
         }
         let api_that_guard = api_that_guard.unwrap();
- let output_ok = crate::api::cloud_sync::store::BridgeSyncStore::import_legacy_preferences(&*api_that_guard, api_entries, api_now_ms).await?;   std::result::Result::Ok(output_ok)
+ let output_ok = crate::api::cloud_sync::store::BridgeSyncStore::increment_mail_binding_epoch(&*api_that_guard).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
 }
@@ -17993,6 +18605,126 @@ fn wire__crate__api__cloud_sync__store__BridgeSyncStore_list_kv_impl(
                             api_domain,
                         )
                         .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__cloud_sync__store__BridgeSyncStore_list_values_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeSyncStore_list_values",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeSyncStore>,
+            >>::sse_decode(&mut deserializer);
+            let api_domain = <crate::api::mirrors::ValueDomain>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::cloud_sync::models::BridgeCloudSyncError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::cloud_sync::store::BridgeSyncStore::list_values(
+                                &*api_that_guard,
+                                api_domain,
+                            )
+                            .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__cloud_sync__store__BridgeSyncStore_mail_binding_epoch_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeSyncStore_mail_binding_epoch",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeSyncStore>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::cloud_sync::models::BridgeCloudSyncError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::cloud_sync::store::BridgeSyncStore::mail_binding_epoch(
+                                &*api_that_guard,
+                            )
+                            .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -18084,6 +18816,7 @@ fn wire__crate__api__cloud_sync__store__BridgeSyncStore_open_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_config_dir = <String>::sse_decode(&mut deserializer);
             let api_account_id = <String>::sse_decode(&mut deserializer);
+            let api_account_key = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, crate::api::cloud_sync::models::BridgeCloudSyncError>(
@@ -18091,6 +18824,69 @@ fn wire__crate__api__cloud_sync__store__BridgeSyncStore_open_impl(
                         let output_ok = crate::api::cloud_sync::store::BridgeSyncStore::open(
                             api_config_dir,
                             api_account_id,
+                            api_account_key,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__cloud_sync__store__BridgeSyncStore_read_value_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeSyncStore_read_value",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeSyncStore>,
+            >>::sse_decode(&mut deserializer);
+            let api_domain = <crate::api::mirrors::ValueDomain>::sse_decode(&mut deserializer);
+            let api_key = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::cloud_sync::models::BridgeCloudSyncError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::cloud_sync::store::BridgeSyncStore::read_value(
+                            &*api_that_guard,
+                            api_domain,
+                            api_key,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -18156,6 +18952,65 @@ fn wire__crate__api__cloud_sync__store__BridgeSyncStore_record_secret_changed_im
                                 api_key,
                                 api_present,
                                 api_now_ms,
+                            )
+                            .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__cloud_sync__store__BridgeSyncStore_reset_sync_metadata_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeSyncStore_reset_sync_metadata",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeSyncStore>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::cloud_sync::models::BridgeCloudSyncError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::cloud_sync::store::BridgeSyncStore::reset_sync_metadata(
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -18472,6 +19327,73 @@ fn wire__crate__api__cloud_sync__store__BridgeSyncStore_vault_identity_impl(
                         let output_ok =
                             crate::api::cloud_sync::store::BridgeSyncStore::vault_identity(
                                 &*api_that_guard,
+                            )
+                            .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__cloud_sync__store__BridgeSyncStore_write_value_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "BridgeSyncStore_write_value",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeSyncStore>,
+            >>::sse_decode(&mut deserializer);
+            let api_domain = <crate::api::mirrors::ValueDomain>::sse_decode(&mut deserializer);
+            let api_key = <String>::sse_decode(&mut deserializer);
+            let api_value_json = <String>::sse_decode(&mut deserializer);
+            let api_now_ms = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::cloud_sync::models::BridgeCloudSyncError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::cloud_sync::store::BridgeSyncStore::write_value(
+                                &*api_that_guard,
+                                api_domain,
+                                api_key,
+                                api_value_json,
+                                api_now_ms,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -19004,6 +19926,39 @@ fn wire__crate__api__ai__probe__bridge_ai_reasoning_effort_default_impl(
         },
     )
 }
+fn wire__crate__api__client__bridge_bootstrap_snapshot_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "bridge_bootstrap_snapshot_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok =
+                        Ok::<_, ()>(crate::api::client::BridgeBootstrapSnapshot::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__simple__bridge_hello_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -19064,6 +20019,45 @@ fn wire__crate__api__read__cgyy_order_state_impl(
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())
+        },
+    )
+}
+fn wire__crate__api__cache__clear_account_data_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "clear_account_data",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_config_dir = <String>::sse_decode(&mut deserializer);
+            let api_account_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::client::BridgeError>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::cache::clear_account_data(api_config_dir, api_account_id)
+                                .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
         },
     )
 }
@@ -19429,20 +20423,6 @@ const _: fn() = || {
         let _: Option<String> = BykcUserProfile.college_name;
     }
     {
-        let CachedGradeScoreBaseline =
-            None::<crate::api::mirrors::CachedGradeScoreBaseline>.unwrap();
-        let _: String = CachedGradeScoreBaseline.term_code;
-        let _: String = CachedGradeScoreBaseline.term_name;
-        let _: Vec<crate::api::mirrors::CachedGradeScoreEntry> = CachedGradeScoreBaseline.scores;
-    }
-    {
-        let CachedGradeScoreEntry = None::<crate::api::mirrors::CachedGradeScoreEntry>.unwrap();
-        let _: String = CachedGradeScoreEntry.key;
-        let _: Option<String> = CachedGradeScoreEntry.course_name;
-        let _: Option<String> = CachedGradeScoreEntry.course_code;
-        let _: Option<String> = CachedGradeScoreEntry.score;
-    }
-    {
         let CachedTodaySchedule = None::<crate::api::mirrors::CachedTodaySchedule>.unwrap();
         let _: Vec<crate::api::mirrors::TodayClass> = CachedTodaySchedule.classes;
         let _: String = CachedTodaySchedule.date;
@@ -19605,6 +20585,12 @@ const _: fn() = || {
         let _: Option<String> = CgyyVenueSite.site_telephone;
         let _: Option<String> = CgyyVenueSite.open_start_date;
         let _: Option<String> = CgyyVenueSite.open_end_date;
+    }
+    {
+        let ChangedGradeScore = None::<crate::api::mirrors::ChangedGradeScore>.unwrap();
+        let _: String = ChangedGradeScore.course_name;
+        let _: Option<String> = ChangedGradeScore.old_score;
+        let _: Option<String> = ChangedGradeScore.new_score;
     }
     {
         let ClassChapter = None::<crate::api::mirrors::ClassChapter>.unwrap();
@@ -19902,6 +20888,11 @@ const _: fn() = || {
         let _: Option<String> = Grade.term_code;
     }
     {
+        let GradeComparison = None::<crate::api::mirrors::GradeComparison>.unwrap();
+        let _: crate::api::mirrors::GradeScoreBaseline = GradeComparison.baseline;
+        let _: Option<crate::api::mirrors::GradeScoreNotice> = GradeComparison.notice;
+    }
+    {
         let GradeData = None::<crate::api::mirrors::GradeData>.unwrap();
         let _: Option<crate::api::mirrors::GradeStatistics> = GradeData.statistics;
         let _: Option<crate::api::mirrors::UndergraduateGradeStatistics> =
@@ -19915,6 +20906,26 @@ const _: fn() = || {
         let _: Vec<crate::api::mirrors::Grade> = GradeOverview.grades;
         let _: Option<crate::api::mirrors::GradeStatistics> = GradeOverview.statistics;
         let _: Vec<crate::api::mirrors::GradeTermStatistics> = GradeOverview.terms;
+    }
+    {
+        let GradeScoreBaseline = None::<crate::api::mirrors::GradeScoreBaseline>.unwrap();
+        let _: String = GradeScoreBaseline.term_code;
+        let _: String = GradeScoreBaseline.term_name;
+        let _: Vec<crate::api::mirrors::GradeScoreEntry> = GradeScoreBaseline.scores;
+    }
+    {
+        let GradeScoreEntry = None::<crate::api::mirrors::GradeScoreEntry>.unwrap();
+        let _: String = GradeScoreEntry.key;
+        let _: Option<String> = GradeScoreEntry.course_name;
+        let _: Option<String> = GradeScoreEntry.course_code;
+        let _: Option<String> = GradeScoreEntry.score;
+    }
+    {
+        let GradeScoreNotice = None::<crate::api::mirrors::GradeScoreNotice>.unwrap();
+        let _: String = GradeScoreNotice.term_code;
+        let _: String = GradeScoreNotice.term_name;
+        let _: crate::api::mirrors::ConnectionMode = GradeScoreNotice.route;
+        let _: Vec<crate::api::mirrors::ChangedGradeScore> = GradeScoreNotice.changes;
     }
     {
         let GradeStatistics = None::<crate::api::mirrors::GradeStatistics>.unwrap();
@@ -21961,14 +22972,15 @@ impl SseDecode for crate::api::agenda::school::BridgeAgendaCacheKind {
             2 => crate::api::agenda::school::BridgeAgendaCacheKind::SpocTerm,
             3 => crate::api::agenda::school::BridgeAgendaCacheKind::JudgeSummaries,
             4 => crate::api::agenda::school::BridgeAgendaCacheKind::CgyyOrders,
-            5 => crate::api::agenda::school::BridgeAgendaCacheKind::SigninToday,
-            6 => crate::api::agenda::school::BridgeAgendaCacheKind::Exams,
-            7 => crate::api::agenda::school::BridgeAgendaCacheKind::YgdkOverviewSelection,
-            8 => crate::api::agenda::school::BridgeAgendaCacheKind::YgdkOverviewPeriod,
-            9 => crate::api::agenda::school::BridgeAgendaCacheKind::ScheduleWeeks,
-            10 => crate::api::agenda::school::BridgeAgendaCacheKind::ScheduleWeek,
-            11 => crate::api::agenda::school::BridgeAgendaCacheKind::ImportedSchedules,
-            12 => crate::api::agenda::school::BridgeAgendaCacheKind::Unknown,
+            5 => crate::api::agenda::school::BridgeAgendaCacheKind::HangzhouCgyyOrders,
+            6 => crate::api::agenda::school::BridgeAgendaCacheKind::SigninToday,
+            7 => crate::api::agenda::school::BridgeAgendaCacheKind::Exams,
+            8 => crate::api::agenda::school::BridgeAgendaCacheKind::YgdkOverviewSelection,
+            9 => crate::api::agenda::school::BridgeAgendaCacheKind::YgdkOverviewPeriod,
+            10 => crate::api::agenda::school::BridgeAgendaCacheKind::ScheduleWeeks,
+            11 => crate::api::agenda::school::BridgeAgendaCacheKind::ScheduleWeek,
+            12 => crate::api::agenda::school::BridgeAgendaCacheKind::ImportedSchedules,
+            13 => crate::api::agenda::school::BridgeAgendaCacheKind::Unknown,
             _ => unreachable!("Invalid variant for BridgeAgendaCacheKind: {}", inner),
         };
     }
@@ -22202,6 +23214,7 @@ impl SseDecode for crate::api::agenda::school::BridgeAgendaNavigation {
         let mut var_bykcCourseId = <Option<i64>>::sse_decode(deserializer);
         let mut var_assignmentId = <Option<String>>::sse_decode(deserializer);
         let mut var_orderId = <Option<i32>>::sse_decode(deserializer);
+        let mut var_campus = <Option<crate::api::mirrors::CampusArea>>::sse_decode(deserializer);
         let mut var_taskId = <Option<String>>::sse_decode(deserializer);
         let mut var_courseNo = <Option<String>>::sse_decode(deserializer);
         let mut var_courseName = <Option<String>>::sse_decode(deserializer);
@@ -22219,6 +23232,7 @@ impl SseDecode for crate::api::agenda::school::BridgeAgendaNavigation {
             bykc_course_id: var_bykcCourseId,
             assignment_id: var_assignmentId,
             order_id: var_orderId,
+            campus: var_campus,
             task_id: var_taskId,
             course_no: var_courseNo,
             course_name: var_courseName,
@@ -23546,6 +24560,8 @@ impl SseDecode for crate::api::bhpan::models::BridgeBhpanWrite {
 impl SseDecode for crate::api::client::BridgeBootstrapSnapshot {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_initialPrefs =
+            <std::collections::HashMap<String, String>>::sse_decode(deserializer);
         let mut var_todaySchedule =
             <Option<crate::api::mirrors::CachedTodaySchedule>>::sse_decode(deserializer);
         let mut var_weekSchedule =
@@ -23568,6 +24584,7 @@ impl SseDecode for crate::api::client::BridgeBootstrapSnapshot {
         let mut var_mutationSeq = <i64>::sse_decode(deserializer);
         let mut var_accountEpoch = <i64>::sse_decode(deserializer);
         return crate::api::client::BridgeBootstrapSnapshot {
+            initial_prefs: var_initialPrefs,
             today_schedule: var_todaySchedule,
             week_schedule: var_weekSchedule,
             current_week: var_currentWeek,
@@ -24534,6 +25551,43 @@ impl SseDecode for crate::api::ai::agent::types::BridgeLocalFileInput {
     }
 }
 
+impl SseDecode for crate::api::agenda::school::BridgeLocalReminderItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_source = <crate::api::mirrors::ReminderSource>::sse_decode(deserializer);
+        let mut var_channel = <crate::api::mirrors::ReminderChannel>::sse_decode(deserializer);
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_body = <String>::sse_decode(deserializer);
+        let mut var_location = <Option<String>>::sse_decode(deserializer);
+        let mut var_eventAt =
+            <crate::api::agenda::models::BridgeAgendaTime>::sse_decode(deserializer);
+        let mut var_targetKind =
+            <crate::api::agenda::school::BridgeReminderTargetKind>::sse_decode(deserializer);
+        let mut var_schoolNavigation =
+            <Option<crate::api::agenda::school::BridgeAgendaNavigation>>::sse_decode(deserializer);
+        let mut var_localItemId = <Option<String>>::sse_decode(deserializer);
+        let mut var_localRecurrenceId = <Option<String>>::sse_decode(deserializer);
+        let mut var_seatBookingId = <Option<String>>::sse_decode(deserializer);
+        let mut var_loanId = <Option<String>>::sse_decode(deserializer);
+        return crate::api::agenda::school::BridgeLocalReminderItem {
+            id: var_id,
+            source: var_source,
+            channel: var_channel,
+            title: var_title,
+            body: var_body,
+            location: var_location,
+            event_at: var_eventAt,
+            target_kind: var_targetKind,
+            school_navigation: var_schoolNavigation,
+            local_item_id: var_localItemId,
+            local_recurrence_id: var_localRecurrenceId,
+            seat_booking_id: var_seatBookingId,
+            loan_id: var_loanId,
+        };
+    }
+}
+
 impl SseDecode for crate::api::client::BridgeLoginOutcome {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -24665,6 +25719,20 @@ impl SseDecode for crate::api::read::BridgeReadOrigin {
             0 => crate::api::read::BridgeReadOrigin::Online,
             1 => crate::api::read::BridgeReadOrigin::Cached,
             _ => unreachable!("Invalid variant for BridgeReadOrigin: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::agenda::school::BridgeReminderTargetKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::agenda::school::BridgeReminderTargetKind::School,
+            1 => crate::api::agenda::school::BridgeReminderTargetKind::Local,
+            2 => crate::api::agenda::school::BridgeReminderTargetKind::Seat,
+            3 => crate::api::agenda::school::BridgeReminderTargetKind::Loan,
+            _ => unreachable!("Invalid variant for BridgeReminderTargetKind: {}", inner),
         };
     }
 }
@@ -25421,37 +26489,6 @@ impl SseDecode for crate::api::mirrors::CacheError {
     }
 }
 
-impl SseDecode for crate::api::mirrors::CachedGradeScoreBaseline {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_termCode = <String>::sse_decode(deserializer);
-        let mut var_termName = <String>::sse_decode(deserializer);
-        let mut var_scores =
-            <Vec<crate::api::mirrors::CachedGradeScoreEntry>>::sse_decode(deserializer);
-        return crate::api::mirrors::CachedGradeScoreBaseline {
-            term_code: var_termCode,
-            term_name: var_termName,
-            scores: var_scores,
-        };
-    }
-}
-
-impl SseDecode for crate::api::mirrors::CachedGradeScoreEntry {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_key = <String>::sse_decode(deserializer);
-        let mut var_courseName = <Option<String>>::sse_decode(deserializer);
-        let mut var_courseCode = <Option<String>>::sse_decode(deserializer);
-        let mut var_score = <Option<String>>::sse_decode(deserializer);
-        return crate::api::mirrors::CachedGradeScoreEntry {
-            key: var_key,
-            course_name: var_courseName,
-            course_code: var_courseCode,
-            score: var_score,
-        };
-    }
-}
-
 impl SseDecode for crate::api::mirrors::CachedTodaySchedule {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -25880,6 +26917,20 @@ impl SseDecode for crate::api::mirrors::CgyyVenueSite {
             site_telephone: var_siteTelephone,
             open_start_date: var_openStartDate,
             open_end_date: var_openEndDate,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::ChangedGradeScore {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_courseName = <String>::sse_decode(deserializer);
+        let mut var_oldScore = <Option<String>>::sse_decode(deserializer);
+        let mut var_newScore = <Option<String>>::sse_decode(deserializer);
+        return crate::api::mirrors::ChangedGradeScore {
+            course_name: var_courseName,
+            old_score: var_oldScore,
+            new_score: var_newScore,
         };
     }
 }
@@ -26781,6 +27832,19 @@ impl SseDecode for crate::api::mirrors::GradeBaselineDegree {
     }
 }
 
+impl SseDecode for crate::api::mirrors::GradeComparison {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_baseline = <crate::api::mirrors::GradeScoreBaseline>::sse_decode(deserializer);
+        let mut var_notice =
+            <Option<crate::api::mirrors::GradeScoreNotice>>::sse_decode(deserializer);
+        return crate::api::mirrors::GradeComparison {
+            baseline: var_baseline,
+            notice: var_notice,
+        };
+    }
+}
+
 impl SseDecode for crate::api::mirrors::GradeData {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -26813,6 +27877,53 @@ impl SseDecode for crate::api::mirrors::GradeOverview {
             grades: var_grades,
             statistics: var_statistics,
             terms: var_terms,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::GradeScoreBaseline {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_termCode = <String>::sse_decode(deserializer);
+        let mut var_termName = <String>::sse_decode(deserializer);
+        let mut var_scores = <Vec<crate::api::mirrors::GradeScoreEntry>>::sse_decode(deserializer);
+        return crate::api::mirrors::GradeScoreBaseline {
+            term_code: var_termCode,
+            term_name: var_termName,
+            scores: var_scores,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::GradeScoreEntry {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_key = <String>::sse_decode(deserializer);
+        let mut var_courseName = <Option<String>>::sse_decode(deserializer);
+        let mut var_courseCode = <Option<String>>::sse_decode(deserializer);
+        let mut var_score = <Option<String>>::sse_decode(deserializer);
+        return crate::api::mirrors::GradeScoreEntry {
+            key: var_key,
+            course_name: var_courseName,
+            course_code: var_courseCode,
+            score: var_score,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::GradeScoreNotice {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_termCode = <String>::sse_decode(deserializer);
+        let mut var_termName = <String>::sse_decode(deserializer);
+        let mut var_route = <crate::api::mirrors::ConnectionMode>::sse_decode(deserializer);
+        let mut var_changes =
+            <Vec<crate::api::mirrors::ChangedGradeScore>>::sse_decode(deserializer);
+        return crate::api::mirrors::GradeScoreNotice {
+            term_code: var_termCode,
+            term_name: var_termName,
+            route: var_route,
+            changes: var_changes,
         };
     }
 }
@@ -28179,6 +29290,20 @@ impl SseDecode for Vec<crate::api::ai::agent::types::BridgeLocalFileInput> {
     }
 }
 
+impl SseDecode for Vec<crate::api::agenda::school::BridgeLocalReminderItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(
+                <crate::api::agenda::school::BridgeLocalReminderItem>::sse_decode(deserializer),
+            );
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::cloud_print::BridgePrintFile> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -28317,20 +29442,6 @@ impl SseDecode for Vec<crate::api::mirrors::BykcStatistic> {
     }
 }
 
-impl SseDecode for Vec<crate::api::mirrors::CachedGradeScoreEntry> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut len_ = <i32>::sse_decode(deserializer);
-        let mut ans_ = Vec::with_capacity(len_ as usize);
-        for idx_ in 0..len_ {
-            ans_.push(<crate::api::mirrors::CachedGradeScoreEntry>::sse_decode(
-                deserializer,
-            ));
-        }
-        return ans_;
-    }
-}
-
 impl SseDecode for Vec<crate::api::mirrors::CgyyOrder> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -28434,6 +29545,20 @@ impl SseDecode for Vec<crate::api::mirrors::CgyyVenueSite> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::mirrors::CgyyVenueSite>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::mirrors::ChangedGradeScore> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::mirrors::ChangedGradeScore>::sse_decode(
                 deserializer,
             ));
         }
@@ -28662,6 +29787,34 @@ impl SseDecode for Vec<crate::api::mirrors::Grade> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::mirrors::Grade>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::mirrors::GradeComparison> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::mirrors::GradeComparison>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::mirrors::GradeScoreEntry> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::mirrors::GradeScoreEntry>::sse_decode(
+                deserializer,
+            ));
         }
         return ans_;
     }
@@ -30021,6 +31174,19 @@ impl SseDecode for Option<crate::api::agenda::models::BridgeAgendaItem> {
     }
 }
 
+impl SseDecode for Option<crate::api::agenda::school::BridgeAgendaNavigation> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <crate::api::agenda::school::BridgeAgendaNavigation>::sse_decode(deserializer),
+            );
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::agenda::models::BridgeAgendaOccurrence> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -30563,19 +31729,6 @@ impl SseDecode for Option<crate::api::mirrors::CacheError> {
     }
 }
 
-impl SseDecode for Option<crate::api::mirrors::CachedGradeScoreBaseline> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        if (<bool>::sse_decode(deserializer)) {
-            return Some(<crate::api::mirrors::CachedGradeScoreBaseline>::sse_decode(
-                deserializer,
-            ));
-        } else {
-            return None;
-        }
-    }
-}
-
 impl SseDecode for Option<crate::api::mirrors::CachedTodaySchedule> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -30757,6 +31910,32 @@ impl SseDecode for Option<crate::api::mirrors::GradeBaselineDegree> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::mirrors::GradeBaselineDegree>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::mirrors::GradeScoreBaseline> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::mirrors::GradeScoreBaseline>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::mirrors::GradeScoreNotice> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::mirrors::GradeScoreNotice>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -31116,6 +32295,25 @@ impl SseDecode
         if (<bool>::sse_decode(deserializer)) {
             return Some(<(
                 crate::api::mirrors::JudgeAssignmentDetail,
+                crate::api::read::BridgeReadMeta,
+            )>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode
+    for Option<(
+        crate::api::mirrors::LibBookBookingsPage,
+        crate::api::read::BridgeReadMeta,
+    )>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<(
+                crate::api::mirrors::LibBookBookingsPage,
                 crate::api::read::BridgeReadMeta,
             )>::sse_decode(deserializer));
         } else {
@@ -33016,6 +34214,39 @@ impl SseDecode for crate::api::mirrors::RecordingPoint {
     }
 }
 
+impl SseDecode for crate::api::mirrors::ReminderChannel {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::mirrors::ReminderChannel::ScheduleExam,
+            1 => crate::api::mirrors::ReminderChannel::AgendaDdl,
+            _ => unreachable!("Invalid variant for ReminderChannel: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::ReminderSource {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::mirrors::ReminderSource::Schedule,
+            1 => crate::api::mirrors::ReminderSource::Exam,
+            2 => crate::api::mirrors::ReminderSource::Custom,
+            3 => crate::api::mirrors::ReminderSource::Spoc,
+            4 => crate::api::mirrors::ReminderSource::Judge,
+            5 => crate::api::mirrors::ReminderSource::Bykc,
+            6 => crate::api::mirrors::ReminderSource::BeijingCgyy,
+            7 => crate::api::mirrors::ReminderSource::HangzhouCgyy,
+            8 => crate::api::mirrors::ReminderSource::LibBookBookings,
+            9 => crate::api::mirrors::ReminderSource::LibraryLoans,
+            10 => crate::api::mirrors::ReminderSource::Ygdk,
+            _ => unreachable!("Invalid variant for ReminderSource: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::mirrors::RepairAppointmentForm {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -34064,6 +35295,21 @@ impl SseDecode for usize {
     }
 }
 
+impl SseDecode for crate::api::mirrors::ValueDomain {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::mirrors::ValueDomain::Preferences,
+            1 => crate::api::mirrors::ValueDomain::PrivatePreferences,
+            2 => crate::api::mirrors::ValueDomain::ImportedSchedules,
+            3 => crate::api::mirrors::ValueDomain::SecretsVault,
+            4 => crate::api::mirrors::ValueDomain::LocalOnly,
+            _ => unreachable!("Invalid variant for ValueDomain: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::mirrors::Week {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -34283,279 +35529,295 @@ fn pde_ffi_dispatcher_primary_impl(
     match func_id {
                         1 => wire__crate__api__agenda__BridgeAgendaStore_activate_impl(port, ptr, rust_vec_len, data_len),
 3 => wire__crate__api__agenda__BridgeAgendaStore_clear_local_data_impl(port, ptr, rust_vec_len, data_len),
-4 => wire__crate__api__agenda__BridgeAgendaStore_complete_impl(port, ptr, rust_vec_len, data_len),
-5 => wire__crate__api__agenda__BridgeAgendaStore_create_impl(port, ptr, rust_vec_len, data_len),
-6 => wire__crate__api__agenda__BridgeAgendaStore_deactivate_impl(port, ptr, rust_vec_len, data_len),
-7 => wire__crate__api__agenda__BridgeAgendaStore_delete_impl(port, ptr, rust_vec_len, data_len),
-8 => wire__crate__api__agenda__BridgeAgendaStore_disable_sync_impl(port, ptr, rust_vec_len, data_len),
-9 => wire__crate__api__agenda__BridgeAgendaStore_edit_draft_impl(port, ptr, rust_vec_len, data_len),
-10 => wire__crate__api__agenda__BridgeAgendaStore_export_ics_impl(port, ptr, rust_vec_len, data_len),
-11 => wire__crate__api__agenda__BridgeAgendaStore_get_impl(port, ptr, rust_vec_len, data_len),
-12 => wire__crate__api__agenda__BridgeAgendaStore_last_synced_at_impl(port, ptr, rust_vec_len, data_len),
-13 => wire__crate__api__agenda__BridgeAgendaStore_open_impl(port, ptr, rust_vec_len, data_len),
-14 => wire__crate__api__agenda__BridgeAgendaStore_overlay_impl(port, ptr, rust_vec_len, data_len),
-15 => wire__crate__api__agenda__BridgeAgendaStore_project_home_impl(port, ptr, rust_vec_len, data_len),
-16 => wire__crate__api__agenda__BridgeAgendaStore_query_impl(port, ptr, rust_vec_len, data_len),
-17 => wire__crate__api__agenda__BridgeAgendaStore_set_overlay_impl(port, ptr, rust_vec_len, data_len),
-18 => wire__crate__api__agenda__BridgeAgendaStore_sync_enabled_impl(port, ptr, rust_vec_len, data_len),
-19 => wire__crate__api__agenda__BridgeAgendaStore_unsynced_count_impl(port, ptr, rust_vec_len, data_len),
-20 => wire__crate__api__agenda__sync__BridgeAgendaSyncService_open_impl(port, ptr, rust_vec_len, data_len),
-22 => wire__crate__api__agenda__sync__BridgeAgendaSyncService_subscribe_phase_impl(port, ptr, rust_vec_len, data_len),
-23 => wire__crate__api__ai__history__BridgeAgentHistoryTurn_finish_impl(port, ptr, rust_vec_len, data_len),
-24 => wire__crate__api__ai__history__BridgeAgentHistoryTurn_recheck_impl(port, ptr, rust_vec_len, data_len),
-25 => wire__crate__api__ai__agent__session__BridgeAgentSession_cancel_turn_impl(port, ptr, rust_vec_len, data_len),
-26 => wire__crate__api__ai__agent__session__BridgeAgentSession_close_impl(port, ptr, rust_vec_len, data_len),
-27 => wire__crate__api__ai__agent__session__BridgeAgentSession_download_delivered_bhpan_zip_impl(port, ptr, rust_vec_len, data_len),
-28 => wire__crate__api__ai__agent__session__BridgeAgentSession_download_delivered_file_impl(port, ptr, rust_vec_len, data_len),
-29 => wire__crate__api__ai__agent__session__BridgeAgentSession_handoff_reauth_impl(port, ptr, rust_vec_len, data_len),
-30 => wire__crate__api__ai__agent__session__BridgeAgentSession_open_impl(port, ptr, rust_vec_len, data_len),
-31 => wire__crate__api__ai__agent__session__BridgeAgentSession_open_saved_impl(port, ptr, rust_vec_len, data_len),
-32 => wire__crate__api__ai__agent__session__BridgeAgentSession_reply_interaction_impl(port, ptr, rust_vec_len, data_len),
-33 => wire__crate__api__ai__agent__session__BridgeAgentSession_start_turn_impl(port, ptr, rust_vec_len, data_len),
-34 => wire__crate__api__ai__agent__session__BridgeAgentSession_supersede_turn_impl(port, ptr, rust_vec_len, data_len),
-35 => wire__crate__api__ai__history__BridgeAiHistory_begin_agent_impl(port, ptr, rust_vec_len, data_len),
-36 => wire__crate__api__ai__history__BridgeAiHistory_clear_impl(port, ptr, rust_vec_len, data_len),
-37 => wire__crate__api__ai__history__BridgeAiHistory_create_impl(port, ptr, rust_vec_len, data_len),
-38 => wire__crate__api__ai__history__BridgeAiHistory_delete_impl(port, ptr, rust_vec_len, data_len),
-39 => wire__crate__api__ai__history__BridgeAiHistory_has_undownloaded_chunks_impl(port, ptr, rust_vec_len, data_len),
-40 => wire__crate__api__ai__history__BridgeAiHistory_list_impl(port, ptr, rust_vec_len, data_len),
-41 => wire__crate__api__ai__history__BridgeAiHistory_messages_impl(port, ptr, rust_vec_len, data_len),
-42 => wire__crate__api__ai__history__BridgeAiHistory_open_impl(port, ptr, rust_vec_len, data_len),
-43 => wire__crate__api__ai__history__BridgeAiHistory_rename_impl(port, ptr, rust_vec_len, data_len),
-45 => wire__crate__api__ai__history__BridgeAiHistory_search_messages_impl(port, ptr, rust_vec_len, data_len),
-46 => wire__crate__api__ai__memory__BridgeAiMemories_clear_impl(port, ptr, rust_vec_len, data_len),
-47 => wire__crate__api__ai__memory__BridgeAiMemories_clear_local_data_impl(port, ptr, rust_vec_len, data_len),
-48 => wire__crate__api__ai__memory__BridgeAiMemories_delete_impl(port, ptr, rust_vec_len, data_len),
-49 => wire__crate__api__ai__memory__BridgeAiMemories_list_impl(port, ptr, rust_vec_len, data_len),
-50 => wire__crate__api__ai__memory__BridgeAiMemories_open_impl(port, ptr, rust_vec_len, data_len),
-51 => wire__crate__api__ai__memory__BridgeAiMemories_save_impl(port, ptr, rust_vec_len, data_len),
-53 => wire__crate__api__ai__BridgeAiTurn_discover_models_impl(port, ptr, rust_vec_len, data_len),
-54 => wire__crate__api__ai__BridgeAiTurn_list_models_impl(port, ptr, rust_vec_len, data_len),
-55 => wire__crate__api__ai__BridgeAiTurn_open_impl(port, ptr, rust_vec_len, data_len),
-56 => wire__crate__api__ai__BridgeAiTurn_probe_impl(port, ptr, rust_vec_len, data_len),
-57 => wire__crate__api__ai__BridgeAiTurn_probe_auto_impl(port, ptr, rust_vec_len, data_len),
-58 => wire__crate__api__app_service__BridgeAppService_agree_impl(port, ptr, rust_vec_len, data_len),
-61 => wire__crate__api__app_service__BridgeAppService_check_update_now_impl(port, ptr, rust_vec_len, data_len),
-62 => wire__crate__api__app_service__BridgeAppService_dismiss_update_available_impl(port, ptr, rust_vec_len, data_len),
-63 => wire__crate__api__app_service__BridgeAppService_enqueue_counter_impl(port, ptr, rust_vec_len, data_len),
-64 => wire__crate__api__app_service__BridgeAppService_enqueue_error_impl(port, ptr, rust_vec_len, data_len),
-65 => wire__crate__api__app_service__BridgeAppService_enqueue_timing_impl(port, ptr, rust_vec_len, data_len),
-66 => wire__crate__api__app_service__BridgeAppService_erase_impl(port, ptr, rust_vec_len, data_len),
-67 => wire__crate__api__app_service__BridgeAppService_fetch_update_asset_impl(port, ptr, rust_vec_len, data_len),
-68 => wire__crate__api__app_service__BridgeAppService_mark_announcement_read_impl(port, ptr, rust_vec_len, data_len),
-69 => wire__crate__api__app_service__BridgeAppService_open_impl(port, ptr, rust_vec_len, data_len),
-70 => wire__crate__api__app_service__BridgeAppService_refresh_bootstrap_impl(port, ptr, rust_vec_len, data_len),
-72 => wire__crate__api__app_service__BridgeAppService_set_telemetry_impl(port, ptr, rust_vec_len, data_len),
-73 => wire__crate__api__app_service__BridgeAppService_start_update_download_impl(port, ptr, rust_vec_len, data_len),
-74 => wire__crate__api__app_service__BridgeAppService_state_impl(port, ptr, rust_vec_len, data_len),
-75 => wire__crate__api__app_service__BridgeAppService_upload_impl(port, ptr, rust_vec_len, data_len),
-82 => wire__crate__api__client__BridgeClient_academic_terms_impl(port, ptr, rust_vec_len, data_len),
-83 => wire__crate__api__client__BridgeClient_account_scope_impl(port, ptr, rust_vec_len, data_len),
-84 => wire__crate__api__client__BridgeClient_activate_account_impl(port, ptr, rust_vec_len, data_len),
-85 => wire__crate__api__client__BridgeClient_agenda_sync_discard_cleared_pending_impl(port, ptr, rust_vec_len, data_len),
-86 => wire__crate__api__client__BridgeClient_agenda_sync_force_republish_impl(port, ptr, rust_vec_len, data_len),
-89 => wire__crate__api__client__BridgeClient_begin_login_candidate_impl(port, ptr, rust_vec_len, data_len),
-90 => wire__crate__api__client__BridgeClient_bhpan_capabilities_impl(port, ptr, rust_vec_len, data_len),
-91 => wire__crate__api__client__BridgeClient_bhpan_doc_lib_quota_impl(port, ptr, rust_vec_len, data_len),
-92 => wire__crate__api__client__BridgeClient_bhpan_download_impl(port, ptr, rust_vec_len, data_len),
-93 => wire__crate__api__client__BridgeClient_bhpan_download_preparation_impl(port, ptr, rust_vec_len, data_len),
-94 => wire__crate__api__client__BridgeClient_bhpan_download_revision_impl(port, ptr, rust_vec_len, data_len),
-95 => wire__crate__api__client__BridgeClient_bhpan_file_revisions_impl(port, ptr, rust_vec_len, data_len),
-96 => wire__crate__api__client__BridgeClient_bhpan_login_impl(port, ptr, rust_vec_len, data_len),
-97 => wire__crate__api__client__BridgeClient_bhpan_quota_impl(port, ptr, rust_vec_len, data_len),
-98 => wire__crate__api__client__BridgeClient_bhpan_read_impl(port, ptr, rust_vec_len, data_len),
-99 => wire__crate__api__client__BridgeClient_bhpan_recover_auth_impl(port, ptr, rust_vec_len, data_len),
-100 => wire__crate__api__client__BridgeClient_bhpan_recycle_list_page_impl(port, ptr, rust_vec_len, data_len),
-101 => wire__crate__api__client__BridgeClient_bhpan_recycle_retention_impl(port, ptr, rust_vec_len, data_len),
-102 => wire__crate__api__client__BridgeClient_bhpan_search_impl(port, ptr, rust_vec_len, data_len),
-103 => wire__crate__api__client__BridgeClient_bhpan_share_delivery_impl(port, ptr, rust_vec_len, data_len),
-104 => wire__crate__api__client__BridgeClient_bhpan_share_link_impl(port, ptr, rust_vec_len, data_len),
-105 => wire__crate__api__client__BridgeClient_bhpan_shares_impl(port, ptr, rust_vec_len, data_len),
-106 => wire__crate__api__client__BridgeClient_bhpan_size_impl(port, ptr, rust_vec_len, data_len),
-107 => wire__crate__api__client__BridgeClient_bhpan_suggest_name_impl(port, ptr, rust_vec_len, data_len),
-108 => wire__crate__api__client__BridgeClient_bhpan_upload_impl(port, ptr, rust_vec_len, data_len),
-109 => wire__crate__api__client__BridgeClient_bhpan_upload_with_policy_impl(port, ptr, rust_vec_len, data_len),
-110 => wire__crate__api__client__BridgeClient_bhpan_write_impl(port, ptr, rust_vec_len, data_len),
-112 => wire__crate__api__client__BridgeClient_bind_ibuaa_ticket_key_impl(port, ptr, rust_vec_len, data_len),
-113 => wire__crate__api__client__BridgeClient_bykc_chosen_courses_impl(port, ptr, rust_vec_len, data_len),
-114 => wire__crate__api__client__BridgeClient_bykc_course_catalog_impl(port, ptr, rust_vec_len, data_len),
-115 => wire__crate__api__client__BridgeClient_bykc_course_detail_impl(port, ptr, rust_vec_len, data_len),
-116 => wire__crate__api__client__BridgeClient_bykc_course_full_detail_impl(port, ptr, rust_vec_len, data_len),
-117 => wire__crate__api__client__BridgeClient_bykc_course_image_impl(port, ptr, rust_vec_len, data_len),
-118 => wire__crate__api__client__BridgeClient_bykc_deselect_course_impl(port, ptr, rust_vec_len, data_len),
-119 => wire__crate__api__client__BridgeClient_bykc_profile_impl(port, ptr, rust_vec_len, data_len),
-120 => wire__crate__api__client__BridgeClient_bykc_select_course_impl(port, ptr, rust_vec_len, data_len),
-121 => wire__crate__api__client__BridgeClient_bykc_sign_course_impl(port, ptr, rust_vec_len, data_len),
-122 => wire__crate__api__client__BridgeClient_bykc_statistics_impl(port, ptr, rust_vec_len, data_len),
-123 => wire__crate__api__client__BridgeClient_cache_usage_impl(port, ptr, rust_vec_len, data_len),
-124 => wire__crate__api__client__BridgeClient_campus_metrics_impl(port, ptr, rust_vec_len, data_len),
-127 => wire__crate__api__client__BridgeClient_cgyy_cancel_order_impl(port, ptr, rust_vec_len, data_len),
-128 => wire__crate__api__client__BridgeClient_cgyy_day_info_impl(port, ptr, rust_vec_len, data_len),
-129 => wire__crate__api__client__BridgeClient_cgyy_order_detail_impl(port, ptr, rust_vec_len, data_len),
-130 => wire__crate__api__client__BridgeClient_cgyy_orders_impl(port, ptr, rust_vec_len, data_len),
-131 => wire__crate__api__client__BridgeClient_cgyy_purpose_types_impl(port, ptr, rust_vec_len, data_len),
-132 => wire__crate__api__client__BridgeClient_cgyy_sites_impl(port, ptr, rust_vec_len, data_len),
-133 => wire__crate__api__client__BridgeClient_cgyy_submit_reservation_impl(port, ptr, rust_vec_len, data_len),
-134 => wire__crate__api__client__BridgeClient_classroom_detail_impl(port, ptr, rust_vec_len, data_len),
-135 => wire__crate__api__client__BridgeClient_classroom_search_impl(port, ptr, rust_vec_len, data_len),
-136 => wire__crate__api__client__BridgeClient_clear_cache_impl(port, ptr, rust_vec_len, data_len),
-137 => wire__crate__api__client__BridgeClient_cloud_print_delete_impl(port, ptr, rust_vec_len, data_len),
-138 => wire__crate__api__client__BridgeClient_cloud_print_documents_impl(port, ptr, rust_vec_len, data_len),
-139 => wire__crate__api__client__BridgeClient_cloud_print_export_scan_impl(port, ptr, rust_vec_len, data_len),
-140 => wire__crate__api__client__BridgeClient_cloud_print_preview_impl(port, ptr, rust_vec_len, data_len),
-141 => wire__crate__api__client__BridgeClient_cloud_print_records_impl(port, ptr, rust_vec_len, data_len),
-142 => wire__crate__api__client__BridgeClient_cloud_print_stations_impl(port, ptr, rust_vec_len, data_len),
-143 => wire__crate__api__client__BridgeClient_cloud_print_upload_impl(port, ptr, rust_vec_len, data_len),
-144 => wire__crate__api__client__BridgeClient_cloud_sync_ai_history_impl(port, ptr, rust_vec_len, data_len),
-145 => wire__crate__api__client__BridgeClient_cloud_sync_ai_memories_impl(port, ptr, rust_vec_len, data_len),
-146 => wire__crate__api__client__BridgeClient_cloud_sync_change_passphrase_impl(port, ptr, rust_vec_len, data_len),
-147 => wire__crate__api__client__BridgeClient_cloud_sync_detect_presence_impl(port, ptr, rust_vec_len, data_len),
-148 => wire__crate__api__client__BridgeClient_cloud_sync_discover_vaults_impl(port, ptr, rust_vec_len, data_len),
-149 => wire__crate__api__client__BridgeClient_cloud_sync_fetch_ai_conversation_chunks_impl(port, ptr, rust_vec_len, data_len),
-150 => wire__crate__api__client__BridgeClient_cloud_sync_imported_schedules_impl(port, ptr, rust_vec_len, data_len),
-151 => wire__crate__api__client__BridgeClient_cloud_sync_init_vault_impl(port, ptr, rust_vec_len, data_len),
-152 => wire__crate__api__client__BridgeClient_cloud_sync_preferences_impl(port, ptr, rust_vec_len, data_len),
-153 => wire__crate__api__client__BridgeClient_cloud_sync_private_preferences_impl(port, ptr, rust_vec_len, data_len),
-154 => wire__crate__api__client__BridgeClient_cloud_sync_reset_vault_impl(port, ptr, rust_vec_len, data_len),
-155 => wire__crate__api__client__BridgeClient_cloud_sync_secrets_vault_impl(port, ptr, rust_vec_len, data_len),
-156 => wire__crate__api__client__BridgeClient_cloud_sync_unlock_vault_impl(port, ptr, rust_vec_len, data_len),
-157 => wire__crate__api__client__BridgeClient_commit_signin_scan_impl(port, ptr, rust_vec_len, data_len),
-158 => wire__crate__api__client__BridgeClient_continue_interactive_login_impl(port, ptr, rust_vec_len, data_len),
-159 => wire__crate__api__client__BridgeClient_create_agenda_sync_confirmed_impl(port, ptr, rust_vec_len, data_len),
-161 => wire__crate__api__client__BridgeClient_decode_qr_image_impl(port, ptr, rust_vec_len, data_len),
-162 => wire__crate__api__client__BridgeClient_discard_pending_login_diagnostics_impl(port, ptr, rust_vec_len, data_len),
-163 => wire__crate__api__client__BridgeClient_dispose_impl(port, ptr, rust_vec_len, data_len),
-164 => wire__crate__api__client__BridgeClient_dormitory_snapshot_impl(port, ptr, rust_vec_len, data_len),
-165 => wire__crate__api__client__BridgeClient_evaluation_courses_impl(port, ptr, rust_vec_len, data_len),
-166 => wire__crate__api__client__BridgeClient_evaluation_submit_courses_impl(port, ptr, rust_vec_len, data_len),
-167 => wire__crate__api__client__BridgeClient_exam_arrangement_impl(port, ptr, rust_vec_len, data_len),
-168 => wire__crate__api__client__BridgeClient_export_classroom_slides_pdf_with_progress_impl(port, ptr, rust_vec_len, data_len),
-169 => wire__crate__api__client__BridgeClient_export_raw_diagnostics_impl(port, ptr, rust_vec_len, data_len),
-170 => wire__crate__api__client__BridgeClient_finance_incomes_impl(port, ptr, rust_vec_len, data_len),
-171 => wire__crate__api__client__BridgeClient_finance_private_reimbursements_impl(port, ptr, rust_vec_len, data_len),
-173 => wire__crate__api__client__BridgeClient_grades_impl(port, ptr, rust_vec_len, data_len),
-174 => wire__crate__api__client__BridgeClient_grades_overview_impl(port, ptr, rust_vec_len, data_len),
-175 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_cancel_order_impl(port, ptr, rust_vec_len, data_len),
-176 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_captcha_impl(port, ptr, rust_vec_len, data_len),
-177 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_submit_reservation_impl(port, ptr, rust_vec_len, data_len),
-178 => wire__crate__api__client__BridgeClient_health_cloud_page_impl(port, ptr, rust_vec_len, data_len),
-179 => wire__crate__api__client__BridgeClient_ihome_accept_agreement_impl(port, ptr, rust_vec_len, data_len),
-180 => wire__crate__api__client__BridgeClient_ihome_config_impl(port, ptr, rust_vec_len, data_len),
-181 => wire__crate__api__client__BridgeClient_ihome_create_appeal_impl(port, ptr, rust_vec_len, data_len),
-182 => wire__crate__api__client__BridgeClient_ihome_detail_impl(port, ptr, rust_vec_len, data_len),
-183 => wire__crate__api__client__BridgeClient_ihome_notice_impl(port, ptr, rust_vec_len, data_len),
-184 => wire__crate__api__client__BridgeClient_ihome_notices_impl(port, ptr, rust_vec_len, data_len),
-185 => wire__crate__api__client__BridgeClient_ihome_page_impl(port, ptr, rust_vec_len, data_len),
-186 => wire__crate__api__client__BridgeClient_ihome_set_reaction_impl(port, ptr, rust_vec_len, data_len),
-187 => wire__crate__api__client__BridgeClient_ihome_submit_evaluation_impl(port, ptr, rust_vec_len, data_len),
-188 => wire__crate__api__client__BridgeClient_ihome_wait_evaluation_department_impl(port, ptr, rust_vec_len, data_len),
-189 => wire__crate__api__client__BridgeClient_judge_assignment_impl(port, ptr, rust_vec_len, data_len),
-190 => wire__crate__api__client__BridgeClient_judge_assignments_impl(port, ptr, rust_vec_len, data_len),
-191 => wire__crate__api__client__BridgeClient_libbook_area_schedule_impl(port, ptr, rust_vec_len, data_len),
-192 => wire__crate__api__client__BridgeClient_libbook_areas_impl(port, ptr, rust_vec_len, data_len),
-193 => wire__crate__api__client__BridgeClient_libbook_bookings_impl(port, ptr, rust_vec_len, data_len),
-194 => wire__crate__api__client__BridgeClient_libbook_cancel_booking_impl(port, ptr, rust_vec_len, data_len),
-195 => wire__crate__api__client__BridgeClient_libbook_libraries_impl(port, ptr, rust_vec_len, data_len),
-196 => wire__crate__api__client__BridgeClient_libbook_reserve_impl(port, ptr, rust_vec_len, data_len),
-197 => wire__crate__api__client__BridgeClient_libbook_seats_impl(port, ptr, rust_vec_len, data_len),
-198 => wire__crate__api__client__BridgeClient_library_loan_renew_impl(port, ptr, rust_vec_len, data_len),
-199 => wire__crate__api__client__BridgeClient_library_loans_impl(port, ptr, rust_vec_len, data_len),
-200 => wire__crate__api__client__BridgeClient_login_impl(port, ptr, rust_vec_len, data_len),
-201 => wire__crate__api__client__BridgeClient_logout_impl(port, ptr, rust_vec_len, data_len),
-202 => wire__crate__api__client__BridgeClient_mail_add_alias_impl(port, ptr, rust_vec_len, data_len),
-203 => wire__crate__api__client__BridgeClient_mail_binding_status_impl(port, ptr, rust_vec_len, data_len),
-204 => wire__crate__api__client__BridgeClient_mail_clear_credential_impl(port, ptr, rust_vec_len, data_len),
-205 => wire__crate__api__client__BridgeClient_mail_detail_impl(port, ptr, rust_vec_len, data_len),
-206 => wire__crate__api__client__BridgeClient_mail_download_attachment_impl(port, ptr, rust_vec_len, data_len),
-207 => wire__crate__api__client__BridgeClient_mail_folders_impl(port, ptr, rust_vec_len, data_len),
-208 => wire__crate__api__client__BridgeClient_mail_list_impl(port, ptr, rust_vec_len, data_len),
-209 => wire__crate__api__client__BridgeClient_mail_move_to_trash_impl(port, ptr, rust_vec_len, data_len),
-210 => wire__crate__api__client__BridgeClient_mail_remove_alias_impl(port, ptr, rust_vec_len, data_len),
-211 => wire__crate__api__client__BridgeClient_mail_reply_template_impl(port, ptr, rust_vec_len, data_len),
-212 => wire__crate__api__client__BridgeClient_mail_save_draft_impl(port, ptr, rust_vec_len, data_len),
-213 => wire__crate__api__client__BridgeClient_mail_send_impl(port, ptr, rust_vec_len, data_len),
-214 => wire__crate__api__client__BridgeClient_mail_set_credential_impl(port, ptr, rust_vec_len, data_len),
-215 => wire__crate__api__client__BridgeClient_mail_set_flagged_impl(port, ptr, rust_vec_len, data_len),
-216 => wire__crate__api__client__BridgeClient_mail_set_seen_impl(port, ptr, rust_vec_len, data_len),
-217 => wire__crate__api__client__BridgeClient_mail_verify_and_bind_impl(port, ptr, rust_vec_len, data_len),
-218 => wire__crate__api__client__BridgeClient_network_usage_impl(port, ptr, rust_vec_len, data_len),
-221 => wire__crate__api__client__BridgeClient_open_impl(port, ptr, rust_vec_len, data_len),
-223 => wire__crate__api__client__BridgeClient_open_cgyy_lock_display_impl(port, ptr, rust_vec_len, data_len),
-225 => wire__crate__api__client__BridgeClient_portal_profile_impl(port, ptr, rust_vec_len, data_len),
-226 => wire__crate__api__client__BridgeClient_preflight_cgyy_reservation_impl(port, ptr, rust_vec_len, data_len),
-227 => wire__crate__api__client__BridgeClient_preflight_library_loan_renew_impl(port, ptr, rust_vec_len, data_len),
-228 => wire__crate__api__client__BridgeClient_prepare_classroom_slide_export_with_progress_impl(port, ptr, rust_vec_len, data_len),
-230 => wire__crate__api__client__BridgeClient_prepare_signin_scan_impl(port, ptr, rust_vec_len, data_len),
-232 => wire__crate__api__client__BridgeClient_read_cgyy_lock_display_impl(port, ptr, rust_vec_len, data_len),
-233 => wire__crate__api__client__BridgeClient_read_course_hub_schedule_cached_impl(port, ptr, rust_vec_len, data_len),
-234 => wire__crate__api__client__BridgeClient_read_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
-235 => wire__crate__api__client__BridgeClient_read_judge_overrides_impl(port, ptr, rust_vec_len, data_len),
-236 => wire__crate__api__client__BridgeClient_reauthenticate_ibuaa_impl(port, ptr, rust_vec_len, data_len),
-237 => wire__crate__api__client__BridgeClient_refresh_interactive_captcha_impl(port, ptr, rust_vec_len, data_len),
-238 => wire__crate__api__client__BridgeClient_repair_buildings_impl(port, ptr, rust_vec_len, data_len),
-239 => wire__crate__api__client__BridgeClient_repair_campuses_impl(port, ptr, rust_vec_len, data_len),
-240 => wire__crate__api__client__BridgeClient_repair_communities_impl(port, ptr, rust_vec_len, data_len),
-241 => wire__crate__api__client__BridgeClient_repair_create_impl(port, ptr, rust_vec_len, data_len),
-242 => wire__crate__api__client__BridgeClient_repair_detail_impl(port, ptr, rust_vec_len, data_len),
-243 => wire__crate__api__client__BridgeClient_repair_list_impl(port, ptr, rust_vec_len, data_len),
-244 => wire__crate__api__client__BridgeClient_repair_photo_impl(port, ptr, rust_vec_len, data_len),
-245 => wire__crate__api__client__BridgeClient_repair_repair_form_impl(port, ptr, rust_vec_len, data_len),
-246 => wire__crate__api__client__BridgeClient_repair_request_form_impl(port, ptr, rust_vec_len, data_len),
-247 => wire__crate__api__client__BridgeClient_repair_review_impl(port, ptr, rust_vec_len, data_len),
-248 => wire__crate__api__client__BridgeClient_repair_review_submit_impl(port, ptr, rust_vec_len, data_len),
-249 => wire__crate__api__client__BridgeClient_reset_network_routing_impl(port, ptr, rust_vec_len, data_len),
-252 => wire__crate__api__client__BridgeClient_scan_schedule_import_impl(port, ptr, rust_vec_len, data_len),
-253 => wire__crate__api__client__BridgeClient_schedule_today_impl(port, ptr, rust_vec_len, data_len),
-254 => wire__crate__api__client__BridgeClient_schedule_week_impl(port, ptr, rust_vec_len, data_len),
-255 => wire__crate__api__client__BridgeClient_schedule_weeks_impl(port, ptr, rust_vec_len, data_len),
-256 => wire__crate__api__client__BridgeClient_set_campus_preference_impl(port, ptr, rust_vec_len, data_len),
-257 => wire__crate__api__client__BridgeClient_set_judge_link_impl(port, ptr, rust_vec_len, data_len),
-259 => wire__crate__api__client__BridgeClient_signin_attendance_courses_impl(port, ptr, rust_vec_len, data_len),
-260 => wire__crate__api__client__BridgeClient_signin_course_attendance_impl(port, ptr, rust_vec_len, data_len),
-261 => wire__crate__api__client__BridgeClient_signin_qr_impl(port, ptr, rust_vec_len, data_len),
-262 => wire__crate__api__client__BridgeClient_signin_today_impl(port, ptr, rust_vec_len, data_len),
-263 => wire__crate__api__client__BridgeClient_spoc_assignment_impl(port, ptr, rust_vec_len, data_len),
-264 => wire__crate__api__client__BridgeClient_spoc_assignments_impl(port, ptr, rust_vec_len, data_len),
-265 => wire__crate__api__client__BridgeClient_spoc_classroom_catalog_impl(port, ptr, rust_vec_len, data_len),
-266 => wire__crate__api__client__BridgeClient_spoc_classroom_session_impl(port, ptr, rust_vec_len, data_len),
-267 => wire__crate__api__client__BridgeClient_spoc_classroom_slides_impl(port, ptr, rust_vec_len, data_len),
-268 => wire__crate__api__client__BridgeClient_spoc_classroom_summary_impl(port, ptr, rust_vec_len, data_len),
-269 => wire__crate__api__client__BridgeClient_spoc_classroom_transcript_impl(port, ptr, rust_vec_len, data_len),
-270 => wire__crate__api__client__BridgeClient_spoc_course_files_impl(port, ptr, rust_vec_len, data_len),
-271 => wire__crate__api__client__BridgeClient_spoc_courses_impl(port, ptr, rust_vec_len, data_len),
-272 => wire__crate__api__client__BridgeClient_spoc_download_impl(port, ptr, rust_vec_len, data_len),
-273 => wire__crate__api__client__BridgeClient_spoc_download_course_zip_impl(port, ptr, rust_vec_len, data_len),
-274 => wire__crate__api__client__BridgeClient_spoc_submit_assignment_impl(port, ptr, rust_vec_len, data_len),
-275 => wire__crate__api__client__BridgeClient_submit_interactive_login_impl(port, ptr, rust_vec_len, data_len),
-276 => wire__crate__api__client__BridgeClient_subscribe_events_impl(port, ptr, rust_vec_len, data_len),
-277 => wire__crate__api__client__BridgeClient_sync_agenda_impl(port, ptr, rust_vec_len, data_len),
-278 => wire__crate__api__client__BridgeClient_update_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
-279 => wire__crate__api__client__BridgeClient_user_profile_impl(port, ptr, rust_vec_len, data_len),
-280 => wire__crate__api__client__BridgeClient_ygdk_overview_impl(port, ptr, rust_vec_len, data_len),
-281 => wire__crate__api__client__BridgeClient_ygdk_records_impl(port, ptr, rust_vec_len, data_len),
-282 => wire__crate__api__client__BridgeClient_ygdk_submit_impl(port, ptr, rust_vec_len, data_len),
-288 => wire__crate__api__cloud_sync__store__BridgeSyncStore_activate_impl(port, ptr, rust_vec_len, data_len),
-289 => wire__crate__api__cloud_sync__store__BridgeSyncStore_all_domain_summaries_impl(port, ptr, rust_vec_len, data_len),
-291 => wire__crate__api__cloud_sync__store__BridgeSyncStore_clear_local_data_impl(port, ptr, rust_vec_len, data_len),
-292 => wire__crate__api__cloud_sync__store__BridgeSyncStore_clear_pending_impl(port, ptr, rust_vec_len, data_len),
-293 => wire__crate__api__cloud_sync__store__BridgeSyncStore_confirm_secrets_applied_impl(port, ptr, rust_vec_len, data_len),
-294 => wire__crate__api__cloud_sync__store__BridgeSyncStore_deactivate_impl(port, ptr, rust_vec_len, data_len),
-295 => wire__crate__api__cloud_sync__store__BridgeSyncStore_domain_enabled_impl(port, ptr, rust_vec_len, data_len),
-296 => wire__crate__api__cloud_sync__store__BridgeSyncStore_domain_summary_impl(port, ptr, rust_vec_len, data_len),
-297 => wire__crate__api__cloud_sync__store__BridgeSyncStore_get_kv_impl(port, ptr, rust_vec_len, data_len),
-298 => wire__crate__api__cloud_sync__store__BridgeSyncStore_import_legacy_preferences_impl(port, ptr, rust_vec_len, data_len),
-299 => wire__crate__api__cloud_sync__store__BridgeSyncStore_list_kv_impl(port, ptr, rust_vec_len, data_len),
-300 => wire__crate__api__cloud_sync__store__BridgeSyncStore_master_enabled_impl(port, ptr, rust_vec_len, data_len),
-301 => wire__crate__api__cloud_sync__store__BridgeSyncStore_open_impl(port, ptr, rust_vec_len, data_len),
-302 => wire__crate__api__cloud_sync__store__BridgeSyncStore_record_secret_changed_impl(port, ptr, rust_vec_len, data_len),
-303 => wire__crate__api__cloud_sync__store__BridgeSyncStore_set_domain_enabled_impl(port, ptr, rust_vec_len, data_len),
-304 => wire__crate__api__cloud_sync__store__BridgeSyncStore_set_kv_impl(port, ptr, rust_vec_len, data_len),
-305 => wire__crate__api__cloud_sync__store__BridgeSyncStore_set_master_enabled_impl(port, ptr, rust_vec_len, data_len),
-306 => wire__crate__api__cloud_sync__store__BridgeSyncStore_subscribe_events_impl(port, ptr, rust_vec_len, data_len),
-307 => wire__crate__api__cloud_sync__store__BridgeSyncStore_vault_identity_impl(port, ptr, rust_vec_len, data_len),
-317 => wire__crate__api__agenda__agenda_teaching_week_rule_impl(port, ptr, rust_vec_len, data_len),
-318 => wire__crate__api__ai__probe__bridge_ai_reasoning_effort_default_impl(port, ptr, rust_vec_len, data_len),
-324 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+4 => wire__crate__api__agenda__BridgeAgendaStore_close_impl(port, ptr, rust_vec_len, data_len),
+5 => wire__crate__api__agenda__BridgeAgendaStore_complete_impl(port, ptr, rust_vec_len, data_len),
+6 => wire__crate__api__agenda__BridgeAgendaStore_create_impl(port, ptr, rust_vec_len, data_len),
+7 => wire__crate__api__agenda__BridgeAgendaStore_deactivate_impl(port, ptr, rust_vec_len, data_len),
+8 => wire__crate__api__agenda__BridgeAgendaStore_delete_impl(port, ptr, rust_vec_len, data_len),
+9 => wire__crate__api__agenda__BridgeAgendaStore_disable_sync_impl(port, ptr, rust_vec_len, data_len),
+10 => wire__crate__api__agenda__BridgeAgendaStore_edit_draft_impl(port, ptr, rust_vec_len, data_len),
+11 => wire__crate__api__agenda__BridgeAgendaStore_export_ics_impl(port, ptr, rust_vec_len, data_len),
+12 => wire__crate__api__agenda__BridgeAgendaStore_get_impl(port, ptr, rust_vec_len, data_len),
+13 => wire__crate__api__agenda__BridgeAgendaStore_last_synced_at_impl(port, ptr, rust_vec_len, data_len),
+14 => wire__crate__api__agenda__BridgeAgendaStore_open_impl(port, ptr, rust_vec_len, data_len),
+15 => wire__crate__api__agenda__BridgeAgendaStore_overlay_impl(port, ptr, rust_vec_len, data_len),
+16 => wire__crate__api__agenda__BridgeAgendaStore_project_home_impl(port, ptr, rust_vec_len, data_len),
+17 => wire__crate__api__agenda__BridgeAgendaStore_query_impl(port, ptr, rust_vec_len, data_len),
+18 => wire__crate__api__agenda__BridgeAgendaStore_set_overlay_impl(port, ptr, rust_vec_len, data_len),
+19 => wire__crate__api__agenda__BridgeAgendaStore_sync_enabled_impl(port, ptr, rust_vec_len, data_len),
+20 => wire__crate__api__agenda__BridgeAgendaStore_unsynced_count_impl(port, ptr, rust_vec_len, data_len),
+21 => wire__crate__api__agenda__sync__BridgeAgendaSyncService_open_impl(port, ptr, rust_vec_len, data_len),
+23 => wire__crate__api__agenda__sync__BridgeAgendaSyncService_subscribe_phase_impl(port, ptr, rust_vec_len, data_len),
+24 => wire__crate__api__ai__history__BridgeAgentHistoryTurn_finish_impl(port, ptr, rust_vec_len, data_len),
+25 => wire__crate__api__ai__history__BridgeAgentHistoryTurn_recheck_impl(port, ptr, rust_vec_len, data_len),
+26 => wire__crate__api__ai__agent__session__BridgeAgentSession_cancel_turn_impl(port, ptr, rust_vec_len, data_len),
+27 => wire__crate__api__ai__agent__session__BridgeAgentSession_close_impl(port, ptr, rust_vec_len, data_len),
+28 => wire__crate__api__ai__agent__session__BridgeAgentSession_download_delivered_bhpan_zip_impl(port, ptr, rust_vec_len, data_len),
+29 => wire__crate__api__ai__agent__session__BridgeAgentSession_download_delivered_file_impl(port, ptr, rust_vec_len, data_len),
+30 => wire__crate__api__ai__agent__session__BridgeAgentSession_handoff_reauth_impl(port, ptr, rust_vec_len, data_len),
+31 => wire__crate__api__ai__agent__session__BridgeAgentSession_open_impl(port, ptr, rust_vec_len, data_len),
+32 => wire__crate__api__ai__agent__session__BridgeAgentSession_open_saved_impl(port, ptr, rust_vec_len, data_len),
+33 => wire__crate__api__ai__agent__session__BridgeAgentSession_reply_interaction_impl(port, ptr, rust_vec_len, data_len),
+34 => wire__crate__api__ai__agent__session__BridgeAgentSession_start_turn_impl(port, ptr, rust_vec_len, data_len),
+35 => wire__crate__api__ai__agent__session__BridgeAgentSession_supersede_turn_impl(port, ptr, rust_vec_len, data_len),
+36 => wire__crate__api__ai__history__BridgeAiHistory_begin_agent_impl(port, ptr, rust_vec_len, data_len),
+37 => wire__crate__api__ai__history__BridgeAiHistory_clear_impl(port, ptr, rust_vec_len, data_len),
+38 => wire__crate__api__ai__history__BridgeAiHistory_close_account_impl(port, ptr, rust_vec_len, data_len),
+39 => wire__crate__api__ai__history__BridgeAiHistory_create_impl(port, ptr, rust_vec_len, data_len),
+40 => wire__crate__api__ai__history__BridgeAiHistory_delete_impl(port, ptr, rust_vec_len, data_len),
+41 => wire__crate__api__ai__history__BridgeAiHistory_has_undownloaded_chunks_impl(port, ptr, rust_vec_len, data_len),
+42 => wire__crate__api__ai__history__BridgeAiHistory_list_impl(port, ptr, rust_vec_len, data_len),
+43 => wire__crate__api__ai__history__BridgeAiHistory_messages_impl(port, ptr, rust_vec_len, data_len),
+44 => wire__crate__api__ai__history__BridgeAiHistory_open_impl(port, ptr, rust_vec_len, data_len),
+45 => wire__crate__api__ai__history__BridgeAiHistory_rename_impl(port, ptr, rust_vec_len, data_len),
+47 => wire__crate__api__ai__history__BridgeAiHistory_search_messages_impl(port, ptr, rust_vec_len, data_len),
+48 => wire__crate__api__ai__history__BridgeAiHistory_select_vault_impl(port, ptr, rust_vec_len, data_len),
+49 => wire__crate__api__ai__memory__BridgeAiMemories_clear_impl(port, ptr, rust_vec_len, data_len),
+50 => wire__crate__api__ai__memory__BridgeAiMemories_clear_local_data_impl(port, ptr, rust_vec_len, data_len),
+51 => wire__crate__api__ai__memory__BridgeAiMemories_delete_impl(port, ptr, rust_vec_len, data_len),
+52 => wire__crate__api__ai__memory__BridgeAiMemories_list_impl(port, ptr, rust_vec_len, data_len),
+53 => wire__crate__api__ai__memory__BridgeAiMemories_open_impl(port, ptr, rust_vec_len, data_len),
+54 => wire__crate__api__ai__memory__BridgeAiMemories_save_impl(port, ptr, rust_vec_len, data_len),
+56 => wire__crate__api__ai__BridgeAiTurn_discover_models_impl(port, ptr, rust_vec_len, data_len),
+57 => wire__crate__api__ai__BridgeAiTurn_list_models_impl(port, ptr, rust_vec_len, data_len),
+58 => wire__crate__api__ai__BridgeAiTurn_open_impl(port, ptr, rust_vec_len, data_len),
+59 => wire__crate__api__ai__BridgeAiTurn_probe_impl(port, ptr, rust_vec_len, data_len),
+60 => wire__crate__api__ai__BridgeAiTurn_probe_auto_impl(port, ptr, rust_vec_len, data_len),
+61 => wire__crate__api__app_service__BridgeAppService_agree_impl(port, ptr, rust_vec_len, data_len),
+64 => wire__crate__api__app_service__BridgeAppService_check_update_now_impl(port, ptr, rust_vec_len, data_len),
+65 => wire__crate__api__app_service__BridgeAppService_dismiss_update_available_impl(port, ptr, rust_vec_len, data_len),
+66 => wire__crate__api__app_service__BridgeAppService_enqueue_counter_impl(port, ptr, rust_vec_len, data_len),
+67 => wire__crate__api__app_service__BridgeAppService_enqueue_error_impl(port, ptr, rust_vec_len, data_len),
+68 => wire__crate__api__app_service__BridgeAppService_enqueue_timing_impl(port, ptr, rust_vec_len, data_len),
+69 => wire__crate__api__app_service__BridgeAppService_erase_impl(port, ptr, rust_vec_len, data_len),
+70 => wire__crate__api__app_service__BridgeAppService_fetch_update_asset_impl(port, ptr, rust_vec_len, data_len),
+71 => wire__crate__api__app_service__BridgeAppService_mark_announcement_read_impl(port, ptr, rust_vec_len, data_len),
+72 => wire__crate__api__app_service__BridgeAppService_open_impl(port, ptr, rust_vec_len, data_len),
+73 => wire__crate__api__app_service__BridgeAppService_refresh_bootstrap_impl(port, ptr, rust_vec_len, data_len),
+75 => wire__crate__api__app_service__BridgeAppService_set_telemetry_impl(port, ptr, rust_vec_len, data_len),
+76 => wire__crate__api__app_service__BridgeAppService_start_update_download_impl(port, ptr, rust_vec_len, data_len),
+77 => wire__crate__api__app_service__BridgeAppService_state_impl(port, ptr, rust_vec_len, data_len),
+78 => wire__crate__api__app_service__BridgeAppService_upload_impl(port, ptr, rust_vec_len, data_len),
+85 => wire__crate__api__client__BridgeClient_academic_terms_impl(port, ptr, rust_vec_len, data_len),
+86 => wire__crate__api__client__BridgeClient_account_scope_impl(port, ptr, rust_vec_len, data_len),
+87 => wire__crate__api__client__BridgeClient_activate_account_impl(port, ptr, rust_vec_len, data_len),
+88 => wire__crate__api__client__BridgeClient_activate_ephemeral_account_impl(port, ptr, rust_vec_len, data_len),
+89 => wire__crate__api__client__BridgeClient_agenda_sync_discard_cleared_pending_impl(port, ptr, rust_vec_len, data_len),
+90 => wire__crate__api__client__BridgeClient_agenda_sync_force_republish_impl(port, ptr, rust_vec_len, data_len),
+93 => wire__crate__api__client__BridgeClient_begin_login_candidate_impl(port, ptr, rust_vec_len, data_len),
+94 => wire__crate__api__client__BridgeClient_bhpan_capabilities_impl(port, ptr, rust_vec_len, data_len),
+95 => wire__crate__api__client__BridgeClient_bhpan_doc_lib_quota_impl(port, ptr, rust_vec_len, data_len),
+96 => wire__crate__api__client__BridgeClient_bhpan_download_impl(port, ptr, rust_vec_len, data_len),
+97 => wire__crate__api__client__BridgeClient_bhpan_download_preparation_impl(port, ptr, rust_vec_len, data_len),
+98 => wire__crate__api__client__BridgeClient_bhpan_download_revision_impl(port, ptr, rust_vec_len, data_len),
+99 => wire__crate__api__client__BridgeClient_bhpan_file_revisions_impl(port, ptr, rust_vec_len, data_len),
+100 => wire__crate__api__client__BridgeClient_bhpan_login_impl(port, ptr, rust_vec_len, data_len),
+101 => wire__crate__api__client__BridgeClient_bhpan_quota_impl(port, ptr, rust_vec_len, data_len),
+102 => wire__crate__api__client__BridgeClient_bhpan_read_impl(port, ptr, rust_vec_len, data_len),
+103 => wire__crate__api__client__BridgeClient_bhpan_recover_auth_impl(port, ptr, rust_vec_len, data_len),
+104 => wire__crate__api__client__BridgeClient_bhpan_recycle_list_page_impl(port, ptr, rust_vec_len, data_len),
+105 => wire__crate__api__client__BridgeClient_bhpan_recycle_retention_impl(port, ptr, rust_vec_len, data_len),
+106 => wire__crate__api__client__BridgeClient_bhpan_search_impl(port, ptr, rust_vec_len, data_len),
+107 => wire__crate__api__client__BridgeClient_bhpan_share_delivery_impl(port, ptr, rust_vec_len, data_len),
+108 => wire__crate__api__client__BridgeClient_bhpan_share_link_impl(port, ptr, rust_vec_len, data_len),
+109 => wire__crate__api__client__BridgeClient_bhpan_shares_impl(port, ptr, rust_vec_len, data_len),
+110 => wire__crate__api__client__BridgeClient_bhpan_size_impl(port, ptr, rust_vec_len, data_len),
+111 => wire__crate__api__client__BridgeClient_bhpan_suggest_name_impl(port, ptr, rust_vec_len, data_len),
+112 => wire__crate__api__client__BridgeClient_bhpan_upload_impl(port, ptr, rust_vec_len, data_len),
+113 => wire__crate__api__client__BridgeClient_bhpan_upload_with_policy_impl(port, ptr, rust_vec_len, data_len),
+114 => wire__crate__api__client__BridgeClient_bhpan_write_impl(port, ptr, rust_vec_len, data_len),
+116 => wire__crate__api__client__BridgeClient_bykc_chosen_courses_impl(port, ptr, rust_vec_len, data_len),
+117 => wire__crate__api__client__BridgeClient_bykc_course_catalog_impl(port, ptr, rust_vec_len, data_len),
+118 => wire__crate__api__client__BridgeClient_bykc_course_detail_impl(port, ptr, rust_vec_len, data_len),
+119 => wire__crate__api__client__BridgeClient_bykc_course_full_detail_impl(port, ptr, rust_vec_len, data_len),
+120 => wire__crate__api__client__BridgeClient_bykc_course_image_impl(port, ptr, rust_vec_len, data_len),
+121 => wire__crate__api__client__BridgeClient_bykc_deselect_course_impl(port, ptr, rust_vec_len, data_len),
+122 => wire__crate__api__client__BridgeClient_bykc_profile_impl(port, ptr, rust_vec_len, data_len),
+123 => wire__crate__api__client__BridgeClient_bykc_select_course_impl(port, ptr, rust_vec_len, data_len),
+124 => wire__crate__api__client__BridgeClient_bykc_sign_course_impl(port, ptr, rust_vec_len, data_len),
+125 => wire__crate__api__client__BridgeClient_bykc_statistics_impl(port, ptr, rust_vec_len, data_len),
+126 => wire__crate__api__client__BridgeClient_cache_usage_impl(port, ptr, rust_vec_len, data_len),
+127 => wire__crate__api__client__BridgeClient_campus_metrics_impl(port, ptr, rust_vec_len, data_len),
+130 => wire__crate__api__client__BridgeClient_cgyy_cancel_order_impl(port, ptr, rust_vec_len, data_len),
+131 => wire__crate__api__client__BridgeClient_cgyy_day_info_impl(port, ptr, rust_vec_len, data_len),
+132 => wire__crate__api__client__BridgeClient_cgyy_order_detail_impl(port, ptr, rust_vec_len, data_len),
+133 => wire__crate__api__client__BridgeClient_cgyy_orders_impl(port, ptr, rust_vec_len, data_len),
+134 => wire__crate__api__client__BridgeClient_cgyy_purpose_types_impl(port, ptr, rust_vec_len, data_len),
+135 => wire__crate__api__client__BridgeClient_cgyy_sites_impl(port, ptr, rust_vec_len, data_len),
+136 => wire__crate__api__client__BridgeClient_cgyy_submit_reservation_impl(port, ptr, rust_vec_len, data_len),
+137 => wire__crate__api__client__BridgeClient_classroom_detail_impl(port, ptr, rust_vec_len, data_len),
+138 => wire__crate__api__client__BridgeClient_classroom_search_impl(port, ptr, rust_vec_len, data_len),
+139 => wire__crate__api__client__BridgeClient_clear_cache_impl(port, ptr, rust_vec_len, data_len),
+140 => wire__crate__api__client__BridgeClient_cloud_print_delete_impl(port, ptr, rust_vec_len, data_len),
+141 => wire__crate__api__client__BridgeClient_cloud_print_documents_impl(port, ptr, rust_vec_len, data_len),
+142 => wire__crate__api__client__BridgeClient_cloud_print_export_scan_impl(port, ptr, rust_vec_len, data_len),
+143 => wire__crate__api__client__BridgeClient_cloud_print_preview_impl(port, ptr, rust_vec_len, data_len),
+144 => wire__crate__api__client__BridgeClient_cloud_print_records_impl(port, ptr, rust_vec_len, data_len),
+145 => wire__crate__api__client__BridgeClient_cloud_print_stations_impl(port, ptr, rust_vec_len, data_len),
+146 => wire__crate__api__client__BridgeClient_cloud_print_upload_impl(port, ptr, rust_vec_len, data_len),
+147 => wire__crate__api__client__BridgeClient_cloud_sync_ai_history_impl(port, ptr, rust_vec_len, data_len),
+148 => wire__crate__api__client__BridgeClient_cloud_sync_ai_memories_impl(port, ptr, rust_vec_len, data_len),
+149 => wire__crate__api__client__BridgeClient_cloud_sync_change_passphrase_impl(port, ptr, rust_vec_len, data_len),
+150 => wire__crate__api__client__BridgeClient_cloud_sync_detect_presence_impl(port, ptr, rust_vec_len, data_len),
+151 => wire__crate__api__client__BridgeClient_cloud_sync_discover_vaults_impl(port, ptr, rust_vec_len, data_len),
+152 => wire__crate__api__client__BridgeClient_cloud_sync_fetch_ai_conversation_chunks_impl(port, ptr, rust_vec_len, data_len),
+153 => wire__crate__api__client__BridgeClient_cloud_sync_imported_schedules_impl(port, ptr, rust_vec_len, data_len),
+154 => wire__crate__api__client__BridgeClient_cloud_sync_init_vault_impl(port, ptr, rust_vec_len, data_len),
+155 => wire__crate__api__client__BridgeClient_cloud_sync_preferences_impl(port, ptr, rust_vec_len, data_len),
+156 => wire__crate__api__client__BridgeClient_cloud_sync_private_preferences_impl(port, ptr, rust_vec_len, data_len),
+157 => wire__crate__api__client__BridgeClient_cloud_sync_reset_vault_impl(port, ptr, rust_vec_len, data_len),
+158 => wire__crate__api__client__BridgeClient_cloud_sync_secrets_vault_impl(port, ptr, rust_vec_len, data_len),
+159 => wire__crate__api__client__BridgeClient_cloud_sync_unlock_vault_impl(port, ptr, rust_vec_len, data_len),
+160 => wire__crate__api__client__BridgeClient_commit_signin_scan_impl(port, ptr, rust_vec_len, data_len),
+161 => wire__crate__api__client__BridgeClient_compare_and_update_grade_baseline_impl(port, ptr, rust_vec_len, data_len),
+162 => wire__crate__api__client__BridgeClient_compare_and_update_graduate_grade_baselines_impl(port, ptr, rust_vec_len, data_len),
+163 => wire__crate__api__client__BridgeClient_compare_and_update_undergraduate_grade_baseline_impl(port, ptr, rust_vec_len, data_len),
+164 => wire__crate__api__client__BridgeClient_continue_interactive_login_impl(port, ptr, rust_vec_len, data_len),
+165 => wire__crate__api__client__BridgeClient_create_agenda_sync_confirmed_impl(port, ptr, rust_vec_len, data_len),
+167 => wire__crate__api__client__BridgeClient_decode_qr_image_impl(port, ptr, rust_vec_len, data_len),
+168 => wire__crate__api__client__BridgeClient_discard_pending_login_diagnostics_impl(port, ptr, rust_vec_len, data_len),
+169 => wire__crate__api__client__BridgeClient_dispose_impl(port, ptr, rust_vec_len, data_len),
+170 => wire__crate__api__client__BridgeClient_dormitory_snapshot_impl(port, ptr, rust_vec_len, data_len),
+171 => wire__crate__api__client__BridgeClient_evaluation_courses_impl(port, ptr, rust_vec_len, data_len),
+172 => wire__crate__api__client__BridgeClient_evaluation_submit_courses_impl(port, ptr, rust_vec_len, data_len),
+173 => wire__crate__api__client__BridgeClient_exam_arrangement_impl(port, ptr, rust_vec_len, data_len),
+174 => wire__crate__api__client__BridgeClient_export_classroom_slides_pdf_with_progress_impl(port, ptr, rust_vec_len, data_len),
+175 => wire__crate__api__client__BridgeClient_export_raw_diagnostics_impl(port, ptr, rust_vec_len, data_len),
+176 => wire__crate__api__client__BridgeClient_finance_incomes_impl(port, ptr, rust_vec_len, data_len),
+177 => wire__crate__api__client__BridgeClient_finance_private_reimbursements_impl(port, ptr, rust_vec_len, data_len),
+179 => wire__crate__api__client__BridgeClient_grades_impl(port, ptr, rust_vec_len, data_len),
+180 => wire__crate__api__client__BridgeClient_grades_overview_impl(port, ptr, rust_vec_len, data_len),
+181 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_cancel_order_impl(port, ptr, rust_vec_len, data_len),
+182 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_captcha_impl(port, ptr, rust_vec_len, data_len),
+183 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_submit_reservation_impl(port, ptr, rust_vec_len, data_len),
+184 => wire__crate__api__client__BridgeClient_health_cloud_page_impl(port, ptr, rust_vec_len, data_len),
+185 => wire__crate__api__client__BridgeClient_ihome_accept_agreement_impl(port, ptr, rust_vec_len, data_len),
+186 => wire__crate__api__client__BridgeClient_ihome_config_impl(port, ptr, rust_vec_len, data_len),
+187 => wire__crate__api__client__BridgeClient_ihome_create_appeal_impl(port, ptr, rust_vec_len, data_len),
+188 => wire__crate__api__client__BridgeClient_ihome_detail_impl(port, ptr, rust_vec_len, data_len),
+189 => wire__crate__api__client__BridgeClient_ihome_notice_impl(port, ptr, rust_vec_len, data_len),
+190 => wire__crate__api__client__BridgeClient_ihome_notices_impl(port, ptr, rust_vec_len, data_len),
+191 => wire__crate__api__client__BridgeClient_ihome_page_impl(port, ptr, rust_vec_len, data_len),
+192 => wire__crate__api__client__BridgeClient_ihome_set_reaction_impl(port, ptr, rust_vec_len, data_len),
+193 => wire__crate__api__client__BridgeClient_ihome_submit_evaluation_impl(port, ptr, rust_vec_len, data_len),
+194 => wire__crate__api__client__BridgeClient_ihome_wait_evaluation_department_impl(port, ptr, rust_vec_len, data_len),
+196 => wire__crate__api__client__BridgeClient_judge_assignment_impl(port, ptr, rust_vec_len, data_len),
+197 => wire__crate__api__client__BridgeClient_judge_assignments_impl(port, ptr, rust_vec_len, data_len),
+198 => wire__crate__api__client__BridgeClient_libbook_area_schedule_impl(port, ptr, rust_vec_len, data_len),
+199 => wire__crate__api__client__BridgeClient_libbook_areas_impl(port, ptr, rust_vec_len, data_len),
+200 => wire__crate__api__client__BridgeClient_libbook_bookings_impl(port, ptr, rust_vec_len, data_len),
+201 => wire__crate__api__client__BridgeClient_libbook_cancel_booking_impl(port, ptr, rust_vec_len, data_len),
+202 => wire__crate__api__client__BridgeClient_libbook_libraries_impl(port, ptr, rust_vec_len, data_len),
+203 => wire__crate__api__client__BridgeClient_libbook_reserve_impl(port, ptr, rust_vec_len, data_len),
+204 => wire__crate__api__client__BridgeClient_libbook_seats_impl(port, ptr, rust_vec_len, data_len),
+205 => wire__crate__api__client__BridgeClient_library_loan_renew_impl(port, ptr, rust_vec_len, data_len),
+206 => wire__crate__api__client__BridgeClient_library_loans_impl(port, ptr, rust_vec_len, data_len),
+207 => wire__crate__api__client__BridgeClient_login_impl(port, ptr, rust_vec_len, data_len),
+208 => wire__crate__api__client__BridgeClient_logout_impl(port, ptr, rust_vec_len, data_len),
+209 => wire__crate__api__client__BridgeClient_mail_add_alias_impl(port, ptr, rust_vec_len, data_len),
+210 => wire__crate__api__client__BridgeClient_mail_binding_status_impl(port, ptr, rust_vec_len, data_len),
+211 => wire__crate__api__client__BridgeClient_mail_clear_credential_impl(port, ptr, rust_vec_len, data_len),
+212 => wire__crate__api__client__BridgeClient_mail_detail_impl(port, ptr, rust_vec_len, data_len),
+213 => wire__crate__api__client__BridgeClient_mail_download_attachment_impl(port, ptr, rust_vec_len, data_len),
+214 => wire__crate__api__client__BridgeClient_mail_folders_impl(port, ptr, rust_vec_len, data_len),
+215 => wire__crate__api__client__BridgeClient_mail_list_impl(port, ptr, rust_vec_len, data_len),
+216 => wire__crate__api__client__BridgeClient_mail_move_to_trash_impl(port, ptr, rust_vec_len, data_len),
+217 => wire__crate__api__client__BridgeClient_mail_remove_alias_impl(port, ptr, rust_vec_len, data_len),
+218 => wire__crate__api__client__BridgeClient_mail_reply_template_impl(port, ptr, rust_vec_len, data_len),
+219 => wire__crate__api__client__BridgeClient_mail_save_draft_impl(port, ptr, rust_vec_len, data_len),
+220 => wire__crate__api__client__BridgeClient_mail_send_impl(port, ptr, rust_vec_len, data_len),
+221 => wire__crate__api__client__BridgeClient_mail_set_credential_impl(port, ptr, rust_vec_len, data_len),
+222 => wire__crate__api__client__BridgeClient_mail_set_flagged_impl(port, ptr, rust_vec_len, data_len),
+223 => wire__crate__api__client__BridgeClient_mail_set_seen_impl(port, ptr, rust_vec_len, data_len),
+224 => wire__crate__api__client__BridgeClient_mail_verify_and_bind_impl(port, ptr, rust_vec_len, data_len),
+225 => wire__crate__api__client__BridgeClient_network_usage_impl(port, ptr, rust_vec_len, data_len),
+228 => wire__crate__api__client__BridgeClient_open_impl(port, ptr, rust_vec_len, data_len),
+230 => wire__crate__api__client__BridgeClient_open_cgyy_lock_display_impl(port, ptr, rust_vec_len, data_len),
+233 => wire__crate__api__client__BridgeClient_portal_profile_impl(port, ptr, rust_vec_len, data_len),
+234 => wire__crate__api__client__BridgeClient_preflight_cgyy_reservation_impl(port, ptr, rust_vec_len, data_len),
+235 => wire__crate__api__client__BridgeClient_preflight_library_loan_renew_impl(port, ptr, rust_vec_len, data_len),
+236 => wire__crate__api__client__BridgeClient_prepare_classroom_slide_export_with_progress_impl(port, ptr, rust_vec_len, data_len),
+238 => wire__crate__api__client__BridgeClient_prepare_signin_scan_impl(port, ptr, rust_vec_len, data_len),
+239 => wire__crate__api__client__BridgeClient_project_local_reminders_impl(port, ptr, rust_vec_len, data_len),
+241 => wire__crate__api__client__BridgeClient_read_cgyy_lock_display_impl(port, ptr, rust_vec_len, data_len),
+242 => wire__crate__api__client__BridgeClient_read_course_hub_schedule_cached_impl(port, ptr, rust_vec_len, data_len),
+243 => wire__crate__api__client__BridgeClient_read_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
+244 => wire__crate__api__client__BridgeClient_read_judge_overrides_impl(port, ptr, rust_vec_len, data_len),
+245 => wire__crate__api__client__BridgeClient_reauthenticate_ibuaa_impl(port, ptr, rust_vec_len, data_len),
+246 => wire__crate__api__client__BridgeClient_refresh_interactive_captcha_impl(port, ptr, rust_vec_len, data_len),
+247 => wire__crate__api__client__BridgeClient_repair_buildings_impl(port, ptr, rust_vec_len, data_len),
+248 => wire__crate__api__client__BridgeClient_repair_campuses_impl(port, ptr, rust_vec_len, data_len),
+249 => wire__crate__api__client__BridgeClient_repair_communities_impl(port, ptr, rust_vec_len, data_len),
+250 => wire__crate__api__client__BridgeClient_repair_create_impl(port, ptr, rust_vec_len, data_len),
+251 => wire__crate__api__client__BridgeClient_repair_detail_impl(port, ptr, rust_vec_len, data_len),
+252 => wire__crate__api__client__BridgeClient_repair_list_impl(port, ptr, rust_vec_len, data_len),
+253 => wire__crate__api__client__BridgeClient_repair_photo_impl(port, ptr, rust_vec_len, data_len),
+254 => wire__crate__api__client__BridgeClient_repair_repair_form_impl(port, ptr, rust_vec_len, data_len),
+255 => wire__crate__api__client__BridgeClient_repair_request_form_impl(port, ptr, rust_vec_len, data_len),
+256 => wire__crate__api__client__BridgeClient_repair_review_impl(port, ptr, rust_vec_len, data_len),
+257 => wire__crate__api__client__BridgeClient_repair_review_submit_impl(port, ptr, rust_vec_len, data_len),
+258 => wire__crate__api__client__BridgeClient_reset_network_routing_impl(port, ptr, rust_vec_len, data_len),
+261 => wire__crate__api__client__BridgeClient_scan_schedule_import_impl(port, ptr, rust_vec_len, data_len),
+262 => wire__crate__api__client__BridgeClient_schedule_today_impl(port, ptr, rust_vec_len, data_len),
+263 => wire__crate__api__client__BridgeClient_schedule_week_impl(port, ptr, rust_vec_len, data_len),
+264 => wire__crate__api__client__BridgeClient_schedule_weeks_impl(port, ptr, rust_vec_len, data_len),
+265 => wire__crate__api__client__BridgeClient_set_campus_preference_impl(port, ptr, rust_vec_len, data_len),
+266 => wire__crate__api__client__BridgeClient_set_judge_link_impl(port, ptr, rust_vec_len, data_len),
+268 => wire__crate__api__client__BridgeClient_signin_attendance_courses_impl(port, ptr, rust_vec_len, data_len),
+269 => wire__crate__api__client__BridgeClient_signin_course_attendance_impl(port, ptr, rust_vec_len, data_len),
+270 => wire__crate__api__client__BridgeClient_signin_qr_impl(port, ptr, rust_vec_len, data_len),
+271 => wire__crate__api__client__BridgeClient_signin_today_impl(port, ptr, rust_vec_len, data_len),
+272 => wire__crate__api__client__BridgeClient_spoc_assignment_impl(port, ptr, rust_vec_len, data_len),
+273 => wire__crate__api__client__BridgeClient_spoc_assignments_impl(port, ptr, rust_vec_len, data_len),
+274 => wire__crate__api__client__BridgeClient_spoc_classroom_catalog_impl(port, ptr, rust_vec_len, data_len),
+275 => wire__crate__api__client__BridgeClient_spoc_classroom_session_impl(port, ptr, rust_vec_len, data_len),
+276 => wire__crate__api__client__BridgeClient_spoc_classroom_slides_impl(port, ptr, rust_vec_len, data_len),
+277 => wire__crate__api__client__BridgeClient_spoc_classroom_summary_impl(port, ptr, rust_vec_len, data_len),
+278 => wire__crate__api__client__BridgeClient_spoc_classroom_transcript_impl(port, ptr, rust_vec_len, data_len),
+279 => wire__crate__api__client__BridgeClient_spoc_course_files_impl(port, ptr, rust_vec_len, data_len),
+280 => wire__crate__api__client__BridgeClient_spoc_courses_impl(port, ptr, rust_vec_len, data_len),
+281 => wire__crate__api__client__BridgeClient_spoc_download_impl(port, ptr, rust_vec_len, data_len),
+282 => wire__crate__api__client__BridgeClient_spoc_download_course_zip_impl(port, ptr, rust_vec_len, data_len),
+283 => wire__crate__api__client__BridgeClient_spoc_submit_assignment_impl(port, ptr, rust_vec_len, data_len),
+284 => wire__crate__api__client__BridgeClient_submit_interactive_login_impl(port, ptr, rust_vec_len, data_len),
+285 => wire__crate__api__client__BridgeClient_subscribe_events_impl(port, ptr, rust_vec_len, data_len),
+286 => wire__crate__api__client__BridgeClient_sync_agenda_impl(port, ptr, rust_vec_len, data_len),
+287 => wire__crate__api__client__BridgeClient_update_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
+288 => wire__crate__api__client__BridgeClient_user_profile_impl(port, ptr, rust_vec_len, data_len),
+289 => wire__crate__api__client__BridgeClient_ygdk_overview_impl(port, ptr, rust_vec_len, data_len),
+290 => wire__crate__api__client__BridgeClient_ygdk_records_impl(port, ptr, rust_vec_len, data_len),
+291 => wire__crate__api__client__BridgeClient_ygdk_submit_impl(port, ptr, rust_vec_len, data_len),
+297 => wire__crate__api__cloud_sync__store__BridgeSyncStore_activate_impl(port, ptr, rust_vec_len, data_len),
+298 => wire__crate__api__cloud_sync__store__BridgeSyncStore_all_domain_summaries_impl(port, ptr, rust_vec_len, data_len),
+300 => wire__crate__api__cloud_sync__store__BridgeSyncStore_clear_pending_impl(port, ptr, rust_vec_len, data_len),
+301 => wire__crate__api__cloud_sync__store__BridgeSyncStore_close_impl(port, ptr, rust_vec_len, data_len),
+302 => wire__crate__api__cloud_sync__store__BridgeSyncStore_confirm_secrets_applied_impl(port, ptr, rust_vec_len, data_len),
+303 => wire__crate__api__cloud_sync__store__BridgeSyncStore_deactivate_impl(port, ptr, rust_vec_len, data_len),
+304 => wire__crate__api__cloud_sync__store__BridgeSyncStore_delete_value_impl(port, ptr, rust_vec_len, data_len),
+305 => wire__crate__api__cloud_sync__store__BridgeSyncStore_disable_sync_impl(port, ptr, rust_vec_len, data_len),
+306 => wire__crate__api__cloud_sync__store__BridgeSyncStore_domain_enabled_impl(port, ptr, rust_vec_len, data_len),
+307 => wire__crate__api__cloud_sync__store__BridgeSyncStore_domain_summary_impl(port, ptr, rust_vec_len, data_len),
+309 => wire__crate__api__cloud_sync__store__BridgeSyncStore_get_kv_impl(port, ptr, rust_vec_len, data_len),
+310 => wire__crate__api__cloud_sync__store__BridgeSyncStore_increment_mail_binding_epoch_impl(port, ptr, rust_vec_len, data_len),
+311 => wire__crate__api__cloud_sync__store__BridgeSyncStore_list_kv_impl(port, ptr, rust_vec_len, data_len),
+312 => wire__crate__api__cloud_sync__store__BridgeSyncStore_list_values_impl(port, ptr, rust_vec_len, data_len),
+313 => wire__crate__api__cloud_sync__store__BridgeSyncStore_mail_binding_epoch_impl(port, ptr, rust_vec_len, data_len),
+314 => wire__crate__api__cloud_sync__store__BridgeSyncStore_master_enabled_impl(port, ptr, rust_vec_len, data_len),
+315 => wire__crate__api__cloud_sync__store__BridgeSyncStore_open_impl(port, ptr, rust_vec_len, data_len),
+316 => wire__crate__api__cloud_sync__store__BridgeSyncStore_read_value_impl(port, ptr, rust_vec_len, data_len),
+317 => wire__crate__api__cloud_sync__store__BridgeSyncStore_record_secret_changed_impl(port, ptr, rust_vec_len, data_len),
+318 => wire__crate__api__cloud_sync__store__BridgeSyncStore_reset_sync_metadata_impl(port, ptr, rust_vec_len, data_len),
+319 => wire__crate__api__cloud_sync__store__BridgeSyncStore_set_domain_enabled_impl(port, ptr, rust_vec_len, data_len),
+320 => wire__crate__api__cloud_sync__store__BridgeSyncStore_set_kv_impl(port, ptr, rust_vec_len, data_len),
+321 => wire__crate__api__cloud_sync__store__BridgeSyncStore_set_master_enabled_impl(port, ptr, rust_vec_len, data_len),
+322 => wire__crate__api__cloud_sync__store__BridgeSyncStore_subscribe_events_impl(port, ptr, rust_vec_len, data_len),
+323 => wire__crate__api__cloud_sync__store__BridgeSyncStore_vault_identity_impl(port, ptr, rust_vec_len, data_len),
+324 => wire__crate__api__cloud_sync__store__BridgeSyncStore_write_value_impl(port, ptr, rust_vec_len, data_len),
+334 => wire__crate__api__agenda__agenda_teaching_week_rule_impl(port, ptr, rust_vec_len, data_len),
+335 => wire__crate__api__ai__probe__bridge_ai_reasoning_effort_default_impl(port, ptr, rust_vec_len, data_len),
+336 => wire__crate__api__client__bridge_bootstrap_snapshot_default_impl(port, ptr, rust_vec_len, data_len),
+339 => wire__crate__api__cache__clear_account_data_impl(port, ptr, rust_vec_len, data_len),
+343 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -34569,54 +35831,57 @@ fn pde_ffi_dispatcher_sync_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
                         2 => wire__crate__api__agenda__BridgeAgendaStore_bind_client_impl(ptr, rust_vec_len, data_len),
-21 => wire__crate__api__agenda__sync__BridgeAgendaSyncService_phase_impl(ptr, rust_vec_len, data_len),
-44 => wire__crate__api__ai__history__BridgeAiHistory_revoke_impl(ptr, rust_vec_len, data_len),
-52 => wire__crate__api__ai__BridgeAiTurn_cancel_impl(ptr, rust_vec_len, data_len),
-59 => wire__crate__api__app_service__BridgeAppService_allow_host_privacy_impl(ptr, rust_vec_len, data_len),
-60 => wire__crate__api__app_service__BridgeAppService_cancel_update_download_impl(ptr, rust_vec_len, data_len),
-71 => wire__crate__api__app_service__BridgeAppService_set_account_impl(ptr, rust_vec_len, data_len),
-76 => wire__crate__api__bhpan__BridgeBhpanTransfer_cancel_impl(ptr, rust_vec_len, data_len),
-77 => wire__crate__api__bhpan__BridgeBhpanTransfer_new_impl(ptr, rust_vec_len, data_len),
-78 => wire__crate__api__bhpan__BridgeBhpanTransfer_progress_impl(ptr, rust_vec_len, data_len),
-79 => wire__crate__api__sensitive__BridgeCgyyLockDisplayLease_cancel_impl(ptr, rust_vec_len, data_len),
-80 => wire__crate__api__read__spoc_classroom__BridgeClassroomSlideExportProgressHandle_new_impl(ptr, rust_vec_len, data_len),
-81 => wire__crate__api__read__spoc_classroom__BridgeClassroomSlideExportProgressHandle_progress_impl(ptr, rust_vec_len, data_len),
-87 => wire__crate__api__client__BridgeClient_attach_app_service_impl(ptr, rust_vec_len, data_len),
-88 => wire__crate__api__client__BridgeClient_begin_interactive_login_impl(ptr, rust_vec_len, data_len),
-111 => wire__crate__api__client__BridgeClient_bind_account_generation_impl(ptr, rust_vec_len, data_len),
-125 => wire__crate__api__client__BridgeClient_cancel_interactive_login_impl(ptr, rust_vec_len, data_len),
-126 => wire__crate__api__client__BridgeClient_capture_agenda_sync_scope_impl(ptr, rust_vec_len, data_len),
-160 => wire__crate__api__client__BridgeClient_decline_l0b_credential_transient_impl(ptr, rust_vec_len, data_len),
-172 => wire__crate__api__client__BridgeClient_format_classroom_notes_impl(ptr, rust_vec_len, data_len),
-219 => wire__crate__api__client__BridgeClient_on_foreground_resumed_impl(ptr, rust_vec_len, data_len),
-220 => wire__crate__api__client__BridgeClient_on_network_changed_impl(ptr, rust_vec_len, data_len),
-222 => wire__crate__api__client__BridgeClient_open_account_impl(ptr, rust_vec_len, data_len),
-224 => wire__crate__api__client__BridgeClient_parse_signin_scan_qr_impl(ptr, rust_vec_len, data_len),
-229 => wire__crate__api__client__BridgeClient_prepare_manual_retry_impl(ptr, rust_vec_len, data_len),
-231 => wire__crate__api__client__BridgeClient_raw_diagnostics_enabled_impl(ptr, rust_vec_len, data_len),
-250 => wire__crate__api__client__BridgeClient_respond_l0b_credential_impl(ptr, rust_vec_len, data_len),
-251 => wire__crate__api__client__BridgeClient_revoke_account_generation_impl(ptr, rust_vec_len, data_len),
-258 => wire__crate__api__client__BridgeClient_set_raw_diagnostics_enabled_impl(ptr, rust_vec_len, data_len),
-283 => wire__crate__api__write__signin__BridgeSigninScanPreparation_cancel_impl(ptr, rust_vec_len, data_len),
-284 => wire__crate__api__cloud_sync__models__BridgeSyncEvent_domain_impl(ptr, rust_vec_len, data_len),
-285 => wire__crate__api__cloud_sync__models__BridgeSyncEvent_kind_impl(ptr, rust_vec_len, data_len),
-286 => wire__crate__api__cloud_sync__models__BridgeSyncEvent_phase_impl(ptr, rust_vec_len, data_len),
-287 => wire__crate__api__cloud_sync__models__BridgeSyncEvent_summary_impl(ptr, rust_vec_len, data_len),
-290 => wire__crate__api__cloud_sync__store__BridgeSyncStore_bind_client_impl(ptr, rust_vec_len, data_len),
-308 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_can_fallback_mirror_impl(ptr, rust_vec_len, data_len),
-309 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_code_impl(ptr, rust_vec_len, data_len),
-310 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_downloaded_bytes_impl(ptr, rust_vec_len, data_len),
-311 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_file_path_impl(ptr, rust_vec_len, data_len),
-312 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_kind_impl(ptr, rust_vec_len, data_len),
-313 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_message_impl(ptr, rust_vec_len, data_len),
-314 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_source_impl(ptr, rust_vec_len, data_len),
-315 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_speed_bytes_per_sec_impl(ptr, rust_vec_len, data_len),
-316 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_total_bytes_impl(ptr, rust_vec_len, data_len),
-319 => wire__crate__api__simple__bridge_hello_impl(ptr, rust_vec_len, data_len),
-320 => wire__crate__api__read__cgyy_order_state_impl(ptr, rust_vec_len, data_len),
-321 => wire__crate__api__cloud_sync__vault__cloud_sync_generate_recovery_passphrase_impl(ptr, rust_vec_len, data_len),
-322 => wire__crate__api__read__combine_graduate_grade_statistics_impl(ptr, rust_vec_len, data_len),
-323 => wire__crate__api__read__combine_undergraduate_grade_statistics_impl(ptr, rust_vec_len, data_len),
+22 => wire__crate__api__agenda__sync__BridgeAgendaSyncService_phase_impl(ptr, rust_vec_len, data_len),
+46 => wire__crate__api__ai__history__BridgeAiHistory_revoke_impl(ptr, rust_vec_len, data_len),
+55 => wire__crate__api__ai__BridgeAiTurn_cancel_impl(ptr, rust_vec_len, data_len),
+62 => wire__crate__api__app_service__BridgeAppService_allow_host_privacy_impl(ptr, rust_vec_len, data_len),
+63 => wire__crate__api__app_service__BridgeAppService_cancel_update_download_impl(ptr, rust_vec_len, data_len),
+74 => wire__crate__api__app_service__BridgeAppService_set_account_impl(ptr, rust_vec_len, data_len),
+79 => wire__crate__api__bhpan__BridgeBhpanTransfer_cancel_impl(ptr, rust_vec_len, data_len),
+80 => wire__crate__api__bhpan__BridgeBhpanTransfer_new_impl(ptr, rust_vec_len, data_len),
+81 => wire__crate__api__bhpan__BridgeBhpanTransfer_progress_impl(ptr, rust_vec_len, data_len),
+82 => wire__crate__api__sensitive__BridgeCgyyLockDisplayLease_cancel_impl(ptr, rust_vec_len, data_len),
+83 => wire__crate__api__read__spoc_classroom__BridgeClassroomSlideExportProgressHandle_new_impl(ptr, rust_vec_len, data_len),
+84 => wire__crate__api__read__spoc_classroom__BridgeClassroomSlideExportProgressHandle_progress_impl(ptr, rust_vec_len, data_len),
+91 => wire__crate__api__client__BridgeClient_attach_app_service_impl(ptr, rust_vec_len, data_len),
+92 => wire__crate__api__client__BridgeClient_begin_interactive_login_impl(ptr, rust_vec_len, data_len),
+115 => wire__crate__api__client__BridgeClient_bind_account_generation_impl(ptr, rust_vec_len, data_len),
+128 => wire__crate__api__client__BridgeClient_cancel_interactive_login_impl(ptr, rust_vec_len, data_len),
+129 => wire__crate__api__client__BridgeClient_capture_agenda_sync_scope_impl(ptr, rust_vec_len, data_len),
+166 => wire__crate__api__client__BridgeClient_decline_l0b_credential_transient_impl(ptr, rust_vec_len, data_len),
+178 => wire__crate__api__client__BridgeClient_format_classroom_notes_impl(ptr, rust_vec_len, data_len),
+195 => wire__crate__api__client__BridgeClient_is_ephemeral_impl(ptr, rust_vec_len, data_len),
+226 => wire__crate__api__client__BridgeClient_on_foreground_resumed_impl(ptr, rust_vec_len, data_len),
+227 => wire__crate__api__client__BridgeClient_on_network_changed_impl(ptr, rust_vec_len, data_len),
+229 => wire__crate__api__client__BridgeClient_open_account_impl(ptr, rust_vec_len, data_len),
+231 => wire__crate__api__client__BridgeClient_open_ephemeral_impl(ptr, rust_vec_len, data_len),
+232 => wire__crate__api__client__BridgeClient_parse_signin_scan_qr_impl(ptr, rust_vec_len, data_len),
+237 => wire__crate__api__client__BridgeClient_prepare_manual_retry_impl(ptr, rust_vec_len, data_len),
+240 => wire__crate__api__client__BridgeClient_raw_diagnostics_enabled_impl(ptr, rust_vec_len, data_len),
+259 => wire__crate__api__client__BridgeClient_respond_l0b_credential_impl(ptr, rust_vec_len, data_len),
+260 => wire__crate__api__client__BridgeClient_revoke_account_generation_impl(ptr, rust_vec_len, data_len),
+267 => wire__crate__api__client__BridgeClient_set_raw_diagnostics_enabled_impl(ptr, rust_vec_len, data_len),
+292 => wire__crate__api__write__signin__BridgeSigninScanPreparation_cancel_impl(ptr, rust_vec_len, data_len),
+293 => wire__crate__api__cloud_sync__models__BridgeSyncEvent_domain_impl(ptr, rust_vec_len, data_len),
+294 => wire__crate__api__cloud_sync__models__BridgeSyncEvent_kind_impl(ptr, rust_vec_len, data_len),
+295 => wire__crate__api__cloud_sync__models__BridgeSyncEvent_phase_impl(ptr, rust_vec_len, data_len),
+296 => wire__crate__api__cloud_sync__models__BridgeSyncEvent_summary_impl(ptr, rust_vec_len, data_len),
+299 => wire__crate__api__cloud_sync__store__BridgeSyncStore_bind_client_impl(ptr, rust_vec_len, data_len),
+308 => wire__crate__api__cloud_sync__store__BridgeSyncStore_from_client_impl(ptr, rust_vec_len, data_len),
+325 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_can_fallback_mirror_impl(ptr, rust_vec_len, data_len),
+326 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_code_impl(ptr, rust_vec_len, data_len),
+327 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_downloaded_bytes_impl(ptr, rust_vec_len, data_len),
+328 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_file_path_impl(ptr, rust_vec_len, data_len),
+329 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_kind_impl(ptr, rust_vec_len, data_len),
+330 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_message_impl(ptr, rust_vec_len, data_len),
+331 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_source_impl(ptr, rust_vec_len, data_len),
+332 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_speed_bytes_per_sec_impl(ptr, rust_vec_len, data_len),
+333 => wire__crate__api__app_service__models__BridgeUpdateDownloadEvent_total_bytes_impl(ptr, rust_vec_len, data_len),
+337 => wire__crate__api__simple__bridge_hello_impl(ptr, rust_vec_len, data_len),
+338 => wire__crate__api__read__cgyy_order_state_impl(ptr, rust_vec_len, data_len),
+340 => wire__crate__api__cloud_sync__vault__cloud_sync_generate_recovery_passphrase_impl(ptr, rust_vec_len, data_len),
+341 => wire__crate__api__read__combine_graduate_grade_statistics_impl(ptr, rust_vec_len, data_len),
+342 => wire__crate__api__read__combine_undergraduate_grade_statistics_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -35646,14 +36911,15 @@ impl flutter_rust_bridge::IntoDart for crate::api::agenda::school::BridgeAgendaC
             Self::SpocTerm => 2.into_dart(),
             Self::JudgeSummaries => 3.into_dart(),
             Self::CgyyOrders => 4.into_dart(),
-            Self::SigninToday => 5.into_dart(),
-            Self::Exams => 6.into_dart(),
-            Self::YgdkOverviewSelection => 7.into_dart(),
-            Self::YgdkOverviewPeriod => 8.into_dart(),
-            Self::ScheduleWeeks => 9.into_dart(),
-            Self::ScheduleWeek => 10.into_dart(),
-            Self::ImportedSchedules => 11.into_dart(),
-            Self::Unknown => 12.into_dart(),
+            Self::HangzhouCgyyOrders => 5.into_dart(),
+            Self::SigninToday => 6.into_dart(),
+            Self::Exams => 7.into_dart(),
+            Self::YgdkOverviewSelection => 8.into_dart(),
+            Self::YgdkOverviewPeriod => 9.into_dart(),
+            Self::ScheduleWeeks => 10.into_dart(),
+            Self::ScheduleWeek => 11.into_dart(),
+            Self::ImportedSchedules => 12.into_dart(),
+            Self::Unknown => 13.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -35931,6 +37197,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::agenda::school::BridgeAgendaN
             self.bykc_course_id.into_into_dart().into_dart(),
             self.assignment_id.into_into_dart().into_dart(),
             self.order_id.into_into_dart().into_dart(),
+            self.campus.into_into_dart().into_dart(),
             self.task_id.into_into_dart().into_dart(),
             self.course_no.into_into_dart().into_dart(),
             self.course_name.into_into_dart().into_dart(),
@@ -37600,6 +38867,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::bhpan::models::BridgeBhpanWri
 impl flutter_rust_bridge::IntoDart for crate::api::client::BridgeBootstrapSnapshot {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.initial_prefs.into_into_dart().into_dart(),
             self.today_schedule.into_into_dart().into_dart(),
             self.week_schedule.into_into_dart().into_dart(),
             self.current_week.into_into_dart().into_dart(),
@@ -38834,6 +40102,38 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeLocal
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::agenda::school::BridgeLocalReminderItem {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.source.into_into_dart().into_dart(),
+            self.channel.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
+            self.body.into_into_dart().into_dart(),
+            self.location.into_into_dart().into_dart(),
+            self.event_at.into_into_dart().into_dart(),
+            self.target_kind.into_into_dart().into_dart(),
+            self.school_navigation.into_into_dart().into_dart(),
+            self.local_item_id.into_into_dart().into_dart(),
+            self.local_recurrence_id.into_into_dart().into_dart(),
+            self.seat_booking_id.into_into_dart().into_dart(),
+            self.loan_id.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::agenda::school::BridgeLocalReminderItem
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::agenda::school::BridgeLocalReminderItem>
+    for crate::api::agenda::school::BridgeLocalReminderItem
+{
+    fn into_into_dart(self) -> crate::api::agenda::school::BridgeLocalReminderItem {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::client::BridgeLoginOutcome {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -39034,6 +40334,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::read::BridgeReadOrigin>
     for crate::api::read::BridgeReadOrigin
 {
     fn into_into_dart(self) -> crate::api::read::BridgeReadOrigin {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::agenda::school::BridgeReminderTargetKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::School => 0.into_dart(),
+            Self::Local => 1.into_dart(),
+            Self::Seat => 2.into_dart(),
+            Self::Loan => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::agenda::school::BridgeReminderTargetKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::agenda::school::BridgeReminderTargetKind>
+    for crate::api::agenda::school::BridgeReminderTargetKind
+{
+    fn into_into_dart(self) -> crate::api::agenda::school::BridgeReminderTargetKind {
         self
     }
 }
@@ -40020,51 +41343,6 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::CacheErro
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::CachedGradeScoreBaseline> {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.0.term_code.into_into_dart().into_dart(),
-            self.0.term_name.into_into_dart().into_dart(),
-            self.0.scores.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for FrbWrapper<crate::api::mirrors::CachedGradeScoreBaseline>
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::CachedGradeScoreBaseline>>
-    for crate::api::mirrors::CachedGradeScoreBaseline
-{
-    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::CachedGradeScoreBaseline> {
-        self.into()
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::CachedGradeScoreEntry> {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.0.key.into_into_dart().into_dart(),
-            self.0.course_name.into_into_dart().into_dart(),
-            self.0.course_code.into_into_dart().into_dart(),
-            self.0.score.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for FrbWrapper<crate::api::mirrors::CachedGradeScoreEntry>
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::CachedGradeScoreEntry>>
-    for crate::api::mirrors::CachedGradeScoreEntry
-{
-    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::CachedGradeScoreEntry> {
-        self.into()
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::CachedTodaySchedule> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -40630,6 +41908,28 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::CgyyVenue
     for crate::api::mirrors::CgyyVenueSite
 {
     fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::CgyyVenueSite> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::ChangedGradeScore> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.course_name.into_into_dart().into_dart(),
+            self.0.old_score.into_into_dart().into_dart(),
+            self.0.new_score.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::ChangedGradeScore>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::ChangedGradeScore>>
+    for crate::api::mirrors::ChangedGradeScore
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::ChangedGradeScore> {
         self.into()
     }
 }
@@ -41854,6 +43154,27 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::GradeBase
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::GradeComparison> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.baseline.into_into_dart().into_dart(),
+            self.0.notice.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::GradeComparison>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::GradeComparison>>
+    for crate::api::mirrors::GradeComparison
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::GradeComparison> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::GradeData> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -41896,6 +43217,74 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::GradeOver
     for crate::api::mirrors::GradeOverview
 {
     fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::GradeOverview> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::GradeScoreBaseline> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.term_code.into_into_dart().into_dart(),
+            self.0.term_name.into_into_dart().into_dart(),
+            self.0.scores.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::GradeScoreBaseline>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::GradeScoreBaseline>>
+    for crate::api::mirrors::GradeScoreBaseline
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::GradeScoreBaseline> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::GradeScoreEntry> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.key.into_into_dart().into_dart(),
+            self.0.course_name.into_into_dart().into_dart(),
+            self.0.course_code.into_into_dart().into_dart(),
+            self.0.score.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::GradeScoreEntry>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::GradeScoreEntry>>
+    for crate::api::mirrors::GradeScoreEntry
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::GradeScoreEntry> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::GradeScoreNotice> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.term_code.into_into_dart().into_dart(),
+            self.0.term_name.into_into_dart().into_dart(),
+            self.0.route.into_into_dart().into_dart(),
+            self.0.changes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::GradeScoreNotice>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::GradeScoreNotice>>
+    for crate::api::mirrors::GradeScoreNotice
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::GradeScoreNotice> {
         self.into()
     }
 }
@@ -43943,6 +45332,57 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::Recording
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::ReminderChannel> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            crate::api::mirrors::ReminderChannel::ScheduleExam => 0.into_dart(),
+            crate::api::mirrors::ReminderChannel::AgendaDdl => 1.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::ReminderChannel>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::ReminderChannel>>
+    for crate::api::mirrors::ReminderChannel
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::ReminderChannel> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::ReminderSource> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            crate::api::mirrors::ReminderSource::Schedule => 0.into_dart(),
+            crate::api::mirrors::ReminderSource::Exam => 1.into_dart(),
+            crate::api::mirrors::ReminderSource::Custom => 2.into_dart(),
+            crate::api::mirrors::ReminderSource::Spoc => 3.into_dart(),
+            crate::api::mirrors::ReminderSource::Judge => 4.into_dart(),
+            crate::api::mirrors::ReminderSource::Bykc => 5.into_dart(),
+            crate::api::mirrors::ReminderSource::BeijingCgyy => 6.into_dart(),
+            crate::api::mirrors::ReminderSource::HangzhouCgyy => 7.into_dart(),
+            crate::api::mirrors::ReminderSource::LibBookBookings => 8.into_dart(),
+            crate::api::mirrors::ReminderSource::LibraryLoans => 9.into_dart(),
+            crate::api::mirrors::ReminderSource::Ygdk => 10.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::ReminderSource>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::ReminderSource>>
+    for crate::api::mirrors::ReminderSource
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::ReminderSource> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::RepairAppointmentForm> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -45383,6 +46823,30 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::UserProfi
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::ValueDomain> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            crate::api::mirrors::ValueDomain::Preferences => 0.into_dart(),
+            crate::api::mirrors::ValueDomain::PrivatePreferences => 1.into_dart(),
+            crate::api::mirrors::ValueDomain::ImportedSchedules => 2.into_dart(),
+            crate::api::mirrors::ValueDomain::SecretsVault => 3.into_dart(),
+            crate::api::mirrors::ValueDomain::LocalOnly => 4.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::ValueDomain>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::ValueDomain>>
+    for crate::api::mirrors::ValueDomain
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::ValueDomain> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::Week> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -46593,14 +48057,15 @@ impl SseEncode for crate::api::agenda::school::BridgeAgendaCacheKind {
                 crate::api::agenda::school::BridgeAgendaCacheKind::SpocTerm => 2,
                 crate::api::agenda::school::BridgeAgendaCacheKind::JudgeSummaries => 3,
                 crate::api::agenda::school::BridgeAgendaCacheKind::CgyyOrders => 4,
-                crate::api::agenda::school::BridgeAgendaCacheKind::SigninToday => 5,
-                crate::api::agenda::school::BridgeAgendaCacheKind::Exams => 6,
-                crate::api::agenda::school::BridgeAgendaCacheKind::YgdkOverviewSelection => 7,
-                crate::api::agenda::school::BridgeAgendaCacheKind::YgdkOverviewPeriod => 8,
-                crate::api::agenda::school::BridgeAgendaCacheKind::ScheduleWeeks => 9,
-                crate::api::agenda::school::BridgeAgendaCacheKind::ScheduleWeek => 10,
-                crate::api::agenda::school::BridgeAgendaCacheKind::ImportedSchedules => 11,
-                crate::api::agenda::school::BridgeAgendaCacheKind::Unknown => 12,
+                crate::api::agenda::school::BridgeAgendaCacheKind::HangzhouCgyyOrders => 5,
+                crate::api::agenda::school::BridgeAgendaCacheKind::SigninToday => 6,
+                crate::api::agenda::school::BridgeAgendaCacheKind::Exams => 7,
+                crate::api::agenda::school::BridgeAgendaCacheKind::YgdkOverviewSelection => 8,
+                crate::api::agenda::school::BridgeAgendaCacheKind::YgdkOverviewPeriod => 9,
+                crate::api::agenda::school::BridgeAgendaCacheKind::ScheduleWeeks => 10,
+                crate::api::agenda::school::BridgeAgendaCacheKind::ScheduleWeek => 11,
+                crate::api::agenda::school::BridgeAgendaCacheKind::ImportedSchedules => 12,
+                crate::api::agenda::school::BridgeAgendaCacheKind::Unknown => 13,
                 _ => {
                     unimplemented!("");
                 }
@@ -46772,6 +48237,7 @@ impl SseEncode for crate::api::agenda::school::BridgeAgendaNavigation {
         <Option<i64>>::sse_encode(self.bykc_course_id, serializer);
         <Option<String>>::sse_encode(self.assignment_id, serializer);
         <Option<i32>>::sse_encode(self.order_id, serializer);
+        <Option<crate::api::mirrors::CampusArea>>::sse_encode(self.campus, serializer);
         <Option<String>>::sse_encode(self.task_id, serializer);
         <Option<String>>::sse_encode(self.course_no, serializer);
         <Option<String>>::sse_encode(self.course_name, serializer);
@@ -47763,6 +49229,7 @@ impl SseEncode for crate::api::bhpan::models::BridgeBhpanWrite {
 impl SseEncode for crate::api::client::BridgeBootstrapSnapshot {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <std::collections::HashMap<String, String>>::sse_encode(self.initial_prefs, serializer);
         <Option<crate::api::mirrors::CachedTodaySchedule>>::sse_encode(
             self.today_schedule,
             serializer,
@@ -48437,6 +49904,31 @@ impl SseEncode for crate::api::ai::agent::types::BridgeLocalFileInput {
     }
 }
 
+impl SseEncode for crate::api::agenda::school::BridgeLocalReminderItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.id, serializer);
+        <crate::api::mirrors::ReminderSource>::sse_encode(self.source, serializer);
+        <crate::api::mirrors::ReminderChannel>::sse_encode(self.channel, serializer);
+        <String>::sse_encode(self.title, serializer);
+        <String>::sse_encode(self.body, serializer);
+        <Option<String>>::sse_encode(self.location, serializer);
+        <crate::api::agenda::models::BridgeAgendaTime>::sse_encode(self.event_at, serializer);
+        <crate::api::agenda::school::BridgeReminderTargetKind>::sse_encode(
+            self.target_kind,
+            serializer,
+        );
+        <Option<crate::api::agenda::school::BridgeAgendaNavigation>>::sse_encode(
+            self.school_navigation,
+            serializer,
+        );
+        <Option<String>>::sse_encode(self.local_item_id, serializer);
+        <Option<String>>::sse_encode(self.local_recurrence_id, serializer);
+        <Option<String>>::sse_encode(self.seat_booking_id, serializer);
+        <Option<String>>::sse_encode(self.loan_id, serializer);
+    }
+}
+
 impl SseEncode for crate::api::client::BridgeLoginOutcome {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -48555,6 +50047,24 @@ impl SseEncode for crate::api::read::BridgeReadOrigin {
             match self {
                 crate::api::read::BridgeReadOrigin::Online => 0,
                 crate::api::read::BridgeReadOrigin::Cached => 1,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::agenda::school::BridgeReminderTargetKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::agenda::school::BridgeReminderTargetKind::School => 0,
+                crate::api::agenda::school::BridgeReminderTargetKind::Local => 1,
+                crate::api::agenda::school::BridgeReminderTargetKind::Seat => 2,
+                crate::api::agenda::school::BridgeReminderTargetKind::Loan => 3,
                 _ => {
                     unimplemented!("");
                 }
@@ -49140,25 +50650,6 @@ impl SseEncode for crate::api::mirrors::CacheError {
     }
 }
 
-impl SseEncode for crate::api::mirrors::CachedGradeScoreBaseline {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <String>::sse_encode(self.term_code, serializer);
-        <String>::sse_encode(self.term_name, serializer);
-        <Vec<crate::api::mirrors::CachedGradeScoreEntry>>::sse_encode(self.scores, serializer);
-    }
-}
-
-impl SseEncode for crate::api::mirrors::CachedGradeScoreEntry {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <String>::sse_encode(self.key, serializer);
-        <Option<String>>::sse_encode(self.course_name, serializer);
-        <Option<String>>::sse_encode(self.course_code, serializer);
-        <Option<String>>::sse_encode(self.score, serializer);
-    }
-}
-
 impl SseEncode for crate::api::mirrors::CachedTodaySchedule {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -49471,6 +50962,15 @@ impl SseEncode for crate::api::mirrors::CgyyVenueSite {
         <Option<String>>::sse_encode(self.site_telephone, serializer);
         <Option<String>>::sse_encode(self.open_start_date, serializer);
         <Option<String>>::sse_encode(self.open_end_date, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::ChangedGradeScore {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.course_name, serializer);
+        <Option<String>>::sse_encode(self.old_score, serializer);
+        <Option<String>>::sse_encode(self.new_score, serializer);
     }
 }
 
@@ -50176,6 +51676,14 @@ impl SseEncode for crate::api::mirrors::GradeBaselineDegree {
     }
 }
 
+impl SseEncode for crate::api::mirrors::GradeComparison {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::mirrors::GradeScoreBaseline>::sse_encode(self.baseline, serializer);
+        <Option<crate::api::mirrors::GradeScoreNotice>>::sse_encode(self.notice, serializer);
+    }
+}
+
 impl SseEncode for crate::api::mirrors::GradeData {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -50196,6 +51704,35 @@ impl SseEncode for crate::api::mirrors::GradeOverview {
         <Vec<crate::api::mirrors::Grade>>::sse_encode(self.grades, serializer);
         <Option<crate::api::mirrors::GradeStatistics>>::sse_encode(self.statistics, serializer);
         <Vec<crate::api::mirrors::GradeTermStatistics>>::sse_encode(self.terms, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::GradeScoreBaseline {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.term_code, serializer);
+        <String>::sse_encode(self.term_name, serializer);
+        <Vec<crate::api::mirrors::GradeScoreEntry>>::sse_encode(self.scores, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::GradeScoreEntry {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.key, serializer);
+        <Option<String>>::sse_encode(self.course_name, serializer);
+        <Option<String>>::sse_encode(self.course_code, serializer);
+        <Option<String>>::sse_encode(self.score, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::GradeScoreNotice {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.term_code, serializer);
+        <String>::sse_encode(self.term_name, serializer);
+        <crate::api::mirrors::ConnectionMode>::sse_encode(self.route, serializer);
+        <Vec<crate::api::mirrors::ChangedGradeScore>>::sse_encode(self.changes, serializer);
     }
 }
 
@@ -51187,6 +52724,16 @@ impl SseEncode for Vec<crate::api::ai::agent::types::BridgeLocalFileInput> {
     }
 }
 
+impl SseEncode for Vec<crate::api::agenda::school::BridgeLocalReminderItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::agenda::school::BridgeLocalReminderItem>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::cloud_print::BridgePrintFile> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -51287,16 +52834,6 @@ impl SseEncode for Vec<crate::api::mirrors::BykcStatistic> {
     }
 }
 
-impl SseEncode for Vec<crate::api::mirrors::CachedGradeScoreEntry> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.len() as _, serializer);
-        for item in self {
-            <crate::api::mirrors::CachedGradeScoreEntry>::sse_encode(item, serializer);
-        }
-    }
-}
-
 impl SseEncode for Vec<crate::api::mirrors::CgyyOrder> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -51373,6 +52910,16 @@ impl SseEncode for Vec<crate::api::mirrors::CgyyVenueSite> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::mirrors::CgyyVenueSite>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::mirrors::ChangedGradeScore> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::mirrors::ChangedGradeScore>::sse_encode(item, serializer);
         }
     }
 }
@@ -51543,6 +53090,26 @@ impl SseEncode for Vec<crate::api::mirrors::Grade> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::mirrors::Grade>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::mirrors::GradeComparison> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::mirrors::GradeComparison>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::mirrors::GradeScoreEntry> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::mirrors::GradeScoreEntry>::sse_encode(item, serializer);
         }
     }
 }
@@ -52586,6 +54153,16 @@ impl SseEncode for Option<crate::api::agenda::models::BridgeAgendaItem> {
     }
 }
 
+impl SseEncode for Option<crate::api::agenda::school::BridgeAgendaNavigation> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::agenda::school::BridgeAgendaNavigation>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::agenda::models::BridgeAgendaOccurrence> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -53012,16 +54589,6 @@ impl SseEncode for Option<crate::api::mirrors::CacheError> {
     }
 }
 
-impl SseEncode for Option<crate::api::mirrors::CachedGradeScoreBaseline> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.is_some(), serializer);
-        if let Some(value) = self {
-            <crate::api::mirrors::CachedGradeScoreBaseline>::sse_encode(value, serializer);
-        }
-    }
-}
-
 impl SseEncode for Option<crate::api::mirrors::CachedTodaySchedule> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -53168,6 +54735,26 @@ impl SseEncode for Option<crate::api::mirrors::GradeBaselineDegree> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::mirrors::GradeBaselineDegree>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::mirrors::GradeScoreBaseline> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::mirrors::GradeScoreBaseline>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::mirrors::GradeScoreNotice> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::mirrors::GradeScoreNotice>::sse_encode(value, serializer);
         }
     }
 }
@@ -53484,6 +55071,24 @@ impl SseEncode
         if let Some(value) = self {
             <(
                 crate::api::mirrors::JudgeAssignmentDetail,
+                crate::api::read::BridgeReadMeta,
+            )>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode
+    for Option<(
+        crate::api::mirrors::LibBookBookingsPage,
+        crate::api::read::BridgeReadMeta,
+    )>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <(
+                crate::api::mirrors::LibBookBookingsPage,
                 crate::api::read::BridgeReadMeta,
             )>::sse_encode(value, serializer);
         }
@@ -55190,6 +56795,47 @@ impl SseEncode for crate::api::mirrors::RecordingPoint {
     }
 }
 
+impl SseEncode for crate::api::mirrors::ReminderChannel {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::mirrors::ReminderChannel::ScheduleExam => 0,
+                crate::api::mirrors::ReminderChannel::AgendaDdl => 1,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::mirrors::ReminderSource {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::mirrors::ReminderSource::Schedule => 0,
+                crate::api::mirrors::ReminderSource::Exam => 1,
+                crate::api::mirrors::ReminderSource::Custom => 2,
+                crate::api::mirrors::ReminderSource::Spoc => 3,
+                crate::api::mirrors::ReminderSource::Judge => 4,
+                crate::api::mirrors::ReminderSource::Bykc => 5,
+                crate::api::mirrors::ReminderSource::BeijingCgyy => 6,
+                crate::api::mirrors::ReminderSource::HangzhouCgyy => 7,
+                crate::api::mirrors::ReminderSource::LibBookBookings => 8,
+                crate::api::mirrors::ReminderSource::LibraryLoans => 9,
+                crate::api::mirrors::ReminderSource::Ygdk => 10,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::mirrors::RepairAppointmentForm {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -55975,6 +57621,25 @@ impl SseEncode for usize {
             .cursor
             .write_u64::<NativeEndian>(self as _)
             .unwrap();
+    }
+}
+
+impl SseEncode for crate::api::mirrors::ValueDomain {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::mirrors::ValueDomain::Preferences => 0,
+                crate::api::mirrors::ValueDomain::PrivatePreferences => 1,
+                crate::api::mirrors::ValueDomain::ImportedSchedules => 2,
+                crate::api::mirrors::ValueDomain::SecretsVault => 3,
+                crate::api::mirrors::ValueDomain::LocalOnly => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

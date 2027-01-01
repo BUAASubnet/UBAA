@@ -3,7 +3,7 @@ use super::{
     Mutex, Scenario, fixture, transport,
 };
 use crate::facade::testing::{PanicTransport, TEST_HANG_TIMEOUT, TestProbe};
-use crate::facade::{CacheKey, CacheLimits, CachePayload, CacheQuery, OfflineCache, UbaaClient};
+use crate::facade::{AccountKey, CacheLimits, CachePayload, CacheQuery, OfflineCache, UbaaClient};
 use futures_util::FutureExt as _;
 use std::pin::Pin;
 use tokio::sync::oneshot;
@@ -133,7 +133,7 @@ async fn finance_同类查询依次完成且缓存保留后一次结果() {
         &root,
         "0123456789abcdef0123456789abcdef",
         "synthetic",
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits::default(),
     )
     .unwrap();

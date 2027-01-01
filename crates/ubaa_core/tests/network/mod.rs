@@ -11,7 +11,7 @@ use support::{
 use tokio::sync::{Barrier, Notify};
 use ubaa_core::facade::testing::{EncryptedFileSessionStore, RouteSessionSnapshot, RouteSessions};
 use ubaa_core::facade::{
-    CacheInvalidation, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope,
+    AccountKey, CacheInvalidation, CacheLimits, CachePayload, CacheQuery, CacheScope,
     CgyyCancelOrderRequest, ConnectionMode, CoreEvent, ErrorCode, NetworkState, OfflineRepository,
     RoutePolicy, SecretValue, TodayClass,
 };
@@ -83,7 +83,7 @@ async fn scenario_02_l0b_five_second_timeout_sets_cooldown_keeps_cache_readable_
     let mut repo = OfflineRepository::open(
         &root,
         CACHE_ACCOUNT,
-        CacheKey::new([4; 32]),
+        &AccountKey::from_bytes([4; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -384,7 +384,7 @@ async fn scenario_09_dual_process_session_cas_and_mutation_seq_bootstrap_snapsho
     let mut repo_cli = OfflineRepository::open(
         &root,
         CACHE_ACCOUNT,
-        CacheKey::new([4; 32]),
+        &AccountKey::from_bytes([4; 32]),
         CacheLimits::default(),
     )
     .unwrap();

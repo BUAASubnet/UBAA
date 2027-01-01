@@ -15,13 +15,13 @@ pub use secrets::SecretsApplyToken;
 use std::{
     path::Path,
     sync::{Arc, Mutex},
-    time::Duration,
 };
 use uuid::Uuid;
 
 #[derive(Clone)]
-pub struct SyncStore {
-    db: Arc<Mutex<Connection>>,
+pub struct UserDb {
+    db: Arc<Mutex<Option<Connection>>>,
+    pub(crate) cipher: Arc<crate::crypto::AccountCipher>,
     pub(crate) sync_job: Arc<tokio::sync::Mutex<()>>,
     alias: Arc<str>,
     guard: Option<AccountFence>,
@@ -68,49 +68,92 @@ fn summary(tx: &Transaction<'_>, domain: SyncDomain) -> CacheResult<SyncDomainSu
         stray_count,
     })
 }
-impl SyncStore {
+pub(crate) fn open_user_db(paths: &crate::account::AccountPaths) -> CacheResult<Connection> {
+    let path = paths.user_db();
+    sqlite::private_file(paths, &path)?;
+    let mut db = sqlite::open(
+        &path.canonicalize().map_err(|_| CacheError::Unavailable)?,
+        OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )?;
+    let alias = paths.account_id().as_str();
+    sqlite::configure_wal(&db)?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if sqlite::needs_schema(&tx, crate::agenda::sqlite::SCHEMA)? {
+        tx.execute_batch(include_str!("schema.sql"))?;
+        tx.execute("INSERT INTO sync_meta(id,schema_version,account_alias,active,device_id,next_sequence) VALUES(1,1,?1,1,?2,1)",params![alias,Uuid::new_v4().to_string()])?;
+        init_domains(&tx)?;
+        crate::agenda::sqlite::initialize(&tx, alias)?;
+        tx.pragma_update(None, "user_version", crate::agenda::sqlite::SCHEMA)?;
+    }
+    tx.commit()?;
+    Ok(db)
+}
+impl UserDb {
     /// 首次创建时激活，重开保留上次状态。
     /// # Errors
     /// 拒绝不安全路径、其他账号、未知版本或损坏库。
-    pub fn open(config_dir: &Path, alias: &str) -> CacheResult<Self> {
-        let alias = alias.to_ascii_lowercase();
-        let (path, created) = sqlite::private_database_path(config_dir, &alias, "sync")?;
-        let mut db = sqlite::open(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        db.busy_timeout(Duration::from_secs(3))?;
-        sqlite::configure_private_store(&db)?;
-        db.pragma_update(None, "foreign_keys", true)?;
-        if created {
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            tx.execute_batch(include_str!("schema.sql"))?;
-            tx.execute(
-                "INSERT INTO sync_meta(id,schema_version,account_alias,active,device_id,next_sequence) VALUES(1,1,?1,1,?2,1)",
-                params![alias, Uuid::new_v4().to_string()],
-            )?;
-            init_domains(&tx)?;
-            tx.commit()?;
-        } else {
-            let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
-            if version != 1 {
-                return Err(CacheError::UnsupportedVersion);
-            }
-            if db.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0))? != "ok" {
-                return Err(CacheError::Corrupt);
-            }
-        }
+    pub fn open(
+        config_dir: &Path,
+        alias: &str,
+        key: &crate::crypto::AccountKey,
+    ) -> CacheResult<Self> {
+        let paths = sqlite::paths(config_dir, alias)?;
+        Self::from_paths(&paths, key)
+    }
+    /// # Errors
+    /// 账号不匹配、目录或数据库不可用。
+    pub fn from_paths(
+        paths: &crate::account::AccountPaths,
+        key: &crate::crypto::AccountKey,
+    ) -> CacheResult<Self> {
+        let alias = paths.account_id().as_str();
+        let db = open_user_db(paths)?;
         let store = Self {
-            db: Arc::new(Mutex::new(db)),
+            db: Arc::new(Mutex::new(Some(db))),
+            cipher: Arc::new(key.derive_cipher(crate::crypto::KeyDomain::UserPrivate)),
             sync_job: Arc::default(),
             alias: alias.into(),
             guard: None,
         };
-        store.access(false, false, device)?;
+        store.access(false, true, |tx| {
+            use rusqlite::OptionalExtension;
+            device(tx)?;
+            let tag: Option<Vec<u8>> = tx
+                .query_row(
+                    "SELECT value FROM account_meta WHERE key='account_key_check'",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(tag) = tag {
+                store
+                    .cipher
+                    .open(alias.as_bytes(), &tag)
+                    .map_err(|_| CacheError::Corrupt)?;
+            } else {
+                let tag = store
+                    .cipher
+                    .seal(alias.as_bytes(), &[])
+                    .map_err(|_| CacheError::Unavailable)?;
+                tx.execute(
+                    "INSERT INTO account_meta VALUES('account_key_check',?1)",
+                    [tag],
+                )?;
+            }
+            Ok(())
+        })?;
         Ok(store)
     }
     /// # Errors
     /// 账号撤销或私有库打开失败。
-    pub fn open_shared(root: &Path, alias: &str, guard: AccountFence) -> CacheResult<Self> {
+    pub fn open_shared(
+        root: &Path,
+        alias: &str,
+        key: &crate::crypto::AccountKey,
+        guard: AccountFence,
+    ) -> CacheResult<Self> {
         guard.check().map_err(|_| CacheError::Superseded)?;
-        Ok(Self::open(root, alias)?.with_account_fence(guard))
+        Ok(Self::open(root, alias, key)?.with_account_fence(guard))
     }
     #[must_use]
     pub fn with_account_fence(mut self, guard: AccountFence) -> Self {
@@ -128,13 +171,14 @@ impl SyncStore {
     pub fn account_alias(&self) -> &str {
         &self.alias
     }
-    fn access<T>(
+    pub(crate) fn access<T>(
         &self,
         active: bool,
         write: bool,
         f: impl FnOnce(&Transaction<'_>) -> CacheResult<T>,
     ) -> CacheResult<T> {
         let mut db = self.db.lock().map_err(|_| CacheError::Unavailable)?;
+        let db = db.as_mut().ok_or(CacheError::Superseded)?;
         let check = || {
             AccountFence::check_delivery(self.guard.as_ref()).map_err(|_| CacheError::Superseded)
         };
@@ -168,12 +212,48 @@ impl SyncStore {
         tx.commit()?;
         Ok(result)
     }
-    fn set_active(&self, active: bool) -> CacheResult<()> {
-        self.access(false, true, |tx| {
-            tx.execute("UPDATE sync_meta SET active=?1", [active])?;
-            Ok(())
-        })
+    fn update_active(&self, tx: &Transaction<'_>, active: bool) -> CacheResult<()> {
+        for sql in [
+            "UPDATE sync_meta SET active=?1 WHERE id=1 AND account_alias=?2",
+            "UPDATE agenda_meta SET active=?1 WHERE id=1 AND account_alias=?2",
+        ] {
+            if tx.execute(sql, params![active, self.account_alias()])? != 1 {
+                return Err(CacheError::Corrupt);
+            }
+        }
+        Ok(())
     }
+
+    fn set_active(&self, active: bool) -> CacheResult<()> {
+        self.access(false, true, |tx| self.update_active(tx, active))
+    }
+
+    // 仅在切换账号状态时附加缓存库，普通用户库事务不占用缓存写锁。
+    pub(crate) fn set_active_with_cache(
+        &self,
+        path: &Path,
+        active: bool,
+        update_cache: impl FnOnce(&Transaction<'_>) -> CacheResult<()>,
+    ) -> CacheResult<()> {
+        let mut db = self.db.lock().map_err(|_| CacheError::Unavailable)?;
+        let db = db.as_mut().ok_or(CacheError::Superseded)?;
+        db.execute(
+            "ATTACH DATABASE ?1 AS account_cache",
+            [path.to_str().ok_or(CacheError::Unavailable)?],
+        )?;
+        let result = (|| {
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            update_cache(&tx)?;
+            self.update_active(&tx, active)?;
+            tx.commit()?;
+            Ok(())
+        })();
+        result.and(
+            db.execute_batch("DETACH DATABASE account_cache")
+                .map_err(CacheError::from),
+        )
+    }
+
     /// # Errors
     /// 身份失效或事务失败。
     pub fn activate(&self) -> CacheResult<()> {
@@ -184,14 +264,26 @@ impl SyncStore {
     pub fn deactivate(&self) -> CacheResult<()> {
         self.set_active(false)
     }
-    /// 仅清除本机数据，保留设备标识和递增序号。
+    /// # Errors
+    /// 无法取得连接锁。
+    pub fn close(&self) -> CacheResult<()> {
+        self.db.lock().map_err(|_| CacheError::Unavailable)?.take();
+        Ok(())
+    }
+    /// # Errors
+    /// 账号失效或写入失败。
+    pub fn disable_sync(&self) -> CacheResult<()> {
+        self.set_master_enabled(false)
+    }
+    /// 重置云端身份和游标，保留本机内容。
     /// # Errors
     /// 账号已退出或事务失败。
-    pub fn clear_local_data(&self) -> CacheResult<()> {
+    pub fn reset_sync_metadata(&self) -> CacheResult<()> {
         self.access(true, true, |tx| {
             tx.execute_batch(
-                "DELETE FROM sync_kv_entries; DELETE FROM sync_pending; DELETE FROM sync_remote_cursors;
-                 DELETE FROM sync_legacy_imports; DELETE FROM sync_domains;
+                "UPDATE account_values SET locally_modified=1 WHERE domain!='local_only'; DELETE FROM sync_pending; DELETE FROM sync_remote_cursors;
+                 DELETE FROM agenda_sync_cursors; DELETE FROM agenda_sync_pending;
+                 UPDATE agenda_sync_meta SET enabled=0,epoch=epoch+1,last_synced_at=NULL,folder_docid=NULL,last_dir_rev=NULL; DELETE FROM sync_domains;
                  UPDATE sync_meta SET master_enabled=0,vault_id=NULL,key_id=NULL,key_version=0;",
             )?;
             init_domains(tx)
@@ -214,6 +306,9 @@ impl SyncStore {
     pub fn set_master_enabled(&self, enabled: bool) -> CacheResult<()> {
         self.access(true, true, |tx| {
             tx.execute("UPDATE sync_meta SET master_enabled=?1", [enabled])?;
+            if !enabled {
+                tx.execute("UPDATE agenda_sync_meta SET enabled=0 WHERE id=1", [])?;
+            }
             Ok(())
         })
     }
@@ -274,7 +369,7 @@ impl SyncStore {
     }
 }
 
-impl SyncStore {
+impl UserDb {
     pub(crate) fn touch_domain(&self, domain: SyncDomain, now: i64) -> CacheResult<()> {
         self.access(true, true, |tx| {
             tx.execute(
@@ -304,3 +399,5 @@ impl SyncStore {
         })
     }
 }
+
+pub use entries::ValueDomain;

@@ -255,13 +255,14 @@ async fn logout_damaged(missing_key: bool) {
     app.login("a").await;
     let index = app.index();
     let id = index["owner"]["dataId"].as_str().unwrap();
+    let store = app.session("a").await.user_db().await.unwrap();
     if missing_key {
         app.vault
             .coordinate(|tx| tx.delete(&format!("cache-key.{id}")))
             .unwrap();
     } else {
         fs::write(
-            app.root.join(format!("a/business-cache/{id}.sqlite")),
+            app.root.join(format!("a/accounts/{id}/cache.sqlite")),
             b"broken",
         )
         .unwrap();
@@ -272,6 +273,9 @@ async fn logout_damaged(missing_key: bool) {
     assert_ne!(code, 0);
     assert!(!app.session("a").await.can_restore());
     assert!(!file.exists());
+    if !missing_key {
+        assert_eq!(store.device_id(), Err(core::CacheError::Inactive));
+    }
 }
 #[tokio::test]
 async fn 缺密钥仍注销双槽() {
@@ -355,20 +359,25 @@ async fn 本机日程区分库锁忙和不支持的版本() {
     assert_eq!(app.run("a", &args, b"").await.0, 0);
     let index = app.index();
     let id = index["owner"]["dataId"].as_str().unwrap();
-    let db = rusqlite::Connection::open(app.root.join(format!("a/agenda/{id}.sqlite"))).unwrap();
-    for (sql, expected) in [
-        ("BEGIN EXCLUSIVE;", "cache_busy"),
-        (
-            "ROLLBACK; PRAGMA user_version=99;",
-            "cache_unsupported_version",
-        ),
-    ] {
-        db.execute_batch(sql).unwrap();
+    let db_path = app.root.join(format!("a/accounts/{id}/user.sqlite"));
+    {
+        let db = rusqlite::Connection::open(&db_path).unwrap();
+        db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE;")
+            .unwrap();
         let (code, value) = app.run("a", &args, b"").await;
         assert_eq!(code, 7);
-        assert_eq!(value["error"]["code"], expected);
+        assert_eq!(value["error"]["code"], "cache_busy");
         assert_eq!(value["op"], "agenda.list");
+        db.execute_batch("ROLLBACK;").unwrap();
     }
+    {
+        let db = rusqlite::Connection::open(&db_path).unwrap();
+        db.execute_batch("PRAGMA user_version=99;").unwrap();
+    }
+    let (code, value) = app.run("a", &args, b"").await;
+    assert_eq!(code, 7);
+    assert_eq!(value["error"]["code"], "cache_unsupported_version");
+    assert_eq!(value["op"], "agenda.list");
 }
 
 #[tokio::test]
@@ -625,7 +634,17 @@ async fn 旧邮箱凭据可读且别名增删跨客户端保留() {
         restore().await.mail_binding_status().aliases,
         Vec::<String>::new()
     );
-    app.session("a").await.clear_mail(&client).await.unwrap();
+    let store = session.user_db().await.unwrap();
+    assert_eq!(
+        store.mail_binding_epoch().unwrap().cast_signed(),
+        status.binding_epoch
+    );
+    let cleared = app.session("a").await.clear_mail(&client).await.unwrap();
+    assert_eq!(cleared.binding_epoch, status.binding_epoch + 1);
+    assert_eq!(
+        store.mail_binding_epoch().unwrap().cast_signed(),
+        cleared.binding_epoch
+    );
     assert!(
         !ctx.bind_online(Binding::Read)
             .await
@@ -746,7 +765,7 @@ async fn 保留数据登出停用同步库且同号重登沿用原库() {
     let app = Sandbox::new();
     app.login("a").await;
     let session = app.session("a").await;
-    let sync = session.sync_store().unwrap();
+    let sync = session.user_db().await.unwrap();
     sync.set_master_enabled(true).unwrap();
     let id = sync.device_id().unwrap();
     assert_eq!(app.run("a", &["auth", "logout"], b"").await.0, 0);
@@ -756,7 +775,7 @@ async fn 保留数据登出停用同步库且同号重登沿用原库() {
     ));
     assert_eq!(app.run("a", &["sync", "status"], b"").await.0, 3);
     app.login("a").await;
-    let restored = app.session("a").await.sync_store().unwrap();
+    let restored = app.session("a").await.user_db().await.unwrap();
     assert_eq!(restored.device_id().unwrap(), id);
     assert!(restored.master_enabled().unwrap());
 }

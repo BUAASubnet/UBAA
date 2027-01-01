@@ -47,8 +47,9 @@ struct Repository {
 /// 与学校客户端独立的账号句柄。宿主须按已核实账号打开，退出时 deactivate，重新登录后 activate。
 #[derive(Clone)]
 pub struct AgendaStore {
-    repository: Arc<Mutex<Repository>>,
+    repository: Arc<Mutex<Option<Repository>>>,
     account_alias: Arc<str>,
+    pub(crate) paths: crate::account::AccountPaths,
     guard: Option<crate::facade::AccountFence>,
 }
 impl AgendaStore {
@@ -57,12 +58,13 @@ impl AgendaStore {
     /// # Errors
     /// 路径、格式、版本或 `SQLite` 失败均返回稳定本地错误，不删除原库。
     pub fn open(root: &Path, account: &str) -> CacheResult<Self> {
-        let account = account.to_ascii_lowercase();
-        let (db, data) = super::sqlite::open(root, &account)?;
+        let paths = crate::internal::sqlite::paths(root, account)?;
+        let (db, data) = super::sqlite::open(&paths)?;
         let cached = data.map(|(data_version, data)| CachedAgenda { data_version, data });
         Ok(Self {
-            repository: Arc::new(Mutex::new(Repository { db, cached })),
+            repository: Arc::new(Mutex::new(Some(Repository { db, cached }))),
             account_alias: Arc::from(account),
+            paths,
             guard: None,
         })
     }
@@ -96,6 +98,16 @@ impl AgendaStore {
             .zip(guard)
             .is_some_and(|(left, right)| left.same_scope(right))
     }
+    /// 释放同一账号日程句柄及克隆持有的连接。
+    /// # Errors
+    /// 连接锁不可用。
+    pub fn close(&self) -> CacheResult<()> {
+        self.repository
+            .lock()
+            .map_err(|_| CacheError::Unavailable)?
+            .take();
+        Ok(())
+    }
     pub(super) fn access<T>(
         &self,
         require_active: bool,
@@ -108,7 +120,7 @@ impl AgendaStore {
             .map_err(|_| CacheError::Unavailable)?;
         crate::facade::AccountFence::check_delivery(self.guard.as_ref())
             .map_err(|_| CacheError::Superseded)?;
-        let Repository { db, cached } = &mut *repository;
+        let Repository { db, cached } = repository.as_mut().ok_or(CacheError::Superseded)?;
         if !write {
             let data_version: i64 = db.pragma_query_value(None, "data_version", |r| r.get(0))?;
             if cached

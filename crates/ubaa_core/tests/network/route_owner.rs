@@ -193,7 +193,7 @@ async fn 公开登录切号使旧库失活且新资料不写入旧库() {
         OfflineRepository::open(
             &root,
             CACHE_ACCOUNT,
-            CacheKey::new([5; 32]),
+            &AccountKey::from_bytes([5; 32]),
             CacheLimits::default(),
         )
         .unwrap()
@@ -282,7 +282,7 @@ async fn 已绑sqlite的归属不会被恢复用户名或异号回退覆盖() {
         OfflineRepository::open(
             &root,
             CACHE_ACCOUNT,
-            CacheKey::new([7; 32]),
+            &AccountKey::from_bytes([7; 32]),
             CacheLimits::default(),
         )
         .unwrap(),

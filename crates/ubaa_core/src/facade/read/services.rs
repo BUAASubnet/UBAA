@@ -331,26 +331,31 @@ impl UbaaClient {
     /// # Errors
     ///
     /// 路线解析、参数无效、非直连路线、会话校验、上游请求或响应解析失败时返回错误。
-    pub async fn hangzhou_cgyy_orders(&self, page: i32, size: i32) -> RoutedResult<CgyyOrdersPage> {
+    pub async fn hangzhou_cgyy_orders(&self, size: i32) -> RoutedResult<Vec<CgyyOrder>> {
         let resolution = self.resolve_operation(Operation::HangzhouCgyy).await?;
         Self::log_cgyy_route(resolution, "hangzhou.orders.list");
-        if page < 0 || size <= 0 {
+        if size <= 0 {
             return Err(routed_error(
                 invalid_input("分页参数无效"),
                 resolution.resolution,
             ));
         }
-        let (resolution, result) = read_with_fallback!(
-            self,
+        self.read_and_cache(
             resolution,
-            crate::features::cgyy::get_hangzhou_orders(
-                &mut self.runtime_for(resolution.mode),
-                page,
-                size,
-            )
-            .await
-        );
-        self.finish_routed(resolution, result)
+            Some(CacheQuery::HangzhouCgyyOrders),
+            |mut runtime| async move {
+                crate::features::cgyy::all_hangzhou_orders(&mut runtime, size).await
+            },
+            |orders| {
+                (
+                    CachePayload::HangzhouCgyyOrders(
+                        orders.iter().cloned().map(Into::into).collect(),
+                    ),
+                    true,
+                )
+            },
+        )
+        .await
     }
 
     /// 在调用方显式固定的已认证路线查询我的研讨室订单，不执行策略解析或 Auto 回退。
@@ -594,9 +599,21 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))
             .await?;
-        self.read_routed(resolution, |mut runtime| async move {
-            crate::features::libbook::get_bookings(&mut runtime, page, limit).await
-        })
+        self.read_and_cache(
+            resolution,
+            Some(CacheQuery::LibBookBookings { page, limit }),
+            |mut runtime| async move {
+                crate::features::libbook::get_bookings(&mut runtime, page, limit).await
+            },
+            |data| {
+                let mut page = data.clone();
+                for b in &mut page.bookings {
+                    b.cancel_target = None;
+                    b.cancel_eligibility = crate::domain::ActionEligibility::Unknown;
+                }
+                (CachePayload::LibBookBookings(page), data.complete)
+            },
+        )
         .await
     }
 
@@ -640,16 +657,6 @@ impl UbaaClient {
                     fence,
                     &scope,
                     CachePayload::YgdkOverview(cached),
-                    observation,
-                    mode.clone(),
-                )?;
-                let _ = repo.commit_with_fence(
-                    fence,
-                    &selection,
-                    CachePayload::YgdkOverviewSelection {
-                        classify_id: data.classify_id,
-                        term_id: data.summary.term_id,
-                    },
                     observation,
                     mode,
                 )?;

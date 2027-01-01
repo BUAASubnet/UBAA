@@ -101,17 +101,10 @@ impl Repository {
     }
 
     pub(crate) fn unbind_sqlite(&self) {
-        let binding = self
-            .sqlite
+        self.sqlite
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
-        if let Some(binding) = binding {
-            *binding
-                .slot
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        }
         self.clear_memory();
     }
 
@@ -236,17 +229,6 @@ impl Repository {
         })
     }
 
-    pub(crate) fn modify_with_fence(
-        &self,
-        fence: &ReadFence,
-        scope: &CacheScope,
-        observation: CacheObservation,
-        mode: CacheWriteMode,
-        modify: impl FnOnce(Option<&CacheRecord>) -> CacheResult<Option<CachePayload>>,
-    ) -> CacheResult<CommitOutcome> {
-        self.with_sqlite(|repo| repo.modify_with_fence(fence, scope, observation, mode, modify))
-    }
-
     /// 写后原子失效：`QuerySingleflight` 取消同域在途 + 内存清除 + SQLite 水位推进 `mutation_seq`。
     pub(crate) fn invalidate(
         &self,
@@ -281,12 +263,12 @@ impl Repository {
 
     pub(crate) fn load_bootstrap_snapshot(
         &self,
-        agenda_db_path: Option<&Path>,
+        config_dir: Option<&Path>,
         now: DateTime<FixedOffset>,
         term_override: Option<&str>,
     ) -> CacheResult<BootstrapSnapshot> {
         self.with_sqlite(|repo| {
-            bootstrap::load_bootstrap_snapshot(repo, agenda_db_path, now, term_override)
+            bootstrap::load_bootstrap_snapshot(repo, config_dir, now, term_override)
         })
     }
 }

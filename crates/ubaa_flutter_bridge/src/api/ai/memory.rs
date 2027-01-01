@@ -87,7 +87,9 @@ mod tests {
     async fn 明文记忆可保存列出和清空且换号后拒绝访问() {
         let root = ubaa_test_support::test_temp_dir("bridge_memory").unwrap();
         let dir = root.to_string_lossy().into_owned();
-        let history = BridgeAiHistory::open(dir, "b".repeat(32)).await.unwrap();
+        let history = BridgeAiHistory::open(dir, "b".repeat(32), vec![5; 32])
+            .await
+            .unwrap();
         let db = BridgeAiMemories::open(&history).await.unwrap();
         db.save(None, "练习题".into()).await.unwrap();
         let item = db.list().await.unwrap().pop().unwrap();

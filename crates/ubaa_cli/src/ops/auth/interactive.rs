@@ -241,6 +241,7 @@ async fn complete(
     clear: bool,
 ) -> Result<LoginOutcome, OpError> {
     let mut session = ctx.session().await?;
+    ctx.drop_bound().await;
     let result =
         Box::pin(session.finish_interactive(&entry.client, &entry.handle, route, pin, clear)).await;
     if result.is_ok() {
@@ -277,6 +278,7 @@ pub(super) async fn cancel(ctx: Context, input: Cancel) -> Output<()> {
 
 // 一次性命令直接持有 Core 句柄，验证码和答案不经过 JSON 输出。
 pub(super) async fn terminal(
+    ctx: &Context,
     client: &Arc<ubaa_core::facade::UbaaClient>,
     session: &mut crate::session::Session,
     credentials: DualLoginInput,
@@ -311,6 +313,7 @@ pub(super) async fn terminal(
                 .iter()
                 .find(|r| r.state == InteractiveRouteState::Ready)
             {
+                ctx.drop_bound().await;
                 return Ok(Box::pin(session.finish_interactive(
                     client,
                     &handle,

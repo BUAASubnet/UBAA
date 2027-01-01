@@ -45,7 +45,7 @@ fn fixture_client(
 
 #[test]
 fn unnamed_generation_rebind_clears_previous_account_state() {
-    use crate::cache::{CacheKey, CacheLimits, OfflineRepository};
+    use crate::cache::{AccountKey, CacheLimits, OfflineRepository};
     use crate::domain::{ConnectionMode, SecretValue};
     use crate::facade::AccountFence;
 
@@ -64,7 +64,7 @@ fn unnamed_generation_rebind_clears_previous_account_state() {
         OfflineRepository::open(
             &directory,
             "0123456789abcdef0123456789abcdef",
-            CacheKey::new([9; 32]),
+            &AccountKey::from_bytes([9; 32]),
             CacheLimits::default(),
         )
         .unwrap(),

@@ -2,16 +2,18 @@ use super::models::{
     BridgeCloudSyncError, BridgeSyncDomain, BridgeSyncDomainSummary, BridgeSyncEvent,
     BridgeSyncKvEntry, BridgeVaultIdentity,
 };
+use crate::api::cache::decode_account_key;
 use crate::api::client::{BridgeClient, events::EventPumpState};
+use crate::api::mirrors::ValueDomain;
 use crate::frb_generated::StreamSink;
 use std::{collections::HashMap, path::Path, sync::Mutex};
 use tokio::sync::broadcast::error::RecvError;
-use ubaa_core::facade::{CacheError, SyncStore, cloud_sync::SecretsApplyToken};
+use ubaa_core::facade::{CacheError, UserDb, cloud_sync::SecretsApplyToken};
 use uuid::Uuid;
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeSyncStore {
-    pub(super) inner: SyncStore,
+    pub(super) inner: UserDb,
     pub(super) events: EventPumpState<BridgeSyncEvent>,
     tokens: Mutex<HashMap<String, SecretsApplyToken>>,
 }
@@ -26,7 +28,7 @@ async fn task<T: Send + 'static>(
 }
 
 impl BridgeSyncStore {
-    fn new(inner: SyncStore) -> Self {
+    fn new(inner: UserDb) -> Self {
         Self {
             inner,
             events: EventPumpState::default(),
@@ -35,7 +37,7 @@ impl BridgeSyncStore {
     }
     async fn access<T: Send + 'static>(
         &self,
-        action: impl FnOnce(&SyncStore) -> Result<T, CacheError> + Send + 'static,
+        action: impl FnOnce(&UserDb) -> Result<T, CacheError> + Send + 'static,
     ) -> Result<T, BridgeCloudSyncError> {
         let store = self.inner.clone();
         task(move || action(&store)).await
@@ -44,9 +46,22 @@ impl BridgeSyncStore {
     pub async fn open(
         config_dir: String,
         account_id: String,
+        account_key: Vec<u8>,
     ) -> Result<Self, BridgeCloudSyncError> {
-        task(move || SyncStore::open(Path::new(&config_dir), &account_id).map(Self::new)).await
+        let key = decode_account_key(account_key)?;
+        task(move || UserDb::open(Path::new(&config_dir), &account_id, &key).map(Self::new)).await
     }
+
+    /// 复用已绑定账号的 `BridgeClient` 内部 `UserDb` 句柄。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn from_client(client: &BridgeClient) -> Result<Self, BridgeCloudSyncError> {
+        let cache = client
+            .local_cache()
+            .map_err(BridgeCloudSyncError::from)?
+            .ok_or(CacheError::Inactive)?;
+        Ok(Self::new(cache.user_db()?))
+    }
+
     /// 返回绑定当前账号代次的新句柄，订阅和确认令牌归该句柄所有。
     #[flutter_rust_bridge::frb(sync)]
     #[must_use]
@@ -59,18 +74,29 @@ impl BridgeSyncStore {
     }
 
     pub async fn activate(&self) -> Result<(), BridgeCloudSyncError> {
-        self.access(SyncStore::activate).await
+        self.access(UserDb::activate).await
     }
     pub async fn deactivate(&self) -> Result<(), BridgeCloudSyncError> {
-        self.access(SyncStore::deactivate).await?;
+        self.access(UserDb::deactivate).await?;
         self.tokens
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
         Ok(())
     }
-    pub async fn clear_local_data(&self) -> Result<(), BridgeCloudSyncError> {
-        self.access(SyncStore::clear_local_data).await?;
+    pub async fn close(&self) -> Result<(), BridgeCloudSyncError> {
+        self.access(UserDb::close).await?;
+        self.tokens
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        Ok(())
+    }
+    pub async fn disable_sync(&self) -> Result<(), BridgeCloudSyncError> {
+        self.access(UserDb::disable_sync).await
+    }
+    pub async fn reset_sync_metadata(&self) -> Result<(), BridgeCloudSyncError> {
+        self.access(UserDb::reset_sync_metadata).await?;
         self.tokens
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -78,7 +104,7 @@ impl BridgeSyncStore {
         Ok(())
     }
     pub async fn master_enabled(&self) -> Result<bool, BridgeCloudSyncError> {
-        self.access(SyncStore::master_enabled).await
+        self.access(UserDb::master_enabled).await
     }
     pub async fn set_master_enabled(&self, enabled: bool) -> Result<(), BridgeCloudSyncError> {
         self.access(move |s| s.set_master_enabled(enabled)).await
@@ -109,7 +135,7 @@ impl BridgeSyncStore {
         &self,
     ) -> Result<Vec<BridgeSyncDomainSummary>, BridgeCloudSyncError> {
         Ok(self
-            .access(SyncStore::all_domain_summaries)
+            .access(UserDb::all_domain_summaries)
             .await?
             .into_iter()
             .map(Into::into)
@@ -128,6 +154,59 @@ impl BridgeSyncStore {
                     })
                 })
                 .transpose()
+        })
+        .await
+    }
+    pub async fn read_value(
+        &self,
+        domain: ValueDomain,
+        key: String,
+    ) -> Result<Option<String>, BridgeCloudSyncError> {
+        self.access(move |s| Ok(s.read_value(domain, &key)?.map(|v| v.to_string())))
+            .await
+    }
+    pub async fn write_value(
+        &self,
+        domain: ValueDomain,
+        key: String,
+        value_json: String,
+        now_ms: i64,
+    ) -> Result<(), BridgeCloudSyncError> {
+        self.access(move |s| {
+            let value: serde_json::Value =
+                serde_json::from_str(&value_json).map_err(|_| CacheError::InvalidInput)?;
+            s.write_value(domain, &key, &value, now_ms)
+        })
+        .await
+    }
+    pub async fn delete_value(
+        &self,
+        domain: ValueDomain,
+        key: String,
+        now_ms: i64,
+    ) -> Result<(), BridgeCloudSyncError> {
+        self.access(move |s| s.delete_value(domain, &key, now_ms))
+            .await
+    }
+    pub async fn list_values(
+        &self,
+        domain: ValueDomain,
+    ) -> Result<HashMap<String, String>, BridgeCloudSyncError> {
+        self.access(move |s| {
+            Ok(s.list_values(domain)?
+                .into_iter()
+                .map(|(k, v)| (k, v.to_string()))
+                .collect())
+        })
+        .await
+    }
+    pub async fn mail_binding_epoch(&self) -> Result<i64, BridgeCloudSyncError> {
+        self.access(|s| i64::try_from(s.mail_binding_epoch()?).map_err(|_| CacheError::Capacity))
+            .await
+    }
+    pub async fn increment_mail_binding_epoch(&self) -> Result<i64, BridgeCloudSyncError> {
+        self.access(|s| {
+            i64::try_from(s.advance_mail_binding_epoch()?).map_err(|_| CacheError::Capacity)
         })
         .await
     }
@@ -160,14 +239,6 @@ impl BridgeSyncStore {
         now_ms: i64,
     ) -> Result<(), BridgeCloudSyncError> {
         self.access(move |s| s.set_kv(domain.into(), &key, value_json, now_ms))
-            .await
-    }
-    pub async fn import_legacy_preferences(
-        &self,
-        entries: HashMap<String, String>,
-        now_ms: i64,
-    ) -> Result<(), BridgeCloudSyncError> {
-        self.access(move |s| s.import_legacy_preferences(entries.into_iter().collect(), now_ms))
             .await
     }
     pub async fn record_secret_changed(

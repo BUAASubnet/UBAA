@@ -207,7 +207,7 @@ impl History {
         let mut entries = Vec::new();
         {
             let mut stmt = tx.prepare(
-                "SELECT prompt,answer,local_meta FROM turns WHERE conversation=?1 AND deleted_at IS NULL ORDER BY created_at,sort_order,turn_id",
+                "SELECT unseal('turns.prompt',turn_id,prompt),unseal('turns.answer',turn_id,answer),unseal('turns.local_meta',turn_id,local_meta) FROM turns WHERE conversation=?1 AND deleted_at IS NULL ORDER BY created_at,sort_order,turn_id",
             )?;
             let mut rows = stmt.query([id])?;
             while let Some(row) = rows.next()? {

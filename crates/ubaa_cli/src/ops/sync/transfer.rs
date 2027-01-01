@@ -1,6 +1,6 @@
 use super::{
-    BoundClient, Context, Domain, OpError, OpSuccess, Output, Select, Summary, SyncStore, agenda,
-    now, online, pref, vault,
+    BoundClient, Context, Domain, OpError, OpSuccess, Output, Select, Summary, UserDb, agenda, now,
+    online, vault,
 };
 use crate::session::Binding;
 use schemars::JsonSchema;
@@ -45,7 +45,7 @@ async fn run(ctx: Context, input: Select, push: bool, force: bool) -> Output<Rep
             "桌面命令不含校园助手模块，不支持同步 ai_memory 或 ai_history",
         ));
     }
-    let store = ctx.session().await?.sync_store()?;
+    let store = ctx.session().await?.user_db().await?;
     if !store.master_enabled()? {
         return Err(CloudSyncError::Disabled.into());
     }
@@ -106,7 +106,7 @@ async fn run(ctx: Context, input: Select, push: bool, force: bool) -> Output<Rep
 
 async fn sync_one(
     bound: &BoundClient,
-    store: &SyncStore,
+    store: &UserDb,
     d: Domain,
     key: Option<&ubaa_core::facade::cloud_sync::RootVaultKey>,
     push: bool,
@@ -139,25 +139,21 @@ async fn sync_one(
             return Ok((summary, agenda::sync_result(report.status).1));
         }
         Domain::Preferences => {
-            let summary = if push {
+            if push {
                 Box::pin(c.push_preferences(store, force, time)).await?
             } else {
                 Box::pin(c.pull_preferences(store, time)).await?
-            };
-            pref::apply_campus(s, store).await?;
-            summary
+            }
         }
         Domain::PrivatePreferences => {
-            let summary = Box::pin(c.sync_private_preferences(
+            Box::pin(c.sync_private_preferences(
                 store,
                 key.ok_or_else(vault::locked)?,
                 push,
                 force,
                 time,
             ))
-            .await?;
-            s.apply_aliases(store).await?;
-            summary
+            .await?
         }
         Domain::ImportedSchedules => {
             Box::pin(c.sync_imported_schedules(

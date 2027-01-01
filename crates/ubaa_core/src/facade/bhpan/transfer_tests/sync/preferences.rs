@@ -2,14 +2,20 @@ use super::*;
 use crate::facade::{
     AccountFence, CloudSyncError, FolderCursor, KvSyncDocument,
     SyncDomain::{self, Preferences as PREF},
-    SyncStatus, SyncStore,
+    SyncStatus, UserDb,
 };
 use uuid::Uuid;
 const ALIAS: &str = "0123456789abcdef0123456789abcdef";
 
-fn setup(f: &Fixture) -> SyncStore {
+fn setup(f: &Fixture) -> UserDb {
     let guard = AccountFence::new(1);
-    let s = SyncStore::open_shared(&f.root, ALIAS, guard.clone()).unwrap();
+    let s = UserDb::open_shared(
+        &f.root,
+        ALIAS,
+        &crate::crypto::AccountKey::from_bytes([4; 32]),
+        guard.clone(),
+    )
+    .unwrap();
     f.client.bind_account_fence(Some(guard));
     let mut bhpan = f.client.lock_bhpan();
     bhpan.binding = Some(f.client.bhpan_binding());
@@ -91,7 +97,12 @@ async fn 首次探测共用个人根且只列举一次() {
 async fn 只下载变化版本并跳过未变化目录() {
     let f = Fixture::new();
     let store = setup(&f);
-    let other = SyncStore::open(&f.root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+    let other = UserDb::open(
+        &f.root,
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        &crate::crypto::AccountKey::from_bytes([4; 32]),
+    )
+    .unwrap();
     other.set_kv(PREF, "accent", Some("1".into()), 5).unwrap();
     let p = other.prepare_kv_publish(PREF, 6).unwrap().unwrap();
     let id = p.document.publisher;
@@ -196,7 +207,13 @@ async fn 重开后通过版本或摘要核对回执不重传() {
             s.expect_revision(PREF, p.attempt, "file", "r").unwrap();
         }
         drop(s);
-        let s = SyncStore::open_shared(&f.root, ALIAS, f.client.account_fence().unwrap()).unwrap();
+        let s = UserDb::open_shared(
+            &f.root,
+            ALIAS,
+            &crate::crypto::AccountKey::from_bytes([4; 32]),
+            f.client.account_fence().unwrap(),
+        )
+        .unwrap();
         base(&f);
         path(&f, false);
         list(
@@ -221,17 +238,15 @@ async fn 重开后通过版本或摘要核对回执不重传() {
     }
 }
 #[test]
-fn 希冀既有覆盖按作业导入且双向同步() {
+fn 希冀关联按作业双向同步() {
     let f = Fixture::new();
     let _events = f.bind_cache_for_write_event();
     f.client.set_judge_link("term", "a", false).unwrap();
     let s = setup(&f);
-    f.client.sync_judge_link_overrides(&s).unwrap();
     let key = "judge_override.term.a";
-    assert_eq!(s.get_kv(PREF, key).unwrap().unwrap().version.updated_at, 0);
+    assert!(s.get_kv(PREF, key).unwrap().unwrap().version.updated_at > 0);
     f.client.set_judge_link("term", "b", false).unwrap();
     s.set_kv(PREF, key, None, 6).unwrap();
-    f.client.sync_judge_link_overrides(&s).unwrap();
     assert_eq!(f.client.read_judge_overrides("term").unwrap(), ["b"]);
     f.client.set_judge_link("term", "b", true).unwrap();
     assert_eq!(
@@ -255,7 +270,7 @@ async fn 同步关闭或切换账号时不访问云盘() {
         Err(CloudSyncError::Disabled)
     );
     s.set_domain_enabled(PREF, true).unwrap();
-    s.clear_local_data().unwrap();
+    s.disable_sync().unwrap();
     assert_eq!(
         f.client.push_preferences(&s, true, 3).await,
         Err(CloudSyncError::Disabled)

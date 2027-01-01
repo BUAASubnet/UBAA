@@ -1,8 +1,8 @@
 //! 缓存持久合同只包含可再次阅读的数据，不包含写入资格。
 use super::{
     CachedBykcChosen, CachedCampusMetrics, CachedCgyyOrder, CachedCgyyOrdersPage,
-    CachedDisplayProfile, CachedDormitoryMeters, CachedEvaluationCourses, CachedGradeScoreBaseline,
-    CachedMaskedProfile, CachedSemesterSchedule, CachedSigninClass, CachedYgdkOverview,
+    CachedDisplayProfile, CachedDormitoryMeters, CachedEvaluationCourses, CachedMaskedProfile,
+    CachedSemesterSchedule, CachedSigninClass, CachedYgdkOverview,
 };
 use crate::domain::{
     ConnectionMode, ExamArrangement, GradeData, GradeOverview, JudgeAssignmentDetail,
@@ -11,8 +11,8 @@ use crate::domain::{
 };
 use serde::{Deserialize, Serialize};
 
-/// 独立于 Session 和 Bridge 的业务缓存版本（v9 四表结构 + 不可淘汰 `user_state` + 作用域水位）。
-pub const CACHE_SCHEMA_VERSION: u32 = 9;
+/// 独立于 Session 和 Bridge 的业务缓存版本。
+pub const CACHE_SCHEMA_VERSION: u32 = 10;
 
 /// 精确业务查询；日期使用既有校园日期，不在读取时替换成今天。
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -34,6 +34,12 @@ pub enum CacheQuery {
         page: i32,
         size: i32,
     },
+    HangzhouCgyyOrders,
+    LibBookBookings {
+        page: i32,
+        limit: i32,
+    },
+    LibraryLoans,
     CgyyDetail {
         order_id: i32,
     },
@@ -50,14 +56,6 @@ pub enum CacheQuery {
         term: String,
     },
     GradesOverview,
-    GradeScoreBaseline {
-        term: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        degree: Option<super::GradeBaselineDegree>,
-    },
-    JudgeLinkOverrides {
-        term: String,
-    },
     SigninToday {
         date: String,
     },
@@ -113,6 +111,9 @@ pub enum CachePayload {
     DisplayProfile(CachedDisplayProfile),
     EvaluationCurrent(CachedEvaluationCourses),
     CgyyOrders(CachedCgyyOrdersPage),
+    HangzhouCgyyOrders(Vec<super::CachedCgyyOrder>),
+    LibraryLoans(crate::domain::LibraryLoans),
+    LibBookBookings(crate::domain::LibBookBookingsPage),
     CgyyDetail(CachedCgyyOrder),
     BykcChosen(CachedBykcChosen),
     Today(Vec<TodayClass>),
@@ -133,11 +134,6 @@ pub enum CachePayload {
     Exams(ExamArrangement),
     Grades(GradeData),
     GradesOverview(GradeOverview),
-    GradeScoreBaseline(CachedGradeScoreBaseline),
-    JudgeLinkOverrides {
-        term: String,
-        unlinked: std::collections::BTreeSet<String>,
-    },
     JudgeSummaries(Vec<JudgeAssignmentSummary>),
     JudgeDetail(Box<JudgeAssignmentDetail>),
     CampusProfile(PortalProfile),
@@ -184,7 +180,7 @@ pub struct SubscopeFailure {
     pub message: String,
 }
 
-/// 无锁读取代次栅栏：读取启动时捕获 `control` 的身份与写单调序。
+/// 无锁读取代次栅栏：读取启动时捕获 `meta` 的身份与写单调序。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReadFence {
     pub database_id: [u8; 16],
@@ -273,50 +269,43 @@ impl std::error::Error for CacheError {}
 pub type CacheResult<T> = Result<T, CacheError>;
 
 impl CacheQuery {
-    #[must_use]
-    pub(crate) const fn is_user_state(&self) -> bool {
+    pub(crate) const fn tag(&self) -> &'static str {
         match self {
-            Self::ImportedSchedules
-            | Self::JudgeLinkOverrides { .. }
-            | Self::GradeScoreBaseline { .. } => true,
-            Self::MaskedProfile
-            | Self::DisplayProfile
-            | Self::EvaluationCurrent
-            | Self::ScheduleToday { .. }
-            | Self::ScheduleWeek { .. }
-            | Self::CgyyOrders { .. }
-            | Self::CgyyDetail { .. }
-            | Self::BykcChosen
-            | Self::ScheduleTerms
-            | Self::ExamTerms
-            | Self::ScheduleWeeks { .. }
-            | Self::Exams { .. }
-            | Self::Grades { .. }
-            | Self::GradesOverview
-            | Self::SigninToday { .. }
-            | Self::SpocSelection
-            | Self::SpocTerm { .. }
-            | Self::SpocDetail { .. }
-            | Self::YgdkOverviewSelection { .. }
-            | Self::YgdkOverviewPeriod { .. }
-            | Self::JudgeSummaries { .. }
-            | Self::JudgeDetail { .. }
-            | Self::CampusProfile
-            | Self::MailFolders
-            | Self::MailInboxSnapshot
-            | Self::CampusMetrics
-            | Self::NetworkUsage
-            | Self::FinanceIncomes
-            | Self::FinancePrivateReimbursements
-            | Self::DormitoryMeters => false,
+            Self::ImportedSchedules => "ImportedSchedules",
+            Self::MaskedProfile => "MaskedProfile",
+            Self::DisplayProfile => "DisplayProfile",
+            Self::EvaluationCurrent => "EvaluationCurrent",
+            Self::ScheduleToday { .. } => "ScheduleToday",
+            Self::ScheduleWeek { .. } => "ScheduleWeek",
+            Self::CgyyOrders { .. } => "CgyyOrders",
+            Self::HangzhouCgyyOrders => "HangzhouCgyyOrders",
+            Self::LibBookBookings { .. } => "LibBookBookings",
+            Self::LibraryLoans => "LibraryLoans",
+            Self::CgyyDetail { .. } => "CgyyDetail",
+            Self::BykcChosen => "BykcChosen",
+            Self::ScheduleTerms => "ScheduleTerms",
+            Self::ExamTerms => "ExamTerms",
+            Self::ScheduleWeeks { .. } => "ScheduleWeeks",
+            Self::Exams { .. } => "Exams",
+            Self::Grades { .. } => "Grades",
+            Self::GradesOverview => "GradesOverview",
+            Self::SigninToday { .. } => "SigninToday",
+            Self::SpocSelection => "SpocSelection",
+            Self::SpocTerm { .. } => "SpocTerm",
+            Self::SpocDetail { .. } => "SpocDetail",
+            Self::YgdkOverviewSelection { .. } => "YgdkOverviewSelection",
+            Self::YgdkOverviewPeriod { .. } => "YgdkOverviewPeriod",
+            Self::JudgeSummaries { .. } => "JudgeSummaries",
+            Self::JudgeDetail { .. } => "JudgeDetail",
+            Self::CampusProfile => "CampusProfile",
+            Self::MailFolders => "MailFolders",
+            Self::MailInboxSnapshot => "MailInboxSnapshot",
+            Self::CampusMetrics => "CampusMetrics",
+            Self::NetworkUsage => "NetworkUsage",
+            Self::FinanceIncomes => "FinanceIncomes",
+            Self::FinancePrivateReimbursements => "FinancePrivateReimbursements",
+            Self::DormitoryMeters => "DormitoryMeters",
         }
-    }
-
-    pub(super) const fn is_user_preference(&self) -> bool {
-        matches!(
-            self,
-            Self::JudgeLinkOverrides { .. } | Self::GradeScoreBaseline { .. }
-        )
     }
 
     #[must_use]
@@ -339,7 +328,9 @@ impl CacheQuery {
             Self::SpocDetail { assignment_id } => vec![format!("__spoc:detail:{assignment_id}")],
             Self::MailFolders => vec!["__mail:all".into(), "__mail:folders".into()],
             Self::MailInboxSnapshot => vec!["__mail:all".into(), "__mail:folder:INBOX".into()],
-            Self::CampusMetrics => vec!["__library:loans".into()],
+            Self::HangzhouCgyyOrders => vec!["__hangzhou:orders".into()],
+            Self::LibBookBookings { .. } => vec!["__libbook:bookings".into()],
+            Self::LibraryLoans | Self::CampusMetrics => vec!["__library:loans".into()],
             Self::SigninToday { .. }
             | Self::EvaluationCurrent
             | Self::ImportedSchedules
@@ -353,8 +344,6 @@ impl CacheQuery {
             | Self::Exams { .. }
             | Self::Grades { .. }
             | Self::GradesOverview
-            | Self::GradeScoreBaseline { .. }
-            | Self::JudgeLinkOverrides { .. }
             | Self::JudgeSummaries { .. }
             | Self::JudgeDetail { .. }
             | Self::CampusProfile
@@ -380,6 +369,7 @@ impl CacheScope {
                     && term_id.is_none_or(|id| id > 0)
                     && valid_observation_week(week_start)
             }
+            CacheQuery::LibBookBookings { page, limit } => *page > 0 && *limit > 0,
             CacheQuery::CgyyOrders { page, size } => *page >= 0 && *size > 0,
             CacheQuery::CgyyDetail { order_id } => *order_id > 0,
             CacheQuery::SigninToday { date } => chrono::NaiveDate::parse_from_str(date, "%Y%m%d")
@@ -391,11 +381,8 @@ impl CacheScope {
             }
             CacheQuery::SpocTerm { term }
             | CacheQuery::ScheduleWeeks { term }
-            | CacheQuery::Exams { term }
-            | CacheQuery::JudgeLinkOverrides { term } => id(term),
-            CacheQuery::Grades { term } | CacheQuery::GradeScoreBaseline { term, .. } => {
-                id(term) && super::valid_grade_baseline_term(term)
-            }
+            | CacheQuery::Exams { term } => id(term),
+            CacheQuery::Grades { term } => id(term) && super::valid_grade_baseline_term(term),
             CacheQuery::ScheduleWeek { term, week } => id(term) && *week > 0,
             CacheQuery::JudgeDetail {
                 course_id,
@@ -457,18 +444,6 @@ impl CachePayload {
     }
     fn grades_matches(&self, query: &CacheQuery) -> Option<bool> {
         Some(match (self, query) {
-            (
-                Self::JudgeLinkOverrides { term, unlinked },
-                CacheQuery::JudgeLinkOverrides { term: requested },
-            ) => {
-                term == requested
-                    && unlinked
-                        .iter()
-                        .all(|id| !id.trim().is_empty() && id.len() <= 1024)
-            }
-            (Self::GradeScoreBaseline(data), CacheQuery::GradeScoreBaseline { term, .. }) => {
-                &data.term_code == term && data.valid()
-            }
             (Self::GradesOverview(data), CacheQuery::GradesOverview) => {
                 !data.graduate || data.statistics.is_some()
             }
@@ -506,13 +481,24 @@ impl CachePayload {
                 },
             ) => data.classify_id == *classify_id && data.summary.term_id == *term_id,
 
-            (Self::ImportedSchedules(values), CacheQuery::ImportedSchedules) => {
-                super::schedule::valid_collection(values)
-            }
             (Self::MaskedProfile(value), CacheQuery::MaskedProfile) => value.valid(),
             (Self::DisplayProfile(value), CacheQuery::DisplayProfile) => value.valid(),
             (Self::CgyyOrders(v), CacheQuery::CgyyOrders { page, size }) => {
                 v.number == *page && v.size == *size
+            }
+            (Self::HangzhouCgyyOrders(items), CacheQuery::HangzhouCgyyOrders) => {
+                items.iter().all(|o| o.id > 0)
+            }
+            (Self::LibraryLoans(data), CacheQuery::LibraryLoans) => {
+                data.entries.len() == data.total as usize
+            }
+            (Self::LibBookBookings(v), CacheQuery::LibBookBookings { page, limit }) => {
+                v.page == *page
+                    && v.limit == *limit
+                    && v.bookings.iter().all(|b| {
+                        b.cancel_target.is_none()
+                            && b.cancel_eligibility == crate::domain::ActionEligibility::Unknown
+                    })
             }
             (Self::CgyyDetail(v), CacheQuery::CgyyDetail { order_id }) => v.id == *order_id,
             (Self::BykcChosen(v), CacheQuery::BykcChosen) => {

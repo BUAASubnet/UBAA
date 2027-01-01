@@ -1,11 +1,8 @@
-//! 课表按周扫描，完整学期在写事务内合并到 `user_state`。
+//! 课表按周扫描，完整学期在写事务内合并到 `account_values`。
 use std::collections::BTreeMap;
 
 use crate::auth::tree::{AuthTree, SubsystemKind};
-use crate::cache::{
-    CacheError, CacheObservation, CachePayload, CacheQuery, CacheScope, CacheWriteMode,
-    CachedSemesterSchedule, ReadFence,
-};
+use crate::cache::{CacheError, CachedSemesterSchedule, ReadFence};
 use crate::error::{Result, UbaaError};
 use crate::features::schedule;
 use crate::repository::Repository;
@@ -132,7 +129,6 @@ pub(crate) async fn run_schedule_import_scan(
     repo: &Repository,
     fence: Option<&ReadFence>,
     term: &str,
-    now_secs: i64,
 ) -> Result<CachedSemesterSchedule> {
     let Some(fence) = fence else {
         crate::features::require_session(runtime)?;
@@ -141,7 +137,6 @@ pub(crate) async fn run_schedule_import_scan(
     let route_fence = ScanFence::new(runtime, Some(fence));
     let _l2_guard = auth.subsystem_gate(SubsystemKind::Byxt).lock().await;
 
-    let route = runtime.mode();
     let is_graduate = crate::features::academic::identity(runtime).await?
         == crate::features::academic::StudentKind::Graduate;
     let terms_revision = repo
@@ -167,38 +162,14 @@ pub(crate) async fn run_schedule_import_scan(
     .and_then(|semester| semester.with_terms_observation(scanned.terms_observation))
     .map_err(|_| UbaaError::invalid_input("导入课表学期或周次数据无效"))?;
     route_fence.with_current(|| {
-        let outcome = repo
-            .modify_with_fence(
-                fence,
-                &CacheScope {
-                    route,
-                    query: CacheQuery::ImportedSchedules,
-                },
-                CacheObservation {
-                    source_at: now_secs,
-                    attempted_at: now_secs,
-                },
-                CacheWriteMode::ReplaceComplete,
-                |current| {
-                    let mut values = if let Some(record) = current {
-                        let CachePayload::ImportedSchedules(values) = &record.payload else {
-                            return Err(CacheError::Corrupt);
-                        };
-                        values.clone()
-                    } else {
-                        Vec::new()
-                    };
-                    values.retain(|value| value.term_code != term);
-                    values.push(semester.clone());
-                    Ok(Some(CachePayload::ImportedSchedules(values)))
-                },
-            )
+        let mutation_seq = repo
+            .with_sqlite(|repo| repo.save_schedules(fence, std::slice::from_ref(&semester)))
             .map_err(import_error)?;
         repo.events()
             .emit(crate::events::CoreEvent::ResourceUpdated {
                 resource: "schedule_import".into(),
                 scope_key: Some(term.to_owned()),
-                mutation_seq: outcome.mutation_seq,
+                mutation_seq,
                 batch_final: true,
             });
         Ok(semester)

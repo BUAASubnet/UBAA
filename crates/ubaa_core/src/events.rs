@@ -24,7 +24,7 @@ pub enum CoreEvent {
         scope_key: Option<String>,
         /// 更新的资源范围键或名称。
         resource: String,
-        /// 对应的 `control.mutation_seq` 版本号。
+        /// 对应的 `meta.mutation_seq` 版本号。
         mutation_seq: u64,
         /// 本批次扫描是否已完成。
         batch_final: bool,

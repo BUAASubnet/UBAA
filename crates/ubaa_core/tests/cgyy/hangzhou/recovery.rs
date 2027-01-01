@@ -65,8 +65,8 @@ async fn 杭州主站未签发票据时两个读取入口均经_l1_重放() {
         .unwrap();
 
         if orders {
-            let result = client.hangzhou_cgyy_orders(0, 10).await.unwrap();
-            assert_eq!(result.data.content[0].id, 9001);
+            let result = client.hangzhou_cgyy_orders(10).await.unwrap();
+            assert_eq!(result.data[0].id, 9001);
             assert_eq!(result.resolution.mode, ConnectionMode::Direct);
         } else {
             let result = client.hangzhou_cgyy_sites().await.unwrap();

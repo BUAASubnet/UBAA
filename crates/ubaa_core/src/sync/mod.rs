@@ -13,4 +13,6 @@ mod store;
 #[cfg(test)]
 mod tests;
 pub use kv_sync::{KvSyncDocument, KvSyncValue, MergeOutcome, PreparedKvPublish, SyncKvEntry};
-pub use store::{SecretsApplyToken, SyncStore};
+pub use store::{SecretsApplyToken, UserDb, ValueDomain};
+
+pub(crate) use store::open_user_db;

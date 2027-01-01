@@ -24,9 +24,10 @@ mod storage_tests;
 #[cfg(test)]
 pub(crate) mod test_fixture;
 
-mod sqlite;
+pub(crate) mod sqlite;
 
 mod home;
+pub(crate) use home::project_saved_home;
 pub use home::{HomeAgendaRead, project_home_agenda};
 
 mod export;

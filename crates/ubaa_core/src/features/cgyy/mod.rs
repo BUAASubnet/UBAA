@@ -23,9 +23,9 @@ pub(crate) use hangzhou_write::{
     hangzhou_submit_reservation, validate_hangzhou_cancel, validate_request,
 };
 pub(crate) use read::{
-    get_day_info, get_hangzhou_day_info, get_hangzhou_orders, get_hangzhou_sites, get_lock_code,
-    get_order_detail, get_orders, get_orders_observed, get_purpose_types_with_source,
-    get_sites_observed,
+    all_hangzhou_orders, get_day_info, get_hangzhou_day_info, get_hangzhou_orders,
+    get_hangzhou_sites, get_lock_code, get_order_detail, get_orders, get_orders_observed,
+    get_purpose_types_with_source, get_sites_observed,
 };
 #[allow(unused_imports)]
 pub use write::build_submit_form;

@@ -1,6 +1,6 @@
 use super::*;
 use crate::auth::ibuaa::IbuaaCoordinator;
-use crate::cache::{CacheKey, CacheLimits, OfflineRepository};
+use crate::cache::{AccountKey, CacheLimits, OfflineRepository};
 use crate::domain::ConnectionMode;
 use crate::events::{CoreEvent, CoreEventBus, CoreEventReceiver};
 use crate::ports::{HttpResponse, HttpTransport};
@@ -128,7 +128,7 @@ fn open_repo(root: &Path) -> OfflineRepository {
     OfflineRepository::open(
         root,
         ACCOUNT,
-        CacheKey::new([4; 32]),
+        &AccountKey::from_bytes([4; 32]),
         CacheLimits::default(),
     )
     .unwrap()

@@ -2,14 +2,14 @@
 mod external;
 pub use external::EncryptedStateSync;
 mod presence;
-mod schedules;
+
 mod secrets;
 mod transport;
 mod vault;
 use crate::sync::crypto::{self, CryptoError};
 pub use crate::sync::remote::{CHUNK_PATH, INDEX_PATH, STATE_PATH};
 pub use crate::sync::{
-    FolderCursor, FolderLocation, ListedSyncObject, SecretsApplyToken, SyncStore,
+    FolderCursor, FolderLocation, ListedSyncObject, SecretsApplyToken, UserDb,
     crypto::{KeyPurpose, RootVaultKey, decrypt_payload, encrypt_payload},
 };
 use crate::{
@@ -83,7 +83,7 @@ impl From<CryptoError> for CloudSyncError {
 struct Job<'a> {
     client: &'a UbaaClient,
     binding: Binding,
-    store: &'a SyncStore,
+    store: &'a UserDb,
     now: i64,
     domain: SyncDomain,
     vault: Option<(Uuid, Uuid, &'a RootVaultKey)>,
@@ -112,7 +112,7 @@ impl UbaaClient {
         Ok(bytes)
     }
 
-    fn check_sync_store(&self, store: &SyncStore, binding: &Binding) -> Result<()> {
+    fn check_sync_store(&self, store: &UserDb, binding: &Binding) -> Result<()> {
         if *binding != self.bhpan_binding()
             || !store.matches_sync_guard(self.account_fence().as_ref())
         {
@@ -131,11 +131,7 @@ impl UbaaClient {
     }
     /// # Errors
     /// 账号变化、同步关闭或数据冲突。
-    pub async fn pull_preferences(
-        &self,
-        store: &SyncStore,
-        now_ms: i64,
-    ) -> Result<SyncDomainSummary> {
+    pub async fn pull_preferences(&self, store: &UserDb, now_ms: i64) -> Result<SyncDomainSummary> {
         Job::new(self, store, PREF, None, now_ms)?
             .sync_kv(false, false)
             .await
@@ -144,7 +140,7 @@ impl UbaaClient {
     /// 账号变化、同步关闭、版本冲突或上传无法确认。
     pub async fn push_preferences(
         &self,
-        store: &SyncStore,
+        store: &UserDb,
         force_republish: bool,
         now_ms: i64,
     ) -> Result<SyncDomainSummary> {
@@ -156,7 +152,7 @@ impl UbaaClient {
     /// 密钥失效、同步关闭、版本冲突或传输失败。
     pub async fn sync_private_preferences(
         &self,
-        store: &SyncStore,
+        store: &UserDb,
         rvk: &RootVaultKey,
         push: bool,
         force_republish: bool,
@@ -176,7 +172,7 @@ impl UbaaClient {
     /// 密钥失效、同步关闭、缓存损坏或传输失败。
     pub async fn sync_imported_schedules(
         &self,
-        store: &SyncStore,
+        store: &UserDb,
         rvk: &RootVaultKey,
         push: bool,
         force_republish: bool,
@@ -196,7 +192,7 @@ impl UbaaClient {
 impl<'a> Job<'a> {
     fn new(
         client: &'a UbaaClient,
-        store: &'a SyncStore,
+        store: &'a UserDb,
         domain: SyncDomain,
         rvk: Option<&'a RootVaultKey>,
         now: i64,
@@ -276,9 +272,6 @@ impl<'a> Job<'a> {
             .try_lock()
             .map_err(|_| CacheError::Busy)?;
         self.check()?;
-        if self.domain == SyncDomain::ImportedSchedules {
-            self.client.sync_imported_schedules_with_cache(self.store)?;
-        }
         let listing = self.pull_kv(force).await?;
         if push
             && (self.store.domain_summary(self.domain)?.pending_count > 0
@@ -464,13 +457,6 @@ impl<'a> Job<'a> {
                 self.now,
                 listing.own.is_some(),
             )?;
-        }
-        match self.domain {
-            PREF => self.client.sync_judge_link_overrides(self.store)?,
-            SyncDomain::ImportedSchedules => {
-                self.client.sync_imported_schedules_with_cache(self.store)?;
-            }
-            _ => {}
         }
         Ok(listing)
     }

@@ -266,7 +266,7 @@ impl UbaaClient {
                 if let Err(error) = self.sessions.detach() {
                     tracing::warn!(code=?error.code,"原账号会话已失效");
                 }
-                self.repository.unbind_sqlite();
+                self.unbind_repository();
                 self.direct_state.clear_memory();
                 self.webvpn_state.clear_memory();
                 self.auth_tree.clear_all();

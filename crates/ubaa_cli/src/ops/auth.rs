@@ -73,6 +73,7 @@ async fn login(ctx: Context, input: Login) -> Output<LoginOutcome> {
             .take()
             .ok_or_else(|| OpError::internal("登录输入已使用"))?;
         let outcome = Box::pin(interactive::terminal(
+            &ctx,
             &client,
             &mut session,
             credentials,
@@ -98,6 +99,7 @@ async fn login(ctx: Context, input: Login) -> Output<LoginOutcome> {
             ..OpSuccess::new(outcome)
         });
     }
+    ctx.drop_bound().await;
     session.register(client, input.clear_previous).await?;
     ctx.record_session(&session);
     Ok(OpSuccess::new(outcome))
@@ -138,6 +140,7 @@ struct Logout {
 }
 async fn logout(ctx: Context, input: Logout) -> Output<()> {
     let mut session = ctx.session().await?;
+    ctx.drop_bound().await;
     let logout = session.revoke().await?;
     ctx.interactive().clear();
     let client = ctx.logout_client(&logout)?;
@@ -208,13 +211,12 @@ async fn scope(ctx: Context, _: Empty) -> Output<Scope> {
 }
 async fn set_campus(ctx: Context, input: SetCampus) -> Output<Scope> {
     let bound = ctx.bind_online(Binding::Read).await?;
-    bound.session.sync_store()?.set_kv(
+    bound.session.user_db().await?.set_kv(
         ubaa_core::facade::SyncDomain::Preferences,
         "campus_preference",
         Some(serde_json::json!(input.campus).to_string()),
         chrono::Utc::now().timestamp_millis(),
     )?;
-    bound.session.save_campus(input.campus).await?;
     Ok(OpSuccess::new(Scope(
         bound.client.set_campus_preference(input.campus),
     )))

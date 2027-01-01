@@ -6,7 +6,7 @@ use ubaa_core::{
         CacheError, UbaaClient,
         cloud_sync::{EncryptedStateSync, RootVaultKey},
     },
-    sync::{SyncDomain, SyncDomainSummary, SyncStatus, SyncStore, SyncVersion},
+    sync::{SyncDomain, SyncDomainSummary, SyncStatus, SyncVersion, UserDb},
 };
 use uuid::Uuid;
 
@@ -15,7 +15,7 @@ pub(super) type Result<T> = std::result::Result<T, AiSyncError>;
 
 pub(super) fn begin<'a>(
     client: &'a UbaaClient,
-    store: &'a SyncStore,
+    store: &'a UserDb,
     history: &History,
     domain: SyncDomain,
     key: &'a RootVaultKey,
@@ -72,7 +72,7 @@ pub(super) fn valid(v: SyncVersion) -> bool {
 }
 
 pub(super) fn summary(
-    store: &SyncStore,
+    store: &UserDb,
     history: &History,
     domain: SyncDomain,
 ) -> Result<SyncDomainSummary> {

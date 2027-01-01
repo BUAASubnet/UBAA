@@ -54,8 +54,17 @@ impl Drop for InteractiveLoginEntry {
 pub struct BoundClient {
     pub client: Arc<UbaaClient>,
     pub session: Session,
+    cache: Option<OfflineCache>,
     mode: Binding,
     _lease: Arc<ClientLease>,
+}
+impl BoundClient {
+    fn release(&self) {
+        self.client.unbind_repository();
+        if let Some(cache) = &self.cache {
+            let _ = cache.close();
+        }
+    }
 }
 
 struct Shared {
@@ -156,6 +165,11 @@ impl OperationContext {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+    pub(super) async fn drop_bound(&self) {
+        if let Some(bound) = self.shared.bound.lock().await.take() {
+            bound.release();
+        }
+    }
     async fn refresh(&self) -> Result<Session, OpError> {
         let session = self.shared.source.reopen().await?;
         let mut cached = self.shared.bound.lock().await;
@@ -179,7 +193,9 @@ impl OperationContext {
             {
                 guard.revoke();
             }
-            *cached = None;
+            if let Some(old) = cached.take() {
+                old.release();
+            }
         }
         self.interactive()
             .retain(|_, entry| entry.revision == session.revision());
@@ -269,30 +285,37 @@ impl OperationContext {
         if cached
             .as_ref()
             .is_some_and(|b| b.client.is_session_conflicted())
+            && let Some(old) = cached.take()
         {
-            *cached = None;
+            old.release();
         }
         if mode != Binding::Sync
             && let Some(bound) = cached.as_mut().filter(|b| b.session.same_binding(&session))
         {
             // 预检和提交共享 Core 持有的目标、校区偏好与邮箱代次。
             if mode == Binding::Write && bound.mode == Binding::Read {
-                session.bind_cache(&bound.client, Binding::Write).await?;
+                if let Some(cache) = session.bind_cache(&bound.client, Binding::Write).await? {
+                    bound.cache = Some(cache);
+                }
                 bound.mode = Binding::Write;
             }
+            session
+                .refresh_user_prefs(&bound.client, bound.cache.as_ref())
+                .await?;
             return Ok(BoundClient {
                 session,
                 ..bound.clone()
             });
         }
         let client = Arc::new((self.shared.open)(session.online_options().await?)?);
-        session.bind_online(&client, mode).await?;
+        let cache = session.bind_online(&client, mode).await?;
         // 共享客户端不沿用首次请求的截止时间。
         let base = self.current.clone().unwrap_or_else(|| session.clone());
         let bound = BoundClient {
             _lease: Arc::new(ClientLease::new(&client)),
             client,
             session: base,
+            cache,
             mode,
         };
         if mode != Binding::Sync {

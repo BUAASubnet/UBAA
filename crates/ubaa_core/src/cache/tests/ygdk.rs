@@ -28,28 +28,19 @@ fn save(
 ) -> CacheScope {
     let selection = selection_scope(route, at).unwrap();
     let scope = period_scope(&selection, &data).unwrap();
-    let index = CachePayload::YgdkOverviewSelection {
-        classify_id: data.classify_id,
-        term_id: data.summary.term_id,
-    };
     let fence = repo.begin_fence().unwrap();
-    for (key, payload) in [
-        (&scope, CachePayload::YgdkOverview(data)),
-        (&selection, index),
-    ] {
-        let _ = repo
-            .commit_with_fence(
-                &fence,
-                key,
-                payload,
-                CacheObservation {
-                    source_at: at,
-                    attempted_at: at,
-                },
-                CacheWriteMode::ReplaceComplete,
-            )
-            .unwrap();
-    }
+    let _ = repo
+        .commit_with_fence(
+            &fence,
+            &scope,
+            CachePayload::YgdkOverview(data),
+            CacheObservation {
+                source_at: at,
+                attempted_at: at,
+            },
+            CacheWriteMode::ReplaceComplete,
+        )
+        .unwrap();
     scope
 }
 
@@ -146,5 +137,37 @@ fn 阳光范围和载荷必须一致且只接受周一作为周期起点() {
     assert_eq!(cached.fetched_at, at);
     assert_eq!(cached.scope, unknown);
     drop(reopened);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn 阳光选择写入失败时周期记录一起回滚() {
+    let root = root();
+    let mut repo = open(&root);
+    let at = now("2026-09-21T00:00:00+08:00");
+    save(&mut repo, ConnectionMode::Direct, at, value(Some(1), 1, 1));
+    repo.db.execute_batch("CREATE TRIGGER fail_selection BEFORE INSERT ON entries WHEN NEW.scope='YgdkOverviewSelection' BEGIN SELECT RAISE(ABORT,'合成故障'); END").unwrap();
+    let data = value(Some(2), 2, 2);
+    let scope = period_scope(&selection_scope(ConnectionMode::Direct, at).unwrap(), &data).unwrap();
+    let fence = repo.begin_fence().unwrap();
+    assert!(
+        repo.commit_with_fence(
+            &fence,
+            &scope,
+            CachePayload::YgdkOverview(data),
+            CacheObservation {
+                source_at: at,
+                attempted_at: at
+            },
+            CacheWriteMode::ReplaceComplete
+        )
+        .is_err()
+    );
+    assert!(repo.read(&scope, at).unwrap().is_none());
+    assert_eq!(
+        read(&mut repo, at).unwrap().payload,
+        CachePayload::YgdkOverview(value(Some(1), 1, 1))
+    );
+    drop(repo);
     std::fs::remove_dir_all(root).unwrap();
 }

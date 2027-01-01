@@ -321,7 +321,7 @@ fn tombstones_keep_unsynced_and_purge_only_synced_after_180_days() {
 #[test]
 fn accounts_routes_logout_and_cache_rebuild_are_independent() {
     use crate::facade::{
-        CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope, ConnectionMode,
+        AccountKey, CacheError, CacheLimits, CachePayload, CacheQuery, CacheScope, ConnectionMode,
         OfflineRepository,
     };
     let root = root();
@@ -334,7 +334,7 @@ fn accounts_routes_logout_and_cache_rebuild_are_independent() {
     let mut cache = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([1; 32]),
+        &AccountKey::from_bytes([1; 32]),
         CacheLimits {
             soft_bytes: 1024,
             hard_bytes: 4096 * 8,
@@ -519,3 +519,31 @@ fn teaching_odd_every_and_range_validation() {
 }
 
 mod persistence;
+
+#[test]
+fn 关闭和重置云同步保留日程及账号本地值() {
+    use crate::sync::{UserDb, ValueDomain};
+    let root = ubaa_test_support::test_temp_dir("agenda_reset").unwrap();
+    let agenda = AgendaStore::open(&root, ACCOUNT).unwrap();
+    let user = UserDb::open(
+        &root,
+        ACCOUNT,
+        &crate::crypto::AccountKey::from_bytes([3; 32]),
+    )
+    .unwrap();
+    let event = event();
+    let id = event.id;
+    agenda.create(event).unwrap();
+    user.write_value(ValueDomain::LocalOnly, "view", &serde_json::json!(1), 1)
+        .unwrap();
+    user.disable_sync().unwrap();
+    user.reset_sync_metadata().unwrap();
+    assert!(agenda.get(id).unwrap().is_some());
+    assert_eq!(
+        user.read_value(ValueDomain::LocalOnly, "view").unwrap(),
+        Some(serde_json::json!(1))
+    );
+    user.delete_value(ValueDomain::LocalOnly, "view", 2)
+        .unwrap();
+    assert!(user.list_values(ValueDomain::LocalOnly).unwrap().is_empty());
+}

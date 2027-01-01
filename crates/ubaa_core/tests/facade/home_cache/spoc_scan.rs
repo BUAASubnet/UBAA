@@ -86,7 +86,7 @@ fn open_repo(root: &std::path::Path) -> OfflineRepository {
     OfflineRepository::open(
         root,
         "0123456789abcdef0123456789abcdef",
-        CacheKey::new([4; 32]),
+        &AccountKey::from_bytes([4; 32]),
         CacheLimits::default(),
     )
     .unwrap()
@@ -189,7 +189,7 @@ async fn spoc扫描启动后清缓存或绑定新库均不落盘也不广播() {
             let new_account = OfflineRepository::open(
                 &root,
                 "abcdef0123456789abcdef0123456789",
-                CacheKey::new([5; 32]),
+                &AccountKey::from_bytes([5; 32]),
                 CacheLimits::default(),
             )
             .unwrap();

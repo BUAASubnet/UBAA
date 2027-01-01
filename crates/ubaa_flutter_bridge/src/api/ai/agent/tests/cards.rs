@@ -10,7 +10,12 @@ use ubaa_core::facade::AccountFence;
 fn live_and_saved_cards_keep_only_display_data_and_business_location() {
     let root = ubaa_test_support::test_temp_dir("agent_cards").unwrap();
     let alias = "a".repeat(32);
-    let db = History::open(&root, &alias).unwrap();
+    let db = History::open(
+        &root,
+        &alias,
+        &ubaa_core::crypto::AccountKey::from_bytes([1; 32]),
+    )
+    .unwrap();
     let id = db.create("A", "课堂").unwrap();
     let session = HistorySession::saved(&db, &alias, &id, "A", &AccountFence::new(1)).unwrap();
     let turn = BridgeAgentHistoryTurn(std::sync::Mutex::new(Some(session.begin().unwrap())));
@@ -89,7 +94,7 @@ fn live_and_saved_cards_keep_only_display_data_and_business_location() {
         session.begin().unwrap().exchanges(),
         [("查询".into(), "正文".into())]
     );
-    let bytes = std::fs::read(root.join(format!("ai/{alias}.sqlite"))).unwrap();
+    let bytes = std::fs::read(root.join(format!("accounts/{alias}/ai.sqlite"))).unwrap();
     let secret = "仅在本轮显示";
     assert!(
         !bytes
@@ -103,7 +108,12 @@ fn 失败回执的操作名称与原因进入历史卡片() {
     use ubaa_ai::agent::runtime::{ReceiptView, WriteState};
     let root = ubaa_test_support::test_temp_dir("agent_outcomes").unwrap();
     let alias = "a".repeat(32);
-    let db = History::open(&root, &alias).unwrap();
+    let db = History::open(
+        &root,
+        &alias,
+        &ubaa_core::crypto::AccountKey::from_bytes([1; 32]),
+    )
+    .unwrap();
     let id = db.create("A", "云盘").unwrap();
     let session = HistorySession::saved(&db, &alias, &id, "A", &AccountFence::new(1)).unwrap();
     let turn = BridgeAgentHistoryTurn(std::sync::Mutex::new(Some(session.begin().unwrap())));

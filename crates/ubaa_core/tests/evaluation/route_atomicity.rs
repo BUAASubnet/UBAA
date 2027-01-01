@@ -2,7 +2,7 @@ use super::evaluation_support::{
     EvaluationMock, FinalReply, ReviseReply, count_path, runtime, two_course_request, two_courses,
 };
 use super::*;
-use ubaa_core::facade::{CacheKey, CacheLimits, CoreEvent, OfflineCache};
+use ubaa_core::facade::{AccountKey, CacheLimits, CoreEvent, OfflineCache};
 
 #[test]
 fn evaluation_cache_only_requests_readback_for_batch_with_possible_changes() {
@@ -56,7 +56,7 @@ fn evaluation_cache_only_requests_readback_for_batch_with_possible_changes() {
             &root,
             "0123456789abcdef0123456789abcdef",
             "fixture-user",
-            CacheKey::new([5; 32]),
+            &AccountKey::from_bytes([5; 32]),
             CacheLimits::default(),
         )
         .unwrap();

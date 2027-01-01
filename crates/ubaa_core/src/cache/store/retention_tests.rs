@@ -20,7 +20,7 @@ fn repository() -> (PathBuf, OfflineRepository) {
     let repo = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([9; 32]),
+        &AccountKey::from_bytes([9; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -64,11 +64,9 @@ fn put(repo: &mut OfflineRepository, scope: &CacheScope, payload: CachePayload, 
 }
 fn bytes(repo: &OfflineRepository) -> u64 {
     repo.db
-        .query_row(
-            "SELECT COALESCE(SUM(length(body)),0) FROM entries",
-            [],
-            |r| r.get::<_, i64>(0),
-        )
+        .query_row("SELECT COALESCE(SUM(byte_len),0) FROM entries", [], |r| {
+            r.get::<_, i64>(0)
+        })
         .unwrap()
         .try_into()
         .unwrap()
@@ -170,7 +168,7 @@ fn 当前学期使用账号唯一新鲜选择() {
         }]),
         now,
     );
-    let context = Context::load(&repo.db, &repo.crypto, ACCOUNT, now).unwrap();
+    let context = Context::load(&repo.db, &repo.crypto, now).unwrap();
     let record = CacheRecord {
         scope: scope(super::super::CacheQuery::ScheduleWeek {
             term: "term-a".into(),
@@ -189,7 +187,7 @@ fn 当前学期使用账号唯一新鲜选择() {
     let mut other = record.clone();
     other.scope.route = ConnectionMode::WebVpn;
     assert_eq!(classify(&other, &context, now), Priority::Active);
-    let stale = Context::load(&repo.db, &repo.crypto, ACCOUNT, now + 86401).unwrap();
+    let stale = Context::load(&repo.db, &repo.crypto, now + 86401).unwrap();
     assert_eq!(classify(&record, &stale, now + 86401), Priority::Stable);
     put(
         &mut repo,
@@ -207,7 +205,7 @@ fn 当前学期使用账号唯一新鲜选择() {
         ]),
         now,
     );
-    let ambiguous = Context::load(&repo.db, &repo.crypto, ACCOUNT, now).unwrap();
+    let ambiguous = Context::load(&repo.db, &repo.crypto, now).unwrap();
     assert_eq!(classify(&record, &ambiguous, now), Priority::Stable);
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();
@@ -385,6 +383,95 @@ fn 学期切换以即将提交的新索引判断旧课表而不被旧索引锁�
     );
     assert!(repo.read(&terms, now).unwrap().is_some());
     assert!(repo.read(&week, now).unwrap().is_none());
+    drop(repo);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn 作业索引与本周打卡优先保留() {
+    use super::retention::{Context, Priority, classify};
+    let now = timestamp("2026-03-25T12:00:00+08:00");
+    let priority =
+        |query, payload| classify(&record(query, payload, now), &Context::default(), now);
+    assert_eq!(
+        priority(
+            CacheQuery::SpocSelection,
+            CachePayload::SpocSelection { term: "a".into() }
+        ),
+        Priority::Active
+    );
+    let overview = crate::agenda::test_fixture::school_fixture()
+        .0
+        .into_iter()
+        .find(|r| matches!(r.payload, CachePayload::YgdkOverview(_)))
+        .unwrap()
+        .payload;
+    for (start, expected) in [
+        ("2026-03-23", Priority::Active),
+        ("2026-03-16", Priority::Recent),
+    ] {
+        assert_eq!(
+            priority(
+                CacheQuery::YgdkOverviewSelection {
+                    week_start: start.into()
+                },
+                CachePayload::YgdkOverviewSelection {
+                    classify_id: 3,
+                    term_id: Some(1)
+                }
+            ),
+            expected
+        );
+        assert_eq!(
+            priority(
+                CacheQuery::YgdkOverviewPeriod {
+                    week_start: start.into(),
+                    classify_id: 3,
+                    term_id: Some(1)
+                },
+                overview.clone()
+            ),
+            expected
+        );
+    }
+}
+
+#[test]
+fn 硬限额下作业索引不先于活跃作业淘汰() {
+    use crate::domain::{SpocAssignmentSummary, SpocAssignments};
+    let (root, mut repo) = repository();
+    let now = timestamp("2026-03-25T12:00:00+08:00");
+    let selection = scope(CacheQuery::SpocSelection);
+    let term = scope(CacheQuery::SpocTerm { term: "a".into() });
+    put(
+        &mut repo,
+        &selection,
+        CachePayload::SpocSelection { term: "a".into() },
+        now,
+    );
+    put(
+        &mut repo,
+        &term,
+        CachePayload::SpocAssignments(SpocAssignments {
+            term_code: "a".into(),
+            assignments: vec![SpocAssignmentSummary {
+                due_time: Some("2026-03-26 12:00:00".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        now + 1,
+    );
+    let (active, task) = detail("42", Some("2026-03-27 12:00:00"));
+    put(&mut repo, &active, task.clone(), now + 2);
+    let cap = bytes(&repo) - 1;
+    repo.limits = CacheLimits {
+        soft_bytes: cap,
+        hard_bytes: cap,
+    };
+    put(&mut repo, &active, task, now + 3);
+    assert!(repo.read(&selection, now + 4).unwrap().is_some());
+    assert!(repo.read(&term, now + 4).unwrap().is_none());
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();
 }

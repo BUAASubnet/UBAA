@@ -365,30 +365,24 @@ fn read_hit_does_not_write_database_or_fsync_while_preserving_lru_retention() {
         soft_bytes: 1_200,
         hard_bytes: 1_800,
     };
-    let mut repo = OfflineRepository::open(&root, ACCOUNT, CacheKey::new([7; 32]), limits).unwrap();
-    let scope_a = CacheScope {
+    let mut repo =
+        OfflineRepository::open(&root, ACCOUNT, &AccountKey::from_bytes([7; 32]), limits).unwrap();
+    let scope = |week| CacheScope {
         route: ConnectionMode::Direct,
-        query: CacheQuery::ScheduleToday {
-            date: "2026-04-01".into(),
+        query: CacheQuery::ScheduleWeek {
+            term: "term".into(),
+            week,
         },
     };
-    let scope_b = CacheScope {
-        route: ConnectionMode::Direct,
-        query: CacheQuery::ScheduleToday {
-            date: "2026-04-02".into(),
-        },
-    };
-    let scope_c = CacheScope {
-        route: ConnectionMode::Direct,
-        query: CacheQuery::ScheduleToday {
-            date: "2026-04-03".into(),
-        },
-    };
+    let [scope_a, scope_b, scope_c] = [1, 2, 3].map(scope);
     let big = |name: &str| {
-        CachePayload::Today(vec![TodayClass {
-            biz_name: format!("{name}-{}", "x".repeat(420)),
+        CachePayload::Week(crate::domain::WeeklySchedule {
+            arranged_list: vec![crate::domain::CourseClass {
+                course_name: format!("{name}-{}", "x".repeat(250)),
+                ..Default::default()
+            }],
             ..Default::default()
-        }])
+        })
     };
     let t_a = repo.begin_fence().unwrap();
     let _ = repo
@@ -427,6 +421,7 @@ fn read_hit_does_not_write_database_or_fsync_while_preserving_lru_retention() {
     );
 
     // 写入触发容量淘汰时，刚被读取的 A（accessed=100）应比更早写的 B（accessed=20）更晚被淘汰。
+    let before = repo.decrypt_count();
     let t_c = repo.begin_fence().unwrap();
     let _ = repo
         .commit_with_fence(
@@ -440,6 +435,7 @@ fn read_hit_does_not_write_database_or_fsync_while_preserving_lru_retention() {
             crate::cache::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
+    assert_eq!(repo.decrypt_count(), before);
     assert!(
         repo.read(&scope_a, 120).unwrap().is_some(),
         "A should be retained over B"
@@ -459,7 +455,7 @@ fn invalidate_skips_unrelated_entry_decryption() {
     let mut repo = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -504,7 +500,7 @@ fn invalidate_skips_unrelated_entry_decryption() {
         )
         .unwrap();
 
-    let before = super::store::invalidate_entry_decrypt_calls();
+    let before = repo.decrypt_count();
     let report = repo
         .invalidate(
             ConnectionMode::Direct,
@@ -515,7 +511,7 @@ fn invalidate_skips_unrelated_entry_decryption() {
         .unwrap();
     assert_eq!(report.removed_entries, 1);
     assert!(
-        super::store::invalidate_entry_decrypt_calls() - before <= 1,
+        repo.decrypt_count() == before,
         "targeted Signin invalidation must not decrypt unrelated cache entries"
     );
     assert!(repo.read(&signin_scope, 20).unwrap().is_none());

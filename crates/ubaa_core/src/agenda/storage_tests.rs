@@ -8,7 +8,7 @@ fn open(root: &Path) -> AgendaStore {
     AgendaStore::open(root, ACCOUNT).unwrap()
 }
 fn path(root: &Path) -> std::path::PathBuf {
-    root.join("agenda").join(format!("{ACCOUNT}.sqlite"))
+    root.join("accounts").join(ACCOUNT).join("user.sqlite")
 }
 fn overlay(now: AgendaTime) -> SchoolAgendaOverlay {
     SchoolAgendaOverlay {
@@ -63,8 +63,8 @@ fn sqlite_stores_each_item_and_overlay_as_readable_plaintext_rows() {
 #[test]
 fn existing_version_zero_database_is_rejected_without_initialization() {
     let root = root();
-    let dir = root.join("agenda");
-    std::fs::create_dir(&dir).unwrap();
+    let dir = root.join("accounts").join(ACCOUNT);
+    std::fs::create_dir_all(&dir).unwrap();
     let db = Connection::open(path(&root)).unwrap();
     db.execute_batch(
         "CREATE TABLE foreign_data(body TEXT); INSERT INTO foreign_data VALUES('合成原文件');",
@@ -72,9 +72,25 @@ fn existing_version_zero_database_is_rejected_without_initialization() {
     .unwrap();
     drop(db);
     private_file(&path(&root));
-    let before = std::fs::read(path(&root)).unwrap();
-    assert!(AgendaStore::open(&root, ACCOUNT).is_err());
-    assert_eq!(std::fs::read(path(&root)).unwrap(), before);
+    assert!(matches!(
+        AgendaStore::open(&root, ACCOUNT),
+        Err(CacheError::UnsupportedVersion)
+    ));
+    let db = Connection::open(path(&root)).unwrap();
+    assert_eq!(
+        db.query_row::<String, _, _>("SELECT body FROM foreign_data", [], |row| row.get(0))
+            .unwrap(),
+        "合成原文件"
+    );
+    assert_eq!(
+        db.query_row::<i64, _, _>(
+            "SELECT count(*) FROM sqlite_schema WHERE type='table'",
+            [],
+            |r| r.get(0)
+        )
+        .unwrap(),
+        1
+    );
 }
 fn private_file(path: &Path) {
     #[cfg(not(unix))]
@@ -230,14 +246,12 @@ fn aggregate_over_sixteen_mib_remains_readable_and_record_limit_is_atomic() {
     );
 }
 #[test]
-fn old_unknown_empty_and_broken_files_are_preserved_without_changing_journal() {
-    for version in [0, 1, 999, 2, -1] {
+fn old_unknown_and_broken_files_are_preserved_without_changing_journal() {
+    for version in [1, 999, 2, -1] {
         let root = root();
-        std::fs::create_dir(root.join("agenda")).unwrap();
+        std::fs::create_dir_all(root.join("accounts").join(ACCOUNT)).unwrap();
         if version == -1 {
             std::fs::write(path(&root), b"synthetic broken database").unwrap();
-        } else if version == 0 {
-            std::fs::write(path(&root), []).unwrap();
         } else {
             let db = Connection::open(path(&root)).unwrap();
             db.execute_batch("CREATE TABLE agenda_state(id INTEGER PRIMARY KEY,body BLOB); INSERT INTO agenda_state VALUES(1,zeroblob(64));").unwrap();
@@ -254,7 +268,7 @@ fn old_unknown_empty_and_broken_files_are_preserved_without_changing_journal() {
             .expect("拒绝旧或未知格式");
         assert_eq!(
             error,
-            if version == 2 || version == -1 {
+            if version == -1 {
                 CacheError::Corrupt
             } else {
                 CacheError::UnsupportedVersion
@@ -282,7 +296,12 @@ fn damaged_record_and_wrong_account_metadata_are_rejected_without_repair() {
     let id = item.id;
     store.create(item).unwrap();
     let other = "00000000000000000000000000000002";
-    let other_path = root.join("agenda").join(format!("{other}.sqlite"));
+    let other_path = root.join("accounts").join(other).join("user.sqlite");
+    std::fs::create_dir_all(other_path.parent().unwrap()).unwrap();
+    Connection::open(path(&root))
+        .unwrap()
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
     std::fs::copy(path(&root), &other_path).unwrap();
     private_file(&other_path);
     let before = std::fs::read(&other_path).unwrap();
@@ -314,7 +333,7 @@ fn private_permissions_and_symlink_rejection_protect_plaintext_files() {
     let store = open(&root);
     store.create(event()).unwrap();
     assert_eq!(
-        std::fs::metadata(root.join("agenda"))
+        std::fs::metadata(root.join("accounts").join(ACCOUNT))
             .unwrap()
             .permissions()
             .mode()
@@ -325,6 +344,7 @@ fn private_permissions_and_symlink_rejection_protect_plaintext_files() {
         std::fs::metadata(path(&root)).unwrap().permissions().mode() & 0o777,
         0o600
     );
+    drop(store);
     let target = root.join("protected-target");
     std::fs::write(&target, b"unchanged synthetic target").unwrap();
     for suffix in ["-journal", "-wal", "-shm"] {
@@ -342,7 +362,6 @@ fn private_permissions_and_symlink_rejection_protect_plaintext_files() {
         Some(CacheError::Unavailable)
     );
     private_file(&path(&root));
-    drop(store);
     std::fs::remove_file(path(&root)).unwrap();
     symlink(&target, path(&root)).unwrap();
     assert_eq!(
@@ -360,8 +379,8 @@ fn private_permissions_and_symlink_rejection_protect_plaintext_files() {
         Some(CacheError::Unavailable)
     );
     let parent = root.join("other-root");
-    std::fs::create_dir(&parent).unwrap();
-    symlink(root.join("agenda"), parent.join("agenda")).unwrap();
+    std::fs::create_dir_all(&parent).unwrap();
+    symlink(root.join("accounts"), parent.join("accounts")).unwrap();
     assert_eq!(
         AgendaStore::open(&parent, ACCOUNT).err(),
         Some(CacheError::Unavailable)
@@ -492,7 +511,7 @@ fn wal_mode_does_not_trust_header_change_counter_across_connections() {
     let mode: String = writer
         .pragma_query_value(None, "journal_mode", |r| r.get(0))
         .unwrap();
-    assert_ne!(mode.to_ascii_lowercase(), "wal");
+    assert_eq!(mode.to_ascii_lowercase(), "wal");
     writer.pragma_update(None, "journal_mode", "WAL").unwrap();
     let store2 = open(&root);
     let second = event();

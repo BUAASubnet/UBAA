@@ -4,7 +4,7 @@ use std::path::Path;
 
 use chrono::{DateTime, FixedOffset, Timelike};
 
-use crate::agenda::{AgendaStore, HomeAgendaRead, SchoolAgendaContext, project_home_agenda};
+use crate::agenda::{HomeAgendaRead, SchoolAgendaContext, project_home_agenda, project_saved_home};
 use crate::cache::{
     CachePayload, CacheQuery, CacheResult, CacheScope, CachedDisplayProfile, CachedMaskedProfile,
     OfflineRepository,
@@ -33,6 +33,7 @@ pub struct CachedWeekSchedule {
 /// 冷启动同步加载的离线基线快照（纯 SQLite 事务读取，零网络调用）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BootstrapSnapshot {
+    pub initial_prefs: std::collections::BTreeMap<String, serde_json::Value>,
     pub today_schedule: Option<CachedTodaySchedule>,
     pub week_schedule: Option<CachedWeekSchedule>,
     pub current_week: Option<Week>,
@@ -47,9 +48,29 @@ pub struct BootstrapSnapshot {
     pub account_epoch: u64,
 }
 
+impl BootstrapSnapshot {
+    fn ygdk_settings(&self) -> YgdkAgendaSettings {
+        let prefs = &self.initial_prefs;
+        let mut settings = YgdkAgendaSettings {
+            enabled: prefs
+                .get("reminders.enabled")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(true),
+            ..Default::default()
+        };
+        if let Some(week) = &self.current_week {
+            let week_key = format!("{}:{}", week.term, week.serial_number);
+            let saved = |key: &str| prefs.get(key).and_then(serde_json::Value::as_str);
+            settings.week_done = saved("reminders.week_done_key") == Some(&week_key);
+            settings.term_done = saved("reminders.term_done_key") == Some(&week.term);
+        }
+        settings
+    }
+}
+
 pub(crate) fn load_bootstrap_snapshot(
     repo: &mut OfflineRepository,
-    agenda_db_path: Option<&Path>,
+    config_dir: Option<&Path>,
     now: DateTime<FixedOffset>,
     term_override: Option<&str>,
 ) -> CacheResult<BootstrapSnapshot> {
@@ -65,15 +86,7 @@ pub(crate) fn load_bootstrap_snapshot(
         let scope = direct_scope(CacheQuery::ScheduleToday {
             date: today_date.clone(),
         });
-        let record = match batch.read(&scope, now_secs)? {
-            Some(record) => Some(record),
-            None => match read_imported_once(batch, &mut imported_cache, now_secs)? {
-                Some(imported) => {
-                    crate::cache::project_imported_schedule(imported, scope, now_secs)?
-                }
-                None => None,
-            },
-        };
+        let record = read_schedule(batch, &mut imported_cache, scope, now_secs)?;
         let today = record.and_then(|record| {
             let CachePayload::Today(classes) = record.payload else {
                 return None;
@@ -109,16 +122,15 @@ pub(crate) fn load_bootstrap_snapshot(
         ))
     })?;
 
+    snapshot.initial_prefs = repo.user.read_initial_prefs()?;
     let context = SchoolAgendaContext {
         now: AgendaTime::new(now),
         current_week: snapshot.current_week.clone(),
-        ygdk: YgdkAgendaSettings::default(),
+        ygdk: snapshot.ygdk_settings(),
     };
     let reads = reads.into_iter().filter_map(home_read).collect::<Vec<_>>();
-    if let Some(path) = agenda_db_path.filter(|path| path.exists()) {
-        match AgendaStore::open(path, repo.account_alias())
-            .and_then(|store| project_home_agenda(&reads, &context, Some(&store)))
-        {
+    if config_dir.is_some() {
+        match project_saved_home(&reads, &context, &repo.user) {
             Ok(rows) => snapshot.home_todos = rows,
             Err(error) => snapshot.overlay_failure = Some(error),
         }
@@ -158,6 +170,19 @@ fn read_imported_once<'a>(
     Ok(slot.record.as_ref())
 }
 
+fn read_schedule(
+    batch: &mut crate::cache::ReadBatch<'_>,
+    slot: &mut ImportedScheduleCache,
+    scope: CacheScope,
+    now: i64,
+) -> CacheResult<Option<crate::cache::CacheRecord>> {
+    let direct = batch.read(&scope, now)?;
+    let imported = read_imported_once(batch, slot, now)?
+        .map(|r| crate::cache::project_imported_schedule(r, scope, now))
+        .transpose()?
+        .flatten();
+    Ok(crate::cache::newest_schedule(direct, imported))
+}
 fn load_active_week_schedule(
     batch: &mut crate::cache::ReadBatch<'_>,
     imported_cache: &mut ImportedScheduleCache,
@@ -165,21 +190,16 @@ fn load_active_week_schedule(
     now_secs: i64,
     term_override: Option<&str>,
 ) -> CacheResult<(Option<String>, Option<Week>, Option<CachedWeekSchedule>)> {
-    let terms = if let Some(rec) = batch.read(&direct_scope(CacheQuery::ScheduleTerms), now_secs)?
-        && let CachePayload::Terms(terms) = rec.payload
+    let terms = match read_schedule(
+        batch,
+        imported_cache,
+        direct_scope(CacheQuery::ScheduleTerms),
+        now_secs,
+    )?
+    .map(|v| v.payload)
     {
-        terms
-    } else if let Some(imported) = read_imported_once(batch, imported_cache, now_secs)?
-        && let Some(projected) = crate::cache::project_imported_schedule(
-            imported,
-            direct_scope(CacheQuery::ScheduleTerms),
-            now_secs,
-        )?
-        && let CachePayload::Terms(terms) = projected.payload
-    {
-        terms
-    } else {
-        Vec::new()
+        Some(CachePayload::Terms(terms)) => terms,
+        _ => Vec::new(),
     };
     let active_term = term_override
         .map(str::to_owned)
@@ -193,20 +213,12 @@ fn load_active_week_schedule(
     let Some(term) = active_term else {
         return Ok((None, None, None));
     };
-    let weeks_rec = if let Some(rec) = batch.read(
-        &direct_scope(CacheQuery::ScheduleWeeks { term: term.clone() }),
+    let weeks_rec = read_schedule(
+        batch,
+        imported_cache,
+        direct_scope(CacheQuery::ScheduleWeeks { term: term.clone() }),
         now_secs,
-    )? {
-        Some(rec)
-    } else if let Some(imported) = read_imported_once(batch, imported_cache, now_secs)? {
-        crate::cache::project_imported_schedule(
-            imported,
-            direct_scope(CacheQuery::ScheduleWeeks { term: term.clone() }),
-            now_secs,
-        )?
-    } else {
-        None
-    };
+    )?;
     let Some(CachePayload::Weeks(weeks)) = weeks_rec.map(|rec| rec.payload) else {
         return Ok((Some(term), None, None));
     };
@@ -217,26 +229,15 @@ fn load_active_week_schedule(
     }) else {
         return Ok((Some(term), None, None));
     };
-    let active_week_record = if let Some(rec) = batch.read(
-        &direct_scope(CacheQuery::ScheduleWeek {
+    let active_week_record = read_schedule(
+        batch,
+        imported_cache,
+        direct_scope(CacheQuery::ScheduleWeek {
             term: term.clone(),
             week: current_week.serial_number,
         }),
         now_secs,
-    )? {
-        Some(rec)
-    } else if let Some(imported) = read_imported_once(batch, imported_cache, now_secs)? {
-        crate::cache::project_imported_schedule(
-            imported,
-            direct_scope(CacheQuery::ScheduleWeek {
-                term: term.clone(),
-                week: current_week.serial_number,
-            }),
-            now_secs,
-        )?
-    } else {
-        None
-    };
+    )?;
     let week = active_week_record.and_then(|record| {
         let CachePayload::Week(schedule) = record.payload else {
             return None;
@@ -301,6 +302,7 @@ fn home_read(record: crate::cache::CacheRecord) -> Option<HomeAgendaRead> {
         (_, CachePayload::SpocAssignments(value)) => HomeAgendaRead::Spoc(value.assignments),
         (_, CachePayload::JudgeSummaries(value)) => HomeAgendaRead::Judge(value),
         (_, CachePayload::CgyyOrders(value)) => HomeAgendaRead::Cgyy(value.content),
+        (_, CachePayload::HangzhouCgyyOrders(value)) => HomeAgendaRead::HangzhouCgyy(value),
         (CacheQuery::SigninToday { date }, CachePayload::SigninToday(classes)) => {
             HomeAgendaRead::Signin {
                 date: chrono::NaiveDate::parse_from_str(&date, "%Y%m%d").ok()?,
@@ -320,7 +322,8 @@ fn home_read(record: crate::cache::CacheRecord) -> Option<HomeAgendaRead> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cache::{CacheKey, CacheLimits, CachedSemesterSchedule};
+    use crate::agenda::AgendaStore;
+    use crate::cache::{AccountKey, CacheLimits, CachedSemesterSchedule};
     use crate::domain::{CourseClass, Term, Week};
     use chrono::TimeZone;
     use std::collections::BTreeMap;
@@ -331,7 +334,7 @@ mod tests {
         let mut repo = OfflineRepository::open(
             &dir,
             "0123456789abcdef0123456789abcdef",
-            CacheKey::new([7; 32]),
+            &AccountKey::from_bytes([7; 32]),
             CacheLimits::default(),
         )
         .unwrap();
@@ -370,22 +373,7 @@ mod tests {
         )
         .unwrap();
         let fence = repo.begin_fence().unwrap();
-        let _ = repo
-            .commit_with_fence(
-                &fence,
-                &CacheScope {
-                    route: ConnectionMode::Direct,
-                    query: CacheQuery::ImportedSchedules,
-                },
-                CachePayload::ImportedSchedules(vec![semester]),
-                crate::cache::CacheObservation {
-                    source_at: 1_700_000_000,
-                    attempted_at: 1_700_000_000,
-                },
-                crate::cache::CacheWriteMode::ReplaceComplete,
-            )
-            .unwrap();
-
+        repo.save_schedules(&fence, &[semester]).unwrap();
         let monday = FixedOffset::east_opt(8 * 3600)
             .unwrap()
             .with_ymd_and_hms(2026, 9, 7, 7, 30, 0)
@@ -452,6 +440,52 @@ mod tests {
     }
 
     #[test]
+    fn 仅杭州预约也进入冷启动待办且来源完整() {
+        use crate::facade::{AgendaEntryItem, AgendaSourceState, ReadonlyFeature};
+        let dir = ubaa_test_support::test_temp_dir("bootstrap_hz").unwrap();
+        let mut repo = OfflineRepository::open(
+            &dir,
+            "0123456789abcdef0123456789abcdef",
+            &AccountKey::from_bytes([7; 32]),
+            CacheLimits::default(),
+        )
+        .unwrap();
+        let (records, now) = crate::agenda::test_fixture::school_fixture();
+        let orders = records
+            .into_iter()
+            .find_map(|r| match r.payload {
+                CachePayload::CgyyOrders(page) => Some(page.content),
+                _ => None,
+            })
+            .unwrap();
+        let fence = repo.begin_fence().unwrap();
+        let at = now.datetime.timestamp();
+        let _ = repo
+            .commit_with_fence(
+                &fence,
+                &direct_scope(CacheQuery::HangzhouCgyyOrders),
+                CachePayload::HangzhouCgyyOrders(orders),
+                crate::cache::CacheObservation {
+                    source_at: at,
+                    attempted_at: at,
+                },
+                crate::cache::CacheWriteMode::ReplaceComplete,
+            )
+            .unwrap();
+        let snap = load_bootstrap_snapshot(&mut repo, Some(&dir), now.datetime, None).unwrap();
+        assert!(snap.home_todos.iter().any(|row| matches!(
+            &row.item, AgendaEntryItem::School(item) if item.key.upstream_id == "hangzhou:1"
+        )));
+        let source = snap
+            .home_sources
+            .iter()
+            .find(|s| s.feature == ReadonlyFeature::Cgyy)
+            .unwrap();
+        assert_eq!(source.state, AgendaSourceState::Cached);
+        assert_eq!(source.missing_scopes, []);
+    }
+
+    #[test]
     fn 冷启动使用七类来源及同账号日程覆盖() {
         use crate::facade::AgendaEntryItem;
         let dir = ubaa_test_support::test_temp_dir("ubaa_bootstrap_home_projection").unwrap();
@@ -459,7 +493,7 @@ mod tests {
         let mut repo = OfflineRepository::open(
             &dir,
             account,
-            CacheKey::new([7; 32]),
+            &AccountKey::from_bytes([7; 32]),
             CacheLimits::default(),
         )
         .unwrap();
@@ -543,6 +577,7 @@ mod tests {
             AgendaEntryItem::School(item) if matches!(item.key.source.as_str(), "spoc" | "judge")
         )));
 
+        verify_week_done(&mut repo, &dir, &cold, now, term);
         store.deactivate().unwrap();
         let unavailable =
             load_bootstrap_snapshot(&mut repo, Some(&dir), now.datetime, Some(term)).unwrap();
@@ -553,6 +588,29 @@ mod tests {
         assert_eq!(unavailable.home_todos, []);
     }
 
+    fn verify_week_done(
+        repo: &mut OfflineRepository,
+        dir: &Path,
+        cold: &BootstrapSnapshot,
+        now: AgendaTime,
+        term: &str,
+    ) {
+        use crate::facade::AgendaEntryItem;
+        repo.user
+            .write_value(
+                crate::sync::ValueDomain::Preferences,
+                "reminders.week_done_key",
+                &serde_json::json!("synthetic-term:11"),
+                1000,
+            )
+            .unwrap();
+        let done = load_bootstrap_snapshot(repo, Some(dir), now.datetime, Some(term)).unwrap();
+        assert_eq!(done.home_todos.len() + 1, cold.home_todos.len());
+        assert!(!done.home_todos.iter().any(
+            |row| matches!(&row.item, AgendaEntryItem::School(item) if item.key.source == "ygdk")
+        ));
+    }
+
     #[test]
     fn 冷启动保留窗口内已签到的每日课程待办() {
         use crate::facade::AgendaEntryItem;
@@ -561,7 +619,7 @@ mod tests {
         let mut repo = OfflineRepository::open(
             &dir,
             account,
-            CacheKey::new([7; 32]),
+            &AccountKey::from_bytes([7; 32]),
             CacheLimits::default(),
         )
         .unwrap();
@@ -607,7 +665,7 @@ mod tests {
         let mut repo = OfflineRepository::open(
             &dir,
             "0123456789abcdef0123456789abcdef",
-            CacheKey::new([7; 32]),
+            &AccountKey::from_bytes([7; 32]),
             CacheLimits::default(),
         )
         .unwrap();

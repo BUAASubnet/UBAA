@@ -1,12 +1,11 @@
-//! 邮箱密码仅随当前账号的安全材料保存。
+//! 邮箱密码仅随当前账号的安全材料保存；邮箱别名以 `user.sqlite` 为唯一事实源。
 use super::{Result, Session, state::AccountState};
 use crate::vault::Error;
 use std::collections::BTreeMap;
-use ubaa_core::facade::{MailBindingStatus, UbaaClient};
 use ubaa_core::facade::{
-    SecretValue,
+    MailBindingStatus, SecretValue,
     SyncDomain::{PrivatePreferences, SecretsVault},
-    SyncStore,
+    UbaaClient, UserDb,
     cloud_sync::SecretsSyncOutcome,
 };
 use zeroize::Zeroizing;
@@ -18,8 +17,6 @@ const ALIASES: &str = "mail_aliases";
 struct Credential {
     email: String,
     password: Zeroizing<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    aliases: Vec<String>,
 }
 
 fn key(state: &AccountState) -> crate::vault::Result<String> {
@@ -43,37 +40,39 @@ fn advance(
 }
 
 impl Session {
-    pub(super) async fn restore_mail(&self, client: &UbaaClient) -> Result<()> {
+    pub(super) async fn restore_mail(
+        &self,
+        client: &UbaaClient,
+        user_db: Option<&UserDb>,
+    ) -> Result<()> {
         let saved = self.transaction(|tx, state| read_mail(tx, state)).await?;
-        if let Some(saved) = saved {
-            client.set_mail_credential(saved.email, saved.password, saved.aliases)?;
-        }
+        let Some(saved) = saved else {
+            return Ok(());
+        };
+        let aliases = match user_db {
+            Some(store) => aliases(store)?.unwrap_or_default(),
+            None => Vec::new(),
+        };
+        client.set_mail_credential(saved.email, saved.password, aliases)?;
         Ok(())
     }
 
-    /// 保存 Core 核验后的别名，保留当前邮箱的专用密码。
+    /// 仅保存 Core 核验后的别名到 `user.sqlite`，不向 Vault 双写别名。
     /// # Errors
-    /// 邮箱不匹配、账号已变化或安全存储不可用时失败。
+    /// 邮箱不匹配、账号已变化或存储不可用时失败。
     pub async fn save_mail_aliases(&self, status: &MailBindingStatus) -> Result<()> {
         let email = status.email.clone().ok_or(super::Error::Conflict)?;
         let aliases = status.aliases.clone();
         let json = serde_json::to_string(&aliases).map_err(|_| super::Error::Material)?;
         self.transaction(move |tx, state| {
-            let key = key(state)?;
-            let raw = tx.read(&key)?.ok_or(Error::InvalidInput)?;
-            let mut saved: Credential =
-                serde_json::from_str(&raw).map_err(|_| Error::Unavailable)?;
+            let saved = read_mail(tx, state)?.ok_or(Error::InvalidInput)?;
             if !saved.email.eq_ignore_ascii_case(&email) {
                 return Err(Error::InvalidInput);
             }
-            saved.aliases = aliases;
-            let raw =
-                Zeroizing::new(serde_json::to_string(&saved).map_err(|_| Error::Unavailable)?);
-            advance(tx, state)?;
-            tx.write(&key, &raw)
+            Ok(())
         })
         .await?;
-        self.sync_store()?.set_kv(
+        self.user_db().await?.set_kv(
             PrivatePreferences,
             ALIASES,
             Some(json),
@@ -89,9 +88,9 @@ impl Session {
         })
         .await?;
         let status = client.clear_mail_credential()?;
-        let store = self.sync_store()?;
+        let store = self.user_db().await?;
         let now = chrono::Utc::now().timestamp_millis();
-        store.record_secret_changed(MAIL, false, now)?;
+        store.record_mail_binding(&status, now)?;
         store.set_kv(PrivatePreferences, ALIASES, None, now)?;
         Ok(status)
     }
@@ -105,11 +104,7 @@ impl Session {
         let status = client
             .verify_and_bind_mail_credential(email.clone(), password.clone())
             .await?;
-        let saved = Credential {
-            email,
-            password,
-            aliases: status.aliases.clone(),
-        };
+        let saved = Credential { email, password };
         self.transaction(move |tx, state| {
             let raw =
                 Zeroizing::new(serde_json::to_string(&saved).map_err(|_| Error::Unavailable)?);
@@ -117,11 +112,9 @@ impl Session {
             tx.write(&key(state)?, &raw)
         })
         .await?;
-        self.sync_store()?.record_secret_changed(
-            MAIL,
-            true,
-            chrono::Utc::now().timestamp_millis(),
-        )?;
+        self.user_db()
+            .await?
+            .record_mail_binding(&status, chrono::Utc::now().timestamp_millis())?;
         Ok(status)
     }
 }
@@ -150,12 +143,13 @@ fn read_ai(
         .transpose()
         .map(Option::unwrap_or_default)
 }
-fn aliases(store: &SyncStore) -> Result<Option<Vec<String>>> {
+fn aliases(store: &UserDb) -> Result<Option<Vec<String>>> {
     store
         .get_kv(PrivatePreferences, ALIASES)?
         .map(|row| {
             row.value_json
-                .map(|v| serde_json::from_str(&v).map_err(|_| super::Error::Material))
+                .as_deref()
+                .map(|v| serde_json::from_str(v).map_err(|_| super::Error::Material))
                 .transpose()
                 .map(Option::unwrap_or_default)
         })
@@ -165,7 +159,7 @@ fn aliases(store: &SyncStore) -> Result<Option<Vec<String>>> {
 impl Session {
     pub(crate) async fn local_secrets(
         &self,
-        store: &SyncStore,
+        store: &UserDb,
         now: i64,
     ) -> Result<(u64, BTreeMap<String, SecretValue>)> {
         let (revision, entries) = self
@@ -174,8 +168,7 @@ impl Session {
                     .into_iter()
                     .map(|(k, v)| (k, SecretValue::new(v.as_str())))
                     .collect();
-                if let Some(mut saved) = read_mail(tx, state)? {
-                    saved.aliases.clear();
+                if let Some(saved) = read_mail(tx, state)? {
                     entries.insert(
                         MAIL.to_owned(),
                         SecretValue::new(
@@ -194,14 +187,13 @@ impl Session {
 
     pub(crate) async fn apply_secrets(
         &self,
-        store: &SyncStore,
+        store: &UserDb,
         revision: u64,
         outcome: SecretsSyncOutcome,
     ) -> Result<()> {
         let Some(token) = outcome.apply_token else {
             return Ok(());
         };
-        let aliases = aliases(store)?;
         let store = store.clone();
         self.transaction(move |tx, state| {
             if revision != state.mail_revision {
@@ -211,17 +203,11 @@ impl Session {
             let mut ai_changed = false;
             for (name, value) in outcome.secrets_to_store {
                 if name == MAIL {
-                    let mut saved: Credential = serde_json::from_str(value.expose_secret())
+                    let saved: Credential = serde_json::from_str(value.expose_secret())
                         .map_err(|_| Error::Unavailable)?;
                     if saved.email.trim().is_empty() || saved.password.trim().is_empty() {
                         return Err(Error::Unavailable);
                     }
-                    saved.aliases = aliases
-                        .clone()
-                        .or(read_mail(tx, state)?
-                            .filter(|old| old.email == saved.email)
-                            .map(|old| old.aliases))
-                        .unwrap_or_default();
                     let raw = Zeroizing::new(
                         serde_json::to_string(&saved).map_err(|_| Error::Unavailable)?,
                     );
@@ -249,25 +235,6 @@ impl Session {
             store
                 .confirm_secrets_applied(token)
                 .map_err(|_| Error::Unavailable)
-        })
-        .await
-    }
-
-    pub(crate) async fn apply_aliases(&self, store: &SyncStore) -> Result<()> {
-        let Some(aliases) = aliases(store)? else {
-            return Ok(());
-        };
-        self.transaction(move |tx, state| {
-            if let Some(mut saved) = read_mail(tx, state)?
-                && saved.aliases != aliases
-            {
-                saved.aliases = aliases;
-                let raw =
-                    Zeroizing::new(serde_json::to_string(&saved).map_err(|_| Error::Unavailable)?);
-                advance(tx, state)?;
-                tx.write(&key(state)?, &raw)?;
-            }
-            Ok(())
         })
         .await
     }

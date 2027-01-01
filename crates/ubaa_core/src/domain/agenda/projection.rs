@@ -137,6 +137,9 @@ pub enum AgendaNavigation {
         course_id: String,
         assignment_id: String,
     },
+    HangzhouCgyy {
+        order_id: i32,
+    },
     Cgyy {
         order_id: i32,
     },
@@ -155,7 +158,7 @@ impl AgendaNavigation {
             Self::Bykc { .. } => ReadonlyFeature::Bykc,
             Self::Spoc { .. } => ReadonlyFeature::Spoc,
             Self::Judge { .. } => ReadonlyFeature::Judge,
-            Self::Cgyy { .. } => ReadonlyFeature::Cgyy,
+            Self::HangzhouCgyy { .. } | Self::Cgyy { .. } => ReadonlyFeature::Cgyy,
             Self::Signin { .. } => ReadonlyFeature::Signin,
             Self::Ygdk => ReadonlyFeature::Ygdk,
         }

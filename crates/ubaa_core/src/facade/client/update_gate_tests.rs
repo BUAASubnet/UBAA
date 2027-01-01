@@ -4,7 +4,7 @@ use crate::{
     domain::{ConnectionMode, DualLoginInput, SecretValue},
     error::{ErrorCode, Result},
     facade::{
-        AgendaContent, AgendaItem, AgendaKind, AgendaQuery, AgendaStore, AgendaTime, CacheKey,
+        AccountKey, AgendaContent, AgendaItem, AgendaKind, AgendaQuery, AgendaStore, AgendaTime,
         CacheLimits, CachePayload, CacheQuery, CacheScope, OfflineCache, OfflineRepository,
     },
     ports::{HttpFileRange, HttpRequest, HttpResponse, HttpTransferObserver, HttpTransport},
@@ -301,14 +301,14 @@ async fn assert_runtime_gate(client: &mut UbaaClient, school: &School, url: &str
 
 fn assert_local_features(root: &Path) {
     let alias = uuid::Uuid::new_v4().simple().to_string();
-    let key = || CacheKey::new([7; 32]);
+    let key = || AccountKey::from_bytes([7; 32]);
     let scope = CacheScope {
         route: ConnectionMode::Direct,
         query: CacheQuery::ScheduleToday {
             date: "2026-11-11".into(),
         },
     };
-    let mut cache = OfflineRepository::open(root, &alias, key(), CacheLimits::default()).unwrap();
+    let mut cache = OfflineRepository::open(root, &alias, &key(), CacheLimits::default()).unwrap();
     let fence = cache.begin_fence().unwrap();
     let _ = cache
         .commit_with_fence(
@@ -327,7 +327,7 @@ fn assert_local_features(root: &Path) {
         root,
         &alias,
         "synthetic-user",
-        key(),
+        &key(),
         CacheLimits::default(),
     )
     .unwrap();

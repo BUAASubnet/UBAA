@@ -121,7 +121,7 @@ impl HistoryTurn {
         self.check()?;
         let turn = i64::try_from(key.turn).map_err(|_| AiError::History)?;
         let meta: String = db.db()?.conn.query_row(
-            "SELECT t.local_meta FROM turns t JOIN conversations c ON c.id=t.conversation
+            "SELECT unseal('turns.local_meta',t.turn_id,t.local_meta) FROM turns t JOIN conversations c ON c.id=t.conversation
              WHERE c.id=?1 AND c.revision=?2 AND c.deleted_at IS NULL AND t.deleted_at IS NULL ORDER BY t.created_at,t.sort_order,t.turn_id LIMIT 1 OFFSET ?3",
             params![id, key.revision, turn],
             |r| r.get(0),

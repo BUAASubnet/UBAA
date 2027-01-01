@@ -19,7 +19,7 @@ use models::{
     BridgeAgendaDraft, BridgeAgendaError, BridgeAgendaItem, BridgeAgendaOverlay,
     BridgeAgendaOverlayDraft, BridgeAgendaTime, BridgeTeachingWeekInput, BridgeTeachingWeekRule,
 };
-use school::{BridgeAgendaQuery, BridgeAgendaQueryResult};
+use school::{BridgeAgendaQuery, BridgeAgendaQueryResult, BridgeLocalReminderItem};
 use std::path::Path;
 use ubaa_core::facade as core;
 
@@ -73,6 +73,14 @@ impl BridgeAgendaStore {
     pub async fn deactivate(&self) -> Result<(), BridgeAgendaError> {
         let store = self.store.clone();
         task(move || store.deactivate().map_err(error)).await
+    }
+    /// 释放当前日程句柄及其克隆持有的 SQLite 连接。
+    ///
+    /// # Errors
+    /// 本地锁不可用时返回稳定日程错误。
+    pub async fn close(&self) -> Result<(), BridgeAgendaError> {
+        let store = self.store.clone();
+        task(move || store.close().map_err(error)).await
     }
     /// 创建并返回新事项，失败时不产生记录。
     ///
@@ -307,6 +315,34 @@ impl BridgeAgendaStore {
         .await
     }
 }
+impl BridgeClient {
+    /// 从当前账号的本地业务缓存与日程投影指定日期区间内的本地定时提醒。
+    ///
+    /// # Errors
+    /// 客户端未绑定账号缓存、账号不匹配、查询区间非法或本地存储损坏时返回稳定日程错误。
+    pub async fn project_local_reminders(
+        &self,
+        agenda: &BridgeAgendaStore,
+        query: BridgeAgendaQuery,
+        route: Option<ConnectionMode>,
+    ) -> Result<Vec<BridgeLocalReminderItem>, BridgeAgendaError> {
+        let store = agenda.store.clone();
+        let cache = self
+            .local_cache()
+            .map_err(|_| error(CacheError::Inactive))?
+            .ok_or_else(|| error(CacheError::Inactive))?;
+        task(move || {
+            let q = query.into_core(route)?;
+            if !cache.matches_agenda_account(&store) {
+                return Err(invalid());
+            }
+            let items = cache.project_reminders(&store, &q).map_err(error)?;
+            Ok(items.into_iter().map(projection::local_reminder).collect())
+        })
+        .await
+    }
+}
+
 /// 复用 Core 的教学周规则生成校园时区重复规则。
 ///
 /// # Errors

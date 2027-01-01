@@ -392,9 +392,10 @@ async fn cgyy_hangzhou_orders(ctx: Context, input: Orders) -> Output<Page<core::
         )
     } else {
         ctx.run_routed_read(|client| async move {
-            Box::pin(client.hangzhou_cgyy_orders(input.page, input.size)).await
+            Box::pin(client.hangzhou_cgyy_orders(input.size)).await
         })
         .await?
+        .map(|orders| core::CgyyOrdersPage::hangzhou(orders, input.size, true))
     };
     Ok(result.map(|page| Page {
         complete: page.complete,

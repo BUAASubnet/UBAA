@@ -1,6 +1,7 @@
 use super::*;
 use ubaa_core::facade::{
-    CacheError, CacheKey, CacheLimits, CachePayload, CachedMaskedProfile, OfflineCache, UserProfile,
+    AccountKey, CacheError, CacheLimits, CachePayload, CachedMaskedProfile, OfflineCache,
+    UserProfile,
 };
 #[test]
 fn 资料遮罩按字符处理短值并拒绝额外持久字段() {
@@ -29,7 +30,7 @@ fn 资料持久入口拒绝未遮罩载荷且重开保留原范围() {
     let mut repo = OfflineRepository::open(
         &root,
         account,
-        CacheKey::new([6; 32]),
+        &AccountKey::from_bytes([6; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -72,7 +73,7 @@ fn 资料持久入口拒绝未遮罩载荷且重开保留原范围() {
         &root,
         account,
         "fixture-user",
-        CacheKey::new([6; 32]),
+        &AccountKey::from_bytes([6; 32]),
         CacheLimits::default(),
     )
     .unwrap();

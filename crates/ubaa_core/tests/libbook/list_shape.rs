@@ -1,4 +1,4 @@
-use ubaa_core::facade::{self as core, CacheKey, CacheLimits, ErrorCode, OfflineCache};
+use ubaa_core::facade::{self as core, AccountKey, CacheLimits, ErrorCode, OfflineCache};
 
 #[tokio::test]
 async fn 带缓存的图书馆命令列表区分异常形状与显式空数组() {
@@ -31,7 +31,7 @@ async fn 带缓存的图书馆命令列表区分异常形状与显式空数组()
         &root,
         "0123456789abcdef0123456789abcdef",
         "fixture-user",
-        CacheKey::new([8; 32]),
+        &AccountKey::from_bytes([8; 32]),
         CacheLimits::default(),
     )
     .unwrap();

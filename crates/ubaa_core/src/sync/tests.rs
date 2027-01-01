@@ -3,9 +3,14 @@ use crate::{cache::CacheError, facade::AccountFence};
 use SyncDomain::Preferences as PREF;
 use uuid::Uuid;
 const ALIAS: &str = "0123456789abcdef0123456789abcdef";
-fn fixture() -> (ubaa_test_support::TestTempDir, SyncStore) {
+fn fixture() -> (ubaa_test_support::TestTempDir, UserDb) {
     let root = ubaa_test_support::test_temp_dir("sync").unwrap();
-    let store = SyncStore::open(&root, ALIAS).unwrap();
+    let store = UserDb::open(
+        &root,
+        ALIAS,
+        &crate::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     (root, store)
 }
 fn folder() -> FolderCursor {
@@ -29,7 +34,14 @@ fn remote(doc: KvSyncDocument) -> (RemoteCursor, KvSyncDocument) {
 #[test]
 fn 退出撤销清理和开关隔离() {
     let (root, s) = fixture();
-    assert!(SyncStore::open(&root, "../").is_err());
+    assert!(
+        UserDb::open(
+            &root,
+            "../",
+            &crate::crypto::AccountKey::from_bytes([7; 32])
+        )
+        .is_err()
+    );
     assert!(!s.master_enabled().unwrap());
     assert_eq!(s.all_domain_summaries().unwrap().len(), 7);
     assert!(s.all_domain_summaries().unwrap().iter().all(|d| d.enabled));
@@ -38,34 +50,31 @@ fn 退出撤销清理和开关隔离() {
     s.set_domain_enabled(PREF, false).unwrap();
     s.set_kv(PREF, "accent", None, 3).unwrap();
     let fence = AccountFence::new(1);
-    let other = SyncStore::open_shared(&root, ALIAS, fence.clone()).unwrap();
+    let other = UserDb::open_shared(
+        &root,
+        ALIAS,
+        &crate::crypto::AccountKey::from_bytes([7; 32]),
+        fence.clone(),
+    )
+    .unwrap();
     s.deactivate().unwrap();
     assert_eq!(other.list_kv(PREF), Err(CacheError::Inactive));
     s.activate().unwrap();
     assert!(!other.domain_enabled(PREF).unwrap());
     fence.revoke();
     assert_eq!(other.activate(), Err(CacheError::Superseded));
-    s.clear_local_data().unwrap();
+    s.reset_sync_metadata().unwrap();
     assert_eq!(s.device_id().unwrap(), id);
     assert!(!s.master_enabled().unwrap());
-    assert_eq!(s.list_kv(PREF).unwrap(), Vec::<SyncKvEntry>::new());
-    assert!(s.prepare_kv_publish(PREF, 10).unwrap().is_none());
+    assert_eq!(s.list_kv(PREF).unwrap().len(), 1);
+    assert!(s.prepare_kv_publish(PREF, 10).unwrap().is_some());
 }
 #[test]
-fn 导入只补缺且云端优先并保留发布期间重置() {
+fn 较新云端值优先并保留发布期间重置() {
     let (_a, s) = fixture();
     let (_b, t) = fixture();
     s.set_kv(PREF, "home_shortcuts", None, 4).unwrap();
-    s.import_legacy_preferences(
-        vec![
-            ("accent".into(), "1".into()),
-            ("home_shortcuts".into(), "[]".into()),
-        ],
-        10,
-    )
-    .unwrap();
-    s.import_legacy_preferences(vec![("ignored".into(), "1".into())], 20)
-        .unwrap();
+    s.set_kv(PREF, "accent", Some("1".into()), 1).unwrap();
     assert_eq!(s.list_kv(PREF).unwrap().len(), 2);
     t.set_kv(PREF, "accent", Some("2".into()), 3).unwrap();
     let doc = t.prepare_kv_publish(PREF, 5).unwrap().unwrap().document;
@@ -149,8 +158,8 @@ fn 私有目录文件权限和旁路链接检查() {
         os::unix::fs::{PermissionsExt, symlink},
     };
     let (root, store) = fixture();
-    let dir = root.join("sync");
-    let db = dir.join(format!("{ALIAS}.sqlite"));
+    let dir = root.join("accounts").join(ALIAS);
+    let db = dir.join("user.sqlite");
     assert_eq!(
         fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
         0o700
@@ -160,29 +169,24 @@ fn 私有目录文件权限和旁路链接检查() {
         0o600
     );
     drop(store);
-    symlink(&db, dir.join(format!("{ALIAS}.sqlite-wal"))).unwrap();
-    assert!(SyncStore::open(&root, ALIAS).is_err());
-}
-
-#[test]
-fn 导入回滚后可以重新导入并拒收含凭据的远端文档() {
-    let (_root, s) = fixture();
+    symlink(&db, dir.join("user.sqlite-wal")).unwrap();
     assert!(
-        s.import_legacy_preferences(
-            vec![
-                ("accent".into(), "1".into()),
-                ("password".into(), "1".into())
-            ],
-            3
+        UserDb::open(
+            &root,
+            ALIAS,
+            &crate::crypto::AccountKey::from_bytes([7; 32])
         )
         .is_err()
     );
-    assert!(s.get_kv(PREF, "accent").unwrap().is_none());
-    s.import_legacy_preferences(vec![("accent".into(), "2".into())], 4)
-        .unwrap();
+}
+
+#[test]
+fn 拒收含凭据的远端文档() {
+    let (_root, s) = fixture();
+    s.set_kv(PREF, "accent", Some("2".into()), 4).unwrap();
     let mut doc = s.prepare_kv_publish(PREF, 5).unwrap().unwrap().document;
     let entry = doc.entries.get_mut("accent").unwrap();
-    assert_eq!(entry.updated_at, 0);
+    assert_eq!(entry.updated_at, 4);
     entry.value = Some(serde_json::json!({"nested":{"apiKey":"sample"}}));
     let bytes = gzip_compress(&serde_json::to_vec(&doc).unwrap()).unwrap();
     assert!(KvSyncDocument::decode(&bytes, PREF, doc.publisher).is_err());
@@ -314,4 +318,59 @@ fn 非法密钥与跨库文件拒绝解密() {
     assert!(RootVaultKey::from_base64("AAAA").is_err());
     let code = generate_recovery_passphrase();
     assert_eq!(code.split('-').map(str::len).collect::<Vec<_>>(), [4; 6]);
+}
+
+#[test]
+fn 统一账号库私有值拒绝换键且重置同步保留用户值() {
+    let (root, s) = fixture();
+    let db =
+        rusqlite::Connection::open(root.join("accounts").join(ALIAS).join("user.sqlite")).unwrap();
+    assert_eq!(
+        db.query_row::<String, _, _>("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap(),
+        "wal"
+    );
+    let agenda = crate::agenda::AgendaStore::open(&root, ALIAS).unwrap();
+    agenda.enable_sync().unwrap();
+    s.deactivate().unwrap();
+    assert_eq!(agenda.unsynced_count(), Err(CacheError::Inactive));
+    s.activate().unwrap();
+    assert_eq!(agenda.unsynced_count().unwrap(), 0);
+    let device = s.ibuaa_device_id().unwrap();
+    assert_eq!(device, s.ibuaa_device_id().unwrap());
+    assert_eq!(s.advance_mail_binding_epoch().unwrap(), 1);
+    s.record_secret_changed("mail_password", true, 2).unwrap();
+    assert_eq!(s.mail_binding_epoch().unwrap(), 2);
+    s.set_kv(PREF, "accent", Some("3".into()), 1).unwrap();
+    s.set_master_enabled(true).unwrap();
+    s.disable_sync().unwrap();
+    assert!(!agenda.sync_enabled().unwrap());
+    assert!(!s.master_enabled().unwrap());
+    s.reset_sync_metadata().unwrap();
+    assert_eq!(
+        s.read_initial_prefs().unwrap()["accent"],
+        serde_json::json!(3)
+    );
+    let private = SyncDomain::PrivatePreferences;
+    s.set_kv(
+        private,
+        "mail_aliases",
+        Some(r#"["private-value"]"#.into()),
+        2,
+    )
+    .unwrap();
+    let raw: Vec<u8> = db
+        .query_row(
+            "SELECT value_json FROM account_values WHERE key='mail_aliases'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!raw.windows(7).any(|w| w == b"private"));
+    db.execute(
+        "UPDATE account_values SET key='cgyy_defaults' WHERE key='mail_aliases'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(s.get_kv(private, "cgyy_defaults"), Err(CacheError::Corrupt));
 }

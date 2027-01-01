@@ -48,6 +48,16 @@ impl AccountKey {
         Self(Zeroizing::new(bytes))
     }
     /// # Errors
+    /// 密钥长度必须为 32 字节。
+    pub fn from_slice(bytes: &[u8]) -> Result<Self, CryptoError> {
+        let mut key = Zeroizing::new([0u8; 32]);
+        if bytes.len() != key.len() {
+            return Err(CryptoError);
+        }
+        key.copy_from_slice(bytes);
+        Ok(Self(key))
+    }
+    /// # Errors
     /// 系统随机数生成器不可用时失败。
     pub fn generate() -> Result<Self, CryptoError> {
         let mut key = Self::from_bytes([0; 32]);

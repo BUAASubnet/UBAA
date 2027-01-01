@@ -49,48 +49,16 @@ fn fixture() -> std::path::PathBuf {
     root
 }
 #[tokio::test]
-async fn 票据绑定校验密钥参数() {
-    let root = ubaa_test_support::test_temp_dir("ubaa_bridge_ibuaa_ticket").unwrap();
-    let client = BridgeClient::open(root.to_string_lossy().into()).unwrap();
-
-    client
-        .bind_ibuaa_ticket_key(Some("fixture-user".into()), Some(vec![8; 32]))
-        .await
-        .unwrap();
-    for (account, key) in [
-        (Some("fixture-user".into()), Some(vec![8; 31])),
-        (Some("fixture-user".into()), Some(vec![8; 33])),
-        (Some("fixture-user".into()), None),
-        (None, Some(vec![8; 32])),
-        (Some(" ".into()), Some(vec![8; 32])),
-    ] {
-        let error = client
-            .bind_ibuaa_ticket_key(account, key)
-            .await
-            .unwrap_err();
-        assert_eq!(error.code, BridgeErrorCode::InvalidInput);
-    }
-    client.bind_ibuaa_ticket_key(None, None).await.unwrap();
-}
-
-#[tokio::test]
-async fn 已销毁客户端拒绝绑定和清理票据() {
+async fn 已销毁客户端拒绝原生重认证() {
     let root = ubaa_test_support::test_temp_dir("ubaa_bridge_closed_ibuaa_ticket").unwrap();
     let client = BridgeClient::open(root.to_string_lossy().into()).unwrap();
     client.dispose().await.unwrap();
 
-    for error in [
-        client
-            .bind_ibuaa_ticket_key(Some("fixture-user".into()), Some(vec![8; 32]))
-            .await
-            .unwrap_err(),
-        client
-            .reauthenticate_ibuaa("fixture-user".into(), "synthetic-password".into())
-            .await
-            .unwrap_err(),
-    ] {
-        assert_eq!(error.code, BridgeErrorCode::ClientDisposed);
-    }
+    let error = client
+        .reauthenticate_ibuaa("fixture-user".into(), "synthetic-password".into())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, BridgeErrorCode::ClientDisposed);
 }
 
 #[tokio::test]
@@ -265,7 +233,7 @@ async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
     let mut cache = core::OfflineRepository::open(
         &root.join("core"),
         "0123456789abcdef0123456789abcdef",
-        core::CacheKey::new([7; 32]),
+        &core::AccountKey::from_bytes([7; 32]),
         core::CacheLimits::default(),
     )
     .unwrap();

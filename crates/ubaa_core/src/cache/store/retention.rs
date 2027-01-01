@@ -1,35 +1,27 @@
-//! 容量压力下重新计算保留价值；业务时间不写入明文索引列。
+//! 写入时确定保留等级，容量压力下按索引选择淘汰对象。
 use super::{
     CacheError, CacheLimits, CachePayload, CacheRecord, CacheResult, Connection, Crypto, load_body,
 };
 use crate::cache::CacheQuery;
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Utc};
-use std::collections::HashMap;
 
 const DAY: i64 = 86_400;
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Priority {
-    Corrupt,
     Expired,
     Ordinary,
     Recent,
     Stable,
     Active,
-    Imported,
 }
 #[derive(Default)]
 pub(super) struct Context {
     terms: Vec<String>,
 }
 impl Context {
-    pub(super) fn load(
-        db: &Connection,
-        crypto: &Crypto,
-        account: &str,
-        now: i64,
-    ) -> CacheResult<Self> {
+    pub(super) fn load(db: &Connection, crypto: &Crypto, now: i64) -> CacheResult<Self> {
         let mut result = Self::default();
-        let key = crypto.index(&(account, &CacheQuery::ScheduleTerms))?;
+        let key = CacheQuery::ScheduleTerms.key()?;
         if let Some(body) = load_body(db, &key)?
             && let Ok(record) = crypto.open::<CacheRecord>(&body, &key)
             && record.scope.query == CacheQuery::ScheduleTerms
@@ -97,9 +89,6 @@ fn best(values: impl Iterator<Item = Priority>) -> Priority {
     values.max().unwrap_or(Priority::Ordinary)
 }
 pub(super) fn classify(record: &CacheRecord, context: &Context, now: i64) -> Priority {
-    if record.scope.query == CacheQuery::ImportedSchedules {
-        return Priority::Imported;
-    }
     let Some(utc) = DateTime::<Utc>::from_timestamp(now, 0) else {
         return Priority::Recent;
     };
@@ -149,9 +138,10 @@ pub(super) fn classify(record: &CacheRecord, context: &Context, now: i64) -> Pri
                 Priority::Recent,
             )
         })),
-        CachePayload::GradeScoreBaseline(_) | CachePayload::JudgeLinkOverrides { .. } => {
-            Priority::Active
-        }
+        CachePayload::EvaluationCurrent(_)
+        | CachePayload::HangzhouCgyyOrders(_)
+        | CachePayload::LibraryLoans(_)
+        | CachePayload::LibBookBookings(_) => Priority::Recent,
         CachePayload::Grades(_)
         | CachePayload::GradesOverview(_)
         | CachePayload::Terms(_)
@@ -161,13 +151,24 @@ pub(super) fn classify(record: &CacheRecord, context: &Context, now: i64) -> Pri
         | CachePayload::CampusProfile(_)
         | CachePayload::DormitoryMeters(_)
         | CachePayload::BykcChosen(_) => Priority::Stable,
-        CachePayload::EvaluationCurrent(_) => Priority::Recent,
         _ => Priority::Ordinary,
     }
 }
 
 fn query_priority(record: &CacheRecord, context: &Context, today: NaiveDate) -> Option<Priority> {
     match &record.scope.query {
+        CacheQuery::SpocSelection => return Some(Priority::Active),
+        CacheQuery::YgdkOverviewSelection { week_start }
+        | CacheQuery::YgdkOverviewPeriod { week_start, .. } => {
+            return Some(
+                if day(week_start).is_some_and(|start| (0..7).contains(&(today - start).num_days()))
+                {
+                    Priority::Active
+                } else {
+                    Priority::Recent
+                },
+            );
+        }
         CacheQuery::ScheduleWeek { term, .. } => {
             return Some(context.academic(term));
         }
@@ -209,80 +210,80 @@ fn query_priority(record: &CacheRecord, context: &Context, today: NaiveDate) -> 
 pub(super) struct Admission<'a> {
     pub db: &'a Connection,
     pub crypto: &'a Crypto,
-    pub account: &'a str,
     pub limits: CacheLimits,
     pub now: i64,
-    pub pending_accessed: &'a HashMap<Vec<u8>, i64>,
+}
+pub(super) fn expires(record: &CacheRecord) -> Option<i64> {
+    if let CacheQuery::ScheduleToday { date } | CacheQuery::SigninToday { date } =
+        &record.scope.query
+    {
+        return day_end(date);
+    }
+    match &record.payload {
+        CachePayload::JudgeDetail(v) => v.due_time.as_deref().and_then(campus_time),
+        CachePayload::SpocDetail(v) => v.due_time.as_deref().and_then(campus_time),
+        CachePayload::CgyyDetail(v) => v.reservation_date.as_deref().and_then(day_end),
+        CachePayload::HangzhouCgyyOrders(_)
+        | CachePayload::LibraryLoans(_)
+        | CachePayload::LibBookBookings(_) => Some(record.fetched_at.saturating_add(300)),
+        _ => None,
+    }
 }
 impl Admission<'_> {
-    pub fn reserve(&self, key: &[u8], record: &CacheRecord, bytes: usize) -> CacheResult<()> {
-        let bytes = u64::try_from(bytes).map_err(|_| CacheError::Capacity)?;
-        if bytes > self.limits.hard_bytes {
-            return Err(CacheError::Capacity);
-        }
-        let existing: i64 = self
-            .db
-            .query_row(
-                "SELECT COALESCE(SUM(length(body)),0) FROM (SELECT body FROM entries WHERE key != ?1 UNION ALL SELECT body FROM user_state WHERE key != ?1)",
-                [key],
-                |r| r.get(0),
-            )
-            .map_err(CacheError::from)?;
-        let mut total = u64::try_from(existing)
-            .map_err(|_| CacheError::Corrupt)?
-            .checked_add(bytes)
-            .ok_or(CacheError::Capacity)?;
-        if total <= self.limits.soft_bytes {
-            return Ok(());
-        }
-        let mut context = Context::load(self.db, self.crypto, self.account, self.now)?;
+    pub fn reserve(&self, key: &str, record: &CacheRecord, bytes: usize) -> CacheResult<Priority> {
+        let existing: i64 = self.db.query_row(
+            "SELECT COALESCE(SUM(byte_len),0) FROM entries WHERE query_key!=?1",
+            [key],
+            |r| r.get(0),
+        )?;
+        let mut total =
+            existing.cast_unsigned() + u64::try_from(bytes).map_err(|_| CacheError::Capacity)?;
+        let mut context = if matches!(
+            record.scope.query,
+            CacheQuery::ScheduleWeek { .. } | CacheQuery::Exams { .. }
+        ) {
+            Context::load(self.db, self.crypto, self.now)?
+        } else {
+            Context::default()
+        };
         context.observe(record, self.now);
-        let incoming = classify(record, &context, self.now);
-        let mut statement = self
-            .db
-            .prepare("SELECT key, body, accessed FROM entries WHERE key != ?1")
-            .map_err(CacheError::from)?;
-        let mut rows = statement.query([key]).map_err(CacheError::from)?;
-        let mut candidates = Vec::new();
-        while let Some(row) = rows.next().map_err(CacheError::from)? {
-            let key: Vec<u8> = row.get(0).map_err(CacheError::from)?;
-            let body: Vec<u8> = row.get(1).map_err(CacheError::from)?;
-            let db_accessed: i64 = row.get(2).map_err(CacheError::from)?;
-            let accessed = self
-                .pending_accessed
-                .get(&key)
-                .copied()
-                .map_or(db_accessed, |pending| pending.max(db_accessed));
-            let priority = self
-                .crypto
-                .open::<CacheRecord>(&body, &key)
-                .map_or(Priority::Corrupt, |record| {
-                    classify(&record, &context, self.now)
-                });
-            candidates.push((priority, accessed.min(self.now), key, body.len()));
+        if record.scope.query == CacheQuery::ScheduleTerms {
+            self.db.execute("UPDATE entries SET retention_class=CASE WHEN subject=?1 THEN ?2 ELSE ?3 END WHERE scope='ScheduleWeek'",rusqlite::params![context.terms.first(),Priority::Active as i64,Priority::Stable as i64])?;
         }
-        drop(rows);
-        drop(statement);
-        candidates.sort_unstable_by(|a, b| (&a.0, &a.1, &a.2).cmp(&(&b.0, &b.1, &b.2)));
-        for (priority, _, victim, size) in candidates {
+        let incoming = classify(record, &context, self.now);
+        if total <= self.limits.soft_bytes {
+            return Ok(incoming);
+        }
+        self.db.execute(
+            "UPDATE entries SET retention_class=?1 WHERE expires_at<?2 AND retention_class>?1",
+            rusqlite::params![Priority::Expired as i64, self.now.saturating_sub(90 * DAY)],
+        )?;
+        // 同等级下先淘汰作业正文，避免只留下无法经索引访问的学期数据。
+        let mut statement = self.db.prepare(
+            "SELECT query_key,byte_len,retention_class FROM entries WHERE query_key!=?1
+             ORDER BY retention_class,scope='SpocSelection',expires_at,accessed_at",
+        )?;
+        let mut rows = statement.query([key])?;
+        let mut victims = Vec::new();
+        while let Some(row) = rows.next()? {
+            let priority: i64 = row.get(2)?;
             if total <= self.limits.soft_bytes
-                || (priority >= Priority::Recent && total <= self.limits.hard_bytes)
+                || priority > incoming as i64
+                || (priority >= Priority::Recent as i64 && total <= self.limits.hard_bytes)
             {
                 break;
             }
-            // 当前保存请求不能强行挤掉更有价值的现存条目；失败由外层事务回滚。
-            if priority == Priority::Imported || priority > incoming {
-                break;
-            }
-            self.db
-                .execute("DELETE FROM entries WHERE key=?1", [&victim])
-                .map_err(CacheError::from)?;
-            total = total.saturating_sub(u64::try_from(size).map_err(|_| CacheError::Corrupt)?);
+            total = total.saturating_sub(row.get::<_, i64>(1)?.cast_unsigned());
+            victims.push(row.get::<_, String>(0)?);
         }
+        drop(rows);
         if total > self.limits.hard_bytes {
-            Err(CacheError::Capacity)
-        } else {
-            Ok(())
+            return Err(CacheError::Capacity);
         }
+        for victim in victims {
+            self.db
+                .execute("DELETE FROM entries WHERE query_key=?1", [victim])?;
+        }
+        Ok(incoming)
     }
 }

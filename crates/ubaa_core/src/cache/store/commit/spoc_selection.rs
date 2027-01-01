@@ -2,13 +2,13 @@
 use super::super::{CacheCompleteness, helpers::build_merged_record};
 use super::{
     CacheError, CacheObservation, CachePayload, CacheQuery, CacheRecord, CacheResult, CacheScope,
-    CacheWriteMode, ReadFence, check_watermarks, decrypt_and_validate_record, load_body_for,
+    CacheWriteMode, ReadFence, check_watermarks, decrypt_and_validate_record, load_body,
     retention::Admission, write_record,
 };
 
 pub(super) struct Selection {
-    key: Vec<u8>,
-    selected_term_key: Vec<u8>,
+    key: String,
+    selected_term_key: String,
     update: Option<CacheRecord>,
 }
 
@@ -19,25 +19,37 @@ impl Selection {
         candidate: &CacheRecord,
         complete: bool,
     ) -> CacheResult<Self> {
-        let CacheQuery::SpocTerm { term } = &candidate.scope.query else {
-            return Err(CacheError::InvalidInput);
+        let (query, payload) = match &candidate.scope.query {
+            CacheQuery::SpocTerm { term } => (
+                CacheQuery::SpocSelection,
+                CachePayload::SpocSelection { term: term.clone() },
+            ),
+            CacheQuery::YgdkOverviewPeriod {
+                week_start,
+                classify_id,
+                term_id,
+            } => (
+                CacheQuery::YgdkOverviewSelection {
+                    week_start: week_start.clone(),
+                },
+                CachePayload::YgdkOverviewSelection {
+                    classify_id: *classify_id,
+                    term_id: *term_id,
+                },
+            ),
+            _ => return Err(CacheError::InvalidInput),
         };
-        let query = CacheQuery::SpocSelection;
         let scope = CacheScope {
             route: candidate.scope.route,
             query,
         };
-        let key = storage.crypto.index(&(storage.account, &scope.query))?;
-        check_watermarks(
-            storage.db,
-            storage.crypto,
-            storage.account,
-            &key,
-            &scope.query,
-            fence.started_seq,
-        )?;
+        let key = scope.query.key()?;
+        check_watermarks(storage.db, &key, &scope.query, fence.started_seq)?;
 
-        if !complete && let Some(old_term_key) = complete_selected_term(storage, &scope, &key)? {
+        if !complete
+            && scope.query == CacheQuery::SpocSelection
+            && let Some(old_term_key) = complete_selected_term(storage, &scope, &key)?
+        {
             return Ok(Self {
                 key,
                 selected_term_key: old_term_key,
@@ -45,12 +57,10 @@ impl Selection {
             });
         }
 
-        let selected_term_key = storage
-            .crypto
-            .index(&(storage.account, &candidate.scope.query))?;
+        let selected_term_key = candidate.scope.query.key()?;
         let (record, _) = build_merged_record(
             &scope,
-            CachePayload::SpocSelection { term: term.clone() },
+            payload,
             CacheObservation {
                 source_at: candidate.fetched_at,
                 attempted_at: candidate.last_attempt_at,
@@ -77,7 +87,7 @@ impl Selection {
         let has_pair = storage
             .db
             .query_row(
-                "SELECT COUNT(*) = 2 FROM entries WHERE key IN (?1, ?2)",
+                "SELECT COUNT(*) = 2 FROM entries WHERE query_key IN (?1, ?2)",
                 [&self.key, &self.selected_term_key],
                 |row| row.get::<_, bool>(0),
             )
@@ -92,9 +102,9 @@ impl Selection {
 fn complete_selected_term(
     storage: &Admission<'_>,
     scope: &CacheScope,
-    selection_key: &[u8],
-) -> CacheResult<Option<Vec<u8>>> {
-    let Some(body) = load_body_for(storage.db, selection_key, false)? else {
+    selection_key: &str,
+) -> CacheResult<Option<String>> {
+    let Some(body) = load_body(storage.db, selection_key)? else {
         return Ok(None);
     };
     let Ok(index) = decrypt_and_validate_record(storage.crypto, &body, selection_key, scope) else {
@@ -107,8 +117,8 @@ fn complete_selected_term(
         route: scope.route,
         query: CacheQuery::SpocTerm { term },
     };
-    let key = storage.crypto.index(&(storage.account, &target.query))?;
-    let Some(body) = load_body_for(storage.db, &key, false)? else {
+    let key = target.query.key()?;
+    let Some(body) = load_body(storage.db, &key)? else {
         return Ok(None);
     };
     Ok(

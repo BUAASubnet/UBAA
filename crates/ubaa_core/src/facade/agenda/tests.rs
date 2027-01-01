@@ -54,7 +54,10 @@ fn cached_export_uses_existing_projection_and_preserves_route_evidence() {
     );
     cache.deactivate().unwrap();
     assert!(cache.export_agenda_ics(&agenda, &q, true, false).is_err());
-    // 缓存失效不影响独立本机导出。
+    assert_eq!(agenda.unsynced_count(), Err(CacheError::Inactive));
+    cache.activate().unwrap();
+    // 重新激活后，清理缓存不影响独立本机导出。
+    cache.clear().unwrap();
     assert_eq!(
         agenda
             .export_local_ics(&crate::facade::AgendaExportOptions {
@@ -153,7 +156,7 @@ fn opened(account: &str) -> (ubaa_test_support::TestTempDir, OfflineCache, Agend
         &root,
         account,
         "synthetic-identity",
-        CacheKey::new([1; 32]),
+        &AccountKey::from_bytes([1; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -497,12 +500,7 @@ fn imported_semester_projects_only_requested_dates_and_keeps_original_freshness(
         100,
     )
     .unwrap();
-    publish(
-        &cache,
-        CacheQuery::ImportedSchedules,
-        CachePayload::ImportedSchedules(vec![semester]),
-        100,
-    );
+    cache.user_db().unwrap().save_imports(&[semester]).unwrap();
     let mut q = q;
     q.from = d("2026-03-24");
     q.to = d("2026-03-25");
@@ -863,12 +861,7 @@ fn query_agenda_decrypts_imported_schedules_at_most_once() {
         100,
     )
     .unwrap();
-    publish(
-        &cache,
-        CacheQuery::ImportedSchedules,
-        CachePayload::ImportedSchedules(vec![semester]),
-        100,
-    );
+    cache.user_db().unwrap().save_imports(&[semester]).unwrap();
 
     let mut q = q;
     q.from = d("2026-03-02");
@@ -881,5 +874,141 @@ fn query_agenda_decrypts_imported_schedules_at_most_once() {
     assert!(
         decrypts <= 9,
         "expected ImportedSchedules decrypted at most once (total decrypts <= 9 for all scopes), got {decrypts}"
+    );
+}
+
+#[test]
+fn 本地十一类提醒跨校区同号不冲突且写后失效() {
+    use crate::domain::{CourseClass, WeeklySchedule};
+    use crate::facade::{CacheInvalidation as I, ReminderSource as S};
+    let (_root, cache, agenda) = opened(ACCOUNT);
+    fixture(&cache);
+    local(&agenda);
+    let mut q = query();
+    q.now = t("2026-03-24T10:00:00+08:00");
+    let now = q.now.datetime.timestamp();
+    let CachePayload::CgyyOrders(page) = crate::agenda::test_fixture::school_fixture()
+        .0
+        .remove(3)
+        .payload
+    else {
+        panic!()
+    };
+    publish(
+        &cache,
+        CacheQuery::HangzhouCgyyOrders,
+        CachePayload::HangzhouCgyyOrders(page.content),
+        now,
+    );
+    publish_library(&cache, now);
+    publish(
+        &cache,
+        CacheQuery::ScheduleWeek {
+            term: q.term.clone(),
+            week: 11,
+        },
+        CachePayload::Week(WeeklySchedule {
+            arranged_list: vec![CourseClass {
+                course_code: "course".into(),
+                course_name: "合成课".into(),
+                day_of_week: Some(3),
+                begin_section: Some(1),
+                end_section: Some(2),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        now,
+    );
+    let items = cache.project_reminders(&agenda, &q).unwrap();
+    assert_eq!(items, cache.project_reminders(&agenda, &q).unwrap());
+    assert_eq!(
+        items
+            .iter()
+            .map(|i| i.source)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        11,
+        "{items:?}"
+    );
+    for key in ["beijing:1", "hangzhou:1"] {
+        assert!(items.iter().any(|i| i.id == key));
+    }
+    publish(
+        &cache,
+        CacheQuery::LibBookBookings { page: 2, limit: 20 },
+        CachePayload::LibBookBookings(crate::domain::LibBookBookingsPage {
+            page: 2,
+            limit: 20,
+            total: 21,
+            bookings: vec![crate::domain::LibBookBooking {
+                id: "seat".into(),
+                status: Some(0),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        now + 1,
+    );
+    // 旧页晚于取消页写入缓存，仍以抓取时间为准。
+    publish_library(&cache, now);
+    assert!(
+        !cache
+            .project_reminders(&agenda, &q)
+            .unwrap()
+            .iter()
+            .any(|item| item.id == "seat:seat")
+    );
+    for impact in [I::Library, I::LibBook, I::HangzhouCgyy] {
+        cache.invalidate(q.route, &impact).unwrap();
+    }
+    let remaining = cache.project_reminders(&agenda, &q).unwrap();
+    assert!(remaining.iter().any(|i| i.source == S::BeijingCgyy));
+    assert!(!remaining.iter().any(|i| matches!(
+        i.source,
+        S::LibraryLoans | S::LibBookBookings | S::HangzhouCgyy
+    )));
+}
+fn publish_library(cache: &OfflineCache, now: i64) {
+    use crate::domain::{
+        LibBookBooking, LibBookBookingsPage, LibraryLoan, LibraryLoanStatus, LibraryLoans,
+    };
+    publish(
+        cache,
+        CacheQuery::LibBookBookings { page: 1, limit: 20 },
+        CachePayload::LibBookBookings(LibBookBookingsPage {
+            page: 1,
+            limit: 20,
+            total: 1,
+            bookings: vec![LibBookBooking {
+                id: "seat".into(),
+                day: "2026-03-25".into(),
+                begin_time: "09:30".into(),
+                seat_no: "12".into(),
+                status: Some(1),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        now,
+    );
+    publish(
+        cache,
+        CacheQuery::LibraryLoans,
+        CachePayload::LibraryLoans(LibraryLoans {
+            total: 1,
+            entries: vec![LibraryLoan {
+                id: "book".into(),
+                title: "合成图书".into(),
+                author: None,
+                due_date: Some("2026-03-26".into()),
+                loan_date: None,
+                renew_times: None,
+                can_renew_times: None,
+                status: LibraryLoanStatus::Normal,
+                location: None,
+            }],
+        }),
+        now,
     );
 }

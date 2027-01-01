@@ -110,6 +110,7 @@ struct SessionAttempt {
 
 #[derive(Default)]
 pub(crate) struct IbuaaCoordinator {
+    user: Mutex<Option<crate::sync::UserDb>>,
     native: Option<IbuaaNativeClient>,
     sessions: Option<SessionCoordinator>,
     establish: AsyncMutex<()>,
@@ -239,6 +240,30 @@ impl IbuaaCoordinator {
             tracing::warn!("无法清除已拒绝的原生票据");
         }
     }
+    pub(crate) fn bind_user(
+        &self,
+        db: crate::sync::UserDb,
+        id: &str,
+    ) -> crate::cache::CacheResult<()> {
+        {
+            let initial = self
+                .state
+                .lock()
+                .expect("i 北航会话锁")
+                .account
+                .as_ref()
+                .filter(|a| a.verified && a.matches(id))
+                .map(|a| a.ticket.device.id);
+            if initial.is_some() {
+                db.resolve_ibuaa_device(initial)?;
+            }
+        }
+        *self.user.lock().expect("账号库锁") = Some(db);
+        Ok(())
+    }
+    pub(crate) fn unbind_user(&self) {
+        self.user.lock().expect("账号库锁").take();
+    }
     fn resolve_device_id_for_login(&self, previous: Option<Uuid>) -> Uuid {
         let mut state = self.state.lock().expect("i 北航会话锁");
         *state
@@ -313,7 +338,14 @@ impl IbuaaCoordinator {
                 Err(NativeError::Rejected(_) | NativeError::TicketUnavailable),
                 Credential::Password(input),
             ) => {
-                let device_id = self.resolve_device_id_for_login(fallback_device_id);
+                let device_id = if let Some(user) = self.user.lock().expect("账号库锁").as_ref()
+                {
+                    user.resolve_ibuaa_device(fallback_device_id).map_err(|e| {
+                        NativeError::Stopped(UbaaError::cache_busy().with_cache_error(e))
+                    })?
+                } else {
+                    self.resolve_device_id_for_login(fallback_device_id)
+                };
                 native
                     .login_with_password(runtime, input, device_id)
                     .await?

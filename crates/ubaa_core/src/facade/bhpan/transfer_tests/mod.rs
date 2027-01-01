@@ -55,7 +55,7 @@ impl Fixture {
         let repo = crate::cache::OfflineRepository::open(
             &self.root,
             "0123456789abcdef0123456789abcdef",
-            crate::cache::CacheKey::new([4; 32]),
+            &crate::cache::AccountKey::from_bytes([4; 32]),
             crate::cache::CacheLimits::default(),
         )
         .unwrap();

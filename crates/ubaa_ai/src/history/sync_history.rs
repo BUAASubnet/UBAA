@@ -12,7 +12,7 @@ use ubaa_core::{
     },
     sync::{
         SyncDomain::AiHistory,
-        SyncDomainSummary, SyncStore, SyncVersion,
+        SyncDomainSummary, SyncVersion, UserDb,
         crypto::{KeyPurpose, decrypt_payload, encrypt_payload},
     },
 };
@@ -54,8 +54,8 @@ impl ChunkRef {
     }
     fn insert(&self, tx: &Transaction<'_>, id: &str, downloaded: bool) -> rusqlite::Result<()> {
         tx.execute(
-            "INSERT INTO history_chunks(chunk_id,conversation_id,publisher,docid,rev,turn_count,downloaded)
-            VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(chunk_id) DO NOTHING",
+            "INSERT INTO history_chunks(chunk_id,conversation_id,publisher,docid,rev,turn_count,downloaded,vault_id)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,(SELECT vault_id FROM history_meta)) ON CONFLICT(vault_id,chunk_id) DO NOTHING",
             params![
                 self.chunk_id.to_string(),id,self.publisher.to_string(),self.docid,self.rev,self.turn_count,downloaded
             ],
@@ -68,7 +68,7 @@ fn references(tx: &Transaction<'_>, id: &str, missing: bool) -> rusqlite::Result
     tx.prepare_cached(
         "SELECT chunk_id,publisher,docid,rev,turn_count FROM history_chunks h
         JOIN conversations c ON c.id=h.conversation_id WHERE c.id=?1 AND c.deleted_at IS NULL
-        AND (NOT ?2 OR h.downloaded=0) ORDER BY chunk_id",
+        AND h.vault_id=(SELECT vault_id FROM history_meta) AND (NOT ?2 OR h.downloaded=0) ORDER BY chunk_id",
     )?
     .query_map(params![id, missing], ChunkRef::read)?
     .collect()
@@ -77,7 +77,7 @@ fn references(tx: &Transaction<'_>, id: &str, missing: bool) -> rusqlite::Result
 fn snapshot(history: &History) -> Result<Vec<Conversation>> {
     sync::transaction(history, |tx| {
         let mut q = tx.prepare(
-            "SELECT id,title,title_updated_at,title_device_id,title_sequence,updated,
+            "SELECT id,unseal('conversations.title',id,title),title_updated_at,title_device_id,title_sequence,updated,
             deleted_at,deletion_device_id,deletion_sequence FROM conversations ORDER BY id",
         )?;
         Ok(q.query_map([], |r| {
@@ -108,7 +108,7 @@ fn confirm(tx: &Transaction<'_>, c: &Conversation) -> std::result::Result<(), Ai
         AND coalesce(deleted_at,title_updated_at)=?3 AND coalesce(deletion_device_id,title_device_id)=?4
         AND coalesce(deletion_sequence,title_sequence)=?5
         AND NOT EXISTS(SELECT 1 FROM turns WHERE conversation=?1 AND deleted_at IS NULL AND chunk_id IS NULL)
-        AND (SELECT count(*) FROM history_chunks WHERE conversation_id=?1)=?6",
+        AND (SELECT count(*) FROM history_chunks WHERE conversation_id=?1 AND vault_id=(SELECT vault_id FROM history_meta))=?6",
         params![
             c.id, c.deletion.is_some(), v.updated_at, v.device_id.to_string(), sync::sequence(v)?, count
         ],
@@ -121,7 +121,7 @@ fn merge_conversation(tx: &Transaction<'_>, c: &Conversation) -> std::result::Re
     tx.execute(
         "INSERT INTO conversations(id,title,updated,service,revision,
             title_updated_at,title_device_id,title_sequence)
-        VALUES(?1,?2,?3,NULL,1,?4,?5,?6) ON CONFLICT(id) DO NOTHING",
+        VALUES(?1,seal('conversations.title',?1,?2),?3,NULL,1,?4,?5,?6) ON CONFLICT(id) DO NOTHING",
         params![
             c.id,
             c.title,
@@ -135,7 +135,7 @@ fn merge_conversation(tx: &Transaction<'_>, c: &Conversation) -> std::result::Re
     if let Some(d) = c.deletion {
         if tx.execute(
             "UPDATE conversations SET deleted_at=?2,deletion_device_id=?3,deletion_sequence=?4,
-            locally_modified=0,service=NULL,title=''
+            locally_modified=0,service=NULL,title=seal('conversations.title',id,'')
             WHERE id=?1 AND (deleted_at IS NULL OR (deleted_at,deletion_device_id,deletion_sequence)<(?2,?3,?4))",
             params![c.id, d.updated_at, d.device_id.to_string(), sync::sequence(d)?],
         )? != 0 {
@@ -152,7 +152,7 @@ fn merge_conversation(tx: &Transaction<'_>, c: &Conversation) -> std::result::Re
         return Ok(());
     }
     tx.execute(
-        "UPDATE conversations SET title=?2,title_updated_at=?3,title_device_id=?4,title_sequence=?5
+        "UPDATE conversations SET title=seal('conversations.title',id,?2),title_updated_at=?3,title_device_id=?4,title_sequence=?5
         WHERE id=?1 AND (title_updated_at,title_device_id,title_sequence)<(?3,?4,?5)",
         params![
             c.id,
@@ -228,7 +228,7 @@ fn next_chunk(history: &History, until: i64) -> Result<Option<Chunk>> {
     sync::transaction(history, |tx| {
         let mut q = tx.prepare(
             "SELECT conversation,turn_id,created_at,t.device_id,t.sequence,sort_order,
-                   prompt,answer,model_calls,local_meta
+                   unseal('turns.prompt',turn_id,prompt),unseal('turns.answer',turn_id,answer),model_calls,unseal('turns.local_meta',turn_id,local_meta)
            FROM turns t JOIN conversations c ON c.id=t.conversation
            WHERE t.chunk_id IS NULL AND t.deleted_at IS NULL AND c.deleted_at IS NULL AND seq<=?1
            ORDER BY conversation,created_at,sort_order,turn_id",
@@ -289,7 +289,7 @@ fn record_chunk(history: &History, chunk: &Chunk, reference: &ChunkRef) -> Resul
 
 async fn upload_chunks(
     client: &UbaaClient,
-    store: &SyncStore,
+    store: &UserDb,
     history: &History,
     rvk: &RootVaultKey,
     job: &EncryptedStateSync<'_>,
@@ -360,7 +360,7 @@ async fn upload_chunks(
 /// 账号、保险库或开关失效，索引无效，传输失败或版本冲突。
 pub async fn sync_ai_history(
     client: &UbaaClient,
-    sync_store: &SyncStore,
+    sync_store: &UserDb,
     history: &History,
     rvk: &RootVaultKey,
     push: bool,
@@ -368,6 +368,11 @@ pub async fn sync_ai_history(
     now_ms: i64,
 ) -> Result<SyncDomainSummary> {
     let mut job = sync::begin(client, sync_store, history, AiHistory, rvk, now_ms)?;
+    let vault = sync_store
+        .try_vault_identity()?
+        .ok_or(CacheError::Superseded)?
+        .0;
+    history.select_vault(vault)?;
     let device = sync_store.device_id()?;
     job.pull(push && force_republish, |publisher, bytes| {
         merge(history, bytes, publisher == device)
@@ -394,7 +399,7 @@ fn import_chunk(history: &History, reference: &ChunkRef, chunk: Chunk) -> Result
     sync::transaction(history, |tx| {
         let id = &chunk.conversation_id;
         if tx.execute(
-            "UPDATE history_chunks SET downloaded=1 WHERE conversation_id=?1 AND chunk_id=?2 AND downloaded=0
+            "UPDATE history_chunks SET downloaded=1 WHERE conversation_id=?1 AND chunk_id=?2 AND downloaded=0 AND vault_id=(SELECT vault_id FROM history_meta)
             AND EXISTS(SELECT 1 FROM conversations WHERE id=?1 AND deleted_at IS NULL)",
             params![id, reference.chunk_id.to_string()],
         )? == 0 {
@@ -402,7 +407,7 @@ fn import_chunk(history: &History, reference: &ChunkRef, chunk: Chunk) -> Result
         }
         let mut insert = tx.prepare(
             "INSERT INTO turns(conversation,turn_id,created_at,device_id,sequence,sort_order,
-            prompt,answer,model_calls,local_meta,chunk_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+            prompt,answer,model_calls,local_meta,chunk_id) VALUES(?1,?2,?3,?4,?5,?6,seal('turns.prompt',?2,?7),seal('turns.answer',?2,?8),?9,seal('turns.local_meta',?2,?10),?11)
             ON CONFLICT(turn_id) DO NOTHING")?;
         let mut added = 0u32;
         for mut turn in chunk.turns {
@@ -439,7 +444,7 @@ fn import_chunk(history: &History, reference: &ChunkRef, chunk: Chunk) -> Result
 /// 账号、保险库或开关失效，分块认证失败、内容不匹配或无法写入。
 pub async fn fetch_ai_conversation_chunks(
     client: &UbaaClient,
-    sync_store: &SyncStore,
+    sync_store: &UserDb,
     history: &History,
     rvk: &RootVaultKey,
     conversation_id: &str,
@@ -448,6 +453,7 @@ pub async fn fetch_ai_conversation_chunks(
     let (vault, _, _) = sync_store
         .try_vault_identity()?
         .ok_or(CacheError::Superseded)?;
+    history.select_vault(vault)?;
     let refs = sync::transaction(history, |tx| Ok(references(tx, conversation_id, true)?))?;
     let mut added = 0;
     for r in refs {
@@ -477,4 +483,29 @@ pub async fn fetch_ai_conversation_chunks(
         added += import_chunk(history, &r, chunk)?;
     }
     Ok(added)
+}
+
+impl History {
+    /// 保险库切换时保留本机正文，解除旧分块引用，按新保险库重新发布。
+    /// # Errors
+    /// 账号失效或本机数据库无法写入。
+    pub fn select_vault(&self, vault: Uuid) -> Result<()> {
+        sync::transaction(self, |tx| {
+            if tx.execute(
+                "UPDATE history_meta SET vault_id=?1 WHERE vault_id<>?1",
+                [vault.to_string()],
+            )? != 0
+            {
+                tx.execute_batch(
+                    "UPDATE turns SET chunk_id=NULL WHERE chunk_id IS NOT NULL;
+ DELETE FROM history_chunks WHERE vault_id<>(SELECT vault_id FROM history_meta);
+ DELETE FROM conversations WHERE deleted_at IS NULL
+   AND NOT EXISTS(SELECT 1 FROM turns WHERE conversation=conversations.id)
+   AND NOT EXISTS(SELECT 1 FROM history_chunks WHERE conversation_id=conversations.id);
+ UPDATE conversations SET locally_modified=1;",
+                )?;
+            }
+            Ok(())
+        })
+    }
 }

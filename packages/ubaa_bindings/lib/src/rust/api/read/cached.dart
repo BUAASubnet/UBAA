@@ -8,7 +8,7 @@ import '../client.dart';
 import '../mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `cached_course`, `cached_order`, `cached_orders`, `cached_profile`, `cached_today`, `cached_ygdk`, `cached`, `corrupt`, `unpack`
+// These functions are ignored because they are not marked as `pub`: `cached_course`, `cached_hangzhou_orders`, `cached_order`, `cached_orders`, `cached_profile`, `cached_today`, `cached_ygdk`, `cached`, `corrupt`, `unpack`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`
 
 class BridgeCourseHubScheduleResult {

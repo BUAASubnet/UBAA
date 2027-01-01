@@ -149,12 +149,18 @@ impl UbaaClient {
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Library))
             .await?;
-        let (route, result) = crate::facade::routing::read_with_fallback!(
-            self,
+        self.read_and_cache(
             route,
-            crate::features::campus::current_loans(&mut self.runtime_for(route.mode)).await
-        );
-        self.finish_routed(route, result)
+            Some(CacheQuery::LibraryLoans),
+            |mut runtime| async move { crate::features::campus::current_loans(&mut runtime).await },
+            |data| {
+                (
+                    CachePayload::LibraryLoans(data.clone()),
+                    data.entries.len() == data.total as usize,
+                )
+            },
+        )
+        .await
     }
 
     /// 在原账号已认证的直连路线重新读取完整借阅列表，不探测或切换路线。

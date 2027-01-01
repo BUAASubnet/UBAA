@@ -1,4 +1,4 @@
-use super::{CacheError, CacheResult, SyncDomain, SyncStore, Transaction, Uuid, params};
+use super::{CacheError, CacheResult, SyncDomain, Transaction, UserDb, Uuid, params};
 use crate::sync::crypto::KeyEnvelope;
 
 pub(super) fn identity(tx: &Transaction<'_>) -> CacheResult<Option<(Uuid, Uuid, u64)>> {
@@ -17,7 +17,7 @@ pub(super) fn identity(tx: &Transaction<'_>) -> CacheResult<Option<(Uuid, Uuid, 
         _ => Err(CacheError::Corrupt),
     }
 }
-impl SyncStore {
+impl UserDb {
     /// 当前账号没有可用保险库时返回空。需要区分读取失败时使用 `try_vault_identity`。
     #[must_use]
     pub fn vault_identity(&self) -> Option<(Uuid, Uuid, u64)> {
@@ -51,7 +51,7 @@ impl SyncStore {
                         name,
                     )?;
                     tx.execute(
-                        "UPDATE sync_kv_entries SET locally_modified=1 WHERE domain=?1",
+                        "UPDATE account_values SET locally_modified=1 WHERE domain=?1",
                         name,
                     )?;
                 }

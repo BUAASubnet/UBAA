@@ -226,12 +226,12 @@ fn 杭州场馆我的预约使用hzsm订单接口() {
     );
 
     let page = runtime()
-        .block_on(client.hangzhou_cgyy_orders(0, 10))
+        .block_on(client.hangzhou_cgyy_orders(10))
         .unwrap()
         .data;
 
-    assert_eq!(page.total_elements, 1);
-    assert_eq!(page.content[0].id, 9001);
+    assert_eq!(page.len(), 1);
+    assert_eq!(page[0].id, 9001);
     let requests = requests.lock().unwrap();
     let orders = requests
         .iter()
@@ -416,14 +416,47 @@ impl HzTransport {
     }
 }
 
+fn orders_response(url: &url::Url) -> HttpResponse {
+    if url.query_pairs().any(|(k, v)| k == "size" && v == "1") {
+        let page = url
+            .query_pairs()
+            .find(|(k, _)| k == "page")
+            .unwrap()
+            .1
+            .parse::<i32>()
+            .unwrap();
+        let data = serde_json::json!({"code":200,"data":{"content":[{"id":9001+page}],"totalElements":2,"totalPages":2}});
+        return ok(url.as_str(), &data.to_string());
+    }
+    ok(
+        url.as_str(),
+        r#"{"code":200,"data":{"content":[{"id":9001,"tradeNo":"D000000009001","venueSiteId":701,"orderStatus":1}],"totalElements":1,"totalPages":1,"size":10,"number":0}}"#,
+    )
+}
+
 #[async_trait]
 impl HttpTransport for HzTransport {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+        if let Some(response) = ubaa_core::facade::testing::sso_fixture_ticket(&request) {
+            return Ok(response);
+        }
         self.requests.lock().unwrap().push(request.clone());
+        if request.url.contains("/serviceValidate") {
+            return Ok(ubaa_core::facade::testing::sso_fixture_response(
+                200,
+                request.url,
+                include_bytes!("../../../../fixtures/auth/userinfo-success.json").to_vec(),
+            ));
+        }
+        Ok(self.respond(&request))
+    }
+}
+impl HzTransport {
+    fn respond(&self, request: &HttpRequest) -> HttpResponse {
         let parsed = url::Url::parse(&request.url).unwrap();
         let key = format!("{}{}", parsed.host_str().unwrap(), parsed.path());
         let url = request.url.as_str();
-        let response = match key.as_str() {
+        match key.as_str() {
             "hzsso.buaa.edu.cn/enduser/sp/sso/idaasplugin_jwt38" => {
                 if *self.hzsso_logged_in.lock().unwrap() {
                     redirect(
@@ -512,15 +545,11 @@ impl HttpTransport for HzTransport {
                 url,
                 r#"{"code":200,"data":{"venueView":null,"siteList":[{"siteId":701,"siteName":"合成楼","venueName":"合成场馆","campusName":"合成校区"}]}}"#,
             ),
-            "hzsm.buaa.edu.cn/venue-server/api/orders/mine" => ok(
-                url,
-                r#"{"code":200,"data":{"content":[{"id":9001,"tradeNo":"D000000009001","venueSiteId":701,"orderStatus":1}],"totalElements":1,"totalPages":1,"size":10,"number":0}}"#,
-            ),
+            "hzsm.buaa.edu.cn/venue-server/api/orders/mine" => orders_response(&parsed),
             _ => self
                 .write_response(&key, url)
                 .unwrap_or_else(|| panic!("未预期的杭州场馆请求: {key}")),
-        };
-        Ok(response)
+        }
     }
 }
 
@@ -559,12 +588,10 @@ fn 应用路线客户端在直连策略下读取杭州站点与我的预约() {
     assert_eq!(sites.data[0].id, 701);
     assert_eq!(sites.resolution.mode, ConnectionMode::Direct);
 
-    let orders = runtime
-        .block_on(client.hangzhou_cgyy_orders(0, 10))
-        .unwrap();
-    assert_eq!(orders.data.content.len(), 1);
+    let orders = runtime.block_on(client.hangzhou_cgyy_orders(10)).unwrap();
+    assert_eq!(orders.data.len(), 1);
     let invalid = runtime
-        .block_on(client.hangzhou_cgyy_orders(-1, 10))
+        .block_on(client.hangzhou_cgyy_orders(-1))
         .unwrap_err();
     assert_eq!(invalid.error.code, ErrorCode::InvalidInput);
     assert!(webvpn.lock().unwrap().is_empty(), "直连策略不得访问 WebVPN");
@@ -946,3 +973,48 @@ fn 杭州免费订单确认支付返回业务拒绝时不吞没为结果未知()
 }
 
 mod recovery;
+
+#[test]
+fn 杭州订单经直连读取两页后一次发布完整缓存() {
+    use ubaa_core::facade::{AccountKey, CacheLimits, CachePayload, CacheQuery, OfflineCache};
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let (client, root) = client(
+        ConnectionMode::Direct,
+        HzTransport::new(requests.clone(), true),
+        "all_orders",
+    );
+    let cache = OfflineCache::open(
+        &root,
+        "0123456789abcdef0123456789abcdef",
+        "fixture-user",
+        &AccountKey::from_bytes([4; 32]),
+        CacheLimits::default(),
+    )
+    .unwrap();
+    client.bind_offline_cache(&cache).unwrap();
+    client.remember_account_username("fixture-user");
+    let result = runtime().block_on(client.hangzhou_cgyy_orders(1)).unwrap();
+    assert_eq!(
+        result.data.iter().map(|v| v.id).collect::<Vec<_>>(),
+        [9001, 9002]
+    );
+    let record = client
+        .read_cached_query(CacheQuery::HangzhouCgyyOrders)
+        .unwrap()
+        .unwrap();
+    let CachePayload::HangzhouCgyyOrders(orders) = record.payload else {
+        panic!()
+    };
+    assert_eq!(orders.len(), 2);
+    assert_eq!(
+        requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.url.contains("/api/orders/mine"))
+            .count(),
+        2
+    );
+    cache.close().unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}

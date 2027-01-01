@@ -239,7 +239,7 @@ fn concurrent_connections_commit_both_items() {
 #[test]
 fn eviction_of_old_readonly_data_keeps_agenda() {
     use crate::facade::{
-        CacheKey, CacheLimits, CacheObservation, CachePayload, CacheQuery, CacheScope,
+        AccountKey, CacheLimits, CacheObservation, CachePayload, CacheQuery, CacheScope,
         CacheWriteMode, ConnectionMode, OfflineRepository, TodayClass,
     };
     let root = root();
@@ -250,7 +250,7 @@ fn eviction_of_old_readonly_data_keeps_agenda() {
     let mut cache = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([1; 32]),
+        &AccountKey::from_bytes([1; 32]),
         CacheLimits {
             soft_bytes: 1024,
             hard_bytes: 32768,
@@ -396,13 +396,13 @@ fn unknown_schema_rejects_open_handles_and_does_not_change_journal_mode() {
     use crate::facade::CacheError;
     let root = root();
     let store = AgendaStore::open(&root, ACCOUNT).unwrap();
-    let path = root.join("agenda").join(format!("{ACCOUNT}.sqlite"));
+    let path = root.join("accounts").join(ACCOUNT).join("user.sqlite");
     let db = rusqlite::Connection::open(&path).unwrap();
     db.pragma_update(None, "user_version", 999).unwrap();
     let mode: String = db
         .pragma_query_value(None, "journal_mode", |r| r.get(0))
         .unwrap();
-    assert_eq!(mode, "delete");
+    assert_eq!(mode, "wal");
     assert_eq!(store.unsynced_count(), Err(CacheError::UnsupportedVersion));
     db.pragma_update(None, "journal_mode", "WAL").unwrap();
     assert!(matches!(

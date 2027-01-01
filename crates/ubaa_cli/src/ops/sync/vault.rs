@@ -1,4 +1,4 @@
-use super::{Context, Domain, Empty, OpError, OpSuccess, Output, Session, SyncStore, now, online};
+use super::{Context, Domain, Empty, OpError, OpSuccess, Output, Session, UserDb, now, online};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -23,7 +23,7 @@ pub(super) struct State {
     vault_unlocked: bool,
     vault_identity: Option<Identity>,
 }
-pub(super) async fn state(session: &Session, store: &SyncStore) -> Result<State, OpError> {
+pub(super) async fn state(session: &Session, store: &UserDb) -> Result<State, OpError> {
     Ok(State {
         vault_unlocked: session.rvk().await?.is_some(),
         vault_identity: store.try_vault_identity()?.map(Into::into),
@@ -82,7 +82,7 @@ async fn apply(ctx: Context, input: Passphrase, action: Action) -> Output<State>
         .filter(|_| input.passphrase_stdin)
         .ok_or_else(|| OpError::invalid("请使用 --passphrase-stdin"))?;
     let session = ctx.session().await?;
-    let store = session.sync_store()?;
+    let store = session.user_db().await?;
     let bound = online(&ctx).await?;
     let client = &bound.client;
     let rvk = match action {
@@ -117,6 +117,6 @@ pub(super) async fn lock(ctx: Context, _: Empty) -> Output<State> {
     let session = ctx.session().await?;
     session.save_rvk(None).await?;
     Ok(OpSuccess::new(
-        state(&session, &session.sync_store()?).await?,
+        state(&session, &session.user_db().await?).await?,
     ))
 }

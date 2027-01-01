@@ -19,10 +19,8 @@ abstract class BridgeAgendaSyncScope implements RustOpaqueInterface {}
 abstract class BridgeAgendaSyncService implements RustOpaqueInterface {
   static Future<BridgeAgendaSyncService> open({
     required BridgeAgendaStore agenda,
-    required String configDir,
   }) => RustLib.instance.api.crateApiAgendaSyncBridgeAgendaSyncServiceOpen(
     agenda: agenda,
-    configDir: configDir,
   );
 
   AgendaSyncPhase phase();

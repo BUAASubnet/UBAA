@@ -101,8 +101,8 @@ fn two_processes_allocate_only_one_durable_publication_and_clear_keeps_the_limit
         reopened.begin_sync_attempt(&mut next, SyncAttempt::Publication),
         Err(CacheError::Superseded)
     ));
-    let db =
-        rusqlite::Connection::open(root.join("agenda").join(format!("{ACCOUNT}.sqlite"))).unwrap();
+    let db = rusqlite::Connection::open(root.join("accounts").join(ACCOUNT).join("user.sqlite"))
+        .unwrap();
     assert_eq!(
         db.query_row::<i64, _, _>("SELECT next_publication FROM agenda_sync_meta", [], |r| r
             .get(0))

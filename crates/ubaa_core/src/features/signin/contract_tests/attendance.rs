@@ -270,7 +270,7 @@ async fn 空白编号在登录前拒绝且空学期不再查询课程() {
 
 #[tokio::test]
 async fn 部分恢复返回可用排课并保留完整缓存() {
-    use crate::facade::{CacheKey, CacheLimits, CacheQuery, OfflineCache, UbaaClient, testing};
+    use crate::facade::{AccountKey, CacheLimits, CacheQuery, OfflineCache, UbaaClient, testing};
     let root = ubaa_test_support::test_temp_dir("signin-cache").unwrap();
     let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
@@ -342,7 +342,7 @@ async fn 部分恢复返回可用排课并保留完整缓存() {
         &root,
         "0123456789abcdef0123456789abcdef",
         "fixture-user",
-        CacheKey::new([4; 32]),
+        &AccountKey::from_bytes([4; 32]),
         CacheLimits::default(),
     )
     .unwrap();

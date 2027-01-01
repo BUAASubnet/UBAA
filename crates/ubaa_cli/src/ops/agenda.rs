@@ -818,10 +818,7 @@ pub(super) async fn run_sync(
     bound: &super::BoundClient,
     action: AgendaSyncAction,
 ) -> Result<ubaa_core::facade::AgendaSyncReport, OpError> {
-    let mut service = AgendaSyncService::new(
-        bound.session.agenda()?,
-        bound.session.root().join("agenda_sync"),
-    );
+    let mut service = AgendaSyncService::new(bound.session.agenda()?);
     Ok(Box::pin(service.run(&bound.client, action, now()?)).await?)
 }
 pub(super) fn sync_result(status: AgendaSyncStatus) -> (Status, Option<OpError>) {
@@ -852,7 +849,7 @@ pub(super) fn sync_result(status: AgendaSyncStatus) -> (Status, Option<OpError>)
     }
 }
 async fn disable(ctx: Context, _: Empty) -> Output<()> {
-    super::sync::set_agenda(&ctx.session().await?, false)?;
+    super::sync::set_agenda(&ctx.session().await?, false).await?;
     Ok(OpSuccess::new(()))
 }
 async fn force_republish(ctx: Context, _: Empty) -> Output<SyncResult> {

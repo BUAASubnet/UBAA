@@ -182,6 +182,22 @@ pub struct CgyyOrdersPage {
     pub number: i32,
 }
 
+impl CgyyOrdersPage {
+    /// 杭州全量订单已合并为一页，保留原请求页大小。
+    #[must_use]
+    pub fn hangzhou(content: Vec<CgyyOrder>, size: i32, complete: bool) -> Self {
+        let total_elements = i32::try_from(content.len()).unwrap_or(i32::MAX);
+        Self {
+            complete,
+            content,
+            total_elements,
+            total_pages: i32::from(total_elements > 0),
+            size,
+            number: 0,
+        }
+    }
+}
+
 /// 研讨室预约提交结果。
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]

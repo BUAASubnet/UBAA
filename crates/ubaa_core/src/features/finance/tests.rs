@@ -954,13 +954,13 @@ async fn finance_诊断区分分页缺页与重复记录() {
 #[test]
 fn finance_加密快照跨路线复用且失败保留旧值() {
     use crate::cache::{
-        CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope, OfflineRepository,
+        AccountKey, CacheLimits, CachePayload, CacheQuery, CacheScope, OfflineRepository,
     };
     let root = ubaa_test_support::test_temp_dir("ubaa_core_features_finance").unwrap();
     let mut repo = OfflineRepository::open(
         &root,
         "0123456789abcdef0123456789abcdef",
-        CacheKey::new([3; 32]),
+        &AccountKey::from_bytes([3; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -1056,7 +1056,7 @@ fn finance_诊断区分包络字段金额和分页失败() {
 #[tokio::test]
 async fn 财务在线结果只承认本次加密仓储发布回执() {
     use crate::facade::{
-        CacheError, CacheKey, CacheLimits, CachePublication, CacheQuery, OfflineCache, UbaaClient,
+        AccountKey, CacheError, CacheLimits, CachePublication, CacheQuery, OfflineCache, UbaaClient,
     };
     for (limits, expected) in [
         (None, Ok(None)),
@@ -1086,7 +1086,7 @@ async fn 财务在线结果只承认本次加密仓储发布回执() {
                 &root,
                 "0123456789abcdef0123456789abcdef",
                 "synthetic",
-                CacheKey::new([9; 32]),
+                &AccountKey::from_bytes([9; 32]),
                 limits,
             )
             .unwrap();
@@ -1120,7 +1120,7 @@ async fn 财务在线结果只承认本次加密仓储发布回执() {
 #[tokio::test]
 async fn finance_报销款加密缓存独立落盘且跨路线复用() {
     use crate::facade::{
-        CacheKey, CacheLimits, CachePayload, CacheQuery, OfflineCache, UbaaClient,
+        AccountKey, CacheLimits, CachePayload, CacheQuery, OfflineCache, UbaaClient,
     };
     let (_, state, root) = fixture(ConnectionMode::Direct, Scenario::default());
     let client = UbaaClient::with_routing(
@@ -1135,7 +1135,7 @@ async fn finance_报销款加密缓存独立落盘且跨路线复用() {
         &root,
         "0123456789abcdef0123456789abcdef",
         "synthetic",
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits::default(),
     )
     .unwrap();

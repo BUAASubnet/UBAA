@@ -70,7 +70,7 @@ async fn 本地开关与偏好按域隔离且不访问网络() {
     cli.run(&["sync", "enable", "--domain", "all"], 0).await;
     assert!(agenda.sync_enabled().unwrap());
     cli.run(&["sync", "disable"], 0).await;
-    assert!(agenda.sync_enabled().unwrap());
+    assert!(!agenda.sync_enabled().unwrap());
     cli.run(&["sync", "pull"], 2).await;
 }
 
@@ -284,7 +284,7 @@ async fn 加密保险库跨设备解锁更换口令和重置() {
         !other
             .ctx
             .root()
-            .join(format!("sync/{}.sqlite", "a".repeat(32)))
+            .join(format!("accounts/{}", "a".repeat(32)))
             .exists()
     );
 }
@@ -359,12 +359,15 @@ async fn 邮箱密码只在安全存储与加密同步对象间传递() {
             .unwrap()
             .contains("synthetic-only")
     );
-    let db =
-        rusqlite::Connection::open(b.ctx.root().join(format!("sync/{}.sqlite", "a".repeat(32))))
-            .unwrap();
+    let db = rusqlite::Connection::open(
+        b.ctx
+            .root()
+            .join(format!("accounts/{}/user.sqlite", "a".repeat(32))),
+    )
+    .unwrap();
     let value: String = db
         .query_row(
-            "SELECT value_json FROM sync_kv_entries WHERE key='mail_password'",
+            "SELECT CAST(value_json AS TEXT) FROM account_values WHERE key='mail_password'",
             [],
             |r| r.get(0),
         )
@@ -387,8 +390,14 @@ async fn 切换账号清除旧同步库与根密钥并保留无关材料() {
         0,
     )
     .await;
-    let old = core::SyncStore::open(cli.ctx.root(), &id).unwrap();
-    let path = cli.ctx.root().join(format!("sync/{id}.sqlite"));
+    let old = core::UserDb::open(
+        cli.ctx.root(),
+        &id,
+        &ubaa_core::crypto::AccountKey::from_bytes([0; 32]),
+    )
+    .unwrap();
+    let account_dir = cli.ctx.root().join(format!("accounts/{id}"));
+    let path = account_dir.join("user.sqlite");
     assert!(path.exists());
     cli.input(
         &["auth", "login", "--username-stdin", "--password-stdin"],
@@ -407,7 +416,7 @@ async fn 切换账号清除旧同步库与根密钥并保留无关材料() {
             .unwrap()
             .is_some()
     );
-    assert!(!path.exists());
+    assert!(!account_dir.exists());
     assert_eq!(
         cli.run(&["sync", "pref", "list"], 0).await["data"],
         json!([])

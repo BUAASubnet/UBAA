@@ -130,6 +130,15 @@ impl AccountPaths {
         Ok(true)
     }
 }
+/// 调用方先停止账号任务并关闭账号的全部数据库与会话句柄。
+/// # Errors
+/// 账号目录不安全或删除失败。
+pub fn clear_account_directory(paths: &AccountPaths) -> Result<()> {
+    if paths.exists()? {
+        fs::remove_dir_all(paths.account_dir()).map_err(|_| session_error("无法删除账号目录"))?;
+    }
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;

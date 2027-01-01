@@ -1,6 +1,4 @@
-use super::{
-    Context, Domain::Preferences, Empty, OpError, OpSuccess, Output, Session, SyncStore, now,
-};
+use super::{Context, Domain::Preferences, Empty, OpError, OpSuccess, Output, now};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -44,7 +42,7 @@ impl TryFrom<SyncKvEntry> for Preference {
     }
 }
 pub(super) async fn get(ctx: Context, input: Key) -> Output<Option<Preference>> {
-    let store = ctx.session().await?.sync_store()?;
+    let store = ctx.session().await?.user_db().await?;
     Ok(OpSuccess::new(
         store
             .get_kv(Preferences, &input.key)?
@@ -53,32 +51,23 @@ pub(super) async fn get(ctx: Context, input: Key) -> Output<Option<Preference>> 
     ))
 }
 
-fn campus(value: Value) -> Result<CampusPreference, OpError> {
+fn validate_campus(value: &Value) -> Result<(), OpError> {
     if value.is_null() {
-        return Ok(CampusPreference::Auto);
+        return Ok(());
     }
-    serde_json::from_value(value)
+    serde_json::from_value::<CampusPreference>(value.clone())
+        .map(|_| ())
         .map_err(|_| OpError::invalid("校区偏好应为 auto、beijing 或 hangzhou"))
 }
-pub(super) async fn apply_campus(session: &Session, store: &SyncStore) -> Result<(), OpError> {
-    if let Some(entry) = store.get_kv(Preferences, "campus_preference")? {
-        session
-            .save_campus(campus(Preference::try_from(entry)?.value)?)
-            .await?;
-    }
-    Ok(())
-}
+
 pub(super) async fn set(ctx: Context, input: Set) -> Output<Option<Preference>> {
     let session = ctx.session().await?;
-    let store = session.sync_store()?;
-    let value = (!input.value.is_null()).then(|| input.value.to_string());
-    let preference = (input.key == "campus_preference")
-        .then(|| campus(input.value))
-        .transpose()?;
-    store.set_kv(Preferences, &input.key, value, now())?;
-    if let Some(pref) = preference {
-        session.save_campus(pref).await?;
+    let store = session.user_db().await?;
+    if input.key == "campus_preference" {
+        validate_campus(&input.value)?;
     }
+    let value = (!input.value.is_null()).then(|| input.value.to_string());
+    store.set_kv(Preferences, &input.key, value, now())?;
     Ok(OpSuccess::new(
         store
             .get_kv(Preferences, &input.key)?
@@ -87,7 +76,7 @@ pub(super) async fn set(ctx: Context, input: Set) -> Output<Option<Preference>> 
     ))
 }
 pub(super) async fn list(ctx: Context, _: Empty) -> Output<Vec<Preference>> {
-    let entries = ctx.session().await?.sync_store()?.list_kv(Preferences)?;
+    let entries = ctx.session().await?.user_db().await?.list_kv(Preferences)?;
     Ok(OpSuccess::new(
         entries
             .into_iter()

@@ -116,8 +116,9 @@ pub struct BridgeLoginOutcome {
 }
 
 /// 启动同步加载的离线基线快照（零网络调用）。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct BridgeBootstrapSnapshot {
+    pub initial_prefs: std::collections::HashMap<String, String>,
     pub today_schedule: Option<CachedTodaySchedule>,
     pub week_schedule: Option<CachedWeekSchedule>,
     pub current_week: Option<Week>,
@@ -189,6 +190,7 @@ pub struct BridgeClient {
     pub(crate) event_pump: Arc<EventPumpState>,
     pub(super) hangzhou_challenges: crate::hangzhou_challenge::ChallengeStore,
     pub(crate) auth_control: Arc<RwLock<ubaa_core::facade::InteractiveLoginCancellation>>,
+    pub(crate) ephemeral: Arc<AtomicBool>,
     pub(crate) is_disposed: Arc<AtomicBool>,
     pub(crate) bhpan_transfers:
         Arc<std::sync::Mutex<Vec<(u64, ubaa_core::facade::bhpan::BhpanTransfer)>>>,
@@ -218,7 +220,30 @@ impl BridgeClient {
         Ok(Self::from_core_at(PathBuf::from(config_dir), client))
     }
 
-    /// 打开已登录账号的客户端并同步加载 SQLite v9 离线基线与本地日程预览。
+    /// 以纯内存临时模式打开客户端（安全存储不可用时降级，不在 `accounts/` 下创建任何文件）。
+    ///
+    /// # Errors
+    /// 配置路径非法或运行时组件初始化失败时返回初始化分类。
+    #[flutter_rust_bridge::frb(sync)]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn open_ephemeral(
+        config_dir: String,
+    ) -> Result<Self, super::initialization::BridgeInitializationError> {
+        let client = super::initialization::open(&config_dir, None)?;
+        client.enable_interactive_l0b();
+        let bridge = Self::from_core_at(PathBuf::from(config_dir), client);
+        bridge.ephemeral.store(true, Ordering::SeqCst);
+        Ok(bridge)
+    }
+
+    /// 当前客户端是否处于纯内存临时模式。
+    #[flutter_rust_bridge::frb(sync)]
+    #[must_use]
+    pub fn is_ephemeral(&self) -> bool {
+        self.ephemeral.load(Ordering::SeqCst)
+    }
+
+    /// 打开已登录账号的客户端并同步加载 SQLite 离线基线、初始偏好与本地日程预览。
     ///
     /// # Errors
     /// 密钥长度非法、账号未激活、存储损坏或配置非法时返回稳定初始化错误。
@@ -227,12 +252,12 @@ impl BridgeClient {
         config_dir: String,
         account_id: String,
         expected_identity: String,
-        cache_key: Vec<u8>,
+        account_key: Vec<u8>,
     ) -> Result<
         (BridgeClient, BridgeBootstrapSnapshot),
         super::initialization::BridgeInitializationError,
     > {
-        Self::open_account_impl(&config_dir, &account_id, &expected_identity, cache_key)
+        Self::open_account_impl(&config_dir, &account_id, &expected_identity, account_key)
     }
 
     /// 绑定应用服务门控与事件回调。
@@ -257,9 +282,21 @@ impl BridgeClient {
         &self,
         account_id: String,
         expected_identity: String,
-        cache_key: Vec<u8>,
+        account_key: Vec<u8>,
     ) -> Result<BridgeBootstrapSnapshot, BridgeError> {
-        self.activate_account_impl(account_id, expected_identity, cache_key)
+        self.activate_account_impl(account_id, expected_identity, account_key)
+            .await
+    }
+
+    /// 安全存储不可用时，以纯内存临时模式确认当前已登录身份（不在 `accounts/` 下创建文件）。
+    ///
+    /// # Errors
+    /// 身份非法、账号代次已撤销或客户端已销毁时返回稳定错误。
+    pub async fn activate_ephemeral_account(
+        &self,
+        expected_identity: String,
+    ) -> Result<BridgeBootstrapSnapshot, BridgeError> {
+        self.activate_ephemeral_account_impl(expected_identity)
             .await
     }
 
@@ -279,6 +316,7 @@ impl BridgeClient {
             close_control: client.close_control(),
             config_dir,
             auth_control: Arc::new(RwLock::new(client.interactive_login_cancellation())),
+            ephemeral: Arc::new(AtomicBool::new(false)),
             is_disposed: Arc::new(AtomicBool::new(false)),
             bhpan_transfers: Arc::new(std::sync::Mutex::new(Vec::new())),
             inner: Arc::new(RwLock::new(Some(client))),
@@ -809,11 +847,7 @@ impl BridgeClient {
                 |next| !identity.eq_ignore_ascii_case(next.trim()),
             )
         }) {
-            client.unbind_repository();
-            self.local_cache
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take();
+            self.detach_cache(&client);
             self.expected_identity
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -850,42 +884,6 @@ impl BridgeClient {
             "account_superseded".into(),
         ));
         generation
-    }
-
-    /// 旧版宿主的票据绑定入口。账号打开或激活时已统一绑定会话密钥。
-    ///
-    /// # Errors
-    /// 账号与密钥未成对提供、账号为空、密钥长度非法、账号代次失效或客户端已关闭时拒绝。
-    #[expect(
-        clippy::unused_async,
-        clippy::unused_async_trait_impl,
-        reason = "保留 FRB 异步调度，在轮询时检查账号代次"
-    )]
-    pub async fn bind_ibuaa_ticket_key(
-        &self,
-        account_id: Option<String>,
-        key: Option<Vec<u8>>,
-    ) -> Result<(), BridgeError> {
-        use std::sync::atomic::Ordering::SeqCst;
-
-        let length = key.map(|mut key| {
-            key.fill(0);
-            key.len()
-        });
-        if self.is_disposed.load(SeqCst) {
-            return Err(disposed_error());
-        }
-        let invalid = || cache_error(core::CacheError::InvalidInput);
-        if account_id.is_some() != length.is_some()
-            || length.is_some_and(|n| n != 32)
-            || account_id.as_ref().is_some_and(|id| id.trim().is_empty())
-        {
-            return Err(invalid());
-        }
-        if let Some(fence) = self.current_client()?.account_fence() {
-            fence.check().map_err(|e| BridgeError::from_core(e, None))?;
-        }
-        Ok(())
     }
 
     /// 仅使用账号密码重建当前账号的 i 北航原生会话，不修改已有 CAS 会话。

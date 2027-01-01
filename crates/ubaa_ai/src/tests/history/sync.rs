@@ -8,7 +8,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use ubaa_core::facade::{
-    AccountFence, CloudSyncError, SyncStore, UbaaClient,
+    AccountFence, CloudSyncError, UbaaClient, UserDb,
     cloud_sync::RootVaultKey,
     testing::{
         self, FnTransport, HttpMethod, HttpRequest, HttpResponse, PanicTransport, TestProbe,
@@ -125,7 +125,7 @@ impl Cloud {
 struct Device {
     root: TestTempDir,
     client: UbaaClient,
-    sync: SyncStore,
+    sync: UserDb,
     h: History,
     key: RootVaultKey,
 }
@@ -141,7 +141,13 @@ impl Device {
         .unwrap();
         let guard = AccountFence::new(1);
         bind_sync_fixture(&client, guard.clone()).unwrap();
-        let sync = SyncStore::open_shared(&root, ALIAS, guard).unwrap();
+        let sync = UserDb::open_shared(
+            &root,
+            ALIAS,
+            &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+            guard,
+        )
+        .unwrap();
         sync.set_master_enabled(true).unwrap();
         let key = if create {
             client.init_sync_vault(&sync, "合成测试口令", 1).await
@@ -149,7 +155,12 @@ impl Device {
             client.unlock_sync_vault(&sync, "合成测试口令", None).await
         }
         .unwrap();
-        let h = History::open(&root, ALIAS).unwrap();
+        let h = History::open(
+            &root,
+            ALIAS,
+            &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+        )
+        .unwrap();
         Self {
             root,
             client,
@@ -177,7 +188,7 @@ impl Device {
         assert_eq!(summary.last_synced_at, Some(3));
     }
     fn db(&self) -> rusqlite::Connection {
-        rusqlite::Connection::open(self.root.join(format!("ai/{ALIAS}.sqlite"))).unwrap()
+        rusqlite::Connection::open(self.root.join(format!("accounts/{ALIAS}/ai.sqlite"))).unwrap()
     }
 }
 #[tokio::test]
@@ -217,9 +228,7 @@ async fn 分块只传一次按需下载且合并离线追加和标题() {
     let link = json!({"id":uuid::Uuid::new_v4(),"device_id":uuid::Uuid::new_v4(),"sequence":1,
         "updated_at":{"datetime":"2026-11-05T09:00:00+08:00","timezone":"Asia/Shanghai"}});
     let meta = json!({"cards":[{"kind":"Todo","fetched_at_ms":9,"link":link,"rows":[crate::HistoryRow{title:"可见".into(),..Default::default()}]}]});
-    a.db()
-        .execute("UPDATE turns SET local_meta=?1", [meta.to_string()])
-        .unwrap();
+    a.h.set_test_meta(&id, &meta.to_string());
     assert!(a.h.preview_cards(&id).unwrap().1[0].cards[0].linked);
     cloud.lock().unwrap().fail_index = true;
     assert_eq!(a.history(true).await, Err(CloudSyncError::Conflict));
@@ -270,7 +279,7 @@ async fn 分块只传一次按需下载且合并离线追加和标题() {
     a.h.delete(&id).unwrap();
     a.history(true).await.unwrap();
     b.history(false).await.unwrap();
-    assert!(b.h.list().unwrap().is_empty());
+    assert_eq!(b.h.list().unwrap().len(), 0);
     assert_eq!(b.fetch(&id).await, 0);
 }
 
@@ -295,4 +304,49 @@ async fn 索引回执丢失先核对且大对话按分块恢复() {
     let turns = b.h.preview_cards(&id).unwrap().1;
     assert_eq!(turns[0].prompt, "第一问");
     assert_eq!(turns[1].prompt, "第二问");
+}
+
+#[tokio::test]
+async fn 切换保险库后移除仅有远端分块的对话() {
+    let cloud = Arc::new(Mutex::new(Cloud::default()));
+    let a = Device::new(cloud.clone(), true).await;
+    let b = Device::new(cloud, false).await;
+    let id = a.h.create("本机", "远端").unwrap();
+    a.h.append(&id, "本机", 0, "问", "答", 1).unwrap();
+    a.history(true).await.unwrap();
+    b.history(false).await.unwrap();
+    assert!(b.h.has_undownloaded_chunks(&id).unwrap());
+    b.h.select_vault(uuid::Uuid::new_v4()).unwrap();
+    assert!(b.h.list().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn 保险库重置后不引用旧分块并保留本机正文() {
+    let a = Device::new(Arc::new(Mutex::new(Cloud::default())), true).await;
+    let id = a.h.create("本机", "标题").unwrap();
+    a.h.append(&id, "本机", 0, "提问", "回答", 1).unwrap();
+    a.history(true).await.unwrap();
+    let db = a.db();
+    let old = a.sync.try_vault_identity().unwrap().unwrap().0;
+    assert_eq!(
+        db.query_row::<String, _, _>("SELECT vault_id FROM history_chunks", [], |r| r.get(0))
+            .unwrap(),
+        old.to_string()
+    );
+    db.execute("UPDATE history_chunks SET downloaded=0", [])
+        .unwrap();
+    assert!(a.h.has_undownloaded_chunks(&id).unwrap());
+    a.sync.reset_sync_metadata().unwrap();
+    a.h.select_vault(uuid::Uuid::new_v4()).unwrap();
+    assert!(!a.h.has_undownloaded_chunks(&id).unwrap());
+    assert_eq!(a.h.messages(&id).unwrap().len(), 2);
+    assert_eq!(
+        db.query_row::<i64, _, _>(
+            "SELECT count(*) FROM turns WHERE chunk_id IS NULL",
+            [],
+            |r| r.get(0)
+        )
+        .unwrap(),
+        1
+    );
 }

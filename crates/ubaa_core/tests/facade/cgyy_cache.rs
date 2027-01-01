@@ -1,6 +1,6 @@
 use super::*;
 use ubaa_core::facade::{
-    CacheCompleteness, CacheInvalidation, CacheKey, CacheLimits, CacheQuery, OfflineCache,
+    AccountKey, CacheCompleteness, CacheInvalidation, CacheLimits, CacheQuery, OfflineCache,
 };
 #[derive(Clone)]
 struct CacheTransport {
@@ -111,7 +111,7 @@ fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
         root,
         "0123456789abcdef0123456789abcdef",
         "fixture-user",
-        CacheKey::new([4; 32]),
+        &AccountKey::from_bytes([4; 32]),
         CacheLimits::default(),
     )
     .unwrap();

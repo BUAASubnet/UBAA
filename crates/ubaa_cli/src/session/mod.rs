@@ -50,7 +50,6 @@ struct Snapshot {
     owner: Option<Owner>,
     revision: u64,
     mail_revision: u64,
-    campus_preference: Option<ubaa_core::facade::CampusPreference>,
     guard: AccountFence,
 }
 impl Snapshot {
@@ -59,7 +58,6 @@ impl Snapshot {
             owner: index.owner.clone(),
             revision: index.revision,
             mail_revision: index.mail_revision,
-            campus_preference: index.campus_preference,
             guard: AccountFence::new(index.revision).with_session_retention(index.can_restore),
         }
     }
@@ -131,19 +129,8 @@ impl Session {
     }
 
     pub(crate) fn same_binding(&self, other: &Self) -> bool {
-        let key = |s: &Snapshot| (s.revision, s.mail_revision, s.campus_preference);
+        let key = |s: &Snapshot| (s.revision, s.mail_revision);
         self.snapshot.as_ref().map(key) == other.snapshot.as_ref().map(key)
-    }
-
-    pub(crate) async fn save_campus(
-        &self,
-        preference: ubaa_core::facade::CampusPreference,
-    ) -> Result<()> {
-        self.transaction(move |tx, state| {
-            state.campus_preference = Some(preference);
-            materials::save(tx, state)
-        })
-        .await
     }
 
     pub(crate) async fn reopen(&self) -> Result<Self> {
@@ -329,7 +316,6 @@ impl Session {
                     tx.delete(&format!("mail-credential.{}", owner.data_id))?;
                 }
                 index.revoke()?;
-                index.campus_preference = None;
 
                 materials::save(tx, index)?;
                 Ok((Snapshot::new(index), owner, routes))

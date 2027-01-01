@@ -4,7 +4,7 @@ use tokio::sync::Notify;
 
 type WeekPause = (Arc<Notify>, Arc<Notify>);
 use ubaa_core::facade::{
-    CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope, CoreEvent, OfflineCache,
+    AccountKey, CacheLimits, CachePayload, CacheQuery, CacheScope, CoreEvent, OfflineCache,
 };
 
 #[derive(Clone, Default)]
@@ -190,7 +190,7 @@ fn setup_with_limits(
         root,
         "0123456789abcdef0123456789abcdef",
         "fixture-user",
-        CacheKey::new([9; 32]),
+        &AccountKey::from_bytes([9; 32]),
         limits,
     )
     .unwrap();
@@ -199,7 +199,7 @@ fn setup_with_limits(
 }
 
 #[tokio::test]
-async fn 课表导入超出容量时保留缓存故障且不发布完整学期() {
+async fn 课表导入独立于业务缓存容量() {
     let root = ubaa_test_support::test_temp_dir("schedule-import-capacity").unwrap();
     let (client, cache) = setup_with_limits(
         &root,
@@ -210,24 +210,15 @@ async fn 课表导入超出容量时保留缓存故障且不发布完整学期()
             hard_bytes: 128,
         },
     );
-    let err = client
-        .scan_schedule_import("2025-2026-1")
-        .await
-        .unwrap_err();
-    assert_eq!(
-        err.error.cache_error(),
-        Some(ubaa_core::facade::CacheError::Capacity)
-    );
-    assert_eq!(
-        err.error.diagnostic().reason.as_deref(),
-        Some("cache_capacity_exceeded")
-    );
+    client.scan_schedule_import("2025-2026-1").await.unwrap();
+    cache.clear().unwrap();
     assert!(
         cache
             .read(&imported(ConnectionMode::Direct), 1)
             .unwrap()
-            .is_none()
+            .is_some()
     );
+    assert_eq!(cache.usage().unwrap().entry_count, 0);
 }
 
 fn imported(mode: ConnectionMode) -> CacheScope {
@@ -451,7 +442,7 @@ async fn 不同学期导入互不替代_交错完成后均保留() {
         &root,
         "0123456789abcdef0123456789abcdef",
         "fixture-user",
-        CacheKey::new([9; 32]),
+        &AccountKey::from_bytes([9; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -575,7 +566,7 @@ fn 完整导入收尾不遮蔽后来完成的精确周查询_时钟回退也保�
         let mut repo = ubaa_core::facade::OfflineRepository::open(
             &root,
             "0123456789abcdef0123456789abcdef",
-            CacheKey::new([9; 32]),
+            &AccountKey::from_bytes([9; 32]),
             CacheLimits::default(),
         )
         .unwrap();
@@ -645,7 +636,7 @@ fn 今日精确快照缺失时仅从已覆盖的完整导入恢复() {
 }
 
 #[test]
-fn 完整导入可恢复学期索引_保留原取得修订且较新普通索引优先() {
+fn 完整导入可恢复学期索引_按观测时间选择较新普通索引() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -655,7 +646,7 @@ fn 完整导入可恢复学期索引_保留原取得修订且较新普通索引�
     let mut repo = ubaa_core::facade::OfflineRepository::open(
         &root,
         "0123456789abcdef0123456789abcdef",
-        CacheKey::new([9; 32]),
+        &AccountKey::from_bytes([9; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -701,15 +692,14 @@ fn 完整导入可恢复学期索引_保留原取得修订且较新普通索引�
                 ..Default::default()
             }]),
             ubaa_core::facade::CacheObservation {
-                source_at: 1,
-                attempted_at: 1,
+                source_at: terms.fetched_at + 1,
+                attempted_at: terms.fetched_at + 1,
             },
             ubaa_core::facade::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     let newer = client.read_cached_query(query).unwrap().unwrap();
-    assert!(newer.revision > terms.revision);
-    assert_eq!(newer.fetched_at, 1);
+    assert_eq!(newer.fetched_at, terms.fetched_at + 1);
     assert!(matches!(newer.payload, CachePayload::Terms(items) if items[0].item_code == "newer"));
     drop((client, cache, repo));
     std::fs::remove_dir_all(root).unwrap();

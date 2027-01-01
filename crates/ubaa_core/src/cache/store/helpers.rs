@@ -2,8 +2,7 @@
 use super::{
     CACHE_SCHEMA_VERSION, CacheCompleteness, CacheError, CacheLimits, CacheObservation,
     CachePayload, CachePublication, CacheQuery, CacheRecord, CacheResult, CacheScope, Connection,
-    Control, Crypto, Generation, HashMap, OpenFlags, Path, TransactionBehavior, control_aad,
-    management, params, retention,
+    HashMap, Meta, OpenFlags, Path, TransactionBehavior, params, retention,
 };
 use crate::cache::{CacheWriteMode, SubscopeFailure};
 use rusqlite::OptionalExtension;
@@ -115,9 +114,7 @@ fn merge_subscope_payload(
 
 pub(super) fn check_watermarks(
     db: &Connection,
-    crypto: &Crypto,
-    account: &str,
-    key: &[u8],
+    key: &str,
     query: &CacheQuery,
     started_seq: u64,
 ) -> CacheResult<()> {
@@ -127,7 +124,7 @@ pub(super) fn check_watermarks(
         return Err(CacheError::Superseded);
     }
     for tag in query.watermark_tags() {
-        let tag_key = crypto.index(&(account, tag.as_str()))?;
+        let tag_key = tag;
         if let Some(seq) = load_watermark(db, &tag_key)?
             && seq > started_seq
         {
@@ -137,7 +134,7 @@ pub(super) fn check_watermarks(
     Ok(())
 }
 
-fn load_watermark(db: &Connection, key: &[u8]) -> CacheResult<Option<u64>> {
+fn load_watermark(db: &Connection, key: &str) -> CacheResult<Option<u64>> {
     let seq: Option<i64> = db
         .query_row(
             "SELECT invalidated_seq FROM scope_watermarks WHERE key=?1",
@@ -152,13 +149,15 @@ fn load_watermark(db: &Connection, key: &[u8]) -> CacheResult<Option<u64>> {
 
 pub(super) fn flush_pending_accessed_in_tx(
     db: &Connection,
-    pending_accessed: &mut HashMap<Vec<u8>, i64>,
+    pending_accessed: &mut HashMap<String, i64>,
 ) -> CacheResult<()> {
     if pending_accessed.is_empty() {
         return Ok(());
     }
     let mut stmt = db
-        .prepare_cached("UPDATE entries SET accessed = MAX(accessed, ?1) WHERE key = ?2")
+        .prepare_cached(
+            "UPDATE entries SET accessed_at = MAX(accessed_at, ?1) WHERE query_key = ?2",
+        )
         .map_err(CacheError::from)?;
     for (key, accessed) in pending_accessed.drain() {
         stmt.execute(params![accessed, key])
@@ -169,46 +168,39 @@ pub(super) fn flush_pending_accessed_in_tx(
 
 pub(super) fn write_record(
     admission: &retention::Admission<'_>,
-    key: &[u8],
+    key: &str,
     record: &CacheRecord,
 ) -> CacheResult<()> {
     let body = admission.crypto.seal(record, key)?;
     if u64::try_from(body.len()).map_err(|_| CacheError::Capacity)? > admission.limits.hard_bytes {
         return Err(CacheError::Capacity);
     }
-    admission.reserve(key, record, body.len())?;
-    if record.scope.query.is_user_state() {
-        admission
-            .db
-            .execute(
-                "INSERT INTO user_state(key,body) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET body=excluded.body",
-                params![key, body],
-            )
-            .map_err(CacheError::from)?;
-    } else {
-        admission
-            .db
-            .execute(
-                "INSERT INTO entries(key,body,accessed) VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET body=excluded.body, accessed=excluded.accessed",
-                params![key, body, admission.now],
-            )
-            .map_err(CacheError::from)?;
-    }
+    let query = &record.scope.query;
+    let scope = query.tag();
+    let subject = match query {
+        CacheQuery::ScheduleWeek { term, .. } => Some(term.clone()),
+        CacheQuery::CgyyDetail { order_id } => Some(order_id.to_string()),
+        CacheQuery::YgdkOverviewPeriod { classify_id, .. } => Some(classify_id.to_string()),
+        CacheQuery::SpocDetail { assignment_id } => Some(assignment_id.clone()),
+        _ => None,
+    };
+    let priority = admission.reserve(key, record, body.len())?;
+    let expires = retention::expires(record);
+    admission.db.execute("INSERT OR REPLACE INTO entries(query_key,scope,subject,expires_at,retention_class,accessed_at,byte_len,payload) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![key,scope,subject,expires,priority as i64,admission.now,i64::try_from(body.len()).map_err(|_|CacheError::Capacity)?,body])?;
     Ok(())
 }
-
-pub(super) fn save_control(
-    db: &Connection,
-    crypto: &Crypto,
-    account: &str,
-    control: &Control,
-) -> CacheResult<()> {
-    let body = crypto.seal(control, &control_aad(account))?;
-    db.execute("UPDATE control SET body=?1 WHERE id=1", [body])
-        .map_err(CacheError::from)?;
+pub(super) fn save_meta(db: &Connection, m: &Meta) -> CacheResult<()> {
+    db.execute(
+        "UPDATE meta SET active=?1,mutation_seq=?2,epoch=?3,revision=?4 WHERE id=1",
+        params![
+            m.active,
+            m.mutation_seq.cast_signed(),
+            m.epoch.cast_signed(),
+            m.revision
+        ],
+    )?;
     Ok(())
 }
-
 pub(super) fn validate_limits(limits: CacheLimits) -> CacheResult<()> {
     if limits.soft_bytes == 0
         || limits.soft_bytes > limits.hard_bytes
@@ -233,62 +225,24 @@ pub(super) fn open_connection(path: &Path) -> CacheResult<Connection> {
     Ok(db)
 }
 
-pub(super) fn initialize_database(
-    db: &mut Connection,
-    crypto: &Crypto,
-    account: &str,
-    limits: CacheLimits,
-) -> CacheResult<Generation> {
-    let version: u32 = db
-        .pragma_query_value(None, "user_version", |r| r.get(0))
-        .map_err(CacheError::from)?;
-    if version > CACHE_SCHEMA_VERSION {
-        return Err(CacheError::UnsupportedVersion);
-    }
-    db.execute_batch(
-        "PRAGMA journal_mode=DELETE; PRAGMA synchronous=NORMAL; PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF;",
-    )
-    .map_err(CacheError::from)?;
+pub(super) fn initialize_database(db: &mut Connection, limits: CacheLimits) -> CacheResult<()> {
+    crate::internal::sqlite::configure_wal(db)?;
     db.pragma_update(
         None,
         "max_page_count",
-        i64::try_from(limits.hard_bytes / 4096 + 32).map_err(|_| CacheError::Capacity)?,
-    )
-    .map_err(CacheError::from)?;
-    let tx = db
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(CacheError::from)?;
-    let current_version: u32 = tx
-        .pragma_query_value(None, "user_version", |r| r.get(0))
-        .map_err(CacheError::from)?;
-    if current_version > CACHE_SCHEMA_VERSION {
-        return Err(CacheError::UnsupportedVersion);
+        limits.hard_bytes.cast_signed() / 4096 + 32,
+    )?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if crate::internal::sqlite::needs_schema(&tx, i64::from(CACHE_SCHEMA_VERSION))? {
+        tx.execute_batch("CREATE TABLE meta(id INTEGER PRIMARY KEY CHECK(id=1),database_id BLOB NOT NULL,epoch INTEGER NOT NULL,revision INTEGER NOT NULL,mutation_seq INTEGER NOT NULL,active INTEGER NOT NULL);
+ INSERT INTO meta VALUES(1,randomblob(16),0,0,0,1);
+ CREATE TABLE entries(query_key TEXT PRIMARY KEY,scope TEXT NOT NULL,subject TEXT,expires_at INTEGER,retention_class INTEGER NOT NULL,accessed_at INTEGER NOT NULL,byte_len INTEGER NOT NULL,payload BLOB NOT NULL);
+ CREATE INDEX entries_scope ON entries(scope,subject);
+ CREATE INDEX entries_retention ON entries(retention_class,expires_at,accessed_at);
+ CREATE TABLE scope_watermarks(key TEXT PRIMARY KEY,invalidated_seq INTEGER NOT NULL);")?;
+        tx.pragma_update(None, "user_version", CACHE_SCHEMA_VERSION)?;
     }
-    if (1..CACHE_SCHEMA_VERSION).contains(&current_version) {
-        let tables = tx
-            .prepare(
-                "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'",
-            )?
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        for table in tables {
-            tx.execute(
-                &format!("DROP TABLE \"{}\"", table.replace('"', "\"\"")),
-                [],
-            )?;
-        }
-    }
-    tx.execute_batch(
-        "CREATE TABLE IF NOT EXISTS control(id INTEGER PRIMARY KEY CHECK(id=1), body BLOB NOT NULL);
-         CREATE TABLE IF NOT EXISTS user_state(key BLOB PRIMARY KEY, body BLOB NOT NULL);
-         CREATE TABLE IF NOT EXISTS entries(key BLOB PRIMARY KEY, body BLOB NOT NULL, accessed INTEGER NOT NULL);
-         CREATE TABLE IF NOT EXISTS scope_watermarks(key BLOB PRIMARY KEY, invalidated_seq INTEGER NOT NULL);",
-    )
-    .map_err(CacheError::from)?;
-    let generation =
-        management::prepare_control(&tx, crypto, account, current_version < CACHE_SCHEMA_VERSION)?;
-    tx.pragma_update(None, "user_version", CACHE_SCHEMA_VERSION)
-        .map_err(CacheError::from)?;
-    tx.commit().map_err(CacheError::from)?;
-    Ok(generation)
+    super::load_meta(&tx)?;
+    tx.commit()?;
+    Ok(())
 }

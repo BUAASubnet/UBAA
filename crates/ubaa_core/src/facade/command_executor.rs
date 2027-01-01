@@ -4,7 +4,7 @@
 //! - 仅当未发送 TCP POST 字节且非 `DIRECT_ONLY` 遇 0 字节连接失败或明确 69 字节校园网拦截页时，
 //!   在命令级切换至 `WebVPN` 并从头重建整条命令（含重新获取与会话绑定的提交令牌）；
 //! - 一旦进入 POST 发送（`reqwest::retry::never()`），永不切换路线也不自动重试，按具体业务保留结果或执行只读核对；
-//! - 写成功后立即 `repository.invalidate(...)` 推进 `control.mutation_seq`、写入 `scope_watermarks`、
+//! - 写成功后立即 `repository.invalidate(...)` 推进 `meta.mutation_seq`、写入 `scope_watermarks`、
 //!   取消在途陈旧 `QuerySingleflight` 并触发静默事件推送。
 
 use futures_util::future::BoxFuture;
@@ -345,14 +345,14 @@ mod tests {
 
     #[tokio::test]
     async fn 远端写成功而缓存失效失败时返回原结果并通知只读核对() {
-        use crate::cache::{CacheKey, CacheLimits, OfflineRepository};
+        use crate::cache::{AccountKey, CacheLimits, OfflineRepository};
         use std::sync::atomic::{AtomicUsize, Ordering};
         let root = ubaa_test_support::test_temp_dir("ubaa_write_cache_failure").unwrap();
         let client = client(&root);
         let repo = OfflineRepository::open(
             &root,
             "0123456789abcdef0123456789abcdef",
-            CacheKey::new([2; 32]),
+            &AccountKey::from_bytes([2; 32]),
             CacheLimits::default(),
         )
         .unwrap();

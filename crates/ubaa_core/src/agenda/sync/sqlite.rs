@@ -10,56 +10,24 @@ use rusqlite::{OptionalExtension, Transaction, params};
 use uuid::Uuid;
 mod cursors;
 mod deletions;
-pub(crate) use cursors::migrate;
 
-pub(crate) fn initialize(tx: &Transaction<'_>, data: &AgendaData) -> CacheResult<()> {
-    tx.execute_batch("CREATE TABLE agenda_sync_meta(id INTEGER PRIMARY KEY CHECK(id=1),device_id TEXT NOT NULL,next_sequence INTEGER NOT NULL CHECK(next_sequence>0),epoch INTEGER NOT NULL CHECK(epoch>=0),next_publication INTEGER NOT NULL CHECK(next_publication>0),enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE agenda_sync_stamps(kind INTEGER NOT NULL CHECK(kind IN (1,2)),key TEXT NOT NULL,device_id TEXT NOT NULL,sequence INTEGER NOT NULL CHECK(sequence>0),PRIMARY KEY(kind,key));")?;
+pub(crate) fn initialize(tx: &Transaction<'_>) -> CacheResult<()> {
+    tx.execute_batch("CREATE TABLE agenda_sync_meta(id INTEGER PRIMARY KEY CHECK(id=1),device_id TEXT NOT NULL,next_sequence INTEGER NOT NULL CHECK(next_sequence>0),epoch INTEGER NOT NULL CHECK(epoch>=0),next_publication INTEGER NOT NULL CHECK(next_publication>0),enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),last_synced_at INTEGER,folder_docid TEXT,last_dir_rev TEXT); CREATE TABLE agenda_sync_stamps(kind INTEGER NOT NULL CHECK(kind IN (1,2)),key TEXT NOT NULL,device_id TEXT NOT NULL,sequence INTEGER NOT NULL CHECK(sequence>0),PRIMARY KEY(kind,key));")?;
     create_pending(tx)?;
-    let mut state = SyncState::fresh();
-    for key in data.items.keys() {
-        let stamp = state.next()?;
-        state.items.insert(*key, stamp);
-    }
-    for key in data.overlays.keys() {
-        let stamp = state.next()?;
-        state.overlays.insert(key.clone(), stamp);
-    }
+    let state = SyncState::fresh();
     tx.execute(
-        "INSERT INTO agenda_sync_meta VALUES(1,?1,?2,0,1,0)",
+        "INSERT INTO agenda_sync_meta VALUES(1,?1,?2,0,1,0,NULL,NULL,NULL)",
         params![state.device_id.to_string(), integer(state.next_sequence)?],
     )?;
-    save_stamps(tx, &SyncState::default(), &state)?;
-    let mut initial = data.clone();
-    initial.sync = state;
-    deletions::initialize(tx, &mut initial)?;
+    deletions::initialize(tx)?;
+    cursors::initialize(tx)?;
     Ok(())
-}
-pub(crate) fn upgrade(tx: &Transaction<'_>, data: &mut AgendaData) -> CacheResult<()> {
-    load_legacy(tx, data)?;
-    tx.execute_batch("ALTER TABLE agenda_sync_meta ADD COLUMN next_publication INTEGER NOT NULL DEFAULT 1 CHECK(next_publication>0); ALTER TABLE agenda_sync_meta ADD COLUMN enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1));")?;
-    tx.execute_batch("DROP TABLE agenda_sync_pending;")?;
-    create_pending(tx)?;
-    deletions::initialize(tx, data)
 }
 fn create_pending(tx: &Transaction<'_>) -> CacheResult<()> {
     tx.execute_batch("CREATE TABLE agenda_sync_pending(id INTEGER PRIMARY KEY CHECK(id=1),attempt TEXT NOT NULL,step INTEGER NOT NULL CHECK(step IN (1,2)),document BLOB,object TEXT,publication INTEGER CHECK(publication>0),registered INTEGER NOT NULL CHECK(registered IN (0,1)));")?;
     Ok(())
 }
-pub(crate) fn load_legacy(tx: &Transaction<'_>, data: &mut AgendaData) -> CacheResult<()> {
-    load_base(tx, data)?;
-    let pending: i64 = tx
-        .query_row("SELECT COUNT(*) FROM agenda_sync_pending", [], |r| r.get(0))
-        .map_err(|_| CacheError::Corrupt)?;
-    if pending != 0 {
-        return Err(CacheError::UnsupportedVersion);
-    }
-    Ok(())
-}
 pub(crate) fn load(tx: &Transaction<'_>, data: &mut AgendaData) -> CacheResult<()> {
-    load_v4(tx, data)?;
-    cursors::load(tx, &mut data.sync)
-}
-pub(crate) fn load_v4(tx: &Transaction<'_>, data: &mut AgendaData) -> CacheResult<()> {
     load_base(tx, data)?;
     let (publication, enabled): (i64, i64) = tx
         .query_row(
@@ -74,7 +42,8 @@ pub(crate) fn load_v4(tx: &Transaction<'_>, data: &mut AgendaData) -> CacheResul
     data.sync.next_publication = publication.cast_unsigned();
     data.sync.enabled = enabled == 1;
     deletions::load(tx, data)?;
-    load_pending(tx, data)
+    load_pending(tx, data)?;
+    cursors::load(tx, &mut data.sync)
 }
 fn load_base(tx: &Transaction<'_>, data: &mut AgendaData) -> CacheResult<()> {
     let (id, next, epoch): (String, i64, i64) = tx

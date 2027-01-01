@@ -1,5 +1,5 @@
 use super::{
-    CacheError, CacheResult, FolderCursor, PREF, SyncDomain, SyncStore, Transaction, Uuid, device,
+    CacheError, CacheResult, FolderCursor, PREF, SyncDomain, Transaction, UserDb, Uuid, device,
     params,
 };
 use crate::sync::{
@@ -11,14 +11,14 @@ use std::collections::BTreeMap;
 
 pub(super) fn theme_enabled(tx: &Transaction<'_>) -> CacheResult<bool> {
     Ok(
-        tx.query_row("SELECT EXISTS(SELECT 1 FROM sync_kv_entries WHERE domain='preferences' AND key='sync_theme_mode' AND value_json='true')", [], |r| {
+        tx.query_row("SELECT EXISTS(SELECT 1 FROM account_values WHERE domain='preferences' AND key='sync_theme_mode' AND CAST(value_json AS TEXT)='true')", [], |r| {
             r.get(0)
         })?,
     )
 }
 pub(super) fn pending_count(tx: &Transaction<'_>, domain: SyncDomain) -> CacheResult<u32> {
     Ok(tx.query_row(
-        "SELECT count(*) FROM sync_kv_entries WHERE domain=?1 AND locally_modified=1
+        "SELECT count(*) FROM account_values WHERE domain=?1 AND locally_modified=1
          AND key!='sync_theme_mode' AND (key!='theme' OR ?2)",
         params![domain.slug(), theme_enabled(tx)?],
         |r| r.get(0),
@@ -28,11 +28,27 @@ fn read_number(row: &Row<'_>, i: usize) -> rusqlite::Result<u64> {
     let n: i64 = row.get(i)?;
     u64::try_from(n).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(i, n))
 }
-fn entry(r: &Row<'_>) -> rusqlite::Result<SyncKvEntry> {
+fn entry(store: &UserDb, domain: SyncDomain, r: &Row<'_>) -> rusqlite::Result<SyncKvEntry> {
     let id: String = r.get(3)?;
+    let key: String = r.get(0)?;
+    let bytes: Option<Vec<u8>> = r.get(1)?;
+    let value_json = bytes
+        .map(|data| {
+            let bytes = if domain == SyncDomain::PrivatePreferences {
+                store
+                    .cipher
+                    .open(store.aad(domain, &key).as_bytes(), &data)
+                    .map_err(|_| rusqlite::Error::InvalidQuery)?
+                    .to_vec()
+            } else {
+                data
+            };
+            String::from_utf8(bytes).map_err(|_| rusqlite::Error::InvalidQuery)
+        })
+        .transpose()?;
     Ok(SyncKvEntry {
-        key: r.get(0)?,
-        value_json: r.get(1)?,
+        key,
+        value_json,
         version: SyncVersion {
             updated_at: r.get(2)?,
             device_id: Uuid::parse_str(&id).map_err(|e| {
@@ -47,21 +63,31 @@ fn entry(r: &Row<'_>) -> rusqlite::Result<SyncKvEntry> {
         locally_modified: r.get(5)?,
     })
 }
-fn get(tx: &Transaction<'_>, domain: SyncDomain, key: &str) -> CacheResult<Option<SyncKvEntry>> {
+fn get(
+    store: &UserDb,
+    tx: &Transaction<'_>,
+    domain: SyncDomain,
+    key: &str,
+) -> CacheResult<Option<SyncKvEntry>> {
     Ok(tx
         .query_row(
-            "SELECT key,value_json,updated_at,device_id,sequence,locally_modified FROM sync_kv_entries WHERE domain=?1 AND key=?2",
+            "SELECT key,value_json,observed_at,device_id,sequence,locally_modified FROM account_values WHERE domain=?1 AND key=?2",
             params![domain.slug(), key],
-            entry,
+            |r|entry(store,domain,r),
         )
         .optional()?)
 }
-pub(super) fn list(tx: &Transaction<'_>, domain: SyncDomain) -> CacheResult<Vec<SyncKvEntry>> {
-    let mut q = tx.prepare("SELECT key,value_json,updated_at,device_id,sequence,locally_modified FROM sync_kv_entries WHERE domain=?1 ORDER BY key")?;
-    Ok(q.query_map([domain.slug()], entry)?
+pub(super) fn list(
+    store: &UserDb,
+    tx: &Transaction<'_>,
+    domain: SyncDomain,
+) -> CacheResult<Vec<SyncKvEntry>> {
+    let mut q = tx.prepare("SELECT key,value_json,observed_at,device_id,sequence,locally_modified FROM account_values WHERE domain=?1 ORDER BY key")?;
+    Ok(q.query_map([domain.slug()], |r| entry(store, domain, r))?
         .collect::<rusqlite::Result<_>>()?)
 }
 pub(super) fn put(
+    store: &UserDb,
     tx: &Transaction<'_>,
     domain: SyncDomain,
     key: &str,
@@ -74,8 +100,23 @@ pub(super) fn put(
     } else {
         value.map(Value::to_string)
     };
+    let json = json
+        .map(|v| {
+            if domain == SyncDomain::PrivatePreferences {
+                store
+                    .cipher
+                    .seal(store.aad(domain, key).as_bytes(), v.as_bytes())
+                    .map_err(|_| CacheError::Unavailable)
+            } else {
+                Ok(v.into_bytes())
+            }
+        })
+        .transpose()?;
+    if !local && domain == SyncDomain::SecretsVault && key == "mail_password" {
+        advance_epoch(tx)?;
+    }
     tx.execute(
-        "INSERT OR REPLACE INTO sync_kv_entries(domain,key,value_json,updated_at,device_id,sequence,locally_modified) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+        "INSERT OR REPLACE INTO account_values(domain,key,value_json,observed_at,device_id,sequence,locally_modified) VALUES(?1,?2,?3,?4,?5,?6,?7)",
         params![
             domain.slug(),
             key,
@@ -89,16 +130,14 @@ pub(super) fn put(
     Ok(())
 }
 fn local_write(
+    store: &UserDb,
     tx: &Transaction<'_>,
     domain: SyncDomain,
     key: &str,
     json: Option<String>,
-    now: Option<i64>,
+    now: i64,
 ) -> CacheResult<()> {
-    let prev = get(tx, domain, key)?;
-    if now.is_none() && prev.is_some() {
-        return Ok(());
-    }
+    let prev = get(store, tx, domain, key)?;
     let value = json
         .map(|text| serde_json::from_str::<Value>(&text))
         .transpose()
@@ -110,9 +149,15 @@ fn local_write(
     } else {
         kv_sync::validate(domain, key, value.as_ref())?;
     }
-    let updated_at = now.map_or(0, |ms| {
-        next_timestamp(ms, prev.as_ref().map_or(0, |v| v.version.updated_at))
-    });
+    let updated_at = if domain == SyncDomain::ImportedSchedules && value.is_some() {
+        let observed = observed_at(value.as_ref(), now)?;
+        if prev.is_some_and(|p| p.version.updated_at >= observed) {
+            return Ok(());
+        }
+        observed
+    } else {
+        next_timestamp(now, prev.as_ref().map_or(0, |v| v.version.updated_at))
+    };
     if updated_at == i64::MAX {
         return Err(CacheError::Capacity);
     }
@@ -137,11 +182,11 @@ fn local_write(
             [PREF.slug()],
         )?;
         tx.execute(
-            "UPDATE sync_kv_entries SET locally_modified=1 WHERE domain=?1 AND key='theme'",
+            "UPDATE account_values SET locally_modified=1 WHERE domain=?1 AND key='theme'",
             [PREF.slug()],
         )?;
     }
-    put(tx, domain, key, value.as_ref(), version, true)
+    put(store, tx, domain, key, value.as_ref(), version, true)
 }
 pub(super) fn save_cursor(
     tx: &Transaction<'_>,
@@ -161,16 +206,16 @@ pub(super) fn save_cursor(
     Ok(())
 }
 
-impl SyncStore {
+impl UserDb {
     /// # Errors
     /// 账号失效或记录不可读。
     pub fn get_kv(&self, domain: SyncDomain, key: &str) -> CacheResult<Option<SyncKvEntry>> {
-        self.access(true, false, |tx| get(tx, domain, key))
+        self.access(true, false, |tx| get(self, tx, domain, key))
     }
     /// # Errors
     /// 账号失效或记录不可读。
     pub fn list_kv(&self, domain: SyncDomain) -> CacheResult<Vec<SyncKvEntry>> {
-        self.access(true, false, |tx| list(tx, domain))
+        self.access(true, false, |tx| list(self, tx, domain))
     }
     /// 传入 None 写入带版本的重置记录。
     /// # Errors
@@ -189,52 +234,55 @@ impl SyncStore {
             return Err(CacheError::InvalidInput);
         }
         self.access(true, true, |tx| {
-            local_write(tx, domain, key, value_json, Some(now_ms))
+            local_write(self, tx, domain, key, value_json, now_ms)
         })
     }
     /// 在系统安全存储修改成功后调用。相同存在状态也会生成新版本。
     /// # Errors
     /// 键名非法、账号失效或事务失败。
     pub fn record_secret_changed(&self, key: &str, present: bool, now_ms: i64) -> CacheResult<()> {
+        self.record_secret(key, present, now_ms, None)
+    }
+
+    /// 客户端换绑或解绑已推进代次，安全存储成功后只补记同步版本。
+    /// # Errors
+    /// 账号已失效、绑定已变化或写入失败。
+    pub fn record_mail_binding(
+        &self,
+        status: &crate::domain::mail::MailBindingStatus,
+        now_ms: i64,
+    ) -> CacheResult<()> {
+        self.record_secret(
+            "mail_password",
+            status.bound,
+            now_ms,
+            Some(status.binding_epoch),
+        )
+    }
+
+    fn record_secret(
+        &self,
+        key: &str,
+        present: bool,
+        now_ms: i64,
+        binding_epoch: Option<i64>,
+    ) -> CacheResult<()> {
         self.access(true, true, |tx| {
+            if let Some(expected) = binding_epoch {
+                if epoch(tx)?.cast_signed() != expected {
+                    return Err(CacheError::Superseded);
+                }
+            } else if key == "mail_password" {
+                advance_epoch(tx)?;
+            }
             local_write(
+                self,
                 tx,
                 SyncDomain::SecretsVault,
                 key,
                 present.then(|| "true".into()),
-                Some(now_ms),
+                now_ms,
             )
-        })
-    }
-    /// # Errors
-    /// 数据无效或事务失败时整批回滚，不消耗导入机会。
-    pub fn import_legacy_preferences(
-        &self,
-        entries: Vec<(String, String)>,
-        now_ms: i64,
-    ) -> CacheResult<()> {
-        self.access(true, true, |tx| {
-            if tx.execute("INSERT OR IGNORE INTO sync_legacy_imports(source,imported_at) VALUES('flutter_prefs_v1',?1)", [now_ms])? != 0 {
-                for (key, value) in entries {
-                    local_write(tx, PREF,&key, Some(value), None)?;
-                }
-            }
-            Ok(())
-        })
-    }
-    pub(crate) fn import_judge_overrides(
-        &self,
-        load: impl FnOnce() -> CacheResult<Vec<String>>,
-        now: i64,
-    ) -> CacheResult<()> {
-        self.access(true, true, |tx| {
-            if tx.execute("INSERT OR IGNORE INTO sync_legacy_imports(source,imported_at) VALUES('judge_overrides_v1',?1)", [now])? == 0 {
-                return Ok(());
-            }
-            for key in load()? {
-                local_write(tx, PREF,&key, Some("false".into()), None)?;
-            }
-            Ok(())
         })
     }
     /// # Errors
@@ -304,13 +352,14 @@ impl SyncStore {
                 doc.validate(domain, cursor.device_id)?;
                 for (key, v) in doc.entries {
                     let values = versions.entry(key).or_insert_with(BTreeMap::new);
-                    if values
-                        .get(&v.version())
-                        .is_some_and(|prev| prev != &v.value)
-                    {
+                    let mut version = v.version();
+                    if domain == SyncDomain::ImportedSchedules {
+                        version.updated_at = observed_at(v.value.as_ref(), version.updated_at)?;
+                    }
+                    if values.get(&version).is_some_and(|prev| prev != &v.value) {
                         return Err(CacheError::Corrupt);
                     }
-                    values.insert(v.version(), v.value);
+                    values.insert(version, v.value);
                 }
                 save_cursor(tx, domain, &cursor)?;
             }
@@ -320,7 +369,7 @@ impl SyncStore {
                     continue;
                 }
                 let (version, value) = values.last_key_value().ok_or(CacheError::Corrupt)?;
-                if let Some(current) = get(tx, domain, &key)? {
+                if let Some(current) = get(self, tx, domain, &key)? {
                     if let Some(equal) = values.get(&current.version)
                         && current.value_json != equal.as_ref().map(Value::to_string)
                     {
@@ -330,7 +379,7 @@ impl SyncStore {
                         continue;
                     }
                 }
-                put(tx, domain, &key, value.as_ref(), *version, false)?;
+                put(self, tx, domain, &key, value.as_ref(), *version, false)?;
                 changed_count += 1;
             }
             Ok(MergeOutcome {
@@ -364,7 +413,7 @@ fn save_folder(
     Ok(())
 }
 
-impl SyncStore {
+impl UserDb {
     pub(crate) fn confirm_listing(
         &self,
         domain: SyncDomain,
@@ -378,6 +427,229 @@ impl SyncStore {
             save_folder(tx, domain, folder, strays, now, retain_own)?;
             for cursor in cursors {
                 save_cursor(tx, domain, &cursor)?;
+            }
+            Ok(())
+        })
+    }
+}
+
+fn observed_at(value: Option<&Value>, fallback: i64) -> CacheResult<i64> {
+    let Some(v) = value else { return Ok(fallback) };
+    v.get("fetchedAt")
+        .and_then(Value::as_i64)
+        .and_then(|t| t.checked_mul(1000))
+        .ok_or(CacheError::InvalidInput)
+}
+fn epoch(tx: &Transaction<'_>) -> CacheResult<u64> {
+    tx.query_row::<String, _, _>(
+        "SELECT value FROM account_meta WHERE key='mail_binding_epoch'",
+        [],
+        |r| r.get(0),
+    )?
+    .parse()
+    .map_err(|_| CacheError::Corrupt)
+}
+fn advance_epoch(tx: &Transaction<'_>) -> CacheResult<u64> {
+    let next = epoch(tx)?.checked_add(1).ok_or(CacheError::Capacity)?;
+    tx.execute(
+        "UPDATE account_meta SET value=?1 WHERE key='mail_binding_epoch'",
+        [next.to_string()],
+    )?;
+    Ok(next)
+}
+impl UserDb {
+    fn aad(&self, domain: SyncDomain, key: &str) -> String {
+        format!("{}:{}:{key}", self.alias, domain.slug())
+    }
+    /// # Errors
+    /// 元数据损坏或账号失效。
+    pub fn ibuaa_device_id(&self) -> CacheResult<Uuid> {
+        self.resolve_ibuaa_device(None)
+    }
+    pub(crate) fn resolve_ibuaa_device(&self, initial: Option<Uuid>) -> CacheResult<Uuid> {
+        self.access(true, true, |tx| {
+            tx.execute(
+                "INSERT OR IGNORE INTO account_meta VALUES('ibuaa_device_id',?1)",
+                [initial.unwrap_or_else(Uuid::new_v4).to_string()],
+            )?;
+            let id: String = tx.query_row(
+                "SELECT value FROM account_meta WHERE key='ibuaa_device_id'",
+                [],
+                |r| r.get(0),
+            )?;
+            Uuid::parse_str(&id).map_err(|_| CacheError::Corrupt)
+        })
+    }
+    /// # Errors
+    /// 元数据损坏或账号失效。
+    pub fn mail_binding_epoch(&self) -> CacheResult<u64> {
+        self.access(true, false, epoch)
+    }
+    /// # Errors
+    /// 版本溢出或账号失效。
+    pub fn advance_mail_binding_epoch(&self) -> CacheResult<u64> {
+        self.access(true, true, advance_epoch)
+    }
+    /// # Errors
+    /// 偏好损坏或账号失效。
+    pub fn read_initial_prefs(&self) -> CacheResult<BTreeMap<String, Value>> {
+        self.list_values(ValueDomain::Preferences)
+    }
+}
+/// 凭据域只保存系统安全存储中的存在标记。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValueDomain {
+    Preferences,
+    PrivatePreferences,
+    ImportedSchedules,
+    SecretsVault,
+    LocalOnly,
+}
+impl ValueDomain {
+    fn synced(self) -> Option<SyncDomain> {
+        Some(match self {
+            Self::Preferences => PREF,
+            Self::PrivatePreferences => SyncDomain::PrivatePreferences,
+            Self::ImportedSchedules => SyncDomain::ImportedSchedules,
+            Self::SecretsVault => SyncDomain::SecretsVault,
+            Self::LocalOnly => return None,
+        })
+    }
+}
+impl UserDb {
+    /// # Errors
+    /// 账号失效、数据损坏或认证失败。
+    pub fn list_values(&self, domain: ValueDomain) -> CacheResult<BTreeMap<String, Value>> {
+        if let Some(d) = domain.synced() {
+            self.list_kv(d)?
+                .into_iter()
+                .filter_map(|e| e.value_json.map(|v| decode(d, &v).map(|v| (e.key, v))))
+                .collect()
+        } else {
+            self.access(true, false, |tx| {
+                let mut q = tx.prepare(
+                    "SELECT key,value_json FROM account_values WHERE domain='local_only'",
+                )?;
+                let mut rows = q.query([])?;
+                let mut result = BTreeMap::new();
+                while let Some(row) = rows.next()? {
+                    result.insert(
+                        row.get(0)?,
+                        serde_json::from_slice(&row.get::<_, Vec<u8>>(1)?)
+                            .map_err(|_| CacheError::Corrupt)?,
+                    );
+                }
+                Ok(result)
+            })
+        }
+    }
+    /// # Errors
+    /// 账号失效、数据损坏或认证失败。
+    pub fn read_value(&self, domain: ValueDomain, key: &str) -> CacheResult<Option<Value>> {
+        if let Some(d) = domain.synced() {
+            self.get_kv(d, key)?
+                .and_then(|e| e.value_json)
+                .map(|v| decode(d, &v))
+                .transpose()
+        } else {
+            self.access(true, false, |tx| {
+                tx.query_row::<Vec<u8>, _, _>(
+                    "SELECT value_json FROM account_values WHERE domain='local_only' AND key=?1",
+                    [key],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .map(|v| serde_json::from_slice(&v).map_err(|_| CacheError::Corrupt))
+                .transpose()
+            })
+        }
+    }
+    /// # Errors
+    /// 域、键或值非法，账号失效或事务失败。
+    pub fn write_value(
+        &self,
+        domain: ValueDomain,
+        key: &str,
+        value: &Value,
+        now_ms: i64,
+    ) -> CacheResult<()> {
+        self.change_value(domain, key, Some(value), now_ms)
+    }
+    /// # Errors
+    /// 域、键非法，账号失效或事务失败。
+    pub fn delete_value(&self, domain: ValueDomain, key: &str, now_ms: i64) -> CacheResult<()> {
+        self.change_value(domain, key, None, now_ms)
+    }
+    fn change_value(
+        &self,
+        domain: ValueDomain,
+        key: &str,
+        value: Option<&Value>,
+        now: i64,
+    ) -> CacheResult<()> {
+        if key.trim().is_empty() {
+            return Err(CacheError::InvalidInput);
+        }
+        match domain.synced(){
+ Some(SyncDomain::SecretsVault)=>{if value.is_some_and(|v|v!=true){return Err(CacheError::InvalidInput)}self.record_secret_changed(key,value.is_some(),now)}
+ Some(d)=>self.set_kv(d,key,value.map(Value::to_string),now),
+ None=>self.access(true,true,|tx|{
+ if let Some(v)=value{
+ tx.execute("INSERT OR REPLACE INTO account_values VALUES('local_only',?1,?2,?3,'',0,0)",params![key,v.to_string().into_bytes(),now])?;
+ }else{tx.execute("DELETE FROM account_values WHERE domain='local_only' AND key=?1",[key])?;}Ok(())
+ })
+ }
+    }
+}
+fn decode(domain: SyncDomain, value: &str) -> CacheResult<Value> {
+    if domain == SyncDomain::SecretsVault {
+        Ok(Value::Bool(true))
+    } else {
+        serde_json::from_str(value).map_err(|_| CacheError::Corrupt)
+    }
+}
+
+impl UserDb {
+    pub(crate) fn imported_record(
+        &self,
+        scope: &crate::cache::CacheScope,
+    ) -> CacheResult<Option<crate::cache::CacheRecord>> {
+        use crate::cache::{CacheCompleteness, CachePayload, CacheRecord, CachedSemesterSchedule};
+        let values: Vec<CachedSemesterSchedule> = self
+            .list_kv(SyncDomain::ImportedSchedules)?
+            .into_iter()
+            .filter_map(|e| e.value_json)
+            .map(|v| serde_json::from_str(&v).map_err(|_| CacheError::Corrupt))
+            .collect::<CacheResult<_>>()?;
+        let Some(at) = values.iter().map(|v| v.fetched_at).max() else {
+            return Ok(None);
+        };
+        Ok(Some(CacheRecord {
+            scope: scope.clone(),
+            payload: CachePayload::ImportedSchedules(values),
+            fetched_at: at,
+            last_verified_at: at,
+            last_attempt_at: at,
+            last_attempt_succeeded: true,
+            revision: 0,
+            completeness: CacheCompleteness::Complete,
+            failed_subscopes: Vec::new(),
+        }))
+    }
+    pub(crate) fn save_imports(
+        &self,
+        values: &[crate::cache::CachedSemesterSchedule],
+    ) -> CacheResult<()> {
+        self.access(true, true, |tx| {
+            for value in values {
+                let key = format!("schedule.{}", value.term_code);
+                let json = serde_json::to_string(value).map_err(|_| CacheError::InvalidInput)?;
+                if get(self, tx, SyncDomain::ImportedSchedules, &key)?
+                    .is_some_and(|e| e.value_json.as_deref() == Some(&json))
+                {
+                    continue;
+                }
+                local_write(self, tx, SyncDomain::ImportedSchedules, &key, Some(json), 0)?;
             }
             Ok(())
         })

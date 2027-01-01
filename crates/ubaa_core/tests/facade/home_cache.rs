@@ -1,7 +1,7 @@
 use super::*;
 use ubaa_core::facade::testing::{sso_fixture_response, sso_fixture_ticket};
 use ubaa_core::facade::{
-    CacheCompleteness, CacheKey, CacheLimits, CachePayload, CacheQuery, OfflineCache,
+    AccountKey, CacheCompleteness, CacheLimits, CachePayload, CacheQuery, OfflineCache,
 };
 
 #[derive(Clone)]
@@ -117,7 +117,7 @@ fn setup(
         root,
         "0123456789abcdef0123456789abcdef",
         "fixture-user",
-        CacheKey::new([4; 32]),
+        &AccountKey::from_bytes([4; 32]),
         CacheLimits::default(),
     )
     .unwrap();

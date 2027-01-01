@@ -1,5 +1,5 @@
 use super::*;
-use ubaa_core::facade::{CacheKey, CacheLimits, CachePayload, OfflineCache};
+use ubaa_core::facade::{AccountKey, CacheLimits, CachePayload, OfflineCache};
 
 fn cached_client(
     root: &std::path::Path,
@@ -42,7 +42,7 @@ fn judge_summary_cache_keeps_expired_scope_and_persists_across_reopen() {
         &root,
         "0123456789abcdef0123456789abcdef",
         "fixture-user",
-        CacheKey::new([9; 32]),
+        &AccountKey::from_bytes([9; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -64,7 +64,7 @@ fn judge_summary_cache_keeps_expired_scope_and_persists_across_reopen() {
         &root,
         "0123456789abcdef0123456789abcdef",
         "fixture-user",
-        CacheKey::new([9; 32]),
+        &AccountKey::from_bytes([9; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -116,7 +116,7 @@ fn 希冀读取期间退出后拒绝迟到写回与事件() {
         &root,
         "0123456789abcdef0123456789abcdef",
         "fixture-user",
-        CacheKey::new([9; 32]),
+        &AccountKey::from_bytes([9; 32]),
         CacheLimits::default(),
     )
     .unwrap();

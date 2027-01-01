@@ -10,7 +10,7 @@ use ubaa_core::facade::testing::{
     from_webvpn_url, with_routing_in_config_directory, zero_byte_connect_error,
 };
 use ubaa_core::facade::{
-    CacheKey, CacheLimits, ConnectionMode, ErrorCode, ErrorKind, NetworkState, OfflineCache,
+    AccountKey, CacheLimits, ConnectionMode, ErrorCode, ErrorKind, NetworkState, OfflineCache,
     Result, UbaaClient, UbaaError,
 };
 
@@ -553,7 +553,7 @@ pub fn open_bound_cache(root: &std::path::Path, client: &UbaaClient) -> OfflineC
         root,
         CACHE_ACCOUNT,
         ACCOUNT,
-        CacheKey::new([4; 32]),
+        &AccountKey::from_bytes([4; 32]),
         CacheLimits::default(),
     )
     .unwrap();

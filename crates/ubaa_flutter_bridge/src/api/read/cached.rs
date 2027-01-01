@@ -246,6 +246,29 @@ impl BridgeClient {
         )))
     }
 
+    pub(super) async fn cached_hangzhou_orders(
+        &self,
+        size: i32,
+    ) -> Result<Option<(CgyyOrdersPage, BridgeReadMeta)>, BridgeError> {
+        let Some((orders, meta)) = self
+            .cached(CacheQuery::HangzhouCgyyOrders, |payload| match payload {
+                CachePayload::HangzhouCgyyOrders(data) => Some(data),
+                _ => None,
+            })
+            .await?
+        else {
+            return Ok(None);
+        };
+        Ok(Some((
+            CgyyOrdersPage::hangzhou(
+                orders.into_iter().map(cached_order).collect(),
+                size,
+                meta.complete,
+            ),
+            meta,
+        )))
+    }
+
     pub async fn spoc_assignments(
         &self,
         term_override: Option<String>,
