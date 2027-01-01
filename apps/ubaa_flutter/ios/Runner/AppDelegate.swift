@@ -10,6 +10,7 @@ import UserNotifications
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
+    BackgroundPollManager.shared.register()
     ensurePrivateConfigDirectory()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }

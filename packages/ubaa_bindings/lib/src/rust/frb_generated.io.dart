@@ -1495,6 +1495,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeCacheUsage dco_decode_bridge_cache_usage(dynamic raw);
 
   @protected
+  BridgeCachedDormitoryMeter dco_decode_bridge_cached_dormitory_meter(
+    dynamic raw,
+  );
+
+  @protected
   BridgeCampusAmountMetric dco_decode_bridge_campus_amount_metric(dynamic raw);
 
   @protected
@@ -2305,6 +2310,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<BridgeBhpanSearchHit> dco_decode_list_bridge_bhpan_search_hit(
     dynamic raw,
   );
+
+  @protected
+  List<BridgeCachedDormitoryMeter>
+  dco_decode_list_bridge_cached_dormitory_meter(dynamic raw);
 
   @protected
   List<BridgeCaptchaAnswer> dco_decode_list_bridge_captcha_answer(dynamic raw);
@@ -5643,6 +5652,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeCacheUsage sse_decode_bridge_cache_usage(SseDeserializer deserializer);
 
   @protected
+  BridgeCachedDormitoryMeter sse_decode_bridge_cached_dormitory_meter(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeCampusAmountMetric sse_decode_bridge_campus_amount_metric(
     SseDeserializer deserializer,
   );
@@ -6655,6 +6669,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<BridgeBhpanSearchHit> sse_decode_list_bridge_bhpan_search_hit(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<BridgeCachedDormitoryMeter>
+  sse_decode_list_bridge_cached_dormitory_meter(SseDeserializer deserializer);
 
   @protected
   List<BridgeCaptchaAnswer> sse_decode_list_bridge_captcha_answer(
@@ -10799,6 +10817,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_cached_dormitory_meter(
+    BridgeCachedDormitoryMeter self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_campus_amount_metric(
     BridgeCampusAmountMetric self,
     SseSerializer serializer,
@@ -12118,6 +12142,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_bridge_bhpan_search_hit(
     List<BridgeBhpanSearchHit> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_bridge_cached_dormitory_meter(
+    List<BridgeCachedDormitoryMeter> self,
     SseSerializer serializer,
   );
 

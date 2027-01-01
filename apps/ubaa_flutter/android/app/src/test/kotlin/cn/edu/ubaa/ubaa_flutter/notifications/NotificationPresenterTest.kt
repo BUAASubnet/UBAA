@@ -53,7 +53,7 @@ class NotificationPresenterTest {
         assertEquals(true, granted["supported"])
         assertEquals(true, granted["canScheduleLocal"])
         assertEquals(true, granted["supportsAgentReminder"])
-        assertEquals(false, granted["supportsBackgroundPoll"])
+        assertEquals(true, granted["supportsBackgroundPoll"])
         assertEquals("granted", granted["permissionStatus"])
 
         val notDetermined = NotificationsChannel.capabilities(notificationsEnabled = false, sdkInt = 33, asked = false)
@@ -143,5 +143,43 @@ class NotificationPresenterTest {
         )
         store.write(JSONObject("""{"accountId":"乙","items":[]}"""))
         assertEquals("乙", store.read()!!.getString("accountId"))
+    }
+
+    @Test fun 渠道关闭或缺失时拒绝展示通知不误确认() {
+        assertFalse(
+            NotificationPresenter.canShowInChannel(
+                notificationsEnabled = false,
+                sdkInt = 34,
+                channelImportance = NotificationManager.IMPORTANCE_DEFAULT,
+            ),
+        )
+        assertFalse(
+            NotificationPresenter.canShowInChannel(
+                notificationsEnabled = true,
+                sdkInt = 26,
+                channelImportance = null,
+            ),
+        )
+        assertFalse(
+            NotificationPresenter.canShowInChannel(
+                notificationsEnabled = true,
+                sdkInt = 34,
+                channelImportance = NotificationManager.IMPORTANCE_NONE,
+            ),
+        )
+        assertTrue(
+            NotificationPresenter.canShowInChannel(
+                notificationsEnabled = true,
+                sdkInt = 34,
+                channelImportance = NotificationManager.IMPORTANCE_DEFAULT,
+            ),
+        )
+        assertTrue(
+            NotificationPresenter.canShowInChannel(
+                notificationsEnabled = true,
+                sdkInt = 25,
+                channelImportance = null,
+            ),
+        )
     }
 }

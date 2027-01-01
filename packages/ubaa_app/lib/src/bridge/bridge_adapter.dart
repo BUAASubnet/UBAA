@@ -330,6 +330,8 @@ abstract interface class BridgeSessionClient {
 
   Future<ReadResult<DormitorySnapshot>> fetchDormitorySnapshot();
 
+  Future<List<BridgeCachedDormitoryMeter>> readCachedDormitoryMeters();
+
   Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,
   });
@@ -464,6 +466,10 @@ abstract interface class BridgeAdapter {
     BridgeAppService? appService,
   });
   Future<void> clearAccountData({
+    required String configDir,
+    required String accountId,
+  });
+  Future<void> revokeNotificationStorage({
     required String configDir,
     required String accountId,
   });

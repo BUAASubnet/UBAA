@@ -20,6 +20,7 @@ pub mod facade;
 mod features;
 mod internal;
 mod logging;
+pub mod notifications;
 mod ports;
 mod repository;
 mod routing;

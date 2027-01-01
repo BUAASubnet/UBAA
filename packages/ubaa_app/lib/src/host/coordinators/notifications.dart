@@ -1,9 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart'
     show Listenable, ValueListenable, ValueNotifier;
 import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show BridgeCachedDormitoryMeter, MeterKind;
+
+typedef _GrantBuildResult = ({Map<String, Object?>? grant, bool readFailed});
 
 /// 本地定时提醒排期与通知设置协调器。
 ///
@@ -51,6 +58,10 @@ final class NotificationCoordinator {
          session.store.bykcChosen,
          session.store.cgyyOrders,
          session.store.reminderDynamicRevision,
+       ]),
+       _backgroundSources = Listenable.merge([
+         session.current.backgroundGrantRevision,
+         session.store.dormitoryBindingRevision,
        ]) {
     final initialSettings = _ephemeral
         ? const NotificationSettings()
@@ -73,9 +84,13 @@ final class NotificationCoordinator {
     _session.accountScope.addListener(_onYgdkOrScopeChanged);
     if (_gateway != null) {
       _sources.addListener(_onDataChanged);
+      _backgroundSources.addListener(_onBackgroundSourceChanged);
+      _auth.accounts.onMailSecretChanged = _onBackgroundSourceChanged;
     }
     unawaited(_initialize());
   }
+
+  static const int defaultBackgroundPollIntervalMinutes = 30;
 
   final AppSession _session;
   final AuthenticatedSession _auth;
@@ -89,6 +104,7 @@ final class NotificationCoordinator {
   final int _maxPending;
   final Duration _debounce;
   final Listenable _sources;
+  final Listenable _backgroundSources;
 
   late final ValueNotifier<NotificationState> _state;
   final ValueNotifier<SystemCalendarReminderPolicy> _calendarReminderPolicy =
@@ -101,8 +117,18 @@ final class NotificationCoordinator {
   bool _initialized = false;
   bool _syncing = false;
   bool _pendingSync = false;
+  Future<void>? _bgLoop;
+  int _bgRequestSeq = 0;
+  int _bgCompletedSeq = 0;
+  bool _pendingBgForceRevoke = false;
+  bool _pendingBgClearForeignActive = false;
+  Completer<void>? _bgWaiter;
+  bool _backgroundGrantActive = false;
+  bool _backgroundGrantReconciled = false;
+  String? _lastBackgroundGrantSignature;
   bool _disposed = false;
   int _syncToken = 0;
+  int _settingsToken = 0;
   int? _sessionNotificationEpoch;
 
   bool get _active => !_disposed && !_isDisposed() && _auth.isActive;
@@ -132,14 +158,25 @@ final class NotificationCoordinator {
     if (_disposed) return;
     _disposed = true;
     _syncToken++;
+    _settingsToken++;
     _debounceTimer?.cancel();
     _debounceTimer = null;
+    final waiter = _bgWaiter;
+    _bgWaiter = null;
+    waiter?.complete();
     _calendarState?.removeListener(_onCalendarStateChanged);
     _calendarState = null;
     _ygdkReminder.removeListener(_onYgdkOrScopeChanged);
     _session.accountScope.removeListener(_onYgdkOrScopeChanged);
     if (_gateway != null) {
       _sources.removeListener(_onDataChanged);
+      _backgroundSources.removeListener(_onBackgroundSourceChanged);
+      if (identical(
+        _auth.accounts.onMailSecretChanged,
+        _onBackgroundSourceChanged,
+      )) {
+        _auth.accounts.onMailSecretChanged = null;
+      }
     }
     _calendarReminderPolicy.dispose();
     _state.dispose();
@@ -196,8 +233,16 @@ final class NotificationCoordinator {
         clearError: true,
       ),
     );
-    if (settings.enabled && _gateway != null && !probeFailed) {
-      _scheduleResync();
+    if (_gateway != null && !probeFailed) {
+      if (settings.enabled) {
+        _scheduleResync();
+      }
+      if (capabilities.supportsBackgroundPoll) {
+        // 冷启动始终核销或对齐原生活跃授权，不依赖进程内 _backgroundGrantActive 初始值。
+        unawaited(
+          _syncBackgroundGrant(forceRevoke: true, clearForeignActive: true),
+        );
+      }
     }
   }
 
@@ -260,6 +305,23 @@ final class NotificationCoordinator {
     _scheduleResync();
   }
 
+  void _onBackgroundSourceChanged() {
+    if (!_active ||
+        !_initialized ||
+        _ephemeral ||
+        _gateway == null ||
+        !_state.value.capabilities.supportsBackgroundPoll) {
+      return;
+    }
+    if (!_state.value.settings.enabled) {
+      if (_backgroundGrantActive || !_backgroundGrantReconciled) {
+        unawaited(_syncBackgroundGrant(forceRevoke: true));
+      }
+      return;
+    }
+    unawaited(_syncBackgroundGrant(forceRevoke: true));
+  }
+
   void _scheduleResync() {
     if (!_active || _gateway == null) return;
     _debounceTimer?.cancel();
@@ -296,7 +358,11 @@ final class NotificationCoordinator {
       );
     }
     if (_state.value.settings.enabled) {
+      await _syncBackgroundGrant();
       await resync();
+    } else if (capabilities.supportsBackgroundPoll &&
+        (_backgroundGrantActive || !_backgroundGrantReconciled)) {
+      await _syncBackgroundGrant(forceRevoke: true, clearForeignActive: true);
     }
   }
 
@@ -327,6 +393,7 @@ final class NotificationCoordinator {
       ),
     );
     if (granted && _state.value.settings.enabled) {
+      await _syncBackgroundGrant();
       await resync();
     }
     return granted;
@@ -336,12 +403,13 @@ final class NotificationCoordinator {
     if (!_active || _ephemeral) return;
     _debounceTimer?.cancel();
     _debounceTimer = null;
-    final token = ++_syncToken;
+    final settingsToken = ++_settingsToken;
+    _syncToken++;
 
     if (!enabled) {
       final next = _state.value.settings.copyWith(enabled: false);
       await _persistSettings(next);
-      if (!_active || token != _syncToken) return;
+      if (!_active || settingsToken != _settingsToken) return;
       _updateState(
         _state.value.copyWith(
           settings: next,
@@ -351,6 +419,7 @@ final class NotificationCoordinator {
         ),
       );
       if (_gateway case final gateway?) {
+        await _syncBackgroundGrant(forceRevoke: true);
         try {
           await gateway.cancelAll();
         } on Object catch (error, stack) {
@@ -379,10 +448,10 @@ final class NotificationCoordinator {
           // 权限请求失败时仍保存开关并刷新最新能力态。
         }
       }
-      if (!_active || token != _syncToken) return;
+      if (!_active || settingsToken != _settingsToken) return;
       final next = _state.value.settings.copyWith(enabled: true);
       await _persistSettings(next);
-      if (!_active || token != _syncToken) return;
+      if (!_active || settingsToken != _settingsToken) return;
       _updateState(
         _state.value.copyWith(
           settings: next,
@@ -392,6 +461,7 @@ final class NotificationCoordinator {
           clearError: true,
         ),
       );
+      await _syncBackgroundGrant();
       await resync();
     }
   }
@@ -400,13 +470,18 @@ final class NotificationCoordinator {
     if (!_active || _ephemeral) return;
     _debounceTimer?.cancel();
     _debounceTimer = null;
-    final token = ++_syncToken;
+    final settingsToken = ++_settingsToken;
+    _syncToken++;
     await _persistSettings(next);
-    if (!_active || token != _syncToken) return;
+    if (!_active || settingsToken != _settingsToken) return;
     _updateState(_state.value.copyWith(settings: next, clearError: true));
     if (next.enabled) {
+      await _syncBackgroundGrant(
+        forceRevoke: !next.mailEnabled && !next.dormitoryEnabled,
+      );
       await resync();
     } else if (_gateway case final gateway?) {
+      await _syncBackgroundGrant(forceRevoke: true);
       try {
         await gateway.cancelAll();
       } on Object {
@@ -421,6 +496,7 @@ final class NotificationCoordinator {
     await _setYgdkReminderEnabled(enabled);
     if (!_active) return;
     if (_state.value.settings.enabled) {
+      await _syncBackgroundGrant();
       await resync();
     }
   }
@@ -602,5 +678,285 @@ final class NotificationCoordinator {
         }
       }
     }
+  }
+
+  /// 同步或撤销原生后台轮询授权包（Stage 6A/6B `NotificationGrant` 契约，SSO 阶段 8 启用）。
+  Future<void> _syncBackgroundGrant({
+    bool forceRevoke = false,
+    bool clearForeignActive = false,
+  }) async {
+    final gateway = _gateway;
+    if (gateway == null ||
+        _ephemeral ||
+        !_active ||
+        !_initialized ||
+        !_state.value.capabilities.supportsBackgroundPoll) {
+      return;
+    }
+    final targetSeq = ++_bgRequestSeq;
+    _pendingBgForceRevoke = _pendingBgForceRevoke || forceRevoke;
+    _pendingBgClearForeignActive =
+        _pendingBgClearForeignActive || clearForeignActive;
+    _bgLoop ??= _drainBackgroundGrantLoop(gateway);
+    while (_bgCompletedSeq < targetSeq && _active) {
+      final waiter = _bgWaiter ??= Completer<void>();
+      await waiter.future;
+    }
+  }
+
+  Future<void> _drainBackgroundGrantLoop(NotificationGateway gateway) async {
+    try {
+      while (_active && _bgCompletedSeq < _bgRequestSeq) {
+        final batchSeq = _bgRequestSeq;
+        final forceRevoke = _pendingBgForceRevoke;
+        final clearForeignActive = _pendingBgClearForeignActive;
+        _pendingBgForceRevoke = false;
+        _pendingBgClearForeignActive = false;
+        try {
+          await _syncBackgroundGrantOnce(
+            gateway,
+            batchSeq: batchSeq,
+            forceRevoke: forceRevoke,
+            clearForeignActive: clearForeignActive,
+          );
+        } on Object catch (error, stack) {
+          if (_active) {
+            _auth.diagnostics.capture(
+              DiagnosticOperation.agenda,
+              error,
+              stack,
+              background: true,
+            );
+          }
+        }
+        _bgCompletedSeq = batchSeq;
+        final waiter = _bgWaiter;
+        _bgWaiter = null;
+        waiter?.complete();
+      }
+    } finally {
+      _bgLoop = null;
+      final waiter = _bgWaiter;
+      _bgWaiter = null;
+      waiter?.complete();
+    }
+  }
+
+  Future<void> _syncBackgroundGrantOnce(
+    NotificationGateway gateway, {
+    required int batchSeq,
+    required bool forceRevoke,
+    required bool clearForeignActive,
+  }) async {
+    final settings = _state.value.settings;
+    final wantsBackground =
+        settings.enabled && (settings.mailEnabled || settings.dormitoryEnabled);
+    final shouldRevoke =
+        _backgroundGrantActive || forceRevoke || !_backgroundGrantReconciled;
+    if (!wantsBackground) {
+      if (shouldRevoke) {
+        await _revokeBackgroundGrant(
+          gateway,
+          clearForeignActive: clearForeignActive,
+        );
+      }
+      return;
+    }
+
+    final mailResult = settings.mailEnabled
+        ? await _buildMailPollGrant()
+        : (grant: null, readFailed: false);
+    if (!_active ||
+        _state.value.settings != settings ||
+        _bgRequestSeq != batchSeq) {
+      return;
+    }
+    final dormitoryResult = settings.dormitoryEnabled
+        ? await _buildDormitoryPollGrant(settings.dormitoryLowThreshold)
+        : (grant: null, readFailed: false);
+    if (!_active ||
+        _state.value.settings != settings ||
+        _bgRequestSeq != batchSeq) {
+      return;
+    }
+
+    // 安全存储或缓存临时读取失败时，保留既有后台授权与通知库，绝不误执行完整撤销。
+    if (mailResult.readFailed || dormitoryResult.readFailed) {
+      _lastBackgroundGrantSignature = null;
+      return;
+    }
+
+    final mailGrant = mailResult.grant;
+    final dormitoryGrant = dormitoryResult.grant;
+    if (mailGrant == null && dormitoryGrant == null) {
+      if (shouldRevoke) {
+        await _revokeBackgroundGrant(
+          gateway,
+          clearForeignActive: clearForeignActive,
+        );
+      }
+      return;
+    }
+
+    final dbKey = await _auth.trackWrite(
+      _auth.accounts.secrets.readOrCreateNotificationKeyBase64(),
+    );
+    if (!_active ||
+        _state.value.settings != settings ||
+        _bgRequestSeq != batchSeq) {
+      return;
+    }
+
+    final canonical = <String, Object?>{
+      'version': 1,
+      'account_id': _auth.account.id,
+      'notifications_db_key': dbKey,
+      'hide_details_on_lock_screen': settings.hideDetailsOnLockScreen,
+      'dnd_enabled': settings.dndEnabled,
+      'dnd_start_minutes': settings.dndStartMinutes,
+      'dnd_end_minutes': settings.dndEndMinutes,
+      'mail': mailGrant,
+      'dormitory': dormitoryGrant,
+      'sso': null,
+    };
+    // 仅在内存中保存 SHA-256 去重摘要，避免长期保留明文密码与数据库密钥副本。
+    final signature = sha256
+        .convert(utf8.encode(jsonEncode(canonical)))
+        .toString();
+    if (_backgroundGrantActive && _lastBackgroundGrantSignature == signature) {
+      return;
+    }
+
+    // 后台授权代次独立存储于 notifications.grant_generation，不污染本地提醒会话代次。
+    final generation = await _auth.accounts.bumpBackgroundGrantGeneration();
+    if (!_active ||
+        _state.value.settings != settings ||
+        _bgRequestSeq != batchSeq) {
+      return;
+    }
+
+    final payload = <String, Object?>{
+      'version': 1,
+      'account_id': _auth.account.id,
+      'grant_generation': generation,
+      'notifications_db_key': dbKey,
+      'hide_details_on_lock_screen': settings.hideDetailsOnLockScreen,
+      'dnd_enabled': settings.dndEnabled,
+      'dnd_start_minutes': settings.dndStartMinutes,
+      'dnd_end_minutes': settings.dndEndMinutes,
+      'mail': mailGrant,
+      'dormitory': dormitoryGrant,
+      'sso': null,
+    };
+    final scheduled = await gateway.syncBackgroundGrant(
+      accountId: _auth.account.id,
+      configDir: _session.configDir,
+      grantJson: jsonEncode(payload),
+      enabled: true,
+      intervalMinutes: defaultBackgroundPollIntervalMinutes,
+    );
+    if (!_active) return;
+    _backgroundGrantActive = true;
+    _backgroundGrantReconciled = true;
+    // 原生任务调度未成功时不缓存去重摘要，以便下次恢复前台自动补齐调度。
+    _lastBackgroundGrantSignature = scheduled ? signature : null;
+  }
+
+  Future<void> _revokeBackgroundGrant(
+    NotificationGateway gateway, {
+    bool clearForeignActive = false,
+  }) async {
+    await gateway.revokeBackgroundGrant(
+      accountId: _auth.account.id,
+      configDir: _session.configDir,
+      clearForeignActive: clearForeignActive,
+    );
+    try {
+      await _auth.accounts.clearNotificationKey(_auth.account.id);
+    } on Object {
+      // 密钥轮换清理失败不阻断撤销状态更新。
+    }
+    _backgroundGrantActive = false;
+    _backgroundGrantReconciled = true;
+    _lastBackgroundGrantSignature = null;
+  }
+
+  Future<_GrantBuildResult> _buildMailPollGrant() async {
+    final store = _auth.mailCredentials;
+    if (store == null) return (grant: null, readFailed: false);
+    final MailCredential? cred;
+    try {
+      cred = await store.readMail();
+    } on Object {
+      return (grant: null, readFailed: true);
+    }
+    if (cred == null || !_active) return (grant: null, readFailed: false);
+    final int dbEpoch;
+    try {
+      dbEpoch = await _auth.accounts.mailBindingEpoch();
+    } on Object {
+      return (grant: null, readFailed: true);
+    }
+    final coreEpoch = _auth.activeMailBindingEpoch ?? 0;
+    final effectiveEpoch = dbEpoch > coreEpoch
+        ? dbEpoch
+        : (coreEpoch > 0 ? coreEpoch : 1);
+    final selfAddresses = <String>[cred.email, ...cred.aliases];
+    return (
+      grant: <String, Object?>{
+        'email': cred.email,
+        'password': cred.password,
+        'self_addresses': selfAddresses,
+        'mail_binding_epoch': effectiveEpoch,
+        'enabled': true,
+      },
+      readFailed: false,
+    );
+  }
+
+  Future<_GrantBuildResult> _buildDormitoryPollGrant(
+    double lowThresholdKwh,
+  ) async {
+    final List<BridgeCachedDormitoryMeter> meters;
+    try {
+      meters = await _auth.client.readCachedDormitoryMeters();
+    } on Object {
+      return (grant: null, readFailed: true);
+    }
+    if (meters.isEmpty || !_active) return (grant: null, readFailed: false);
+    final byKind = <MeterKind, BridgeCachedDormitoryMeter>{};
+    final seenMeterIds = <(String, int)>{};
+    for (final meter in meters) {
+      if (meter.id <= 0 || meter.address.trim().isEmpty) continue;
+      if (byKind.containsKey(meter.kind)) continue;
+      if (!seenMeterIds.add((meter.source, meter.id))) continue;
+      byKind[meter.kind] = meter;
+    }
+    if (byKind.isEmpty) return (grant: null, readFailed: false);
+    final selected = byKind.values.toList()
+      ..sort((a, b) => a.kind.index.compareTo(b.kind.index));
+    final boundAtEpochMs = selected
+        .map((m) => m.boundAtEpochMs)
+        .reduce(math.min);
+    return (
+      grant: <String, Object?>{
+        'bindings': [
+          for (final meter in selected)
+            <String, Object?>{
+              'source': meter.source,
+              'id': meter.id,
+              'kind': switch (meter.kind) {
+                MeterKind.airConditioning => 'air_conditioning',
+                MeterKind.lighting => 'lighting',
+              },
+              'address': meter.address,
+            },
+        ],
+        'low_threshold_kwh': lowThresholdKwh,
+        'bound_at_epoch_ms': boundAtEpochMs,
+        'enabled': true,
+      },
+      readFailed: false,
+    );
   }
 }

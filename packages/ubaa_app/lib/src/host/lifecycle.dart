@@ -156,6 +156,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     bridge: bridge,
     localAccountStore: _accounts,
     cleanupNotifications: _cleanupNotifications,
+    reconcileStaleNotifications: _reconcileStaleNotifications,
     appService: appService,
   );
 
@@ -257,9 +258,44 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _cleanupNotifications(String accountId) async {
-    if (_notifications case final gateway?) {
+  Future<void> _reconcileStaleNotifications() async {
+    final gateway = _notifications;
+    if (gateway == null) return;
+    try {
+      await gateway.revokeBackgroundGrant(
+        accountId: '',
+        configDir: _session.configDir,
+        clearForeignActive: true,
+      );
+    } on Object {
+      // 尽力清理冷启动残留的原生活跃后台授权。
+    }
+    try {
       await gateway.cancelAll();
+    } on Object {
+      // 尽力清理残留本地提醒。
+    }
+  }
+
+  Future<void> _cleanupNotifications(String accountId) async {
+    final gateway = _notifications;
+    if (gateway == null) return;
+    (Object, StackTrace)? failure;
+    try {
+      await gateway.revokeBackgroundGrant(
+        accountId: accountId,
+        configDir: _session.configDir,
+      );
+    } on Object catch (error, stack) {
+      failure ??= (error, stack);
+    }
+    try {
+      await gateway.cancelAll();
+    } on Object catch (error, stack) {
+      failure ??= (error, stack);
+    }
+    if (failure case (final error, final stack)) {
+      Error.throwWithStackTrace(error, stack);
     }
   }
 

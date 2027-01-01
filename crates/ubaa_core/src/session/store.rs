@@ -2,9 +2,8 @@
 use super::{
     SessionSnapshot,
     file_safety::{
-        open_existing_session_file, prevent_symlink_following, replace_private_file,
-        restrict_file_creation, restrict_open_file, session_error, sync_directory,
-        validate_directory, validate_open_regular_file, validate_regular_file,
+        open_existing_session_file, replace_private_file, restrict_open_file, session_error,
+        sync_directory, validate_directory, validate_regular_file,
     },
 };
 use crate::{
@@ -13,11 +12,10 @@ use crate::{
     error::{Result, UbaaError},
 };
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::Read,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
 };
 use zeroize::Zeroizing;
 
@@ -80,8 +78,6 @@ impl SessionStore for MemorySessionStore {
 }
 
 const LIMIT: u64 = 4 * 1024 * 1024;
-const LOCK_WAIT_BUDGET: Duration = Duration::from_secs(2);
-const LOCK_WAIT_STEP: Duration = Duration::from_millis(10);
 static FILE_WRITE: Mutex<()> = Mutex::new(());
 
 pub(super) enum LoadedSession {
@@ -147,35 +143,7 @@ impl EncryptedFileSessionStore {
         let Some(path) = &self.process_lock else {
             return Ok(None);
         };
-        let mut options = OpenOptions::new();
-        options.read(true).write(true).create(true).truncate(false);
-        restrict_file_creation(&mut options);
-        prevent_symlink_following(&mut options);
-        let file = options
-            .open(path)
-            .map_err(|_| session_error("无法打开跨进程锁"))?;
-        validate_open_regular_file(&file, "lock path is not a regular file", "无法检查跨进程锁")?;
-        restrict_open_file(&file, "无法限制跨进程锁权限")?;
-        let start = Instant::now();
-        loop {
-            crate::facade::operation_control::check()?;
-            let attempt = if shared {
-                file.try_lock_shared()
-            } else {
-                file.try_lock()
-            };
-            match attempt {
-                Ok(()) => {
-                    crate::facade::operation_control::check()?;
-                    return Ok(Some(file));
-                }
-                Err(fs::TryLockError::WouldBlock) if start.elapsed() < LOCK_WAIT_BUDGET => {
-                    std::thread::sleep(LOCK_WAIT_STEP);
-                }
-                Err(fs::TryLockError::WouldBlock) => return Err(UbaaError::resource_busy()),
-                Err(fs::TryLockError::Error(_)) => return Err(session_error("无法锁定会话")),
-            }
-        }
+        super::file_safety::lock_private_file(path, shared).map(Some)
     }
     /// 忘记密钥或密文损坏时仍可注销。CLI 在保险库事务内调用。
     /// # Errors

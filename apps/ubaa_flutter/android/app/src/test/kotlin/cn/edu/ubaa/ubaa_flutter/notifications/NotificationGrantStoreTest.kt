@@ -1,15 +1,21 @@
 package cn.edu.ubaa.ubaa_flutter.notifications
 
+import java.io.File
 import javax.crypto.AEADBadTagException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class NotificationGrantStoreTest {
+    @get:Rule val folder = TemporaryFolder()
+
     private fun randomKey(): SecretKey =
         KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 
@@ -64,5 +70,20 @@ class NotificationGrantStoreTest {
                 NotificationGrantStore.keyAlias(bad)
             }
         }
+    }
+
+    @Test
+    fun readSealedSha256HexMatchesExactSealedBytesAndHandlesMissingFile() {
+        val store = NotificationGrantStore()
+        val file = File(folder.root, "accounts/0123abcd/notification-grant.enc")
+        assertNull(store.readSealedSha256Hex(file))
+
+        file.parentFile!!.mkdirs()
+        val sealed = "sealed".toByteArray(Charsets.UTF_8)
+        file.writeBytes(sealed)
+        // SHA-256("sealed") = c9d0036bed6744bcdf692fc980d8717d7e5f5a4f4e8266b4a84982602fb1cd09
+        val expected = "c9d0036bed6744bcdf692fc980d8717d7e5f5a4f4e8266b4a84982602fb1cd09"
+        assertEquals(expected, NotificationGrantStore.sha256Hex(sealed))
+        assertEquals(expected, store.readSealedSha256Hex(file))
     }
 }

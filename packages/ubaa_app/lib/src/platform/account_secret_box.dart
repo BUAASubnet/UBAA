@@ -141,13 +141,25 @@ final class AccountSecretBox {
     : accountId =
           accounts.activeAccountId ?? (throw const LocalAccountConflict()),
       sessionEpoch = accounts.sessionEpoch;
-  Future<void> _pending = Future.value();
+  Future<void>? _pending;
+  bool get hasPending => _pending != null;
+  Future<void> drainPending() => _pending ?? Future<void>.value();
   Future<T> _edit<T>(Future<T> Function() action) {
-    final next = _pending.then((_) {
-      check();
-      return action();
+    final prev = _pending;
+    final Future<T> next = prev == null
+        ? Future<T>.sync(() {
+            check();
+            return action();
+          })
+        : prev.then((_) {
+            check();
+            return action();
+          });
+    late final Future<void> tail;
+    tail = next.then<void>((_) {}, onError: (Object _) {}).whenComplete(() {
+      if (identical(_pending, tail)) _pending = null;
     });
-    _pending = next.then<void>((_) {}, onError: (Object _) {});
+    _pending = tail;
     return next;
   }
 
@@ -214,10 +226,41 @@ final class AccountSecretBox {
       'ai_keys',
       'sync_rvk',
       'account_key',
+      'notif_key',
     ]) {
       await storage.delete('$name.$id');
     }
   }
+
+  static Future<void> deleteNotificationKey(SecureStorage storage, String id) =>
+      storage.delete('notif_key.$id');
+
+  Future<String> readOrCreateNotificationKeyBase64() => _edit(() async {
+    check();
+    final existing = await _storage.read('notif_key.$accountId');
+    check();
+    if (existing != null) {
+      try {
+        if (base64Decode(existing).length == 32) return existing;
+      } on FormatException {
+        // 损坏密钥将在下方重新生成。
+      }
+    }
+    final random = Random.secure();
+    final created = base64Encode(
+      List<int>.generate(32, (_) => random.nextInt(256)),
+    );
+    check();
+    await _storage.write('notif_key.$accountId', created);
+    check();
+    return created;
+  });
+
+  Future<void> clearNotificationKey() => _edit(() async {
+    check();
+    await _storage.delete('notif_key.$accountId');
+    check();
+  });
 
   static Future<Uint8List> readKey(SecureStorage storage, String id) async {
     final raw = await storage.read('account_key.$id');
@@ -279,6 +322,7 @@ final class AccountSecretBox {
   Future<void> _saveMail(
     MailCredential credential, {
     bool notify = true,
+    bool notifyListeners = true,
   }) async {
     check();
     credential._validate();
@@ -292,9 +336,13 @@ final class AccountSecretBox {
       domain: ValueDomain.privatePreferences,
     );
     if (notify) await _notify('mail_password', true);
+    if (notifyListeners) accounts.onMailSecretChanged?.call();
   }
 
-  Future<void> _clearMail({bool notify = true}) async {
+  Future<void> _clearMail({
+    bool notify = true,
+    bool notifyListeners = true,
+  }) async {
     check();
     await _storage.delete('mail_cred.$accountId');
     check();
@@ -304,6 +352,7 @@ final class AccountSecretBox {
       domain: ValueDomain.privatePreferences,
     );
     if (notify) await _notify('mail_password', false);
+    if (notifyListeners) accounts.onMailSecretChanged?.call();
   }
 
   Future<void> saveMail(MailCredential credential, {bool notify = true}) =>
@@ -317,6 +366,7 @@ final class AccountSecretBox {
       _normalizeAliases(aliases, mail.email),
       domain: ValueDomain.privatePreferences,
     );
+    accounts.onMailSecretChanged?.call();
   });
 
   Future<String?> encodeForSync() async {
@@ -324,27 +374,30 @@ final class AccountSecretBox {
     return mail == null ? null : jsonEncode(mail._encode()..remove('aliases'));
   }
 
-  Future<MailCredential> restoreFromSync(String raw, {List<String>? aliases}) =>
-      _edit(() async {
-        final Object? decoded;
-        try {
-          decoded = jsonDecode(raw);
-        } on FormatException {
-          throw const SecureMaterialDataException();
-        }
-        final data = MailCredential._decode(decoded);
-        final existing = await _readMail();
-        final merged = MailCredential(
-          email: data.email,
-          password: data.password,
-          aliases: aliases ?? existing?.aliases ?? const [],
-        );
-        await _saveMail(merged, notify: false);
-        return merged;
-      });
+  Future<MailCredential> restoreFromSync(
+    String raw, {
+    List<String>? aliases,
+    bool notifyListeners = true,
+  }) => _edit(() async {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException {
+      throw const SecureMaterialDataException();
+    }
+    final data = MailCredential._decode(decoded);
+    final existing = await _readMail();
+    final merged = MailCredential(
+      email: data.email,
+      password: data.password,
+      aliases: aliases ?? existing?.aliases ?? const [],
+    );
+    await _saveMail(merged, notify: false, notifyListeners: notifyListeners);
+    return merged;
+  });
 
-  Future<void> clearMail({bool notify = true}) =>
-      _edit(() => _clearMail(notify: notify));
+  Future<void> clearMail({bool notify = true, bool notifyListeners = true}) =>
+      _edit(() => _clearMail(notify: notify, notifyListeners: notifyListeners));
 
   /// 仅当当前持久化的邮箱凭据仍与失效凭据一致（或未指定期望值）时清除，
   /// 避免旧代次认证失败误删云端刚拉取的新密码并推送破坏性墓碑。

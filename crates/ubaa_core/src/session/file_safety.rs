@@ -4,12 +4,47 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 
 const MAX_TEMP_FILE_ATTEMPTS: usize = 128;
 static NEXT_TEMP_FILE: AtomicU64 = AtomicU64::new(0);
+
+const LOCK_WAIT_BUDGET: Duration = Duration::from_secs(2);
+const LOCK_WAIT_STEP: Duration = Duration::from_millis(10);
+
+pub(crate) fn lock_private_file(path: &Path, shared: bool) -> Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    restrict_file_creation(&mut options);
+    prevent_symlink_following(&mut options);
+    let file = options
+        .open(path)
+        .map_err(|_| session_error("无法打开跨进程锁"))?;
+    validate_open_regular_file(&file, "锁文件不是普通文件", "无法检查跨进程锁")?;
+    restrict_open_file(&file, "无法限制跨进程锁权限")?;
+    let start = Instant::now();
+    loop {
+        crate::facade::operation_control::check()?;
+        let attempt = if shared {
+            file.try_lock_shared()
+        } else {
+            file.try_lock()
+        };
+        match attempt {
+            Ok(()) => {
+                crate::facade::operation_control::check()?;
+                return Ok(file);
+            }
+            Err(fs::TryLockError::WouldBlock) if start.elapsed() < LOCK_WAIT_BUDGET => {
+                std::thread::sleep(LOCK_WAIT_STEP);
+            }
+            Err(fs::TryLockError::WouldBlock) => return Err(UbaaError::resource_busy()),
+            Err(fs::TryLockError::Error(_)) => return Err(session_error("无法取得跨进程锁")),
+        }
+    }
+}
 
 struct TemporaryFile {
     path: PathBuf,

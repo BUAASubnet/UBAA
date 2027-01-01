@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import cn.edu.ubaa.ubaa_flutter.MainActivity
 import cn.edu.ubaa.ubaa_flutter.widgets.APP_LAUNCH_LINK
@@ -43,12 +44,35 @@ internal object NotificationPresenter {
         return PendingIntent.getBroadcast(context, item.getInt("requestCode"), intent, FLAGS)
     }
 
-    fun showImmediate(context: Context, item: JSONObject) = synchronized(PendingReminderStore.LOCK) {
+    internal fun canShowInChannel(
+        notificationsEnabled: Boolean,
+        sdkInt: Int,
+        channelImportance: Int?,
+    ): Boolean {
+        if (!notificationsEnabled) return false
+        if (sdkInt < Build.VERSION_CODES.O) return true
+        return channelImportance != null && channelImportance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    fun showImmediate(context: Context, item: JSONObject): Boolean = synchronized(PendingReminderStore.LOCK) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        if (!manager.areNotificationsEnabled()) return@synchronized
+        if (!manager.areNotificationsEnabled()) return@synchronized false
         ChannelRegistry.register(manager)
         val id = item.getString("id")
         val channel = item.getString("channel")
+        val channelImportance = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.getNotificationChannel(channel)?.importance
+        } else {
+            null
+        }
+        if (!canShowInChannel(
+                notificationsEnabled = manager.areNotificationsEnabled(),
+                sdkInt = Build.VERSION.SDK_INT,
+                channelImportance = channelImportance,
+            )
+        ) {
+            return@synchronized false
+        }
         val active = manager.activeNotifications.mapNotNull { entry ->
             entry.tag?.let { it to entry.id }
         }.toMap()
@@ -71,6 +95,7 @@ internal object NotificationPresenter {
             notification.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         }
         manager.notify(id, code, notification.build())
+        true
     }
 
     private fun items(payload: JSONObject?): List<JSONObject> {

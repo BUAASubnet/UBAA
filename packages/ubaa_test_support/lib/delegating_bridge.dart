@@ -362,6 +362,10 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
       inner.fetchDormitorySnapshot();
 
   @override
+  Future<List<BridgeCachedDormitoryMeter>> readCachedDormitoryMeters() =>
+      inner.readCachedDormitoryMeters();
+
+  @override
   Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,
   }) => inner.projectHomeTodos(request: request);

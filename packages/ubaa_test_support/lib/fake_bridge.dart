@@ -122,8 +122,24 @@ final class FakeBridgeAdapter implements BridgeAdapter {
     clearedAccounts.add(accountId);
   }
 
+  @override
+  Future<void> revokeNotificationStorage({
+    required String configDir,
+    required String accountId,
+  }) async {
+    await onRevokeNotificationStorage?.call(configDir, accountId);
+    revokedNotificationAccounts.add((
+      configDir: configDir,
+      accountId: accountId,
+    ));
+  }
+
   Future<void> Function(String id)? onClearAccount;
+  Future<void> Function(String configDir, String accountId)?
+  onRevokeNotificationStorage;
   final clearedAccounts = <String>[];
+  final revokedNotificationAccounts =
+      <({String configDir, String accountId})>[];
   @override
   Future<BridgeSessionClient> open({
     required String configDir,
@@ -1339,6 +1355,17 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     ),
     resolvedRoute: ConnectionMode.direct,
   );
+
+  List<BridgeCachedDormitoryMeter> cachedDormitoryMeters = const [];
+  Object? cachedDormitoryMetersError;
+
+  @override
+  Future<List<BridgeCachedDormitoryMeter>> readCachedDormitoryMeters() async {
+    if (cachedDormitoryMetersError case final error?) {
+      throw error;
+    }
+    return List<BridgeCachedDormitoryMeter>.of(cachedDormitoryMeters);
+  }
 
   @override
   Future<CgyyLockDisplaySession> openCgyyLockDisplay() async =>

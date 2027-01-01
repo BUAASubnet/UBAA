@@ -37,7 +37,7 @@ internal class NotificationsChannel(private val activity: Activity, messenger: B
             },
             "canScheduleLocal" to true,
             "supportsAgentReminder" to true,
-            "supportsBackgroundPoll" to false,
+            "supportsBackgroundPoll" to true,
         )
     }
 
@@ -53,18 +53,52 @@ internal class NotificationsChannel(private val activity: Activity, messenger: B
                     ),
                 )
                 "requestPermission" -> requestPermission(result)
-                "syncLocalReminders", "showImmediate", "cancelAll" -> {
+                "syncLocalReminders", "showImmediate", "cancelAll",
+                "syncBackgroundGrant", "revokeBackgroundGrant" -> {
                     val method = call.method
                     val arguments = call.arguments as? Map<*, *>
                     NotificationPresenter.executor.execute {
                         try {
-                            if (method == "cancelAll") {
-                                NotificationPresenter.cancelAll(context)
-                            } else {
-                                val payload = JSONObject(arguments ?: error("缺少通知参数"))
-                                when (method) {
-                                    "syncLocalReminders" -> NotificationPresenter.syncLocalReminders(context, payload)
-                                    "showImmediate" -> NotificationPresenter.showImmediate(context, payload)
+                            when (method) {
+                                "cancelAll" -> NotificationPresenter.cancelAll(context)
+                                "syncLocalReminders" -> {
+                                    val payload = JSONObject(arguments ?: error("缺少通知参数"))
+                                    NotificationPresenter.syncLocalReminders(context, payload)
+                                }
+                                "showImmediate" -> {
+                                    val payload = JSONObject(arguments ?: error("缺少通知参数"))
+                                    NotificationPresenter.showImmediate(context, payload)
+                                }
+                                "syncBackgroundGrant" -> {
+                                    val args = arguments ?: error("缺少后台授权参数")
+                                    val accountId = args["accountId"] as? String ?: error("缺少账号标识")
+                                    val configDir = args["configDir"] as? String ?: error("缺少配置目录")
+                                    val grantJson = args["grantJson"] as? String ?: ""
+                                    val enabled = args["enabled"] as? Boolean ?: false
+                                    val intervalMinutes = (args["intervalMinutes"] as? Number)?.toInt()
+                                        ?: BackgroundPollScheduler.DEFAULT_INTERVAL_MINUTES
+                                    val scheduled = BackgroundPollScheduler.syncGrant(
+                                        context = context,
+                                        accountId = accountId,
+                                        configDir = configDir,
+                                        grantJsonBytes = grantJson.toByteArray(Charsets.UTF_8),
+                                        enabled = enabled,
+                                        intervalMinutes = intervalMinutes,
+                                    )
+                                    main.post { if (!disposed) result.success(scheduled) }
+                                    return@execute
+                                }
+                                "revokeBackgroundGrant" -> {
+                                    val args = arguments ?: error("缺少后台撤销参数")
+                                    val accountId = args["accountId"] as? String ?: error("缺少账号标识")
+                                    val configDir = args["configDir"] as? String ?: error("缺少配置目录")
+                                    val clearForeignActive = args["clearForeignActive"] as? Boolean ?: false
+                                    BackgroundPollScheduler.revokeGrant(
+                                        context = context,
+                                        accountId = accountId,
+                                        configDir = configDir,
+                                        clearForeignActive = clearForeignActive,
+                                    )
                                 }
                             }
                             main.post { if (!disposed) result.success(null) }

@@ -70,6 +70,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   }
 
   final mutationEpoch = ValueNotifier<int>(0);
+  final backgroundGrantRevision = ValueNotifier<int>(0);
   final featureMutations = <FeatureId, int>{};
   final scheduleImportProgress = ValueNotifier<ScheduleImportProgress?>(null);
   final evaluationSubmitProgress = ValueNotifier<EvaluationSubmitProgress?>(
@@ -189,6 +190,13 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     _mailCredentials = accounts.secrets;
   }
 
+  void markBackgroundGrantDirty() {
+    if (!isActive || _disposed) return;
+    backgroundGrantRevision.value++;
+  }
+
+  int? get activeMailBindingEpoch => _activeCoreMail?.bindingEpoch;
+
   void recordCoreMailBinding(
     MailBindingStatus status, {
     required String email,
@@ -200,10 +208,12 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
       email: email,
       password: password,
     );
+    markBackgroundGrantDirty();
   }
 
   void clearCoreMailBinding() {
     _activeCoreMail = null;
+    markBackgroundGrantDirty();
   }
 
   Future<void> _applyRemoteMailCredential(MailCredential? credential) async {
@@ -212,7 +222,10 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     try {
       if (credential == null) {
         await mailService.clearCredential();
-        if (isActive) _activeCoreMail = null;
+        if (isActive) {
+          _activeCoreMail = null;
+          markBackgroundGrantDirty();
+        }
       } else {
         final status = await mailService.setCredential(
           email: credential.email,
@@ -225,6 +238,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
             email: credential.email,
             password: credential.password,
           );
+          markBackgroundGrantDirty();
         }
       }
     } on Object {
@@ -233,7 +247,8 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   }
 
   /// 仅当失败发生在当前生效的 `bindingEpoch` 且本机存储仍为该旧密码时才清理，
-  /// 防止云端刚轮换的新密码被旧请求失败误删并推送墓碑。
+  /// 防止云端刚轮换的新密码被旧请求失败误删并推送墓碑；
+  /// 同时兼容 Core 在真实 IMAP `AUTHENTICATIONFAILED` 后先清空内存绑定并推进代次的时序。
   Future<void> clearStoredMailIfStale({int? failedBindingEpoch}) async {
     final store = _mailCredentials;
     final mailService = client.mail;
@@ -242,13 +257,20 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
       final current = await mailService.bindingStatus();
       if (!isActive || !identical(store, _mailCredentials)) return;
       if (failedBindingEpoch != null &&
-          (!current.bound || current.bindingEpoch != failedBindingEpoch)) {
+          current.bound &&
+          current.bindingEpoch != failedBindingEpoch) {
         return;
       }
       final tracked = _activeCoreMail;
       if (failedBindingEpoch != null &&
           tracked != null &&
           tracked.bindingEpoch != failedBindingEpoch) {
+        return;
+      }
+      if (failedBindingEpoch != null &&
+          !current.bound &&
+          tracked == null &&
+          current.bindingEpoch <= failedBindingEpoch) {
         return;
       }
       final cleared = await store.clearMailIfMatches(
@@ -263,6 +285,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
         } on Object {
           // 忽略内存清理异常，避免覆盖本地凭据清理结果。
         }
+        markBackgroundGrantDirty();
         return;
       }
       final newer = await store.readMail();
@@ -278,6 +301,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
             email: newer.email,
             password: newer.password,
           );
+          markBackgroundGrantDirty();
         }
       }
     } on Object {
@@ -492,6 +516,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
         _assistant.dispose();
         store.dispose();
         mutationEpoch.dispose();
+        backgroundGrantRevision.dispose();
         scheduleImportProgress.dispose();
         evaluationSubmitProgress.dispose();
         try {

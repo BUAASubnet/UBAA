@@ -387,6 +387,7 @@ void main() {
           'supportsBackgroundPoll': true,
         },
         'requestPermission' => true,
+        'syncBackgroundGrant' => false,
         _ => null,
       };
     });
@@ -419,6 +420,19 @@ void main() {
     );
     await gateway.showImmediate(item: payload, hideDetailsOnLockScreen: true);
     await gateway.cancelAll();
+    final scheduled = await gateway.syncBackgroundGrant(
+      accountId: owner,
+      configDir: '/tmp/ubaa',
+      grantJson: '{"version":1}',
+      enabled: true,
+      intervalMinutes: 30,
+    );
+    expect(scheduled, isFalse);
+    await gateway.revokeBackgroundGrant(
+      accountId: owner,
+      configDir: '/tmp/ubaa',
+      clearForeignActive: true,
+    );
 
     expect(calls.map((c) => c.method), [
       'getCapabilities',
@@ -426,7 +440,11 @@ void main() {
       'syncLocalReminders',
       'showImmediate',
       'cancelAll',
+      'syncBackgroundGrant',
+      'revokeBackgroundGrant',
     ]);
+    final revokeArgs = calls[6].arguments as Map;
+    expect(revokeArgs['clearForeignActive'], isTrue);
     final syncArgs = calls[2].arguments as Map;
     expect(syncArgs['accountId'], owner);
     expect(syncArgs['hideDetailsOnLockScreen'], isTrue);

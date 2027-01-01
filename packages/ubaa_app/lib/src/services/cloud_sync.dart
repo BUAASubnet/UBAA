@@ -670,9 +670,8 @@ final class CloudSyncService extends ChangeNotifier
             nowMs: now,
           );
           _updateDomainSummary(summary);
-          if (!push) {
-            await _applyRemotePrivatePreferences();
-          }
+          // Core 在推送前同样会先拉取并合并远端私密偏好，两种方向都需刷新已合入的别名。
+          await _applyRemotePrivatePreferences();
         case SyncDomain.importedSchedules:
           final summary = await _backend.syncImportedSchedules(
             rvkBase64: _rvkBase64!,
@@ -845,8 +844,11 @@ final class CloudSyncService extends ChangeNotifier
       return;
     }
 
-    // 关键安全闭环：先写入 OS 安全存储全部成功，再调用 confirmSecretsApplied(tokenId)！
+    // 关键安全闭环：先写入 OS 安全存储全部成功，再调用 confirmSecretsApplied(tokenId)，
+    // 确认落盘提交最终 mail_binding_epoch 后再刷新 Core 内存并触发后台授权重同步！
     var appliedAll = true;
+    var mailChanged = false;
+    MailCredential? syncedMail;
     try {
       if (toStore[_mailPasswordKey] case final mailJson?
           when mailStore != null) {
@@ -865,14 +867,16 @@ final class CloudSyncService extends ChangeNotifier
         } on Object {
           // 别名读取失败时保留本机已有别名。
         }
-        final restored = await mailStore.restoreFromSync(
+        syncedMail = await mailStore.restoreFromSync(
           mailJson,
           aliases: aliases,
+          notifyListeners: false,
         );
-        await _onRemoteMailChanged?.call(restored);
+        mailChanged = true;
       } else if (toDelete.contains(_mailPasswordKey) && mailStore != null) {
-        await mailStore.clearMail(notify: false);
-        await _onRemoteMailChanged?.call(null);
+        await mailStore.clearMail(notify: false, notifyListeners: false);
+        syncedMail = null;
+        mailChanged = true;
       }
 
       if (profileStore != null) {
@@ -920,6 +924,10 @@ final class CloudSyncService extends ChangeNotifier
     final tokenId = outcome.applyTokenId;
     if (appliedAll && tokenId != null) {
       await _backend.confirmSecretsApplied(tokenId);
+    }
+    if (appliedAll && mailChanged) {
+      await _onRemoteMailChanged?.call(syncedMail);
+      mailStore?.accounts.onMailSecretChanged?.call();
     }
   }
 

@@ -193,6 +193,12 @@ final class _SwitchingAdapter implements BridgeAdapter {
     required String accountId,
   }) async {}
 
+  @override
+  Future<void> revokeNotificationStorage({
+    required String configDir,
+    required String accountId,
+  }) async {}
+
   _SwitchingAdapter({
     required this.clientA,
     required this.clientB,

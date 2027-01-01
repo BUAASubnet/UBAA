@@ -15,7 +15,6 @@ import cn.edu.ubaa.ubaa_flutter.notifications.NotificationsChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    private external fun initializeTls(context: android.content.Context): Boolean
     private var updates: AppUpdateChannel? = null
     private var network: DefaultNetworkChannel? = null
     private var paths: PrivatePaths? = null
@@ -38,8 +37,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        System.loadLibrary("ubaa_flutter_bridge")
-        check(initializeTls(applicationContext)) { "系统证书验证初始化失败" }
+        BridgeRuntime.ensureTls(applicationContext)
         super.configureFlutterEngine(flutterEngine)
         updates = AppUpdateChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         network = DefaultNetworkChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)

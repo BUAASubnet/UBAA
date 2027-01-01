@@ -2,6 +2,7 @@
 
 mod auth;
 mod parser;
+pub(crate) use parser::meter_kind_label;
 #[cfg(test)]
 mod tests;
 

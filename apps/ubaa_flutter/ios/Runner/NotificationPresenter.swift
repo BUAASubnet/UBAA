@@ -117,7 +117,7 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
     }
     return [
       "supported": true, "permissionStatus": status, "canScheduleLocal": true,
-      "supportsAgentReminder": true, "supportsBackgroundPoll": false,
+      "supportsAgentReminder": true, "supportsBackgroundPoll": true,
     ]
   }
 

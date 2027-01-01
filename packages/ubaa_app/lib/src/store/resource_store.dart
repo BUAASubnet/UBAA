@@ -89,6 +89,9 @@ final class ResourceStore with CoreResourceSlots {
   final Map<CoreSlotId, ResourceSlot<dynamic>> _coreSlots =
       <CoreSlotId, ResourceSlot<dynamic>>{};
   final ValueNotifier<int> _reminderDynamicRevision = ValueNotifier<int>(0);
+  final ValueNotifier<int> _dormitoryBindingRevision = ValueNotifier<int>(0);
+  ValueListenable<int> get dormitoryBindingRevision =>
+      _dormitoryBindingRevision;
   late final DynamicSlotRegistry _dynamicRegistry;
   late final _homeTodos = HomeTodoCoordinator(
     _coreSlots,
@@ -400,8 +403,10 @@ final class ResourceStore with CoreResourceSlots {
   }
 
   /// 进程内助手变更学校缓存后，重读本地 SQLite 槽位并将动态槽位标脏或回填。
-  Future<void> reloadAllLocalAndMarkDynamicStale() =>
-      _slotHydrator.reloadAllLocalAndMarkDynamicStale();
+  Future<void> reloadAllLocalAndMarkDynamicStale() async {
+    await _slotHydrator.reloadAllLocalAndMarkDynamicStale();
+    notifyDormitoryBindingChanged();
+  }
 
   Future<void> reloadSqliteBackedFromLocalCache([
     Iterable<CoreSlotId>? targets,
@@ -433,6 +438,13 @@ final class ResourceStore with CoreResourceSlots {
     }
   }
 
+  /// 通知电表绑定缓存可能发生保存、失效或清理，触发后台授权协调器重新对齐。
+  void notifyDormitoryBindingChanged() {
+    if (!_disposed) {
+      _dormitoryBindingRevision.value = _dormitoryBindingRevision.value + 1;
+    }
+  }
+
   /// 处理来自 Rust StreamSink 的 `ResourceUpdated` 推送事件。
   Future<void> onResourceUpdated(
     String resource, {
@@ -448,6 +460,9 @@ final class ResourceStore with CoreResourceSlots {
     );
     if (!_disposed && batchFinal && _affectsLocalRemindersResource(resource)) {
       _bumpReminderDynamicRevision();
+    }
+    if (!_disposed && batchFinal && resource == 'dormitory') {
+      notifyDormitoryBindingChanged();
     }
   }
 
@@ -692,6 +707,9 @@ final class ResourceStore with CoreResourceSlots {
           slot.value.issue == null) {
         _bumpReminderDynamicRevision();
       }
+      if (key is DormitoryKey) {
+        notifyDormitoryBindingChanged();
+      }
     }
   }
 
@@ -796,6 +814,9 @@ final class ResourceStore with CoreResourceSlots {
     if (_affectsLocalRemindersResource(resource)) {
       _bumpReminderDynamicRevision();
     }
+    if (resource == 'dormitory') {
+      notifyDormitoryBindingChanged();
+    }
   }
 
   Future<void> refreshCourseHubAssignmentOverrides(
@@ -846,6 +867,7 @@ final class ResourceStore with CoreResourceSlots {
       entry.value.reset();
     }
     rebuildCourseHubSnapshot();
+    notifyDormitoryBindingChanged();
     onBusinessCacheCleared?.call();
   }
 
@@ -874,6 +896,7 @@ final class ResourceStore with CoreResourceSlots {
       slot.dispose();
     }
     _reminderDynamicRevision.dispose();
+    _dormitoryBindingRevision.dispose();
     _homeTodos.dispose();
   }
 }

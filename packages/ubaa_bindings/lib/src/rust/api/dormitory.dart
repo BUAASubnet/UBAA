@@ -12,6 +12,42 @@ import 'read.dart';
 // These functions are ignored because they are not marked as `pub`: `from_read`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`
 
+/// 仅用于前台同步授权。核验时间取自绑定缓存，不能用同步时间延长有效期。
+class BridgeCachedDormitoryMeter {
+  final String source;
+  final PlatformInt64 id;
+  final MeterKind kind;
+  final String address;
+  final PlatformInt64 boundAtEpochMs;
+
+  const BridgeCachedDormitoryMeter({
+    required this.source,
+    required this.id,
+    required this.kind,
+    required this.address,
+    required this.boundAtEpochMs,
+  });
+
+  @override
+  int get hashCode =>
+      source.hashCode ^
+      id.hashCode ^
+      kind.hashCode ^
+      address.hashCode ^
+      boundAtEpochMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeCachedDormitoryMeter &&
+          runtimeType == other.runtimeType &&
+          source == other.source &&
+          id == other.id &&
+          kind == other.kind &&
+          address == other.address &&
+          boundAtEpochMs == other.boundAtEpochMs;
+}
+
 /// 宿舍查询读取元数据及电表部分的结构化诊断错误。
 class BridgeDormitoryMeta {
   final BridgeReadMeta read;

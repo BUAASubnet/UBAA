@@ -403,23 +403,15 @@ class _NotificationsBody extends StatelessWidget {
                   ),
                 ),
               const Divider(height: 1, indent: 16),
-              SwitchListTile(
-                key: const ValueKey('notifications-sso-updates-switch'),
-                secondary: const Icon(Icons.grade_outlined),
-                title: const Text('新出成绩与作业动态'),
+              const SwitchListTile(
+                key: ValueKey('notifications-sso-updates-switch'),
+                secondary: Icon(Icons.grade_outlined),
+                title: Text('新出成绩与作业动态'),
                 subtitle: Text(
-                  caps.supportsBackgroundPoll
-                      ? '默认关闭。开启后将使用本机已保存的学校账号凭据，在后台以普通 SSO 静默刷新成绩与 SPOC/希冀作业动态'
-                      : '即将支持 · 默认关闭。后续版本开启后将以普通 SSO 静默刷新成绩与 SPOC/希冀作业动态',
+                  '即将支持 · 默认关闭。后续版本开启后将使用本机已保存的学校账号凭据，在后台以普通 SSO 静默刷新成绩与 SPOC/希冀作业动态',
                 ),
-                value: settings.ssoUpdatesEnabled,
-                onChanged: _backgroundControlsEnabled
-                    ? (value) => unawaited(
-                        access.updateSettings(
-                          settings.copyWith(ssoUpdatesEnabled: value),
-                        ),
-                      )
-                    : null,
+                value: false,
+                onChanged: null,
               ),
             ],
           ),

@@ -87,11 +87,13 @@ class LocalAccountStore {
       _accounts.where((a) => a.id == activeAccountId).firstOrNull;
   Future<void> Function(String, {required bool present})? notifySecretChanged;
   void Function(ValueDomain)? onValueChanged;
+  void Function()? onMailSecretChanged;
   Future<void> Function(String)? onRevokeSso;
   BridgeSyncStore? _db;
   final _memory = <(String, ValueDomain, String), String>{};
   final _mailEpochs = <String, int>{};
   Map<String, String> initialPrefs = const {};
+  AccountSecretBox? _currentSecrets;
   late AccountSecretBox secrets;
   late AiProfileStore profiles;
 
@@ -179,7 +181,9 @@ class LocalAccountStore {
       _db = db;
     }
 
-    secrets = AccountSecretBox(this);
+    final box = AccountSecretBox(this);
+    _currentSecrets = box;
+    secrets = box;
     profiles = AiProfileStore(secrets);
   }
 
@@ -203,11 +207,13 @@ class LocalAccountStore {
 
   void detach() {
     _epoch++;
+    _currentSecrets = null;
     _db?.dispose();
     _db = null;
     initialPrefs = const {};
     notifySecretChanged = null;
     onValueChanged = null;
+    onMailSecretChanged = null;
   }
 
   Future<void> recordSecret(String key, bool present) async {
@@ -226,6 +232,7 @@ class LocalAccountStore {
   Future<void> signOut() async {
     final id = activeAccountId;
     final db = _db;
+    final oldSecrets = _currentSecrets;
     _db = null;
     detach();
     _activeAccountId = null;
@@ -234,36 +241,68 @@ class LocalAccountStore {
       await removeAccount(id);
       return;
     }
+    (Object, StackTrace)? keyDeleteFailure;
     try {
       if (id != null) {
-        await _bumpNotificationGenerationDirect(id, db);
+        if (oldSecrets != null && oldSecrets.hasPending) {
+          try {
+            await oldSecrets.drainPending();
+          } on Object {
+            // 在途密钥编辑被会话失效中止后继续执行最终删除。
+          }
+        }
+        await Future.wait([
+          _bumpNotificationGenerationDirect(id, db).catchError((Object _) {}),
+          AccountSecretBox.deleteNotificationKey(storage, id).catchError((
+            Object error,
+            StackTrace stack,
+          ) {
+            keyDeleteFailure ??= (error, stack);
+          }),
+        ]);
       }
-    } on Object {
-      // 退登时尽力递增本地通知会话代次，失败不阻断退登。
     } finally {
       db?.dispose();
     }
     await AccountSecretBox.writeIndex(storage, null, _accounts);
+    if (keyDeleteFailure case (final error, final stack)) {
+      Error.throwWithStackTrace(error, stack);
+    }
   }
 
   Future<void> _bumpNotificationGenerationDirect(
     String id,
     BridgeSyncStore? db,
   ) async {
-    const key = 'notifications.generation';
+    const sessionKey = 'notifications.generation';
+    const grantKey = 'notifications.grant_generation';
     const domain = ValueDomain.localOnly;
-    final raw = db == null
-        ? _memory[(id, domain, key)]
-        : await db.readValue(domain: domain, key: key);
-    final decoded = raw == null ? null : jsonDecode(raw);
-    final current = decoded is int && decoded >= 1 ? decoded : 1;
-    final next = current + 1;
+    int parseGen(String? raw) {
+      final decoded = raw == null ? null : jsonDecode(raw);
+      return decoded is int && decoded >= 1 ? decoded : 1;
+    }
+
+    final int currentSession;
+    final int currentGrant;
     if (db == null) {
-      _memory[(id, domain, key)] = jsonEncode(next);
+      currentSession = parseGen(_memory[(id, domain, sessionKey)]);
+      currentGrant = parseGen(_memory[(id, domain, grantKey)]);
+    } else {
+      final values = await Future.wait([
+        db.readValue(domain: domain, key: sessionKey),
+        db.readValue(domain: domain, key: grantKey),
+      ]);
+      currentSession = parseGen(values[0]);
+      currentGrant = parseGen(values[1]);
+    }
+    final base = currentSession > currentGrant ? currentSession : currentGrant;
+    final next = base + 1;
+    if (db == null) {
+      _memory[(id, domain, sessionKey)] = jsonEncode(next);
     } else {
       await db.writeValue(
         domain: domain,
-        key: key,
+        key: sessionKey,
         valueJson: jsonEncode(next),
         nowMs: DateTime.now().millisecondsSinceEpoch,
       );
@@ -501,6 +540,32 @@ class LocalAccountStore {
       domain: ValueDomain.localOnly,
     );
     return value is int && value >= 1 ? value : 1;
+  }
+
+  Future<int> readBackgroundGrantGeneration() async {
+    final value = await readValue(
+      'notifications.grant_generation',
+      domain: ValueDomain.localOnly,
+    );
+    return value is int && value >= 1 ? value : 1;
+  }
+
+  Future<int> bumpBackgroundGrantGeneration() async {
+    final currentGrant = await readBackgroundGrantGeneration();
+    final currentSession = await readNotificationGeneration();
+    final base = currentGrant > currentSession ? currentGrant : currentSession;
+    final next = base + 1;
+    await writeValue(
+      'notifications.grant_generation',
+      next,
+      domain: ValueDomain.localOnly,
+    );
+    return next;
+  }
+
+  Future<void> clearNotificationKey(String id) async {
+    if (ephemeral) return;
+    await AccountSecretBox.deleteNotificationKey(storage, id);
   }
 
   Future<int> bumpNotificationGeneration() async {

@@ -50,6 +50,7 @@ final class LoginContext {
     required Future<void> Function() revalidateStaleVisible,
     required Future<void> Function(AuthenticatedSession, String)
     onDeferredInvalidation,
+    Future<void> Function(String previousAccountId)? onPreviousAccountReplaced,
   }) : _phase = signals.phase,
        _error = signals.error,
        _needsInteraction = signals.needsInteraction,
@@ -62,7 +63,11 @@ final class LoginContext {
        _activateOpenedScope = activateOpenedScope,
        _localAccountStore = localAccountStore,
        _revalidateStaleVisible = revalidateStaleVisible,
-       _onDeferredInvalidation = onDeferredInvalidation;
+       _onDeferredInvalidation = onDeferredInvalidation,
+       _onPreviousAccountReplaced = onPreviousAccountReplaced;
+
+  final Future<void> Function(String previousAccountId)?
+  _onPreviousAccountReplaced;
 
   final ValueNotifier<AppPhase> _phase;
   final ValueNotifier<UiError?> _error;
@@ -388,11 +393,17 @@ final class LoginContext {
       final username = _matchingLoginUsername(mappedProfile, input.username);
       if (username == null) _rejectIdentity(mappedProfile);
       final accounts = _localAccountStore;
+      final previousActiveId = accounts.activeAccountId;
       final account = await accounts.activate(
         username,
         input.password,
         displayName: mappedProfile?.displayName,
       );
+      if (!accounts.ephemeral &&
+          previousActiveId != null &&
+          previousActiveId != account.id) {
+        await _onPreviousAccountReplaced?.call(previousActiveId);
+      }
       client.bindAccountGeneration(
         generation: accounts.sessionEpoch,
         retainSession: !accounts.ephemeral,

@@ -443,6 +443,12 @@ final class _SinkOrderAdapter implements BridgeAdapter {
     required String accountId,
   }) async {}
 
+  @override
+  Future<void> revokeNotificationStorage({
+    required String configDir,
+    required String accountId,
+  }) async {}
+
   _SinkOrderAdapter({
     required this.openClient,
     required this.clientA,

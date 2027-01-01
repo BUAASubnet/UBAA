@@ -885,6 +885,11 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 查询本客户端是否已开启脱敏 HTTP 诊断采集。
   bool rawDiagnosticsEnabled();
 
+  /// 读取当前账号已核验的电表绑定，不访问学校。
+  /// # Errors
+  /// 账号已退出、缓存不可用或绑定记录损坏。
+  Future<List<BridgeCachedDormitoryMeter>> readCachedDormitoryMeters();
+
   /// fresh读取密码/预约白名单，最长显示30秒；取消不会等待本方法。
   /// # Errors
   /// 已取消、会话或上游错误时不返回材料。

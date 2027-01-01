@@ -589,6 +589,7 @@ final class HostFeatureAccess {
             );
           }
         }
+        _auth.markBackgroundGrantDirty();
         return status;
       },
       removeAlias: (alias) async {
@@ -617,10 +618,12 @@ final class HostFeatureAccess {
           }
         }
         try {
-          return await service.removeAlias(
+          final status = await service.removeAlias(
             bindingEpoch: current.bindingEpoch,
             alias: normalized,
           );
+          _auth.markBackgroundGrantDirty();
+          return status;
         } on Object {
           if (persisted && credentials != null) {
             try {

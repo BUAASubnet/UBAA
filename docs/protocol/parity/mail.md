@@ -83,6 +83,12 @@
 
 ## 专项记录
 
+### 2027-01-02  收件箱增量查询（Live Probe #1）
+
+经当次会话明确授权，尝试直连 `imap.buaa.edu.cn:993`，计划依次执行 `EXAMINE "INBOX"` → `FETCH <exists> (UID)` → `UID SEARCH UID <last+1>:<highest> UNSEEN`。本机网络的 Fake-IP TUN（`198.18.0.34`）在 TLS 握手期间断开连接，报错 `unexpected eof while reading`。探测未进入 IMAP 命令阶段。
+
+离线夹具覆盖空箱、首次绑定及 UIDVALIDITY 变化时静默建立基线、最高 UID 未增加时跳过搜索，以及按升序用 `UID FETCH <uids> (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID)])` 只读获取信头。夹具只验证客户端行为。
+
 ### 2026-12-27：Webmail UA 重定向、`X.wmCall` 解包形态与别名同密码实证
 
 **环境与方法**：针对北航校园邮箱 Webmail 登录页、`#setting.security.altpwd` 页内调用以及公网直连 IMAP/SMTP（均开启系统证书校验）做只读与零发信探测实证。以下仅记录脱敏协议事实，不含任何真实学号、真实别名、专用密码或邮件内容。
@@ -120,6 +126,8 @@
    - `#setting.security.altpwd` 提供 `X.wmCall('!altpwd')` 与 `X.wmCall('user:addAppPwd', { name, logintype: 'default' })`（无需二次验证），**硬上限 6 个**；删除使用 `user:deleteAppPwds`。
 
 ### 未覆盖边界
+
+- **增量查询**：Live Probe #1 未完成，服务端对上述明确上界查询的实际响应仍待核验。重跑需要当次会话的只读授权、可直达 `imap.buaa.edu.cn:993` 的网络，并保持系统 TLS 证书校验开启。HTTP WebVPN 不适用于原始 IMAP。
 
 以下事项在 M0 中未做实证或明确排除，后续如需扩展必须先补证：
 

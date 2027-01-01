@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
@@ -12,8 +13,10 @@ import 'package:ubaa_app/src/ui/features/schedule/page.dart' show SchedulePage;
 import 'package:ubaa_bindings/ubaa_bindings.dart'
     show
         BridgeAgendaTime,
+        BridgeCachedDormitoryMeter,
         BridgeLocalReminderItem,
         BridgeReminderTargetKind,
+        MeterKind,
         ReminderChannel,
         ReminderSource,
         ValueDomain;
@@ -32,10 +35,13 @@ final class _FakeNotificationGateway implements NotificationGateway {
       supportsBackgroundPoll: false,
     ),
     this.throwOnGetCapabilities = false,
+    this.scheduleBackgroundResult = true,
   });
 
   NotificationCapabilities capabilities;
   bool throwOnGetCapabilities;
+  bool scheduleBackgroundResult;
+  Future<void> Function()? onBeforeRevokeGrant;
   final List<
     ({
       String accountId,
@@ -46,6 +52,18 @@ final class _FakeNotificationGateway implements NotificationGateway {
   synced = [];
   int cancelCalls = 0;
   int requestPermissionCalls = 0;
+  final List<
+    ({
+      String accountId,
+      String configDir,
+      String grantJson,
+      bool enabled,
+      int intervalMinutes,
+    })
+  >
+  syncedGrants = [];
+  final List<({String accountId, String configDir, bool clearForeignActive})>
+  revokedGrants = [];
 
   @override
   Future<NotificationCapabilities> getCapabilities() async {
@@ -90,6 +108,38 @@ final class _FakeNotificationGateway implements NotificationGateway {
   @override
   Future<void> cancelAll() async {
     cancelCalls++;
+  }
+
+  @override
+  Future<bool> syncBackgroundGrant({
+    required String accountId,
+    required String configDir,
+    required String grantJson,
+    required bool enabled,
+    required int intervalMinutes,
+  }) async {
+    syncedGrants.add((
+      accountId: accountId,
+      configDir: configDir,
+      grantJson: grantJson,
+      enabled: enabled,
+      intervalMinutes: intervalMinutes,
+    ));
+    return scheduleBackgroundResult;
+  }
+
+  @override
+  Future<void> revokeBackgroundGrant({
+    required String accountId,
+    required String configDir,
+    bool clearForeignActive = false,
+  }) async {
+    await onBeforeRevokeGrant?.call();
+    revokedGrants.add((
+      accountId: accountId,
+      configDir: configDir,
+      clearForeignActive: clearForeignActive,
+    ));
   }
 }
 
@@ -908,5 +958,515 @@ void main() {
     expect(state.capabilityProbeFailed, isTrue);
     expect(state.supportedOnPlatform, isFalse);
     expect(state.ephemeralDisabled, isFalse);
+  });
+
+  testWidgets('Stage 6B 后台授权包生成、变更触发重同步、关闭轮换密钥、退登与清除账号双端撤销', (tester) async {
+    final accounts = await startup.widgetAccounts(tester);
+    final owner = accounts.activeAccountId!;
+    final gateway = _FakeNotificationGateway(
+      capabilities: const NotificationCapabilities(
+        supported: true,
+        permissionStatus: NotificationPermissionStatus.granted,
+        canScheduleLocal: true,
+        supportsAgentReminder: true,
+        supportsBackgroundPoll: true,
+      ),
+    );
+    final client = FakeBridgeSessionClient(accountId: owner)
+      ..cachedDormitoryMeters = [
+        const BridgeCachedDormitoryMeter(
+          source: 'shsd',
+          id: 40558,
+          kind: MeterKind.airConditioning,
+          address: '1公寓-312[空调]',
+          boundAtEpochMs: 1700000000000,
+        ),
+        const BridgeCachedDormitoryMeter(
+          source: 'shsd',
+          id: 41073,
+          kind: MeterKind.lighting,
+          address: '1公寓-312[照明]',
+          boundAtEpochMs: 1700000000000,
+        ),
+      ];
+    final adapter = FakeBridgeAdapter(
+      openClientFactory: () => client,
+      accountClientFactory: (_, _) => client,
+    );
+
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: adapter,
+        localAccountStore: accounts,
+        notificationGateway: gateway,
+      ),
+    );
+    await accounts.settle(tester);
+    await tester.pumpAndSettle();
+
+    // 绑定邮箱凭据（含别名）。
+    await tester.runAsync(
+      () => accounts.secrets.saveMail(
+        const MailCredential(
+          email: 'fixture@buaa.edu.cn',
+          password: 'synthetic-app-password',
+          aliases: ['alias@buaa.edu.cn'],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    final access = shell.host.notificationAccess!;
+
+    // 开启总开关 + 邮箱与宿舍低电量后台推送 -> 同步 Stage 6A 精确 Schema。
+    await tester.runAsync(
+      () => access.updateSettings(
+        const NotificationSettings(
+          enabled: true,
+          mailEnabled: true,
+          dormitoryEnabled: true,
+          dormitoryLowThreshold: 30.0,
+          hideDetailsOnLockScreen: true,
+          dndEnabled: true,
+          dndStartMinutes: 1380,
+          dndEndMinutes: 450,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(gateway.syncedGrants, hasLength(1));
+    final firstSync = gateway.syncedGrants.last;
+    expect(firstSync.accountId, owner);
+    expect(firstSync.enabled, isTrue);
+    expect(firstSync.intervalMinutes, 30);
+
+    final firstGrant = jsonDecode(firstSync.grantJson) as Map<String, Object?>;
+    expect(firstGrant['version'], 1);
+    expect(firstGrant['account_id'], owner);
+    final gen1 = firstGrant['grant_generation']! as int;
+    expect(gen1, greaterThanOrEqualTo(2));
+    final dbKey1 = firstGrant['notifications_db_key']! as String;
+    expect(base64Decode(dbKey1), hasLength(32));
+    expect(firstGrant['hide_details_on_lock_screen'], isTrue);
+    expect(firstGrant['dnd_enabled'], isTrue);
+    expect(firstGrant['dnd_start_minutes'], 1380);
+    expect(firstGrant['dnd_end_minutes'], 450);
+    expect(firstGrant['sso'], isNull);
+
+    final mail = firstGrant['mail']! as Map<String, Object?>;
+    expect(mail['enabled'], isTrue);
+    expect(mail['email'], 'fixture@buaa.edu.cn');
+    expect(mail['password'], 'synthetic-app-password');
+    expect(mail['self_addresses'], [
+      'fixture@buaa.edu.cn',
+      'alias@buaa.edu.cn',
+    ]);
+    expect(mail['mail_binding_epoch'], greaterThanOrEqualTo(1));
+
+    final dorm = firstGrant['dormitory']! as Map<String, Object?>;
+    expect(dorm['enabled'], isTrue);
+    expect(dorm['low_threshold_kwh'], 30.0);
+    expect(dorm['bound_at_epoch_ms'], 1700000000000);
+    expect(dorm.containsKey('binding'), isFalse);
+    final bindings = dorm['bindings']! as List<Object?>;
+    expect(bindings, hasLength(2));
+    final acBinding = bindings[0]! as Map<String, Object?>;
+    final lightBinding = bindings[1]! as Map<String, Object?>;
+    expect(acBinding, {
+      'source': 'shsd',
+      'id': 40558,
+      'kind': 'air_conditioning',
+      'address': '1公寓-312[空调]',
+    });
+    expect(lightBinding, {
+      'source': 'shsd',
+      'id': 41073,
+      'kind': 'lighting',
+      'address': '1公寓-312[照明]',
+    });
+
+    // 编辑邮箱别名 -> 自动重同步，grant_generation 单调递增，notifications_db_key 保持不变！
+    final sessionGenBeforeAlias = await tester.runAsync(
+      accounts.readNotificationGeneration,
+    );
+    await tester.runAsync(
+      () => accounts.secrets.updateAliases(['alias2@buaa.edu.cn']),
+    );
+    await tester.runAsync(
+      () => startup.pumpRecoveryUntil(
+        tester,
+        () => gateway.syncedGrants.length == 2,
+      ),
+    );
+    expect(gateway.syncedGrants, hasLength(2));
+    final secondGrant =
+        jsonDecode(gateway.syncedGrants.last.grantJson) as Map<String, Object?>;
+    expect(secondGrant['grant_generation']! as int, greaterThan(gen1));
+    expect(secondGrant['notifications_db_key'], dbKey1);
+    expect((secondGrant['mail']! as Map<String, Object?>)['self_addresses'], [
+      'fixture@buaa.edu.cn',
+      'alias2@buaa.edu.cn',
+    ]);
+    // P1-1：后台授权代次递增不得污染本地提醒会话代次 notifications.generation。
+    expect(
+      await tester.runAsync(accounts.readNotificationGeneration),
+      sessionGenBeforeAlias,
+    );
+
+    // 宿舍电表刷新 -> 自动重同步更新绑定。
+    client.cachedDormitoryMeters = [
+      const BridgeCachedDormitoryMeter(
+        source: 'xylktsd',
+        id: 99999,
+        kind: MeterKind.lighting,
+        address: '新公寓-402[照明]',
+        boundAtEpochMs: 1700000099000,
+      ),
+    ];
+    await tester.runAsync(
+      () => shell.host.store!.refreshDynamicSlot<ReadResult<DormitorySnapshot>>(
+        const DormitoryKey(),
+        forceRefresh: true,
+      ),
+    );
+    await tester.runAsync(
+      () => startup.pumpRecoveryUntil(
+        tester,
+        () => gateway.syncedGrants.length == 3,
+      ),
+    );
+    expect(gateway.syncedGrants, hasLength(3));
+    final thirdGrant =
+        jsonDecode(gateway.syncedGrants.last.grantJson) as Map<String, Object?>;
+    final thirdDorm = thirdGrant['dormitory']! as Map<String, Object?>;
+    final thirdBindings = thirdDorm['bindings']! as List<Object?>;
+    expect(thirdBindings, hasLength(1));
+    expect(
+      (thirdBindings.single! as Map<String, Object?>)['source'],
+      'xylktsd',
+    );
+    expect((thirdBindings.single! as Map<String, Object?>)['id'], 99999);
+
+    // 同时关闭邮箱与宿舍低电量 -> 触发 revokeBackgroundGrant 并轮换 notif_key。
+    final revokesBeforeDisable = gateway.revokedGrants.length;
+    await tester.runAsync(
+      () => access.updateSettings(
+        access.state.value.settings.copyWith(
+          mailEnabled: false,
+          dormitoryEnabled: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(gateway.revokedGrants.length, greaterThan(revokesBeforeDisable));
+
+    // 重新开启后应生成全新 32B notifications_db_key。
+    await tester.runAsync(
+      () => access.updateSettings(
+        access.state.value.settings.copyWith(dormitoryEnabled: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final rotatedGrant =
+        jsonDecode(gateway.syncedGrants.last.grantJson) as Map<String, Object?>;
+    expect(rotatedGrant['notifications_db_key'], isNot(dbKey1));
+
+    // 退登（clearData: false）-> 必须同时调用 revokeBackgroundGrant、revokeNotificationStorage 与 cancelAll。
+    final revokesBeforeLogout = gateway.revokedGrants.length;
+    final storageRevokesBeforeLogout =
+        adapter.revokedNotificationAccounts.length;
+    final cancelsBeforeLogout = gateway.cancelCalls;
+    await pumpHostLogout(tester, shell.host.logout);
+    await accounts.settle(tester);
+    await tester.pumpAndSettle();
+    expect(gateway.revokedGrants.length, greaterThan(revokesBeforeLogout));
+    expect(gateway.revokedGrants.last.accountId, owner);
+    expect(
+      adapter.revokedNotificationAccounts.length,
+      greaterThan(storageRevokesBeforeLogout),
+    );
+    expect(adapter.revokedNotificationAccounts.last.accountId, owner);
+    expect(gateway.cancelCalls, greaterThan(cancelsBeforeLogout));
+
+    // 重新登录后执行「退出并清除本机数据」（clearData: true）-> 同样调用三者。
+    final loginView = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
+    loginView.onUsernameChanged(accounts.savedAccounts.first.username);
+    loginView.onPasswordChanged('synthetic-password');
+    loginView.onSubmit();
+    await accounts.settle(tester);
+    await tester.pumpAndSettle();
+
+    final shell2 = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    final revokesBeforeClear = gateway.revokedGrants.length;
+    final storageRevokesBeforeClear =
+        adapter.revokedNotificationAccounts.length;
+    final cancelsBeforeClear = gateway.cancelCalls;
+    await pumpHostLogout(tester, shell2.host.logoutAndClearAccount);
+    await accounts.settle(tester);
+    await tester.pumpAndSettle();
+    expect(gateway.revokedGrants.length, greaterThan(revokesBeforeClear));
+    expect(
+      adapter.revokedNotificationAccounts.length,
+      greaterThan(storageRevokesBeforeClear),
+    );
+    expect(gateway.cancelCalls, greaterThan(cancelsBeforeClear));
+  });
+
+  testWidgets('P0-2/P1-1/P1-4/P1-5/P1-6/P1-8 回归：冷启动核销、代次隔离、等待撤销、读失败保活、清缓存重同步与调度重试', (
+    tester,
+  ) async {
+    const channel = MethodChannel('cn.edu.buaa.ubaa/app-launch');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await withClock(
+      Clock.fixed(DateTime.parse('2026-11-16T08:00:00+08:00')),
+      () async {
+        final accounts = await startup.widgetAccounts(tester);
+        final owner = accounts.activeAccountId!;
+        final gateway = _FakeNotificationGateway(
+          capabilities: const NotificationCapabilities(
+            supported: true,
+            permissionStatus: NotificationPermissionStatus.granted,
+            canScheduleLocal: true,
+            supportsAgentReminder: true,
+            supportsBackgroundPoll: true,
+          ),
+          scheduleBackgroundResult: false, // P1-8: 首次调度失败。
+        );
+        final client = FakeBridgeSessionClient(accountId: owner)
+          ..localReminders = [
+            BridgeLocalReminderItem(
+              id: 'sch-1',
+              source: ReminderSource.schedule,
+              channel: ReminderChannel.scheduleExam,
+              title: '计算机网络',
+              body: '主M202',
+              eventAt: const BridgeAgendaTime(
+                rfc3339: '2026-11-16T10:00:00+08:00',
+                timezone: 'Asia/Shanghai',
+              ),
+              targetKind: BridgeReminderTargetKind.school,
+            ),
+          ]
+          ..cachedDormitoryMeters = [
+            const BridgeCachedDormitoryMeter(
+              source: 'shsd',
+              id: 50001,
+              kind: MeterKind.lighting,
+              address: '2公寓-201[照明]',
+              boundAtEpochMs: 1700000000000,
+            ),
+          ];
+
+        await tester.pumpWidget(
+          buildTestHost(
+            backend: FakeBridgeAdapter(
+              openClientFactory: () => client,
+              accountClientFactory: (_, _) => client,
+            ),
+            localAccountStore: accounts,
+            notificationGateway: gateway,
+            appLaunchChannel: AppLaunchChannel(),
+          ),
+        );
+        await accounts.settle(tester);
+        await tester.pumpAndSettle();
+
+        // P0-2：即使默认关闭通知（_backgroundGrantActive==false），冷启动仍必须幂等撤销遗留原生授权并清理异账号指针。
+        expect(gateway.revokedGrants, isNotEmpty);
+        expect(gateway.revokedGrants.first.accountId, owner);
+        expect(gateway.revokedGrants.first.clearForeignActive, isTrue);
+
+        final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+        final access = shell.host.notificationAccess!;
+
+        // 开启通知与宿舍低电量 -> 原生调度返回 false（P1-8），不得缓存去重摘要。
+        await tester.runAsync(
+          () => access.updateSettings(
+            const NotificationSettings(enabled: true, dormitoryEnabled: true),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(gateway.syncedGrants, hasLength(1));
+        expect(gateway.synced, isNotEmpty);
+        final localReminderLink = gateway.synced.last.items.single.deepLink;
+        final localGen = parseAppLaunch(
+          localReminderLink,
+          owner: owner,
+        )!.generation!;
+
+        // 恢复前台（应用生命周期 resumed）-> 因为上次 scheduleBackgroundResult=false，未命中去重并自动重试！
+        gateway.scheduleBackgroundResult = true;
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.runAsync(
+          () => startup.pumpRecoveryUntil(
+            tester,
+            () => gateway.syncedGrants.length == 2,
+          ),
+        );
+        expect(gateway.syncedGrants, hasLength(2));
+        final bgGrantGen =
+            (jsonDecode(gateway.syncedGrants.last.grantJson)
+                    as Map<String, Object?>)['grant_generation']!
+                as int;
+        expect(bgGrantGen, greaterThan(localGen));
+
+        // P1-1：先点开更高代次的后台通知，再点开同会话已排期的本地课程提醒，两者都必须成功打开！
+        Future<void> pushLink(String uri) async {
+          await messenger.handlePlatformMessage(
+            channel.name,
+            channel.codec.encodeMethodCall(MethodCall('launch', uri)),
+            (_) {},
+          );
+          await tester.pumpAndSettle();
+        }
+
+        await pushLink(
+          'ubaa://open?target=utility&utility=dormitory&owner=$owner&generation=$bgGrantGen&forceRefresh=true',
+        );
+        await pushLink(localReminderLink);
+        expect(find.byType(SchedulePage), findsOneWidget);
+
+        // P1-5：电表缓存读取发生临时异常时，必须保留现有后台授权，不得触发 revokeBackgroundGrant！
+        final revokesBeforeTransientError = gateway.revokedGrants.length;
+        client.cachedDormitoryMetersError = StateError('sqlite busy');
+        await tester.runAsync(
+          () => shell.host.store!.onResourceUpdated(
+            'dormitory',
+            mutationSeq: 1,
+            batchFinal: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(gateway.revokedGrants.length, revokesBeforeTransientError);
+        client.cachedDormitoryMetersError = null;
+
+        // P1-6：清理业务缓存（clearBusinessSlots）清空电表后必须立即触发后台授权撤销！
+        client.cachedDormitoryMeters = const [];
+        shell.host.store!.clearBusinessSlots();
+        await tester.runAsync(
+          () => startup.pumpRecoveryUntil(
+            tester,
+            () => gateway.revokedGrants.length > revokesBeforeTransientError,
+          ),
+        );
+        expect(
+          gateway.revokedGrants.length,
+          greaterThan(revokesBeforeTransientError),
+        );
+
+        // P1-6：助手更新电表并推送 ResourceUpdated('dormitory') 后自动重建后台授权。
+        client.cachedDormitoryMeters = [
+          const BridgeCachedDormitoryMeter(
+            source: 'shsd',
+            id: 50002,
+            kind: MeterKind.airConditioning,
+            address: '2公寓-201[空调]',
+            boundAtEpochMs: 1700000050000,
+          ),
+        ];
+        final syncsBeforeAssistant = gateway.syncedGrants.length;
+        await tester.runAsync(
+          () => shell.host.store!.onResourceUpdated(
+            'dormitory',
+            mutationSeq: 2,
+            batchFinal: true,
+          ),
+        );
+        await tester.runAsync(
+          () => startup.pumpRecoveryUntil(
+            tester,
+            () => gateway.syncedGrants.length > syncsBeforeAssistant,
+          ),
+        );
+        expect(gateway.syncedGrants.length, greaterThan(syncsBeforeAssistant));
+        await tester.pumpAndSettle();
+
+        // P1-4：setEnabled(false) 必须等待原生撤销完成才返回，绝不提前返回。
+        final revokeStarted = Completer<void>();
+        final revokeGate = Completer<void>();
+        var revokeCompleted = false;
+        gateway.onBeforeRevokeGrant = () async {
+          if (!revokeStarted.isCompleted) revokeStarted.complete();
+          await revokeGate.future;
+          revokeCompleted = true;
+        };
+        var setEnabledFinished = false;
+        final disableFuture = access.setEnabled(false).whenComplete(() {
+          setEnabledFinished = true;
+        });
+        await tester.pump();
+        await revokeStarted.future.timeout(const Duration(seconds: 3));
+        expect(setEnabledFinished, isFalse);
+        revokeGate.complete();
+        await disableFuture.timeout(const Duration(seconds: 3));
+        expect(revokeCompleted, isTrue);
+        expect(setEnabledFinished, isTrue);
+        gateway.onBeforeRevokeGrant = null;
+      },
+    );
+  });
+
+  test('P0-2 回归：冷启动恢复账号失败与无活跃会话切号登录均立即撤销旧账号通知', () async {
+    final accounts = await savedAccounts();
+    final oldAccountId = accounts.activeAccountId!;
+    final cleanedAccounts = <String>[];
+    var reconciledStale = 0;
+    final bridge = FakeBridgeAdapter(
+      accountClientFactory: (_, _) => throw StateError('corrupt db'),
+    );
+    final session = AppSession(
+      configDir: '/tmp/ubaa-p0-2',
+      bridge: bridge,
+      localAccountStore: accounts,
+      cleanupNotifications: (id) async => cleanedAccounts.add(id),
+      reconcileStaleNotifications: () async => reconciledStale++,
+    );
+    addTearDown(session.dispose);
+
+    await session.bootstrap(triggerStartupRevalidation: false);
+    expect(session.phase.value, AppPhase.login);
+    expect(cleanedAccounts, [oldAccountId]);
+    expect(
+      bridge.revokedNotificationAccounts.map((e) => e.accountId),
+      contains(oldAccountId),
+    );
+    expect(reconciledStale, 1);
+
+    // 紧接着直接以另一账号 B 登录（此时无活动 AuthenticatedSession）-> 同样触发旧账号清理。
+    final accounts2 = await savedAccounts();
+    final prevId = accounts2.activeAccountId!;
+    final cleanedOnSwitch = <String>[];
+    final bridge2 = FakeBridgeAdapter(
+      accountClientFactory: (id, _) => throw StateError('restore fail'),
+    );
+    final session2 = AppSession(
+      configDir: '/tmp/ubaa-p0-2-switch',
+      bridge: bridge2,
+      localAccountStore: accounts2,
+      cleanupNotifications: (id) async => cleanedOnSwitch.add(id),
+    );
+    addTearDown(session2.dispose);
+    await session2.bootstrap(triggerStartupRevalidation: false);
+    cleanedOnSwitch.clear();
+    bridge2.revokedNotificationAccounts.clear();
+
+    await session2.login(
+      const LoginInput(username: '23999999', password: 'pw'),
+      triggerStartupRevalidation: false,
+    );
+    expect(session2.localAccountId, isNot(prevId));
+    expect(cleanedOnSwitch, contains(prevId));
+    expect(
+      bridge2.revokedNotificationAccounts.map((e) => e.accountId),
+      contains(prevId),
+    );
   });
 }

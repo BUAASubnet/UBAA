@@ -31,7 +31,7 @@ pub(super) const fn source_detail_url(source: MeterSource) -> &'static str {
     }
 }
 
-pub(super) const fn meter_kind_label(kind: MeterKind) -> &'static str {
+pub(crate) const fn meter_kind_label(kind: MeterKind) -> &'static str {
     match kind {
         MeterKind::AirConditioning => "空调",
         MeterKind::Lighting => "照明",

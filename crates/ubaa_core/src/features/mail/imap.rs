@@ -1,5 +1,6 @@
 //! 使用 imap-proto 解析响应，避免在 TRACE 中输出登录命令和响应原文。
 mod read;
+pub(crate) use read::IncrementalPoll;
 
 use super::{MAX_BYTES, TIMEOUT, invalid, network};
 use crate::domain::mail::{

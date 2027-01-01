@@ -27,6 +27,12 @@ final class _OhosTestBridgeAdapter implements BridgeAdapter {
   }
 
   @override
+  Future<void> revokeNotificationStorage({
+    required String configDir,
+    required String accountId,
+  }) async {}
+
+  @override
   Future<BridgeSessionClient> open({
     required String configDir,
     Object? appService,

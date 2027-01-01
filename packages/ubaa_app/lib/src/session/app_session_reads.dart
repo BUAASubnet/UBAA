@@ -66,10 +66,16 @@ mixin AppSessionReads {
         (client) => client.fetchHealthCloudPage(year: year),
       );
 
-  Future<ReadResult<DormitorySnapshot>> fetchDormitorySnapshot() => runService(
-    DiagnosticOperation.dormitoryRead,
-    (client) => client.fetchDormitorySnapshot(),
-  );
+  Future<ReadResult<DormitorySnapshot>> fetchDormitorySnapshot() async {
+    final result = await runService(
+      DiagnosticOperation.dormitoryRead,
+      (client) => client.fetchDormitorySnapshot(),
+    );
+    markBackgroundGrantDirty();
+    return result;
+  }
+
+  void markBackgroundGrantDirty();
 
   ResourceStore get store;
   LocalDiagnostics get diagnostics;

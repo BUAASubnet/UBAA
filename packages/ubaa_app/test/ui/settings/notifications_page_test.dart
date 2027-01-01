@@ -268,6 +268,58 @@ void main() {
     }
   });
 
+  testWidgets('supportsBackgroundPoll=true 时解锁邮箱与宿舍低电量开关，SSO 动态保持阶段 8 门控', (
+    tester,
+  ) async {
+    final state = ValueNotifier<NotificationState>(
+      const NotificationState(
+        supportedOnPlatform: true,
+        capabilities: NotificationCapabilities(
+          supported: true,
+          permissionStatus: NotificationPermissionStatus.granted,
+          canScheduleLocal: true,
+          supportsAgentReminder: true,
+          supportsBackgroundPoll: true,
+        ),
+        settings: NotificationSettings(enabled: true),
+        ygdkVisible: true,
+      ),
+    );
+    addTearDown(state.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: NotificationsSettingsPage(access: _fakeAccess(state)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final mailFinder = find.byKey(const ValueKey('notifications-mail-switch'));
+    await tester.scrollUntilVisible(mailFinder, 200);
+    expect(tester.widget<SwitchListTile>(mailFinder).onChanged, isNotNull);
+    await tester.tap(mailFinder);
+    await tester.pumpAndSettle();
+    expect(state.value.settings.mailEnabled, isTrue);
+
+    final dormFinder = find.byKey(
+      const ValueKey('notifications-dormitory-switch'),
+    );
+    await tester.scrollUntilVisible(dormFinder, 200);
+    expect(tester.widget<SwitchListTile>(dormFinder).onChanged, isNotNull);
+    await tester.tap(dormFinder);
+    await tester.pumpAndSettle();
+    expect(state.value.settings.dormitoryEnabled, isTrue);
+
+    final ssoFinder = find.byKey(
+      const ValueKey('notifications-sso-updates-switch'),
+    );
+    await tester.scrollUntilVisible(ssoFinder, 200);
+    final ssoTile = tester.widget<SwitchListTile>(ssoFinder);
+    expect(ssoTile.onChanged, isNull);
+    expect(ssoTile.value, isFalse);
+  });
+
   testWidgets('能力探测失败与临时模式在 ProfileView 与设置页显示准确文案', (tester) async {
     final state = ValueNotifier<NotificationState>(
       const NotificationState(

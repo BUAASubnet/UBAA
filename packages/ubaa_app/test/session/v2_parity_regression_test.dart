@@ -54,6 +54,12 @@ final class _ParityBridgeAdapter implements BridgeAdapter {
     throw UnsupportedError('测试不应清除账号');
   }
 
+  @override
+  Future<void> revokeNotificationStorage({
+    required String configDir,
+    required String accountId,
+  }) async {}
+
   _ParityBridgeAdapter(this._client);
   final BridgeSessionClient _client;
 

@@ -39,6 +39,34 @@ final class NotificationsPlugin: NSObject, FlutterPlugin {
         case "cancelAll":
           await presenter.cancelAll()
           result(nil)
+        case "syncBackgroundGrant":
+          guard let accountId = args["accountId"] as? String,
+                let configDir = args["configDir"] as? String else {
+            throw BackgroundPollManager.ManagerError.invalidArguments
+          }
+          let grantJson = args["grantJson"] as? String ?? ""
+          let enabled = args["enabled"] as? Bool ?? false
+          let intervalMinutes = (args["intervalMinutes"] as? NSNumber)?.intValue ?? 30
+          let scheduled = try BackgroundPollManager.shared.syncBackgroundGrant(
+            accountId: accountId,
+            configDir: configDir,
+            grantJson: grantJson,
+            enabled: enabled,
+            intervalMinutes: intervalMinutes
+          )
+          result(scheduled)
+        case "revokeBackgroundGrant":
+          guard let accountId = args["accountId"] as? String,
+                let configDir = args["configDir"] as? String else {
+            throw BackgroundPollManager.ManagerError.invalidArguments
+          }
+          let clearForeignActive = args["clearForeignActive"] as? Bool ?? false
+          try BackgroundPollManager.shared.revokeBackgroundGrant(
+            accountId: accountId,
+            configDir: configDir,
+            clearForeignActive: clearForeignActive
+          )
+          result(nil)
         default: result(FlutterMethodNotImplemented)
         }
       } catch {

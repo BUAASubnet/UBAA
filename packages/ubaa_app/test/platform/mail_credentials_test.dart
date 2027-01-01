@@ -146,6 +146,148 @@ void main() {
     expect(fakeMail.clearCalls, 1);
     expect(await mailTmp.exists(), isFalse);
   });
+
+  test(
+    'P0-1 回归：Core IMAP 认证失败已清空内存绑定后，clearStoredMailIfStale 仍清理旧凭据并保护并发换绑与云端轮换',
+    () async {
+      final root = await Directory.systemTemp.createTemp('mail-p0-1-');
+      addTearDown(() => root.delete(recursive: true));
+      final transport = _MemoryMaterialTransport();
+      final accounts = LocalAccountStore(SecureStorage(transport: transport));
+      final account = await accounts.activate('20260011', 'pw');
+      await accounts.attach(account, initialPrefs: {});
+      await accounts.secrets.saveMail(
+        const MailCredential(
+          email: '20260011@buaa.edu.cn',
+          password: 'stale-password',
+        ),
+      );
+
+      final fakeMail = _RecordingMailService();
+      final session = AppSession(
+        configDir: root.path,
+        bridge: FakeBridgeAdapter(
+          accountClientFactory: (id, identity) =>
+              FakeBridgeSessionClient(accountId: identity)
+                ..fakeMailService = fakeMail,
+        ),
+        localAccountStore: accounts,
+      );
+      addTearDown(session.dispose);
+      await session.bootstrap(triggerStartupRevalidation: false);
+
+      final auth = session.current;
+      final boundEpoch = auth.activeMailBindingEpoch!;
+      expect(boundEpoch, 1);
+
+      // 1. 模拟 Core 收到 IMAP AUTHENTICATIONFAILED 后先清空内存绑定并递增 bindingEpoch -> 2。
+      await fakeMail.clearCredential();
+      final revBefore = auth.backgroundGrantRevision.value;
+      await auth.clearStoredMailIfStale(failedBindingEpoch: boundEpoch);
+      expect(await accounts.secrets.readMail(), isNull);
+      expect(auth.backgroundGrantRevision.value, greaterThan(revBefore));
+
+      // 2. 并发换绑保护：新凭据已绑定到 epoch=3，旧请求携带 epoch=1 失败不得误删新凭据。
+      await accounts.secrets.saveMail(
+        const MailCredential(
+          email: '20260011@buaa.edu.cn',
+          password: 'fresh-password',
+        ),
+      );
+      final rebound = await fakeMail.setCredential(
+        email: '20260011@buaa.edu.cn',
+        password: 'fresh-password',
+      );
+      auth.recordCoreMailBinding(
+        rebound,
+        email: '20260011@buaa.edu.cn',
+        password: 'fresh-password',
+      );
+      await auth.clearStoredMailIfStale(failedBindingEpoch: boundEpoch);
+      expect((await accounts.secrets.readMail())?.password, 'fresh-password');
+
+      // 3. 云端轮换保护：Core 刚清空旧 epoch，安全存储已落盘云端新密码 -> 不得删除新密码，并恢复到 Core。
+      final epochBeforeCloud = rebound.bindingEpoch;
+      await fakeMail.clearCredential();
+      await accounts.secrets.saveMail(
+        const MailCredential(
+          email: '20260011@buaa.edu.cn',
+          password: 'cloud-rotated-password',
+        ),
+        notify: false,
+      );
+      await auth.clearStoredMailIfStale(failedBindingEpoch: epochBeforeCloud);
+      expect(
+        (await accounts.secrets.readMail())?.password,
+        'cloud-rotated-password',
+      );
+      expect((await fakeMail.bindingStatus()).bound, isTrue);
+      expect(
+        fakeMail.restoredCredentials.last.password,
+        'cloud-rotated-password',
+      );
+    },
+  );
+
+  test('P1-3 回归：退登与 notif_key 创建并发时不会重新落盘，且删除 notif_key 失败会向上报告', () async {
+    final transport = _DelayedNotifReadTransport();
+    final accounts = LocalAccountStore(SecureStorage(transport: transport));
+    final account = await accounts.activate('20260012', 'pw');
+    await accounts.attach(account, initialPrefs: {});
+    final accountId = account.id;
+
+    // 发起 readOrCreateNotificationKeyBase64，在异步 read 处挂起。
+    final createFuture = accounts.secrets.readOrCreateNotificationKeyBase64();
+    await transport.notifReadStarted.future;
+
+    // 并发退登：detach() 推进 sessionEpoch，并等待在途 _edit 结束再执行最终删除。
+    final signOutFuture = accounts.signOut();
+    transport.notifReadGate.complete();
+
+    await expectLater(createFuture, throwsA(isA<LocalAccountConflict>()));
+    await signOutFuture;
+    expect(await accounts.storage.read('notif_key.$accountId'), isNull);
+
+    // 删除 notif_key 失败时，仍先清理 activeAccountId 索引，并向外报告删除错误。
+    final account2 = await accounts.activate('20260012', 'pw');
+    await accounts.attach(account2, initialPrefs: {});
+    await accounts.secrets.readOrCreateNotificationKeyBase64();
+    expect(await accounts.storage.read('notif_key.$accountId'), isNotNull);
+
+    transport.failDeleteKey = 'notif_key.$accountId';
+    await expectLater(
+      accounts.signOut(),
+      throwsA(isA<SecureMaterialException>()),
+    );
+    final index = await AccountSecretBox.readIndex(accounts.storage);
+    expect(index.active, isNull);
+  });
+}
+
+final class _DelayedNotifReadTransport extends MemorySecureStorageTransport {
+  final notifReadStarted = Completer<void>();
+  final notifReadGate = Completer<void>();
+  var _pausedOnce = false;
+  String? failDeleteKey;
+
+  @override
+  Future<String?> read(String key) async {
+    if (!_pausedOnce && key.contains('notif_key.')) {
+      _pausedOnce = true;
+      notifReadStarted.complete();
+      await notifReadGate.future;
+    }
+    return super.read(key);
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    final target = failDeleteKey;
+    if (target != null && key.endsWith(target)) {
+      throw StateError('合成删除 notif_key 失败');
+    }
+    await super.delete(key);
+  }
 }
 
 final class _DelayedWriteTransport extends _MemoryMaterialTransport {

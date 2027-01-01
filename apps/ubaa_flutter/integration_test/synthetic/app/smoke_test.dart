@@ -102,6 +102,15 @@ final class _ObservedBridgeAdapter implements BridgeAdapter {
     throw UnsupportedError('测试不应清除账号');
   }
 
+  @override
+  Future<void> revokeNotificationStorage({
+    required String configDir,
+    required String accountId,
+  }) => _inner.revokeNotificationStorage(
+    configDir: directory,
+    accountId: accountId,
+  );
+
   _ObservedBridgeAdapter(this.directory);
 
   final String directory;

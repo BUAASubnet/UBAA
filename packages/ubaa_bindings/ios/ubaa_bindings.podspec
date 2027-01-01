@@ -20,6 +20,7 @@ UBAA Flutter Rust bridge generated bindings.
   # `../src/*` so that the C sources can be shared among all target platforms.
   s.source           = { :path => '.' }
   s.source_files = 'Classes/**/*'
+  s.public_header_files = 'Classes/ubaa_bg.h'
   s.dependency 'Flutter'
   s.platform = :ios, '15.0'
   s.swift_version = '5.0'
@@ -39,9 +40,10 @@ UBAA Flutter Rust bridge generated bindings.
     'DEAD_CODE_STRIPPING' => 'YES',
     # Flutter.framework does not contain a i386 slice.
     'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386',
-    # 仅导出 FRB C-ABI 符号，避免 -force_load 暴露内部 Rust/C 符号并阻止 ld64 死代码裁剪。
+    # 仅导出 FRB 与后台通知的 C ABI 符号，避免 -force_load 暴露内部 Rust/C 符号并阻止 ld64 死代码裁剪。
     'OTHER_LDFLAGS' => [
       '-force_load ${PODS_CONFIGURATION_BUILD_DIR}/ubaa_flutter_bridge/libubaa_flutter_bridge.a',
+      '-Wl,-exported_symbol,_ubaa_bg_*',
       '-Wl,-exported_symbol,_frb_*',
       '-Wl,-exported_symbol,_frbgen_*',
       '-Wl,-exported_symbol,_free_zero_copy_buffer_*',

@@ -113,7 +113,7 @@ impl MailAccess<'_> {
         Ok(())
     }
 
-    async fn imap(&self) -> Result<Imap<'_, TlsStream<TcpStream>>> {
+    pub(crate) async fn imap(&self) -> Result<Imap<'_, TlsStream<TcpStream>>> {
         Imap::login(connect_mail_tls("imap.buaa.edu.cn", 993), self).await
     }
 

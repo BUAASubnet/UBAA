@@ -17,6 +17,18 @@ abstract interface class NotificationGateway {
     required bool hideDetailsOnLockScreen,
   });
   Future<void> cancelAll();
+  Future<bool> syncBackgroundGrant({
+    required String accountId,
+    required String configDir,
+    required String grantJson,
+    required bool enabled,
+    required int intervalMinutes,
+  });
+  Future<void> revokeBackgroundGrant({
+    required String accountId,
+    required String configDir,
+    bool clearForeignActive = false,
+  });
 }
 
 /// 三端统一通知插件通道实现（`cn.edu.buaa.ubaa/notifications`）。
@@ -86,6 +98,49 @@ final class MethodChannelNotificationGateway implements NotificationGateway {
   Future<void> cancelAll() async {
     try {
       await _channel.invokeMethod<void>('cancelAll');
+    } on MissingPluginException {
+      // 桌面端或未注册通道时静默降级。
+    }
+  }
+
+  @override
+  Future<bool> syncBackgroundGrant({
+    required String accountId,
+    required String configDir,
+    required String grantJson,
+    required bool enabled,
+    required int intervalMinutes,
+  }) async {
+    try {
+      final result = await _channel
+          .invokeMethod<Object?>('syncBackgroundGrant', {
+            'accountId': accountId,
+            'configDir': configDir,
+            'grantJson': grantJson,
+            'enabled': enabled,
+            'intervalMinutes': intervalMinutes,
+          });
+      if (result is bool) return result;
+      if (result is Map) return result['scheduled'] == true;
+      return true;
+    } on MissingPluginException {
+      // 桌面端或未注册通道时静默降级。
+      return false;
+    }
+  }
+
+  @override
+  Future<void> revokeBackgroundGrant({
+    required String accountId,
+    required String configDir,
+    bool clearForeignActive = false,
+  }) async {
+    try {
+      await _channel.invokeMethod<void>('revokeBackgroundGrant', {
+        'accountId': accountId,
+        'configDir': configDir,
+        'clearForeignActive': clearForeignActive,
+      });
     } on MissingPluginException {
       // 桌面端或未注册通道时静默降级。
     }

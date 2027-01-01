@@ -40,6 +40,18 @@ pub(super) struct Store {
 
 pub struct UpdateGate(Store);
 impl UpdateGate {
+    pub(crate) fn background_active(&self) -> AppServiceResult<bool> {
+        let channel = option_env!("UBAA_DISTRIBUTION_CHANNEL")
+            .and_then(super::Channel::parse)
+            .unwrap_or(if cfg!(target_os = "ios") {
+                super::Channel::AppStore
+            } else {
+                super::Channel::Github
+            });
+        self.0
+            .read(|tx| bootstrap::gate_for_version(tx, channel.wire(), crate::VERSION, true))
+    }
+
     /// # Errors
     /// 已存在的安装数据库无法只读打开时失败。
     pub fn open(config_dir: &Path) -> AppServiceResult<Option<Self>> {

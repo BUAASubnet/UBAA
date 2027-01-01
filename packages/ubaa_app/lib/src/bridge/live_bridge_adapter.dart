@@ -1,4 +1,6 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart' as rust show clearAccountData;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    as rust
+    show clearAccountData, revokeNotificationStorage;
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -59,6 +61,15 @@ final class LiveBridgeAdapter implements BridgeAdapter {
     required String configDir,
     required String accountId,
   }) => rust.clearAccountData(
+    configDir: configDirOverride ?? configDir,
+    accountId: accountId,
+  );
+
+  @override
+  Future<void> revokeNotificationStorage({
+    required String configDir,
+    required String accountId,
+  }) => rust.revokeNotificationStorage(
     configDir: configDirOverride ?? configDir,
     accountId: accountId,
   );
@@ -627,6 +638,15 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   @override
   Future<ReadResult<DormitorySnapshot>> fetchDormitorySnapshot() =>
       bridgeFetchDormitorySnapshot(_client);
+
+  @override
+  Future<List<BridgeCachedDormitoryMeter>> readCachedDormitoryMeters() async {
+    try {
+      return await _client.readCachedDormitoryMeters();
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
 
   @override
   Future<HomeTodoProjection?> projectHomeTodos({

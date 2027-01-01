@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 import Security
 
@@ -17,6 +18,7 @@ final class NotificationGrantStore {
     private static let limit = 1 * 1024 * 1024
     private static let keychainService = "cn.edu.ubaa.notification-grant"
     private static let aadPrefix = "ubaa.notification.grant.v1:"
+    private static let grantLockFileName = ".notification-grant.lock"
 
     private static let queue = DispatchQueue(label: "cn.edu.ubaa.notification-grant-store")
 
@@ -34,27 +36,46 @@ final class NotificationGrantStore {
         try Self.queue.sync {
             try Self.validateAccountId(accountId)
             guard plaintext.count <= Self.limit else { throw StoreError.corrupt }
-            let key = try loadKey(accountId: accountId, create: true)
-            let sealed = try Self.seal(key: key, accountId: accountId, plaintext: plaintext)
             let parent = fileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
-            try sealed.write(
-                to: fileURL,
-                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
-            )
-            var target = fileURL
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try? target.setResourceValues(values)
+            try withGrantFileLock(for: fileURL, createIfMissing: true) {
+                let key = try loadKey(accountId: accountId, create: true)
+                let sealed = try Self.seal(key: key, accountId: accountId, plaintext: plaintext)
+                try sealed.write(
+                    to: fileURL,
+                    options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+                )
+                var target = fileURL
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try? target.setResourceValues(values)
+            }
         }
     }
 
     func read(accountId: String, fileURL: URL) throws -> Data? {
+        try readWithSha256(accountId: accountId, fileURL: fileURL)?.plaintext
+    }
+
+    func readWithSha256(accountId: String, fileURL: URL) throws -> (plaintext: Data, sealedSha256Hex: String)? {
         try Self.queue.sync {
             try Self.validateAccountId(accountId)
-            guard let bytes = try readFile(at: fileURL) else { return nil }
-            guard let key = try loadExistingKey(accountId: accountId) else { return nil }
-            return try Self.open(key: key, accountId: accountId, data: bytes)
+            return try withGrantFileLock(for: fileURL, createIfMissing: false) {
+                guard let bytes = try readFile(at: fileURL) else { return nil }
+                let digestHex = Self.sha256Hex(bytes)
+                guard let key = try loadExistingKey(accountId: accountId) else { return nil }
+                let plaintext = try Self.open(key: key, accountId: accountId, data: bytes)
+                return (plaintext: plaintext, sealedSha256Hex: digestHex)
+            }
+        }
+    }
+
+    func readSealedSha256Hex(fileURL: URL) throws -> String? {
+        try Self.queue.sync {
+            try withGrantFileLock(for: fileURL, createIfMissing: false) {
+                guard let bytes = try readFile(at: fileURL) else { return nil }
+                return Self.sha256Hex(bytes)
+            }
         }
     }
 
@@ -74,9 +95,13 @@ final class NotificationGrantStore {
                 firstError = error
             }
             do {
-                try FileManager.default.removeItem(at: fileURL)
-            } catch let error as CocoaError where error.code == .fileNoSuchFile {
-                // 文件已不存在。
+                try withGrantFileLock(for: fileURL, createIfMissing: false) {
+                    do {
+                        try FileManager.default.removeItem(at: fileURL)
+                    } catch let error as CocoaError where error.code == .fileNoSuchFile {
+                        // 文件已不存在。
+                    }
+                }
             } catch {
                 if firstError == nil { firstError = error }
             }
@@ -84,7 +109,36 @@ final class NotificationGrantStore {
         }
     }
 
+    private func withGrantFileLock<T>(
+        for fileURL: URL,
+        createIfMissing: Bool,
+        _ body: () throws -> T
+    ) throws -> T {
+        let parent = fileURL.deletingLastPathComponent()
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: parent.path, isDirectory: &isDir),
+              isDir.boolValue else {
+            return try body()
+        }
+        let lockURL = parent.appendingPathComponent(Self.grantLockFileName, isDirectory: false)
+        if !createIfMissing && !FileManager.default.fileExists(atPath: lockURL.path) {
+            return try body()
+        }
+        let fd = Darwin.open(lockURL.path, O_RDWR | O_CREAT | O_NOFOLLOW | O_EXLOCK, 0o600)
+        guard fd >= 0 else {
+            throw StoreError.unavailable
+        }
+        defer {
+            _ = Darwin.close(fd)
+        }
+        return try body()
+    }
+
     // MARK: - Crypto & Keychain Helpers
+
+    static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
 
     static func validateAccountId(_ accountId: String) throws {
         guard !accountId.isEmpty,

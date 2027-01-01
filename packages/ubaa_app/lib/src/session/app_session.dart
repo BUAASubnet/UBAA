@@ -42,6 +42,7 @@ final class AppSession {
     BridgeAdapter? bridge,
     LocalAccountStore? localAccountStore,
     this.cleanupNotifications,
+    this.reconcileStaleNotifications,
     this.temporaryDirectory,
     Stream<bool>? networkChanges,
     BridgeAppService? appService,
@@ -85,10 +86,12 @@ final class AppSession {
   final LocalDiagnostics diagnostics;
   final HostTelemetryRecorder? telemetry;
   final String _configDir;
+  String get configDir => _configDir;
   final BridgeAdapter _bridge;
   final LocalAccountStore accounts;
   final Directory? temporaryDirectory;
   final Future<void> Function(String accountId)? cleanupNotifications;
+  final Future<void> Function()? reconcileStaleNotifications;
   Future<void> Function(bool clearData)? clearPlatformState;
 
   final Stream<bool>? _networkChanges;
@@ -135,6 +138,7 @@ final class AppSession {
     revalidateStaleVisible: () => store.revalidateStaleVisible(),
     onDeferredInvalidation: (scope, reason) =>
         _handleAccountInvalidated(scope, reason, forceClose: true),
+    onPreviousAccountReplaced: _revokeReplacedAccountNotifications,
   );
 
   ValueListenable<AppPhase> get phase => _phase;
@@ -210,19 +214,20 @@ final class AppSession {
     _error.value = null;
     _listenNetwork();
 
+    LocalAccount? failedAccount;
     try {
       await accounts.load();
       if (_disposed) return;
       final account = accounts.activeAccount;
-      if (restore &&
-          account != null &&
-          !accounts.ephemeral &&
-          await _tryOpenSavedAccount(
-            accounts,
-            account,
-            triggerStartupRevalidation: triggerStartupRevalidation,
-          )) {
-        return;
+      if (restore && account != null && !accounts.ephemeral) {
+        if (await _tryOpenSavedAccount(
+          accounts,
+          account,
+          triggerStartupRevalidation: triggerStartupRevalidation,
+        )) {
+          return;
+        }
+        failedAccount = account;
       }
     } on Object catch (error, stack) {
       if (!_disposed) {
@@ -232,8 +237,42 @@ final class AppSession {
         accounts.useMemory(error);
       }
     }
+    if (!accounts.ephemeral) {
+      if (failedAccount != null) {
+        await _revokeReplacedAccountNotifications(failedAccount.id);
+      }
+      if (restore || accounts.activeAccount == null) {
+        try {
+          await reconcileStaleNotifications?.call();
+        } on Object {
+          // 尽力核销冷启动遗留的原生活跃后台授权，不阻断进入登录页。
+        }
+      }
+    }
     await _auth.prepare();
     if (!_disposed) _phase.value = AppPhase.login;
+  }
+
+  Future<void> _revokeReplacedAccountNotifications(String accountId) async {
+    if (accounts.ephemeral || accountId.isEmpty) return;
+    try {
+      await cleanupNotifications?.call(accountId);
+    } on Object {
+      // 尽力撤销旧账号原生后台授权与通知。
+    }
+    try {
+      await _bridge.revokeNotificationStorage(
+        configDir: _configDir,
+        accountId: accountId,
+      );
+    } on Object {
+      // 尽力清理旧账号独立通知存储。
+    }
+    try {
+      await accounts.clearNotificationKey(accountId);
+    } on Object {
+      // 尽力清理旧账号通知数据库密钥。
+    }
   }
 
   Future<bool> _tryOpenSavedAccount(
@@ -729,6 +768,12 @@ final class AppSession {
       });
     }
     if (!accounts.ephemeral) {
+      await attempt(
+        () => _bridge.revokeNotificationStorage(
+          configDir: _configDir,
+          accountId: id,
+        ),
+      );
       if (clearData) {
         await attempt(() => accounts.removeAccount(id));
         await attempt(

@@ -491,6 +491,25 @@ pub(crate) fn verify_profile_identity(
     ))
 }
 
+/// 加锁撤销后台通知授权并删除账号的通知库。
+/// # Errors
+/// 账号标识无效、锁超时或本地删除失败。
+pub async fn revoke_notification_storage(
+    config_dir: String,
+    account_id: String,
+) -> Result<(), BridgeError> {
+    let id =
+        AccountId::parse(&account_id).map_err(|_| cache_error(core::CacheError::InvalidInput))?;
+    local_task(move || {
+        ubaa_core::notifications::revoke_notification_storage(
+            std::path::Path::new(&config_dir),
+            &id,
+        )
+        .map_err(cache_error)
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

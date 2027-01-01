@@ -137,4 +137,43 @@ void main() {
       isNull,
     );
   });
+
+  test('严格解析 Rust delivery.rs 生成的全部后台通知深链格式（P0-4 回归）', () {
+    // 单封新邮件通知（含 openUid=42）。
+    final singleMail = parseAppLaunch(
+      'ubaa://open?target=utility&utility=mail&owner=$owner&generation=1&forceRefresh=true&openUid=42',
+      owner: owner,
+    );
+    expect(singleMail, isA<UtilityAppLaunch>());
+    final mailTarget = singleMail! as UtilityAppLaunch;
+    expect(mailTarget.utility, AppLaunchUtility.mail);
+    expect(mailTarget.generation, 1);
+    expect(mailTarget.forceRefresh, isTrue);
+    expect(mailTarget.openUid, '42');
+    expect(mailTarget.isWidgetLink, isFalse);
+
+    // 邮件汇总 / 邮箱重绑通知（无 openUid）。
+    final mailSummary = parseAppLaunch(
+      'ubaa://open?target=utility&utility=mail&owner=$owner&generation=1&forceRefresh=true',
+      owner: owner,
+    );
+    expect(mailSummary, isA<UtilityAppLaunch>());
+    final summaryTarget = mailSummary! as UtilityAppLaunch;
+    expect(summaryTarget.utility, AppLaunchUtility.mail);
+    expect(summaryTarget.generation, 1);
+    expect(summaryTarget.forceRefresh, isTrue);
+    expect(summaryTarget.openUid, isNull);
+
+    // 宿舍低电量 / 电表过期通知。
+    final dorm = parseAppLaunch(
+      'ubaa://open?target=utility&utility=dormitory&owner=$owner&generation=1&forceRefresh=true',
+      owner: owner,
+    );
+    expect(dorm, isA<UtilityAppLaunch>());
+    final dormTarget = dorm! as UtilityAppLaunch;
+    expect(dormTarget.utility, AppLaunchUtility.dormitory);
+    expect(dormTarget.generation, 1);
+    expect(dormTarget.forceRefresh, isTrue);
+    expect(dormTarget.openUid, isNull);
+  });
 }

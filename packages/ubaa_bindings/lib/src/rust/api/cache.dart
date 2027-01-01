@@ -25,6 +25,17 @@ Future<void> clearAccountData({
   accountId: accountId,
 );
 
+/// 加锁撤销后台通知授权并删除账号的通知库。
+/// # Errors
+/// 账号标识无效、锁超时或本地删除失败。
+Future<void> revokeNotificationStorage({
+  required String configDir,
+  required String accountId,
+}) => RustLib.instance.api.crateApiCacheRevokeNotificationStorage(
+  configDir: configDir,
+  accountId: accountId,
+);
+
 /// 当前账号缓存用量（仅数值，不含业务正文或文件路径）。
 class BridgeCacheUsage {
   final PlatformInt64 entryCount;

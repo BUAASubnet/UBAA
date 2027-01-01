@@ -674,6 +674,9 @@ final class _AssistantChat {
         }
         this.usage = usage;
         if (usage case final count?) {
+          if (sameSession && count.tools > 0) {
+            owner.service.resources?.notifyDormitoryBindingChanged();
+          }
           tools.onTask(
             AiTaskUsage(
               requests: count.requests,

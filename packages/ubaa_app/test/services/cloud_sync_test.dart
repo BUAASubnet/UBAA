@@ -400,6 +400,77 @@ void main() {
       isEmpty,
     );
   });
+
+  test('P1-2 回归：推送合并私密偏好仍刷新邮箱别名，且凭据确认后再触发邮件回调与通知重同步', () async {
+    final backend = _FakeCloudSyncBackend();
+    final mailStore = accounts.secrets;
+    await mailStore.writeRvk(_testRvk);
+    await mailStore.saveMail(
+      const MailCredential(
+        email: 'alice@buaa.edu.cn',
+        password: 'initial-password',
+      ),
+      notify: false,
+    );
+
+    final events = <String>[];
+    accounts.onMailSecretChanged = () => events.add('onMailSecretChanged');
+    final service = CloudSyncService(
+      backend,
+      secrets: () => mailStore,
+      onRemoteMailChanged: (cred) async {
+        events.add(
+          'onRemoteMailChanged:${cred?.password ?? "null"}:${cred?.aliases.join(",") ?? ""}',
+        );
+      },
+      nowMs: () => 500000,
+    );
+    addTearDown(service.dispose);
+
+    backend.onConfirmToken = (tokenId) => events.add('confirm:$tokenId');
+    await backend.setMasterEnabled(true);
+    await service.openAccount(accountId);
+
+    // 1. 推送（push=true）私密偏好期间 Core 合入了远端 mail_aliases -> 必须触发 onRemoteMailChanged 刷新别名。
+    backend.kv[SyncDomain.privatePreferences]!['mail_aliases'] = jsonEncode([
+      'pushed-merge@buaa.edu.cn',
+    ]);
+    events.clear();
+    await service.pushDomain(SyncDomain.privatePreferences);
+    expect(
+      events,
+      contains('onRemoteMailChanged:initial-password:pushed-merge@buaa.edu.cn'),
+    );
+
+    // 2. secretsVault 同步拉取新密码 -> 必须先 confirmSecretsApplied 提交最终代次，
+    //    再调用 onRemoteMailChanged 和 onMailSecretChanged！
+    backend.nextSecretsOutcome = SecretsSyncOutcome(
+      summary: const SyncDomainSummary(
+        domain: SyncDomain.secretsVault,
+        enabled: true,
+        status: SyncStatus.upToDate,
+        lastSyncedAt: 500000,
+      ),
+      secretsToStore: {
+        'mail_password': jsonEncode({
+          'email': 'alice@buaa.edu.cn',
+          'password': 'rotated-password',
+        }),
+      },
+      keysToDelete: const [],
+      applyTokenId: 'tok-order-check',
+    );
+    events.clear();
+    await service.pullAll(background: false);
+    final confirmIdx = events.indexOf('confirm:tok-order-check');
+    final remoteIdx = events.indexWhere(
+      (e) => e.startsWith('onRemoteMailChanged:rotated-password:'),
+    );
+    final secretChangedIdx = events.indexOf('onMailSecretChanged');
+    expect(confirmIdx, greaterThanOrEqualTo(0));
+    expect(remoteIdx, greaterThan(confirmIdx));
+    expect(secretChangedIdx, greaterThan(confirmIdx));
+  });
 }
 
 final class _MemoryMaterialTransport extends MemorySecureStorageTransport {
@@ -430,6 +501,7 @@ final class _FakeCloudSyncBackend implements CloudSyncBackend {
   };
   final List<(SyncDomain, bool)> syncCalls = [];
   final List<String> confirmedTokens = [];
+  void Function(String tokenId)? onConfirmToken;
   final StreamController<SyncEvent> _events =
       StreamController<SyncEvent>.broadcast();
   int initVaultCalls = 0;
@@ -534,6 +606,7 @@ final class _FakeCloudSyncBackend implements CloudSyncBackend {
   @override
   Future<void> confirmSecretsApplied(String tokenId) async {
     confirmedTokens.add(tokenId);
+    onConfirmToken?.call(tokenId);
   }
 
   @override
