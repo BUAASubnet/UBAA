@@ -27,7 +27,6 @@ void main() {
         UbaaFlutterApp(
           preferenceValues: acceptedPrivacyPreferences(),
           backend: createCourseworkAdapter(),
-          credentialVault: MemoryCredentialVault(),
           localAccountStore: MemoryLocalAccountStore(
             initialAccount: const LocalAccount(
               id: 'synthetic',

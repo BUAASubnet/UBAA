@@ -17,11 +17,7 @@ struct WeekBumpIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        let today = LocalDate.today()
-        if let snapshot = ScheduleWidgetStore.shared.readState().snapshot,
-           let base = ScheduleWidgetParser.selectWeek(semesters: snapshot.semesters, today: today) {
-            WeekOffsetStore.shared.bump(delta: delta, from: base, today: today)
-        }
+        ScheduleWidgetStore.shared.bumpWeek(delta: delta, today: LocalDate.today())
         return .result()
     }
 }

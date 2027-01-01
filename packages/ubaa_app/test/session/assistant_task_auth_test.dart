@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant.dart';
 import 'package:ubaa_app/src/services/assistant_business.dart';
-import 'package:ubaa_app/src/session/account_lifecycle.dart';
+
 import 'package:ubaa_app/src/session/login_context.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
@@ -15,49 +15,41 @@ import '../services/assistant_task_fixture.dart';
 import '../services/business_fixture.dart' show LoanWrites;
 import 'captcha_fake_client.dart';
 
-LoginContext _auth(
-  AuthenticatedSession scope,
-  LocalAccountStateStore accounts,
-) => LoginContext(
-  diagnostics: scope.store.diagnostics,
-  signals: (
-    phase: ValueNotifier(AppPhase.home),
-    error: ValueNotifier<UiError?>(null),
-    needsInteraction: ValueNotifier<String?>(null),
-    user: ValueNotifier<UserSummary?>(null),
-  ),
-  isDisposed: () => scope.isDisposed,
-  activeScope: () => scope,
-  requireActiveClient: () => scope.client,
-  openClient: () => fail('不应打开新客户端'),
-  teardownActiveScope: () => fail('不应销毁账号作用域'),
-  activateOpenedScope:
-      ({
-        required account,
-        required client,
-        required snapshot,
-        required triggerStartupRevalidation,
-        initialProfile,
-        sharedSnapshot,
-      }) => fail('不应切换登录账号'),
-  lifecycle: (_) => AccountLifecycle(
-    directory: '/fixture',
-    store: accounts,
-    vault: null,
-    useNativeAgenda: false,
-  ),
-  localAccountStore: accounts,
-  appService: null,
-  revalidateStaleVisible: () async {},
-  onDeferredInvalidation: (_, _) async {},
-);
+LoginContext _auth(AuthenticatedSession scope, LocalAccountStore accounts) =>
+    LoginContext(
+      diagnostics: scope.store.diagnostics,
+      signals: (
+        phase: ValueNotifier(AppPhase.home),
+        error: ValueNotifier<UiError?>(null),
+        needsInteraction: ValueNotifier<String?>(null),
+        user: ValueNotifier<UserSummary?>(null),
+      ),
+      isDisposed: () => scope.isDisposed,
+      activeScope: () => scope,
+      requireActiveClient: () => scope.client,
+      openClient: () => fail('不应打开新客户端'),
+      teardownActiveScope: () => fail('不应销毁账号作用域'),
+      activateOpenedScope:
+          ({
+            required account,
+            required client,
+            required snapshot,
+            required triggerStartupRevalidation,
+            initialProfile,
+          }) => fail('不应切换登录账号'),
+      localAccountStore: accounts,
+      appService: null,
+      revalidateStaleVisible: () async {},
+      onDeferredInvalidation: (_, _) async {},
+    );
 
 void main() {
   for (final outcome in ['成功', '取消', '失败', '身份不符', '业务会话变更', '原任务取消']) {
     test('本轮原位认证经验证码返回：$outcome', () async {
-      final accounts = await savedAccounts() as LocalAccountStateStore;
-      final snapshot = (await accounts.capture())!;
-      final account = snapshot.state.account!;
+      final accounts = await savedAccounts();
+
+      final previous = accounts.sessionEpoch;
+      final account = accounts.activeAccount!;
       final client = CaptchaFakeClient(accountId: account.id);
       final store = ResourceStore(client: client, accountId: account.id);
       addTearDown(store.dispose);
@@ -71,18 +63,22 @@ void main() {
         account: account,
         client: client,
         store: store,
-        sharedSnapshot: snapshot,
         accounts: accounts,
         createAssistant: (profiles) => AccountAssistant(
           profiles,
           configDir: '/fixture',
           resources: store,
           business: AssistantBusiness(client, writes),
-          openHistory: ({required configDir, required accountId}) async {
-            final history = FakeAiHistory();
-            histories.add(history);
-            return history;
-          },
+          openHistory:
+              ({
+                required configDir,
+                required accountId,
+                required accountKey,
+              }) async {
+                final history = FakeAiHistory();
+                histories.add(history);
+                return history;
+              },
           openMemories: ({required history}) async {
             memoryOpens++;
             return FakeAiMemories();
@@ -163,22 +159,17 @@ void main() {
       expect(writes.sent, isEmpty);
 
       if (outcome == '成功') {
-        final current = (await accounts.capture())!;
-        expect(
-          current.state.generation,
-          greaterThan(snapshot.state.generation),
-        );
+        expect(accounts.sessionEpoch, greaterThan(previous));
         expect(request.continuesWith(scope.assistant!), isTrue);
         expect(memoryOpens, 2);
         expect(histories, hasLength(2));
         expect(histories.first.lastPage.released, isTrue);
         expect(histories.last.lastPage.savedPrompt, '合成查询');
-        expect(client.ticketBindings.single.$1, account.username);
         expect(
           scope.assistant!.business!.client,
           same(store.activeBridgeClient),
         );
-        expect(turn.generation, current.state.generation);
+        expect(turn.generation, accounts.sessionEpoch);
         expect(turn.tickets, [1]);
       } else {
         expect(turn.generation, isNull);

@@ -144,17 +144,14 @@ final class WidgetV2Tests: XCTestCase {
         XCTAssertTrue(try store.publish(scope: scope, snapshotJSON: snapshot))
         XCTAssertEqual(store.readState().snapshot?.owner, "合成甲")
 
-        let key = directory.appendingPathComponent("schedule-widgets.key")
-        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: key.path)
-        XCTAssertThrowsError(try Data(contentsOf: key))
+        let file = directory.appendingPathComponent("schedule-widgets.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        XCTAssertThrowsError(try Data(contentsOf: file))
         check(isEmpty: false, policy: .after(now.addingTimeInterval(15 * 60)))
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: key.path)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         XCTAssertEqual(store.readState().snapshot?.owner, "合成甲")
 
-        let encrypted = directory.appendingPathComponent("schedule-widgets.enc")
-        var bytes = try Data(contentsOf: encrypted)
-        bytes[bytes.count - 1] ^= 1
-        try bytes.write(to: encrypted)
+        try Data("{corrupt-json".utf8).write(to: file)
         check(isEmpty: false, policy: .never)
         XCTAssertTrue(try store.publish(scope: scope, snapshotJSON: snapshot))
         XCTAssertEqual(store.readState().snapshot?.owner, "合成甲")

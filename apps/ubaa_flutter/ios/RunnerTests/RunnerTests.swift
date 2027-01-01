@@ -1,3 +1,4 @@
+import CryptoKit
 import Flutter
 import UIKit
 import XCTest
@@ -136,44 +137,78 @@ final class ScheduleWidgetStoreTests: XCTestCase {
     private func fixtureDirectory() throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-        addTeardownBlock { try FileManager.default.removeItem(at: directory) }
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         return directory
     }
 
-    func test退出销毁密钥即使密文无法删除() throws {
-        let directory = try fixtureDirectory()
-        let key = directory.appendingPathComponent("schedule-widgets.key")
-        let encrypted = directory.appendingPathComponent("schedule-widgets.enc")
-        let store = ScheduleWidgetStore(directory: directory) { url in
-            if url == encrypted { throw CocoaError(.fileWriteNoPermission) }
-            try FileManager.default.removeItem(at: url)
-        }
-        let reader = ScheduleWidgetStore(directory: directory)
-        let scope = try store.begin(owner: "合成甲")
-        let snapshot: [String: Any] = ["version": 1, "owner": "合成甲", "semesters": []]
-        XCTAssertTrue(try store.publish(scope: scope, snapshotJSON: snapshot))
-        XCTAssertEqual(reader.readState().snapshot?.owner, "合成甲")
-        let oldKey = try Data(contentsOf: key)
-        let oldCiphertext = try Data(contentsOf: encrypted)
-
-        _ = try store.begin(owner: nil)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: key.path))
-        XCTAssertEqual(try Data(contentsOf: encrypted), oldCiphertext)
-        XCTAssertNil(reader.readState().owner)
-        XCTAssertFalse(try store.publish(scope: scope, snapshotJSON: snapshot))
-
-        let newScope = try store.begin(owner: "合成甲")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: key.path))
-        XCTAssertTrue(try store.publish(scope: newScope, snapshotJSON: snapshot))
-        XCTAssertNotEqual(try Data(contentsOf: key), oldKey)
-        try oldCiphertext.write(to: encrypted)
-        XCTAssertNil(reader.readState().snapshot)
+    private func threeWeekSnapshot(owner: String) -> [String: Any] {
+        [
+            "version": 1,
+            "owner": owner,
+            "semesters": [
+                [
+                    "term": "合成学期",
+                    "name": "合成学期",
+                    "updatedAt": "2026-11-15T12:00:00.000Z",
+                    "weeks": [
+                        [
+                            "number": 1, "name": "第1周",
+                            "start": "2026-11-09", "end": "2026-11-15",
+                            "courses": [],
+                            "times": [["section": 1, "start": "08:00", "end": NSNull()]],
+                        ],
+                        [
+                            "number": 2, "name": "第2周",
+                            "start": "2026-11-16", "end": "2026-11-22",
+                            "courses": [],
+                            "times": [["section": 1, "start": "08:00", "end": NSNull()]],
+                        ],
+                        [
+                            "number": 3, "name": "第3周",
+                            "start": "2026-11-23", "end": "2026-11-29",
+                            "courses": [],
+                            "times": [["section": 1, "start": "08:00", "end": NSNull()]],
+                        ],
+                    ],
+                ]
+            ],
+        ]
     }
 
-    func test删密钥失败返回存储错误且不请求刷新() throws {
+    func test首次写入与撤销清理遗留加密与偏移文件() throws {
+        let directory = try fixtureDirectory()
+        let legacyEnc = directory.appendingPathComponent("schedule-widgets.enc")
+        let legacyKey = directory.appendingPathComponent("schedule-widgets.key")
+        let legacyOffset = directory.appendingPathComponent("week-offset.json")
+        let target = directory.appendingPathComponent("schedule-widgets.json")
+        try Data([1, 2, 3]).write(to: legacyEnc)
+        try Data(repeating: 9, count: 32).write(to: legacyKey)
+        try Data("{}".utf8).write(to: legacyOffset)
+
+        let store = ScheduleWidgetStore(directory: directory)
+        let scope = try store.begin(owner: "合成甲")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: legacyEnc.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: legacyKey.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: legacyOffset.path))
+
+        let snapshot: [String: Any] = ["version": 1, "owner": "合成甲", "semesters": []]
+        XCTAssertTrue(try store.publish(scope: scope, snapshotJSON: snapshot))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: target.path))
+        let values = try target.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        XCTAssertEqual(values.isExcludedFromBackup, true)
+
+        try Data([4, 5, 6]).write(to: legacyEnc)
+        _ = try store.begin(owner: nil)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: legacyEnc.path))
+        XCTAssertNil(store.readState().owner)
+        XCTAssertFalse(try store.publish(scope: scope, snapshotJSON: snapshot))
+    }
+
+    func test删除副本失败返回存储错误且不请求刷新() throws {
         let directory = try fixtureDirectory()
         let store = Runner.ScheduleWidgetStore(directory: directory) { url in
-            if url.lastPathComponent == "schedule-widgets.key",
+            if url.lastPathComponent == "schedule-widgets.json",
                FileManager.default.fileExists(atPath: url.path) {
                 throw CocoaError(.fileWriteNoPermission)
             }
@@ -197,7 +232,7 @@ final class ScheduleWidgetStoreTests: XCTestCase {
         let directory = try fixtureDirectory()
         let store = ScheduleWidgetStore(directory: directory)
         let reader = ScheduleWidgetStore(directory: directory)
-        let key = directory.appendingPathComponent("schedule-widgets.key")
+        let target = directory.appendingPathComponent("schedule-widgets.json")
         let owner = "store-test-\(UUID().uuidString.prefix(8))"
         let snapshot: [String: Any] = [
             "version": 1,
@@ -235,7 +270,7 @@ final class ScheduleWidgetStoreTests: XCTestCase {
         // 换账号后代次撤销：旧代次不能再发布。
         let newOwner = "\(owner)-other"
         let newScope = try store.begin(owner: newOwner)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: key.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
         XCTAssertNil(reader.readState().owner)
         XCTAssertFalse(try store.publish(scope: scope, snapshotJSON: snapshot))
         XCTAssertFalse(try store.publish(scope: newScope, snapshotJSON: snapshot))
@@ -247,6 +282,57 @@ final class ScheduleWidgetStoreTests: XCTestCase {
         // 空账号清空组件副本。
         _ = try store.begin(owner: nil)
         XCTAssertNil(reader.readState().owner)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+    }
+
+    func test内嵌周次选择支持翻页边界跨周归零与同账号保留() throws {
+        let directory = try fixtureDirectory()
+        let store = ScheduleWidgetStore(directory: directory)
+        let today = try LocalDate.parse("2026-11-16")
+        let scope = try store.begin(owner: "合成甲")
+        XCTAssertTrue(try store.publish(scope: scope, snapshotJSON: threeWeekSnapshot(owner: "合成甲")))
+
+        func currentWeek(on date: LocalDate = today) throws -> SelectedWeek {
+            let state = store.readState()
+            let snapshot = try XCTUnwrap(state.snapshot)
+            let base = try XCTUnwrap(ScheduleWidgetParser.selectWeek(semesters: snapshot.semesters, today: date))
+            return ScheduleWidgetStore.selectedWeek(from: base, choice: state.weekChoice, today: date)
+        }
+
+        XCTAssertEqual(try currentWeek().week.serialNumber, 2)
+        store.bumpWeek(delta: 1, today: today)
+        XCTAssertEqual(try currentWeek().week.serialNumber, 3)
+        // 末周继续向后仍停在边界。
+        store.bumpWeek(delta: 1, today: today)
+        XCTAssertEqual(try currentWeek().week.serialNumber, 3)
+        // 零步长回到本周。
+        store.bumpWeek(delta: 0, today: today)
+        XCTAssertEqual(try currentWeek().week.serialNumber, 2)
+        // 首周重复翻页停在边界。
+        store.bumpWeek(delta: -1, today: today)
+        store.bumpWeek(delta: -1, today: today)
+        let first = try currentWeek()
+        XCTAssertEqual(first.week.serialNumber, 1)
+        XCTAssertFalse(first.canGoBack)
+        XCTAssertTrue(first.canGoForward)
+
+        // 跨周边界自动回到新本周（第3周）。
+        let nextWeekDay = try LocalDate.parse("2026-11-23")
+        XCTAssertEqual(try currentWeek(on: nextWeekDay).week.serialNumber, 3)
+
+        // 同账号刷新保留内嵌周次选择。
+        let refreshedScope = try store.begin(owner: "合成甲")
+        XCTAssertTrue(try store.publish(scope: refreshedScope, snapshotJSON: threeWeekSnapshot(owner: "合成甲")))
+        XCTAssertEqual(try currentWeek().week.serialNumber, 1)
+
+        // 换账号和退出归零。
+        let otherScope = try store.begin(owner: "合成乙")
+        XCTAssertTrue(try store.publish(scope: otherScope, snapshotJSON: threeWeekSnapshot(owner: "合成乙")))
+        XCTAssertEqual(try currentWeek().week.serialNumber, 2)
+        store.bumpWeek(delta: 1, today: today)
+        XCTAssertEqual(try currentWeek().week.serialNumber, 3)
+        _ = try store.begin(owner: nil)
+        XCTAssertNil(store.readState().weekChoice)
     }
 }
 
@@ -254,72 +340,83 @@ private extension Array {
     var single: Element? { count == 1 ? self[0] : nil }
 }
 
-final class WeekOffsetStoreTests: XCTestCase {
-    private func fixture() throws -> (URL, WeekOffsetStore, SelectedWeek) {
+final class NotificationGrantStoreTests: XCTestCase {
+    private func fixtureDirectory() throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-        addTeardownBlock { try FileManager.default.removeItem(at: directory) }
-        let firstDay = try LocalDate.parse("2026-11-09")
-        let weeks = (1...3).map { number in
-            let start = firstDay.adding(days: (number - 1) * 7)
-            return WidgetWeek(serialNumber: number, name: "第\(number)周", startDate: start,
-                              endDate: start.adding(days: 6), arrangedList: [], times: [])
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        return directory
+    }
+
+    func testSealAndOpenRejectsAadTamperAndCorruptEnvelope() throws {
+        let key = SymmetricKey(size: .bits256)
+        let plaintext = Data("{\"generation\":7}".utf8)
+        let sealed = try NotificationGrantStore.seal(key: key, accountId: "acc-a", plaintext: plaintext)
+        XCTAssertEqual(sealed.first, 1)
+        XCTAssertEqual(sealed.count, 1 + 12 + plaintext.count + 16)
+        XCTAssertEqual(try NotificationGrantStore.open(key: key, accountId: "acc-a", data: sealed), plaintext)
+        let padded = Data([0xAA, 0xBB]) + sealed + Data([0xCC])
+        let slice = padded[2..<(2 + sealed.count)]
+        XCTAssertEqual(try NotificationGrantStore.open(key: key, accountId: "acc-a", data: slice), plaintext)
+
+        // AAD 绑定账号 ID：同密钥换账号解密必须失败。
+        XCTAssertThrowsError(try NotificationGrantStore.open(key: key, accountId: "acc-b", data: sealed))
+
+        // 标签篡改与版本篡改均拒绝。
+        var tamperedTag = sealed
+        tamperedTag[tamperedTag.count - 1] ^= 1
+        XCTAssertThrowsError(try NotificationGrantStore.open(key: key, accountId: "acc-a", data: tamperedTag))
+
+        var badVersion = sealed
+        badVersion[0] = 2
+        XCTAssertThrowsError(try NotificationGrantStore.open(key: key, accountId: "acc-a", data: badVersion))
+
+        XCTAssertThrowsError(try NotificationGrantStore.open(key: key, accountId: "acc-a", data: Data(repeating: 1, count: 28)))
+    }
+
+    func testKeychainWriteReadTamperAndDeleteRevokesKeyAndFile() throws {
+        let directory = try fixtureDirectory()
+        let accountId = "synthetic-\(UUID().uuidString.lowercased())"
+        let otherAccount = "synthetic-\(UUID().uuidString.lowercased())"
+        let fileURL = directory.appendingPathComponent("accounts/\(accountId)/notification-grant.enc")
+        let otherURL = directory.appendingPathComponent("accounts/\(otherAccount)/notification-grant.enc")
+        let store = NotificationGrantStore()
+        addTeardownBlock {
+            try? store.delete(accountId: accountId, fileURL: fileURL)
+            try? store.delete(accountId: otherAccount, fileURL: otherURL)
         }
-        let semester = WidgetSemester(termCode: "合成学期", updatedAt: "", weeks: weeks, name: "合成学期")
-        return (directory, WeekOffsetStore(directory: directory), SelectedWeek(semester: semester, week: weeks[1]))
-    }
 
-    func test零步长回到本周而非停留() throws {
-        let (_, offset, base) = try fixture()
-        let today = base.week.startDate
-        offset.bump(delta: 1, from: base, today: today)
-        XCTAssertEqual(offset.selectedWeek(from: base, today: today).week.serialNumber, 3)
-        offset.bump(delta: 0, from: base, today: today)
-        XCTAssertEqual(offset.selectedWeek(from: base, today: today).week.serialNumber, 2)
-    }
+        XCTAssertNil(try store.read(accountId: accountId, fileURL: fileURL))
+        // 文件与密钥均缺失时 delete 幂等。
+        XCTAssertNoThrow(try store.delete(accountId: accountId, fileURL: fileURL))
 
-    func test跨周边界自动回到本周() throws {
-        let (_, offset, base) = try fixture()
-        let today = base.week.startDate
-        offset.bump(delta: -1, from: base, today: today)
-        XCTAssertEqual(offset.selectedWeek(from: base, today: today).week.serialNumber, 1)
-        let nextWeek = base.semester.weeks[2]
-        let nextBase = SelectedWeek(semester: base.semester, week: nextWeek)
-        XCTAssertEqual(offset.selectedWeek(from: nextBase, today: nextWeek.startDate).week.serialNumber, 3)
-    }
+        let payload = Data("{\"dbKey\":\"synthetic-secret\",\"generation\":1}".utf8)
+        try store.write(accountId: accountId, fileURL: fileURL, plaintext: payload)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
+        let raw = try Data(contentsOf: fileURL)
+        XCTAssertEqual(raw.first, 1)
+        XCTAssertFalse(raw.range(of: Data("synthetic-secret".utf8)) != nil)
+        let values = try fileURL.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        XCTAssertEqual(values.isExcludedFromBackup, true)
+        XCTAssertEqual(try store.read(accountId: accountId, fileURL: fileURL), payload)
 
-    func test首末周重复翻页仍停在边界() throws {
-        let (_, offset, base) = try fixture()
-        let today = base.week.startDate
-        offset.bump(delta: -1, from: base, today: today)
-        offset.bump(delta: -1, from: base, today: today)
-        let first = offset.selectedWeek(from: base, today: today)
-        XCTAssertEqual(first.week.serialNumber, 1)
-        XCTAssertFalse(first.canGoBack)
-        XCTAssertTrue(first.canGoForward)
-        offset.bump(delta: 1, from: base, today: today)
-        XCTAssertEqual(offset.selectedWeek(from: base, today: today).week.serialNumber, 2)
-        offset.bump(delta: 1, from: base, today: today)
-        offset.bump(delta: 1, from: base, today: today)
-        let last = offset.selectedWeek(from: base, today: today)
-        XCTAssertEqual(last.week.serialNumber, 3)
-        XCTAssertTrue(last.canGoBack)
-        XCTAssertFalse(last.canGoForward)
-    }
+        // 其他账号有独立 Keychain 密钥时读取该密文必须失败。
+        try store.write(accountId: otherAccount, fileURL: otherURL, plaintext: Data("other".utf8))
+        XCTAssertThrowsError(try store.read(accountId: otherAccount, fileURL: fileURL))
 
-    func test刷新同一账号保留偏移而换账号和退出归零() throws {
-        let (directory, offset, base) = try fixture()
-        let today = base.week.startDate
-        let store = ScheduleWidgetStore(directory: directory)
-        _ = try store.begin(owner: "合成甲")
-        offset.bump(delta: 1, from: base, today: today)
-        _ = try store.begin(owner: "合成甲")
-        XCTAssertEqual(offset.selectedWeek(from: base, today: today).week.serialNumber, 3)
-        _ = try store.begin(owner: "合成乙")
-        XCTAssertEqual(offset.selectedWeek(from: base, today: today).week.serialNumber, 2)
-        offset.bump(delta: -1, from: base, today: today)
-        _ = try store.begin(owner: nil)
-        XCTAssertEqual(offset.selectedWeek(from: base, today: today).week.serialNumber, 2)
+        // 密文篡改抛出错误。
+        var corrupted = raw
+        corrupted[corrupted.count - 1] ^= 1
+        try corrupted.write(to: fileURL)
+        XCTAssertThrowsError(try store.read(accountId: accountId, fileURL: fileURL))
+
+        // delete 同时删除文件与 Keychain 密钥；重放旧密文也因密钥已吊销而返回 nil。
+        try store.delete(accountId: accountId, fileURL: fileURL)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+        XCTAssertNil(try store.read(accountId: accountId, fileURL: fileURL))
+        try raw.write(to: fileURL)
+        XCTAssertNil(try store.read(accountId: accountId, fileURL: fileURL))
+        try store.delete(accountId: accountId, fileURL: fileURL)
     }
 }
 

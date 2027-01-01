@@ -310,7 +310,9 @@ class _MailComposePageState extends State<MailComposePage> {
   Future<void> _handlePotentialAuthFailure(Object error) async {
     if (!isMailAuthFailure(error)) return;
     try {
-      await widget.access.clearStoredCredential?.call();
+      await widget.access.clearStoredCredential?.call(
+        failedBindingEpoch: _binding?.bindingEpoch ?? widget.bindingEpoch,
+      );
     } on Object {
       // 失效凭据本地清理失败不阻断提示重新绑定。
     }

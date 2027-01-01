@@ -30,24 +30,6 @@ mixin AppSessionReads {
     (client) => client.readJudgeOverrides(term: term),
   );
 
-  Future<GradeScoreBaseline?> readGradeScoreBaseline({
-    required String term,
-    StudentKind? degree,
-  }) => runService(
-    DiagnosticOperation.gradeWatch,
-    (client) => client.readGradeScoreBaseline(term: term, degree: degree),
-  );
-
-  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
-    required GradeScoreBaseline latest,
-    StudentKind? degree,
-  }) => runService(
-    DiagnosticOperation.gradeWatch,
-    (client) => trackWrite(
-      client.updateGradeScoreBaseline(latest: latest, degree: degree),
-    ),
-  );
-
   Future<CampusAccountSnapshot> readCachedCampusAccount() => runService(
     DiagnosticOperation.portalMetrics,
     (client) => client.readCachedCampusAccount(),

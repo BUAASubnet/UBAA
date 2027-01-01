@@ -57,7 +57,9 @@ export default class HomeCardFormAbility extends FormExtensionAbility {
   }
 
   onUpdateForm(formId: string): void {
-    this.refresh(formId);
+    rememberForm(this.context, formId)
+      .catch(() => {})
+      .then(() => this.refresh(formId));
   }
 
   onRemoveForm(formId: string): void {
@@ -80,6 +82,7 @@ export default class HomeCardFormAbility extends FormExtensionAbility {
   }
 
   private async updateWeek(formId: string, message: string): Promise<void> {
+    await rememberForm(this.context, formId).catch(() => {});
     const step = parseWeekStep(message);
     if (step === undefined) return;
     await changeWeek(this.context, formId, step);

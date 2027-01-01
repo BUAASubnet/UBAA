@@ -13,6 +13,10 @@ import 'package:ubaa_app/src/ui/features/home/shortcuts.dart'
 import 'package:ubaa_app/ui.dart';
 
 class _FakeCloudSyncBackend implements CloudSyncBackend {
+  @override
+  Future<void> resetSyncMetadata() async {}
+  @override
+  Future<void> disableSync() => setMasterEnabled(false);
   bool master = false;
   final Map<SyncDomain, bool> enabled = {
     for (final d in SyncDomain.values) d: false,
@@ -57,9 +61,6 @@ class _FakeCloudSyncBackend implements CloudSyncBackend {
 
   @override
   Future<void> deactivate() async {}
-
-  @override
-  Future<void> clearLocalData() async {}
 
   @override
   Future<bool> masterEnabled() async => master;
@@ -115,12 +116,6 @@ class _FakeCloudSyncBackend implements CloudSyncBackend {
       locallyModified: true,
     );
   }
-
-  @override
-  Future<void> importLegacyPreferences(
-    Map<String, String> entries,
-    int nowMs,
-  ) async {}
 
   @override
   Future<void> recordSecretChanged(String key, bool present, int nowMs) async {}

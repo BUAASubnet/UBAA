@@ -38,13 +38,12 @@ void main() {
             .setMockMethodCallHandler(channel, null),
       );
       try {
-        final materials = await Future.sync(
+        await Future.sync(
           () => createNativeTestMaterials(
             domain: root,
             operatingSystem: 'android',
           ),
         );
-        await materials.probe();
       } on StateError {
         // 允许在创建辅助对象时直接拒绝未隔离环境。
       }
@@ -70,7 +69,7 @@ void main() {
           final key = args['key']! as String;
           final options = Map<String, Object?>.from(args['options']! as Map);
           expect(options['storageNamespace'], startsWith('ubaa.synthetic.'));
-          expect(options['resetOnError'], 'true');
+          expect(options['resetOnError'], 'false');
           expect(options['migrateOnAlgorithmChange'], 'true');
           switch (call.method) {
             case 'write':
@@ -92,14 +91,11 @@ void main() {
       domain: root,
       operatingSystem: 'android',
     );
-    await first.probe();
-    expect(first.isAvailable, isTrue);
     await first.write('fixture', 'synthetic');
     final reopened = await createNativeTestMaterials(
       domain: root,
       operatingSystem: 'android',
     );
-    await reopened.probe();
     expect(await reopened.read('fixture'), 'synthetic');
     await reopened.delete('fixture');
     expect(await first.read('fixture'), isNull);

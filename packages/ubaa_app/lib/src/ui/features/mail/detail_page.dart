@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+import 'package:ubaa_app/platform.dart' show createMailTemporaryDirectory;
 import 'package:ubaa_app/domain.dart';
 
 import '../../common/state_panel.dart';
@@ -109,7 +109,9 @@ class _MailDetailPageState extends State<MailDetailPage> {
   Future<void> _handlePotentialAuthFailure(Object error) async {
     if (!isMailAuthFailure(error)) return;
     try {
-      await widget.access.clearStoredCredential?.call();
+      await widget.access.clearStoredCredential?.call(
+        failedBindingEpoch: _binding.bindingEpoch,
+      );
     } on Object {
       // 失效凭据本地清理失败不阻断提示重新绑定。
     }
@@ -377,7 +379,8 @@ class _MailDetailPageState extends State<MailDetailPage> {
           kind: UbaaFeedbackKind.success,
         );
       } else {
-        final dir = await getTemporaryDirectory();
+        final parent = await createMailTemporaryDirectory();
+        final dir = await parent.createTemp('ubaa-mail-dl-');
         final destPath = p.join(dir.path, safeName);
         await widget.access.service.downloadAttachment(
           bindingEpoch: widget.binding.bindingEpoch,
@@ -417,7 +420,8 @@ class _MailDetailPageState extends State<MailDetailPage> {
     if (nonInline.isEmpty) {
       return (tempDir: null, attachments: const <MailComposeAttachment>[]);
     }
-    final tempDir = await Directory.systemTemp.createTemp(prefix);
+    final parent = await createMailTemporaryDirectory();
+    final tempDir = await parent.createTemp(prefix);
     final result = <MailComposeAttachment>[];
     try {
       for (final (i, item) in nonInline.indexed) {

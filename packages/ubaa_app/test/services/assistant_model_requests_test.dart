@@ -20,8 +20,8 @@ void main() {
   late String supplied;
   late Dialect sentDialect;
   setUp(() async {
-    final accounts = await savedAccounts() as LocalAccountStateStore;
-    store = AiProfileStore.fromSnapshot(accounts, (await accounts.capture())!);
+    final accounts = await savedAccounts();
+    store = accounts.profiles;
     turn = FakeAssistantTurn();
     sent = Completer();
     models = Completer();

@@ -72,13 +72,10 @@ void main() {
     );
     addTearDown(() async => coordination.delete(recursive: true));
     final first = await createNativeTestMaterials(domain: coordination);
-    await first.probe();
-    expect(first.isAvailable, isTrue);
     var completed = false;
     try {
       await first.write(key, '仅用于本次测试的合成材料');
       final reopened = await createNativeTestMaterials(domain: coordination);
-      await reopened.probe();
       expect(await reopened.read(key), '仅用于本次测试的合成材料');
       await reopened.delete(key);
       expect(await first.read(key), isNull);

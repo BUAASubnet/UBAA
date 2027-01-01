@@ -4,6 +4,14 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
 
+  override func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+  ) -> Bool {
+    ensurePrivateConfigDirectory()
+    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "AppUpdatePlugin") {
@@ -18,5 +26,22 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ScheduleWidgetPlugin") {
       ScheduleWidgetPlugin.register(with: registrar)
     }
+  }
+
+  private func ensurePrivateConfigDirectory() {
+    let fileManager = FileManager.default
+    guard let support = try? fileManager.url(
+      for: .applicationSupportDirectory,
+      in: .userDomainMask,
+      appropriateFor: nil,
+      create: true
+    ) else {
+      return
+    }
+    var directory = support.appendingPathComponent("UBAA", isDirectory: true)
+    try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? directory.setResourceValues(values)
   }
 }

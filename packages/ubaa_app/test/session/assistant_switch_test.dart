@@ -1,12 +1,6 @@
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/src/session/assistant_data.dart';
-import 'package:ubaa_app/ubaa_app.dart' hide SecureMaterialStore;
-import 'package:ubaa_app/shared_accounts.dart';
+import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
-
-import '../services/assistant_storage_fakes.dart';
 
 const _login = LoginInput(
   username: 'fixture-user',
@@ -17,37 +11,12 @@ const _other = LoginInput(
   password: 'fixture-password',
 );
 
-// 暂停首次开关写入的取锁准备，检查后续选择是否能抢先进入材料事务。
-class _SwitchMaterials extends SecureMaterialStore {
-  _SwitchMaterials(MemoryMaterials transport) : super(transport: transport);
-
-  final started = Completer<void>();
-  final resume = Completer<void>();
-  bool delayNext = false;
-  bool overtook = false;
-
-  @override
-  Future<T> coordinate<T>(Future<T> Function() action) async {
-    if (delayNext) {
-      delayNext = false;
-      started.complete();
-      await resume.future;
-    } else if (started.isCompleted && !resume.isCompleted) {
-      overtook = true;
-    }
-    return super.coordinate(action);
-  }
-}
-
 void main() {
-  late LocalAccountStateStore accounts;
+  late LocalAccountStore accounts;
   late AiProfileStore profiles;
   setUp(() async {
-    accounts = await savedAccounts() as LocalAccountStateStore;
-    profiles = AiProfileStore.fromSnapshot(
-      accounts,
-      (await accounts.capture())!,
-    );
+    accounts = await savedAccounts();
+    profiles = accounts.profiles;
   });
   Future<AppSession> open() async {
     final session = AppSession(
@@ -82,10 +51,7 @@ void main() {
     final profile = (await session.assistant!.profiles()).single;
     expect(profile.consentConfirmed, isTrue);
     await session.dispose();
-    await accounts.materials.write(
-      LocalAccountStateStore.aiProfilesKey(profiles.accountId),
-      'invalid',
-    );
+    await accounts.storage.write('ai_keys.${profiles.accountId}', 'invalid');
     final damaged = await open();
     expect(damaged.phase.value, AppPhase.home);
     expect(damaged.assistant, isNull);
@@ -138,26 +104,6 @@ void main() {
     expect(await profiles.assistantEnabled(), isFalse);
   });
 
-  test('开启取锁慢时关闭不能抢写，重启仍保持关闭', () async {
-    final materials = _SwitchMaterials(MemoryMaterials());
-    await materials.probe();
-    accounts = LocalAccountStateStore(materials);
-    await accounts.retain(_login.username, retainSession: true);
-    final session = await open();
-    materials.delayNext = true;
-    final enabling = session.setAssistantEnabled(true);
-    await materials.started.future;
-    final disabling = session.setAssistantEnabled(false);
-    await Future<void>.value();
-    materials.resume.complete();
-    await Future.wait([enabling, disabling]);
-    expect(materials.overtook, isFalse);
-    expect(session.assistant, isNull);
-    await session.dispose();
-    final restarted = await open();
-    expect(restarted.assistant, isNull);
-  });
-
   test('账号开关隔离，切回原账号保留选择，退出并清除后恢复默认关闭', () async {
     final session = await open();
     await session.setAssistantEnabled(true);
@@ -168,37 +114,5 @@ void main() {
     await session.logout(clearAccount: true);
     await session.login(_login, triggerStartupRevalidation: false);
     expect(session.assistant, isNull);
-  });
-
-  test('关闭态清理仅打开本机数据库，清除记忆、同步绑定和档案，不改变开关', () async {
-    await profiles.save(
-      const AiProfile(
-        consentConfirmed: true,
-        id: '',
-        name: '原服务',
-        model: 'fixture',
-        baseUrl: 'https://example.invalid',
-        apiKey: 'fixture',
-      ),
-    );
-    await profiles.setAssistantEnabled(false);
-    final session = await open();
-    final history = FakeAiHistory();
-    final memories = FakeAiMemories();
-    await clearStoredAssistantData(
-      profiles,
-      configDir: '/fixture',
-      current: () => session.assistant == null,
-      openHistory: ({required configDir, required accountId}) async {
-        expect(accountId, session.localAccountId);
-        return history;
-      },
-      openMemories: ({required history}) async => memories,
-    );
-    expect(memories.localClears, 1);
-    expect(memories.released && history.revoked && history.released, isTrue);
-    expect(await profiles.load(), isEmpty);
-    expect(session.assistant, isNull);
-    expect(await profiles.assistantEnabled(), isFalse);
   });
 }

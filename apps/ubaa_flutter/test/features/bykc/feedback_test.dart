@@ -149,7 +149,6 @@ Future<void> _open(WidgetTester tester, _Refresh backend) async {
         trace: backend.trace,
         beforeRefresh: backend.wait,
       ),
-      credentialVault: MemoryCredentialVault(),
       localAccountStore: accounts,
       initialDestination: UiDestination.study,
     ),

@@ -1,6 +1,8 @@
 import 'package:ubaa_app/platform.dart';
 
 class FakePreferences implements PreferenceValues {
+  @override
+  Future<Set<String>> keys() async => {};
   final values = <String, String>{};
   Object? failure;
   @override

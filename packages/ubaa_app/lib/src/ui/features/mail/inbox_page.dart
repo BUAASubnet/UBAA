@@ -290,7 +290,9 @@ class _MailInboxPageState extends State<MailInboxPage> {
   Future<void> _checkIfBindingRevoked(Object error) async {
     if (isMailAuthFailure(error)) {
       try {
-        await widget.access.clearStoredCredential?.call();
+        await widget.access.clearStoredCredential?.call(
+          failedBindingEpoch: _binding.bindingEpoch,
+        );
       } on Object {
         // 失效凭据本地清理失败不阻断提示重新绑定。
       }

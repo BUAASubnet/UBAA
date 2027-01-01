@@ -44,10 +44,14 @@ class SecureStorageTest {
             return value
         }
 
-        fun open(recover: Boolean = true): Exception? = try {
+        fun open(
+            resetOnError: Boolean = false,
+            migrateOnAlgorithmChange: Boolean = true,
+        ): Exception? = try {
             call<Void> { callback ->
                 initialize(FlutterSecureStorageConfig(mapOf(
-                    "resetOnError" to recover.toString(), "migrateOnAlgorithmChange" to recover.toString(),
+                    "resetOnError" to resetOnError.toString(),
+                    "migrateOnAlgorithmChange" to migrateOnAlgorithmChange.toString(),
                     "keyCipherAlgorithm" to "RSA_ECB_OAEPwithSHA_256andMGF1Padding",
                     "storageCipherAlgorithm" to "AES_GCM_NoPadding",
                 )), callback)
@@ -62,7 +66,7 @@ class SecureStorageTest {
     @Test
     fun 全新安装无需旧算法迁移或错误重置() {
         val storage = Storage(isolated())
-        assertNull(storage.open(recover = false))
+        assertNull(storage.open(resetOnError = false, migrateOnAlgorithmChange = false))
         val key = storage.addPrefixToKey("synthetic-fresh")
         storage.write(key, "synthetic-value")
         assertEquals("synthetic-value", storage.read(key))
@@ -102,7 +106,7 @@ class SecureStorageTest {
     }
 
     @Test
-    fun 损坏密文清除后可以重新写入且其他材料保留() {
+    fun 损坏密文不静默清空且显式清除后可恢复() {
         val context = isolated()
         val first = Storage(context)
         assertNull(first.open())
@@ -111,10 +115,18 @@ class SecureStorageTest {
         val healthy = first.addPrefixToKey("synthetic-healthy")
         first.write(healthy, "preserved")
         context.getSharedPreferences(names[0], 0).edit().putString(key, "invalid-ciphertext").commit()
+
         val reopened = Storage(context)
         assertNull(reopened.open())
-        assertNull(reopened.read(key))
+        // resetOnError=false 时损坏密文必须暴露错误，不得静默删除。
+        assertTrue(runCatching { reopened.read(key) }.isFailure)
+        assertTrue(context.getSharedPreferences(names[0], 0).contains(key))
+        assertEquals("preserved", reopened.read(healthy))
+
+        // 显式清除损坏条目后，其他材料保留且可以重新写入恢复。
+        reopened.delete(key)
         assertFalse(context.getSharedPreferences(names[0], 0).contains(key))
+        assertNull(reopened.read(key))
         assertEquals("preserved", reopened.read(healthy))
         reopened.write(key, "recovered")
         assertEquals("recovered", reopened.read(key))

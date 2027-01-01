@@ -67,23 +67,23 @@ final class MailAccess {
   /// 进入邮箱前确保安全存储中的专用密码已恢复到 Core 内存并返回当前绑定态。
   final Future<MailBindingStatus> Function() ensureRestored;
 
-  /// 验证专用密码并持久化到 `SecureMaterialStore`。
+  /// 验证专用密码并持久化到 `AccountSecretBox`。
   final Future<MailBindingStatus> Function(String email, String password) bind;
 
-  /// 解除绑定：清除 `SecureMaterialStore`、调用 Core `mailClearCredential` 并清空 WebView 数据。
+  /// 解除绑定：清除 `AccountSecretBox`、调用 Core `mailClearCredential` 并清空 WebView 数据。
   final Future<void> Function() unbind;
 
-  /// 使用当前已保存专用密码验证并添加同账号北航邮箱别名，同时持久化写回安全存储。
+  /// 使用当前已保存专用密码验证并添加同账号北航邮箱别名，同时写回账号私有偏好。
   final Future<MailBindingStatus> Function(String alias) addAlias;
 
-  /// 移除已保存的北航邮箱别名，同时持久化写回安全存储。
+  /// 移除已保存的北航邮箱别名，同时写回账号私有偏好。
   final Future<MailBindingStatus> Function(String alias) removeAlias;
 
   /// 外部浏览器打开链接（Win/Linux 引导与邮件正文外链确认后跳转）。
   final Future<bool> Function(Uri url) openExternalUrl;
 
   /// 邮箱认证失效时清理本机安全存储中的失效专用密码，避免下次进入自动复活旧密码。
-  final Future<void> Function()? clearStoredCredential;
+  final Future<void> Function({int? failedBindingEpoch})? clearStoredCredential;
 
   /// 从本机选择邮件附件文件。
   final Future<BhpanLocalFile?> Function()? pickAttachmentFile;

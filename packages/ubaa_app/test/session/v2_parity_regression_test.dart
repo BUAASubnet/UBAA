@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/domain.dart';
@@ -12,25 +10,17 @@ void main() {
     final fakeClient = _ParityClient()
       ..failFirstSigninPrepareWithIbuaa = true
       ..failReauth = true;
-    final accounts = _MemoryAccountStore(
-      const LocalAccount(
+    final accounts = MemoryLocalAccountStore(
+      password: "synthetic-password",
+      initialAccount: const LocalAccount(
         id: '0123456789abcdef0123456789abcdef',
         username: '20250001',
-      ),
-    );
-    final vault = MemoryCredentialVault();
-    await vault.save(
-      const Credential(
-        username: '20250001',
-        password: 'synthetic-password',
-        autoLogin: true,
       ),
     );
     final session = AppSession(
       configDir: 'test-config',
       bridge: _ParityBridgeAdapter(fakeClient),
       localAccountStore: accounts,
-      credentialVault: vault,
     );
     addTearDown(session.dispose);
 
@@ -51,6 +41,19 @@ void main() {
 }
 
 final class _ParityBridgeAdapter implements BridgeAdapter {
+  @override
+  Future<BridgeSessionClient> openEphemeral({
+    required String configDir,
+    dynamic appService,
+  }) => open(configDir: configDir, appService: appService);
+  @override
+  Future<void> clearAccountData({
+    required String configDir,
+    required String accountId,
+  }) async {
+    throw UnsupportedError('测试不应清除账号');
+  }
+
   _ParityBridgeAdapter(this._client);
   final BridgeSessionClient _client;
 
@@ -66,7 +69,7 @@ final class _ParityBridgeAdapter implements BridgeAdapter {
     dynamic appService,
     required String accountId,
     required String expectedIdentity,
-    required List<int> cacheKey,
+    required List<int> accountKey,
   }) => (
     client: _client,
     snapshot: const BootstrapData(
@@ -125,10 +128,15 @@ final class _ParityClient implements BridgeSessionClient {
   }) => _inner.projectHomeTodos(request: request);
 
   @override
-  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) async {
-    boundIbuaaAccount = accountId;
-  }
-
+  void bindAccountGeneration({
+    required int generation,
+    required bool retainSession,
+    String? expectedUsername,
+  }) => _inner.bindAccountGeneration(
+    generation: generation,
+    retainSession: retainSession,
+    expectedUsername: expectedUsername,
+  );
   @override
   Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) async {
     localCoreReads.add(id);
@@ -214,33 +222,4 @@ final class _ParityClient implements BridgeSessionClient {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-final class _MemoryAccountStore implements LocalAccountStore {
-  _MemoryAccountStore(this._account);
-  final LocalAccount _account;
-
-  @override
-  Future<LocalAccountState?> read() async =>
-      LocalAccountState(account: _account, canRestore: true, generation: 1);
-
-  @override
-  Future<LocalAccountState> retain(
-    String username, {
-    required bool retainSession,
-  }) async => LocalAccountState(
-    account: _account,
-    canRestore: retainSession,
-    generation: 1,
-  );
-
-  @override
-  Future<Uint8List> cacheKey(LocalAccount account) async =>
-      Uint8List.fromList(List<int>.filled(32, 7));
-
-  @override
-  Future<void> signOut() async {}
-
-  @override
-  Future<void> removeAccount(String accountId) async {}
 }

@@ -1,37 +1,12 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_app/src/session/account_lifecycle.dart';
+
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import 'captcha_fake_client.dart';
 
 void main() {
-  test('首次登录为当前账号绑定 i 北航票据密钥', () async {
-    final client = CaptchaFakeClient(accountId: '20200001')
-      ..requireCaptcha = false;
-    final accounts = MemoryLocalAccountStore();
-    final session = AppSession(
-      configDir: '/tmp/ubaa-ibuaa-ticket-login',
-      bridge: FakeBridgeAdapter(openClientFactory: () => client),
-      localAccountStore: accounts,
-    );
-    addTearDown(session.dispose);
-
-    await session.login(
-      const LoginInput(username: '20200001', password: 'fixture-password'),
-      triggerStartupRevalidation: false,
-    );
-
-    expect(client.ticketBindings.single.$1, '20200001');
-    expect(
-      client.ticketBindings.single.$2,
-      await accounts.cacheKey((await accounts.read())!.account!),
-    );
-  });
-
   test('P0-1: 交互式登录验证码流可展示、输入、提交完成登录并支持取消', () async {
     final client = CaptchaFakeClient(accountId: '20200001');
     final session = AppSession(
@@ -125,12 +100,7 @@ void main() {
     // 3. 正确凭证原地重认证成功，清除横幅且不丢缓存
     client.failComplete = false;
     await session.reauthenticateInPlace(
-      const LoginInput(
-        username: '20200002',
-        password: 'secret',
-        rememberPassword: true,
-        autoLogin: false,
-      ),
+      const LoginInput(username: '20200002', password: 'secret'),
     );
     expect(session.phase.value, AppPhase.home);
     expect(session.needsInteraction.value, isNull);
@@ -138,213 +108,24 @@ void main() {
       session.store.scheduleToday.value.data?.data.classes.single.bizName,
       '已缓存今日课表',
     );
-    expect(client.ticketBindings.single.$1, '20200002');
-    expect(
-      client.ticketBindings.single.$2,
-      await accounts.cacheKey((await accounts.read())!.account!),
-    );
-  });
-
-  test('确认密码失效只删除与本次尝试相同的保险箱记录', () async {
-    const credential = Credential(
-      username: 'fixture-user',
-      password: 'fixture-saved',
-      autoLogin: true,
-    );
-    final vault = MemoryCredentialVault(initial: credential);
-    final client = FakeBridgeSessionClient()..savedSession = true;
-    final session = AppSession(
-      configDir: '/tmp/ubaa-rejected-credential',
-      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
-      localAccountStore: MemoryLocalAccountStore(
-        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
-      ),
-      credentialVault: vault,
-    );
-    addTearDown(session.dispose);
-    await session.bootstrap(triggerStartupRevalidation: false);
-    client.loginError = const BackendException(
-      UbaaErrorCode.invalidCredentials,
-    );
-
-    Future<void> reject(String password) => expectLater(
-      session.reauthenticateInPlace(
-        LoginInput(username: credential.username, password: password),
-      ),
-      throwsA(isA<BackendException>()),
-    );
-    await reject('fixture-typo');
-    expect(await vault.read(), credential);
-    await reject(credential.password);
-    expect(await vault.read(), isNull);
-    expect(session.phase.value, AppPhase.home);
-  });
-
-  test('清缓存和普通退出保留账号的 AI 历史库', () async {
-    final dir = await Directory.systemTemp.createTemp('ubaa_keep_history_');
-    addTearDown(() => dir.delete(recursive: true));
-    final materials = syntheticMaterials(MemoryMaterials());
-    await materials.probe();
-    final store = LocalAccountStateStore(materials);
-    final session = AppSession(
-      configDir: dir.path,
-      bridge: FakeBridgeAdapter(
-        openClientFactory: () => CaptchaFakeClient()..requireCaptcha = false,
-      ),
-      localAccountStore: store,
-    );
-    addTearDown(session.dispose);
-    await session.login(
-      const LoginInput(username: 'fixture-a', password: 'fixture-password'),
-      triggerStartupRevalidation: false,
-    );
-    final id = (await store.read())!.account!.id;
-    final history = await File(
-      '${dir.path}/ai/$id.sqlite',
-    ).create(recursive: true);
-    await history.writeAsString('synthetic');
-    await session.current.clearBusinessCache();
-    expect(await history.readAsString(), 'synthetic');
-    await session.logout();
-    expect(await history.readAsString(), 'synthetic');
-  });
-
-  test('P1-9: 清理当前账号业务库、AI 历史、日程和附属文件，保留其他账号文件', () async {
-    final dir = await Directory.systemTemp.createTemp('ubaa_sqlite_cleanup_');
-    addTearDown(() async {
-      if (await dir.exists()) await dir.delete(recursive: true);
-    });
-
-    final materials = syntheticMaterials(MemoryMaterials());
-    await materials.probe();
-    final store = LocalAccountStateStore(materials);
-    final account = (await store.retain(
-      'fixture-a',
-      retainSession: true,
-    )).account!;
-    final snapshot = (await store.capture())!;
-    final oldKey = await store.cacheKey(account);
-    final idA = account.id;
-    const idB = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
-    final targetFiles = <File>[
-      for (final folder in ['business-cache', 'ai', 'agenda'])
-        for (final suffix in ['', '-journal', '-wal', '-shm'])
-          File('${dir.path}/$folder/$idA.sqlite$suffix'),
-    ];
-    final otherFiles = <File>[
-      File('${dir.path}/business-cache/$idB.sqlite'),
-      File('${dir.path}/ai/$idB.sqlite'),
-      File('${dir.path}/ai/$idB.sqlite-wal'),
-      File('${dir.path}/agenda/$idB.sqlite'),
-    ];
-    for (final f in [...targetFiles, ...otherFiles]) {
-      await f.create(recursive: true);
-      await f.writeAsString('synthetic');
-    }
-
-    await deleteAccountSqliteFiles(dir.path, '../invalid');
-    await AccountLifecycle(
-      directory: dir.path,
-      store: store,
-      vault: null,
-      useNativeAgenda: false,
-    ).logoutAccount(
-      account: account,
-      snapshot: snapshot,
-      clearAccount: true,
-      logout: (_) async {},
-    );
-
-    for (final f in targetFiles) {
-      expect(await f.exists(), isFalse, reason: '应已删除 ${f.path}');
-    }
-    for (final f in otherFiles) {
-      expect(await f.exists(), isTrue, reason: '不应误删其他账号文件 ${f.path}');
-    }
-    final signedOut = (await store.read())!;
-    expect(signedOut.account, isNull);
-    expect(signedOut.canRestore, isFalse);
-    expect(signedOut.generation, snapshot.state.generation + 2);
-    expect(await materials.read('cache-key.$idA'), isNull);
-    final restored = await store.retain(account.username, retainSession: true);
-    expect(restored.account?.id, isNot(idA));
-    expect(await store.cacheKey(restored.account!), isNot(oldKey));
-  });
-
-  test('清数据退出遇到跨进程切号时保留新账号密码和恢复许可', () async {
-    final root = await Directory.systemTemp.createTemp('ubaa_logout_conflict_');
-    addTearDown(() => root.delete(recursive: true));
-    final materials = syntheticMaterials(MemoryMaterials());
-    await materials.probe();
-    final store = LocalAccountStateStore(materials);
-    final vault = PlatformCredentialVault(
-      store: MaterialCredentialStore(materials),
-    );
-    final lifecycle = AccountLifecycle(
-      directory: root.path,
-      store: store,
-      vault: vault,
-      useNativeAgenda: false,
-    );
-    Future<AccountActivation> login(String username) =>
-        lifecycle.completeLoginAndActivate(
-          LoginInput(
-            username: username,
-            password: 'fixture-password',
-            rememberPassword: true,
-          ),
-          UserSummary(username: username),
-          (activation) async => activation,
-          confirmSwitch: () async => true,
-        );
-    final a = await login('fixture-a');
-    final business = await File(
-      '${root.path}/business-cache/${a.account.id}.sqlite',
-    ).create(recursive: true);
-    final agenda = await File(
-      '${root.path}/agenda/${a.account.id}.sqlite',
-    ).create(recursive: true);
-    final history = await File(
-      '${root.path}/ai/${a.account.id}.sqlite',
-    ).create(recursive: true);
-    final b = await login('fixture-b');
-    var loggedOut = false;
-    Future<void> logout(bool clearAccount) => lifecycle.logoutAccount(
-      account: a.account,
-      snapshot: a.binding!.snapshot,
-      clearAccount: clearAccount,
-      logout: (_) async => loggedOut = true,
-    );
-    await logout(false);
-    await expectLater(logout(true), throwsA(isA<LocalAccountConflict>()));
-    expect(loggedOut, isFalse);
-    expect((await vault.read())?.username, b.account.username);
-    expect(await store.validate(b.binding!.snapshot), isTrue);
-    expect(await business.exists(), isFalse);
-    expect(await history.exists(), isFalse);
-    expect(await agenda.exists(), isFalse);
+    expect(await accounts.schoolPassword(session.localAccountId!), "secret");
   });
 
   test('登录返回其他账号时不登记账号、不保存密码且不激活缓存', () async {
     final client = CaptchaFakeClient()..requireCaptcha = false;
     client.profileUsername = 'fixture-b';
     final accounts = MemoryLocalAccountStore();
-    final vault = CredentialVault.memory();
+
     final session = AppSession(
       configDir: '/tmp/ubaa-mismatched-identity',
       bridge: FakeBridgeAdapter(openClientFactory: () => client),
       localAccountStore: accounts,
-      credentialVault: vault,
     );
     addTearDown(session.dispose);
     await session.bootstrap();
     await expectLater(
       session.login(
-        const LoginInput(
-          username: 'fixture-a',
-          password: 'fixture-password',
-          rememberPassword: true,
-        ),
+        const LoginInput(username: 'fixture-a', password: 'fixture-password'),
       ),
       throwsA(
         isA<BackendException>().having(
@@ -357,8 +138,8 @@ void main() {
     expect(session.phase.value, AppPhase.login);
     expect(session.localAccountId, isNull);
     expect(client.activateCalls, 0);
-    expect((await accounts.read())?.account, isNull);
-    expect(await vault.read(), isNull);
+    expect(accounts.activeAccount, isNull);
+    expect(accounts.savedAccounts, isEmpty);
   });
 
   test('P1-10: ResourceSlot.seed(preserveNewer: true) 不得用更旧时间戳覆盖较新数据', () {

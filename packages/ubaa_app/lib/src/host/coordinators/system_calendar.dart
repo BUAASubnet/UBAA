@@ -10,7 +10,6 @@ final class SystemCalendarSyncCoordinator {
   SystemCalendarSyncCoordinator({
     required AppSession session,
     required SystemCalendarGateway? gateway,
-    required SystemCalendarSyncStore store,
     required ValueListenable<AgendaLiveState> agendaLiveState,
     required ValueListenable<({String? owner, YgdkReminderSettings settings})>
     reminder,
@@ -19,7 +18,6 @@ final class SystemCalendarSyncCoordinator {
   }) : _session = session,
        _auth = session.current,
        _gateway = gateway,
-       _store = store,
        _agendaLiveState = agendaLiveState,
        _reminder = reminder,
        _isDisposed = isDisposed,
@@ -44,7 +42,6 @@ final class SystemCalendarSyncCoordinator {
   final AppSession _session;
   final AuthenticatedSession _auth;
   final SystemCalendarGateway? _gateway;
-  final SystemCalendarSyncStore _store;
   final ValueListenable<AgendaLiveState> _agendaLiveState;
   final ValueListenable<({String? owner, YgdkReminderSettings settings})>
   _reminder;
@@ -94,7 +91,7 @@ final class SystemCalendarSyncCoordinator {
     final token = _generation;
     SystemCalendarSyncSettings settings;
     try {
-      settings = await _store.read(_auth.accountKey);
+      settings = await _auth.accounts.readCalendar();
     } on Object {
       settings = const SystemCalendarSyncSettings();
     }
@@ -297,7 +294,7 @@ final class SystemCalendarSyncCoordinator {
   Future<void> _persistSettings(SystemCalendarSyncSettings settings) async {
     if (_auth.accountKey.isEmpty) return;
     try {
-      await _store.write(_auth.accountKey, settings);
+      await _auth.accounts.writeCalendar(settings);
     } on Object catch (error, stack) {
       if (_active) {
         _auth.diagnostics.capture(

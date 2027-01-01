@@ -189,10 +189,7 @@ final class _FakeGateway implements SystemCalendarGateway {
 void main() {
   testWidgets('宿主开关系统日历单向同步：授权后写入专属日历，关闭时清理专属日历', (tester) async {
     final gateway = _FakeGateway();
-    final store = PreferencesSystemCalendarSyncStore(
-      scope: 'host-test',
-      values: MemoryPreferenceValues(),
-    );
+
     final client = FakeBridgeSessionClient(accountId: _accountHex)
       ..savedSession = true
       ..fakeAgendaBackend = _HostAgendaBackend()
@@ -217,11 +214,9 @@ void main() {
           accountClientFactory: (_, _) => client,
         ),
         localAccountStore: accounts,
-        credentialVault: MemoryCredentialVault(),
         preferenceValues: acceptedPrivacyPreferences(),
         initialDestination: UiDestination.agenda,
         systemCalendarGateway: gateway,
-        systemCalendarStore: store,
       ),
     );
     await tester.pumpAndSettle();
@@ -254,10 +249,7 @@ void main() {
     () async {
       final gateway = _FakeGateway()
         ..permission = SystemCalendarPermissionStatus.granted;
-      final store = PreferencesSystemCalendarSyncStore(
-        scope: 'host-telemetry-test',
-        values: MemoryPreferenceValues(),
-      );
+
       final sink = MockTelemetryClient();
       final recorder = HostTelemetryRecorder(LocalDiagnostics())..connect(sink);
       final agendaBackend = _HostAgendaBackend()..active = true;
@@ -297,7 +289,6 @@ void main() {
       final coordinator = SystemCalendarSyncCoordinator(
         session: session,
         gateway: gateway,
-        store: store,
         agendaLiveState: agendaLive,
         reminder: reminder,
         isDisposed: () => false,

@@ -1,9 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { formBindingData } from '@kit.FormKit';
-import { preferences } from '@kit.ArkData';
 import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
-import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { huks } from '@kit.UniversalKeystoreKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import {
@@ -20,11 +18,13 @@ import {
   parseStoredState,
 } from './HomeCardModel';
 
-const keyAlias: string = 'ubaa.schedule.widgets.v1';
-const aad: Uint8Array = new util.TextEncoder().encodeInto(keyAlias);
-const snapshotFile: string = 'schedule-widgets.enc';
-const formStore: string = 'ubaa_home_card_forms';
-const weekChoicesKey: string = 'weeks';
+const legacyKeyAlias: string = 'ubaa.schedule.widgets.v1';
+const legacySnapshotFile: string = 'schedule-widgets.enc';
+const legacyFormsPrefsFile: string = 'ubaa_home_card_forms';
+const storageSubdir: string = 'UBAA';
+const snapshotFile: string = 'schedule-widgets.json';
+const formsFile: string = 'home-card-forms.json';
+const lockFile: string = 'schedule-widgets.lock';
 const limit: number = 4 * 1024 * 1024;
 
 interface StoredState {
@@ -38,6 +38,11 @@ interface WeekChoiceEntry {
   anchor: string;
   week: number;
   term?: string;
+}
+
+interface FormStateFile {
+  ids?: Array<string>;
+  weeks?: Array<WeekChoiceEntry>;
 }
 
 class WeekBinding {
@@ -90,15 +95,41 @@ class HomeCardBinding {
   }
 }
 
+function storageDir(context: common.Context): string {
+  return `${context.getApplicationContext().filesDir}/${storageSubdir}`;
+}
+
 function snapshotPath(context: common.Context): string {
-  return `${context.getApplicationContext().filesDir}/${snapshotFile}`;
+  return `${storageDir(context)}/${snapshotFile}`;
+}
+
+function formsPath(context: common.Context): string {
+  return `${storageDir(context)}/${formsFile}`;
+}
+
+function lockPath(context: common.Context): string {
+  return `${storageDir(context)}/${lockFile}`;
+}
+
+function ensureStorageDir(context: common.Context): void {
+  const dir = storageDir(context);
+  if (fileIo.accessSync(dir)) return;
+  try {
+    fileIo.mkdirSync(dir, true);
+  } catch (error) {
+    if ((error as BusinessError)?.code !== 13900015) {
+      throw new Error('storage dir failed');
+    }
+  }
 }
 
 let pending: Promise<void> = Promise.resolve();
+let legacyKeyCleaned: boolean = false;
 
 function serial<T>(context: common.Context, operation: () => Promise<T>): Promise<T> {
   const result = pending.then(async (): Promise<T> => {
-    const file = fileIo.openSync(`${snapshotPath(context)}.lock`,
+    ensureStorageDir(context);
+    const file = fileIo.openSync(lockPath(context),
       fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE);
     try {
       await file.lock(true);
@@ -115,188 +146,18 @@ function serial<T>(context: common.Context, operation: () => Promise<T>): Promis
   return result;
 }
 
-function generateProperties(): Array<huks.HuksParam> {
-  return [
-    {
-      tag: huks.HuksTag.HUKS_TAG_ALGORITHM,
-      value: huks.HuksKeyAlg.HUKS_ALG_AES,
-    },
-    {
-      tag: huks.HuksTag.HUKS_TAG_KEY_SIZE,
-      value: huks.HuksKeySize.HUKS_AES_KEY_SIZE_256,
-    },
-    {
-      tag: huks.HuksTag.HUKS_TAG_PURPOSE,
-      value:
-        huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_ENCRYPT |
-        huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_DECRYPT,
-    },
-  ];
+function exactBuffer(data: Uint8Array): ArrayBuffer {
+  return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
 }
 
-function encryptProperties(nonce: Uint8Array): Array<huks.HuksParam> {
-  return [
-    {
-      tag: huks.HuksTag.HUKS_TAG_ALGORITHM,
-      value: huks.HuksKeyAlg.HUKS_ALG_AES,
-    },
-    {
-      tag: huks.HuksTag.HUKS_TAG_KEY_SIZE,
-      value: huks.HuksKeySize.HUKS_AES_KEY_SIZE_256,
-    },
-    {
-      tag: huks.HuksTag.HUKS_TAG_PURPOSE,
-      value: huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_ENCRYPT,
-    },
-    {
-      tag: huks.HuksTag.HUKS_TAG_PADDING,
-      value: huks.HuksKeyPadding.HUKS_PADDING_NONE,
-    },
-    {
-      tag: huks.HuksTag.HUKS_TAG_BLOCK_MODE,
-      value: huks.HuksCipherMode.HUKS_MODE_GCM,
-    },
-    {
-      tag: huks.HuksTag.HUKS_TAG_NONCE,
-      value: nonce,
-    },
-    {
-      tag: huks.HuksTag.HUKS_TAG_ASSOCIATED_DATA,
-      value: aad,
-    },
-  ];
-}
-
-function decryptProperties(
-  nonce: Uint8Array,
-  tag: Uint8Array,
-): Array<huks.HuksParam> {
-  return [
-    {
-      tag: huks.HuksTag.HUKS_TAG_ALGORITHM,
-      value: huks.HuksKeyAlg.HUKS_ALG_AES,
-    },
-    {
-      tag: huks.HuksTag.HUKS_TAG_KEY_SIZE,
-      value: huks.HuksKeySize.HUKS_AES_KEY_SIZE_256,
-    },
-    {
-      tag: huks.HuksTag.HUKS_TAG_PURPOSE,
-      value: huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_DECRYPT,
-    },
-    {
-      tag: huks.HuksTag.HUKS_TAG_PADDING,
-      value: huks.HuksKeyPadding.HUKS_PADDING_NONE,
-    },
-    {
-      tag: huks.HuksTag.HUKS_TAG_BLOCK_MODE,
-      value: huks.HuksCipherMode.HUKS_MODE_GCM,
-    },
-    {
-      tag: huks.HuksTag.HUKS_TAG_NONCE,
-      value: nonce,
-    },
-    {
-      tag: huks.HuksTag.HUKS_TAG_ASSOCIATED_DATA,
-      value: aad,
-    },
-    {
-      tag: huks.HuksTag.HUKS_TAG_AE_TAG,
-      value: tag,
-    },
-  ];
-}
-
-async function hasKey(): Promise<boolean> {
-  return huks.isKeyItemExist(keyAlias, { properties: [] }).catch((error: BusinessError): boolean => {
-    if (error?.code === 12000011) return false;
-    throw new Error('snapshot key query failed');
-  });
-}
-
-async function ensureKey(): Promise<void> {
-  if (await hasKey()) return;
-  await huks.generateKeyItem(keyAlias, {
-    properties: generateProperties(),
-  });
-}
-
-async function runSession(
-  properties: Array<huks.HuksParam>,
-  data: Uint8Array,
-): Promise<Uint8Array> {
-  const options: huks.HuksOptions = {
-    properties: properties,
-  };
-  const session = await huks.initSession(keyAlias, options);
-  try {
-    const parts: Array<Uint8Array> = [];
-    for (let offset = 0; offset < data.length; offset += 16 * 1024) {
-      const updated = await huks.updateSession(session.handle, {
-        properties: properties,
-        inData: data.slice(offset, offset + 16 * 1024),
-      });
-      const chunk = updated?.outData;
-      if (chunk !== undefined && chunk !== null) parts.push(chunk);
-    }
-    const finishOptions: huks.HuksOptions = {
-      properties: properties,
-      inData: new Uint8Array(0),
-    };
-    const result = await huks.finishSession(session.handle, finishOptions);
-    const tail = result?.outData;
-    if (tail !== undefined && tail !== null) parts.push(tail);
-    return concat(parts);
-  } catch (_) {
-    try {
-      await huks.abortSession(session.handle, options);
-    } catch (_) {
-    }
-    throw new Error('cipher failed');
-  }
-}
-
-function concat(parts: Array<Uint8Array>): Uint8Array {
-  let size = 0;
-  for (let index = 0; index < parts.length; index++) size += parts[index].length;
-  const output = new Uint8Array(size);
-  let offset = 0;
-  for (let index = 0; index < parts.length; index++) {
-    output.set(parts[index], offset);
-    offset += parts[index].length;
-  }
-  return output;
-}
-
-async function encrypt(plain: string): Promise<Uint8Array> {
-  const data = new util.TextEncoder().encodeInto(plain);
-  if (data.length > limit) throw new Error('snapshot too large');
-  await ensureKey();
-  const nonce = cryptoFramework.createRandom().generateRandomSync(12).data;
-  const cipher = await runSession(encryptProperties(nonce), data);
-  return concat([new Uint8Array([1]), nonce, cipher]);
-}
-
-async function decrypt(bytes: Uint8Array): Promise<string> {
-  if (bytes.length < 29 || bytes[0] !== 1) throw new Error('invalid snapshot');
-  if (bytes.length > limit + 64) throw new Error('snapshot too large');
-  const nonce = bytes.slice(1, 13);
-  const payload = bytes.slice(13);
-  const tag = payload.slice(payload.length - 16);
-  const cipher = payload.slice(0, payload.length - 16);
-  const plain = await runSession(decryptProperties(nonce, tag), cipher);
-  return new util.TextDecoder('utf-8').decodeWithStream(plain);
-}
-
-async function readBytes(context: common.Context): Promise<Uint8Array | undefined> {
-  const path = snapshotPath(context);
+async function readBytes(path: string, maxSize: number): Promise<Uint8Array | undefined> {
   const stat = await Promise.resolve().then((): fileIo.Stat => fileIo.statSync(path))
     .catch((error: BusinessError): undefined => {
       if (error?.code === 13900002) return undefined;
       throw new Error('snapshot stat failed');
     });
   if (stat === undefined) return undefined;
-  if (stat.size < 29 || stat.size > limit + 64) {
+  if (stat.size <= 0 || stat.size > maxSize) {
     throw new Error('invalid snapshot size');
   }
   const buffer = new ArrayBuffer(stat.size);
@@ -310,17 +171,17 @@ async function readBytes(context: common.Context): Promise<Uint8Array | undefine
   }
 }
 
-async function writeBytes(context: common.Context, data: Uint8Array): Promise<void> {
-  const path = snapshotPath(context);
+async function writeBytes(path: string, data: Uint8Array): Promise<void> {
   const temporary = `${path}.tmp`;
+  const buffer = exactBuffer(data);
   try {
     const file = fileIo.openSync(
       temporary,
       fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC,
     );
     try {
-      const count = fileIo.writeSync(file.fd, data.buffer);
-      if (count !== data.length) throw new Error('incomplete snapshot');
+      const count = fileIo.writeSync(file.fd, buffer);
+      if (count !== data.byteLength) throw new Error('incomplete snapshot');
       fileIo.fsyncSync(file.fd);
     } finally {
       fileIo.closeSync(file);
@@ -338,19 +199,112 @@ async function removeFile(path: string): Promise<void> {
     });
 }
 
+async function cleanupLegacy(context: common.Context): Promise<void> {
+  const appContext = context.getApplicationContext();
+  const root = appContext.filesDir;
+  const prefsDir: string = appContext.preferencesDir;
+  const legacyPaths: Array<string> = [
+    `${root}/${legacySnapshotFile}`,
+    `${root}/${legacySnapshotFile}.tmp`,
+    `${root}/${legacySnapshotFile}.lock`,
+  ];
+  if (typeof prefsDir === 'string' && prefsDir.length > 0) {
+    legacyPaths.push(
+      `${prefsDir}/${legacyFormsPrefsFile}`,
+      `${prefsDir}/${legacyFormsPrefsFile}.bak`,
+      `${prefsDir}/${legacyFormsPrefsFile}.lock`,
+    );
+  }
+  for (let index = 0; index < legacyPaths.length; index++) {
+    try {
+      fileIo.unlinkSync(legacyPaths[index]);
+    } catch (_) {
+    }
+  }
+  if (!legacyKeyCleaned) {
+    try {
+      await huks.deleteKeyItem(legacyKeyAlias, { properties: [] });
+      legacyKeyCleaned = true;
+    } catch (error) {
+      if ((error as BusinessError)?.code === 12000011) {
+        legacyKeyCleaned = true;
+      }
+    }
+  }
+}
+
+function decodeText(bytes: Uint8Array): string {
+  return new util.TextDecoder('utf-8').decodeWithStream(bytes);
+}
+
+function encodeText(text: string): Uint8Array {
+  return new util.TextEncoder().encodeInto(text);
+}
+
+async function readFormState(context: common.Context): Promise<FormStateFile> {
+  const bytes = await readBytes(formsPath(context), limit);
+  if (bytes === undefined) return { ids: [], weeks: [] };
+  const parsed: FormStateFile = JSON.parse(decodeText(bytes)) as FormStateFile;
+  if (parsed === null || typeof parsed !== 'object') {
+    throw new Error('invalid form state');
+  }
+  const rawIds = parsed.ids ?? [];
+  const rawWeeks = parsed.weeks ?? [];
+  if (!Array.isArray(rawIds) || !Array.isArray(rawWeeks)) {
+    throw new Error('invalid form state');
+  }
+  const ids = rawIds.filter((id: string): boolean => typeof id === 'string' && id.length > 0);
+  const weeks: Array<WeekChoiceEntry> = [];
+  for (let index = 0; index < rawWeeks.length && index < 64; index++) {
+    const entry = rawWeeks[index];
+    if (entry !== null &&
+        typeof entry === 'object' &&
+        typeof entry.formId === 'string' &&
+        entry.formId.length > 0 &&
+        typeof entry.anchor === 'string' &&
+        entry.anchor.length === 10 &&
+        typeof entry.week === 'number' &&
+        entry.week > 0) {
+      weeks.push({
+        formId: entry.formId,
+        anchor: entry.anchor,
+        week: entry.week,
+        term: typeof entry.term === 'string' ? entry.term : undefined,
+      });
+    }
+  }
+  return { ids: ids, weeks: weeks };
+}
+
+async function writeFormState(
+  context: common.Context,
+  ids: Array<string>,
+  weeks: Array<WeekChoiceEntry>,
+): Promise<void> {
+  const data = encodeText(JSON.stringify({ ids: ids, weeks: weeks }));
+  if (data.byteLength > limit) throw new Error('form state too large');
+  await writeBytes(formsPath(context), data);
+}
+
 async function revokeState(context: common.Context): Promise<void> {
   let failed = false;
+  let ids: Array<string> = [];
+  let shouldRewriteForms = false;
   try {
-    const store = await freshPreferences(context);
-    store.putSync(weekChoicesKey, '[]');
-    await store.flush();
+    const forms = await readFormState(context);
+    ids = forms.ids ?? [];
+    shouldRewriteForms = (forms.weeks ?? []).length > 0;
   } catch (_) {
-    failed = true;
+    shouldRewriteForms = true;
   }
-  await Promise.resolve().then((): Promise<void> => huks.deleteKeyItem(keyAlias, { properties: [] }))
-    .catch((error: BusinessError): void => {
-      if (error?.code !== 12000011) failed = true;
-    });
+  if (shouldRewriteForms) {
+    try {
+      await writeFormState(context, ids, []);
+    } catch (_) {
+      failed = true;
+    }
+  }
+  await cleanupLegacy(context);
   try {
     await removeFile(snapshotPath(context));
   } catch (_) {
@@ -371,10 +325,9 @@ export function revoke(context: common.Context): Promise<void> {
 }
 
 async function readState(context: common.Context): Promise<StoredState | undefined> {
-  const bytes = await readBytes(context);
+  const bytes = await readBytes(snapshotPath(context), limit);
   if (bytes === undefined) return undefined;
-  const raw = await decrypt(bytes);
-  const parsed = parseStoredState(raw);
+  const parsed = parseStoredState(decodeText(bytes));
   if (parsed === undefined || parsed.owner === undefined || parsed.scope === undefined) {
     throw new Error('invalid snapshot state');
   }
@@ -389,15 +342,10 @@ async function readState(context: common.Context): Promise<StoredState | undefin
 }
 
 async function writeState(context: common.Context, state: StoredState): Promise<void> {
-  const raw = JSON.stringify(state);
-  const bytes = await encrypt(raw);
-  await writeBytes(context, bytes);
-  const readBack = await readState(context);
-  if (readBack === undefined ||
-      readBack.owner !== state.owner ||
-      readBack.scope !== state.scope) {
-    throw new Error('snapshot read back failed');
-  }
+  await cleanupLegacy(context);
+  const bytes = encodeText(JSON.stringify(state));
+  if (bytes.byteLength > limit) throw new Error('snapshot too large');
+  await writeBytes(snapshotPath(context), bytes);
 }
 
 export async function begin(context: common.Context, owner: string | null): Promise<string> {
@@ -502,6 +450,38 @@ function unreadableView(context: common.Context, nowSeconds: number): HomeCardVi
   return view;
 }
 
+function choicesMapFromState(forms: FormStateFile): Map<string, WeekChoice> {
+  const choices = new Map<string, WeekChoice>();
+  const weeks = forms.weeks ?? [];
+  for (let index = 0; index < weeks.length; index++) {
+    const entry = weeks[index];
+    choices.set(entry.formId, {
+      anchor: entry.anchor,
+      week: entry.week,
+      term: entry.term,
+    });
+  }
+  return choices;
+}
+
+function choicesEntriesFromMap(choices: Map<string, WeekChoice>): Array<WeekChoiceEntry> {
+  const entries: Array<WeekChoiceEntry> = [];
+  choices.forEach((choice: WeekChoice, formId: string) => {
+    if (typeof choice.anchor === 'string' &&
+        choice.anchor.length === 10 &&
+        typeof choice.week === 'number' &&
+        choice.week > 0) {
+      entries.push({
+        formId: formId,
+        anchor: choice.anchor,
+        week: choice.week,
+        term: choice.term,
+      });
+    }
+  });
+  return entries;
+}
+
 export function readViews(
   context: common.Context,
   ids: Array<string>,
@@ -510,7 +490,7 @@ export function readViews(
 ): Promise<Array<HomeCardViewData>> {
   return serial<Array<HomeCardViewData>>(context, async (): Promise<Array<HomeCardViewData>> => {
     const state = await readState(context);
-    const choices = await loadWeekChoices(context);
+    const choices = choicesMapFromState(await readFormState(context));
     const views: Array<HomeCardViewData> = [];
     for (let index = 0; index < ids.length; index++) {
       views.push(buildViewData(statusSnapshot(state?.snapshot, names[index] ?? ''),
@@ -532,99 +512,30 @@ export function binding(view: HomeCardViewData, name: string = ''): formBindingD
   return formBindingData.createFormBindingData(new HomeCardBinding(view, name));
 }
 
-async function freshPreferences(context: common.Context): Promise<preferences.Preferences> {
-  const application = context.getApplicationContext();
-  await preferences.removePreferencesFromCache(application, formStore);
-  return preferences.getPreferencesSync(application, { name: formStore });
-}
-
-async function loadFormIds(context: common.Context): Promise<Array<string>> {
-  const store = await freshPreferences(context);
-  const raw = store.getSync('ids', '[]');
-  if (typeof raw !== 'string') throw new Error('invalid form ids');
-  const parsed: Array<string> = JSON.parse(raw);
-  if (!Array.isArray(parsed)) throw new Error('invalid form ids');
-  return parsed.filter((id: string) => typeof id === 'string' && id.length > 0);
-}
-
-async function saveFormIds(context: common.Context, ids: Array<string>): Promise<void> {
-  const store = await freshPreferences(context);
-  store.putSync('ids', JSON.stringify(ids));
-  await store.flush();
-}
-
 export function rememberForm(context: common.Context, formId: string): Promise<void> {
   return serial<void>(context, async (): Promise<void> => {
-    const ids = await loadFormIds(context);
+    const forms = await readFormState(context);
+    const ids = forms.ids ?? [];
     if (!ids.includes(formId)) {
       ids.push(formId);
-      await saveFormIds(context, ids);
+      await writeFormState(context, ids, forms.weeks ?? []);
     }
   });
 }
 
 export function forgetForm(context: common.Context, formId: string): Promise<void> {
   return serial<void>(context, async (): Promise<void> => {
-    const ids = (await loadFormIds(context)).filter((id: string) => id !== formId);
-    await saveFormIds(context, ids);
-    const choices = await loadWeekChoices(context);
-    choices.delete(formId);
-    await persistWeekChoices(context, choices);
+    const forms = await readFormState(context);
+    const ids = (forms.ids ?? []).filter((id: string): boolean => id !== formId);
+    const weeks = (forms.weeks ?? []).filter((entry: WeekChoiceEntry): boolean => entry.formId !== formId);
+    await writeFormState(context, ids, weeks);
   });
 }
 
 export function formIds(context: common.Context): Promise<Array<string>> {
   return serial<Array<string>>(context, async (): Promise<Array<string>> => {
-    return await loadFormIds(context);
+    return (await readFormState(context)).ids ?? [];
   });
-}
-
-async function persistWeekChoices(
-  context: common.Context,
-  choices: Map<string, WeekChoice>,
-): Promise<void> {
-  const entries: Array<WeekChoiceEntry> = [];
-  choices.forEach((choice: WeekChoice, formId: string) => {
-    if (typeof choice.anchor === 'string' &&
-        choice.anchor.length === 10 &&
-        typeof choice.week === 'number' &&
-        choice.week > 0) {
-      entries.push({
-        formId: formId,
-        anchor: choice.anchor,
-        week: choice.week,
-        term: choice.term,
-      });
-    }
-  });
-  const store = await freshPreferences(context);
-  store.putSync(weekChoicesKey, JSON.stringify(entries));
-  await store.flush();
-}
-
-async function loadWeekChoices(context: common.Context): Promise<Map<string, WeekChoice>> {
-  const choices = new Map<string, WeekChoice>();
-  const store = await freshPreferences(context);
-  const raw = store.getSync(weekChoicesKey, '[]');
-  if (typeof raw !== 'string') throw new Error('invalid week choices');
-  const parsed: Array<WeekChoiceEntry> = JSON.parse(raw);
-  if (!Array.isArray(parsed)) throw new Error('invalid week choices');
-  for (let index = 0; index < parsed.length && index < 64; index++) {
-    const entry = parsed[index];
-    if (typeof entry.formId === 'string' &&
-        entry.formId.length > 0 &&
-        typeof entry.anchor === 'string' &&
-        entry.anchor.length === 10 &&
-        typeof entry.week === 'number' &&
-        entry.week > 0) {
-      choices.set(entry.formId, {
-        anchor: entry.anchor,
-        week: entry.week,
-        term: typeof entry.term === 'string' ? entry.term : undefined,
-      });
-    }
-  }
-  return choices;
 }
 
 export function readWeekChoice(
@@ -632,7 +543,7 @@ export function readWeekChoice(
   formId: string,
 ): Promise<WeekChoice | undefined> {
   return serial<WeekChoice | undefined>(context, async (): Promise<WeekChoice | undefined> => {
-    return (await loadWeekChoices(context)).get(formId);
+    return choicesMapFromState(await readFormState(context)).get(formId);
   });
 }
 
@@ -648,21 +559,23 @@ export function saveWeekChoice(
         choice.week < 1) {
       return;
     }
-    const choices = await loadWeekChoices(context);
+    const forms = await readFormState(context);
+    const choices = choicesMapFromState(forms);
     choices.set(formId, {
       anchor: choice.anchor,
       week: choice.week,
       term: choice.term,
     });
-    await persistWeekChoices(context, choices);
+    await writeFormState(context, forms.ids ?? [], choicesEntriesFromMap(choices));
   });
 }
 
 export function clearWeekChoice(context: common.Context, formId: string): Promise<void> {
   return serial<void>(context, async (): Promise<void> => {
-    const choices = await loadWeekChoices(context);
+    const forms = await readFormState(context);
+    const choices = choicesMapFromState(forms);
     choices.delete(formId);
-    await persistWeekChoices(context, choices);
+    await writeFormState(context, forms.ids ?? [], choicesEntriesFromMap(choices));
   });
 }
 
@@ -674,7 +587,8 @@ export function changeWeek(
 ): Promise<void> {
   return serial<void>(context, async (): Promise<void> => {
     if (!Number.isInteger(step) || step < -1 || step > 1) return;
-    const choices = await loadWeekChoices(context);
+    const forms = await readFormState(context);
+    const choices = choicesMapFromState(forms);
     if (step === 0) {
       choices.delete(formId);
     } else {
@@ -690,6 +604,6 @@ export function changeWeek(
         term: view.week.term,
       });
     }
-    await persistWeekChoices(context, choices);
+    await writeFormState(context, forms.ids ?? [], choicesEntriesFromMap(choices));
   });
 }

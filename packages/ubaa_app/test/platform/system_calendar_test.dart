@@ -24,34 +24,6 @@ void main() {
     expect(platformSystemCalendarGateway('linux'), isNull);
   });
 
-  test('系统日历偏好按账号隔离保存、迁移与清除', () async {
-    final values = MemoryPreferenceValues();
-    final store = PreferencesSystemCalendarSyncStore(
-      scope: 'test',
-      values: values,
-    );
-    expect(await store.read('a1'), const SystemCalendarSyncSettings());
-
-    final saved = const SystemCalendarSyncSettings(
-      enabled: true,
-      sources: {SystemCalendarSource.schedule, SystemCalendarSource.exam},
-      includeCompleted: true,
-      calendarId: 'cal-42',
-    );
-    await store.write('a1', saved);
-    expect(await store.read('a1'), saved);
-    expect(await store.read('a2'), const SystemCalendarSyncSettings());
-
-    expect(await store.migrateAccount('a1', 'a1-canonical'), isTrue);
-    expect(await store.read('a1-canonical'), saved);
-
-    await store.clearAccount('a1-canonical');
-    expect(
-      await store.read('a1-canonical'),
-      const SystemCalendarSyncSettings(),
-    );
-  });
-
   test('HarmonyOS 网关通过 MethodChannel 完成权限与日历读写', () async {
     const channel = MethodChannel('cn.edu.buaa.ubaa/system-calendar');
     final messenger =

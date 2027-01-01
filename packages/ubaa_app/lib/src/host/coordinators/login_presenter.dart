@@ -8,8 +8,6 @@ final class HostLoginPresenter {
   HostLoginPresenter({
     required AppSession session,
     required GlobalKey<NavigatorState> navigatorKey,
-    Future<void> Function(LocalAccount)? clearPreferences,
-    CredentialVault? credentialVault,
     required bool Function() isDisposed,
     required bool Function() privacyAccepted,
     required Future<void> Function() acceptPrivacy,
@@ -19,52 +17,18 @@ final class HostLoginPresenter {
     required String Function() readDiagnostics,
   }) : _session = session,
        _navigatorKey = navigatorKey,
-       _credentialVault = credentialVault,
        _isDisposed = isDisposed,
        _privacyAccepted = privacyAccepted,
        _acceptPrivacy = acceptPrivacy,
        _openAppLink = openAppLink,
        _appServiceAvailable = appServiceAvailable,
-       _readDiagnostics = readDiagnostics,
-       _lastPhase = session.phase.value {
-    if (clearPreferences != null) {
-      session.configureAccountSwitch(
-        confirm: _confirmSwitch,
-        clearPreferences: clearPreferences,
-      );
-    }
+       _readDiagnostics = readDiagnostics {
     _session.phase.addListener(_handlePhaseChange);
     _session.loginVerification.addListener(_syncCaptchaDialog);
   }
 
-  Future<bool> _confirmSwitch() async {
-    final context = _navigatorKey.currentContext;
-    if (context == null || _isDisposed()) return false;
-    return await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('切换账号并清除本机数据？'),
-            content: const Text(
-              '切换为新账号将清除原账号在本机的全部缓存、AI 对话、个人记忆、自建日程、偏好设置及保存的密码（不影响学校服务器及云盘备份），是否继续？',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('清除并切换'),
-              ),
-            ],
-          ),
-        ) ??
-        false;
-  }
-
   final AppSession _session;
   final GlobalKey<NavigatorState> _navigatorKey;
-  final CredentialVault? _credentialVault;
   final bool Function() _isDisposed;
   final bool Function() _privacyAccepted;
   final Future<void> Function() _acceptPrivacy;
@@ -73,13 +37,10 @@ final class HostLoginPresenter {
   final UiIssueAccess? issues;
   final String Function() _readDiagnostics;
 
-  AppPhase _lastPhase;
   final _formRevision = ValueNotifier<int>(0);
   String _username = '';
   String _password = '';
-  String _captcha = '';
-  bool _rememberPassword = false;
-  bool _autoLogin = false;
+  String? _pendingSavedUsername;
   bool _inPlaceLoading = false;
   int _inPlaceGeneration = 0;
   bool _captchaDialogOpen = false;
@@ -107,84 +68,45 @@ final class HostLoginPresenter {
   void _bumpForm() => _formRevision.value++;
 
   void _releaseFormSecrets() {
-    if (_password.isEmpty && _captcha.isEmpty) return;
+    if (_password.isEmpty) return;
     _password = '';
-    _captcha = '';
     if (!_isDisposed()) _bumpForm();
-  }
-
-  Future<void> restoreSavedCredential() async {
-    final vault = _credentialVault;
-    if (vault == null || !vault.isAvailable) return;
-    try {
-      final saved = await vault.read();
-      if (_isDisposed()) return;
-      if (saved == null) {
-        if (_lastPhase == AppPhase.home) {
-          _username = '';
-          _password = '';
-          _rememberPassword = false;
-          _autoLogin = false;
-          _bumpForm();
-        }
-        return;
-      }
-      if (_username.isEmpty && _password.isEmpty) {
-        _username = saved.username;
-        _password = saved.password;
-        _rememberPassword = true;
-        _autoLogin = saved.autoLogin;
-        _bumpForm();
-      }
-    } on Object catch (error, stack) {
-      if (!_isDisposed()) {
-        _session.diagnostics.record(
-          operation: DiagnosticOperation.initialization,
-          error: UbaaErrorMapper.fromObject(error),
-          cause: error,
-          stackTrace: stack,
-          initializationStage: DiagnosticInitializationStage.credentialRestore,
-        );
-      }
-    }
   }
 
   void _handlePhaseChange() {
     final next = _session.phase.value;
-    final previous = _lastPhase;
-    _lastPhase = next;
-    if (next == AppPhase.home) _releaseFormSecrets();
-    if (next == AppPhase.login && previous == AppPhase.signingOut) {
-      unawaited(_resetOnLogout());
+    if (next == AppPhase.home || next == AppPhase.signingOut) {
+      _releaseFormSecrets();
+      _username = '';
+      _pendingSavedUsername = null;
     }
   }
 
-  Future<void> _resetOnLogout() async {
-    _releaseFormSecrets();
-    final revision = _formRevision.value;
-    final vault = _credentialVault;
-    Credential? saved;
-    if (vault != null && vault.isAvailable) {
-      try {
-        saved = await vault.read();
-      } on Object catch (error, stack) {
-        if (!_isDisposed() && _session.phase.value == AppPhase.login) {
-          _session.diagnostics.capture(DiagnosticOperation.login, error, stack);
-        }
-        saved = null;
+  Future<bool> _savedLogin(LocalAccount account) async {
+    final password = await _session.accounts.schoolPassword(account.id);
+    if (password == null || password.isEmpty) return false;
+    if (_isDisposed()) return true;
+    _pendingSavedUsername = account.username;
+    try {
+      await _session.login(
+        LoginInput(username: account.username, password: password),
+      );
+      if (_session.loginVerification.value?.hasCaptcha != true) {
+        _pendingSavedUsername = null;
+      }
+    } on Object {
+      _pendingSavedUsername = null;
+      if (_session.error.value?.code == UbaaErrorCode.invalidCredentials) {
+        await _session.accounts.rejectPassword(account.id, attempted: password);
+        return false;
       }
     }
-    if (_isDisposed() ||
-        _session.phase.value != AppPhase.login ||
-        revision != _formRevision.value) {
-      return;
-    }
-    _username = saved?.username ?? '';
-    _password = saved?.password ?? '';
-    _captcha = '';
-    _rememberPassword = saved != null;
-    _autoLogin = saved?.autoLogin ?? false;
-    _bumpForm();
+    return true;
+  }
+
+  Future<void> _resetConfirmedAndroid() async {
+    await _session.resetConfirmedAndroidStorage();
+    if (!_isDisposed()) _bumpForm();
   }
 
   void _syncCaptchaDialog() {
@@ -271,6 +193,14 @@ final class HostLoginPresenter {
         _removeRoute(sheet);
       }
     } on Object {
+      if (!_isDisposed() &&
+          _session.error.value?.code == UbaaErrorCode.invalidCredentials &&
+          _pendingSavedUsername != null &&
+          !_inPlaceSheetOpen) {
+        _username = _pendingSavedUsername!;
+        _password = '';
+        _pendingSavedUsername = null;
+      }
       // 登录错误由会话和验证码路由状态展示。
     } finally {
       _captchaSubmitting = false;
@@ -306,19 +236,26 @@ final class HostLoginPresenter {
 
   Widget _loginForm(bool inPlace, VoidCallback? onAuthenticated) =>
       UbaaLoginView(
+        accounts: inPlace ? const [] : _session.accounts.savedAccounts,
+        credentialPersistenceAvailable: !_session.accounts.ephemeral,
+        resetAndroid: inPlace || _session.accounts.resetAndroid == null
+            ? null
+            : _resetConfirmedAndroid,
+        onSavedLogin: _savedLogin,
+        onRemove: (account) async {
+          await _session.beforeLogoutOrClear(account.id, clearData: true);
+          if (!_isDisposed()) _bumpForm();
+        },
         username: _username,
         password: _password,
-        captcha: _captcha,
-        rememberPassword: _rememberPassword,
-        autoLogin: _autoLogin,
         error: _session.error.value,
         verification: _session.loginVerification.value,
         onOpenAppLink: _openAppLink,
         onReadDiagnostics: _readDiagnostics,
+        onClearError: _session.clearError,
         isLoading: inPlace
             ? _inPlaceLoading || _captchaSubmitting
             : _session.phase.value == AppPhase.loggingIn,
-        credentialPersistenceAvailable: _credentialVault != null,
         onUsernameChanged: inPlace
             ? null
             : (value) {
@@ -329,30 +266,11 @@ final class HostLoginPresenter {
           _password = value;
           _bumpForm();
         },
-        onCaptchaChanged: (value) {
-          _captcha = value;
-          _bumpForm();
-        },
-        onRememberPasswordChanged: (value) {
-          _rememberPassword = value;
-          if (!value) _autoLogin = false;
-          _bumpForm();
-        },
-        onAutoLoginChanged: (value) {
-          _autoLogin = value;
-          if (value) _rememberPassword = true;
-          _bumpForm();
-        },
         privacyAccepted: _privacyAccepted(),
         onAcceptPrivacy: _acceptPrivacy,
         appServiceAvailable: _appServiceAvailable(),
         onSubmit: () => unawaited(() async {
-          final input = LoginInput(
-            username: _username,
-            password: _password,
-            rememberPassword: _rememberPassword,
-            autoLogin: _autoLogin,
-          );
+          final input = LoginInput(username: _username, password: _password);
           if (inPlace) {
             if (_inPlaceLoading || _captchaSubmitting) return;
             final generation = ++_inPlaceGeneration;
@@ -445,7 +363,7 @@ final class HostLoginPresenter {
   void dispose() {
     _cancelTask();
     _password = '';
-    _captcha = '';
+    _pendingSavedUsername = null;
     _session.phase.removeListener(_handlePhaseChange);
     _session.loginVerification.removeListener(_syncCaptchaDialog);
     _formRevision.dispose();

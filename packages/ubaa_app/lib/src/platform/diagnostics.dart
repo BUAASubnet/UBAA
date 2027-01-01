@@ -6,9 +6,9 @@ import 'package:ubaa_bindings/ubaa_bindings.dart'
 
 import 'package:ubaa_app/domain.dart';
 import '../../diagnostic_operation.dart';
-import 'credentials.dart';
-import 'infrastructure/preferences.dart';
-import 'secure_material.dart';
+
+import 'device_preferences.dart';
+import 'secure_storage.dart';
 import 'media.dart';
 import 'infrastructure/agenda_file.dart';
 
@@ -23,7 +23,6 @@ enum DiagnosticCause {
   argument,
   assertion,
   type,
-  credentialStorage,
   secureMaterial,
   platformCapability,
   agenda,
@@ -220,6 +219,17 @@ final class LocalDiagnostics {
     });
   }
 
+  Future<void> clearAccountScope(String alias) async {
+    _accounts.remove(alias);
+    final storage = _storage;
+    if (storage == null) return;
+    try {
+      await storage.remove('ubaa.preferences.$alias.issueScope');
+    } on Object {
+      // 忽略单条诊断作用域清理失败，不阻断账号移除。
+    }
+  }
+
   bool _visible(Object? tag) =>
       tag == _scope.tag || tag == _startup.tag || tag == _lastExitedScope?.tag;
 
@@ -299,21 +309,6 @@ final class LocalDiagnostics {
 
   List<DiagnosticRecord> get records =>
       List.unmodifiable(_records.where((row) => _visible(row._scope.tag)));
-
-  void recordMaterialRecovery({required DiagnosticInitializationStage stage}) {
-    _append(
-      DiagnosticRecord._(
-        scope: _startup,
-        issueId: 'UBAA-$_runId-${++_sequence}',
-        operation: DiagnosticOperation.initialization,
-        cause: DiagnosticCause.none,
-        localReason: 'material_transaction_reconciled',
-        initializationStage: stage,
-        timestamp: DateTime.now().toUtc(),
-        source: const [],
-      ),
-    );
-  }
 
   UiError record({
     required DiagnosticOperation operation,
@@ -516,9 +511,6 @@ final _localReasons = <String>{
   for (final permission in PlatformPermission.values)
     for (final status in PlatformPermissionStatus.values)
       'permission_${permission.name}_${status.name}',
-  for (final code in CredentialVaultErrorCode.values) 'credential_${code.name}',
-  'material_transaction_uncertain',
-  'material_transaction_unrecoverable',
   'material_transaction_reconciled',
   'agenda_file_save_failed',
   for (final failure in CacheError.values) 'cache_${failure.name}',
@@ -537,8 +529,6 @@ final _localReasons = <String>{
 String? _localReason(Object? cause) => switch (cause) {
   PlatformCapabilityException(:final permission, :final status) =>
     'permission_${permission.name}_${status.name}',
-  CredentialVaultException(:final code) => 'credential_${code.name}',
-  MaterialTransactionUnrecoverable() => 'material_transaction_unrecoverable',
   AgendaFileException() => 'agenda_file_save_failed',
   CacheError failure => 'cache_${failure.name}',
   AgendaException(:final failure) => 'agenda_${failure.name}',
@@ -554,7 +544,6 @@ DiagnosticCause _classify(Object? cause) => switch (cause) {
   AgendaException() => DiagnosticCause.agenda,
   AgendaFileException() => DiagnosticCause.file,
 
-  CredentialVaultException() => DiagnosticCause.credentialStorage,
   SecureMaterialException() => DiagnosticCause.secureMaterial,
   TimeoutException() => DiagnosticCause.timeout,
   FormatException() => DiagnosticCause.format,

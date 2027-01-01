@@ -75,7 +75,6 @@ void main() {
           ),
         ),
         preferenceValues: acceptedPrivacyPreferences(),
-        credentialVault: MemoryCredentialVault(),
       ),
     );
     await tester.pumpAndSettle();

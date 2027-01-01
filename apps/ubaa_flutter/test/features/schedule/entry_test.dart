@@ -40,7 +40,6 @@ void main() {
           trace: backend.trace,
           beforeRead: backend.wait,
         ),
-        credentialVault: MemoryCredentialVault(),
         localAccountStore: MemoryLocalAccountStore(
           initialAccount: const LocalAccount(
             id: 'synthetic',
@@ -117,7 +116,6 @@ void main() {
           trace: backend.trace,
           beforeRead: backend.wait,
         ),
-        credentialVault: MemoryCredentialVault(),
         localAccountStore: MemoryLocalAccountStore(
           initialAccount: const LocalAccount(
             id: 'synthetic',
@@ -148,7 +146,6 @@ void main() {
           trace: backend.trace,
           beforeRead: backend.wait,
         ),
-        credentialVault: MemoryCredentialVault(),
         localAccountStore: MemoryLocalAccountStore(
           initialAccount: const LocalAccount(
             id: 'synthetic',

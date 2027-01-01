@@ -105,7 +105,6 @@ Future<ui.Image> _renderScreen(
       key: _screenKey,
       child: UbaaFlutterApp(
         backend: createPromoAdapter(),
-        credentialVault: MemoryCredentialVault(),
         localAccountStore: MemoryLocalAccountStore(
           initialAccount: const LocalAccount(
             id: storeUsername,

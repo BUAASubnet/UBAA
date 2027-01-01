@@ -107,9 +107,9 @@ void main() {
     expect(byDay[DateTime.utc(2026, 4, 11)], isNull);
   });
 
-  test('ThemePreferenceStore 持久化读写 00:00 截止显示偏好', () async {
+  test('DevicePreferences 持久化读写 00:00 截止显示偏好', () async {
     final values = MemoryPreferenceValues();
-    final store = ThemePreferenceStore(values: values);
+    final store = DevicePreferences(values: values);
     expect(await store.readAdjustMidnightDeadline(), isFalse);
     await store.writeAdjustMidnightDeadline(true);
     expect(await store.readAdjustMidnightDeadline(), isTrue);

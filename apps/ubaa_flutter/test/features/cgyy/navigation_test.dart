@@ -151,7 +151,6 @@ Future<RoomTrace> _open(
     UbaaFlutterApp(
       preferenceValues: acceptedPrivacyPreferences(),
       backend: createRoomAdapter(state: state, trace: backend),
-      credentialVault: MemoryCredentialVault(),
       localAccountStore: MemoryLocalAccountStore(
         initialAccount: const LocalAccount(
           id: 'synthetic',

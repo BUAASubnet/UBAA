@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart' hide SpocSubmitAction;
 
@@ -71,11 +69,11 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
   Future<BootstrapData> activateAccount({
     required String accountId,
     required String expectedIdentity,
-    required List<int> cacheKey,
+    required List<int> accountKey,
   }) => inner.activateAccount(
     accountId: accountId,
     expectedIdentity: expectedIdentity,
-    cacheKey: cacheKey,
+    accountKey: accountKey,
   );
 
   @override
@@ -113,10 +111,6 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
 
   @override
   void revokeAccountGeneration() => inner.revokeAccountGeneration();
-
-  @override
-  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) =>
-      inner.bindIbuaaTicketKey(accountId: accountId, key: key);
 
   @override
   Future<void> reauthenticateIbuaa(String username, String password) =>
@@ -292,17 +286,46 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
       inner.readJudgeOverrides(term: term);
 
   @override
-  Future<GradeScoreBaseline?> readGradeScoreBaseline({
-    required String term,
-    StudentKind? degree,
-  }) => inner.readGradeScoreBaseline(term: term, degree: degree);
-
+  Future<GradeComparison> compareAndUpdateUndergraduateGradeBaseline({
+    required ConnectionMode route,
+    required String termCode,
+    required String termName,
+    required GradeData data,
+  }) => inner.compareAndUpdateUndergraduateGradeBaseline(
+    route: route,
+    termCode: termCode,
+    termName: termName,
+    data: data,
+  );
   @override
-  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
-    required GradeScoreBaseline latest,
-    StudentKind? degree,
-  }) => inner.updateGradeScoreBaseline(latest: latest, degree: degree);
-
+  Future<List<GradeComparison>> compareAndUpdateGraduateGradeBaselines({
+    required ConnectionMode route,
+    required GradeOverview data,
+  }) => inner.compareAndUpdateGraduateGradeBaselines(route: route, data: data);
+  @override
+  Future<GradeComparison> compareAndUpdateGradeBaseline({
+    required ConnectionMode route,
+    required GradeScoreBaseline baseline,
+    required GradeBaselineDegree degree,
+  }) => inner.compareAndUpdateGradeBaseline(
+    route: route,
+    baseline: baseline,
+    degree: degree,
+  );
+  @override
+  Future<List<BridgeLocalReminderItem>> projectLocalReminders({
+    required BridgeAgendaStore agenda,
+    required BridgeAgendaQuery query,
+    ConnectionMode? route,
+  }) => inner.projectLocalReminders(agenda: agenda, query: query, route: route);
+  @override
+  Future<BootstrapData> activateEphemeralAccount({
+    required String accountId,
+    required String expectedIdentity,
+  }) => inner.activateEphemeralAccount(
+    accountId: accountId,
+    expectedIdentity: expectedIdentity,
+  );
   @override
   Future<CampusAccountSnapshot> readCachedCampusAccount() =>
       inner.readCachedCampusAccount();

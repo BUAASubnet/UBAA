@@ -27,15 +27,15 @@ const _probe = (
 void main() {
   late AiProfileStore store;
   late AccountAssistant service;
-  late SecureMaterialStore materials;
+  late LocalAccountStore materials;
   late String slot;
   late FakeAssistantTurn turn;
   late List<String> keys;
   setUp(() async {
-    final accounts = await savedAccounts() as LocalAccountStateStore;
-    store = AiProfileStore.fromSnapshot(accounts, (await accounts.capture())!);
-    materials = accounts.materials;
-    slot = LocalAccountStateStore.aiProfilesKey(store.accountId);
+    final accounts = await savedAccounts();
+    store = accounts.profiles;
+    materials = accounts;
+    slot = 'ai_profiles';
     turn = FakeAssistantTurn();
     keys = [];
     service = AccountAssistant(
@@ -196,7 +196,12 @@ void main() {
     final report = await probing;
     final probed = await current();
     expect(probed.probe!.nonStreaming, isFalse);
-    expect(await materials.read(slot), isNot(contains(report.toolIssue!)));
+    expect(
+      jsonEncode(
+        await materials.readValue(slot, domain: ValueDomain.localOnly),
+      ),
+      isNot(contains(report.toolIssue!)),
+    );
     await service.save(probed.copyWith(dialect: AiDialect.moonshot), null);
     expect((await current()).probe, isNull);
     await service.save((await current()).copyWith(probe: _probe), null);
@@ -293,19 +298,22 @@ void main() {
       {...valid, 'id': 'duplicate'},
       {...valid, 'id': 'duplicate', 'baseUrl': 'https://other.invalid'},
     ];
-    await materials.write(
-      slot,
-      jsonEncode([
+    await materials.secrets.importLegacy({
+      'ai-profiles': jsonEncode([
         ...bad,
         {...valid, 'id': 'a'},
         {...valid, 'id': 'b'},
       ]),
-    );
+    });
     expect((await service.profiles()).map((p) => p.id), ['a', 'b']);
     await service.select('b');
     await service.save((await current()).copyWith(name: '改名'), null);
     expect((await current()).name, '改名');
-    expect((jsonDecode((await materials.read(slot))!) as List).skip(2), bad);
+    expect(
+      (await materials.readValue(slot, domain: ValueDomain.localOnly) as List)
+          .skip(2),
+      [for (final row in bad) Map.of(row)..remove('apiKey')],
+    );
     await store.clear();
     expect(await store.load(), isEmpty);
   });

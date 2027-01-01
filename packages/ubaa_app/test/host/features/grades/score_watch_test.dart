@@ -19,11 +19,7 @@ void main() {
     );
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
-    final watch = HostGradeScoreWatch(
-      session: session,
-      store: MemoryGradeScoreStore(),
-      onChanged: () {},
-    );
+    final watch = HostGradeScoreWatch(session: session, onChanged: () {});
     addTearDown(watch.dispose);
     client.remoteCoreData[CoreSlotId.scheduleTerms] =
         const ReadResult<List<Term>>(data: <Term>[]);
@@ -71,11 +67,17 @@ void main() {
     client.remoteDynamicData[key] = scores('80');
     await watch.check(forceRefresh: true);
     expect(client.fetchedDynamicSlots, [key]);
-    expect(client.gradeScoreBaselines, isNotEmpty);
-    expect(client.baselineDegrees, [
-      StudentKind.graduate,
-      StudentKind.graduate,
-    ]);
+    expect(client.gradeChecks, ['term', 'other']);
+    for (final term in ['term', 'other']) {
+      client.gradeNotices[term] = GradeScoreNotice(
+        termCode: term,
+        termName: term,
+        route: ConnectionMode.direct,
+        changes: const [
+          ChangedGradeScore(courseName: '合成课程', oldScore: '80', newScore: '90'),
+        ],
+      );
+    }
     client.remoteDynamicData[key] = scores('90');
     await watch.check();
     expect(client.fetchedDynamicSlots, [key]);
@@ -146,7 +148,6 @@ void main() {
     );
     final watch = HostGradeScoreWatch(
       session: session,
-      store: MemoryGradeScoreStore(),
       autoCheckAllowed: () => true,
       onChanged: () {},
     );
@@ -197,17 +198,6 @@ void main() {
 }
 
 class _GraduateClient extends FakeBridgeSessionClient {
-  final baselineDegrees = <StudentKind?>[];
-
-  @override
-  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
-    required GradeScoreBaseline latest,
-    StudentKind? degree,
-  }) {
-    baselineDegrees.add(degree);
-    return super.updateGradeScoreBaseline(latest: latest, degree: degree);
-  }
-
   @override
   Future<AccountScope> accountScope() async => const AccountScope(
     academic: StudentKind.graduate,

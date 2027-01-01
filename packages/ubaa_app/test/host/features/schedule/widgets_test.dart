@@ -57,7 +57,7 @@ void main() {
       agendaRevision: bindings.agendaRevision,
       reminder: reminder,
     );
-    session.current.clearPlatformState = coordinator.revoke;
+    session.clearPlatformState = (_) => coordinator.revoke();
     addTearDown(coordinator.dispose);
 
     final today = agendaDay(campusDate(DateTime.now()));
@@ -432,7 +432,7 @@ void main() {
       ..corePauseFor = (id) => id == CoreSlotId.scheduleToday ? pause : null;
     final gateway = _Gateway();
     final accounts = await startup.widgetAccounts(tester);
-    final expectedOwner = (await tester.runAsync(accounts.read))!.account!.id;
+    final expectedOwner = accounts.activeAccountId!;
     await tester.pumpWidget(
       buildTestHost(
         backend: FakeBridgeAdapter(
@@ -495,7 +495,7 @@ Future<(startup.WidgetAccounts, String)> _mountLaunchHost(
   addTearDown(tester.view.resetPhysicalSize);
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   final accounts = await startup.widgetAccounts(tester);
-  final owner = (await tester.runAsync(accounts.read))!.account!.id;
+  final owner = accounts.activeAccountId!;
   if (!signedIn) await tester.runAsync(accounts.signOut);
   await tester.pumpWidget(
     buildTestHost(

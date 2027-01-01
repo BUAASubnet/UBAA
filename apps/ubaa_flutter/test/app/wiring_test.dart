@@ -1,3 +1,4 @@
+import 'package:ubaa_test_support/memory_stores.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_flutter/flutter_web_view.dart';
@@ -9,7 +10,7 @@ void main() {
   test('官方 Flutter 入口按固定顺序委托共享宿主', () async {
     final events = <String>[];
     final capabilities = PlatformCapabilities(
-      credentialVault: MemoryCredentialVault(),
+      accountStore: MemoryLocalAccountStore(),
       photoPicker: MemoryPhotoPicker(),
       permissionGateway: MemoryPermissionGateway(),
       locationProvider: const UnavailableLocationProvider(),
@@ -48,7 +49,7 @@ void main() {
       'runApp',
     ]);
     final host = launchedApp! as UbaaFlutterApp;
-    expect(host.credentialVault, same(capabilities.credentialVault));
+    expect(host.localAccountStore, same(capabilities.accountStore));
     expect(host.media.photoPicker, same(capabilities.photoPicker));
     expect(host.media.permissionGateway, same(capabilities.permissionGateway));
     expect(host.media.locationProvider, same(capabilities.locationProvider));
@@ -58,13 +59,13 @@ void main() {
     expect(host.media.webView, isA<FlutterWebViewCapability>());
   });
 
-  test('安全材料不可用时不把本地账号仓库接入宿主', () async {
-    final materials = SecureMaterialStore(transport: _UnavailableTransport());
-    await materials.probe();
-    expect(materials.isAvailable, isFalse);
+  test('安全存储不可用时宿主仅使用内存', () async {
+    final caps = await createDefaultSessionPlatformCapabilities(
+      transport: _UnavailableTransport(),
+      preferences: MemoryPreferenceValues(),
+    );
     final capabilities = PlatformCapabilities(
-      credentialVault: MemoryCredentialVault(),
-      secureMaterials: materials,
+      accountStore: caps.accountStore,
       photoPicker: MemoryPhotoPicker(),
       permissionGateway: MemoryPermissionGateway(),
       locationProvider: const UnavailableLocationProvider(),
@@ -79,11 +80,16 @@ void main() {
       runApplication: (app) => launchedApp = app,
     );
 
-    expect((launchedApp! as UbaaFlutterApp).localAccountStore, isNull);
+    expect(
+      (launchedApp! as UbaaFlutterApp).localAccountStore!.ephemeral,
+      isTrue,
+    );
   });
 }
 
-final class _UnavailableTransport implements SecureMaterialTransport {
+final class _UnavailableTransport implements SecureStorageTransport {
+  @override
+  Future<Map<String, String>> readAll() async => _fail();
   Never _fail() => throw const SecureMaterialException();
 
   @override

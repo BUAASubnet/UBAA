@@ -462,6 +462,7 @@ test('系统定时回调和翻周事件会重新读取并推送卡片', async ()
   const refreshes = [];
   const choices = [];
   const cleared = [];
+  const remembered = [];
   const view = {
     nextRefreshMinutes: 5,
     state: 'fresh',
@@ -489,7 +490,7 @@ test('系统定时回调和翻周事件会重新读取并推送卡片', async ()
       return {
         emptyBinding: () => ({state: 'empty'}),
         binding: value => value,
-        rememberForm() {},
+        async rememberForm(context, formId) { remembered.push(formId); },
         forgetForm() {},
         formIds: () => ['form-1'],
         readViewData: async () => view,
@@ -504,9 +505,11 @@ test('系统定时回调和翻周事件会重新读取并推送卡片', async ()
   assert.deepEqual(created, {state: 'empty'});
   form.onUpdateForm('form-1');
   await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(remembered, ['form-1']);
   assert.deepEqual(updates, [['form-1', view]]);
   assert.deepEqual(refreshes, [['form-1', 5]]);
 
+  remembered.length = 0;
   updates.length = 0;
   refreshes.length = 0;
   form.onConfigurationUpdate({colorMode: 0});
@@ -516,11 +519,13 @@ test('系统定时回调和翻周事件会重新读取并推送卡片', async ()
   updates.length = 0;
   form.onFormEvent('form-1', '{"event":"week","step":1}');
   await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(remembered, ['form-1']);
   assert.deepEqual(JSON.parse(JSON.stringify(choices)), [['form-1', 1]]);
   assert.deepEqual(updates, [['form-1', view]]);
 
   form.onFormEvent('form-1', 'week:0');
   await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(remembered, ['form-1', 'form-1']);
   assert.deepEqual(JSON.parse(JSON.stringify(choices)), [['form-1', 1], ['form-1', 0]]);
   assert.deepEqual(cleared, []);
 });

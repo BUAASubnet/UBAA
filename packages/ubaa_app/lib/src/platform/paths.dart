@@ -8,6 +8,15 @@ final _privateDirectory = PrivateConfigDirectory();
 String defaultConfigDirectory() => _privateDirectory.resolve();
 Future<void> initializePrivateDirectory() => _privateDirectory.initialize();
 
+Future<Directory> mailTemporaryDirectory({Directory? root}) async => Directory(
+  paths.join((root ?? await getTemporaryDirectory()).path, 'ubaa-mail'),
+);
+
+Future<Directory> createMailTemporaryDirectory({Directory? root}) async {
+  final directory = await mailTemporaryDirectory(root: root);
+  return directory.create(recursive: true);
+}
+
 /// 系统插件取得目录；Android 独立薄通道仅补 noBackupFilesDir。
 final class PrivateConfigDirectory {
   PrivateConfigDirectory({
@@ -87,8 +96,9 @@ final class PrivateConfigDirectory {
 
   String resolve() {
     final path = _configured ?? _native;
-    if (path == null || !paths.isAbsolute(path))
+    if (path == null || !paths.isAbsolute(path)) {
       throw const FileSystemException('请先初始化应用私有目录');
+    }
     return path;
   }
 }

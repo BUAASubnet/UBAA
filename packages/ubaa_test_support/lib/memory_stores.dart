@@ -1,145 +1,62 @@
-import 'package:ubaa_app/domain.dart';
+import 'dart:typed_data';
 import 'package:ubaa_app/platform.dart';
 
-final class MemoryCampusPreferenceStore implements CampusPreferenceStore {
-  final _values = <String, CampusPreference>{};
-
+class MemorySecureStorageTransport implements SecureStorageTransport {
+  final values = <String, String>{};
   @override
-  Future<CampusPreference> read(String account) async =>
-      _values[account] ?? CampusPreference.auto;
-
+  Future<Map<String, String>> readAll() async => Map.of(values);
   @override
-  Future<void> write(String account, CampusPreference value) async {
-    if (value == CampusPreference.auto) {
-      return clearAccount(account);
-    }
-    _values[account] = value;
+  Future<String?> read(String key) async => values[key];
+  @override
+  Future<void> write(String key, String value) async {
+    values[key] = value;
   }
 
   @override
-  Future<void> clearAccount(String account) async => _values.remove(account);
+  Future<void> delete(String key) async {
+    values.remove(key);
+  }
 }
 
-final class MemoryGradeScoreStore implements GradeScoreStore {
-  final _values = <(String, ConnectionMode, String), GradeScoreBaseline>{};
-
-  Future<GradeScoreBaseline?> read(
-    String account,
-    ConnectionMode route, {
-    String? term,
-  }) async => term == null
-      ? _values.entries
-            .where((entry) => entry.key.$1 == account && entry.key.$2 == route)
-            .lastOrNull
-            ?.value
-      : _values[(account, route, term)];
-
-  Future<void> write(
-    String account,
-    ConnectionMode route,
-    GradeScoreBaseline value,
-  ) async {
-    if (value.scores.isNotEmpty) {
-      _values[(account, route, value.termCode)] = _freezeBaseline(value);
+final class MemoryLocalAccountStore extends LocalAccountStore {
+  MemoryLocalAccountStore({
+    LocalAccount? initialAccount,
+    bool canRestore = true,
+    String? password,
+    MemorySecureStorageTransport? transport,
+  }) : super(
+         SecureStorage(transport: transport ?? MemorySecureStorageTransport()),
+       ) {
+    if (initialAccount != null) {
+      final id = initialAccount.id;
+      _seed = Future.wait<void>([
+        AccountSecretBox.writeIndex(storage, canRestore ? id : null, [
+          initialAccount,
+        ]),
+        AccountSecretBox.createKey(storage, id),
+        if (password != null) AccountSecretBox.setSchool(storage, id, password),
+      ]).then((_) {});
     }
   }
-
+  Future<void>? _seed;
+  Object? readError, cacheKeyError;
+  final removedAccountIds = <String>[];
   @override
-  Future<GradeScoreBaseline?> update(
-    String account,
-    ConnectionMode route,
-    GradeScoreBaseline value,
-  ) async {
-    final key = (account, route, value.termCode);
-    final previous = _values[key];
-    if (value.scores.isNotEmpty) _values[key] = _freezeBaseline(value);
-    return previous;
+  Future<void> load() async {
+    if (readError != null) throw readError!;
+    await _seed;
+    await super.load();
   }
 
   @override
-  Future<void> clearAccount(String account) async {
-    _values.removeWhere((key, _) => key.$1 == account);
-  }
-}
-
-GradeScoreBaseline _freezeBaseline(GradeScoreBaseline value) =>
-    GradeScoreBaseline(
-      termCode: value.termCode,
-      termName: value.termName,
-      scores: List.unmodifiable(value.scores),
-    );
-
-final class MemoryYgdkReminderStore implements YgdkReminderStore {
-  final _values = <String, YgdkReminderSettings>{};
-
-  @override
-  Future<YgdkReminderSettings> read(String key) async =>
-      _values[key] ?? const YgdkReminderSettings();
-
-  @override
-  Future<void> write(String key, YgdkReminderSettings value) async {
-    _values[key] = value;
+  Future<Uint8List> accountKey(String id) async {
+    if (cacheKeyError != null) throw cacheKeyError!;
+    return super.accountKey(id);
   }
 
   @override
-  Future<void> clearAccount(String key) async {
-    _values.remove(key);
+  Future<void> removeAccount(String id) async {
+    await super.removeAccount(id);
+    removedAccountIds.add(id);
   }
 }
-
-final class MemoryBykcCourseFilterStore implements BykcCourseFilterStore {
-  final _values = <String, BykcCourseFilters>{};
-
-  @override
-  Future<BykcCourseFilters?> read(String account) async => _values[account];
-
-  @override
-  Future<void> write(String account, BykcCourseFilters value) async {
-    _values[account] = value;
-  }
-
-  @override
-  Future<void> clearAccount(String account) async => _values.remove(account);
-}
-
-final class MemoryCgyyReservationDefaultsStore
-    implements CgyyReservationDefaultsStore {
-  final _values = <String, CgyyReservationDefaults>{};
-
-  @override
-  Future<CgyyReservationDefaults?> read(String account) async =>
-      _values[account];
-
-  @override
-  Future<void> write(String account, CgyyReservationDefaults value) async {
-    _values[account] = value;
-  }
-
-  @override
-  Future<void> clearAccount(String account) async => _values.remove(account);
-}
-
-final class MemoryRecentFeatureStore implements RecentFeatureStore {
-  final _values = <String, List<FeatureId>>{};
-
-  @override
-  Future<List<FeatureId>> read(String account) async =>
-      _values[account] ?? const [];
-
-  @override
-  Future<void> write(String account, List<FeatureId> features) async {
-    _values[account] = List.unmodifiable(features.toSet().take(4));
-  }
-
-  @override
-  Future<void> clearAccount(String account) async => _values.remove(account);
-}
-
-PlacePreferenceStore memoryPlacePreferenceStore({
-  required Set<String> allowedKeys,
-  String scope = 'test',
-}) => PlacePreferenceStore(
-  scope: scope,
-  allowedKeys: allowedKeys,
-  values: MemoryPreferenceValues(),
-);

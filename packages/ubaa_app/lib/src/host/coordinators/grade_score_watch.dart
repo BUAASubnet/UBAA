@@ -9,13 +9,11 @@ import 'package:ubaa_app/platform.dart';
 final class HostGradeScoreWatch {
   HostGradeScoreWatch({
     required AppSession session,
-    GradeScoreStore? store,
     required VoidCallback onChanged,
     void Function(bool persisted)? onCheckComplete,
     bool Function()? autoCheckAllowed,
   }) : _session = session,
        _auth = session.current,
-       _store = store,
        _onChanged = onChanged,
        _onCheckComplete = onCheckComplete,
        _autoCheckAllowed = autoCheckAllowed {
@@ -25,7 +23,6 @@ final class HostGradeScoreWatch {
 
   final AppSession _session;
   final AuthenticatedSession _auth;
-  final GradeScoreStore? _store;
   final VoidCallback _onChanged;
   final void Function(bool persisted)? _onCheckComplete;
   final bool Function()? _autoCheckAllowed;
@@ -113,7 +110,6 @@ final class HostGradeScoreWatch {
     final generation = ++_generation;
     unawaited(
       _perform(
-        account: account,
         generation: generation,
         degree: degree,
         forceRefresh: forceRefresh,
@@ -129,7 +125,6 @@ final class HostGradeScoreWatch {
       _scope == _scopeKey;
 
   Future<void> _perform({
-    required String account,
     required int generation,
     required StudentKind degree,
     required bool forceRefresh,
@@ -137,60 +132,66 @@ final class HostGradeScoreWatch {
     var persisted = false;
     try {
       bool current() => _isCurrent(generation);
-      final reads = degree == StudentKind.graduate
-          ? await _loadGraduateTerms(forceRefresh, current)
-          : await _loadTerms(forceRefresh: forceRefresh, isCurrent: current);
-      for (final read in reads) {
-        if (!current()) return;
-        final result = read.result;
-        final route = read.resolvedRoute;
-        if (result == null ||
-            result.partialError != null ||
-            result.evidence?.origin == DataOrigin.persisted ||
+      final comparisons = <GradeComparison>[];
+      if (degree == StudentKind.graduate) {
+        final result = await _readGrades<GradeOverview>(
+          const GradesOverviewKey(),
+          forceRefresh,
+          current,
+        );
+        if (!current() ||
+            result == null ||
+            !result.data.graduate ||
+            result.data.statistics == null ||
             result.evidence?.complete != true ||
-            read.validData == null ||
-            route == null) {
-          continue;
-        }
-        final latest = GradeScoreBaseline.fromRead(read);
-        if (latest.scores.isEmpty) continue;
-        if (!current()) return;
-        if (_store case final store?) {
-          try {
-            await _auth.trackWrite(store.update(account, route, latest));
-          } on Exception catch (error) {
-            debugPrint('grade score cache update failed: ${error.runtimeType}');
-          }
-        }
-        if (!current()) return;
-        GradeScoreBaseline? previous;
-        try {
-          previous = await _auth.updateGradeScoreBaseline(
-            latest: latest,
-            degree: degree,
+            result.evidence?.origin == DataOrigin.persisted ||
+            result.resolvedRoute == null)
+          return;
+        comparisons.addAll(
+          await _auth.trackWrite(
+            _auth.client.compareAndUpdateGraduateGradeBaselines(
+              route: result.resolvedRoute!,
+              data: result.data,
+            ),
+          ),
+        );
+      } else {
+        final reads = await _loadTerms(
+          forceRefresh: forceRefresh,
+          isCurrent: current,
+        );
+        for (final read in reads) {
+          final result = read.result;
+          if (!current() ||
+              result == null ||
+              read.validData == null ||
+              result.evidence?.complete != true ||
+              result.evidence?.origin == DataOrigin.persisted ||
+              read.resolvedRoute == null)
+            continue;
+          comparisons.add(
+            await _auth.trackWrite(
+              _auth.client.compareAndUpdateUndergraduateGradeBaseline(
+                route: read.resolvedRoute!,
+                termCode: read.code,
+                termName: read.name,
+                data: read.validData!,
+              ),
+            ),
           );
-        } on Object catch (error, stack) {
-          if (current()) {
-            _session.diagnostics.capture(
-              DiagnosticOperation.gradeWatch,
-              error,
-              stack,
-              background: true,
-            );
-          }
-          _observed.clear();
-          continue;
         }
-        if (!current()) return;
-        persisted = true;
-        final next = latest.compareWith(previous, route);
-        if (next != null) {
-          _notices.add(next);
+      }
+      if (!current()) return;
+      persisted = comparisons.isNotEmpty;
+      for (final comparison in comparisons) {
+        if (comparison.notice case final notice?) {
+          _notices.add(notice);
           _onChanged();
         }
       }
     } on Object catch (error, stack) {
       if (_isCurrent(generation)) {
+        _observed.clear();
         _session.diagnostics.capture(
           DiagnosticOperation.gradeWatch,
           error,
@@ -274,46 +275,6 @@ final class HostGradeScoreWatch {
     }
     _observed[key] = result;
     return result;
-  }
-
-  Future<List<GradeTermRead>> _loadGraduateTerms(
-    bool forceRefresh,
-    bool Function() isCurrent,
-  ) async {
-    final result = await _readGrades<GradeOverview>(
-      const GradesOverviewKey(),
-      forceRefresh,
-      isCurrent,
-    );
-    if (result == null ||
-        !result.data.graduate ||
-        result.data.statistics == null) {
-      return const [];
-    }
-    final overview = result.data;
-    final gradesByTerm = <String, List<Grade>>{};
-    for (final grade in overview.grades) {
-      if (grade.termCode case final term? when term.isNotEmpty) {
-        (gradesByTerm[term] ??= []).add(grade);
-      }
-    }
-    return [
-      for (final term in overview.terms)
-        if (gradesByTerm[term.termCode] case final grades?)
-          GradeTermRead(
-            code: term.termCode,
-            name: term.termName,
-            result: ReadResult<GradeData>(
-              data: GradeData(
-                termCode: term.termCode,
-                grades: grades,
-                statistics: term.statistics,
-              ),
-              resolvedRoute: result.resolvedRoute,
-              evidence: result.evidence,
-            ),
-          ),
-    ];
   }
 
   void consumeNotice() {

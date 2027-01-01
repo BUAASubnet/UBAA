@@ -10,7 +10,6 @@ import '../support/host_harness.dart';
 void main() {
   testWidgets('生产宿主连接博雅签到隐私边界与照片权限', (tester) async {
     final backend = FixtureRecordingBackend();
-    final vault = MemoryCredentialVault();
     final locations = MemoryLocationProvider(
       location: PlatformLocation(lat: 39.9, lng: 116.3),
     );
@@ -32,7 +31,6 @@ void main() {
         backend: backend.adapter,
         localAccountStore: MemoryLocalAccountStore(),
         preferenceValues: acceptedPrivacyPreferences(),
-        credentialVault: vault,
         photoPicker: picker,
         permissionGateway: permissions,
         locationProvider: locations,
@@ -43,8 +41,6 @@ void main() {
     final login = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
     login.onUsernameChanged('student-fixture');
     login.onPasswordChanged('fixture-password');
-    login.onRememberPasswordChanged(true);
-    login.onAutoLoginChanged(true);
     login.onSubmit();
     await tester.pump();
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));

@@ -23,8 +23,8 @@ void main() {
         'ubaa-host-smoke-',
       );
       final accounts = await fixtures.savedAccounts();
-      final account = (await accounts.read())!.account!;
-      final cacheKey = await accounts.cacheKey(account);
+      final account = accounts.activeAccount!;
+      final cacheKey = await accounts.accountKey(account.id);
       final observer = _ObservedBridgeAdapter(directory.path);
       try {
         await tester.pumpWidget(
@@ -32,7 +32,6 @@ void main() {
             preferenceValues: acceptedPrivacyPreferences(),
             backend: observer,
             localAccountStore: accounts,
-            credentialVault: MemoryCredentialVault(),
           ),
         );
         await _waitForSmokeReady(tester, observer);
@@ -55,7 +54,7 @@ void main() {
           configDir: directory.path,
           accountId: account.id,
           expectedIdentity: account.username,
-          cacheKey: cacheKey,
+          accountKey: cacheKey,
         );
         try {
           expect((await opened.$1.cacheUsage()).entryCount, 0);
@@ -90,6 +89,19 @@ Future<void> _waitForSmokeReady(
 
 /// 只记录真实 LiveBridgeAdapter 返回的结果；认证恢复和缓存读取仍经过原生 Core。
 final class _ObservedBridgeAdapter implements BridgeAdapter {
+  @override
+  Future<BridgeSessionClient> openEphemeral({
+    required String configDir,
+    dynamic appService,
+  }) => open(configDir: configDir, appService: appService);
+  @override
+  Future<void> clearAccountData({
+    required String configDir,
+    required String accountId,
+  }) async {
+    throw UnsupportedError('测试不应清除账号');
+  }
+
   _ObservedBridgeAdapter(this.directory);
 
   final String directory;
@@ -119,14 +131,14 @@ final class _ObservedBridgeAdapter implements BridgeAdapter {
     BridgeAppService? appService,
     required String accountId,
     required String expectedIdentity,
-    required List<int> cacheKey,
+    required List<int> accountKey,
   }) {
     final opened = _inner.openAccount(
       configDir: directory,
       appService: appService,
       accountId: accountId,
       expectedIdentity: expectedIdentity,
-      cacheKey: cacheKey,
+      accountKey: accountKey,
     );
     return (
       client: _ObservedBridgeClient(opened.client, this),

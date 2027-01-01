@@ -8,25 +8,128 @@ import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_app/src/host/coordinators/telemetry_recorder.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
+import 'captcha_fake_client.dart';
+
 void main() {
+  for (final inPlace in [true, false]) {
+    test('密码失效清除学校密码并撤销通知授权，原地认证=$inPlace', () async {
+      final accounts = await savedAccounts();
+      final id = accounts.activeAccountId!;
+      final revoked = <String>[];
+      accounts.onRevokeSso = (id) async {
+        revoked.add(id);
+      };
+      final client = FakeBridgeSessionClient();
+      final session = AppSession(
+        configDir: 'fixture',
+        bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+        localAccountStore: accounts,
+      );
+      addTearDown(session.dispose);
+      await session.bootstrap(triggerStartupRevalidation: false);
+      if (inPlace) {
+        client.loginError = const BackendException(
+          UbaaErrorCode.invalidCredentials,
+        );
+        await expectLater(
+          session.reauthenticateInPlace(
+            const LoginInput(
+              username: 'fixture-user',
+              password: 'fixture-password',
+            ),
+          ),
+          throwsA(isA<BackendException>()),
+        );
+      } else {
+        client.emitEvent(
+          const AuthNeedsInteractionEvent(reason: 'l0b_invalid_credentials'),
+        );
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(await accounts.schoolPassword(id), isNull);
+      expect(revoked, [id]);
+      expect(session.phase.value, AppPhase.home);
+      client.emitEvent(const RequestL0bCredentialEvent(requestId: 'again'));
+      await Future<void>.delayed(Duration.zero);
+      expect(client.declinedL0bRequestIds, ['again']);
+    });
+  }
+
+  test('已保存账号验证码登录密码失效时清理密码并撤销通知授权', () async {
+    final accounts = MemoryLocalAccountStore(
+      initialAccount: const LocalAccount(id: 'saved-cap', username: '20260099'),
+      canRestore: false,
+      password: 'stale-password',
+    );
+    final revoked = <String>[];
+    accounts.onRevokeSso = (id) async => revoked.add(id);
+    final client = CaptchaFakeClient()..failComplete = true;
+    final session = AppSession(
+      configDir: 'fixture',
+      bridge: FakeBridgeAdapter(openClientFactory: () => client),
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    await session.login(
+      const LoginInput(username: '20260099', password: 'stale-password'),
+      triggerStartupRevalidation: false,
+    );
+    expect(session.loginVerification.value?.hasCaptcha, isTrue);
+    session.setLoginCaptchaAnswer(ConnectionMode.direct, '1234');
+    await expectLater(
+      session.submitLoginCaptcha(),
+      throwsA(
+        isA<BackendException>().having(
+          (e) => e.code,
+          'code',
+          UbaaErrorCode.invalidCredentials,
+        ),
+      ),
+    );
+    expect(await accounts.schoolPassword('saved-cap'), isNull);
+    expect(revoked, ['saved-cap']);
+  });
+
+  test('iBUAA 扫码静默重认证密码失效时撤销学校密码与通知授权', () async {
+    final accounts = await savedAccounts();
+    final id = accounts.activeAccountId!;
+    final revoked = <String>[];
+    accounts.onRevokeSso = (accountId) async => revoked.add(accountId);
+    final client = _InvalidIbuaaReauthClient();
+    final session = AppSession(
+      configDir: 'fixture',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    await expectLater(
+      session.prepareSigninScan(),
+      throwsA(
+        isA<BackendException>().having(
+          (e) => e.code,
+          'code',
+          UbaaErrorCode.invalidCredentials,
+        ),
+      ),
+    );
+    expect(await accounts.schoolPassword(id), isNull);
+    expect(revoked, [id]);
+    expect(session.current.autoLoginAllowed, isFalse);
+  });
+
   test('RequestL0bCredential：开启自动登录且账号匹配时一次性供给密码，否则拒绝', () async {
     final client = FakeBridgeSessionClient(accountId: 'l0b-user');
     final adapter = FakeBridgeAdapter(accountClientFactory: (_, _) => client);
     final accounts = MemoryLocalAccountStore(
       initialAccount: const LocalAccount(id: 'id-l0b', username: 'l0b-user'),
-    );
-    final vault = MemoryCredentialVault(
-      initial: const Credential(
-        username: 'l0b-user',
-        password: 'vault-secret',
-        autoLogin: true,
-      ),
+      password: 'vault-secret',
     );
     final session = AppSession(
       configDir: '/tmp/ubaa-l0b-supply',
       bridge: adapter,
       localAccountStore: accounts,
-      credentialVault: vault,
     );
     addTearDown(session.dispose);
 
@@ -39,14 +142,7 @@ void main() {
     ]);
     expect(client.declinedL0bRequestIds, isEmpty);
 
-    // 关闭 autoLogin 或清空凭据后应礼貌拒绝，让 Core 触发 AuthNeedsInteraction
-    await vault.save(
-      const Credential(
-        username: 'l0b-user',
-        password: 'vault-secret',
-        autoLogin: false,
-      ),
-    );
+    await accounts.rejectPassword('id-l0b');
     client.emitEvent(const RequestL0bCredentialEvent(requestId: 'req-2'));
     await Future<void>.delayed(Duration.zero);
     expect(client.declinedL0bRequestIds, ['req-2']);
@@ -103,27 +199,26 @@ void main() {
 
   for (final changed in [false, true]) {
     test('共享运行时：只给取钥前的账号代次回填，期间同号重登：$changed', () async {
-      final accounts = await savedAccounts() as LocalAccountStateStore;
       final client = _CredentialClient();
       final pause = AsyncPause();
+      final accounts = MemoryLocalAccountStore(
+        transport: _PausedVault(pause),
+        initialAccount: const LocalAccount(
+          id: 'demo-id',
+          username: 'fixture-user',
+        ),
+        password: 'fixture',
+      );
       final session = AppSession(
         configDir: '/fixture',
         bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
         localAccountStore: accounts,
-        credentialVault: _PausedVault(
-          const Credential(
-            username: 'fixture-user',
-            password: 'fixture',
-            autoLogin: true,
-          ),
-          pause,
-        ),
       );
       addTearDown(session.dispose);
       await session.bootstrap(triggerStartupRevalidation: false);
       client.emitEvent(const RequestL0bCredentialEvent(requestId: 'old'));
       await pause.reached;
-      if (changed) await accounts.retain('fixture-user', retainSession: true);
+      if (changed) await accounts.activate('fixture-user', 'next');
       pause.release();
       await client.finished.future;
       expect(client.suppliedL0bCredentials.length, changed ? 0 : 1);
@@ -141,16 +236,13 @@ void main() {
     );
     final accounts = MemoryLocalAccountStore(
       initialAccount: const LocalAccount(id: 'id-a', username: 'user-a'),
-    );
-    final vault = _PausedVault(
-      const Credential(username: 'user-a', password: 'pw-a', autoLogin: true),
-      vaultPause,
+      transport: _PausedVault(vaultPause),
+      password: 'pw-a',
     );
     final session = AppSession(
       configDir: '/tmp/ubaa-l0b-race',
       bridge: adapter,
       localAccountStore: accounts,
-      credentialVault: vault,
     );
     addTearDown(session.dispose);
 
@@ -173,13 +265,13 @@ void main() {
       final adapter = FakeBridgeAdapter(accountClientFactory: (_, _) => client);
       final accounts = MemoryLocalAccountStore(
         initialAccount: const LocalAccount(id: 'id-ks', username: 'l0b-user'),
+        transport: _ThrowingReadVault(),
       );
-      final vault = _ThrowingReadVault()..throwOnRead = true;
+
       final session = AppSession(
         configDir: '/tmp/ubaa-l0b-keystore',
         bridge: adapter,
         localAccountStore: accounts,
-        credentialVault: vault,
       );
       addTearDown(session.dispose);
 
@@ -191,14 +283,7 @@ void main() {
       expect(client.declinedL0bRequestIds, isEmpty);
       expect(client.suppliedL0bCredentials, isEmpty);
 
-      // 账号不匹配走永久拒绝，不走临时拒绝
-      vault
-        ..throwOnRead = false
-        ..nextCredential = const Credential(
-          username: 'other-user',
-          password: 'pw',
-          autoLogin: true,
-        );
+      // 第二次读取没有凭据。
       client.emitEvent(
         const RequestL0bCredentialEvent(requestId: 'req-mismatch'),
       );
@@ -366,31 +451,26 @@ void main() {
   );
 }
 
-final class _ThrowingReadVault extends MemoryCredentialVault {
-  bool throwOnRead = false;
-  Credential? nextCredential;
-
+final class _ThrowingReadVault extends MemoryMaterials {
+  bool fail = true;
   @override
-  Future<Credential?> load() async {
-    if (throwOnRead) {
-      throw const CredentialVaultException(
-        CredentialVaultErrorCode.storageFailure,
-      );
+  Future<String?> read(String key) async {
+    if (fail && key.contains('school_cred.')) {
+      fail = false;
+      throw const SecureMaterialException();
     }
-    return nextCredential ?? await super.load();
+    return super.read(key);
   }
 }
 
-final class _PausedVault extends MemoryCredentialVault {
-  _PausedVault(Credential value, this.pause) : super(initial: value);
-
+final class _PausedVault extends MemoryMaterials {
+  _PausedVault(this.pause);
   final AsyncPause pause;
-
   @override
-  Future<Credential?> load() async {
-    final saved = await super.load();
-    await pause.pause();
-    return saved;
+  Future<String?> read(String key) async {
+    final value = await super.read(key);
+    if (key.contains('school_cred.')) await pause.pause();
+    return value;
   }
 }
 
@@ -413,5 +493,22 @@ final class _CredentialClient extends FakeBridgeSessionClient {
   void declineL0bCredentialTransient(String requestId) {
     super.declineL0bCredentialTransient(requestId);
     finished.complete();
+  }
+}
+
+final class _InvalidIbuaaReauthClient extends FakeBridgeSessionClient {
+  @override
+  Future<SigninScanHandle> prepareSigninScan() async {
+    throw BackendException(
+      UbaaErrorCode.authenticationRequired,
+      diagnostic: ErrorDiagnostic.parse(
+        '{"source":"crates/ubaa_core/src/auth/ibuaa/mod.rs:152","stage":"ibuaa_native","reason":"native_session_unavailable"}',
+      ),
+    );
+  }
+
+  @override
+  Future<void> reauthenticateIbuaa(String username, String password) async {
+    throw const BackendException(UbaaErrorCode.invalidCredentials);
   }
 }

@@ -96,7 +96,6 @@ Future<LibraryTrace> _open(
     UbaaFlutterApp(
       preferenceValues: acceptedPrivacyPreferences(),
       backend: createLibraryAdapter(state: state, trace: backend),
-      credentialVault: MemoryCredentialVault(),
       localAccountStore: MemoryLocalAccountStore(
         initialAccount: const LocalAccount(
           id: 'synthetic',

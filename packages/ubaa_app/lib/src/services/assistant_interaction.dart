@@ -155,7 +155,7 @@ extension _Interaction on _AssistantChat {
   void authenticated(AiTaskAuthentication request, AssistantChat next) {
     if (!waitingFor(request)) return;
     if (next.service.resources?.sessionGeneration != generation ||
-        next._store.accountId != binding.account.id ||
+        next._store.accountId != binding.accountId ||
         !identical(next.service.resources, owner.service.resources)) {
       login!.complete(false);
       return;
@@ -192,7 +192,7 @@ extension _Interaction on _AssistantChat {
     final db = await owner._database();
     if (!current) return false;
     final nextHistory = await db.beginAgent(
-      account: binding.account.id,
+      account: binding.accountId,
       service: profile.id,
       id: id,
     );
@@ -213,8 +213,8 @@ extension _Interaction on _AssistantChat {
             ticket: ticket,
             access: BridgeAgentAccess(
               offline: offline,
-              accountId: binding.account.id,
-              authGeneration: binding.generation,
+              accountId: binding.accountId,
+              authGeneration: binding.sessionEpoch,
             ),
           ),
         );

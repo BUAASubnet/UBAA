@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart' hide SpocSubmitAction;
@@ -108,7 +107,9 @@ final class AccountInvalidatedEvent extends AppBridgeEvent {
 /// `open_account` / `activate_account` 同步携带的离线基线快照（零网络调用）。
 @immutable
 final class BootstrapData {
+  final Map<String, String> initialPrefs;
   const BootstrapData({
+    this.initialPrefs = const {},
     this.todaySchedule,
     this.weekSchedule,
     this.currentWeek,
@@ -225,7 +226,7 @@ abstract interface class BridgeSessionClient {
   Future<BootstrapData> activateAccount({
     required String accountId,
     required String expectedIdentity,
-    required List<int> cacheKey,
+    required List<int> accountKey,
   });
 
   Future<void> logout();
@@ -248,8 +249,6 @@ abstract interface class BridgeSessionClient {
   });
 
   void revokeAccountGeneration();
-
-  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key});
 
   Future<void> reauthenticateIbuaa(String username, String password);
 
@@ -287,16 +286,30 @@ abstract interface class BridgeSessionClient {
 
   Future<List<String>> readJudgeOverrides({required String term});
 
-  Future<GradeScoreBaseline?> readGradeScoreBaseline({
-    required String term,
-    StudentKind? degree,
+  Future<GradeComparison> compareAndUpdateUndergraduateGradeBaseline({
+    required ConnectionMode route,
+    required String termCode,
+    required String termName,
+    required GradeData data,
   });
-
-  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
-    required GradeScoreBaseline latest,
-    StudentKind? degree,
+  Future<List<GradeComparison>> compareAndUpdateGraduateGradeBaselines({
+    required ConnectionMode route,
+    required GradeOverview data,
   });
-
+  Future<GradeComparison> compareAndUpdateGradeBaseline({
+    required ConnectionMode route,
+    required GradeScoreBaseline baseline,
+    required GradeBaselineDegree degree,
+  });
+  Future<List<BridgeLocalReminderItem>> projectLocalReminders({
+    required BridgeAgendaStore agenda,
+    required BridgeAgendaQuery query,
+    ConnectionMode? route,
+  });
+  Future<BootstrapData> activateEphemeralAccount({
+    required String accountId,
+    required String expectedIdentity,
+  });
   Future<CampusAccountSnapshot> readCachedCampusAccount();
 
   Future<ReadResult<FinanceIncomes>?> readCachedFinance();
@@ -442,6 +455,14 @@ abstract interface class BridgeSessionClient {
 
 /// 打开登录前客户端或同步打开已保存账号的工厂边界。
 abstract interface class BridgeAdapter {
+  Future<BridgeSessionClient> openEphemeral({
+    required String configDir,
+    BridgeAppService? appService,
+  });
+  Future<void> clearAccountData({
+    required String configDir,
+    required String accountId,
+  });
   Future<BridgeSessionClient> open({
     required String configDir,
     BridgeAppService? appService,
@@ -452,6 +473,6 @@ abstract interface class BridgeAdapter {
     BridgeAppService? appService,
     required String accountId,
     required String expectedIdentity,
-    required List<int> cacheKey,
+    required List<int> accountKey,
   });
 }

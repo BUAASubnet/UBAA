@@ -54,7 +54,6 @@ void main() {
         localAccountStore: accounts,
         preferenceValues: acceptedPrivacyPreferences(),
         startupDiagnostics: diagnostics,
-        materialRecovery: MaterialTransactionRecovery.reconciled,
         diagnosticReportExporter: const DiagnosticReportExporter(
           operatingSystem: 'android',
         ),
@@ -132,7 +131,6 @@ void main() {
         localAccountStore: accounts,
         preferenceValues: acceptedPrivacyPreferences(),
         startupDiagnostics: diagnostics,
-        materialRecovery: MaterialTransactionRecovery.reconciled,
         diagnosticReportExporter: const DiagnosticReportExporter(
           operatingSystem: 'android',
         ),
@@ -167,10 +165,7 @@ void main() {
     expect(report['report_type'], 'full_diagnostics');
     final events = (report['events'] as List).cast<Map>();
     expect(events.map((event) => event['issue_id']), contains(issue.issueId));
-    expect(
-      events.map((event) => event['local_reason']),
-      contains('material_transaction_reconciled'),
-    );
+
     expect(report['raw_http'], {
       'redacted': true,
       'records': [

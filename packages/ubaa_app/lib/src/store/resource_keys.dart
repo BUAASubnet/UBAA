@@ -137,8 +137,7 @@ final class CgyyOrdersKey extends CgyyKey {
   final bool hangzhou;
 
   @override
-  ResourceBacking get backing =>
-      hangzhou ? ResourceBacking.memoryOnly : ResourceBacking.sqliteBacked;
+  ResourceBacking get backing => ResourceBacking.sqliteBacked;
 
   @override
   bool operator ==(Object other) =>
@@ -236,6 +235,8 @@ final class LibbookBookingsKey extends LibbookKey {
   @override
   bool get autoRefreshOnEvent => false;
 
+  @override
+  ResourceBacking get backing => ResourceBacking.sqliteBacked;
   const LibbookBookingsKey({this.page = 1, this.limit = 20});
 
   final int page;
@@ -482,6 +483,8 @@ final class YgdkRecordsKey extends DynamicResourceKey {
 }
 
 final class LibraryLoansKey extends DynamicResourceKey {
+  @override
+  ResourceBacking get backing => ResourceBacking.sqliteBacked;
   const LibraryLoansKey();
 
   @override

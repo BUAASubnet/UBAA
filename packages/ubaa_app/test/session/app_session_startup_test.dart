@@ -4,8 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
-import 'package:ubaa_test_support/materials.dart';
-import 'package:ubaa_test_support/recovery.dart' as offline;
+
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -139,14 +138,10 @@ void main() {
     },
   );
 
-  test('SecureMaterialStore 锁定或密钥缺失时安全回退登录页而非崩溃', () async {
-    final accounts =
-        MemoryLocalAccountStore(
-            initialAccount: const LocalAccount(id: 'id-1', username: 'user1'),
-          )
-          ..cacheKeyError = const CredentialVaultException(
-            CredentialVaultErrorCode.unavailable,
-          );
+  test('SecureStorage 锁定或密钥缺失时安全回退登录页而非崩溃', () async {
+    final accounts = MemoryLocalAccountStore(
+      initialAccount: const LocalAccount(id: 'id-1', username: 'user1'),
+    )..cacheKeyError = const SecureMaterialException();
     final adapter = FakeBridgeAdapter();
     final session = AppSession(
       configDir: '/tmp/ubaa-locked',
@@ -179,9 +174,9 @@ void main() {
     expect(adapter.openedPreAuthClients, hasLength(1));
   });
 
-  test('交互式登录保留本地账号并按 rememberPassword 保存凭据且预填快照进入主页', () async {
+  test('交互式登录保留本地账号并保存凭据且预填快照进入主页', () async {
     final accounts = MemoryLocalAccountStore();
-    final vault = MemoryCredentialVault();
+
     final preAuthClient = FakeBridgeSessionClient(accountId: '2020999');
     final adapter = FakeBridgeAdapter(openClientFactory: () => preAuthClient);
 
@@ -189,7 +184,6 @@ void main() {
       configDir: '/tmp/ubaa-login',
       bridge: adapter,
       localAccountStore: accounts,
-      credentialVault: vault,
     );
     addTearDown(session.dispose);
 
@@ -197,94 +191,16 @@ void main() {
     expect(session.phase.value, AppPhase.login);
 
     await session.login(
-      const LoginInput(
-        username: '2020999',
-        password: 'secret',
-        rememberPassword: true,
-        autoLogin: true,
-      ),
+      const LoginInput(username: '2020999', password: 'secret'),
       triggerStartupRevalidation: false,
     );
 
     expect(session.phase.value, AppPhase.home);
     expect(session.user.value?.username, '2020999');
-    expect((await accounts.read())?.account?.username, '2020999');
-    final saved = await vault.read();
-    expect(saved?.username, '2020999');
-    expect(saved?.autoLogin, isTrue);
+    expect(accounts.activeAccount?.username, '2020999');
+    expect(await accounts.schoolPassword(accounts.activeAccountId!), 'secret');
     expect(session.store.scheduleToday.value.hasData, isTrue);
   });
-
-  test('取消记住密码后冷启动进入登录页', () async {
-    final accounts = MemoryLocalAccountStore();
-    final adapter = FakeBridgeAdapter();
-    AppSession open() => AppSession(
-      configDir: '/tmp/ubaa-session-only',
-      bridge: adapter,
-      localAccountStore: accounts,
-    );
-    final session = open();
-    addTearDown(session.dispose);
-    await session.bootstrap();
-    await session.login(
-      const LoginInput(username: 'fixture-user', password: 'secret'),
-      triggerStartupRevalidation: false,
-    );
-    expect(session.phase.value, AppPhase.home);
-    expect((await accounts.read())?.canRestore, isFalse);
-    final restarted = open();
-    addTearDown(restarted.dispose);
-    await restarted.bootstrap();
-    expect(restarted.phase.value, AppPhase.login);
-  });
-
-  test(
-    '记住密码登录搭配 MaterialCredentialStore 时先写凭据再保留会话，canRestore 保持 true',
-    () async {
-      final materials = syntheticMaterials(offline.MemoryMaterials());
-      await materials.probe();
-      final accounts = LocalAccountStateStore(materials);
-      final vault = PlatformCredentialVault(
-        store: MaterialCredentialStore(materials),
-      );
-      final openClient = FakeBridgeSessionClient();
-      final accountClient = FakeBridgeSessionClient(accountId: '2020888')
-        ..savedSession = true;
-      final adapter = FakeBridgeAdapter(
-        openClientFactory: () => openClient,
-        accountClientFactory: (_, _) => accountClient,
-      );
-
-      final session = AppSession(
-        configDir: '/tmp/ubaa-login-can-restore',
-        bridge: adapter,
-        localAccountStore: accounts,
-        credentialVault: vault,
-      );
-      addTearDown(session.dispose);
-
-      await session.bootstrap();
-      expect(session.phase.value, AppPhase.login);
-
-      await session.login(
-        const LoginInput(
-          username: '2020888',
-          password: 'secret',
-          rememberPassword: true,
-          autoLogin: false,
-        ),
-        triggerStartupRevalidation: false,
-      );
-
-      final retained = await accounts.read();
-      expect(retained?.account?.username, '2020888');
-      expect(retained?.canRestore, isTrue);
-      expect(retained?.generation, 1);
-      final saved = await vault.read();
-      expect(saved?.username, '2020888');
-      expect(saved?.password, 'secret');
-    },
-  );
 
   test('切入 AppPhase.home 首帧前已完成纯本地 accountScope 同步，读取失败不阻断启动', () async {
     const graduateHangzhou = AccountScope(

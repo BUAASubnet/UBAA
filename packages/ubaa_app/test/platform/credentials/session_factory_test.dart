@@ -37,6 +37,7 @@ void main() {
     );
     messenger.setMockMethodCallHandler(materials, (call) async {
       final args = call.arguments as Map<Object?, Object?>;
+      if (call.method == 'readAll') return values;
       final key = args['key']! as String;
       switch (call.method) {
         case 'read':
@@ -66,41 +67,25 @@ void main() {
       }
     });
     final minimal = await createDefaultSessionPlatformCapabilities(
+      preferences: MemoryPreferenceValues(),
       configDirectory: coordination.path,
-      transport: const PlatformSecureMaterialTransport(operatingSystem: 'ios'),
+      transport: const PlatformSecureStorageTransport(operatingSystem: 'ios'),
     );
     expect(photoCalls, 0);
     expect(locationCalls, 0);
-    const saved = Credential(
-      username: 'synthetic-user',
-      password: 'synthetic-only',
-      autoLogin: true,
-    );
-    await minimal.credentialVault.write(saved);
-    final accounts = minimal.createAccountStore()!;
-    final before = (await accounts.retain(
-      saved.username,
-      retainSession: true,
-    )).account!;
-    final key = await accounts.cacheKey(before);
+    final accounts = minimal.accountStore;
+    final before = await accounts.activate('synthetic-user', 'synthetic-only');
+    final key = await accounts.accountKey(before.id);
     final gui = await createDefaultPlatformCapabilities(
-      configDirectory: coordination.path,
-      transport: const PlatformSecureMaterialTransport(operatingSystem: 'ios'),
+      sessionCapabilities: minimal,
     );
     expect(photoCalls, 1);
     expect(locationCalls, 0);
     expect(gui.locationProvider.isAvailable, isFalse);
-    expect(await gui.credentialVault.read(), saved);
-    final reopened = LocalAccountStateStore(gui.secureMaterials!);
-    final after = (await reopened.read())!.account!;
-    expect(after.id, before.id);
-    expect(after.username, before.username);
-    expect(await reopened.cacheKey(after), key);
-    final again = (await reopened.retain(
-      saved.username,
-      retainSession: true,
-    )).account!;
+    expect(gui.accountStore, same(accounts));
+    expect(await gui.accountStore.schoolPassword(before.id), 'synthetic-only');
+    final again = await gui.accountStore.activate(before.username, 'new');
     expect(again.id, before.id);
-    expect(await reopened.cacheKey(again), key);
+    expect(await accounts.accountKey(again.id), key);
   });
 }

@@ -1,10 +1,8 @@
-/// 无 Flutter Engine 的共享账号、凭据和材料协调入口。
+/// 本机账号、会话密钥与偏好。
 library;
 
-export 'src/platform/ai_profiles.dart';
-export 'src/platform/mail_credentials.dart';
-export 'src/platform/sync_vault_key.dart';
-export 'src/platform/credentials.dart';
-export 'src/platform/material/secure_material_core.dart';
-export 'src/platform/material/material_credentials.dart';
-export 'src/platform/account_state.dart';
+export 'src/platform/account_secret_box.dart';
+export 'src/platform/local_account_store.dart';
+export 'src/platform/secure_storage.dart';
+export 'src/platform/storage_cutover.dart';
+export 'src/platform/device_preferences.dart';

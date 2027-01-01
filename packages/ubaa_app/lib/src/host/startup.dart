@@ -21,7 +21,8 @@ extension _BackendStartup on _UbaaAppHostState {
             readVersion:
                 (widget.appInformation ?? SystemAppInformation()).version,
           );
-      final appServiceResult = _usesSyntheticBackend
+      final appServiceResult =
+          _usesSyntheticBackend || _accounts?.ephemeral == true
           ? null
           : await openService();
       final appService = appServiceResult?.service;
@@ -60,8 +61,7 @@ extension _BackendStartup on _UbaaAppHostState {
               ? 'synthetic'
               : defaultConfigDirectory(),
           bridge: adapter,
-          localAccountStore: widget.localAccountStore,
-          credentialVault: widget.credentialVault,
+          localAccountStore: _accounts,
           appService: appService,
         ),
         appService: appService == null

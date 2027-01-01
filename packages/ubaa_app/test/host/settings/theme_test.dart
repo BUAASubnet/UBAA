@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/host.dart';
 import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_test_support/privacy.dart';
@@ -13,12 +14,7 @@ import '../support/host_harness.dart';
 
 void main() {
   testWidgets('宿主所有系统控件使用中文而非仅手写菜单提示', (tester) async {
-    await tester.pumpWidget(
-      buildTestHost(
-        backend: FakeBridgeAdapter(),
-        credentialVault: MemoryCredentialVault(),
-      ),
-    );
+    await tester.pumpWidget(buildTestHost(backend: FakeBridgeAdapter()));
     await tester.pumpAndSettle();
     final context = tester.element(find.byType(UbaaLoginView));
     expect(Localizations.localeOf(context), const Locale('zh', 'CN'));
@@ -44,7 +40,6 @@ void main() {
       openClientFactory: () => client,
       accountClientFactory: (_, _) => client,
     );
-    final vault = MemoryCredentialVault();
     Future<void> mount() async {
       await tester.pumpWidget(
         buildTestHost(
@@ -52,7 +47,6 @@ void main() {
           nativeThemeSync: NativeThemeSync(enabled: true),
           backend: backend,
           preferenceValues: acceptedPrivacyPreferences(),
-          credentialVault: vault,
         ),
       );
       await tester.pumpAndSettle();
@@ -158,7 +152,6 @@ void main() {
         key: const ValueKey<String>('first-run'),
         preferenceValues: preferences,
         backend: FakeBridgeAdapter(),
-        credentialVault: MemoryCredentialVault(),
       ),
     );
     await tester.pumpAndSettle();
@@ -174,7 +167,6 @@ void main() {
         key: const ValueKey<String>('second-run'),
         preferenceValues: preferences,
         backend: FakeBridgeAdapter(),
-        credentialVault: MemoryCredentialVault(),
       ),
     );
     await tester.pumpAndSettle();
@@ -203,7 +195,6 @@ void main() {
       await tester.pumpWidget(
         buildTestHost(
           backend: FakeBridgeAdapter(),
-          credentialVault: MemoryCredentialVault(),
           preferenceValues: delayedPrefs,
           nativeThemeSync: NativeThemeSync(enabled: true),
         ),
@@ -222,13 +213,19 @@ void main() {
   testWidgets('个人页主题色即时生效、写入设备偏好并在新宿主恢复', (tester) async {
     _setSize(tester);
     final preferences = acceptedPrivacyPreferences();
+    final accounts = MemoryLocalAccountStore();
     Future<void> mount(String key) async {
       await tester.pumpWidget(
         buildTestHost(
           key: ValueKey<String>(key),
           preferenceValues: preferences,
-          backend: FakeBridgeAdapter(),
-          credentialVault: MemoryCredentialVault(),
+          backend: FakeBridgeAdapter(
+            bootstrapFactory: (_, username) => sampleBootstrapData(
+              accountId: username,
+              initialPrefs: key == "second" ? {"accent": '"teal"'} : {},
+            ),
+          ),
+          localAccountStore: accounts,
         ),
       );
       await tester.pumpAndSettle();
@@ -261,18 +258,124 @@ void main() {
         hasFocusAction: true,
       ),
     );
-    expect(
-      await ThemePreferenceStore(values: preferences).readAccent(),
-      'teal',
-    );
+    expect(await DevicePreferences(values: preferences).readAccent(), 'teal');
 
     await tester.pumpWidget(const SizedBox.shrink());
+    expect(await accounts.readValue('accent'), 'teal');
     await mount('second');
     expect(
-      Theme.of(tester.element(find.byType(UbaaLoginView))).colorScheme.primary,
+      Theme.of(tester.element(find.byType(UbaaMainShell))).colorScheme.primary,
       UbaaTheme.light(accent: UbaaAccent.teal).colorScheme.primary,
     );
   });
+
+  testWidgets('临时纯内存模式下禁用系统日历且不向磁盘写入主题色/午夜截止投影', (tester) async {
+    _setSize(tester);
+    final preferences = acceptedPrivacyPreferences();
+    final calendar = _SpySystemCalendarGateway();
+    final accounts = LocalAccountStore.ephemeral();
+    await tester.pumpWidget(
+      buildTestHost(
+        preferenceValues: preferences,
+        backend: FakeBridgeAdapter(),
+        localAccountStore: accounts,
+        systemCalendarGateway: calendar,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _login(tester);
+    await _profile(tester);
+    final swatch = find.byKey(const ValueKey('accent-teal'));
+    await tester.ensureVisible(swatch);
+    await tester.tap(swatch);
+    await tester.pumpAndSettle();
+
+    expect(
+      Theme.of(tester.element(find.byType(UbaaMainShell))).colorScheme.primary,
+      UbaaTheme.light(accent: UbaaAccent.teal).colorScheme.primary,
+    );
+    expect(await DevicePreferences(values: preferences).readAccent(), isNull);
+    expect(
+      await DevicePreferences(values: preferences).readAdjustMidnightDeadline(),
+      isFalse,
+    );
+    expect(calendar.calls, 0);
+  });
+}
+
+final class _SpySystemCalendarGateway implements SystemCalendarGateway {
+  int calls = 0;
+
+  @override
+  Future<SystemCalendarPermissionStatus> permissionStatus() async {
+    calls++;
+    return SystemCalendarPermissionStatus.granted;
+  }
+
+  @override
+  Future<SystemCalendarPermissionStatus> requestPermission() async {
+    calls++;
+    return SystemCalendarPermissionStatus.granted;
+  }
+
+  @override
+  Future<void> openAppSettings() async {
+    calls++;
+  }
+
+  @override
+  Future<List<SystemCalendarInfo>> listCalendars() async {
+    calls++;
+    return const [];
+  }
+
+  @override
+  Future<String> createCalendar({
+    required String name,
+    required String accountName,
+    String? colorHex,
+  }) async {
+    calls++;
+    return 'cal-1';
+  }
+
+  @override
+  Future<void> deleteCalendar(String calendarId) async {
+    calls++;
+  }
+
+  @override
+  Future<List<SystemCalendarExistingEvent>> listEvents(
+    String calendarId,
+    DateTime start,
+    DateTime end,
+  ) async {
+    calls++;
+    return const [];
+  }
+
+  @override
+  Future<String> createEvent(
+    String calendarId,
+    SystemCalendarEventDraft event,
+  ) async {
+    calls++;
+    return 'evt-1';
+  }
+
+  @override
+  Future<void> updateEvent(
+    String calendarId,
+    String eventId,
+    SystemCalendarEventDraft event,
+  ) async {
+    calls++;
+  }
+
+  @override
+  Future<void> deleteEvent(String calendarId, String eventId) async {
+    calls++;
+  }
 }
 
 void _setSize(WidgetTester tester) {
@@ -312,6 +415,8 @@ Future<void> _choose(WidgetTester tester, String label) async {
 }
 
 class _DelayedThemePreferences implements PreferenceValues {
+  @override
+  Future<Set<String>> keys() async => {};
   final theme = Completer<String?>();
   final other = acceptedPrivacyPreferences();
   @override

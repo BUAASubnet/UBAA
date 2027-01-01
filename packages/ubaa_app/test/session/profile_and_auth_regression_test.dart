@@ -6,7 +6,7 @@ import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
   test('同账号原地重认证仅成功后替换助手，新助手能读原配置且旧助手失效', () async {
-    final accounts = await savedAccounts() as LocalAccountStateStore;
+    final accounts = await savedAccounts();
     final client = FakeBridgeSessionClient();
     final session = AppSession(
       configDir: '/fixture',
@@ -70,7 +70,7 @@ void main() {
   });
 
   test('启动恢复后尚未使用的助手不能续接同名账号的新登录', () async {
-    final accounts = await savedAccounts() as LocalAccountStateStore;
+    final accounts = await savedAccounts();
     final session = AppSession(
       configDir: '/fixture',
       bridge: FakeBridgeAdapter(),
@@ -81,12 +81,12 @@ void main() {
     await session.setAssistantEnabled(true);
     final previous = session.assistant!;
     await accounts.signOut();
-    await accounts.retain('fixture-user', retainSession: true);
+    await accounts.activate('fixture-user', 'fixture-password');
     await expectLater(previous.profiles(), throwsA(isA<AiException>()));
   });
 
   test('重认证后尚未使用的新助手不能续接下一次同名显式登录', () async {
-    final accounts = await savedAccounts() as LocalAccountStateStore;
+    final accounts = await savedAccounts();
     final session = AppSession(
       configDir: '/fixture',
       bridge: FakeBridgeAdapter(),
@@ -100,16 +100,12 @@ void main() {
     );
     final current = session.assistant!;
     await accounts.signOut();
-    await accounts.retain('fixture-user', retainSession: true);
+    await accounts.activate('fixture-user', 'fixture-password');
     await expectLater(current.profiles(), throwsA(isA<AiException>()));
   });
 
-  test('AppSession 暴露 32hex localAccountId，登录保留资料且取消记住密码清空凭据', () async {
+  test('AppSession 暴露 32hex localAccountId，登录保留资料且更新凭据', () async {
     final accounts = MemoryLocalAccountStore();
-    final vault = MemoryCredentialVault();
-    await vault.save(
-      const Credential(username: 'old', password: 'pw', autoLogin: true),
-    );
     final preAuthClient = FakeBridgeSessionClient(accountId: '2020111')
       ..loginOutcome = const BridgeLoginOutcome(
         readiness: LoginReadiness.allReady,
@@ -130,24 +126,18 @@ void main() {
       configDir: '/tmp/ubaa-profile-reg',
       bridge: adapter,
       localAccountStore: accounts,
-      credentialVault: vault,
     );
     addTearDown(session.dispose);
 
     await session.bootstrap();
     await session.login(
-      const LoginInput(
-        username: '2020111',
-        password: 'secret',
-        rememberPassword: false,
-        autoLogin: false,
-      ),
+      const LoginInput(username: '2020111', password: 'secret'),
       triggerStartupRevalidation: false,
     );
 
-    expect(session.localAccountId, 'id-2020111');
+    expect(session.localAccountId, matches(r'^[a-f0-9]{32}$'));
     expect(session.user.value?.displayName, '张三');
-    expect(await vault.read(), isNull);
+    expect(await accounts.schoolPassword(session.localAccountId!), 'secret');
   });
 
   test('campusProfile 与 portalIdentity 更新同步刷新 user 且不将槽位标记为可见', () async {

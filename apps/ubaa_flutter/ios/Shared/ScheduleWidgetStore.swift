@@ -1,19 +1,13 @@
-import CryptoKit
 import Foundation
-import Security
 
-/// 与 Android `WidgetStore.kt` 同合同的组件安全存储。
-/// 只存 AES-256-GCM 密文（`[版本] + nonce + 密文 + 标签`）；密钥在 Keychain
-/// （此设备专用、解锁后可读），副本本身不含解密材料且排除备份，
-/// 随机账号别名与课表投影处于同一完整性边界。
-/// Runner 与 ScheduleWidget 扩展通过 App Group 容器共享这一副本。
-/// 周次翻页偏移是低敏感展示状态，独立存于容器明文，不在此边界内。
+/// 与 Android `WidgetStore.kt` 同合同的组件存储。
+/// 在 App Group 容器中以原子明文 JSON（`schedule-widgets.json`）保存课表投影与内嵌 `choices`
+/// （含周次翻页锚点与偏移），开启 `AfterFirstUnlock` 文件保护并排除 iCloud 备份。
 final class ScheduleWidgetStore {
     static let appGroupID = "group.cn.edu.ubaa"
     static let shared = ScheduleWidgetStore(directory:
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID))
 
-    private let alias = "ubaa.schedule.widgets.v1"
     private let limit = 4 * 1024 * 1024
     private let queue = DispatchQueue(label: "cn.edu.ubaa.schedule-widget-store")
     private let directory: URL?
@@ -30,110 +24,63 @@ final class ScheduleWidgetStore {
         case corrupt
     }
 
+    struct WeekChoice: Equatable {
+        let anchor: String
+        let offset: Int
+    }
+
     enum ReadState {
         case missing
         case unavailable
         case corrupt
-        case available(WidgetSnapshot)
+        case available(WidgetSnapshot, weekChoice: WeekChoice? = nil)
 
         var snapshot: WidgetSnapshot? {
-            if case let .available(snapshot) = self { return snapshot }
+            if case let .available(snapshot, _) = self { return snapshot }
             return nil
         }
 
         var owner: String? { snapshot?.owner }
+
+        var weekChoice: WeekChoice? {
+            if case let .available(_, choice) = self { return choice }
+            return nil
+        }
     }
 
-    // MARK: - 容器与密钥
+    // MARK: - 容器路径与遗留清理
 
     private var fileURL: URL? {
-        directory?.appendingPathComponent("schedule-widgets.enc")
+        directory?.appendingPathComponent("schedule-widgets.json")
     }
 
-    private var keyURL: URL? {
-        directory?.appendingPathComponent("schedule-widgets.key")
-    }
+    private static let legacyFiles = [
+        "schedule-widgets.enc",
+        "schedule-widgets.key",
+        "week-offset.json",
+    ]
 
-    /// Keychain 条目（`AfterFirstUnlockThisDeviceOnly`：不迁移、不备份、解锁后可读）。
-    private static let keychainService = "cn.edu.ubaa.schedule-widget"
-    private static let keychainAccount = "aes-key"
-
-    #if !targetEnvironment(simulator)
-    private static func keychainQuery() throws -> [String: Any] {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "ScheduleWidgetKeychainAccessGroup")
-            as? String, !group.hasPrefix(".") else { throw StoreError.unavailable }
-        return [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: keychainService,
-            kSecAttrAccount as String: keychainAccount,
-            kSecAttrAccessGroup as String: group,
-        ]
-    }
-    #endif
-
-    private func loadKey(create: Bool) throws -> SymmetricKey {
-        #if targetEnvironment(simulator)
-        // 模拟器无签名 entitlements，访问组不可用；退回容器内密钥文件（仅调试环境）。
-        guard let keyURL else { throw StoreError.unavailable }
-        let stored = create ? try? readFile(at: keyURL) : try readFile(at: keyURL)
-        if let data = stored {
-            guard data.count == 32 else { throw StoreError.corrupt }
-            return SymmetricKey(data: data)
-        }
-        guard create else { throw StoreError.corrupt }
-        var bytes = [UInt8](repeating: 0, count: 32)
-        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess
-        else { throw StoreError.unavailable }
-        try Data(bytes).write(to: keyURL, options: [.atomic])
-        return SymmetricKey(data: Data(bytes))
-        #else
-        let query = try Self.keychainQuery()
-        var lookup = query
-        lookup[kSecReturnData as String] = true
-        var item: CFTypeRef?
-        switch SecItemCopyMatching(lookup as CFDictionary, &item) {
-        case errSecSuccess:
-            guard let data = item as? Data, data.count == 32 else {
-                throw StoreError.corrupt
+    private func cleanupLegacyLocked() {
+        guard let directory else { return }
+        for name in Self.legacyFiles {
+            let url = directory.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: url.path) {
+                try? removeItem(url)
             }
-            return SymmetricKey(data: data)
-        case errSecItemNotFound:
-            guard create else { throw StoreError.corrupt }
-            var bytes = [UInt8](repeating: 0, count: 32)
-            guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess
-            else { throw StoreError.unavailable }
-            var add = query
-            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            add[kSecValueData as String] = Data(bytes)
-            guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else {
-                throw StoreError.unavailable
-            }
-            return SymmetricKey(data: Data(bytes))
-        default:
-            throw StoreError.unavailable
         }
-        #endif
     }
 
     private func revokeLocked() throws {
-        #if targetEnvironment(simulator)
-        guard let keyURL else { throw StoreError.unavailable }
+        guard let fileURL else { throw StoreError.unavailable }
+        cleanupLegacyLocked()
         do {
-            try removeItem(keyURL)
+            try removeItem(fileURL)
         } catch let error as CocoaError where error.code == .fileNoSuchFile {
-            // 密钥文件已不存在，副本无法再解密。
+            // 文件已不存在。
         }
-        #else
-        let status = SecItemDelete(try Self.keychainQuery() as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw StoreError.unavailable
-        }
-        #endif
-        WeekOffsetStore(directory: directory).clear()
-        if let fileURL { try? removeItem(fileURL) }
     }
 
-    // MARK: - 读写
+    // MARK: - 原子 JSON 读写
 
     private func readFile(at url: URL) throws -> Data? {
         do {
@@ -147,50 +94,41 @@ final class ScheduleWidgetStore {
 
     private func readLocked() throws -> [String: Any]? {
         guard let fileURL else { throw StoreError.unavailable }
-        guard let bytes = try readFile(at: fileURL) else { return nil }
-        guard bytes.count >= 29, bytes.first == 1, bytes.count <= limit + 64
-        else { throw StoreError.corrupt }
-        let nonce = try AES.GCM.Nonce(data: bytes[1..<13])
-        let sealed = try AES.GCM.SealedBox(
-            nonce: nonce,
-            ciphertext: bytes[13..<(bytes.count - 16)],
-            tag: bytes[(bytes.count - 16)...]
-        )
-        let key = try loadKey(create: false)
-        let plain = try AES.GCM.open(sealed, using: key, authenticating: Data(alias.utf8))
+        guard let data = try readFile(at: fileURL) else { return nil }
+        guard data.count <= limit else { throw StoreError.corrupt }
         guard
-            let object = try JSONSerialization.jsonObject(with: plain) as? [String: Any]
+            let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { throw StoreError.corrupt }
         return object
     }
 
     private func writeLocked(_ value: [String: Any]) throws {
         guard let fileURL else { throw StoreError.unavailable }
+        cleanupLegacyLocked()
         let plain = try JSONSerialization.data(withJSONObject: value)
         guard plain.count <= limit else { throw StoreError.corrupt }
-        let key = try loadKey(create: true)
-        let sealed = try AES.GCM.seal(plain, using: key, authenticating: Data(alias.utf8))
-        let encrypted =
-            Data([1]) + Data(sealed.nonce) + sealed.ciphertext + sealed.tag
-        try encrypted.write(to: fileURL, options: [.atomic])
-        #if !targetEnvironment(simulator)
-        try? (fileURL as NSURL).setResourceValue(true, forKey: .isExcludedFromBackupKey)
-        #endif
-        let roundtrip = try readLocked()
-        let again = try JSONSerialization.data(
-            withJSONObject: roundtrip ?? [:],
-            options: [.sortedKeys]
+        try plain.write(
+            to: fileURL,
+            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
         )
-        let expected = try JSONSerialization.data(
-            withJSONObject: value,
-            options: [.sortedKeys]
-        )
-        guard again == expected else { throw StoreError.corrupt }
+        var target = fileURL
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? target.setResourceValues(values)
+    }
+
+    private static func parseWeekChoice(from state: [String: Any]) -> WeekChoice? {
+        guard let choices = state["choices"] as? [String: Any],
+              let week = choices["week"] as? [String: Any],
+              let anchor = week["anchor"] as? String,
+              let offset = week["offset"] as? Int
+        else { return nil }
+        return WeekChoice(anchor: anchor, offset: offset)
     }
 
     // MARK: - 发布协议
 
-    /// 代次只在发布进程内有效。换账号或退出时先销毁旧密钥，直到下次发布才生成新密钥。
+    /// 代次只在发布进程内有效。换账号或退出时先清理旧文件；同账号刷新保留既有选择。
     func begin(owner: String?) throws -> String {
         try queue.sync {
             if let owner, owner.isEmpty || owner.count > 128 { throw StoreError.corrupt }
@@ -210,7 +148,13 @@ final class ScheduleWidgetStore {
             let parsed = try ScheduleWidgetParser.parseSnapshot(snapshotJSON)
             guard let publication, publication.scope == scope, publication.owner == parsed.owner
             else { return false }
-            try writeLocked(["owner": parsed.owner, "snapshot": snapshotJSON])
+            var payload: [String: Any] = ["owner": parsed.owner, "snapshot": snapshotJSON]
+            if let existing = try? readLocked(),
+               existing["owner"] as? String == parsed.owner,
+               let choices = existing["choices"] as? [String: Any] {
+                payload["choices"] = choices
+            }
+            try writeLocked(payload)
             return true
         }
     }
@@ -223,12 +167,51 @@ final class ScheduleWidgetStore {
                       let snapshot = try? ScheduleWidgetParser.parseSnapshot(raw),
                       state["owner"] as? String == snapshot.owner
                 else { return .corrupt }
-                return .available(snapshot)
+                return .available(snapshot, weekChoice: Self.parseWeekChoice(from: state))
             } catch StoreError.unavailable {
                 return .unavailable
             } catch {
                 return .corrupt
             }
         }
+    }
+
+    // MARK: - 内嵌周次选择
+
+    /// 翻页偏移；`delta == 0` 表示回到本周（对齐 Android 的 step=0 语义）。
+    func bumpWeek(delta: Int, today: LocalDate) {
+        guard (-1...1).contains(delta) else { return }
+        queue.sync {
+            guard var state = try? readLocked(),
+                  let raw = state["snapshot"] as? [String: Any],
+                  let snapshot = try? ScheduleWidgetParser.parseSnapshot(raw),
+                  state["owner"] as? String == snapshot.owner,
+                  let base = ScheduleWidgetParser.selectWeek(semesters: snapshot.semesters, today: today),
+                  let baseIndex = base.index
+            else { return }
+            let weeks = base.semester.weeks
+            let choice = Self.parseWeekChoice(from: state)
+            let monday = today.adding(days: -(today.isoWeekday - 1)).formatted()
+            let currentOffset = choice?.anchor == monday ? (choice?.offset ?? 0) : 0
+            let index = baseIndex + max(-baseIndex, min(weeks.count - 1 - baseIndex, currentOffset))
+            let next = delta == 0 ? baseIndex : index + delta
+            guard weeks.indices.contains(next) else { return }
+            var choices = (state["choices"] as? [String: Any]) ?? [:]
+            choices["week"] = [
+                "anchor": monday,
+                "offset": next - baseIndex,
+            ]
+            state["choices"] = choices
+            try? writeLocked(state)
+        }
+    }
+
+    static func selectedWeek(from base: SelectedWeek, choice: WeekChoice?, today: LocalDate) -> SelectedWeek {
+        guard let baseIndex = base.index else { return base }
+        let monday = today.adding(days: -(today.isoWeekday - 1)).formatted()
+        let currentOffset = choice?.anchor == monday ? (choice?.offset ?? 0) : 0
+        let weeks = base.semester.weeks
+        let index = baseIndex + max(-baseIndex, min(weeks.count - 1 - baseIndex, currentOffset))
+        return SelectedWeek(semester: base.semester, week: weeks[index])
     }
 }

@@ -1,321 +1,55 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:ubaa_app/shared_accounts.dart';
-import 'package:ubaa_app/src/bridge/agenda/live_agenda_backend.dart';
-import 'package:ubaa_app/ubaa_app.dart' hide SecureMaterialStore;
-import 'package:ubaa_bindings/ubaa_bindings.dart' as rust show AgendaKind;
-import 'package:ubaa_bindings/ubaa_bindings.dart' hide AgendaKind;
-import 'package:ubaa_test_support/delegating_bridge.dart';
-import 'package:ubaa_test_support/recovery.dart' show MemoryMaterials;
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_test_support/recovery.dart';
 
 import '../../support/rust_library.dart';
-import '_bridge_agenda.dart';
-
-AgendaTime get _now =>
-    AgendaTime(rfc3339: '2026-11-02T10:00:00+08:00', timezone: 'Asia/Shanghai');
-
-AgendaDraft _draft(String title) => AgendaDraft(
-  content: AgendaContent(kind: AgendaKind.task, title: title, allDay: false),
-  exdates: [],
-);
-
-/// 退出协议由 Rust Mock 验证；此原生用例只验证真实本机库与应用接线。
-final class _LocalOnlyAdapter implements BridgeAdapter {
-  _LocalOnlyAdapter();
-
-  final BridgeAdapter _inner = const LiveBridgeAdapter();
-  final List<_LocalOnlyLogoutClient> clients = <_LocalOnlyLogoutClient>[];
-
-  @override
-  Future<BridgeSessionClient> open({
-    required String configDir,
-    BridgeAppService? appService,
-  }) async => _LocalOnlyLogoutClient(
-    await _inner.open(configDir: configDir, appService: appService),
-  );
-
-  @override
-  ({BridgeSessionClient client, BootstrapData snapshot}) openAccount({
-    required String configDir,
-    BridgeAppService? appService,
-    required String accountId,
-    required String expectedIdentity,
-    required List<int> cacheKey,
-  }) {
-    final opened = _inner.openAccount(
-      configDir: configDir,
-      appService: appService,
-      accountId: accountId,
-      expectedIdentity: expectedIdentity,
-      cacheKey: cacheKey,
-    );
-    final wrapped = _LocalOnlyLogoutClient(opened.client);
-    clients.add(wrapped);
-    return (client: wrapped, snapshot: opened.snapshot);
-  }
-}
-
-final class _LocalOnlyLogoutClient extends DelegatingBridgeSessionClient {
-  _LocalOnlyLogoutClient(super.inner);
-  int logoutCalls = 0;
-  int disposeCalls = 0;
-
-  @override
-  Future<void> logout() async {
-    logoutCalls++;
-  }
-
-  @override
-  Future<void> dispose() async {
-    await inner.dispose();
-    disposeCalls++;
-  }
-}
-
-const _indexKey = 'ubaa.material.v2.account-state.v1';
-
-final class _InterruptBeforeRevocation extends MemoryMaterials {
-  bool interrupt = false;
-
-  @override
-  Future<void> write(String key, String value) async {
-    if (interrupt && key == _indexKey) throw StateError('合成写入中断');
-    await super.write(key, value);
-  }
-}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-
-  testWidgets('退出写入失败仍撤销旧内存句柄，不生成协调文件', (tester) async {
+  testWidgets('本机账号退出保留独立偏好，清除后删除整个账号目录', (tester) async {
     await initializeRustLibrary();
-    final root = await Directory.systemTemp.createTemp('ubaa-material-');
+    final root = await Directory.systemTemp.createTemp('ubaa-account-');
     addTearDown(() => root.delete(recursive: true));
-    final directory = Directory('${root.path}/materials');
-    final transport = _InterruptBeforeRevocation();
-    final old = LocalAccountStateStore(
-      SecureMaterialStore(
-        configDirectory: directory.path,
-        transport: transport,
-      ),
-    );
-    await old.materials.probe();
-    final state = await old.retain('fixture-user', retainSession: true);
-    final account = state.account!;
-    await old.cacheKey(account);
-    final client = await openFencedClient(root, old);
-    addTearDown(client.dispose);
-    final opened = await BridgeAgendaStore.open(
-      configDir: root.path,
-      accountId: account.id,
-    );
-    final live = opened.bindClient(client: client);
-    opened.dispose();
-    addTearDown(live.dispose);
-    expect(await live.unsyncedCount(), 0);
-
-    transport.interrupt = true;
-    await expectLater(old.signOut(), throwsA(isA<SecureMaterialException>()));
-    expect(await directory.exists(), isFalse);
-    await expectLater(
-      live.unsyncedCount(),
-      throwsA(
-        isA<BridgeAgendaError>().having(
-          (error) => error.failure,
-          'failure',
-          CacheError.superseded,
-        ),
-      ),
-    );
-  });
-
-  testWidgets('同名账号重新登录后旧代次不能读取或修改助手配置', (tester) async {
-    await initializeRustLibrary();
-    final root = await Directory.systemTemp.createTemp('ubaa-shared-profile-');
-    addTearDown(() => root.delete(recursive: true));
-    final accounts = await openAccounts(root);
-    await accounts.retain('synthetic-user', retainSession: true);
-    final snapshot = (await accounts.capture())!;
-    final profiles = AiProfileStore.fromSnapshot(accounts, snapshot);
-    await profiles.save(
-      const AiProfile(
-        consentConfirmed: true,
-        id: '',
-        name: '合成模型',
-        baseUrl: 'http://127.0.0.1:8080',
-        model: 'fixture',
-        apiKey: '',
-      ),
-    );
-    expect(await profiles.assistantEnabled(), isTrue);
-    await profiles.setAssistantEnabled(false);
-
-    final external = await openAccounts(root);
-    await external.retain('synthetic-user', retainSession: true);
-    final renewed = (await accounts.capture())!;
-    expect(renewed.state.account!.id, snapshot.state.account!.id);
-    expect(renewed.state.generation, greaterThan(snapshot.state.generation));
-    final conflict = throwsA(isA<LocalAccountConflict>());
-    await expectLater(profiles.load(), conflict);
-    await expectLater(profiles.setAssistantEnabled(true), conflict);
-    await expectLater(accounts.revokeIfCurrent(snapshot), conflict);
-    final current = AiProfileStore.fromSnapshot(accounts, renewed);
-    expect((await current.load()).single.model, 'fixture');
-    expect(await current.assistantEnabled(), isFalse);
-  });
-
-  testWidgets('显式全局退出后本进程也不能读取或重新打开旧缓存', (tester) async {
-    await initializeRustLibrary();
-    final root = await Directory.systemTemp.createTemp('ubaa-global-logout-');
-    final accounts = await openAccounts(root);
-    final retained = await accounts.retain(
-      'synthetic-user',
-      retainSession: true,
-    );
-    final adapter = _LocalOnlyAdapter();
+    final accounts = await savedAccounts();
+    final account = accounts.activeAccount!;
     final session = AppSession(
       configDir: root.path,
-      bridge: adapter,
       localAccountStore: accounts,
     );
-    final key = await accounts.cacheKey(retained.account!);
-    try {
-      await session.bootstrap(triggerStartupRevalidation: false);
-      final client = adapter.clients.single;
-      final initial = jsonDecode(await client.exportRawDiagnostics()) as Map;
-      expect(initial['enabled'], isTrue);
-
-      await session.logout();
-      expect(client.logoutCalls, 1);
-      final after = jsonDecode(await client.exportRawDiagnostics()) as Map;
-      expect(after['enabled'], isFalse);
-      expect(after['records'], isEmpty);
-      expect(client.disposeCalls, 1);
-      expect((await accounts.read())!.canRestore, isFalse);
-
-      final inspector = BridgeClient.openAccount(
-        configDir: root.path,
-        accountId: retained.account!.id,
-        expectedIdentity: retained.account!.username,
-        cacheKey: key,
-      ).$1;
-      try {
-        expect((await inspector.cacheUsage()).entryCount, 0);
-      } finally {
-        await inspector.dispose();
-      }
-
-      final fresh = await accounts.retain(
-        'synthetic-user',
-        retainSession: true,
-      );
-      await session.logout();
-      expect((await accounts.read())!.generation, fresh.generation);
-      expect((await accounts.read())!.canRestore, isTrue);
-    } finally {
-      key.fillRange(0, key.length, 0);
-      await session.dispose();
-      await root.delete(recursive: true);
-    }
-  });
-
-  testWidgets('Core事务已提交但代次随后撤销，交付拒绝且真实记录仍存在', (tester) async {
-    await initializeRustLibrary();
-    final root = await Directory.systemTemp.createTemp('ubaa-shared-delivery-');
-    final accounts = await openAccounts(root);
-    final state = await accounts.retain('synthetic-user', retainSession: true);
-    final binding = await accounts.bindSnapshot((await accounts.capture())!);
-    final fencedClient = await openFencedClient(root, accounts);
-    final opened = await BridgeAgendaStore.open(
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    expect(session.phase.value, AppPhase.home);
+    final previous = accounts.secrets;
+    await accounts.writeValue('accent', 'teal');
+    await session.logout();
+    expect(accounts.activeAccountId, isNull);
+    expect(previous.check, throwsA(isA<LocalAccountConflict>()));
+    final dir = Directory('${root.path}/accounts/${account.id}');
+    expect(await File('${dir.path}/session.enc').exists(), isFalse);
+    expect(await File('${dir.path}/user.sqlite').exists(), isTrue);
+    final key = await accounts.accountKey(account.id);
+    final db = await BridgeSyncStore.open(
       configDir: root.path,
-      accountId: state.account!.id,
+      accountId: account.id,
+      accountKey: key,
     );
-    final handle = opened.bindClient(client: fencedClient);
-    opened.dispose();
-    BridgeAgendaStore? inspect;
     try {
-      final item = await handle.create(
-        draft: BridgeAgendaDraft(
-          content: const BridgeAgendaContent(
-            kind: rust.AgendaKind.task,
-            title: '合成已提交事项',
-            allDay: false,
-          ),
-          exdates: const [],
-        ),
-        now: const BridgeAgendaTime(
-          rfc3339: '2026-11-02T10:00:00+08:00',
-          timezone: 'Asia/Shanghai',
-        ),
+      await db.activate();
+      expect(
+        await db.readValue(domain: ValueDomain.preferences, key: 'accent'),
+        '"teal"',
       );
-      await (await openAccounts(root)).signOut();
-      var delivered = false;
-      await expectLater(
-        binding.commit(() {
-          delivered = true;
-        }),
-        throwsA(isA<LocalAccountConflict>()),
-      );
-      expect(delivered, isFalse);
-      inspect = await BridgeAgendaStore.open(
-        configDir: root.path,
-        accountId: state.account!.id,
-      );
-      expect((await inspect.get_(itemId: item.id))!.content.title, '合成已提交事项');
-      expect(await inspect.unsyncedCount(), 1);
+      await db.deactivate();
+      await db.close();
     } finally {
-      handle.dispose();
-      inspect?.dispose();
-      await fencedClient.dispose();
-      await root.delete(recursive: true);
+      db.dispose();
     }
+    await session.beforeLogoutOrClear(account.id, clearData: true);
+    expect(await dir.exists(), isFalse);
+    expect(accounts.savedAccounts, isEmpty);
   });
-
-  for (final action in ['退出', '切号', '退出重登', '撤销许可']) {
-    testWidgets('代次$action后旧句柄不能提交真实日程事务', (tester) async {
-      await initializeRustLibrary();
-      final root = await Directory.systemTemp.createTemp('ubaa-shared-revoke-');
-      final accounts = await openAccounts(root);
-      final retained = await accounts.retain(
-        'synthetic-user',
-        retainSession: true,
-      );
-      final fencedClient = await openFencedClient(root, accounts);
-      final backend = LiveAgendaBackend(
-        configDir: root.path,
-        client: () => fencedClient,
-        boundClient: () => fencedClient,
-      );
-      final agenda = AgendaService(backend);
-      try {
-        await agenda.openAccount(retained.account!.id);
-        await agenda.unsyncedCount();
-        final external = await openAccounts(root);
-        if (action == '撤销许可') {
-          await external.revokeIfCurrent((await external.capture())!);
-        } else {
-          await external.signOut();
-        }
-        if (action == '切号') {
-          await external.removeAccount(retained.owner!.id);
-          await external.retain('synthetic-other', retainSession: true);
-        }
-        if (action == '退出重登') {
-          await external.retain('synthetic-user', retainSession: true);
-        }
-        await expectLater(
-          agenda.create(_draft('禁止迟到事项'), _now),
-          throwsA(isA<AgendaException>()),
-        );
-      } finally {
-        await agenda.dispose();
-        await fencedClient.dispose();
-        backend.close();
-        await root.delete(recursive: true);
-      }
-    });
-  }
 }

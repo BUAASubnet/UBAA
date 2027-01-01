@@ -13,14 +13,12 @@ const huks = {
   HuksTag: properties, HuksKeyAlg: properties, HuksKeySize: properties,
   HuksKeyPadding: properties, HuksKeyDigest: properties, HuksCipherMode: properties,
   HuksKeyPurpose: { HUKS_KEY_PURPOSE_ENCRYPT: 1, HUKS_KEY_PURPOSE_DECRYPT: 2 },
-  async isKeyItemExist(alias) {
-    if (failLookup) throw Error('合成拒绝');
-    // 与系统 API 一致：此接口在密钥缺失时抛错，不返回 false。
-    if (!keys.has(alias)) throw Object.assign(Error('密钥不存在'), { code: 12000011 });
-    return true;
+  async isKeyItemExist() {
+    throw Error('API 26 必须使用 hasKeyItem 而非 isKeyItemExist');
   },
   async hasKeyItem(alias) { if (failLookup) throw Error('合成拒绝'); return keys.has(alias); },
   async generateKeyItem(alias) {
+    assert.equal(alias, 'ubaa.flutter.secure-storage.v2.rsa');
     generationCount++;
     keys.set(alias, crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }));
   },
@@ -87,6 +85,10 @@ const dependencies = {
     TextDecoder: { create: () => ({ decodeWithStream: data => new TextDecoder('utf-8', { fatal: true }).decode(data) }) },
   } },
 };
+const ciphersDir = path.resolve(__dirname, '../../ohos/src/main/ets/components/plugin/ciphers');
+assert.equal(fs.existsSync(path.join(ciphersDir, 'RSACipher18Implementation.ets')), false, 'RSACipher18Implementation 应已扁平化删除');
+assert.equal(fs.existsSync(path.join(ciphersDir, 'StorageCipher18Implementation.ets')), false, 'StorageCipher18Implementation 应已扁平化删除');
+
 const modules = new Map();
 function load(filename) {
   if (!fs.existsSync(filename) || fs.statSync(filename).isDirectory()) filename = ['.ets', '.ts', '/index.ts'].map(ext => filename + ext).find(fs.existsSync);
@@ -110,6 +112,10 @@ const fresh = () => new Storage({}, new Map());
   assert.equal(generationCount, 0, '无记录读取不创建密钥');
   await first.write('alpha', '合成凭据🔐');
   assert.equal(generationCount, 1, '首次写入创建一份 HUKS 密钥');
+  // 升级兼容性硬约束：必须原样保留既有 Preferences 名称与 AES 包装密钥键名字面量。
+  const keyStore = stores.get('ubaa-plugin-keys-v2');
+  assert.ok(keyStore?.has('VGhpcyBpcyB0aGUga2V5IGZvcihBIHNlY3XyZZBzdG9yYWdlIEFFUyBLZXkK'),
+    '必须原样保留升级兼容 AES 包装密钥键名');
   const reopened = fresh();
   assert.equal(await reopened.read('alpha'), '合成凭据🔐');
   await reopened.write('beta', '');
@@ -141,9 +147,9 @@ const fresh = () => new Storage({}, new Map());
   await assert.rejects(() => fresh().write('alpha', '替换值'), /unavailable/);
   assert.equal(generationCount, count, '密钥丢失不生成替代密钥');
   assert.equal(data.get('alpha'), original, '读取失败不重置密文');
-  stores.get('ubaa-plugin-keys-v2').clear();
+  keyStore.clear();
   await assert.rejects(() => fresh().write('alpha', '替换值'), /unavailable/);
   assert.equal(generationCount, count);
   assert.equal(sessions.size, 0);
-  console.log('OHOS原生源码合成验证通过：重开、Unicode、空值、篡改、键绑定、删除、落盘失败、HUKS拒绝、丢失密钥与密文保全。');
+  console.log('OHOS原生源码合成验证通过：扁平化兼容键名、重开、Unicode、空值、篡改、键绑定、删除、落盘失败、HUKS拒绝、丢失密钥与密文保全。');
 })().catch(error => { console.error(error); process.exitCode = 1; });

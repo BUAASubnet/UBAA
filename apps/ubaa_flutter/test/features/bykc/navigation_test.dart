@@ -104,7 +104,6 @@ Future<BoyaTrace> _open(WidgetTester tester, {bool chosen = true}) async {
     UbaaFlutterApp(
       preferenceValues: acceptedPrivacyPreferences(),
       backend: createBoyaAdapter(trace: backend),
-      credentialVault: MemoryCredentialVault(),
       localAccountStore: MemoryLocalAccountStore(
         initialAccount: const LocalAccount(
           id: 'synthetic',

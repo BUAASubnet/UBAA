@@ -32,9 +32,7 @@ void main() {
         PlatformPermission.camera,
         PlatformPermissionStatus.denied,
       ),
-      const CredentialVaultException(CredentialVaultErrorCode.storageFailure),
-
-      const MaterialTransactionUnrecoverable(),
+      const SecureMaterialException(),
     ]) {
       diagnostics.record(
         operation: DiagnosticOperation.initialization,
@@ -42,9 +40,6 @@ void main() {
         cause: cause,
       );
     }
-    diagnostics.recordMaterialRecovery(
-      stage: DiagnosticInitializationStage.platformCapabilities,
-    );
     await diagnostics.flushed;
     final restarted = LocalDiagnostics(storage: storage);
     await restarted.flushed;
@@ -52,12 +47,8 @@ void main() {
         jsonDecode(restarted.exportText())['previous_events'] as List;
     expect(events.map((e) => e['local_reason']), [
       'permission_camera_denied',
-      'credential_storageFailure',
-
-      'material_transaction_unrecoverable',
-      'material_transaction_reconciled',
+      null,
     ]);
-    expect(events[3], isNot(contains('code')));
   });
 
   test('已映射的业务错误保留分类和去重后的完整项目调用链', () {

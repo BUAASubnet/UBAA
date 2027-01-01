@@ -2,16 +2,17 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/shared_accounts.dart';
+
 import 'package:ubaa_app/src/bridge/agenda/live_agenda_backend.dart';
 import 'package:ubaa_app/src/services/assistant.dart';
-import 'package:ubaa_app/src/session/account_lifecycle.dart';
-import 'package:ubaa_app/ubaa_app.dart' hide SecureMaterialStore;
+
+import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import '../services/assistant_agenda_fakes.dart';
 import '../services/assistant_storage_fakes.dart';
+import 'captcha_fake_client.dart';
 
 void main() {
   group('MUST-FIX 1: LiveAgendaBackend 撤销代次后通过未绑定句柄安全失活', () {
@@ -64,6 +65,7 @@ void main() {
       );
       expect(deactivated, isTrue);
       expect(unscoped.deactivateCalls, 1);
+      expect(unscoped.closeCalls, 1);
       expect(fenced.deactivateCalls, 0);
       expect(unscoped.disposed, isTrue);
       expect(fenced.disposed, isTrue);
@@ -116,91 +118,76 @@ void main() {
         isTrue,
       );
       expect(unscoped.deactivateCalls, 1);
+      expect(unscoped.closeCalls, 1);
       expect(boundStores[1].deactivateCalls, 0);
       expect(boundStores[1].disposed, isTrue);
       expect(unscoped.disposed, isTrue);
     });
-
-    test(
-      'AccountLifecycle.logoutAccount 在 revokeBinding 之后调用 deactivateAndClose 不报 Superseded 且不触发回退双开',
-      () async {
-        final dir = await Directory.systemTemp.createTemp(
-          'ubaa_agenda_revoke_logout_',
-        );
-        addTearDown(() => dir.delete(recursive: true));
-
-        final materials = SecureMaterialStore(
-          transport: MemoryMaterials(),
-          configDirectory: dir.path,
-        );
-        await materials.probe();
-        final accounts = LocalAccountStateStore(materials);
-        final account = (await accounts.retain(
-          'fixture-agenda',
-          retainSession: true,
-        )).account!;
-        final snapshot = (await accounts.capture())!;
-
-        // 放一个真实存在的 agenda SQLite 文件；若 deactivateAgenda 失败，回退路径会调原生 BridgeAgendaStore.open。
-        await File(
-          '${dir.path}/agenda/${account.id}.sqlite',
-        ).create(recursive: true);
-
-        final client = _FakeBridgeClient();
-        final events = <String>[];
-        materials.revokeAuthorization = () async {
-          client.revoked = true;
-          events.add('fence.revoked');
-        };
-
-        final unscoped = _FakeAgendaStore(
-          fenced: false,
-          onDeactivate: () => events.add('unscoped.deactivate'),
-        );
-        late _FakeAgendaStore fenced;
-        unscoped.onBind = (_) => fenced = _FakeAgendaStore(
-          fenced: true,
-          isFenceRevoked: () => client.revoked,
-        );
-
-        final backend = LiveAgendaBackend(
-          configDir: dir.path,
-          client: () => client,
-          boundClient: () => client,
-          openAgendaStore: ({required configDir, required accountId}) async =>
-              unscoped,
-        );
-        await backend.openAccount(account.id);
-
-        final lifecycle = AccountLifecycle(
-          directory: dir.path,
-          store: accounts,
-          vault: null,
-          useNativeAgenda: true,
-        );
-
-        await lifecycle.logoutAccount(
-          account: account,
-          snapshot: snapshot,
-          clearAccount: false,
-          deactivateAgenda: () =>
-              backend.deactivateAndClose(expectedAccountId: account.id),
-          logout: (_) async => events.add('client.logout'),
-        );
-
-        expect(events, [
-          'fence.revoked',
-          'unscoped.deactivate',
-          'client.logout',
-        ]);
-        expect(unscoped.deactivateCalls, 1);
-        expect(fenced.deactivateCalls, 0);
-        expect(unscoped.disposed, isTrue);
-        expect(fenced.disposed, isTrue);
-      },
-    );
   });
 
+  group('MUST-FIX 3: clearData 凭据先擦除、活跃账号清除及登录页待定验证码取消', () {
+    test(
+      'clearAccountData 目录锁失败时仍先完成安全存储加密擦除，且 removeAccount 清空 activeAccountId',
+      () async {
+        final accounts = await savedAccounts();
+        final id = accounts.activeAccountId!;
+        final bridge = FakeBridgeAdapter()
+          ..onClearAccount = (_) async {
+            throw const FileSystemException('busy lock');
+          };
+        final session = AppSession(
+          configDir: 'fixture',
+          bridge: bridge,
+          localAccountStore: accounts,
+        );
+        addTearDown(session.dispose);
+        await session.bootstrap(triggerStartupRevalidation: false);
+
+        await expectLater(
+          session.logout(clearAccount: true),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(accounts.savedAccounts, isEmpty);
+        expect(accounts.activeAccountId, isNull);
+        expect(await accounts.storage.read('account_key.$id'), isNull);
+        expect(await accounts.storage.read('school_cred.$id'), isNull);
+
+        final direct = await savedAccounts();
+        final activeId = direct.activeAccountId!;
+        await direct.removeAccount(activeId);
+        expect(direct.activeAccountId, isNull);
+        expect(direct.savedAccounts, isEmpty);
+      },
+    );
+
+    test('登录页移除账号取消同账号待定验证码登录，避免后续提交复活已移除账号', () async {
+      final accounts = MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'acc-1', username: '20260010'),
+        canRestore: false,
+        password: 'pw',
+      );
+      final client = CaptchaFakeClient();
+      final session = AppSession(
+        configDir: 'fixture',
+        bridge: FakeBridgeAdapter(openClientFactory: () => client),
+        localAccountStore: accounts,
+      );
+      addTearDown(session.dispose);
+      await session.bootstrap(triggerStartupRevalidation: false);
+      await session.login(
+        const LoginInput(username: '20260010', password: 'pw'),
+        triggerStartupRevalidation: false,
+      );
+      expect(session.loginVerification.value?.hasCaptcha, isTrue);
+
+      await session.beforeLogoutOrClear('acc-1', clearData: true);
+      expect(session.loginVerification.value, isNull);
+      expect(accounts.savedAccounts, isEmpty);
+      await session.submitLoginCaptcha();
+      expect(session.phase.value, AppPhase.login);
+      expect(accounts.savedAccounts, isEmpty);
+    });
+  });
   group('MUST-FIX 2: logout(clearAccount: true) 等待 AI SQLite 句柄异步关闭后再删库', () {
     test('等待在途 openHistory 完成并释放句柄后再删除 SQLite 文件', () async {
       final dir = await Directory.systemTemp.createTemp(
@@ -208,22 +195,14 @@ void main() {
       );
       addTearDown(() => dir.delete(recursive: true));
 
-      final materials = SecureMaterialStore(
-        transport: MemoryMaterials(),
-        configDirectory: dir.path,
-      );
-      await materials.probe();
-      final accounts = LocalAccountStateStore(materials);
-      final account = (await accounts.retain(
-        'fixture-ai-open',
-        retainSession: true,
-      )).account!;
+      final accounts = MemoryLocalAccountStore();
+      final account = await accounts.activate('fixture-ai-open', 'pw');
 
       final aiFile = await File(
-        '${dir.path}/ai/${account.id}.sqlite',
+        '${dir.path}/accounts/${account.id}/ai.sqlite',
       ).create(recursive: true);
       final agendaFile = await File(
-        '${dir.path}/agenda/${account.id}.sqlite',
+        '${dir.path}/accounts/${account.id}/user.sqlite',
       ).create(recursive: true);
 
       final client = FakeBridgeSessionClient(accountId: account.id);
@@ -240,7 +219,10 @@ void main() {
 
       final session = AppSession(
         configDir: dir.path,
-        bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+        bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client)
+          ..onClearAccount = (id) async {
+            await Directory('${dir.path}/accounts/$id').delete(recursive: true);
+          },
         localAccountStore: accounts,
         createAssistant: (profiles, resources, business, campus) =>
             AccountAssistant(
@@ -249,10 +231,15 @@ void main() {
               resources: resources,
               business: business,
               campus: campus,
-              openHistory: ({required configDir, required accountId}) {
-                if (!openStarted.isCompleted) openStarted.complete();
-                return openRelease.future;
-              },
+              openHistory:
+                  ({
+                    required configDir,
+                    required accountId,
+                    required accountKey,
+                  }) {
+                    if (!openStarted.isCompleted) openStarted.complete();
+                    return openRelease.future;
+                  },
               openMemories: ({required history}) async => FakeAiMemories(),
             ),
       );
@@ -295,22 +282,14 @@ void main() {
       );
       addTearDown(() => dir.delete(recursive: true));
 
-      final materials = SecureMaterialStore(
-        transport: MemoryMaterials(),
-        configDirectory: dir.path,
-      );
-      await materials.probe();
-      final accounts = LocalAccountStateStore(materials);
-      final account = (await accounts.retain(
-        'fixture-ai-chat',
-        retainSession: true,
-      )).account!;
+      final accounts = MemoryLocalAccountStore();
+      final account = await accounts.activate('fixture-ai-chat', 'pw');
 
       final aiFile = await File(
-        '${dir.path}/ai/${account.id}.sqlite',
+        '${dir.path}/accounts/${account.id}/ai.sqlite',
       ).create(recursive: true);
       final agendaFile = await File(
-        '${dir.path}/agenda/${account.id}.sqlite',
+        '${dir.path}/accounts/${account.id}/user.sqlite',
       ).create(recursive: true);
 
       final client = FakeBridgeSessionClient(accountId: account.id);
@@ -338,7 +317,10 @@ void main() {
 
       final session = AppSession(
         configDir: dir.path,
-        bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+        bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client)
+          ..onClearAccount = (id) async {
+            await Directory('${dir.path}/accounts/$id').delete(recursive: true);
+          },
         localAccountStore: accounts,
         createAssistant: (profiles, resources, business, campus) =>
             AccountAssistant(
@@ -347,8 +329,12 @@ void main() {
               resources: resources,
               business: business,
               campus: campus,
-              openHistory: ({required configDir, required accountId}) async =>
-                  history,
+              openHistory:
+                  ({
+                    required configDir,
+                    required accountId,
+                    required accountKey,
+                  }) async => history,
               openMemories: ({required history}) async => FakeAiMemories(),
               openAgent: (config, saved, handles) async => turn,
             ),
@@ -433,19 +419,15 @@ final class _FakeBridgeClient extends Fake implements BridgeClient {
 }
 
 final class _FakeAgendaStore extends Fake implements BridgeAgendaStore {
-  _FakeAgendaStore({
-    required this.fenced,
-    this.isFenceRevoked,
-    this.onDeactivate,
-  });
+  _FakeAgendaStore({required this.fenced, this.isFenceRevoked});
 
   final bool fenced;
   final bool Function()? isFenceRevoked;
-  final void Function()? onDeactivate;
   BridgeAgendaStore Function(BridgeClient client)? onBind;
 
   int activateCalls = 0;
   int deactivateCalls = 0;
+  int closeCalls = 0;
   bool disposed = false;
 
   void _checkFence() {
@@ -468,7 +450,11 @@ final class _FakeAgendaStore extends Fake implements BridgeAgendaStore {
   Future<void> deactivate() async {
     _checkFence();
     deactivateCalls++;
-    onDeactivate?.call();
+  }
+
+  @override
+  Future<void> close() async {
+    closeCalls++;
   }
 
   @override

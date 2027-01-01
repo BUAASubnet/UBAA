@@ -31,7 +31,7 @@ void main() {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     final preferences = acceptedPrivacyPreferences();
-    final store = ThemePreferenceStore(values: preferences);
+    final store = DevicePreferences(values: preferences);
     await store.write('dark');
     final apps = <Widget>[];
     await _bootstrap(
@@ -51,7 +51,6 @@ void main() {
         initialThemeMode: host.initialThemeMode,
         preferenceValues: preferences,
         backendFactory: () => backend.future,
-        credentialVault: MemoryCredentialVault(),
       ),
     );
     expect(
@@ -128,7 +127,7 @@ void main() {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     final preferences = acceptedPrivacyPreferences();
-    await ThemePreferenceStore(values: preferences).writeAccent('teal');
+    await DevicePreferences(values: preferences).writeAccent('teal');
     final expected = UbaaTheme.light(accent: UbaaAccent.teal).colorScheme;
     for (final fail in [false, true]) {
       final apps = <Widget>[];

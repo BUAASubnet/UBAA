@@ -76,7 +76,7 @@ void main() {
     bool? storeDisposedDuringClear;
     bool? backendOpenedDuringClear;
     Object? reopenErrorDuringClear;
-    auth.clearPlatformState = () async {
+    session.clearPlatformState = (_) async {
       phaseDuringClear = session.phase.value;
       logoutCallsDuringClear = client.logoutCalls;
       disposeCallsDuringClear = client.disposeCalls;
@@ -94,8 +94,8 @@ void main() {
     expect(cleaned, isTrue);
     expect(phaseDuringClear, AppPhase.signingOut);
     expect(logoutCallsDuringClear, 1);
-    expect(disposeCallsDuringClear, 0);
-    expect(storeDisposedDuringClear, isFalse);
+    expect(disposeCallsDuringClear, 1);
+    expect(storeDisposedDuringClear, isTrue);
     expect(backendOpenedDuringClear, isFalse);
     expect(reopenErrorDuringClear, isA<AgendaException>());
     expect(backend.opened, isFalse);

@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart' show Fake;
 
 import 'package:ubaa_app/ubaa_app.dart';
@@ -13,14 +12,7 @@ final class CaptchaFakeClient extends FakeBridgeSessionClient
   final BridgeClient agentClient = _Handle();
   CaptchaFakeClient({super.accountId});
 
-  final ticketBindings = <(String?, List<int>?)>[];
   int activateCalls = 0;
-
-  @override
-  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) async {
-    ticketBindings.add((accountId, key?.toList()));
-  }
-
   int startCalls = 0;
   int submitCalls = 0;
   int completeCalls = 0;
@@ -35,13 +27,13 @@ final class CaptchaFakeClient extends FakeBridgeSessionClient
   Future<BootstrapData> activateAccount({
     required String accountId,
     required String expectedIdentity,
-    required List<int> cacheKey,
+    required List<int> accountKey,
   }) {
     activateCalls++;
     return super.activateAccount(
       accountId: accountId,
       expectedIdentity: expectedIdentity,
-      cacheKey: cacheKey,
+      accountKey: accountKey,
     );
   }
 
@@ -121,7 +113,6 @@ final class CaptchaFakeClient extends FakeBridgeSessionClient
   ) async {
     completeCalls++;
     if (failComplete) {
-      ticketBindings.clear();
       throw const BackendException(UbaaErrorCode.invalidCredentials);
     }
     return BridgeLoginOutcome(

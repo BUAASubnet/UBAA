@@ -181,12 +181,46 @@ Future<Object?> readLiveLocalDynamicSlot(
       );
     case CgyyKey():
       return _readCachedCgyy(client, key, accountId);
+    case LibraryLoansKey():
+      final row = await client.libraryLoans(mode: BridgeReadMode.cached);
+      if (row == null) return null;
+      final (data, meta) = row;
+      return ReadResult<LibraryLoans>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: bridgePersistedEvidence(
+          meta.fetchedAt ?? 0,
+          meta.complete && data.entries.length == data.total,
+          accountId,
+        ),
+      );
+    case LibbookBookingsKey():
+      final row = await client.libbookBookings(
+        page: key.page,
+        limit: key.limit,
+        mode: BridgeReadMode.cached,
+      );
+      if (row == null) return null;
+      final (data, meta) = row;
+      return ReadResult<LibBookBookingsPage>(
+        data: data,
+        resolvedRoute: meta.route,
+        pagination: PageInfo(
+          page: data.page <= 0 ? 1 : data.page,
+          size: data.limit <= 0 ? 1 : data.limit,
+          total: data.total < 0 ? 0 : data.total,
+        ),
+        evidence: bridgePersistedEvidence(
+          meta.fetchedAt ?? 0,
+          meta.complete && data.complete,
+          accountId,
+        ),
+      );
     case LibbookKey():
     case BykcKey():
     case ClassroomsKey():
     case ClassroomDetailKey():
     case YgdkRecordsKey():
-    case LibraryLoansKey():
     case SigninAttendanceCoursesKey():
     case SigninCourseAttendanceKey():
     case RepairListKey():
@@ -204,9 +238,8 @@ Future<Object?> _readCachedCgyy(
 ) async {
   switch (key) {
     case CgyyOrdersKey():
-      if (key.hangzhou) return null;
       final r = await client.cgyyOrders(
-        campus: CampusArea.beijing,
+        campus: key.hangzhou ? CampusArea.hangzhou : CampusArea.beijing,
         page: key.page,
         size: key.size,
         mode: BridgeReadMode.cached,

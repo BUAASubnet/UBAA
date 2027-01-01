@@ -28,97 +28,6 @@ void main() {
     expect(find.byType(UbaaLoginView), findsOneWidget);
   });
 
-  testWidgets('已保存的手动登录恢复遮罩密码且点击登录前不认证', (tester) async {
-    final backend = _CountingAdapter();
-    await tester.pumpWidget(
-      _host(
-        _AppInformation(),
-        backend: backend.adapter,
-        vault: MemoryCredentialVault(initial: _savedCredential),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final password = tester.widget<TextField>(
-      find.widgetWithText(TextField, '密码'),
-    );
-    expect(password.obscureText, isTrue);
-    expect(password.controller!.text, _savedCredential.password);
-    expect(backend.client.savedSession, isFalse);
-    await tester.tap(find.widgetWithText(FilledButton, '登录'));
-    await tester.pumpAndSettle();
-
-    expect(backend.client.savedSession, isTrue);
-    expect(find.byType(UbaaMainShell), findsOneWidget);
-  });
-
-  testWidgets('凭据保存失败在登录页提示且不重复登录', (tester) async {
-    final backend = _CountingAdapter();
-    final vault = _FailingVault()..failSave = true;
-    await tester.pumpWidget(
-      _host(_AppInformation(), backend: backend.adapter, vault: vault),
-    );
-    await tester.pumpAndSettle();
-    await _fillLogin(tester);
-    await tester.tap(find.widgetWithText(InkWell, '记住密码'));
-    await tester.tap(find.widgetWithText(FilledButton, '登录'));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(UbaaMainShell), findsNothing);
-    expect(find.byType(UbaaLoginView), findsOneWidget);
-    expect(find.byType(FriendlyErrorCard), findsOneWidget);
-    expect(backend.client.savedSession, isTrue);
-    expect(backend.client.fetchedCoreSlots, isEmpty);
-    expect(vault.saveAttempts, 1);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
-
-  testWidgets('登录期间后台恢复不能吞掉已经确认登录的保存失败提示', (tester) async {
-    final pause = AsyncPause();
-    final backend = _CountingAdapter(loginPause: pause);
-    final vault = _FailingVault()..failSave = true;
-    var factoryCalls = 0;
-    await tester.pumpWidget(
-      buildTestHost(
-        backendFactory: () {
-          factoryCalls++;
-          return backend.adapter;
-        },
-        localAccountStore: MemoryLocalAccountStore(),
-        preferenceValues: acceptedPrivacyPreferences(),
-        credentialVault: vault,
-        reminderStore: MemoryYgdkReminderStore(),
-        gradeScoreStore: MemoryGradeScoreStore(),
-        appInformation: _AppInformation(),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await _fillLogin(tester);
-    await tester.tap(find.widgetWithText(InkWell, '记住密码'));
-    await tester.tap(find.widgetWithText(FilledButton, '登录'));
-    await pause.reached;
-    for (final state in <AppLifecycleState>[
-      AppLifecycleState.inactive,
-      AppLifecycleState.hidden,
-      AppLifecycleState.paused,
-      AppLifecycleState.hidden,
-      AppLifecycleState.inactive,
-      AppLifecycleState.resumed,
-    ]) {
-      tester.binding.handleAppLifecycleStateChanged(state);
-      await tester.pump();
-    }
-    expect(factoryCalls, 1);
-    pause.release();
-    await tester.pumpAndSettle();
-
-    expect(factoryCalls, 1);
-    expect(find.byType(UbaaLoginView), findsOneWidget);
-    expect(find.byType(FriendlyErrorCard), findsOneWidget);
-    expect(backend.client.savedSession, isTrue);
-    expect(backend.client.fetchedCoreSlots, isEmpty);
-    expect(vault.saveAttempts, 1);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
-
   testWidgets('登录项目链接失败可复制并重试且保持输入', (tester) async {
     final information = _AppInformation()..failOpen = true;
     final backend = _CountingAdapter();
@@ -209,13 +118,9 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await pause.reached;
     await tester.pump();
-    await tester.tap(find.text('记住密码'));
-    await tester.tap(find.text('自动登录'));
     await tester.tap(find.text('开源项目: github.com/BUAASubnet/UBAA'));
     await tester.pump();
 
-    expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isFalse);
-    expect(tester.widget<Checkbox>(find.byType(Checkbox).at(1)).value, isFalse);
     expect(information.opened, isEmpty);
     pause.release();
     await tester.pumpAndSettle();
@@ -224,17 +129,13 @@ void main() {
   });
 }
 
-Widget _host(
-  _AppInformation information, {
-  FakeBridgeAdapter? backend,
-  CredentialVault? vault,
-}) => buildTestHost(
-  backend: backend ?? FakeBridgeAdapter(),
-  localAccountStore: MemoryLocalAccountStore(),
-  preferenceValues: acceptedPrivacyPreferences(),
-  credentialVault: vault ?? MemoryCredentialVault(),
-  appInformation: information,
-);
+Widget _host(_AppInformation information, {FakeBridgeAdapter? backend}) =>
+    buildTestHost(
+      backend: backend ?? FakeBridgeAdapter(),
+      localAccountStore: MemoryLocalAccountStore(),
+      preferenceValues: acceptedPrivacyPreferences(),
+      appInformation: information,
+    );
 
 class _AppInformation implements PlatformAppInformation {
   final opened = <AppLink>[];
@@ -251,11 +152,6 @@ class _AppInformation implements PlatformAppInformation {
   @override
   Future<String?> version() async => '合成版本';
 }
-
-const _savedCredential = Credential(
-  username: 'fixture-student',
-  password: 'fixture-password',
-);
 
 Future<void> _fillLogin(WidgetTester tester) async {
   await tester.enterText(
@@ -280,20 +176,4 @@ final class _CountingAdapter {
     openClientFactory: () => client,
     accountClientFactory: (_, _) => client,
   );
-}
-
-class _FailingVault extends MemoryCredentialVault {
-  bool failSave = false;
-  int saveAttempts = 0;
-
-  @override
-  Future<void> save(Credential credential) async {
-    saveAttempts++;
-    if (failSave) {
-      throw const CredentialVaultException(
-        CredentialVaultErrorCode.storageFailure,
-      );
-    }
-    await super.save(credential);
-  }
 }

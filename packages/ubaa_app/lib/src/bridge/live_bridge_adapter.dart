@@ -1,3 +1,4 @@
+import 'package:ubaa_bindings/ubaa_bindings.dart' as rust show clearAccountData;
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -38,6 +39,29 @@ final class LiveBridgeAdapter implements BridgeAdapter {
   final BridgeAppService? appServiceOverride;
 
   @override
+  Future<BridgeSessionClient> openEphemeral({
+    required String configDir,
+    BridgeAppService? appService,
+  }) async {
+    final client = BridgeClient.openEphemeral(
+      configDir: configDirOverride ?? configDir,
+    );
+    if (appService != null) client.attachAppService(appService: appService);
+    return LiveBridgeSessionClient(
+      client,
+      configDir: configDirOverride ?? configDir,
+    );
+  }
+
+  @override
+  Future<void> clearAccountData({
+    required String configDir,
+    required String accountId,
+  }) => rust.clearAccountData(
+    configDir: configDirOverride ?? configDir,
+    accountId: accountId,
+  );
+  @override
   Future<BridgeSessionClient> open({
     required String configDir,
     BridgeAppService? appService,
@@ -61,17 +85,17 @@ final class LiveBridgeAdapter implements BridgeAdapter {
     BridgeAppService? appService,
     required String accountId,
     required String expectedIdentity,
-    required List<int> cacheKey,
+    required List<int> accountKey,
   }) {
     configDir = configDirOverride ?? configDir;
     appService = appServiceOverride ?? appService;
-    final keyCopy = Uint8List.fromList(cacheKey);
+    final keyCopy = Uint8List.fromList(accountKey);
     try {
       final (client, snapshot) = BridgeClient.openAccount(
         configDir: configDir,
         accountId: accountId,
         expectedIdentity: expectedIdentity,
-        cacheKey: keyCopy,
+        accountKey: keyCopy,
       );
       if (appService != null) {
         client.attachAppService(appService: appService);
@@ -180,7 +204,6 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   @override
   CloudSyncBackend get cloudSyncBackend =>
       _cloudSyncBackend ??= LiveCloudSyncBackend(
-        configDir: configDir,
         client: () => _client,
         boundClient: () => _accountGenerationBound ? _client : null,
       );
@@ -250,15 +273,15 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   Future<BootstrapData> activateAccount({
     required String accountId,
     required String expectedIdentity,
-    required List<int> cacheKey,
+    required List<int> accountKey,
   }) async {
-    final keyForBridge = Uint8List.fromList(cacheKey);
+    final keyForBridge = Uint8List.fromList(accountKey);
     try {
       this.accountId = accountId;
       final snapshot = await _client.activateAccount(
         accountId: accountId,
         expectedIdentity: expectedIdentity,
-        cacheKey: keyForBridge,
+        accountKey: keyForBridge,
       );
       return mapBootstrapSnapshot(snapshot, accountId: accountId);
     } on Object catch (error, stack) {
@@ -352,10 +375,6 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
       // 销毁或并发关闭期间撤销操作幂等忽略。
     }
   }
-
-  @override
-  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) =>
-      _client.bindIbuaaTicketKey(accountId: accountId, key: key);
 
   @override
   Future<void> reauthenticateIbuaa(String username, String password) async {
@@ -512,32 +531,51 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   }
 
   @override
-  Future<GradeScoreBaseline?> readGradeScoreBaseline({
-    required String term,
-    StudentKind? degree,
-  }) async {
-    try {
-      final raw = await _client.readGradeScoreBaseline(
-        term: term,
-        degree: _gradeDegree(degree),
-      );
-      return raw == null ? null : _mapBaselineFromBridge(raw);
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
-
+  Future<GradeComparison> compareAndUpdateUndergraduateGradeBaseline({
+    required ConnectionMode route,
+    required String termCode,
+    required String termName,
+    required GradeData data,
+  }) => _client.compareAndUpdateUndergraduateGradeBaseline(
+    route: route,
+    termCode: termCode,
+    termName: termName,
+    data: data,
+  );
   @override
-  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
-    required GradeScoreBaseline latest,
-    StudentKind? degree,
+  Future<List<GradeComparison>> compareAndUpdateGraduateGradeBaselines({
+    required ConnectionMode route,
+    required GradeOverview data,
+  }) =>
+      _client.compareAndUpdateGraduateGradeBaselines(route: route, data: data);
+  @override
+  Future<GradeComparison> compareAndUpdateGradeBaseline({
+    required ConnectionMode route,
+    required GradeScoreBaseline baseline,
+    required GradeBaselineDegree degree,
+  }) => _client.compareAndUpdateGradeBaseline(
+    route: route,
+    baseline: baseline,
+    degree: degree,
+  );
+  @override
+  Future<List<BridgeLocalReminderItem>> projectLocalReminders({
+    required BridgeAgendaStore agenda,
+    required BridgeAgendaQuery query,
+    ConnectionMode? route,
+  }) =>
+      _client.projectLocalReminders(agenda: agenda, query: query, route: route);
+  @override
+  Future<BootstrapData> activateEphemeralAccount({
+    required String accountId,
+    required String expectedIdentity,
   }) async {
+    this.accountId = accountId;
     try {
-      final raw = await _client.updateGradeScoreBaseline(
-        latest: _mapBaselineToBridge(latest),
-        degree: _gradeDegree(degree),
+      final snapshot = await _client.activateEphemeralAccount(
+        expectedIdentity: expectedIdentity,
       );
-      return raw == null ? null : _mapBaselineFromBridge(raw);
+      return mapBootstrapSnapshot(snapshot, accountId: accountId);
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }
@@ -640,39 +678,3 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   GradeStatistics combineGraduateStatistics(List<GradeStatistics> terms) =>
       combineGraduateGradeStatistics(terms: terms);
 }
-
-GradeBaselineDegree? _gradeDegree(StudentKind? degree) => switch (degree) {
-  StudentKind.undergraduate => GradeBaselineDegree.undergraduate,
-  StudentKind.graduate => GradeBaselineDegree.graduate,
-  null => null,
-};
-
-CachedGradeScoreBaseline _mapBaselineToBridge(GradeScoreBaseline v) =>
-    CachedGradeScoreBaseline(
-      termCode: v.termCode,
-      termName: v.termName,
-      scores: [
-        for (final s in v.scores)
-          CachedGradeScoreEntry(
-            key: s.key,
-            courseName: s.courseName,
-            courseCode: s.courseCode,
-            score: s.score,
-          ),
-      ],
-    );
-
-GradeScoreBaseline _mapBaselineFromBridge(CachedGradeScoreBaseline v) =>
-    GradeScoreBaseline(
-      termCode: v.termCode,
-      termName: v.termName,
-      scores: List.unmodifiable([
-        for (final s in v.scores)
-          GradeScoreEntry(
-            key: s.key,
-            courseName: s.courseName,
-            courseCode: s.courseCode,
-            score: s.score,
-          ),
-      ]),
-    );

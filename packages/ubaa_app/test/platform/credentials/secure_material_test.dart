@@ -1,131 +1,77 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+
+final class _Unavailable extends MemoryMaterials {
+  @override
+  Future<Map<String, String>> readAll() async => throw StateError('synthetic');
+}
+
+final class _ReadOnly extends MemoryMaterials {
+  @override
+  Future<void> write(String key, String value) async =>
+      throw StateError('无法写入');
+}
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  test('全平台安全材料适配支持六个目标平台并拒绝未知系统', () async {
-    const channel = MethodChannel(
-      'plugins.it_nomads.com/flutter_secure_storage',
+  test('首次保存失败不自动重试，下一次手动登录改用内存客户端', () async {
+    final bridge = FakeBridgeAdapter();
+    final accounts = MemoryLocalAccountStore(transport: _ReadOnly());
+    final session = AppSession(
+      configDir: 'fixture',
+      bridge: bridge,
+      localAccountStore: accounts,
     );
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final calls = <MethodCall>[];
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return null;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    addTearDown(session.dispose);
+    await session.bootstrap();
+    const input = LoginInput(username: 'user', password: 'synthetic');
+    await expectLater(
+      session.login(input),
+      throwsA(isA<SecureMaterialException>()),
+    );
+    expect(bridge.openedPreAuthClients, hasLength(1));
+    expect(accounts.ephemeral, isTrue);
+    await session.login(input, triggerStartupRevalidation: false);
+    expect(bridge.openedPreAuthClients.last.ephemeral, isTrue);
+    expect(session.phase.value, AppPhase.home);
+  });
 
-    for (final os in ['android', 'ios', 'macos', 'windows', 'linux', 'ohos']) {
-      final transport = PlatformSecureMaterialTransport(operatingSystem: os);
-      await transport.read('fixture-$os');
-    }
-    expect(calls, hasLength(6));
-
-    final unknown = PlatformSecureMaterialTransport(operatingSystem: 'fuchsia');
+  test('安全存储离线时使用临时客户端，无持久密钥、账号、日程或同步', () async {
+    final prefs = MemoryPreferenceValues();
+    final caps = await createDefaultSessionPlatformCapabilities(
+      transport: _Unavailable(),
+      preferences: prefs,
+    );
+    final accounts = caps.accountStore;
+    expect(accounts.ephemeral, isTrue);
+    expect(await prefs.read(StorageCutover.epochKey), isNull);
+    final bridge = FakeBridgeAdapter();
+    final session = AppSession(
+      configDir: '/fixture',
+      localAccountStore: accounts,
+      bridge: bridge,
+      cleanupNotifications: (_) => fail('临时模式不可调度后台任务'),
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap();
+    await session.login(
+      const LoginInput(username: 'demo', password: 'pw'),
+      triggerStartupRevalidation: false,
+    );
+    expect(session.phase.value, AppPhase.home);
+    expect(bridge.openedPreAuthClients.single.ephemeral, isTrue);
+    expect(bridge.accountClients, isEmpty);
+    expect(accounts.activeAccountId, matches(r'^[a-f0-9]{32}$'));
+    expect(accounts.savedAccounts, isEmpty);
     expect(
-      () => unknown.read('fixture'),
-      throwsA(isA<SecureMaterialException>()),
-    );
-    expect(calls, hasLength(6));
-  });
-
-  test('凭据与缓存材料使用独立安全键且不进入错误文本', () async {
-    final transport = _Transport();
-    final store = SecureMaterialStore(transport: transport);
-    await store.probe();
-    expect(store.isAvailable, isTrue);
-    final credentials = MaterialCredentialStore(store);
-    await credentials.write(
-      'com.buaa.ubaa.credentials.v1',
-      const Credential(
-        username: 'fixture-user',
-        password: 'fixture-only',
-        autoLogin: false,
+      (await accounts.storage.readAll()).keys.where(
+        (key) => key.contains('account_key'),
       ),
+      isEmpty,
     );
-    final loaded = await credentials.read('com.buaa.ubaa.credentials.v1');
-    expect(loaded?.autoLogin, isFalse);
-    expect(loaded?.username, 'fixture-user');
-    await store.write('cache-key.fixture', 'synthetic-key');
-    await credentials.clear('com.buaa.ubaa.credentials.v1');
-    expect(await store.read('cache-key.fixture'), 'synthetic-key');
-    expect(await credentials.read('com.buaa.ubaa.credentials.v1'), isNull);
-    transport.fail = true;
-    try {
-      await store.read('cache-key.fixture');
-      fail('必须明确报告不可用');
-    } on SecureMaterialException catch (error) {
-      expect(error.toString(), isNot(contains('secret-native-error')));
-    }
+    expect(session.current.agenda, isNull);
+    expect(session.current.cloudSync, isNull);
+    await session.logout();
+    expect(accounts.activeAccountId, isNull);
   });
-
-  test('安全能力不可用不会退回明文或伪造成功', () async {
-    final transport = _Transport()..fail = true;
-    final store = SecureMaterialStore(transport: transport);
-    await store.probe();
-    expect(store.isAvailable, isFalse);
-    await expectLater(
-      store.write('cache-key.fixture', 'synthetic-key'),
-      throwsA(isA<SecureMaterialException>()),
-    );
-    expect(transport.values, isEmpty);
-  });
-
-  test('只能读取但不能写入时不报告安全材料可用', () async {
-    final store = SecureMaterialStore(transport: _ReadOnlyTransport());
-    await store.probe();
-    expect(store.isAvailable, isFalse);
-  });
-
-  test('损坏凭据不悄悄变成没有保存的密码', () async {
-    final transport = _Transport();
-    final store = SecureMaterialStore(transport: transport);
-    await store.probe();
-    await store.write('credentials.com.buaa.ubaa.credentials.v1', '{broken');
-    await expectLater(
-      MaterialCredentialStore(store).read('com.buaa.ubaa.credentials.v1'),
-      throwsA(isA<CredentialVaultException>()),
-    );
-  });
-}
-
-class _Transport implements SecureMaterialTransport {
-  final values = <String, String>{};
-  bool fail = false;
-  void check() {
-    if (fail) throw StateError('secret-native-error');
-  }
-
-  @override
-  Future<String?> read(String key) async {
-    check();
-    return values[key];
-  }
-
-  @override
-  Future<void> write(String key, String value) async {
-    check();
-    values[key] = value;
-  }
-
-  @override
-  Future<void> delete(String key) async {
-    check();
-    values.remove(key);
-  }
-}
-
-final class _ReadOnlyTransport implements SecureMaterialTransport {
-  @override
-  Future<String?> read(String key) async => null;
-
-  @override
-  Future<void> write(String key, String value) async {
-    throw StateError('write unavailable');
-  }
-
-  @override
-  Future<void> delete(String key) async {}
 }

@@ -1,10 +1,11 @@
 import 'dart:async';
+import 'package:ubaa_app/platform.dart' show LocalAccount;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import 'app_service/privacy.dart'
     show uiShowPrivacyAgreement, uiShowPrivacyPolicy;
 import '../theme.dart' show UbaaTheme;
-import '../shared/feedback.dart' show UbaaFeedback;
+import '../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
 import '../shared/loading.dart' show LoadingGlyph;
 import '../shared/layout/rail_identity.dart' show UiAppIcon;
 import '../common/app_links.dart' show uiShowAppLinkFailure;
@@ -18,22 +19,21 @@ import '../common/error_card.dart'
 /// 登录表单。状态由应用协调器持有，组件本身不保存密码。
 class UbaaLoginView extends StatefulWidget {
   const UbaaLoginView({
+    this.accounts = const [],
+    this.onSavedLogin,
+    this.onRemove,
+    this.resetAndroid,
     required this.username,
     required this.password,
-    required this.captcha,
-    required this.rememberPassword,
-    required this.autoLogin,
     required this.error,
     required this.isLoading,
     required this.credentialPersistenceAvailable,
     required ValueChanged<String>? onUsernameChanged,
     required this.onPasswordChanged,
-    required this.onCaptchaChanged,
-    required this.onRememberPasswordChanged,
-    required this.onAutoLoginChanged,
     required this.onSubmit,
     required this.privacyAccepted,
     required this.onAcceptPrivacy,
+    this.onClearError,
     this.appServiceAvailable = false,
     this.onReadDiagnostics,
     this.onOpenAppLink,
@@ -41,20 +41,19 @@ class UbaaLoginView extends StatefulWidget {
     super.key,
   }) : _onUsernameChanged = onUsernameChanged;
 
+  final List<LocalAccount> accounts;
+  final Future<bool> Function(LocalAccount)? onSavedLogin;
+  final Future<void> Function(LocalAccount)? onRemove;
+  final Future<void> Function()? resetAndroid;
   final String username;
   final String password;
-  final String captcha;
-  final bool rememberPassword;
-  final bool autoLogin;
   final UiError? error;
   final bool isLoading;
   final bool credentialPersistenceAvailable;
   final ValueChanged<String>? _onUsernameChanged;
   final ValueChanged<String> onPasswordChanged;
-  final ValueChanged<String> onCaptchaChanged;
-  final ValueChanged<bool> onRememberPasswordChanged;
-  final ValueChanged<bool> onAutoLoginChanged;
   final VoidCallback onSubmit;
+  final VoidCallback? onClearError;
   final bool privacyAccepted;
   final Future<void> Function() onAcceptPrivacy;
   final bool appServiceAvailable;
@@ -71,13 +70,62 @@ class UbaaLoginView extends StatefulWidget {
 class _UbaaLoginViewState extends State<UbaaLoginView> {
   late final TextEditingController _usernameController;
   late final TextEditingController _passwordController;
-  late final TextEditingController _captchaController;
   bool _obscurePassword = true;
   bool _openingProject = false;
   bool _privacyChecked = false;
   bool _submittingPrivacy = false;
 
-  Future<void> _submit() async {
+  bool _other = false;
+  bool _busy = false;
+  Future<void> _confirm([LocalAccount? account]) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(account == null ? '重置安全存储？' : '移除该账号？'),
+        content: Text(
+          account == null
+              ? '所有已保存账号和密钥将被删除，本机加密数据将无法恢复。重置后即可直接重新登录。'
+              : '将删除 ${account.username} 在本机的凭据、日程、缓存和助手数据。此操作无法撤销。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(account == null ? '重置' : '移除'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() => _busy = true);
+    try {
+      if (account == null) {
+        final reset = widget.resetAndroid;
+        if (reset == null) return;
+        await reset();
+        if (mounted) {
+          UbaaFeedback.show(
+            context,
+            '安全存储已重置，现在可以重新登录。',
+            kind: UbaaFeedbackKind.success,
+          );
+        }
+      } else {
+        final remove = widget.onRemove;
+        if (remove == null) return;
+        await remove(account);
+      }
+    } on Object catch (error) {
+      if (mounted) UbaaFeedback.showError(context, '本机数据清理未完成，请重试。', error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _submit([LocalAccount? account]) async {
     if (widget.isLoading || _submittingPrivacy) return;
     if (!widget.privacyAccepted) {
       setState(() => _submittingPrivacy = true);
@@ -105,7 +153,25 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
         if (mounted) setState(() => _submittingPrivacy = false);
       }
     }
-    if (mounted) widget.onSubmit();
+    if (!mounted) return;
+    if (account == null) {
+      widget.onSubmit();
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final savedLogin = widget.onSavedLogin;
+      final used = savedLogin == null ? false : await savedLogin(account);
+      if (!used && mounted) {
+        widget.onUsernameChanged(account.username);
+        widget.onPasswordChanged('');
+        setState(() => _other = true);
+      }
+    } on Object catch (error) {
+      if (mounted) UbaaFeedback.showError(context, '读取账号失败，请手动登录。', error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -113,22 +179,22 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
     super.initState();
     _usernameController = TextEditingController(text: widget.username);
     _passwordController = TextEditingController(text: widget.password);
-    _captchaController = TextEditingController(text: widget.captcha);
   }
 
   @override
   void didUpdateWidget(covariant UbaaLoginView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _syncController(_usernameController, oldWidget.username, widget.username);
-    _syncController(_passwordController, oldWidget.password, widget.password);
-    _syncController(_captchaController, oldWidget.captcha, widget.captcha);
+    _syncController(_usernameController, widget.username);
+    _syncController(_passwordController, widget.password);
+    if (!_other &&
+        widget.error?.code == UbaaErrorCode.invalidCredentials &&
+        widget.error != oldWidget.error &&
+        widget.username.isNotEmpty) {
+      _other = true;
+    }
   }
 
-  void _syncController(
-    TextEditingController controller,
-    String oldValue,
-    String newValue,
-  ) {
+  void _syncController(TextEditingController controller, String newValue) {
     if (controller.text == newValue) return;
     controller.value = controller.value.copyWith(
       text: newValue,
@@ -141,13 +207,13 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
   void dispose() {
     _usernameController.dispose();
     _passwordController.dispose();
-    _captchaController.dispose();
     super.dispose();
   }
 
   Future<void> _openProject() async {
-    if (widget.isLoading || _openingProject || widget.onOpenAppLink == null)
+    if (widget.isLoading || _openingProject || widget.onOpenAppLink == null) {
       return;
+    }
     setState(() => _openingProject = true);
     var opened = false;
     try {
@@ -201,75 +267,138 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
                             ),
                           ),
                           const SizedBox(height: 32),
-                          _buildUsernameField(),
-                          const SizedBox(height: 16),
-                          TextField(
-                            controller: _passwordController,
-                            enabled: !widget.isLoading,
-                            obscureText: _obscurePassword,
-                            autofillHints: const <String>[
-                              AutofillHints.password,
-                            ],
-                            textInputAction: TextInputAction.done,
-                            decoration: InputDecoration(
-                              labelText: '密码',
-                              suffixIcon: IconButton(
-                                tooltip: _obscurePassword ? '显示密码' : '隐藏密码',
-                                onPressed: widget.isLoading
-                                    ? null
-                                    : () => setState(
-                                        () => _obscurePassword =
-                                            !_obscurePassword,
-                                      ),
-                                icon: Icon(
-                                  _obscurePassword
-                                      ? Icons.visibility_outlined
-                                      : Icons.visibility_off_outlined,
+                          if (!widget.credentialPersistenceAvailable) ...[
+                            Text(
+                              widget.resetAndroid == null
+                                  ? '安全存储暂不可用。本次登录仅在内存中保留，退出后不会保存账号和数据，也不会启用后台通知。'
+                                  : 'Android 无法解密本机数据。可临时登录或重置。',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            if (widget.resetAndroid != null)
+                              TextButton(
+                                onPressed: _busy ? null : () => _confirm(),
+                                child: const Text('重置安全存储'),
+                              ),
+                            const SizedBox(height: 16),
+                          ],
+                          if (widget.accounts.isNotEmpty && !_other) ...[
+                            Text(
+                              '已保存的账号',
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                            const SizedBox(height: 8),
+                            for (final account in widget.accounts)
+                              Card.filled(
+                                clipBehavior: Clip.antiAlias,
+                                margin: const EdgeInsets.only(bottom: 8),
+                                child: ListTile(
+                                  enabled: !widget.isLoading && !_busy,
+                                  leading: const Icon(Icons.person_outline),
+                                  title: Text(
+                                    account.displayName.isEmpty
+                                        ? account.username
+                                        : account.displayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  subtitle: account.displayName.isEmpty
+                                      ? null
+                                      : Text(account.username),
+                                  onTap: () => _submit(account),
+                                  trailing: IconButton(
+                                    tooltip: '移除该账号',
+                                    onPressed: widget.isLoading || _busy
+                                        ? null
+                                        : () => _confirm(account),
+                                    icon: const Icon(Icons.delete_outline),
+                                  ),
                                 ),
                               ),
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              onPressed: widget.isLoading || _busy
+                                  ? null
+                                  : () {
+                                      widget.onUsernameChanged('');
+                                      widget.onPasswordChanged('');
+                                      widget.onClearError?.call();
+                                      setState(() => _other = true);
+                                    },
+                              icon: const Icon(Icons.person_add_alt),
+                              label: const Text('登录其他账号'),
                             ),
-                            onChanged: widget.onPasswordChanged,
-                            onSubmitted: (_) => _submitFromKeyboard(),
-                          ),
-                          if (widget.captcha.isNotEmpty) ...<Widget>[
+                          ] else ...[
+                            _buildUsernameField(),
                             const SizedBox(height: 16),
                             TextField(
-                              controller: _captchaController,
+                              controller: _passwordController,
                               enabled: !widget.isLoading,
+                              obscureText: _obscurePassword,
+                              autofillHints: const <String>[
+                                AutofillHints.password,
+                              ],
                               textInputAction: TextInputAction.done,
-                              decoration: const InputDecoration(
-                                labelText: '验证码',
+                              decoration: InputDecoration(
+                                labelText: '密码',
+                                suffixIcon: IconButton(
+                                  tooltip: _obscurePassword ? '显示密码' : '隐藏密码',
+                                  onPressed: widget.isLoading
+                                      ? null
+                                      : () => setState(
+                                          () => _obscurePassword =
+                                              !_obscurePassword,
+                                        ),
+                                  icon: Icon(
+                                    _obscurePassword
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                  ),
+                                ),
                               ),
-                              onChanged: widget.onCaptchaChanged,
+                              onChanged: widget.onPasswordChanged,
                               onSubmitted: (_) => _submitFromKeyboard(),
                             ),
-                          ],
-                          const SizedBox(height: 8),
-                          _LoginOptions(
-                            rememberPassword: widget.rememberPassword,
-                            autoLogin: widget.autoLogin,
-                            enabled: !widget.isLoading,
-                            persistenceAvailable:
-                                widget.credentialPersistenceAvailable,
-                            onRememberPasswordChanged:
-                                widget.onRememberPasswordChanged,
-                            onAutoLoginChanged: widget.onAutoLoginChanged,
-                          ),
-                          const SizedBox(height: 16),
-                          SizedBox(
-                            height: 48,
-                            child: FilledButton(
-                              onPressed: _canSubmit ? _submit : null,
-                              child: widget.isLoading
-                                  ? LoadingGlyph(
+                            if (widget.credentialPersistenceAvailable &&
+                                widget._onUsernameChanged != null) ...[
+                              const SizedBox(height: 12),
+                              Text(
+                                '密码将安全保存在本机，移除账号即可删除。',
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
                                       color: Theme.of(
                                         context,
-                                      ).colorScheme.onPrimary,
-                                    )
-                                  : const Text('登录'),
+                                      ).colorScheme.onSurfaceVariant,
+                                    ),
+                              ),
+                            ],
+                            const SizedBox(height: 20),
+                            SizedBox(
+                              height: 48,
+                              child: FilledButton(
+                                onPressed: _canSubmit ? _submit : null,
+                                child: widget.isLoading
+                                    ? LoadingGlyph(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.onPrimary,
+                                      )
+                                    : const Text('登录'),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
+                            const SizedBox(height: 8),
+                            if (widget.accounts.isNotEmpty)
+                              TextButton(
+                                onPressed: widget.isLoading
+                                    ? null
+                                    : () {
+                                        widget.onUsernameChanged('');
+                                        widget.onPasswordChanged('');
+                                        widget.onClearError?.call();
+                                        setState(() => _other = false);
+                                      },
+                                child: const Text('返回已保存的账号'),
+                              ),
+                          ],
                           _PrivacyAgreementRow(
                             accepted: widget.privacyAccepted,
                             checked: widget.privacyAccepted || _privacyChecked,
@@ -386,111 +515,6 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
       (widget.verification == null || widget.verification!.canSubmit);
 }
 
-class _LoginOptions extends StatelessWidget {
-  const _LoginOptions({
-    required this.rememberPassword,
-    required this.autoLogin,
-    required this.enabled,
-    required this.persistenceAvailable,
-    required this.onRememberPasswordChanged,
-    required this.onAutoLoginChanged,
-  });
-
-  final bool rememberPassword;
-  final bool autoLogin;
-  final bool enabled;
-  final bool persistenceAvailable;
-  final ValueChanged<bool> onRememberPasswordChanged;
-  final ValueChanged<bool> onAutoLoginChanged;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: <Widget>[
-      Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        spacing: 8,
-        children: <Widget>[
-          _LoginOption(
-            label: '记住密码',
-            value: rememberPassword,
-            enabled: enabled && persistenceAvailable,
-            onChanged: onRememberPasswordChanged,
-          ),
-          _LoginOption(
-            label: '自动登录',
-            value: autoLogin,
-            enabled: enabled && persistenceAvailable,
-            onChanged: onAutoLoginChanged,
-          ),
-        ],
-      ),
-      if (!persistenceAvailable)
-        Text(
-          '当前平台暂未启用安全存储，密码只在本次运行中使用。',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-    ],
-  );
-}
-
-class _LoginOption extends StatelessWidget {
-  const _LoginOption({
-    required this.label,
-    required this.value,
-    required this.enabled,
-    required this.onChanged,
-  });
-
-  final String label;
-  final bool value;
-  final bool enabled;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) => MergeSemantics(
-    child: InkWell(
-      onTap: enabled ? () => onChanged(!value) : null,
-      borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 40),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              // 整行统一处理鼠标和键盘，收紧复选框内置空白使左右视觉边缘与输入框对齐。
-              ExcludeFocus(
-                child: IgnorePointer(
-                  child: SizedBox.square(
-                    dimension: 20,
-                    child: Checkbox(
-                      value: value,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: const VisualDensity(
-                        horizontal: -4,
-                        vertical: -4,
-                      ),
-                      onChanged: enabled
-                          ? (value) => onChanged(value ?? false)
-                          : null,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(label),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-/// 登录按钮下方的隐私政策行：未同意当前版本时展示复选框，已同意后转为静态说明与链接，避免假激活死复选框。
 class _PrivacyAgreementRow extends StatelessWidget {
   const _PrivacyAgreementRow({
     required this.accepted,

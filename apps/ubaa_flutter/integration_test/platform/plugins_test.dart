@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:ubaa_app/domain.dart';
+
 import 'package:ubaa_app/platform.dart';
 
 import '../../test/support/platform/system_version.dart';
@@ -59,31 +59,12 @@ void main() {
     }
     final scope =
         'ubaa-synthetic-plugin-${DateTime.now().microsecondsSinceEpoch}';
-    PreferencesYgdkReminderStore reminders() =>
-        PreferencesYgdkReminderStore(scope: scope);
-    final filters = PreferencesBykcCourseFilterStore(scope: scope);
-    addTearDown(() async {
-      await reminders().clearAccount('fixture');
-      await filters.clearAccount('fixture');
-    });
-    await Future.wait([
-      reminders().write(
-        'fixture',
-        const YgdkReminderSettings(enabled: false, weekDoneKey: 'fixture-week'),
-      ),
-      filters.write('fixture', BykcCourseFilters(categories: ['美育'])),
-    ]);
-    expect((await reminders().read('fixture')).enabled, isFalse);
-    expect((await reminders().read('fixture')).weekDoneKey, 'fixture-week');
-    expect(
-      (await PreferencesBykcCourseFilterStore(scope: scope).read('fixture'))!
-          .categories,
-      {'美育'},
-    );
-    expect((await reminders().read('other-fixture')).enabled, isTrue);
-    await reminders().clearAccount('fixture');
-    await filters.clearAccount('fixture');
-    expect((await reminders().read('fixture')).weekDoneKey, isNull);
-    expect(await filters.read('fixture'), isNull);
+    final prefs = PluginPreferenceValues();
+    addTearDown(() => prefs.remove(scope));
+    await prefs.write(scope, 'fixture');
+    expect(await PluginPreferenceValues().read(scope), 'fixture');
+    expect(await prefs.keys(), contains(scope));
+    await prefs.remove(scope);
+    expect(await prefs.read(scope), isNull);
   });
 }

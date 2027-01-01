@@ -13,7 +13,7 @@ import '../support/host/fakes.dart' show fixtureCapabilities;
 void _registerBootstrapTests() {
   test('共享 bootstrap 严格按初始化顺序启动同一宿主', () async {
     final events = <String>[];
-    final vault = MemoryCredentialVault();
+    final accounts = fixtureCapabilities().accountStore;
     final picker = MemoryPhotoPicker();
     final scanner = MemoryQrScanner();
     GlobalKey<NavigatorState>? navigatorKey;
@@ -39,7 +39,7 @@ void _registerBootstrapTests() {
         await Future<void>.delayed(Duration.zero);
         events.add('capabilities:end');
         return PlatformCapabilities(
-          credentialVault: vault,
+          accountStore: accounts,
           photoPicker: picker,
           qrScanner: scanner,
           permissionGateway: permissions,
@@ -63,7 +63,7 @@ void _registerBootstrapTests() {
       'host',
     ]);
     final host = launched! as UbaaAppHost;
-    expect(host.credentialVault, same(vault));
+    expect(host.localAccountStore, same(accounts));
     expect(host.media.photoPicker, same(picker));
     expect(host.media.qrScanner, same(scanner));
     expect(navigatorKey, isNotNull);
@@ -197,11 +197,10 @@ void main() {
           if (++capabilityCalls == 1) throw const SecureMaterialException();
           final base = fixtureCapabilities();
           return PlatformCapabilities(
-            credentialVault: base.credentialVault,
+            accountStore: base.accountStore,
             photoPicker: base.photoPicker,
             permissionGateway: base.permissionGateway,
             locationProvider: base.locationProvider,
-            materialRecovery: MaterialTransactionRecovery.reconciled,
           );
         },
         runApplication: apps.add,
@@ -214,29 +213,7 @@ void main() {
     await tester.pump();
     expect(sdkCalls, 1);
     expect(capabilityCalls, 2);
-    final host = apps.last as UbaaAppHost;
-    expect(host.materialRecovery, MaterialTransactionRecovery.reconciled);
-  });
-
-  testWidgets('安全数据不可恢复时停止启动并提示保留原件', (tester) async {
-    final apps = <Widget>[];
-    await expectLater(
-      bootstrapUbaaHost(
-        readThemeMode: () async => ThemeMode.system,
-        readAccent: () async => UbaaAccent.blue,
-        ensureFlutterInitialized: () {},
-        initializeSdk: () async {},
-        debugHello: () => 'UBAA FRB 2.13.0',
-        createCapabilities: (_) async =>
-            throw const MaterialTransactionUnrecoverable(),
-        runApplication: apps.add,
-      ),
-      throwsA(isA<MaterialTransactionUnrecoverable>()),
-    );
-    await tester.pumpWidget(apps.last);
-    expect(find.text('无法确认本机账号数据的完整性，请保留应用数据并联系支持'), findsOneWidget);
-    expect(find.text('重试启动'), findsNothing);
-    expect(apps.whereType<UbaaAppHost>(), isEmpty);
+    expect(apps.last, isA<UbaaAppHost>());
   });
 
   testWidgets('HostPhaseHome 保持最小启动屏停留并在就绪后平滑淡出至首页，减弱动态时跳过淡出', (tester) async {

@@ -274,9 +274,6 @@ void main() {
           child: UbaaLoginView(
             username: '20260001',
             password: 'secret',
-            captcha: '',
-            rememberPassword: false,
-            autoLogin: false,
             error: const UiError(
               code: UbaaErrorCode.networkError,
               title: '登录失败',
@@ -287,9 +284,6 @@ void main() {
             credentialPersistenceAvailable: true,
             onUsernameChanged: (_) {},
             onPasswordChanged: (_) {},
-            onCaptchaChanged: (_) {},
-            onRememberPasswordChanged: (_) {},
-            onAutoLoginChanged: (_) {},
             onSubmit: () {},
             privacyAccepted: true,
             onAcceptPrivacy: () async {},

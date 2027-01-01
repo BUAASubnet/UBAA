@@ -9,16 +9,12 @@ class LoginInput {
     required this.username,
     required this.password,
     this.captcha,
-    this.rememberPassword = false,
-    this.autoLogin = false,
     this.routePolicy = RoutePolicy.auto,
   });
 
   final String username;
   final String password;
   final String? captcha;
-  final bool rememberPassword;
-  final bool autoLogin;
   final RoutePolicy routePolicy;
 }
 

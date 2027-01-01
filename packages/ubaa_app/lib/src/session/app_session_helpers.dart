@@ -1,6 +1,3 @@
-import 'dart:typed_data';
-
-import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/shared_accounts.dart';
 
@@ -69,60 +66,6 @@ UserSummary? mergeSessionUserSummary({
   );
 }
 
-Future<SharedAccountBinding?> captureStoredAccount(
-  LocalAccountStore store,
-  LocalAccount account,
-) async {
-  if (store is! AccountStateStore) return null;
-  final snapshot = await store.capture();
-  if (snapshot == null || snapshot.state.account?.id != account.id) {
-    throw const LocalAccountConflict();
-  }
-  return store.bindSnapshot(snapshot);
-}
-
-/// 绑定本机账号代次、诊断身份与原生会话票据。
-Future<void> bindSessionSharedAccountAndIbuaa({
-  required BridgeSessionClient client,
-  required SharedAccountBinding? binding,
-  String? username,
-  List<int>? cacheKey,
-  BridgeAppService? appService,
-}) async {
-  if (binding != null) {
-    final accounts = binding.accounts;
-    if (accounts is LocalAccountStateStore) {
-      await accounts.materials.coordinate(() async {
-        await binding.validate();
-        client.bindAccountGeneration(
-          generation: binding.generation,
-          retainSession: binding.snapshot.state.canRestore,
-          expectedUsername: binding.account.username,
-        );
-        accounts.materials.revokeAuthorization = () async {
-          client.revokeAccountGeneration();
-        };
-      });
-    } else {
-      await binding.validate();
-      client.bindAccountGeneration(
-        generation: binding.generation,
-        retainSession: binding.snapshot.state.canRestore,
-        expectedUsername: binding.account.username,
-      );
-    }
-  }
-  final identity = binding?.account.username ?? username;
-  if (identity != null) appService?.setAccount(username: identity);
-  if (cacheKey == null || username == null) return;
-  final keyCopy = Uint8List.fromList(cacheKey);
-  try {
-    await client.bindIbuaaTicketKey(accountId: username, key: keyCopy);
-  } finally {
-    keyCopy.fillRange(0, keyCopy.length, 0);
-  }
-}
-
 // 首次准备和恢复后补跑都须核对原代次。过期的句柄必须立即取消。
 Future<SigninScanHandle> _prepareCheckedScan(
   BridgeSessionClient client,
@@ -141,27 +84,17 @@ Future<SigninScanHandle> _prepareCheckedScan(
 /// 准备扫码签到；若冷启后缺少 iBUAA 原生会话，尝试用已保存凭据静默重认证后重试一次。
 Future<SigninScanHandle> prepareSigninScanWithRecovery({
   required AuthenticatedSession scope,
-  required LocalAccountStore? accounts,
-  required CredentialVault? vault,
+  required LocalAccountStore accounts,
   required LocalDiagnostics diagnostics,
   required bool Function() isCurrent,
 }) async {
-  final snapshot = scope.sharedSnapshot;
+  final snapshot = scope.sessionEpoch;
   final client = scope.client;
 
-  // 原地重认证会复用客户端，另一进程也可能推进同号代次。只在本机校验期间持有材料锁。
   Future<void> check({bool restoring = false}) async {
-    if (accounts is AccountStateStore &&
-        (snapshot == null ||
-            !await accounts.validate(
-              snapshot,
-              requireRestore: restoring,
-              authoritative: true,
-            ))) {
-      throw const BackendException(UbaaErrorCode.operationConflict);
-    }
     if (!isCurrent() ||
-        !identical(scope.sharedSnapshot, snapshot) ||
+        scope.sessionEpoch != snapshot ||
+        accounts.sessionEpoch != snapshot ||
         (restoring && !scope.autoLoginAllowed)) {
       throw const BackendException(UbaaErrorCode.operationConflict);
     }
@@ -187,23 +120,27 @@ Future<SigninScanHandle> prepareSigninScanWithRecovery({
           )
           .issueId;
       if (!(error.diagnostic?.isIbuaaNativeSessionUnavailable ?? false) ||
-          !scope.autoLoginAllowed ||
-          vault == null ||
-          !vault.isAvailable) {
+          !scope.autoLoginAllowed) {
         throw error.withIssueId(original);
       }
       operation = DiagnosticOperation.reauthentication;
       watch.reset();
-      final saved = await vault.readForRestore(snapshot);
+      final password = await accounts.schoolPassword(scope.account.id);
       await check(restoring: true);
-      if (saved == null ||
-          !saved.autoLogin ||
-          saved.password.isEmpty ||
-          saved.username.trim().toLowerCase() !=
-              scope.account.username.trim().toLowerCase()) {
+      if (password == null || password.isEmpty) {
         throw error.withIssueId(original);
       }
-      await client.reauthenticateIbuaa(saved.username, saved.password);
+      try {
+        await client.reauthenticateIbuaa(scope.account.username, password);
+      } on BackendException catch (reauthError) {
+        if (reauthError.code == UbaaErrorCode.invalidCredentials &&
+            isCurrent() &&
+            scope.sessionEpoch == snapshot &&
+            accounts.sessionEpoch == snapshot) {
+          await scope.rejectPassword(attempted: password);
+        }
+        rethrow;
+      }
       await check(restoring: true);
       operation = DiagnosticOperation.writePrepare;
       return await _prepareCheckedScan(client, check);
@@ -233,45 +170,26 @@ Future<SigninScanHandle> prepareSigninScanWithRecovery({
 
 Future<void> replyL0bCredentialRequest({
   required AuthenticatedSession scope,
-  required LocalAccountStore? accounts,
-  required CredentialVault? vault,
+  required LocalAccountStore accounts,
   required String requestId,
   required bool Function() isCurrent,
 }) async {
   final client = scope.client;
-  final snapshot = scope.sharedSnapshot;
-  if (!scope.autoLoginAllowed || vault == null || !vault.isAvailable) {
-    client.declineL0bCredential(requestId);
-    return;
-  }
+  final snapshot = scope.sessionEpoch;
   try {
-    final saved = await vault.readForRestore(snapshot);
+    final password = scope.autoLoginAllowed
+        ? await accounts.schoolPassword(scope.account.id)
+        : null;
     if (!isCurrent()) return;
-    if (saved == null ||
-        !saved.isUsable ||
-        !saved.autoLogin ||
-        saved.username.trim() != scope.account.username.trim()) {
+    if (password == null ||
+        password.isEmpty ||
+        scope.sessionEpoch != snapshot ||
+        accounts.sessionEpoch != snapshot ||
+        !scope.autoLoginAllowed) {
       client.declineL0bCredential(requestId);
-      return;
-    }
-    void deliver() {
-      if (!isCurrent()) return;
-      if (scope.autoLoginAllowed && identical(scope.sharedSnapshot, snapshot)) {
-        client.supplyL0bCredential(requestId, saved.password);
-      } else {
-        client.declineL0bCredential(requestId);
-      }
-    }
-
-    // 平台取钥可能跨越其他进程的同号重登，回填前再次核对原代次。
-    if (accounts is AccountStateStore) {
-      if (snapshot == null) throw const LocalAccountConflict();
-      await accounts.commitIfCurrent(snapshot, deliver);
     } else {
-      deliver();
+      client.supplyL0bCredential(requestId, password);
     }
-  } on LocalAccountConflict {
-    if (isCurrent()) client.declineL0bCredential(requestId);
   } on Object {
     if (isCurrent()) client.declineL0bCredentialTransient(requestId);
   }

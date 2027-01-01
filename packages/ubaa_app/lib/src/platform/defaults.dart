@@ -1,9 +1,11 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as path;
 
-import 'credentials.dart';
-import 'account_state.dart';
-import 'secure_material.dart';
+import 'local_account_store.dart';
+import 'secure_storage.dart';
+import 'storage_cutover.dart';
+import 'device_preferences.dart';
 import 'infrastructure/gallery_image_saver.dart';
 import 'location.dart';
 import 'media.dart';
@@ -17,23 +19,17 @@ import 'web_view.dart';
 /// 尚未接通的位置能力明确不可用，不向业务层泄露插件细节。
 final class PlatformCapabilities {
   const PlatformCapabilities({
-    required this.credentialVault,
+    required this.accountStore,
     required this.photoPicker,
     required this.permissionGateway,
     required this.locationProvider,
-    this.secureMaterials,
-    this.accountStore,
-    this.materialRecovery,
     this.galleryImageSaver = const UnavailableGalleryImageSaver(),
     this.videoPlayback = const UnavailableVideoPlayback(),
     this.qrScanner = const UnavailableQrScanner(),
     this.webView = const UnavailableWebViewCapability(),
   });
 
-  final CredentialVault credentialVault;
-  final SecureMaterialStore? secureMaterials;
-  final AccountStateStore? accountStore;
-  final MaterialTransactionRecovery? materialRecovery;
+  final LocalAccountStore accountStore;
   final PlatformPhotoPicker photoPicker;
   final PlatformPermissionGateway permissionGateway;
   final PlatformLocationProvider locationProvider;
@@ -45,51 +41,89 @@ final class PlatformCapabilities {
 
 /// 命令与 GUI 共用的最小账号能力，不初始化图片、位置或首页。
 final class SessionPlatformCapabilities {
-  const SessionPlatformCapabilities({
-    required this.credentialVault,
-    this.secureMaterials,
-    this.accountStore,
-    this.materialRecovery,
-  });
-  final CredentialVault credentialVault;
-  final SecureMaterialStore? secureMaterials;
-  final AccountStateStore? accountStore;
-  final MaterialTransactionRecovery? materialRecovery;
-  LocalAccountStore? createAccountStore() =>
-      accountStore ??
-      (secureMaterials == null
-          ? null
-          : LocalAccountStateStore(secureMaterials!));
+  const SessionPlatformCapabilities(this.accountStore);
+  final LocalAccountStore accountStore;
 }
 
 Future<SessionPlatformCapabilities> createDefaultSessionPlatformCapabilities({
   String? configDirectory,
-  SecureMaterialTransport? transport,
+  SecureStorageTransport? transport,
+  PreferenceValues? preferences,
+  Future<void> Function()? resetAndroidStorage,
 }) async {
   if (configDirectory == null && transport == null) {
     await initializePrivateDirectory();
     configDirectory = defaultConfigDirectory();
   }
-  final materials = SecureMaterialStore(
-    configDirectory: configDirectory,
-    transport: transport,
-  );
-  await materials.probe();
-  final recovery = materials.isAvailable
-      ? await LocalAccountStateStore(materials).reconcileForStartup()
-      : null;
-  return SessionPlatformCapabilities(
-    credentialVault: PlatformCredentialVault(
-      store: MaterialCredentialStore(materials),
-    ),
-    secureMaterials: materials.isAvailable ? materials : null,
-    materialRecovery: recovery,
-  );
+  final resolvedDirectory = configDirectory ?? '';
+  final resolvedPreferences = preferences ?? PluginPreferenceValues();
+  final storage = SecureStorage(transport: transport);
+  try {
+    await StorageCutover(
+      storage,
+      resolvedPreferences,
+      resolvedDirectory,
+    ).ensureEpoch3();
+    final store = LocalAccountStore(storage);
+    await store.load();
+    return SessionPlatformCapabilities(store);
+  } on Object catch (error) {
+    return SessionPlatformCapabilities(
+      LocalAccountStore.ephemeral(
+        persistentStorage: storage,
+        resetAndroid: error is AndroidKeyInvalidated
+            ? () async {
+                await (resetAndroidStorage ??
+                    PlatformSecureStorageTransport
+                        .resetConfirmedAndroidStorage)();
+                await _wipeResetArtifacts(
+                  configDirectory: resolvedDirectory,
+                  preferences: resolvedPreferences,
+                );
+                await StorageCutover(
+                  storage,
+                  resolvedPreferences,
+                  resolvedDirectory,
+                ).ensureEpoch3();
+              }
+            : null,
+      ),
+    );
+  }
+}
+
+Future<void> _wipeResetArtifacts({
+  required String configDirectory,
+  required PreferenceValues preferences,
+}) async {
+  if (configDirectory.isNotEmpty) {
+    try {
+      final accountsDir = Directory(path.join(configDirectory, 'accounts'));
+      if (await accountsDir.exists()) {
+        await accountsDir.delete(recursive: true);
+      }
+    } on FileSystemException {
+      // 忽略单个本机账户目录清理失败，继续完成重置。
+    }
+  }
+  try {
+    final mailDir = await mailTemporaryDirectory();
+    if (await mailDir.exists()) {
+      await mailDir.delete(recursive: true);
+    }
+  } on Object {
+    // 忽略临时邮件目录清理失败。
+  }
+  try {
+    await DevicePreferences(values: preferences).clearMirror();
+  } on Object {
+    // 忽略冷启动外观投影清理失败。
+  }
 }
 
 Future<PlatformCapabilities> createDefaultPlatformCapabilities({
   String? configDirectory,
-  SecureMaterialTransport? transport,
+  SecureStorageTransport? transport,
   SessionPlatformCapabilities? sessionCapabilities,
   VideoPlaybackCapability videoPlayback = const UnavailableVideoPlayback(),
   PlatformQrScanner qrScanner = const UnavailableQrScanner(),
@@ -104,12 +138,7 @@ Future<PlatformCapabilities> createDefaultPlatformCapabilities({
   final photos = await createDefaultPhotoCapabilities();
   const locationProvider = UnavailableLocationProvider();
   return PlatformCapabilities(
-    credentialVault: session.credentialVault,
-    // 探测失败时不把不可用的句柄交给宿主，避免宿主把它误当成可用
-    // 的本地账号仓库，随后所有加密缓存写入才会统一返回 unavailable。
-    secureMaterials: session.secureMaterials,
     accountStore: session.accountStore,
-    materialRecovery: session.materialRecovery,
     photoPicker: photos.picker,
     permissionGateway: photos.permissions,
     locationProvider: locationProvider,

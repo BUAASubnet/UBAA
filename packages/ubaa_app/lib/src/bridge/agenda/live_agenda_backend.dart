@@ -44,7 +44,6 @@ final class LiveAgendaBackend
     @visibleForTesting
     Future<BridgeAgendaSyncService> Function({
           required BridgeAgendaStore agenda,
-          required String configDir,
         })
         openSyncService =
         BridgeAgendaSyncService.open,
@@ -64,7 +63,6 @@ final class LiveAgendaBackend
   _openAgendaStore;
   final Future<BridgeAgendaSyncService> Function({
     required BridgeAgendaStore agenda,
-    required String configDir,
   })
   _openSyncService;
   BridgeAgendaStore? _handle;
@@ -216,6 +214,11 @@ final class LiveAgendaBackend
         deactivated = true;
       }
     } finally {
+      try {
+        await _call(() => target.close());
+      } on Object {
+        // 尽力关闭底层连接，继续释放原生句柄。
+      }
       _disposeHandles(handle, unscoped);
     }
     return deactivated;
@@ -366,7 +369,7 @@ final class LiveAgendaBackend
     BridgeAgendaStore store,
   ) async {
     if (_syncHandle case final handle?) return handle;
-    final opened = await _openSyncService(agenda: store, configDir: _configDir);
+    final opened = await _openSyncService(agenda: store);
     if (!identical(store, _handle)) {
       opened.dispose();
       throw const AgendaException(AgendaFailure.superseded);

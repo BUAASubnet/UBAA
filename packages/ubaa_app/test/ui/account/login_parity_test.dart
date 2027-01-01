@@ -70,38 +70,15 @@ void main() {
     );
   });
 
-  for (final loading in <bool>[false, true]) {
-    testWidgets('忙碌或安全保险箱不可用时整组选项禁用：忙碌=$loading', (tester) async {
-      var changes = 0;
-      await tester.pumpWidget(
-        _login(
-          loading: loading,
-          persistenceAvailable: loading,
-          rememberChanged: (_) => changes++,
-          autoChanged: (_) => changes++,
-        ),
-      );
-
-      for (final label in <String>['记住密码', '自动登录']) {
-        await tester.ensureVisible(find.text(label));
-        await tester.tap(find.text(label));
-      }
-      for (final checkbox in find.byType(Checkbox).evaluate()) {
-        await tester.tapAt(tester.getCenter(find.byWidget(checkbox.widget)));
-      }
-      await tester.pump();
-
-      expect(changes, 0);
-      expect(
-        tester
-            .widgetList<Checkbox>(find.byType(Checkbox))
-            // 只检查“记住密码”“自动登录”两项；隐私政策勾选行单独覆盖。
-            .take(2)
-            .every((checkbox) => checkbox.onChanged == null),
-        isTrue,
-      );
-    });
-  }
+  testWidgets('安全存储不可用时说明临时登录范围且允许手动提交', (tester) async {
+    var submitted = false;
+    await tester.pumpWidget(
+      _login(persistenceAvailable: false, submit: () => submitted = true),
+    );
+    expect(find.textContaining('仅在内存中保留'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
+    expect(submitted, isTrue);
+  });
 }
 
 Widget _login({
@@ -110,24 +87,16 @@ Widget _login({
   Future<void> Function()? accept,
   bool persistenceAvailable = true,
   VoidCallback? submit,
-  ValueChanged<bool>? rememberChanged,
-  ValueChanged<bool>? autoChanged,
 }) => MaterialApp(
   theme: UbaaTheme.light(),
   home: UbaaLoginView(
     username: 'account-fixture',
     password: 'synthetic-password',
-    captcha: '',
-    rememberPassword: false,
-    autoLogin: false,
     error: null,
     isLoading: loading,
     credentialPersistenceAvailable: persistenceAvailable,
     onUsernameChanged: (_) {},
     onPasswordChanged: (_) {},
-    onCaptchaChanged: (_) {},
-    onRememberPasswordChanged: rememberChanged ?? (_) {},
-    onAutoLoginChanged: autoChanged ?? (_) {},
     onSubmit: submit ?? () {},
     privacyAccepted: accepted,
     onAcceptPrivacy: accept ?? () async {},

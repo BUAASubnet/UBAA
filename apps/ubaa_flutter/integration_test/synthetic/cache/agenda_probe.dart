@@ -76,12 +76,12 @@ Future<void> probeAgenda(String directory) async {
         ),
       ),
     );
-    final cacheKey = List<int>.filled(32, 9);
+    final accountKey = List<int>.filled(32, 9);
     final opened = BridgeClient.openAccount(
       configDir: directory,
       accountId: alias,
       expectedIdentity: 'synthetic',
-      cacheKey: cacheKey,
+      accountKey: accountKey,
     );
     client = opened.$1;
     for (final route in ConnectionMode.values) {
@@ -103,7 +103,7 @@ Future<void> probeAgenda(String directory) async {
       configDir: directory,
       accountId: alias,
       expectedIdentity: 'synthetic',
-      cacheKey: cacheKey,
+      accountKey: accountKey,
     );
     client = reopened.$1;
     expect(

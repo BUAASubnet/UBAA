@@ -15,8 +15,6 @@ void main() {
     );
     addTearDown(() async => coordination.delete(recursive: true));
     final materials = await createNativeTestMaterials(domain: coordination);
-    await materials.probe().timeout(const Duration(seconds: 15));
-    expect(materials.isAvailable, expected);
     final key = 'linux-test-${DateTime.now().microsecondsSinceEpoch}';
     if (!expected) {
       await expectLater(
@@ -28,7 +26,6 @@ void main() {
     try {
       await materials.write(key, 'synthetic-value');
       final reopened = await createNativeTestMaterials(domain: coordination);
-      await reopened.probe();
       expect(await reopened.read(key), 'synthetic-value');
       await reopened.delete(key);
       expect(await materials.read(key), isNull);

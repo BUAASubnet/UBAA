@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'package:ubaa_bindings/ubaa_bindings.dart' show ValueDomain;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/shared_accounts.dart' hide SecureMaterialStore;
+import 'package:ubaa_app/shared_accounts.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
@@ -12,41 +12,152 @@ final _testRvk = base64Encode(List<int>.generate(32, (i) => i + 1));
 const _testProfileUuid = '00112233445566778899aabbccddeeff';
 
 void main() {
-  late Directory tempDir;
   late _MemoryMaterialTransport transport;
-  late SecureMaterialStore materials;
-  late LocalAccountStateStore accounts;
+  late LocalAccountStore accounts;
   late String accountId;
-  late LocalAccountSnapshot snapshot;
-
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('cloud-sync-test-');
     transport = _MemoryMaterialTransport();
-    materials = SecureMaterialStore(
-      transport: transport,
-      configDirectory: tempDir.path,
+    accounts = syntheticMaterials(transport);
+    final account = await accounts.activate('20260001', 'pw');
+    accountId = account.id;
+    await accounts.attach(account, initialPrefs: {});
+  });
+  test('远端轮换邮箱密码、解绑与别名同步即时更新 Core 内存，且旧代次失败不误删新密码或推墓碑', () async {
+    final backend = _FakeCloudSyncBackend();
+    final fakeMail = _SyncTestMailService();
+    final client = FakeBridgeSessionClient()
+      ..fakeCloudSyncBackend = backend
+      ..fakeMailService = fakeMail;
+    await accounts.secrets.saveMail(
+      const MailCredential(
+        email: '20260001@buaa.edu.cn',
+        password: 'pass_v1',
+        aliases: ['old@buaa.edu.cn'],
+      ),
+      notify: false,
     );
-    await materials.probe();
-    accounts = LocalAccountStateStore(materials);
-    final activated = await accounts.activate(
-      '20260001',
-      retainSession: true,
-      directory: tempDir.path,
+    final session = AppSession(
+      configDir: 'fixture',
+      localAccountStore: accounts,
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
     );
-    accountId = activated.owner!.id;
-    snapshot = (await accounts.capture())!;
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(fakeMail.setCalls, hasLength(1));
+    expect(fakeMail.setCalls.last.password, 'pass_v1');
+    final oldEpoch = (await fakeMail.bindingStatus()).bindingEpoch;
+
+    final sync = session.current.cloudSync!;
+    await sync.enableCloudSync(passphrase: 'strong-passphrase');
+    backend.changed.clear();
+
+    // 1. 远端拉取轮换后的 pass_v2：立即同步到 Core 内存并更新 bindingEpoch
+    backend.kv[SyncDomain.privatePreferences]!['mail_aliases'] = jsonEncode([
+      'alias1@buaa.edu.cn',
+    ]);
+    backend.nextSecretsOutcome = SecretsSyncOutcome(
+      summary: SyncDomainSummary(
+        domain: SyncDomain.secretsVault,
+        enabled: true,
+        status: SyncStatus.upToDate,
+        lastSyncedAt: 200,
+      ),
+      secretsToStore: {
+        'mail_password': jsonEncode({
+          'email': '20260001@buaa.edu.cn',
+          'password': 'pass_v2',
+        }),
+      },
+      keysToDelete: const [],
+      applyTokenId: 'tok-rot',
+    );
+    await sync.pullAll(background: false);
+    expect((await accounts.secrets.readMail())?.password, 'pass_v2');
+    expect(fakeMail.setCalls.last.password, 'pass_v2');
+    expect(fakeMail.setCalls.last.aliases, ['alias1@buaa.edu.cn']);
+    final rotatedEpoch = (await fakeMail.bindingStatus()).bindingEpoch;
+    expect(rotatedEpoch, greaterThan(oldEpoch));
+
+    // 2. 旧代次（pass_v1）认证失败触发 clearStoredMailIfStale：绝不删 pass_v2，也不推墓碑
+    await session.current.clearStoredMailIfStale(failedBindingEpoch: oldEpoch);
+    expect((await accounts.secrets.readMail())?.password, 'pass_v2');
+    expect(backend.changed, isEmpty);
+    expect((await fakeMail.bindingStatus()).bound, isTrue);
+
+    // 3. 远端仅更新 mail_aliases（私密偏好）：即时刷新 Core 内存别名
+    backend.nextSecretsOutcome = null;
+    backend.kv[SyncDomain.privatePreferences]!['mail_aliases'] = jsonEncode([
+      'alias2@buaa.edu.cn',
+    ]);
+    await sync.pullAll(background: false);
+    expect(fakeMail.setCalls.last.password, 'pass_v2');
+    expect(fakeMail.setCalls.last.aliases, ['alias2@buaa.edu.cn']);
+
+    // 4. 远端解绑（toDelete 含 mail_password）：清空安全存储并立即清空 Core 内存
+    backend.nextSecretsOutcome = SecretsSyncOutcome(
+      summary: SyncDomainSummary(
+        domain: SyncDomain.secretsVault,
+        enabled: true,
+        status: SyncStatus.upToDate,
+        lastSyncedAt: 300,
+      ),
+      secretsToStore: const {},
+      keysToDelete: const ['mail_password'],
+      applyTokenId: 'tok-del',
+    );
+    await sync.pullAll(background: false);
+    expect(await accounts.secrets.readMail(), isNull);
+    expect(fakeMail.clearCalls, 1);
+    expect((await fakeMail.bindingStatus()).bound, isFalse);
   });
 
-  tearDown(() async {
-    await tempDir.delete(recursive: true);
+  test('邮箱绑定、失效和模型密钥增删会通知同步服务', () async {
+    final backend = _FakeCloudSyncBackend();
+    final client = FakeBridgeSessionClient()..fakeCloudSyncBackend = backend;
+    final session = AppSession(
+      configDir: 'fixture',
+      localAccountStore: accounts,
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    await Future<void>.delayed(Duration.zero);
+    expect(session.current.cloudSync!.isOpened, isTrue);
+    await accounts.secrets.saveMail(
+      const MailCredential(
+        email: 'test@example.invalid',
+        password: 'mail-test',
+      ),
+    );
+    await accounts.secrets.clearMail();
+    await accounts.profiles.save(
+      const AiProfile(
+        id: '',
+        name: '合成',
+        baseUrl: 'https://example.invalid',
+        model: 'model',
+        apiKey: 'synthetic-key',
+        consentConfirmed: true,
+      ),
+    );
+    final id = (await accounts.profiles.load()).single.id;
+    await accounts.profiles.delete(id);
+    expect(backend.changed, [
+      ('mail_password', true),
+      ('mail_password', false),
+      ('ai_api_key.$id', true),
+      ('ai_api_key.$id', false),
+    ]);
   });
 
   test('一步开启全量同步缓存 RVK 并启用全部域，免口令模式仅开基础域', () async {
     final backend = _FakeCloudSyncBackend();
-    final vaultKeys = SyncVaultKeyStore.fromSnapshot(accounts, snapshot);
+    final vaultKeys = accounts.secrets;
     final service = CloudSyncService(
       backend,
-      vaultKeyStore: () => vaultKeys,
+      secrets: () => vaultKeys,
       nowMs: () => 100000,
     );
     addTearDown(service.dispose);
@@ -62,7 +173,7 @@ void main() {
 
     await service.enableCloudSync(passphrase: 'strong-passphrase');
     expect(service.value.vaultUnlocked, isTrue);
-    expect(await vaultKeys.read(), _testRvk);
+    expect(await vaultKeys.readRvk(), _testRvk);
     for (final domain in SyncDomain.values) {
       expect(backend.enabledDomains[domain], isTrue);
     }
@@ -70,15 +181,15 @@ void main() {
 
     await service.lockLocalVault();
     expect(service.value.vaultUnlocked, isFalse);
-    expect(await vaultKeys.read(), isNull);
+    expect(await vaultKeys.readRvk(), isNull);
   });
 
-  test('停用同步与登出均取消挂起防抖并立即清除 RVK 缓存', () async {
+  test('停用同步与登出均取消挂起防抖，退出仍保留本机 RVK', () async {
     final backend = _FakeCloudSyncBackend();
-    final vaultKeys = SyncVaultKeyStore.fromSnapshot(accounts, snapshot);
+    final vaultKeys = accounts.secrets;
     final service = CloudSyncService(
       backend,
-      vaultKeyStore: () => vaultKeys,
+      secrets: () => vaultKeys,
       debounceDuration: const Duration(milliseconds: 50),
       aiHistoryDebounceDuration: const Duration(milliseconds: 50),
       nowMs: () => 100000,
@@ -97,17 +208,17 @@ void main() {
     expect(backend.syncCalls, isEmpty);
 
     await service.enableCloudSync(passphrase: 'strong-passphrase');
-    expect(await vaultKeys.read(), _testRvk);
+    expect(await vaultKeys.readRvk(), _testRvk);
     await service.handleLogout();
-    expect(await vaultKeys.read(), isNull);
+    expect(await vaultKeys.readRvk(), _testRvk);
     expect(service.value.vaultUnlocked, isFalse);
     expect(service.value.opened, isFalse);
   });
 
-  test('旧偏好与 AI 模板一次导入剥离敏感字段，远端新 AI 配置强制重置授权与探测', () async {
+  test('AI 同步模板剥离敏感字段，远端新 AI 配置强制重置授权与探测', () async {
     final backend = _FakeCloudSyncBackend();
-    final aiStore = AiProfileStore.fromSnapshot(accounts, snapshot);
-    final mailStore = MailCredentialStore.fromSnapshot(accounts, snapshot);
+    final aiStore = accounts.profiles;
+    final mailStore = accounts.secrets;
     await aiStore.save(
       const AiProfile(
         id: '',
@@ -125,7 +236,7 @@ void main() {
         ),
       ),
     );
-    await mailStore.save(
+    await mailStore.saveMail(
       const MailCredential(
         email: 'alice@buaa.edu.cn',
         password: 'mail-app-password',
@@ -133,22 +244,23 @@ void main() {
       ),
     );
 
-    final vaultKeys = SyncVaultKeyStore.fromSnapshot(accounts, snapshot);
+    final vaultKeys = accounts.secrets;
     final service = CloudSyncService(
       backend,
-      vaultKeyStore: () => vaultKeys,
+      secrets: () => vaultKeys,
       aiProfiles: () => aiStore,
-      mailCredentials: () => mailStore,
+
       nowMs: () => 200000,
     );
     addTearDown(service.dispose);
 
     await service.openAccount(accountId);
-    await service.importLegacyAccountData(
-      legacyPreferences: {'campus_preference': '"shahe"'},
+    backend.kv[SyncDomain.preferences]!.addAll(
+      await accounts.listValues(ValueDomain.preferences),
     );
-    expect(backend.importedLegacyCalls, 1);
-    expect(backend.kv[SyncDomain.preferences]?['campus_preference'], '"shahe"');
+    backend.kv[SyncDomain.privatePreferences]!.addAll(
+      await accounts.listValues(ValueDomain.privatePreferences),
+    );
     final templateKey = backend.kv[SyncDomain.preferences]!.keys.singleWhere(
       (k) => k.startsWith('ai_template.'),
     );
@@ -192,7 +304,7 @@ void main() {
       keysToDelete: const [],
       applyTokenId: 'tok-123',
     );
-    await vaultKeys.write(_testRvk);
+    await vaultKeys.writeRvk(_testRvk);
     await backend.setMasterEnabled(true);
     await service.openAccount(accountId);
     await service.pullAll(background: false);
@@ -202,19 +314,19 @@ void main() {
     expect(remote.apiKey, 'sk-remote-secret');
     expect(remote.consentConfirmed, isFalse);
     expect(remote.probe, isNull);
-    expect((await mailStore.read())?.password, 'remote-mail-password');
+    expect((await mailStore.readMail())?.password, 'remote-mail-password');
     expect(backend.confirmedTokens, ['tok-123']);
   });
 
   test('安全存储写入失败时不确认 confirmSecretsApplied', () async {
     final backend = _FakeCloudSyncBackend();
-    final mailStore = MailCredentialStore.fromSnapshot(accounts, snapshot);
-    final vaultKeys = SyncVaultKeyStore.fromSnapshot(accounts, snapshot);
-    await vaultKeys.write(_testRvk);
+    final mailStore = accounts.secrets;
+    final vaultKeys = accounts.secrets;
+    await vaultKeys.writeRvk(_testRvk);
     final service = CloudSyncService(
       backend,
-      vaultKeyStore: () => vaultKeys,
-      mailCredentials: () => mailStore,
+      secrets: () => vaultKeys,
+
       nowMs: () => 300000,
     );
     addTearDown(service.dispose);
@@ -239,7 +351,7 @@ void main() {
     await service.openAccount(accountId);
     await service.pullAll(background: true);
     expect(backend.confirmedTokens, ['tok-should-not-confirm']);
-    expect((await mailStore.read())?.password, 'new-password');
+    expect((await mailStore.readMail())?.password, 'new-password');
     backend.confirmedTokens.clear();
 
     transport.failWrite = true;
@@ -301,8 +413,10 @@ void main() {
   );
 }
 
-final class _MemoryMaterialTransport implements SecureMaterialTransport {
+final class _MemoryMaterialTransport implements SecureStorageTransport {
   final Map<String, String> _values = <String, String>{};
+  @override
+  Future<Map<String, String>> readAll() async => Map.of(_values);
   bool failWrite = false;
 
   @override
@@ -341,8 +455,7 @@ final class _FakeCloudSyncBackend implements CloudSyncBackend {
   final StreamController<SyncEvent> _events =
       StreamController<SyncEvent>.broadcast();
   int initVaultCalls = 0;
-  int importedLegacyCalls = 0;
-  bool _legacyImported = false;
+
   SyncDomain? failDomain;
   SecretsSyncOutcome? nextSecretsOutcome;
 
@@ -365,14 +478,6 @@ final class _FakeCloudSyncBackend implements CloudSyncBackend {
   Future<void> openAccount(String accountId) async {}
   @override
   Future<void> deactivate() async {}
-  @override
-  Future<void> clearLocalData() async {
-    _master = false;
-    for (final m in kv.values) {
-      m.clear();
-    }
-  }
-
   @override
   Future<bool> masterEnabled() async => _master;
   @override
@@ -431,20 +536,21 @@ final class _FakeCloudSyncBackend implements CloudSyncBackend {
   }
 
   @override
-  Future<void> importLegacyPreferences(
-    Map<String, String> entries,
-    int nowMs,
-  ) async {
-    if (_legacyImported) return;
-    _legacyImported = true;
-    importedLegacyCalls++;
-    for (final e in entries.entries) {
-      kv[SyncDomain.preferences]!.putIfAbsent(e.key, () => e.value);
-    }
+  Future<void> disableSync() async {
+    _master = false;
   }
 
   @override
-  Future<void> recordSecretChanged(String key, bool present, int nowMs) async {}
+  Future<void> resetSyncMetadata() async {
+    _master = false;
+  }
+
+  final changed = <(String, bool)>[];
+  @override
+  Future<void> recordSecretChanged(String key, bool present, int nowMs) async {
+    changed.add((key, present));
+  }
+
   @override
   Future<void> clearPending(SyncDomain domain) async {}
   @override
@@ -559,4 +665,51 @@ final class _FakeCloudSyncBackend implements CloudSyncBackend {
     required String rvkBase64,
     required String conversationId,
   }) async => 2;
+}
+
+final class _SyncTestMailService implements MailService {
+  MailBindingStatus _status = const MailBindingStatus(
+    aliases: [],
+    bound: false,
+    bindingEpoch: 0,
+  );
+  final setCalls = <({String email, String password, List<String> aliases})>[];
+  int clearCalls = 0;
+
+  @override
+  Future<MailBindingStatus> bindingStatus() async => _status;
+
+  @override
+  Future<MailBindingStatus> setCredential({
+    required String email,
+    required String password,
+    List<String> aliases = const [],
+  }) async {
+    setCalls.add((
+      email: email,
+      password: password,
+      aliases: List<String>.of(aliases),
+    ));
+    _status = MailBindingStatus(
+      aliases: List<String>.of(aliases),
+      bound: true,
+      email: email,
+      bindingEpoch: _status.bindingEpoch + 1,
+    );
+    return _status;
+  }
+
+  @override
+  Future<MailBindingStatus> clearCredential() async {
+    clearCalls++;
+    _status = MailBindingStatus(
+      aliases: const [],
+      bound: false,
+      bindingEpoch: _status.bindingEpoch + 1,
+    );
+    return _status;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

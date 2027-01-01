@@ -417,6 +417,16 @@ void main() {
   });
 
   testWidgets('MailDetailPage 转发默认下载原附件并预填到写信页且支持移除', (tester) async {
+    final root = Directory.systemTemp.createTempSync('ubaa-forward-');
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (_) async => root.path);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      root.deleteSync(recursive: true);
+    });
+
     final env = _sampleEnvelope(seen: true, hasAttachments: true);
     final service = _FakeMailService(
       detailBuilder: (_, _) => MailDetail(
@@ -471,6 +481,11 @@ void main() {
     // 只下载非内联附件并预填到写信页
     expect(service.downloadCalls, hasLength(1));
     expect(service.downloadCalls.single.index, 0);
+    expect(
+      service.downloadCalls.single.path,
+      startsWith('${root.path}/ubaa-mail/'),
+    );
+
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('mail-remove-attachment-0')),
       200,

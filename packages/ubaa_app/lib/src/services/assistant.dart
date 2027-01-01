@@ -55,6 +55,7 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
   final Future<BridgeAiHistory> Function({
     required String configDir,
     required String accountId,
+    required List<int> accountKey,
   })
   openHistory;
 
@@ -204,10 +205,17 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
   }
 
   Future<BridgeAiHistory> _openAndStoreHistory(int revision) async {
-    final db = await openHistory(
-      configDir: configDir,
-      accountId: _store.accountId,
-    );
+    final key = await _store.box.key();
+    final BridgeAiHistory db;
+    try {
+      db = await openHistory(
+        configDir: configDir,
+        accountId: _store.accountId,
+        accountKey: key,
+      );
+    } finally {
+      key.fillRange(0, key.length, 0);
+    }
     try {
       await _validateOwner(revision);
     } on Object {
@@ -255,7 +263,7 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
       _saved((history) async {
         final revision = _revision;
         try {
-          await _store.bindOwner();
+          await _store.validateOwner();
           _check(revision);
           final handle = await openMemories(history: history);
           try {
