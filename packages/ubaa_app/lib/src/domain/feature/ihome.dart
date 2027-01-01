@@ -36,6 +36,7 @@ abstract interface class IhomeService {
   Future<ReadResult<IhomeConfig>> config();
   Future<ReadResult<List<IhomeNotice>>> notices();
   Future<ReadResult<IhomeNotice>> notice(int id);
+  Future<ReadResult<void>> acceptAgreement();
   Future<ReadResult<IhomeAppeal>> setReaction(
     int id,
     IhomeReaction reaction,

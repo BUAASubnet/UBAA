@@ -115,14 +115,28 @@ fn transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
             response.status = 401;
             return Ok(response);
         }
-        if s.not_activated {
+        if s.not_activated && url.path() != "/api/user_agree" {
             response.status = 414;
-            response.body = br#""account not activated""#.to_vec();
+            response.body = "\"协议检测未通过\"".as_bytes().to_vec();
             return Ok(response);
         }
         if request.method == HttpMethod::Post {
             s.posts += 1;
-            if url.path() == "/api/appeal_follow/42" {
+            if url.path() == "/api/user_agree" {
+                assert_eq!(request.body.len(), 0);
+                assert!(!request.headers.contains_key("Content-Type"));
+                s.not_activated = false;
+                if s.lose_post {
+                    return Err(UbaaError::new(
+                        ErrorCode::NetworkError,
+                        ErrorKind::Network,
+                        false,
+                        "模拟响应丢失",
+                    ));
+                }
+                response.body = br#"{"code":20000,"success":true,"message":"success"}"#.to_vec();
+                return Ok(response);
+            } else if url.path() == "/api/appeal_follow/42" {
                 assert_eq!(request.body, b"{}");
                 s.followed = !s.followed;
             } else {
@@ -418,14 +432,14 @@ fn diagnostics_contract_ihome区分业务失败语法错误与缺失数据() {
 }
 
 #[test]
-fn ihome_414提示先在浏览器访问激活() {
+fn ihome_414提示需先同意用户须知且同意接口解锁后续读取() {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap()
         .block_on(async {
             for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-                let (mut runtime, _state, _root) = fixture(
+                let (mut runtime, state, _root) = fixture(
                     mode,
                     Scenario {
                         not_activated: true,
@@ -438,13 +452,73 @@ fn ihome_414提示先在浏览器访问激活() {
                 assert_eq!(error.code, ErrorCode::BusinessRejected);
                 assert_eq!(error.kind, ErrorKind::Upstream);
                 assert!(!error.retryable);
-                assert_eq!(error.message, "请先使用浏览器访问i.buaa.edu.cn激活");
+                assert_eq!(error.message, "请先阅读并同意 iHome 用户须知");
                 assert_eq!(error.diagnostic().stage.as_deref(), Some("response"));
                 assert_eq!(
                     error.diagnostic().reason.as_deref(),
                     Some("ihome_not_activated")
                 );
                 assert_eq!(error.diagnostic().status, Some(414));
+
+                runtime.begin_non_idempotent_operation();
+                accept_agreement(&mut runtime).await.unwrap();
+                assert_eq!(state.lock().unwrap().posts, 1);
+
+                let page = get_page(&mut runtime, &IhomeQuery::default())
+                    .await
+                    .unwrap();
+                assert_eq!(page.entries[0].appeal.id, 42);
             }
+        });
+}
+
+#[test]
+fn ihome_同意用户须知不自动重试且识别响应信封() {
+    assert!(parser::expect_success(r#"{"code":20000,"success":true}"#).is_ok());
+    assert!(parser::expect_success(r#"{"success":true}"#).is_ok());
+    assert_eq!(
+        parser::expect_success(r#"{"code":40000,"success":false}"#)
+            .unwrap_err()
+            .code,
+        ErrorCode::BusinessRejected
+    );
+    assert_eq!(
+        parser::expect_success(r#"{"code":20000}"#)
+            .unwrap_err()
+            .code,
+        ErrorCode::UpstreamChanged
+    );
+
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let (mut runtime, state, _root) = fixture(
+                ConnectionMode::WebVpn,
+                Scenario {
+                    not_activated: true,
+                    lose_post: true,
+                    ..Scenario::default()
+                },
+            );
+            runtime.begin_non_idempotent_operation();
+            let err = accept_agreement(&mut runtime).await.unwrap_err();
+            assert_eq!(err.code, ErrorCode::NetworkError);
+            assert!(!err.retryable);
+            assert_eq!(state.lock().unwrap().posts, 1);
+
+            let (mut runtime, state, _root) = fixture(
+                ConnectionMode::Direct,
+                Scenario {
+                    unauthorized: 1,
+                    ..Scenario::default()
+                },
+            );
+            runtime.begin_non_idempotent_operation();
+            let err = accept_agreement(&mut runtime).await.unwrap_err();
+            assert!(err.is_business_authentication());
+            assert!(runtime.feature_state().ihome.snapshot().1.is_none());
+            assert_eq!(state.lock().unwrap().posts, 0);
         });
 }

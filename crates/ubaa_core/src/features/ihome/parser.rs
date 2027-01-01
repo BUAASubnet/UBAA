@@ -26,6 +26,21 @@ pub(crate) fn envelope(body: &str) -> Result<Value> {
     };
     result.map_err(|error| error.with_business_response(body.as_bytes(), None, "code"))
 }
+pub(crate) fn expect_success(body: &str) -> Result<()> {
+    let value: Value = serde_json::from_str(body)
+        .map_err(|error| UbaaError::json_error(&error, "iHome 响应无法解析", body.as_bytes()))?;
+    let result = match (
+        number(&value, "code"),
+        value.get("success").and_then(Value::as_bool),
+    ) {
+        (None | Some(20000), Some(true)) => Ok(()),
+        (_, Some(false)) | (Some(_), Some(true)) => {
+            Err(UbaaError::business_rejected("iHome 拒绝了该请求"))
+        }
+        _ => Err(invalid().with_diagnostic("parse", "envelope_fields_invalid")),
+    };
+    result.map_err(|error| error.with_business_response(body.as_bytes(), None, "code"))
+}
 fn text(v: &Value, k: &str) -> String {
     match v.get(k) {
         Some(Value::String(s)) => s.clone(),

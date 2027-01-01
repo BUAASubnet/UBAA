@@ -129,7 +129,7 @@ async fn read_once(
             ErrorCode::BusinessRejected,
             ErrorKind::Upstream,
             false,
-            "请先使用浏览器访问i.buaa.edu.cn激活",
+            "请先阅读并同意 iHome 用户须知",
         )
         .with_diagnostic("response", "ihome_not_activated")
         .with_response(&response.body, Some(response.status)));
@@ -194,6 +194,37 @@ pub(crate) async fn get_notices(runtime: &mut ClientRuntime) -> Result<Vec<Ihome
 pub(crate) async fn get_notice(runtime: &mut ClientRuntime, id: i64) -> Result<IhomeNotice> {
     valid_id(id)?;
     parser::notice(&read(runtime, &format!("{BASE}/notice?id={id}")).await?)
+}
+pub(crate) async fn accept_agreement(runtime: &mut ClientRuntime) -> Result<()> {
+    let state = runtime.feature_state();
+    let _guard = state.ihome.mutation.lock().await;
+    let token = auth::ensure_token(runtime).await?;
+    let generation = state.ihome.snapshot().0;
+    let expected = runtime.url(&format!("{BASE}/user_agree"))?;
+    let request = HttpRequest::post(&expected, vec![])
+        .with_header("Authorization", format!("Bearer {token}"));
+    // 同意用户须知仅提交一次，不自动重放。
+    let response = runtime
+        .request_non_idempotent_with_pre_send_check(request, |r| {
+            auth::check_generation(r, generation)
+        })
+        .await?;
+    auth::check_generation(runtime, generation)?;
+    if response.final_url != expected {
+        return Err(invalid());
+    }
+    super::http::check_primary_auth(runtime, &response, &expected)?;
+    if response.status == 401 {
+        state.ihome.clear();
+        return Err(
+            super::http::http_status_error(&response, "iHome").with_business_authentication()
+        );
+    }
+    if !(200..300).contains(&response.status) {
+        return Err(super::http::http_status_error(&response, "iHome"));
+    }
+    parser::expect_success(&crate::features::body(&response))
+        .map_err(|error| error.with_http_status(response.status))
 }
 pub(crate) async fn set_reaction(
     runtime: &mut ClientRuntime,

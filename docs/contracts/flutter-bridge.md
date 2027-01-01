@@ -26,7 +26,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 <a id="6-写-intent"></a>
 
-- **直接写入与协议句柄。** [Bridge 写入 API](../../crates/ubaa_flutter_bridge/src/api/write/) 与 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 直接投影 Core [`CommandExecutor`](../../crates/ubaa_core/src/facade/command_executor.rs) 的领域写入口（`bykc_select_course`、`bykc_deselect_course`、`bykc_sign_course`、`libbook_reserve`、`libbook_cancel_booking`、`library_loan_renew`、`ygdk_submit`、`cgyy_submit_reservation`、`cgyy_cancel_order`、`hangzhou_cgyy_submit_reservation`、`hangzhou_cgyy_cancel_order`、`evaluation_submit_courses`、`spoc_submit_assignment`、`ihome_set_reaction`、`repair_create`、`repair_review_submit`、`cloud_print_upload`、`cloud_print_delete` 及 `bhpan` 直接写）。仅 4 个真实协议特例保留轻量句柄：
+- **直接写入与协议句柄。** [Bridge 写入 API](../../crates/ubaa_flutter_bridge/src/api/write/) 与 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 直接投影 Core [`CommandExecutor`](../../crates/ubaa_core/src/facade/command_executor.rs) 的领域写入口（`bykc_select_course`、`bykc_deselect_course`、`bykc_sign_course`、`libbook_reserve`、`libbook_cancel_booking`、`library_loan_renew`、`ygdk_submit`、`cgyy_submit_reservation`、`cgyy_cancel_order`、`hangzhou_cgyy_submit_reservation`、`hangzhou_cgyy_cancel_order`、`evaluation_submit_courses`、`spoc_submit_assignment`、`ihome_accept_agreement`、`ihome_set_reaction`、`repair_create`、`repair_review_submit`、`cloud_print_upload`、`cloud_print_delete` 及 `bhpan` 直接写）。仅 4 个真实协议特例保留轻量句柄：
   - **iClass 扫码签到**：`prepareSigninScan` / `commitSigninScan` / `cancel`、`decodeQrImage` / `parseSigninScanQr`。
   - **杭州预约验证码**：`hangzhou_cgyy_captcha` 返回滑块图片与本地挑战标识。
   - **教学评教**：完整问卷保留在 Core，按课程提交并返回四态结果。

@@ -242,6 +242,12 @@ final class LiveIhomeService implements IhomeService {
       _read(() => _client.ihomeNotice(id: id));
 
   @override
+  Future<ReadResult<void>> acceptAgreement() => _call(() async {
+    final meta = await _client.ihomeAcceptAgreement();
+    return bridgeReadResult<void>(null, meta);
+  });
+
+  @override
   Future<ReadResult<IhomeAppeal>> setReaction(
     int id,
     IhomeReaction reaction,

@@ -62,6 +62,14 @@ impl BridgeClient {
             .await
     }
 
+    pub async fn ihome_accept_agreement(&self) -> Result<BridgeReadMeta, BridgeError> {
+        let client = self.current_client()?;
+        let ((), meta) = BridgeReadMode::Auto
+            .online(client.ihome_accept_agreement())
+            .await?;
+        Ok(meta)
+    }
+
     pub async fn ihome_set_reaction(
         &self,
         id: i64,

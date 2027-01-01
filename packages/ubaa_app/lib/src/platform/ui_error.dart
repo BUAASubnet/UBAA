@@ -533,8 +533,8 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
     actionLabel: null,
   ),
   (UbaaErrorCode.businessRejected, 'ihome_not_activated') => (
-    title: 'iHome 尚未激活',
-    message: '请先使用浏览器访问i.buaa.edu.cn激活',
+    title: '需先同意 iHome 用户须知',
+    message: '请先阅读并同意 iHome 用户须知后继续使用',
     actionLabel: null,
   ),
   (UbaaErrorCode.businessUnavailable, 'outside_reservation_hours') => (

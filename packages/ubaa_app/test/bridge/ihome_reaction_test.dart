@@ -4,8 +4,31 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 
 final class _Client extends Fake implements BridgeClient {
   final calls = <(int, IhomeReaction, bool, ConnectionMode)>[];
+  int agreeCalls = 0;
   ConnectionMode? responseRoute;
   BridgeError? failure;
+
+  @override
+  Future<BridgeReadMeta> ihomeAcceptAgreement() async {
+    agreeCalls++;
+    if (failure case final error?) throw error;
+    final route = responseRoute ?? ConnectionMode.webVpn;
+    return BridgeReadMeta(
+      origin: BridgeReadOrigin.online,
+      route: route,
+      complete: true,
+      failedSubscopes: const [],
+      authRecovered: false,
+      decision: BridgeRouteDecision(
+        initialRoute: route,
+        resolvedRoute: route,
+        network: NetworkState.unknown,
+        usedFallback: false,
+        switchedFallback: false,
+        authRecovered: false,
+      ),
+    );
+  }
 
   @override
   Future<(IhomeAppeal, BridgeReadMeta)> ihomeSetReaction({
@@ -108,5 +131,13 @@ void main() {
       ),
     );
     expect(native.calls, hasLength(1));
+  });
+
+  test('iHome 同意用户须知经 Bridge 单次提交并保留解析路线', () async {
+    final native = _Client()..responseRoute = ConnectionMode.webVpn;
+    final client = LiveBridgeSessionClient(native, configDir: 'fixture');
+    final result = await client.ihome.acceptAgreement();
+    expect(native.agreeCalls, 1);
+    expect(result.resolvedRoute, ConnectionMode.webVpn);
   });
 }

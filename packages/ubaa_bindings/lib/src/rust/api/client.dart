@@ -384,6 +384,8 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 会话未就绪或站点读取失败。
   Future<(HealthCloudPage, BridgeReadMeta)> healthCloudPage({String? year});
 
+  Future<BridgeReadMeta> ihomeAcceptAgreement();
+
   Future<(IhomeConfig, BridgeReadMeta)> ihomeConfig();
 
   Future<(IhomeAppeal, BridgeReadMeta)> ihomeDetail({

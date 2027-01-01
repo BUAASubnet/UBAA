@@ -130,22 +130,22 @@ void main() {
       expect(error.retryable, isTrue);
     });
 
-    test('iHome 未激活 414 提示先使用浏览器访问激活', () {
+    test('iHome 未同意用户须知 414 提示先阅读并同意', () {
       final error = const UiErrorMapper().fromCore(
         CoreErrorPayload(
           code: UbaaErrorCode.businessRejected,
           kind: UbaaErrorKind.upstream,
           retryable: false,
           diagnostic: ErrorDiagnostic.parse(
-            '{"source":"crates/ubaa_core/src/features/ihome/mod.rs:111",'
+            '{"source":"crates/ubaa_core/src/features/ihome/mod.rs:128",'
             '"stage":"response","reason":"ihome_not_activated","status":414}',
           ),
         ),
       );
 
       expect(error.code, UbaaErrorCode.businessRejected);
-      expect(error.title, 'iHome 尚未激活');
-      expect(error.message, '请先使用浏览器访问i.buaa.edu.cn激活');
+      expect(error.title, '需先同意 iHome 用户须知');
+      expect(error.message, '请先阅读并同意 iHome 用户须知后继续使用');
       expect(error.actionLabel, isNull);
       expect(error.retryable, isFalse);
     });

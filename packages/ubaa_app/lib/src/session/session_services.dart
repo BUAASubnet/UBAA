@@ -223,6 +223,9 @@ final class _Ihome implements IhomeService {
   Future<ReadResult<IhomeNotice>> notice(int id) =>
       scope.run(DiagnosticOperation.ihomeNotice, () => service.notice(id));
   @override
+  Future<ReadResult<void>> acceptAgreement() =>
+      scope.write(DiagnosticOperation.ihomeAgree, service.acceptAgreement);
+  @override
   Future<ReadResult<IhomeAppeal>> setReaction(
     int id,
     IhomeReaction reaction,

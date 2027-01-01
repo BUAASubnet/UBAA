@@ -16,6 +16,7 @@ import '../../shared/loading.dart';
 import '../../shared/refresh.dart';
 import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../../theme.dart';
+part 'agreement.dart';
 part 'detail.dart';
 part 'filters.dart';
 part 'actions.dart';
@@ -58,9 +59,9 @@ class _IhomeViewState extends State<IhomeView> {
   List<IhomeNotice> _announcements = [];
   IhomeConfig? _config;
   ResourceSlot<ReadResult<IhomeConfig>>? _configSlot;
-  UiError? _error, _configError;
+  UiError? _error, _configError, _agreementError;
   String? _moreError;
-  bool _loadingMore = false;
+  bool _loadingMore = false, _agreeing = false;
   ConnectionMode? _route;
   int _epoch = 0;
   final _details = <int, ReadResult<IhomeAppeal>>{};
@@ -138,8 +139,9 @@ class _IhomeViewState extends State<IhomeView> {
       _configRevision++;
       _epoch++;
       _pendingRead = null;
-      _loading = _loadingMore = false;
+      _loading = _loadingMore = _agreeing = false;
       _moreError = null;
+      _agreementError = null;
       if (!sameAccount) {
         _details.clear();
         _expanded.clear();
@@ -269,7 +271,13 @@ class _IhomeViewState extends State<IhomeView> {
   }
 
   Future<void>? _pendingRead;
-  Future<void> _refresh() => _load();
+  Future<void> _refresh() {
+    if (_config == null || _configError != null) {
+      unawaited(_loadConfig(forceRefresh: true));
+    }
+    return _load();
+  }
+
   Future<void> _load({bool more = false, bool reset = false}) {
     if (!reset && _pendingRead != null) return _pendingRead!;
     late final Future<void> read;
@@ -419,12 +427,31 @@ class _IhomeViewState extends State<IhomeView> {
         UiUtilitySyncState(
           onRefresh: _refresh,
           busy:
-              _loading || _loadingMore || widget.connecting || _busy.isNotEmpty,
+              _loading ||
+              _loadingMore ||
+              _agreeing ||
+              widget.connecting ||
+              _busy.isNotEmpty,
         ),
       );
     }
     final showInlineRefresh = !uiIsTouchPlatform(context) && !hasScope;
     final empty = _notices ? _announcements.isEmpty : _entries.isEmpty;
+    final needsAgreement =
+        empty &&
+        (_isIhomeAgreementError(_error) ||
+            (!_notices && _isIhomeAgreementError(_configError)));
+    if (needsAgreement) {
+      final gate = _buildAgreementGate(context);
+      final configSlot = _configSlot;
+      return configSlot == null
+          ? gate
+          : SlotVisibilityScope(slots: [configSlot], child: gate);
+    }
+    final showConfigError =
+        !_notices &&
+        _configError != null &&
+        (_error == null || _error!.message != _configError!.message);
     final headers = <Widget>[
       Row(
         children: [
@@ -476,13 +503,13 @@ class _IhomeViewState extends State<IhomeView> {
           child: UiInlineRetry(
             message: error.message,
             error: error,
-            onRetry: () => _load(),
+            onRetry: () => _refresh(),
           ),
         ),
-      if (_configError case final error? when !_notices)
+      if (showConfigError)
         UiInlineRetry(
-          message: error.message,
-          error: error,
+          message: _configError!.message,
+          error: _configError,
           onRetry: () => _loadConfig(forceRefresh: true),
         ),
       if (!_loading && _error == null && empty)

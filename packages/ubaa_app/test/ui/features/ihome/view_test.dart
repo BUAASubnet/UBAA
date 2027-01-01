@@ -53,7 +53,11 @@ ReadResult<IhomePage> page(
 class Service implements IhomeService {
   final queries = <IhomeQuery>[];
   Future<ReadResult<IhomePage>> Function(IhomeQuery)? load;
+  Future<ReadResult<IhomeConfig>> Function()? loadConfig;
+  Future<ReadResult<void>> Function()? onAcceptAgreement;
   int detailCalls = 0;
+  int agreeCalls = 0;
+  int configCalls = 0;
   IhomeAppeal? detailValue;
   final writes = <(int, IhomeReaction, bool, ConnectionMode)>[];
   bool failWrite = false;
@@ -76,14 +80,19 @@ class Service implements IhomeService {
   }
 
   @override
-  Future<ReadResult<IhomeConfig>> config() async => const ReadResult(
-    data: IhomeConfig(
-      supportEnabled: true,
-      supportLabel: '支持',
-      categories: [IhomeCategory(id: 7, name: '生活服务')],
-    ),
-    resolvedRoute: ConnectionMode.webVpn,
-  );
+  Future<ReadResult<IhomeConfig>> config() async {
+    configCalls++;
+    return loadConfig?.call() ??
+        const ReadResult(
+          data: IhomeConfig(
+            supportEnabled: true,
+            supportLabel: '支持',
+            categories: [IhomeCategory(id: 7, name: '生活服务')],
+          ),
+          resolvedRoute: ConnectionMode.webVpn,
+        );
+  }
+
   @override
   Future<ReadResult<IhomeAppeal>> detail(int id, {bool mine = false}) async {
     detailCalls++;
@@ -110,6 +119,16 @@ class Service implements IhomeService {
     data: IhomeNotice(id: id, title: '通知', content: '公告正文', date: '2026-10-25'),
     resolvedRoute: ConnectionMode.webVpn,
   );
+  @override
+  Future<ReadResult<void>> acceptAgreement() async {
+    agreeCalls++;
+    return onAcceptAgreement?.call() ??
+        const ReadResult<void>(
+          data: null,
+          resolvedRoute: ConnectionMode.webVpn,
+        );
+  }
+
   @override
   Future<ReadResult<IhomeAppeal>> setReaction(
     int id,
@@ -571,6 +590,140 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(configCalls, 1);
+  });
+
+  testWidgets('iHome 返回 414 时展示官方用户须知并支持应用内同意后自动刷新', (tester) async {
+    var agreed = false;
+    final agreementRequired = UiError(
+      code: UbaaErrorCode.businessRejected,
+      kind: UbaaErrorKind.upstream,
+      title: '需先同意 iHome 用户须知',
+      message: '请先阅读并同意 iHome 用户须知后继续使用',
+      diagnostic: ErrorDiagnostic.parse(
+        '{"source":"crates/ubaa_core/src/features/ihome/mod.rs:128",'
+        '"stage":"response","reason":"ihome_not_activated","status":414}',
+      ),
+    );
+    final service = Service()
+      ..load = (_) async {
+        if (!agreed) throw agreementRequired;
+        return page(42, content: '同意后的诉求');
+      }
+      ..loadConfig = () async {
+        if (!agreed) throw agreementRequired;
+        return const ReadResult(
+          data: IhomeConfig(
+            supportEnabled: true,
+            supportLabel: '支持',
+            categories: [IhomeCategory(id: 7, name: '生活服务')],
+          ),
+          resolvedRoute: ConnectionMode.webVpn,
+        );
+      }
+      ..onAcceptAgreement = () async {
+        agreed = true;
+        return const ReadResult<void>(
+          data: null,
+          resolvedRoute: ConnectionMode.webVpn,
+        );
+      };
+
+    await mount(tester, service);
+    expect(find.text('需先同意 iHome 用户须知'), findsOneWidget);
+    expect(find.textContaining('以上内容解释权归学生中心所有'), findsOneWidget);
+    expect(find.text('同意用户须知并继续'), findsOneWidget);
+    expect(find.text('请先阅读并同意 iHome 用户须知后继续使用'), findsNothing);
+
+    await tester.tap(find.text('同意用户须知并继续'));
+    await tester.pumpAndSettle();
+    expect(service.agreeCalls, 1);
+    expect(service.configCalls, 2);
+    expect(find.text('同意后的诉求'), findsOneWidget);
+    expect(find.text('全部分类'), findsOneWidget);
+  });
+
+  testWidgets('同意用户须知提交失败时不自动重试，重新检测只刷新不重发同意请求', (tester) async {
+    var agreed = false;
+    final agreementRequired = UiError(
+      code: UbaaErrorCode.businessRejected,
+      kind: UbaaErrorKind.upstream,
+      title: '需先同意 iHome 用户须知',
+      message: '请先阅读并同意 iHome 用户须知后继续使用',
+      diagnostic: ErrorDiagnostic.parse(
+        '{"source":"crates/ubaa_core/src/features/ihome/mod.rs:128",'
+        '"stage":"response","reason":"ihome_not_activated","status":414}',
+      ),
+    );
+    final service = Service()
+      ..load = (_) async {
+        if (!agreed) throw agreementRequired;
+        return page(42, content: '已解锁诉求');
+      }
+      ..loadConfig = () async {
+        if (!agreed) throw agreementRequired;
+        return const ReadResult(
+          data: IhomeConfig(
+            supportEnabled: true,
+            supportLabel: '支持',
+            categories: [],
+          ),
+          resolvedRoute: ConnectionMode.webVpn,
+        );
+      }
+      ..onAcceptAgreement = () async {
+        throw const UiError(
+          code: UbaaErrorCode.networkError,
+          title: '网络不可用',
+          message: '请检查网络后重试',
+        );
+      };
+
+    await mount(tester, service);
+    await tester.tap(find.text('同意用户须知并继续'));
+    await tester.pumpAndSettle();
+    expect(service.agreeCalls, 1);
+    expect(find.text('请检查网络后重试'), findsOneWidget);
+
+    agreed = true;
+    await tester.tap(find.text('重新检测'));
+    await tester.pumpAndSettle();
+    expect(service.agreeCalls, 1);
+    expect(find.text('已解锁诉求'), findsOneWidget);
+  });
+
+  testWidgets('列表与配置返回相同错误时不重复渲染，重试时同步恢复配置', (tester) async {
+    var fail = true;
+    const error = UiError(
+      code: UbaaErrorCode.networkError,
+      title: '无法连接学校服务',
+      message: '请检查网络后重试',
+    );
+    final service = Service()
+      ..load = (_) async {
+        if (fail) throw error;
+        return page(42, content: '恢复后的诉求');
+      }
+      ..loadConfig = () async {
+        if (fail) throw error;
+        return const ReadResult(
+          data: IhomeConfig(
+            supportEnabled: true,
+            supportLabel: '支持',
+            categories: [IhomeCategory(id: 7, name: '生活服务')],
+          ),
+          resolvedRoute: ConnectionMode.webVpn,
+        );
+      };
+
+    await mount(tester, service);
+    expect(find.text('请检查网络后重试'), findsOneWidget);
+
+    fail = false;
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(service.configCalls, 2);
+    expect(find.text('恢复后的诉求'), findsOneWidget);
+    expect(find.text('全部分类'), findsOneWidget);
   });
 }
 

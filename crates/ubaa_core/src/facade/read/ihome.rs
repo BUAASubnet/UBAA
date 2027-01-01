@@ -169,6 +169,26 @@ impl UbaaClient {
         );
         self.finish_routed(route, result)
     }
+    /// 用户在阅读《用户须知》并显式点击同意后提交一次 `POST /api/user_agree`，发后不自动重试。
+    pub async fn ihome_accept_agreement(&self) -> RoutedResult<()> {
+        self.execute_command_write(
+            WriteCommandSpec {
+                target: RouteTarget::Feature(ReadonlyFeature::Ihome),
+                subsystem: Some(SubsystemKind::Ihome),
+                impacts: Vec::new(),
+                extra_queries: Vec::new(),
+                singleflight_domains: &["ihome"],
+                resource_name: "ihome",
+            },
+            move |rt| {
+                Box::pin(async move {
+                    rt.begin_non_idempotent_operation();
+                    ihome::accept_agreement(rt).await
+                })
+            },
+        )
+        .await
+    }
     /// 用户确认后通过 `CommandExecutor` 提交一次并回读目标状态（`&self`）；结果未知语义已移除，POST 后不重试。
     pub async fn ihome_set_reaction(
         &self,
