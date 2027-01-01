@@ -48,6 +48,7 @@ def declarations(version, build):
     for relative in (
         'apps/ubaa_ohos/ohos/oh-package.json5',
         'apps/ubaa_ohos/ohos/entry/oh-package.json5',
+        'apps/ubaa_ohos/ohos/entry/src/main/cpp/types/libubaa_bg_napi/oh-package.json5',
         'packages/ubaa_bindings/ohos/oh-package.json5',
         'packages/ubaa_bindings/ohos/src/main/cpp/types/libubaa_flutter_bridge/oh-package.json5',
     ):

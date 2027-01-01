@@ -1,6 +1,7 @@
 import { FlutterPlugin, FlutterPluginBinding, MethodCall, MethodCallHandler,
   MethodChannel, MethodResult } from '@ohos/flutter_ohos';
 import { common } from '@kit.AbilityKit';
+import { BackgroundPollScheduler } from './BackgroundPollScheduler';
 import { NotificationPresenter } from './NotificationPresenter';
 
 export default class NotificationsPlugin implements FlutterPlugin, MethodCallHandler {
@@ -39,6 +40,8 @@ export default class NotificationsPlugin implements FlutterPlugin, MethodCallHan
       call.method !== 'requestPermission' &&
       call.method !== 'syncLocalReminders' &&
       call.method !== 'showImmediate' &&
+      call.method !== 'syncBackgroundGrant' &&
+      call.method !== 'revokeBackgroundGrant' &&
       call.method !== 'cancelAll') {
       result.notImplemented();
       return;
@@ -73,6 +76,15 @@ export default class NotificationsPlugin implements FlutterPlugin, MethodCallHan
       case 'showImmediate':
         if (!(args instanceof Map)) throw new Error('通知参数无效');
         await this.presenter.showImmediate(args as Map<string, Object>);
+        result.success(null);
+        return;
+      case 'syncBackgroundGrant':
+        if (!(args instanceof Map)) throw new Error('通知参数无效');
+        result.success(await BackgroundPollScheduler.syncBackgroundGrant(this.context, args as Map<string, Object>));
+        return;
+      case 'revokeBackgroundGrant':
+        if (!(args instanceof Map)) throw new Error('通知参数无效');
+        await BackgroundPollScheduler.revokeBackgroundGrant(this.context, args as Map<string, Object>);
         result.success(null);
         return;
       case 'cancelAll':

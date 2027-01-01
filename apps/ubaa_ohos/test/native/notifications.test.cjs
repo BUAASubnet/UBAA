@@ -40,6 +40,7 @@ function fixture(grant, options = {}) {
     unlinkSync(name) { assert.ok(locked); files.delete(name); },
   };
   const deps = {
+    './BackgroundPollScheduler': {},
     '@kit.CoreFileKit': {fileIo},
     '@kit.AbilityKit': {
       abilityAccessCtrl: {

@@ -58,22 +58,40 @@ trap 'exit 143' TERM
 
 verify_ohos_hap() {
   local hap_path=$1
-  local bridge_lib bridge_tmp bridge_file
-  bridge_lib=$(unzip -Z1 "$hap_path" | grep -E '^libs/arm64-v8a/libubaa_flutter_bridge\.so$' | head -n 1 || true)
-  if [[ -z "$bridge_lib" ]]; then
-    printf 'error: HAP 内缺少 Dart 实际加载的 arm64 动态库 libubaa_flutter_bridge.so\n' >&2
-    exit 1
-  fi
-  bridge_tmp=$(mktemp)
-  temp_files+=("$bridge_tmp")
-  unzip -p "$hap_path" "$bridge_lib" >"$bridge_tmp"
-  bridge_file=$(file -b "$bridge_tmp")
-  if ! grep -Eq 'ELF 64-bit.*ARM aarch64' <<<"$bridge_file"; then
-    printf 'error: HAP 内 bridge 动态库不是 arm64 ELF（%s）\n' "$bridge_file" >&2
-    exit 1
-  fi
-  rm -f -- "$bridge_tmp"
-  printf 'OHOS HAP 与 arm64 Rust 动态库门禁通过（%s）：%s\n' "$bridge_lib" "$hap_path"
+  local lib tmp header dynamic symbols symbol
+  local readelf="$ohos_native_home/llvm/bin/llvm-readelf"
+  tmp=$(mktemp)
+  temp_files+=("$tmp")
+  for lib in libubaa_flutter_bridge.so libubaa_bg_napi.so; do
+    if ! unzip -p "$hap_path" "libs/arm64-v8a/$lib" >"$tmp"; then
+      printf 'error: HAP 内缺少或无法解压 arm64 动态库 %s\n' "$lib" >&2
+      exit 1
+    fi
+    header=$("$readelf" -h "$tmp")
+    if ! grep -Eq 'Class: +ELF64' <<<"$header" ||
+       ! grep -Eq 'Machine: +AArch64' <<<"$header" ||
+       ! grep -Eq 'Type: +DYN' <<<"$header"; then
+      printf 'error: HAP 内 %s 不是 arm64 ELF 动态库\n' "$lib" >&2
+      exit 1
+    fi
+    if [[ "$lib" == libubaa_flutter_bridge.so ]]; then
+      symbols=$("$ohos_native_home/llvm/bin/llvm-nm" -D --defined-only "$tmp")
+      for symbol in ubaa_bg_run_poll ubaa_bg_ack_deliveries ubaa_bg_revoke_account ubaa_bg_free_string; do
+        if ! grep -Eq " T ${symbol}$" <<<"$symbols"; then
+          printf 'error: Rust Bridge 缺少后台通知导出符号 %s\n' "$symbol" >&2
+          exit 1
+        fi
+      done
+    else
+      dynamic=$("$readelf" -d "$tmp")
+      if grep -Eq '\(NEEDED\).*libubaa_flutter_bridge\.so' <<<"$dynamic"; then
+        printf 'error: %s 必须通过 dlopen 加载 Rust Bridge\n' "$lib" >&2
+        exit 1
+      fi
+    fi
+  done
+  rm -f -- "$tmp"
+  printf 'OHOS HAP 通过 arm64 Rust 与后台通知 N-API 动态库检查：%s\n' "$hap_path"
 }
 
 "$repo_root/scripts/check/flutter-toolchains.sh" ohos

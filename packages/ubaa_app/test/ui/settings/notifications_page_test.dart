@@ -216,6 +216,45 @@ void main() {
     );
   });
 
+  // 官方 SDK 无 ohos 枚举，鸿蒙 SDK 同时运行正反两组平台用例。
+  for (final platform in TargetPlatform.values.where(
+    (p) => p.name == 'ohos' || p == TargetPlatform.android,
+  )) {
+    testWidgets('仅鸿蒙后台轮询可用时说明系统调度间隔 ${platform.name}', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      try {
+        final state = ValueNotifier<NotificationState>(
+          const NotificationState(
+            supportedOnPlatform: true,
+            capabilities: NotificationCapabilities(
+              supported: true,
+              permissionStatus: NotificationPermissionStatus.granted,
+              canScheduleLocal: false,
+              supportsAgentReminder: false,
+              supportsBackgroundPoll: true,
+            ),
+          ),
+        );
+        addTearDown(state.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: NotificationsSettingsPage(access: _fakeAccess(state)),
+          ),
+        );
+        await tester.scrollUntilVisible(find.text('后台动态推送'), 200);
+        final notice = find.textContaining('活跃应用 ≥2 小时、常用 ≥4 小时、普通 ≥24 小时');
+        expect(notice, platform.name == 'ohos' ? findsOneWidget : findsNothing);
+        state.value = state.value.copyWith(
+          capabilities: NotificationCapabilities.unsupported,
+        );
+        await tester.pumpAndSettle();
+        expect(notice, findsNothing);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
+
   testWidgets('supportsBackgroundPoll=false 时后台推送开关禁用并显示即将支持提示', (
     tester,
   ) async {
@@ -473,7 +512,7 @@ void main() {
         ),
       );
 
-      // 2. OHOS no-ACL CalendarKit fallback / dark mode state (real Phase 5 matrix: supportsBackgroundPoll=false)
+      // 2. OHOS no-ACL CalendarKit fallback / dark mode state (background polling disabled)
       await capture(
         'notifications_settings_ohos_dark.png',
         UbaaTheme.dark(),

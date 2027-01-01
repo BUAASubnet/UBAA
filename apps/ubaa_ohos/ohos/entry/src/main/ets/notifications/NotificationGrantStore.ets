@@ -14,9 +14,9 @@ const envelopeOverhead: number = 64;
 const chunkSize: number = 16 * 1024;
 const limit: number = 1 * 1024 * 1024;
 
-function validateAccountId(accountId: string): void {
+export function validateAccountId(accountId: string): void {
   if (typeof accountId !== 'string' ||
-      accountId.trim().length === 0 ||
+      accountId.trim().length === 0 || accountId === '.' || accountId === '..' ||
       accountId.length > 128 ||
       accountId.includes(':') ||
       accountId.includes('/') ||
@@ -231,7 +231,7 @@ async function removeFile(filePath: string): Promise<void> {
     });
 }
 
-async function writeFileBytes(filePath: string, data: Uint8Array): Promise<void> {
+export async function writeFileBytes(filePath: string, data: Uint8Array): Promise<void> {
   const temporary = `${filePath}.tmp`;
   const buffer = exactBuffer(data);
   try {
@@ -252,6 +252,34 @@ async function writeFileBytes(filePath: string, data: Uint8Array): Promise<void>
   }
 }
 
+export interface GrantSnapshot {
+  plaintext: Uint8Array;
+  sealedSha256Hex: string;
+}
+
+function sha256Hex(bytes: Uint8Array): string {
+  const md = cryptoFramework.createMd('SHA256');
+  md.updateSync({ data: bytes });
+  let hex = '';
+  for (const byte of md.digestSync().data) hex += byte.toString(16).padStart(2, '0');
+  return hex;
+}
+
+export async function withNotificationLock<T>(lockPath: string, operation: () => Promise<T>): Promise<T> {
+  ensureParentDir(lockPath);
+  const lock = fileIo.openSync(lockPath, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE);
+  try {
+    await lock.lock(true);
+    try {
+      return await operation();
+    } finally {
+      lock.unlock();
+    }
+  } finally {
+    fileIo.closeSync(lock);
+  }
+}
+
 /**
  * 后台通知授权包硬件密封存储（专供 `<config_dir>/accounts/<id>/notification-grant.enc`，
  * 与桌面卡片及 ArkData Preferences 完全解耦）。
@@ -267,26 +295,9 @@ export class NotificationGrantStore {
   ): Promise<T> {
     const result = NotificationGrantStore.pending.then(async (): Promise<T> => {
       const dir = parentDir(filePath);
-      if (createDir) {
-        ensureParentDir(filePath);
-      } else if (dir.length > 0 && !fileIo.accessSync(dir)) {
-        return await operation();
-      }
+      if (!createDir && dir.length > 0 && !fileIo.accessSync(dir)) return await operation();
       const lockPath = dir.length > 0 ? `${dir}/.notification-grant.lock` : '.notification-grant.lock';
-      const lock = fileIo.openSync(
-        lockPath,
-        fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE,
-      );
-      try {
-        await lock.lock(true);
-        try {
-          return await operation();
-        } finally {
-          lock.unlock();
-        }
-      } finally {
-        fileIo.closeSync(lock);
-      }
+      return await withNotificationLock<T>(lockPath, operation);
     });
     NotificationGrantStore.pending = result.then(() => {}, () => {});
     return result;
@@ -309,13 +320,24 @@ export class NotificationGrantStore {
       const sealed = await runSession(alias, encryptProperties(nonce, aad), payload);
       const envelope = concat([new Uint8Array([versionByte]), nonce, sealed]);
       await writeFileBytes(filePath, envelope);
+    }).finally((): void => { payload.fill(0); });
+  }
+
+  public async read(accountId: string, filePath: string): Promise<Uint8Array | null> {
+    return (await this.readWithSha256(accountId, filePath))?.plaintext ?? null;
+  }
+
+  public readSealedSha256Hex(filePath: string): Promise<string | null> {
+    return this.serial<string | null>(filePath, false, async (): Promise<string | null> => {
+      const bytes = await readFileBytes(filePath);
+      return bytes === undefined ? null : sha256Hex(bytes);
     });
   }
 
-  public read(accountId: string, filePath: string): Promise<Uint8Array | null> {
+  public readWithSha256(accountId: string, filePath: string): Promise<GrantSnapshot | null> {
     const alias = grantKeyAlias(accountId);
     const aad = grantAad(accountId);
-    return this.serial<Uint8Array | null>(filePath, false, async (): Promise<Uint8Array | null> => {
+    return this.serial<GrantSnapshot | null>(filePath, false, async (): Promise<GrantSnapshot | null> => {
       const bytes = await readFileBytes(filePath);
       if (bytes === undefined) return null;
       if (!(await hasKey(alias))) return null;
@@ -328,7 +350,9 @@ export class NotificationGrantStore {
       const payload = bytes.slice(1 + nonceSize);
       const tag = payload.slice(payload.byteLength - tagSize);
       const ciphertext = payload.slice(0, payload.byteLength - tagSize);
-      return await runSession(alias, decryptProperties(nonce, aad, tag), ciphertext);
+      const digest = sha256Hex(bytes);
+      const plaintext = await runSession(alias, decryptProperties(nonce, aad, tag), ciphertext);
+      return { plaintext: plaintext, sealedSha256Hex: digest };
     });
   }
 

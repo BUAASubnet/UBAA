@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
@@ -319,6 +320,19 @@ class _NotificationsBody extends StatelessWidget {
 
         const SizedBox(height: 16),
         const UiSectionTitle('后台动态推送'),
+        if (caps.supportsBackgroundPoll &&
+            defaultTargetPlatform.name == 'ohos') ...[
+          const _StatusBanner(
+            key: ValueKey('notifications-ohos-delay-banner'),
+            icon: Icons.schedule_outlined,
+            title: '动态推送可能延迟',
+            message:
+                '鸿蒙系统根据省电策略和应用使用频率安排后台任务。'
+                '检查间隔为活跃应用 ≥2 小时、常用 ≥4 小时、普通 ≥24 小时。',
+            tone: _BannerTone.info,
+          ),
+          const SizedBox(height: 12),
+        ],
         if (_canEdit && !caps.supportsBackgroundPoll) ...[
           const _StatusBanner(
             key: ValueKey('notifications-background-upcoming-banner'),

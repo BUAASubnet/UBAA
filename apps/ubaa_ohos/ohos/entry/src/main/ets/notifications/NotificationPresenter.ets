@@ -75,7 +75,7 @@ export class NotificationPresenter {
     caps.set('permissionStatus', enabled ? 'granted' : (this.denied ? 'denied' : 'notDetermined'));
     caps.set('canScheduleLocal', agent);
     caps.set('supportsAgentReminder', agent);
-    caps.set('supportsBackgroundPoll', false);
+    caps.set('supportsBackgroundPoll', true);
     return caps;
   }
 
@@ -90,7 +90,7 @@ export class NotificationPresenter {
     return !this.denied;
   }
 
-  async showImmediate(item: Map<string, Object>): Promise<void> {
+  async showImmediate(item: Map<string, Object>, canPublish?: () => Promise<boolean>): Promise<void> {
     const id = text(item, 'id');
     const slotType = slotTypeForChannel(item);
     const hide = item.get('hideDetailsOnLockScreen') === true;
@@ -119,6 +119,8 @@ export class NotificationPresenter {
         },
       },
     };
+    // 创建 WantAgent 时系统可能已停止任务，或前台已撤销授权。
+    if (canPublish && !(await canPublish())) throw new Error('后台通知已取消');
     await notificationManager.publish(request);
   }
 

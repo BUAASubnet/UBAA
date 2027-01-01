@@ -105,6 +105,16 @@ if [[ -x "$ohos_native_home/llvm/bin/llvm-ar" ]]; then
 else
   fail "OHOS llvm-ar 不存在：$ohos_native_home/llvm/bin/llvm-ar"
 fi
+if [[ -x "$ohos_native_home/llvm/bin/llvm-readelf" ]]; then
+  pass "OHOS llvm-readelf 可用"
+else
+  fail "OHOS llvm-readelf 不存在：$ohos_native_home/llvm/bin/llvm-readelf"
+fi
+if [[ -x "$ohos_native_home/llvm/bin/llvm-nm" ]]; then
+  pass "OHOS llvm-nm 可用"
+else
+  fail "OHOS llvm-nm 不存在：$ohos_native_home/llvm/bin/llvm-nm"
+fi
 if [[ -d "$ohos_native_home/sysroot" ]]; then
   pass "OHOS sysroot 可用"
 else
