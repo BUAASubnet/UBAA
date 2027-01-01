@@ -441,3 +441,5 @@ impl HttpTransport for FakeBhpanTransport {
         Ok(HttpResponse::new(step.status, request.url, vec![]))
     }
 }
+
+pub use crate::facade::bhpan::bind_sync_fixture;

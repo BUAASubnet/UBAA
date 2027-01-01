@@ -47,3 +47,12 @@ impl UbaaClient {
         Ok(remote::upload_immutable_object(self, &folder.docid, name, bytes).await?)
     }
 }
+
+impl UbaaClient {
+    /// 按分块引用下载指定版本，沿用同步对象的内存上限。
+    /// # Errors
+    /// 文件过大、版本失效或传输失败。
+    pub async fn download_sync_object(&self, docid: &str, rev: &str) -> Result<Vec<u8>> {
+        Ok(remote::download_object(self, docid, rev, super::MAX_SYNC_MEMORY_BYTES).await?)
+    }
+}

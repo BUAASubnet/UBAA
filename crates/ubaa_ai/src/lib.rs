@@ -1,6 +1,10 @@
 //! 个人模型服务。与学校客户端分开创建，不共享凭据、路由和重试策略。
 pub mod agent;
 mod history;
+pub use history::{
+    AiSyncError, History as HistoryStore, fetch_ai_conversation_chunks, sync_ai_history,
+    sync_ai_memories,
+};
 mod privacy;
 pub mod probe;
 pub mod provider;

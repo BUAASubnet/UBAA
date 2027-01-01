@@ -297,18 +297,17 @@ impl SyncStore {
         retain_own: bool,
     ) -> CacheResult<MergeOutcome> {
         self.access(true, true, |tx| {
-            let FolderCursor { docid, dir_rev } = folder_cursor;
-            if !retain_own {
-                tx.execute("UPDATE sync_domains SET own_docid=NULL,own_rev=NULL WHERE domain=?1", [domain.slug()])?;
-                tx.execute("DELETE FROM sync_remote_cursors WHERE domain=?1 AND device_id=(SELECT device_id FROM sync_meta)", [domain.slug()])?;
-            }
+            save_folder(tx, domain, folder_cursor, stray_count, now_ms, retain_own)?;
             let theme = theme_enabled(tx)?;
             let mut versions = BTreeMap::new();
             for (cursor, doc) in remote_docs {
                 doc.validate(domain, cursor.device_id)?;
                 for (key, v) in doc.entries {
                     let values = versions.entry(key).or_insert_with(BTreeMap::new);
-                    if values.get(&v.version()).is_some_and(|prev| prev != &v.value) {
+                    if values
+                        .get(&v.version())
+                        .is_some_and(|prev| prev != &v.value)
+                    {
                         return Err(CacheError::Corrupt);
                     }
                     values.insert(v.version(), v.value);
@@ -334,14 +333,53 @@ impl SyncStore {
                 put(tx, domain, &key, value.as_ref(), *version, false)?;
                 changed_count += 1;
             }
-            tx.execute(
-                "UPDATE sync_domains SET folder_docid=?2,last_dir_rev=?3,last_synced_at=?4,stray_count=?5 WHERE domain=?1",
-                params![domain.slug(), docid, dir_rev, now_ms, stray_count],
-            )?;
             Ok(MergeOutcome {
                 changed_count,
                 pending_count: pending_count(tx, domain)?,
             })
+        })
+    }
+}
+
+fn save_folder(
+    tx: &Transaction<'_>,
+    domain: SyncDomain,
+    folder_cursor: FolderCursor,
+    stray_count: u32,
+    now_ms: i64,
+    retain_own: bool,
+) -> CacheResult<()> {
+    let FolderCursor { docid, dir_rev } = folder_cursor;
+    if !retain_own {
+        tx.execute(
+            "UPDATE sync_domains SET own_docid=NULL,own_rev=NULL WHERE domain=?1",
+            [domain.slug()],
+        )?;
+        tx.execute("DELETE FROM sync_remote_cursors WHERE domain=?1 AND device_id=(SELECT device_id FROM sync_meta)", [domain.slug()])?;
+    }
+    tx.execute(
+                "UPDATE sync_domains SET folder_docid=?2,last_dir_rev=?3,last_synced_at=?4,stray_count=?5 WHERE domain=?1",
+                params![domain.slug(), docid, dir_rev, now_ms, stray_count],
+            )?;
+    Ok(())
+}
+
+impl SyncStore {
+    pub(crate) fn confirm_listing(
+        &self,
+        domain: SyncDomain,
+        folder: FolderCursor,
+        strays: u32,
+        now: i64,
+        retain_own: bool,
+        cursors: impl Iterator<Item = RemoteCursor>,
+    ) -> CacheResult<()> {
+        self.access(true, true, |tx| {
+            save_folder(tx, domain, folder, strays, now, retain_own)?;
+            for cursor in cursors {
+                save_cursor(tx, domain, &cursor)?;
+            }
+            Ok(())
         })
     }
 }

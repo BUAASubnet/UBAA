@@ -27,6 +27,25 @@ where
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
         (self.0)(request)
     }
+    async fn upload(
+        &self,
+        request: HttpRequest,
+        body: Option<super::HttpFileRange>,
+        observer: Arc<dyn super::HttpTransferObserver>,
+    ) -> Result<HttpResponse> {
+        assert!(body.is_none());
+        observer.check()?;
+        self.execute(request).await
+    }
+    async fn download_signed_bytes(
+        &self,
+        request: HttpRequest,
+        limit: usize,
+    ) -> Result<HttpResponse> {
+        let response = self.execute(request).await?;
+        assert!(response.body.len() <= limit);
+        Ok(response)
+    }
 }
 
 #[derive(Clone, Copy)]

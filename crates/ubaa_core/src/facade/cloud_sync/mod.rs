@@ -1,4 +1,6 @@
 //! 每次推送先核对未决回执，再拉取，最多发起一次文件上传。
+mod external;
+pub use external::EncryptedStateSync;
 mod presence;
 mod schedules;
 mod secrets;
@@ -240,10 +242,17 @@ impl<'a> Job<'a> {
         Ok(())
     }
     fn limit(&self) -> usize {
-        if self.domain == SyncDomain::ImportedSchedules {
-            8 * 1024 * 1024
+        match self.domain {
+            SyncDomain::ImportedSchedules => 8 * 1024 * 1024,
+            SyncDomain::AiHistory => 4 * 1024 * 1024,
+            _ => 2 * 1024 * 1024,
+        }
+    }
+    fn path(&self) -> &'static [&'static str] {
+        if self.domain == SyncDomain::AiHistory {
+            INDEX_PATH
         } else {
-            2 * 1024 * 1024
+            STATE_PATH
         }
     }
     fn purpose(&self) -> KeyPurpose {
@@ -323,14 +332,35 @@ impl<'a> Job<'a> {
         )?;
         Ok(verified)
     }
+    async fn list_state_objects(
+        &self,
+        folder: &FolderCursor,
+    ) -> Result<(Vec<ListedSyncObject>, u32)> {
+        let (mut objects, mut strays) = self
+            .client
+            .list_sync_objects(folder, self.domain.prefix())
+            .await?;
+        objects.retain(|o| {
+            let valid = o.name == self.filename(o.device_id);
+            if !valid {
+                strays = strays.saturating_add(1);
+            }
+            valid
+        });
+        Ok((objects, strays))
+    }
     async fn listing(&self, force: bool) -> Result<Listing> {
         let domain = self.domain;
-        let cached = if self.store.pending(domain)?.is_none() {
-            self.store.folder_cursor(domain)?
-        } else {
+        let pending = self.store.pending(domain)?.is_some();
+        let cached = if pending {
             None
+        } else {
+            self.store.folder_cursor(domain)?
         };
-        let location = remote::locate_folder_fast(self.client, STATE_PATH, cached.as_ref()).await?;
+        let location = self
+            .client
+            .locate_sync_folder(self.path(), cached.as_ref())
+            .await?;
         self.check()?;
         let folder = match location {
             FolderLocation::Unchanged => {
@@ -347,20 +377,16 @@ impl<'a> Job<'a> {
             }
             FolderLocation::Found(f) => f,
         };
-        let (mut objects, mut strays) =
-            remote::list_domain_objects(self.client, &folder.docid, domain.prefix()).await?;
-        objects.retain(|o| {
-            let valid = o.name == self.filename(o.device_id);
-            if !valid {
-                strays = strays.saturating_add(1);
-            }
-            valid
-        });
+        let (objects, strays) = self.list_state_objects(&folder).await?;
         self.check()?;
         let device = self.store.device_id()?;
         let own = objects.iter().find(|o| o.device_id == device);
         let mut verified = self.reconcile(own, force).await?;
-        let cursors = self.store.remote_cursors(domain)?;
+        let mut cursors = self.store.remote_cursors(domain)?;
+        // 外部库单独确认本机修改。核对未决写入后，交还已发布的快照供其逐条比对。
+        if pending && matches!(domain, SyncDomain::AiMemory | SyncDomain::AiHistory) {
+            cursors.remove(&device);
+        }
         let mut docs = Vec::new();
         for item in &objects {
             if cursors
@@ -453,14 +479,18 @@ impl<'a> Job<'a> {
         doc: &KvSyncDocument,
         secrets: Option<&secrets::SecretDocument>,
     ) -> crate::cache::CacheResult<Vec<u8>> {
-        let Some((vault, key, rvk)) = self.vault else {
+        if self.vault.is_none() {
             return doc.encode();
-        };
+        }
         let json = Zeroizing::new(if let Some(s) = secrets {
             s.encode(doc)?
         } else {
             serde_json::to_vec(doc).map_err(|_| CacheError::Corrupt)?
         });
+        self.encode_payload(doc.publisher, &json)
+    }
+    fn encode_payload(&self, publisher: Uuid, json: &[u8]) -> crate::cache::CacheResult<Vec<u8>> {
+        let (vault, key, rvk) = self.vault.ok_or(CacheError::Corrupt)?;
         if json.len() > self.limit() {
             return Err(CacheError::Capacity);
         }
@@ -470,9 +500,9 @@ impl<'a> Job<'a> {
             vault,
             key,
             self.domain.slug(),
-            doc.publisher,
-            &self.filename(doc.publisher),
-            &json,
+            publisher,
+            &self.filename(publisher),
+            json,
         )
         .map_err(|_| CacheError::Unavailable)?;
         if bytes.len() >= MAX_SYNC_MEMORY_BYTES {
@@ -486,18 +516,30 @@ impl<'a> Job<'a> {
         force: bool,
         secrets: Option<&secrets::SecretDocument>,
     ) -> Result<Option<RemoteCursor>> {
+        self.publish_with(listing, force, force || secrets.is_some(), |doc| {
+            self.encode(doc, secrets)
+        })
+        .await
+    }
+    async fn publish_with(
+        &self,
+        listing: &Listing,
+        force: bool,
+        republish: bool,
+        encode: impl FnOnce(&KvSyncDocument) -> crate::cache::CacheResult<Vec<u8>>,
+    ) -> Result<Option<RemoteCursor>> {
         self.check()?;
         let folder = match &listing.folder {
             Some(f) => f.clone(),
-            None => remote::ensure_folder_path(self.client, STATE_PATH).await?,
+            None => self.client.ensure_sync_folder(self.path()).await?,
         };
         self.check()?;
         let Some(p) = self.store.prepare_state(
             self.domain,
             self.now,
-            force || secrets.is_some(),
+            republish,
             listing.changed.then_some(&listing.own),
-            |doc| self.encode(doc, secrets),
+            encode,
         )?
         else {
             return Ok(None);
@@ -544,7 +586,10 @@ impl<'a> Job<'a> {
             Err(SyncRemoteError::VersionConflict) => {
                 self.store.clear_pending(self.domain)?;
                 self.store.invalidate_directory_revision(self.domain)?;
-                if self.domain != SyncDomain::SecretsVault {
+                if matches!(
+                    self.domain,
+                    PREF | SyncDomain::PrivatePreferences | SyncDomain::ImportedSchedules
+                ) {
                     self.pull_kv(false).await?;
                 }
                 Err(CloudSyncError::Conflict)

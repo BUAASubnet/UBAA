@@ -705,3 +705,18 @@ fn is_bhpan_token_rejected(error: &UbaaError) -> bool {
     error.code == crate::error::ErrorCode::PermissionDenied
         && error.kind == crate::error::ErrorKind::Authentication
 }
+
+#[cfg(any(test, feature = "test-support"))]
+/// 为跨包测试绑定合成会话，所有请求仍走注入的测试传输。
+/// # Errors
+/// 测试会话初始化失败。
+pub fn bind_sync_fixture(client: &UbaaClient, guard: crate::facade::AccountFence) -> Result<()> {
+    client
+        .runtime_for(crate::facade::ConnectionMode::Direct)
+        .refresh_authentication(&mut || {})?;
+    client.bind_account_fence(Some(guard));
+    let mut pan = client.lock_bhpan();
+    pan.binding = Some(client.bhpan_binding());
+    pan.token = Some(SecretValue::new("personal-fixture"));
+    Ok(())
+}
