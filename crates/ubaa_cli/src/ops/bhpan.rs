@@ -5,11 +5,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Arc};
 use ubaa_core::facade::{
-    BhpanCapability, BhpanDownloadPreparation, BhpanFileVersion, BhpanItem, BhpanItemKind,
-    BhpanListRange, BhpanPage, BhpanPermission, BhpanRootKind, BhpanScope, BhpanShare,
-    BhpanShareSettings, BhpanSize, BhpanVersionUploadOutcome, BhpanWriteIntent as Intent,
-    BhpanWriteReceipt, RecoveryTarget, Result, Routed, RoutedError, RoutedResult, SecretValue,
-    UbaaClient, UbaaError,
+    BhpanCapability, BhpanDownloadPreparation, BhpanDupPolicy, BhpanFileVersion, BhpanItem,
+    BhpanItemKind, BhpanListRange, BhpanPage, BhpanPermission, BhpanRootKind, BhpanScope,
+    BhpanShare, BhpanShareSettings, BhpanSize, BhpanVersionUploadOutcome,
+    BhpanWriteIntent as Intent, BhpanWriteReceipt, RecoveryTarget, Result, Routed, RoutedError,
+    RoutedResult, SecretValue, UbaaClient, UbaaError,
     bhpan::{BhpanTransfer, BhpanUploadSource},
 };
 
@@ -21,6 +21,11 @@ pub fn register(r: &mut OpRegistry) {
         bhpan.login, ["bhpan", "login"], "激活云盘会话", Auth, false, None, login;
         bhpan.capabilities, ["bhpan", "capabilities"], "查询云盘功能支持情况", LocalRead, false, None, capabilities;
         bhpan.roots, ["bhpan", "roots"], "按分类列北航云盘文档库，按名称选库", SchoolRead, false, Some(RecoveryTarget::Bhpan), roots;
+        bhpan.quota, ["bhpan","quota"], "查询个人或指定文档库的配额", SchoolRead, false, Some(RecoveryTarget::Bhpan), quota;
+        bhpan.recycle.retention, ["bhpan","recycle","retention"], "查询回收站保留天数", SchoolRead, false, Some(RecoveryTarget::Bhpan), retention;
+        bhpan.search, ["bhpan","search"], "在指定目录内按名称搜索", SchoolRead, false, Some(RecoveryTarget::Bhpan), search;
+        bhpan.revisions, ["bhpan","revisions"], "查询文件版本历史", SchoolRead, false, Some(RecoveryTarget::Bhpan), revisions;
+        bhpan.restore_revision, ["bhpan","restore-revision"], "恢复指定文件版本", SchoolWrite, true, None, restore_revision;
         bhpan.list, ["bhpan", "list"], "列云盘文件夹，检查 complete 和读取范围", SchoolRead, false, Some(RecoveryTarget::Bhpan), list;
         bhpan.stat, ["bhpan", "stat"], "查询对象信息、文件数和大小", SchoolRead, false, Some(RecoveryTarget::Bhpan), stat;
         bhpan.suggest_name, ["bhpan", "suggest-name"], "建议目录下可用的名称", SchoolRead, false, Some(RecoveryTarget::Bhpan), suggest_name;
@@ -40,7 +45,7 @@ pub fn register(r: &mut OpRegistry) {
         bhpan.share.cancel, ["bhpan", "share", "cancel"], "按完整链接取消分享", SchoolWrite, true, None, cancel;
         bhpan.share.open, ["bhpan", "share", "open"], "打开分享并查看指定路径", SchoolReadNoRetry, false, None, open;
         bhpan.share.save, ["bhpan", "share", "save"], "将分享对象保存到指定目录", SchoolWrite, false, None, save;
-        bhpan.upload, ["bhpan", "upload"], "上传本机文件到云盘或分享目录", SchoolWrite, false, None, upload;
+        bhpan.upload, ["bhpan", "upload"], "上传本机文件到云盘或分享目录，重名默认失败", SchoolWrite, true, None, upload;
         bhpan.upload_version, ["bhpan","upload-version"], "上传本机文件并返回云盘登记的版本", SchoolWrite, false, None, upload_version;
         bhpan.upload_fast, ["bhpan", "upload-fast"], "尝试秒传本机文件", SchoolWrite, false, None, upload_fast;
         bhpan.download, ["bhpan", "download"], "下载云盘或分享文件，多项打包保存", SchoolReadNoRetry, false, None, download, writes_local;
@@ -464,11 +469,205 @@ async fn delete(ctx: Context, input: Path) -> Output<Receipt> {
     })
     .await
 }
-async fn recycle_list(ctx: Context, _: Empty) -> Output<Entries> {
+#[derive(Serialize, JsonSchema)]
+struct Quota {
+    allocated: i64,
+    used: i64,
+}
+async fn quota(ctx: Context, input: Library) -> Output<Quota> {
+    let input = &input;
     read(ctx, |c| async move {
-        Entries::page(&c, c.bhpan_recycle().await?)
+        let q = if input.library.is_some() {
+            c.bhpan_doc_lib_quota(&input.root(&c).await?.handle).await?
+        } else {
+            c.bhpan_quota().await?
+        };
+        Ok(Quota {
+            allocated: q.allocated,
+            used: q.used,
+        })
     })
     .await
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Retention {
+    admincontrol: bool,
+    days: i64,
+}
+async fn retention(ctx: Context, _: Empty) -> Output<Retention> {
+    read(ctx, |c| async move {
+        let r = c.bhpan_recycle_retention().await?;
+        Ok(Retention {
+            admincontrol: r.admincontrol,
+            days: r.days,
+        })
+    })
+    .await
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Search {
+    #[serde(flatten)]
+    library: Library,
+    keyword: String,
+    #[serde(default = "slash")]
+    scope: String,
+    #[serde(default)]
+    start: usize,
+    rows: Option<usize>,
+}
+#[derive(Serialize, JsonSchema)]
+struct Hit {
+    #[serde(flatten)]
+    item: BhpanEntry,
+    parent_path: Option<String>,
+}
+#[derive(Serialize, JsonSchema)]
+struct SearchPage {
+    items: Vec<Hit>,
+    hits: u64,
+    next: serde_json::Value,
+}
+async fn search(ctx: Context, input: Search) -> Output<SearchPage> {
+    let input = &input;
+    read(ctx, |c| async move {
+        let scope = input.library.item(&c, &input.scope).await?;
+        let page = c
+            .bhpan_search(
+                &input.keyword,
+                &scope.handle,
+                input.start,
+                input.rows.unwrap_or(100),
+            )
+            .await?;
+        let items = page
+            .items
+            .into_iter()
+            .map(|h| {
+                Ok(Hit {
+                    item: entry(&c, h.item)?,
+                    parent_path: h.parent_path,
+                })
+            })
+            .collect::<Result<_>>()?;
+        Ok(SearchPage {
+            items,
+            hits: page.hits,
+            next: page.next,
+        })
+    })
+    .await
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Revision {
+    rev: String,
+    name: String,
+    size: u64,
+    modified: i64,
+    client_mtime: i64,
+    editor: serde_json::Value,
+}
+async fn revisions(ctx: Context, input: Path) -> Output<Vec<Revision>> {
+    let input = &input;
+    read(ctx, |c| async move {
+        let file = input.library.item(&c, &input.path).await?;
+        Ok(c.bhpan_file_revisions(&file.handle)
+            .await?
+            .into_iter()
+            .map(|r| Revision {
+                rev: r.rev,
+                name: r.name,
+                size: r.size,
+                modified: r.modified,
+                client_mtime: r.client_mtime,
+                editor: r.editor,
+            })
+            .collect())
+    })
+    .await
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RestoreRevision {
+    #[serde(flatten)]
+    library: Library,
+    path: String,
+    rev: String,
+}
+async fn restore_revision(ctx: Context, input: RestoreRevision) -> Output<Receipt> {
+    write(ctx, |c| async move {
+        let item = input.library.item(&c, &input.path).await?.handle;
+        Ok(Intent::RestoreRevision {
+            item,
+            rev: input.rev,
+        })
+    })
+    .await
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Pagination {
+    start: Option<usize>,
+    limit: Option<usize>,
+}
+#[derive(Serialize, JsonSchema)]
+struct RecyclePage {
+    #[serde(flatten)]
+    entries: Entries,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pagination: Option<PageInfo>,
+}
+#[derive(Serialize, JsonSchema)]
+struct PageInfo {
+    start: usize,
+    limit: usize,
+    has_more: bool,
+    server_time: Option<i64>,
+}
+async fn recycle_list(ctx: Context, input: Pagination) -> Output<RecyclePage> {
+    read(ctx, |c| async move {
+        if input.start.is_none() && input.limit.is_none() {
+            return Ok(RecyclePage {
+                entries: Entries::page(&c, c.bhpan_recycle().await?)?,
+                pagination: None,
+            });
+        }
+        let page = c
+            .bhpan_recycle_list_page(input.start.unwrap_or(0), input.limit.unwrap_or(100))
+            .await?;
+        let mut entries = Entries::new(&c, page.items, Some(BhpanListRange::Unknown))?;
+        entries.complete = page.start == 0 && !page.has_more;
+        Ok(RecyclePage {
+            entries,
+            pagination: Some(PageInfo {
+                start: page.start,
+                limit: page.limit,
+                has_more: page.has_more,
+                server_time: page.server_time,
+            }),
+        })
+    })
+    .await
+}
+#[derive(Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum RestorePolicy {
+    #[default]
+    Fail,
+    Rename,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Restore {
+    #[serde(flatten)]
+    target: Selector,
+    #[serde(default)]
+    ondup: RestorePolicy,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -476,7 +675,7 @@ struct Selector {
     /// 取回收站条目的 `locator` 或唯一名称。
     selector: String,
 }
-async fn recycle(ctx: Context, input: Selector, permanent: bool) -> Output<Receipt> {
+async fn recycle(ctx: Context, input: Selector, restore: Option<RestorePolicy>) -> Output<Receipt> {
     write(ctx, |c| async move {
         let mut matched = Vec::new();
         for item in c.bhpan_recycle().await?.items {
@@ -488,19 +687,22 @@ async fn recycle(ctx: Context, input: Selector, permanent: bool) -> Output<Recei
             }
         }
         let item = unique(matched)?;
-        Ok(if permanent {
-            Intent::DeleteForever { item }
-        } else {
-            Intent::Restore { item }
+        Ok(match restore {
+            None => Intent::DeleteForever { item },
+            Some(RestorePolicy::Fail) => Intent::Restore { item },
+            Some(RestorePolicy::Rename) => Intent::RestoreWithPolicy {
+                item,
+                policy: BhpanDupPolicy::Rename,
+            },
         })
     })
     .await
 }
-async fn restore(ctx: Context, input: Selector) -> Output<Receipt> {
-    recycle(ctx, input, false).await
+async fn restore(ctx: Context, input: Restore) -> Output<Receipt> {
+    recycle(ctx, input.target, Some(input.ondup)).await
 }
 async fn delete_forever(ctx: Context, input: Selector) -> Output<Receipt> {
-    recycle(ctx, input, true).await
+    recycle(ctx, input, None).await
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -745,6 +947,8 @@ impl Drop for Transfer {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Upload {
+    #[serde(default)]
+    ondup: UploadPolicy,
     #[serde(flatten)]
     library: Library,
     /// 以 / 开头的目标目录路径。
@@ -758,6 +962,14 @@ struct Upload {
     /// 仅配合 `share_link` 传入提取码。
     password: Option<String>,
 }
+#[derive(Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum UploadPolicy {
+    #[default]
+    Fail,
+    Rename,
+    Overwrite,
+}
 async fn upload(ctx: Context, input: Upload) -> Output<Receipt> {
     let source = BhpanUploadSource::capture(input.file)?;
     ctx.run_routed_write(|c| async move {
@@ -768,11 +980,16 @@ async fn upload(ctx: Context, input: Upload) -> Output<Receipt> {
                 .await?;
             let parent = descend(&c, root, &input.parent, false).await?;
             let transfer = Transfer::default();
-            let value = Box::pin(c.bhpan_upload_file(
+            let value = Box::pin(c.bhpan_upload_file_with_policy(
                 &parent.handle,
                 source,
                 &input.name,
                 transfer.0.clone(),
+                match input.ondup {
+                    UploadPolicy::Fail => BhpanDupPolicy::Fail,
+                    UploadPolicy::Rename => BhpanDupPolicy::Rename,
+                    UploadPolicy::Overwrite => BhpanDupPolicy::Overwrite,
+                },
             ))
             .await?;
             receipt(&c, value).await

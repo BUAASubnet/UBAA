@@ -33,6 +33,7 @@ impl Write for Capture {
 
 pub struct Cli {
     pub ctx: OperationContext,
+    pub vault: Arc<Vault>,
     _root: TestTempDir,
 }
 impl Cli {
@@ -44,7 +45,7 @@ impl Cli {
         route: Option<ConnectionMode>,
     ) -> Self {
         let root = test_temp_dir("cli_ops").unwrap();
-        let vault = Vault::memory(root.join("vault")).unwrap();
+        let vault = Arc::new(Vault::memory(root.join("vault")).unwrap());
         if route.is_some() {
             let account = "a".repeat(32);
             let state = json!({"revision":1,"canRestore":true,"owner":{"username":"fixture-user","dataId":account}});
@@ -71,7 +72,7 @@ impl Cli {
                 ))
                 .unwrap();
         }
-        let session = Session::open(root.to_path_buf(), Arc::new(vault), || true)
+        let session = Session::open(root.to_path_buf(), vault.clone(), || true)
             .await
             .unwrap();
         let ctx = OperationContext::with_factory(session, move |path| {
@@ -83,7 +84,11 @@ impl Cli {
                 TestProbe::Never,
             )?)
         });
-        Self { ctx, _root: root }
+        Self {
+            ctx,
+            vault,
+            _root: root,
+        }
     }
     pub async fn run(&self, args: &[&str], exit: i32) -> Value {
         self.input(args, b"", exit).await
@@ -111,6 +116,14 @@ impl Cli {
         assert!(err.0.lock().unwrap().is_empty());
         let bytes = out.0.lock().unwrap();
         assert!(!String::from_utf8_lossy(&bytes).contains("synthetic-only"));
+        if args.first() == Some(&"sync")
+            && let Some(key) = self
+                .vault
+                .coordinate(|tx| tx.read(&format!("sync-rvk.{}", "a".repeat(32))))
+                .unwrap()
+        {
+            assert!(!String::from_utf8_lossy(&bytes).contains(key.as_str()));
+        }
         let value: Value = serde_json::from_slice(&bytes).unwrap();
         VALIDATOR
             .get_or_init(|| {

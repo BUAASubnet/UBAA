@@ -68,6 +68,7 @@ pub struct OperationContext {
     delivery: Option<Arc<OnceLock<Session>>>,
     control: Option<CommandControl>,
     spec: Option<&'static OpSpec>,
+    pub(crate) passphrase: Option<Arc<zeroize::Zeroizing<String>>>,
     pub(crate) login_prompt: Option<Arc<Mutex<Option<crate::input::LoginPrompt>>>>,
 }
 
@@ -92,6 +93,7 @@ impl OperationContext {
             delivery: None,
             control: None,
             spec: None,
+            passphrase: None,
             login_prompt: None,
         }
     }
@@ -186,6 +188,7 @@ impl OperationContext {
                     delivery: self.delivery.clone(),
                     control: Some(control.clone()),
                     spec: Some(spec),
+                    passphrase: self.passphrase.clone(),
                     login_prompt: self.login_prompt.clone(),
                 });
                 let execute = (spec.execute)(ctx, args);

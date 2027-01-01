@@ -5,9 +5,18 @@ use super::{
     materials::{self, Key},
 };
 use std::path::Path;
-use ubaa_core::facade::{AgendaStore, CacheError, CacheKey, CacheLimits, OfflineCache, UbaaClient};
+use ubaa_core::facade::{
+    AgendaStore, CacheError, CacheKey, CacheLimits, OfflineCache, SyncStore, UbaaClient,
+};
 
 impl Snapshot {
+    fn open_sync(&self, root: &Path) -> Result<SyncStore> {
+        Ok(SyncStore::open_shared(
+            root,
+            &self.account()?.data_id,
+            self.guard.clone(),
+        )?)
+    }
     pub(super) fn open_agenda(&self, root: &Path) -> Result<AgendaStore> {
         Ok(AgendaStore::open_shared(
             root,
@@ -86,6 +95,14 @@ impl Session {
         }
         self.bound()?.open_agenda(&self.root)
     }
+    pub(crate) fn sync_store(&self) -> Result<SyncStore> {
+        if !self.can_restore() {
+            return Err(Error::Client(
+                ubaa_core::facade::UbaaError::authentication_required("请先登录"),
+            ));
+        }
+        self.bound()?.open_sync(&self.root)
+    }
     async fn key(&self) -> Result<Key> {
         self.transaction(materials::cache_key).await.map_err(|e| {
             if matches!(e, Error::Material) {
@@ -115,6 +132,9 @@ impl Session {
         if self.bound()?.existing(&self.root, "agenda")? {
             self.agenda()?.activate()?;
         }
+        if self.bound()?.existing(&self.root, "sync")? {
+            self.sync_store()?.activate()?;
+        }
         self.bind(client)?;
         self.bound()?.attach(&self.root, client, &key, true)?;
         self.ticket(client, Some(&key))?;
@@ -143,7 +163,9 @@ impl Session {
         mode: Binding,
     ) -> Result<Option<OfflineCache>> {
         self.bind(client)?;
-        self.restore_mail(client).await?;
+        if mode != Binding::Sync {
+            self.restore_mail(client).await?;
+        }
         self.bind_cache(client, mode).await
     }
 
@@ -197,8 +219,16 @@ impl super::Logout {
             return Ok(());
         };
         let agenda = self.deactivate_agenda();
+        let sync = self.deactivate_sync();
         let cache = self.deactivate_cache(client, owner.clone()).await;
-        agenda.and(cache)
+        agenda.and(sync).and(cache)
+    }
+    fn deactivate_sync(&self) -> Result<()> {
+        let root = self.session.root();
+        if self.cleanup.existing(root, "sync")? {
+            self.cleanup.open_sync(root)?.deactivate()?;
+        }
+        Ok(())
     }
     fn deactivate_agenda(&self) -> Result<()> {
         let root = self.session.root();

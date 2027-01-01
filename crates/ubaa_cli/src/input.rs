@@ -87,17 +87,45 @@ fn text(bytes: &[u8]) -> Result<Value> {
     Ok(Value::String(s.trim_end_matches(['\r', '\n']).to_owned()))
 }
 
+async fn passphrase(
+    input: Reader,
+    terminal: bool,
+    stderr: &Destination,
+) -> Result<(Reader, Zeroizing<String>)> {
+    let (input, bytes) = line(input, "", terminal, LIMIT, stderr).await?;
+    let phrase = std::str::from_utf8(&bytes)
+        .map_err(|_| OpError::invalid("同步口令必须为 UTF-8"))?
+        .trim_end_matches(['\r', '\n']);
+    if phrase.is_empty() {
+        return Err(OpError::invalid("未读取到同步口令"));
+    }
+    Ok((input, Zeroizing::new(phrase.to_owned())))
+}
+
 pub(super) async fn prepare(
     spec: &OpSpec,
     mut args: ArgMatches,
     mut input: Reader,
     terminal: bool,
     stderr: &Destination,
-) -> Result<(Value, Reader)> {
+) -> Result<(Value, Reader, Option<Zeroizing<String>>)> {
     let schema = (spec.input_schema)();
     let Some(props) = schema["properties"].as_object().filter(|p| !p.is_empty()) else {
-        return Ok((serde_json::json!({}), input));
+        return Ok((serde_json::json!({}), input, None));
     };
+    if props.contains_key("passphrase_stdin") {
+        if !args.get_flag("passphrase_stdin") {
+            return Err(OpError::invalid("请使用 --passphrase-stdin"));
+        }
+        let mut data = serde_json::json!({"passphrase_stdin": true});
+        if props.contains_key("vault_id")
+            && let Some(id) = args.remove_one::<Value>("vault_id")
+        {
+            data["vault_id"] = id;
+        }
+        let (reader, phrase) = passphrase(input, terminal, stderr).await?;
+        return Ok((data, reader, Some(phrase)));
+    }
     let login = spec.id == "auth.login";
     let username_stdin = login && args.get_flag("username-stdin");
     let password = props.contains_key("password");
@@ -130,6 +158,9 @@ pub(super) async fn prepare(
         Map::new()
     };
     for key in props.keys() {
+        if let Ok(Some(value)) = args.try_remove_one::<Value>(&format!("positional_{key}")) {
+            data.insert(key.clone(), value);
+        }
         if let Some(values) = args.remove_many::<Value>(key) {
             data.insert(key.clone(), field_value(values));
         }
@@ -157,7 +188,10 @@ pub(super) async fn prepare(
     }
     if let Some(required) = schema["required"].as_array() {
         for key in required.iter().filter_map(Value::as_str) {
-            if data.get(key).is_none_or(Value::is_null) {
+            if data
+                .get(key)
+                .is_none_or(|v| v.is_null() && !(spec.id == "sync.pref.set" && key == "value"))
+            {
                 return Err(OpError::invalid(&format!(
                     "缺少必填参数 --{}",
                     key.replace('_', "-")
@@ -165,7 +199,7 @@ pub(super) async fn prepare(
             }
         }
     }
-    Ok((Value::Object(data), input))
+    Ok((Value::Object(data), input, None))
 }
 
 pub(crate) struct LoginPrompt {

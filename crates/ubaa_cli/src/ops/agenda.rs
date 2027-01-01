@@ -15,10 +15,11 @@ use std::{
 use ubaa_core::facade::{
     AccountFence, AgendaContent, AgendaEditScope, AgendaEntry, AgendaEntryItem,
     AgendaExportOptions, AgendaItem, AgendaKind, AgendaQuery, AgendaQueryResult,
-    AgendaSourceAvailability, AgendaSourceState, AgendaSyncAction, AgendaSyncService,
-    AgendaSyncStatus, AgendaTime, AgendaTiming, CacheCompleteness, CacheScope, ConnectionMode,
-    ReadonlyFeature, Routed, SchoolAgendaKey, SchoolAgendaOverlay, UbaaError, YgdkAgendaSettings,
+    AgendaSourceAvailability, AgendaSourceState, AgendaSyncService, AgendaSyncStatus, AgendaTime,
+    AgendaTiming, CacheCompleteness, CacheScope, ConnectionMode, ReadonlyFeature, Routed,
+    SchoolAgendaKey, SchoolAgendaOverlay, UbaaError, YgdkAgendaSettings,
 };
+use ubaa_core::sync::AgendaSyncAction;
 use ubaa_tools::snapshot::free_intervals;
 use uuid::Uuid;
 
@@ -41,6 +42,9 @@ pub fn register(r: &mut OpRegistry) {
         agenda.overlay.clear, ["agenda", "overlay", "clear"], "清除学校事项的本机覆盖值", LocalWrite, true, None, overlay_clear;
         agenda.clear, ["agenda", "clear"], "清除全部本机日程和覆盖值，包括未同步记录", LocalWrite, true, None, clear;
         agenda.export, ["agenda", "export"], "导出 ICS 文件或文本，学校缓存不支持限定来源", LocalWrite, false, None, export;
+        agenda.sync.disable, ["agenda","sync","disable"], "停用日程自动同步并保留本机数据", LocalWrite, false, None, disable;
+        agenda.sync.force_republish, ["agenda","sync","force-republish"], "重新发布待核对的日程快照", SchoolWrite, true, None, force_republish;
+        agenda.sync.discard_pending, ["agenda","sync","discard-pending"], "丢弃已清空正文的待核对日程记录", LocalWrite, true, None, discard_pending;
         agenda.sync.pull, ["agenda", "sync", "pull"], "从云盘拉取日程并合并到本机", SchoolWrite, false, None, pull;
         agenda.sync.push, ["agenda", "sync", "push"], "向云盘推送日程，云端已变化时先拉取合并", SchoolWrite, true, None, push;
         agenda.sync.create, ["agenda", "sync", "create"], "在云盘创建日程同步文件", SchoolWrite, true, None, sync_create;
@@ -772,7 +776,7 @@ struct SyncResult {
 }
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-enum Status {
+pub(super) enum Status {
     UpToDate,
     Pending,
     NeedsCreation,
@@ -784,15 +788,44 @@ enum Status {
 }
 async fn sync(ctx: Context, action: AgendaSyncAction) -> Output<SyncResult> {
     let bound = ctx.bind_online(Binding::Sync).await?;
-    let username = bound
-        .session
-        .username()
-        .ok_or_else(|| OpError::stale("无法核对日程账号"))?;
-    let store = bound.session.agenda()?;
-    let route = Box::pin(bound.client.verify_bhpan_owner(username)).await?;
-    let mut service = AgendaSyncService::new(store, bound.session.root().join("agenda_sync"));
-    let report = Box::pin(service.run(&bound.client, action, now()?)).await?;
-    let (status, error) = match report.status {
+    let route = if action == AgendaSyncAction::DiscardClearedPending {
+        None
+    } else {
+        let username = bound
+            .session
+            .username()
+            .ok_or_else(|| OpError::stale("无法核对日程账号"))?;
+        Some(Box::pin(bound.client.verify_bhpan_owner(username)).await?)
+    };
+    let report = run_sync(&bound, action).await?;
+    let (status, error) = sync_result(report.status);
+    let data = SyncResult {
+        status,
+        pending_count: report.pending_count,
+        changed_count: report.changed_count,
+    };
+    let mut output = match route {
+        Some(route) => OpSuccess::from(Routed {
+            resolution: route.resolution,
+            data,
+        }),
+        None => OpSuccess::new(data),
+    };
+    output.partial_error = error;
+    Ok(output)
+}
+pub(super) async fn run_sync(
+    bound: &super::BoundClient,
+    action: AgendaSyncAction,
+) -> Result<ubaa_core::facade::AgendaSyncReport, OpError> {
+    let mut service = AgendaSyncService::new(
+        bound.session.agenda()?,
+        bound.session.root().join("agenda_sync"),
+    );
+    Ok(Box::pin(service.run(&bound.client, action, now()?)).await?)
+}
+pub(super) fn sync_result(status: AgendaSyncStatus) -> (Status, Option<OpError>) {
+    match status {
         AgendaSyncStatus::UpToDate => (Status::UpToDate, None),
         AgendaSyncStatus::Pending => (Status::Pending, None),
         AgendaSyncStatus::NeedsCreation => (
@@ -816,17 +849,17 @@ async fn sync(ctx: Context, action: AgendaSyncAction) -> Output<SyncResult> {
             Status::OutcomeUnknown,
             Some(UbaaError::outcome_unknown("云端提交结果未知，请先拉取核对").into()),
         ),
-    };
-    let mut output = OpSuccess::from(Routed {
-        resolution: route.resolution,
-        data: SyncResult {
-            status,
-            pending_count: report.pending_count,
-            changed_count: report.changed_count,
-        },
-    });
-    output.partial_error = error;
-    Ok(output)
+    }
+}
+async fn disable(ctx: Context, _: Empty) -> Output<()> {
+    super::sync::set_agenda(&ctx.session().await?, false)?;
+    Ok(OpSuccess::new(()))
+}
+async fn force_republish(ctx: Context, _: Empty) -> Output<SyncResult> {
+    sync(ctx, AgendaSyncAction::ForceRepublish).await
+}
+async fn discard_pending(ctx: Context, _: Empty) -> Output<SyncResult> {
+    sync(ctx, AgendaSyncAction::DiscardClearedPending).await
 }
 async fn pull(ctx: Context, _: Empty) -> Output<SyncResult> {
     sync(ctx, AgendaSyncAction::Pull).await

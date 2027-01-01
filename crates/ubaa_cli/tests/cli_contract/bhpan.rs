@@ -38,7 +38,28 @@ impl HttpTransport for Drive {
         if req.url.contains("sso.buaa.edu.cn") {
             return LoginTransport::default().execute(req).await;
         }
-        let value = if req.url.ends_with("/file/osdownload")
+        let body = || serde_json::from_slice::<Value>(&req.body).unwrap();
+        let value = if req.url.ends_with("/quota/user") {
+            json!({"allocated":100,"used":11})
+        } else if req.url.contains("/quota/doc-lib/") {
+            json!({"allocated":80,"used":9})
+        } else if req.url.ends_with("/recycle/getretentiondays") {
+            json!({"admincontrol":true,"days":-1})
+        } else if req.url.ends_with("/recycle/restore") {
+            assert_eq!(body()["ondup"], 2);
+            json!({"docid":"restored"})
+        } else if req.url.ends_with("/file-search") {
+            assert_eq!(body()["range"], json!(["gns://fixture/docs/*"]));
+            assert_eq!(body()["keyword"], "note");
+            assert_eq!(body()["start"], 2);
+            assert_eq!(body()["rows"], 1);
+            json!({"files":[{"doc_id":"f","basename":"note","extension":".txt","parent_path":"root","size":3,"created_at":1_000_000,"modified_at":2_000_000}],"hits":3,"next":false})
+        } else if req.url.ends_with("/file/revisions") {
+            json!([{"rev":"r","name":"notes.txt","size":3,"modified":123,"client_mtime":121,"editor":"fixture"}])
+        } else if req.url.ends_with("/file/restorerevision") {
+            assert_eq!(body(), json!({"docid":"gns://fixture/file","rev":"r"}));
+            json!({})
+        } else if req.url.ends_with("/file/osdownload")
             && serde_json::from_slice::<Value>(&req.body).unwrap()["rev"] == "base-r"
         {
             json!({
@@ -49,6 +70,9 @@ impl HttpTransport for Drive {
             })
         } else if req.url.ends_with("/sub_objects?limit=1000") {
             json!({"dirs":[],"files":[],"next_marker":""})
+        } else if req.url.ends_with("/dir/attribute") {
+            assert_eq!(body()["docid"], "gns://fixture/target");
+            json!({"id":"gns://fixture/target","name":"agenda_snapshots","rev":"d","modified":1,"modified_at":"2026-11-05T01:00:00Z"})
         } else if req.url.ends_with("/dir/create") {
             self.folders_created.fetch_add(1, SeqCst);
             let name = serde_json::from_slice::<Value>(&req.body).unwrap()["name"].clone();
@@ -94,6 +118,10 @@ impl HttpTransport for Drive {
         source: Option<HttpFileRange>,
         observer: Arc<dyn HttpTransferObserver>,
     ) -> core::Result<HttpResponse> {
+        if source.is_none() && self.folders_created.load(SeqCst) > 0 {
+            assert_ne!(req.body.len(), 0);
+            return Ok(HttpResponse::new(200, req.url, vec![]));
+        }
         self.transport.upload(req, source, observer).await
     }
     async fn download(
@@ -234,4 +262,103 @@ async fn 删除发送后取消保留结果未知且不重发() {
     assert_eq!(result["error"]["code"], "outcome_unknown");
     assert_eq!(result["error"]["outcomeUnknown"], true);
     assert_eq!(result["error"]["retryable"], false);
+}
+
+#[tokio::test]
+async fn 配额分页回收搜索与版本恢复() {
+    let drive = Drive::default();
+    let cli = Cli::new(drive.clone()).await;
+    assert_eq!(cli.run(&["bhpan", "quota"], 0).await["data"]["used"], 11);
+    assert_eq!(
+        cli.run(&["bhpan", "quota", "--library", "root"], 0).await["data"]["allocated"],
+        80
+    );
+    assert_eq!(
+        cli.run(&["bhpan", "recycle", "retention"], 0).await["data"]["days"],
+        -1
+    );
+    let default = cli.run(&["bhpan", "recycle", "list"], 0).await;
+    assert!(default["data"].get("has_more").is_none());
+    let page = cli
+        .run(
+            &["bhpan", "recycle", "list", "--start", "4", "--limit", "2"],
+            0,
+        )
+        .await;
+    assert_eq!(page["data"]["has_more"], true);
+    assert_eq!(page["data"]["start"], 4);
+    cli.run(
+        &[
+            "bhpan",
+            "recycle",
+            "restore",
+            "--selector",
+            "notes.txt",
+            "--ondup",
+            "rename",
+        ],
+        0,
+    )
+    .await;
+    cli.run(
+        &[
+            "bhpan",
+            "recycle",
+            "restore",
+            "--selector",
+            "notes.txt",
+            "--ondup",
+            "overwrite",
+        ],
+        2,
+    )
+    .await;
+    let hits = cli
+        .run(
+            &[
+                "bhpan", "search", "note", "--scope", "/docs", "--start", "2", "--rows", "1",
+            ],
+            0,
+        )
+        .await;
+    assert_eq!(hits["data"]["items"][0]["name"], "note.txt");
+    assert_eq!(hits["data"]["next"], false);
+    assert!(!hits.to_string().contains("handle"));
+    let revisions = cli.run(&["bhpan", "revisions", "/notes.txt"], 0).await;
+    assert_eq!(revisions["data"][0]["rev"], "r");
+    cli.run(
+        &["bhpan", "restore-revision", "/notes.txt", "--rev", "r"],
+        0,
+    )
+    .await;
+    let file = cli.ctx.root().join("notes.txt");
+    std::fs::write(&file, b"hello").unwrap();
+    for (name, policy) in [("rename", 2), ("overwrite", 3)] {
+        cli.run(
+            &[
+                "bhpan",
+                "upload",
+                "--file",
+                file.to_str().unwrap(),
+                "--parent",
+                "/",
+                "--name",
+                "notes.txt",
+                "--ondup",
+                name,
+            ],
+            0,
+        )
+        .await;
+        let calls = drive.transport.calls.lock().unwrap();
+        let request = calls
+            .iter()
+            .rev()
+            .find(|r| r.url.ends_with("/osbeginupload"))
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&request.body).unwrap()["ondup"],
+            policy
+        );
+    }
 }

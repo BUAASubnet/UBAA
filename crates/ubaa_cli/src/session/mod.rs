@@ -5,6 +5,7 @@ mod materials;
 mod paths;
 mod recovery;
 mod state;
+mod sync;
 #[cfg(test)]
 mod tests;
 
@@ -304,6 +305,8 @@ impl Session {
             .transaction(|tx, index| {
                 let owner = index.owner.clone();
                 if let Some(owner) = &owner {
+                    tx.delete(&format!("sync-rvk.{}", owner.data_id))?;
+                    tx.delete(&format!("sync-ai-keys.{}", owner.data_id))?;
                     tx.delete(&format!("mail-credential.{}", owner.data_id))?;
                 }
                 index.revoke()?;

@@ -231,6 +231,7 @@ pub mod campus_life;
 pub mod cloud_print;
 pub mod community;
 pub mod mail;
+pub mod sync;
 #[cfg(test)]
 mod tests;
 pub mod venues;
@@ -252,6 +253,7 @@ pub fn catalog() -> &'static [OpSpec] {
             bhpan::register,
             cloud_print::register,
             agenda::register,
+            sync::register,
         ] {
             register(&mut ops);
         }

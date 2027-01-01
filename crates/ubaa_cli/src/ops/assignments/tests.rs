@@ -124,7 +124,7 @@ async fn 考勤查询注册为只读工具且参数符合架构() {
         while let Some((_, sub)) = args.remove_subcommand() {
             args = sub;
         }
-        let (parsed, _) = crate::input::prepare(
+        let (parsed, ..) = crate::input::prepare(
             spec,
             args,
             Box::new(std::io::empty()),

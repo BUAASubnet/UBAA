@@ -197,8 +197,10 @@ pub(super) async fn run_once<F: Future<Output = Init>>(
         Action::Operation(spec, args) => {
             let started = Instant::now();
             let prepare = async {
-                let (data, reader) = input::prepare(spec, args, input, terminal, &stderr).await?;
+                let (data, reader, passphrase) =
+                    input::prepare(spec, args, input, terminal, &stderr).await?;
                 let mut ctx = open(root.clone()).await?;
+                ctx.passphrase = passphrase.map(Arc::new);
                 if interactive && spec.id == "auth.login" {
                     ctx.login_prompt =
                         Some(Arc::new(std::sync::Mutex::new(Some(input::LoginPrompt {
@@ -271,6 +273,7 @@ pub async fn run_desktop(words: Vec<OsString>, control: CommandControl, streams:
             .map_or(7, |(code, _)| code);
     };
     let local = !spec.kind.is_open_world();
+    let offline_status = spec.id == "sync.status";
     let execution = control.clone();
     let mut command = tokio::spawn(async move {
         let mut telemetry = app_service::CommandTelemetry::default();
@@ -287,6 +290,9 @@ pub async fn run_desktop(words: Vec<OsString>, control: CommandControl, streams:
             Some(&mut telemetry),
         )
         .await;
+        if offline_status {
+            return result.map_or(7, |(code, _)| code);
+        }
         app_service::after_output(&execution, result, |root, deadline| {
             app_service::upload(root, telemetry, execution.clone(), deadline)
         })

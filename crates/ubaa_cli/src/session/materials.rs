@@ -106,7 +106,24 @@ fn resume(tx: &mut Transaction<'_>, root: &Path, state: &mut AccountState) -> Re
     let id = state.active().ok_or(Error::Uncertain)?.data_id.clone();
     if matches!(state.pending, Some(PendingTransition::Clearing)) {
         logout_key(tx, &id)?;
-        for folder in ["business-cache", "agenda"] {
+        tx.delete(&format!("sync-rvk.{id}"))?;
+        tx.delete(&format!("sync-ai-keys.{id}"))?;
+        // 切号可能仍有旧命令持有数据库连接，先让旧连接停止访问。
+        if root
+            .join("sync")
+            .join(format!("{id}.sqlite"))
+            .try_exists()
+            .map_err(|_| Error::Unavailable)?
+        {
+            use ubaa_core::facade::{CacheError, SyncStore};
+            let store = SyncStore::open(root, &id).map_err(|_| Error::Unavailable)?;
+            match store.clear_local_data() {
+                Ok(()) => store.deactivate().map_err(|_| Error::Unavailable)?,
+                Err(CacheError::Inactive) => {}
+                Err(_) => return Err(Error::Unavailable),
+            }
+        }
+        for folder in ["business-cache", "agenda", "sync"] {
             for suffix in ["", "-journal", "-wal", "-shm"] {
                 let path = root.join(folder).join(format!("{id}.sqlite{suffix}"));
                 if let Err(error) = std::fs::remove_file(path)
