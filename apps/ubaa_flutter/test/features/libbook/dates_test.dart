@@ -286,7 +286,10 @@ Future<void> _dismissSeatSheet(WidgetTester tester) async {
 
 Finder _choice(String group, String text) => find.descendant(
   of: find.byKey(ValueKey('libbook-choice-$group')),
-  matching: find.widgetWithText(ChoiceChip, text),
+  matching: find.ancestor(
+    of: find.textContaining(text),
+    matching: find.byType(ChoiceChip),
+  ),
 );
 
 final class _SeatSchedule {
