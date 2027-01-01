@@ -882,78 +882,92 @@ fn 续借拒绝已用尽或已消失的目标() {
     });
 }
 
+const LIBRARY_RENEW_REJECTION_CASES: &[(u16, &str, crate::error::ErrorCode, Option<&str>)] = &[
+    (
+        200,
+        r#"{"code":0,"msg":"不得公开的外层说明","data":{"loan-1":"META-403060: 不允许续借,未达到到期前续借天数"}}"#,
+        crate::error::ErrorCode::BusinessRejected,
+        Some("尚未进入续借窗口，请稍后再试"),
+    ),
+    (
+        200,
+        r#"{"code":1001,"msg":"读者测试甲当前不能续借","data":null}"#,
+        crate::error::ErrorCode::BusinessRejected,
+        None,
+    ),
+    (
+        200,
+        r#"{"code":0,"data":{"loan-1":"<script>不得公开</script>"}}"#,
+        crate::error::ErrorCode::BusinessRejected,
+        None,
+    ),
+    (
+        200,
+        r#"{"code":0,"data":{"loan-1":"不得公开: loan-1"}}"#,
+        crate::error::ErrorCode::BusinessRejected,
+        None,
+    ),
+    (
+        200,
+        r#"{"code":0,"data":{"loan-1":"不得公开: \u202e说明"}}"#,
+        crate::error::ErrorCode::BusinessRejected,
+        None,
+    ),
+    (
+        200,
+        r#"{"code":0,"data":{"loan-1":"不得公开\n说明"}}"#,
+        crate::error::ErrorCode::BusinessRejected,
+        None,
+    ),
+    (
+        200,
+        r#"{"code":0,"data":{"loan-1":{"message":"不得公开"}}}"#,
+        crate::error::ErrorCode::BusinessRejected,
+        None,
+    ),
+    (
+        200,
+        r#"{"code":0,"msg":"不得公开","data":{"loan-2":"不得公开的另一记录原因"}}"#,
+        crate::error::ErrorCode::OutcomeUnknown,
+        None,
+    ),
+    (
+        200,
+        r#"{"code":1001,"msg":"token: 不得公开","data":{"loan-1":"不得公开"}}"#,
+        crate::error::ErrorCode::BusinessRejected,
+        None,
+    ),
+    (
+        200,
+        r#"{"code":0,"data":"unexpected"}"#,
+        crate::error::ErrorCode::OutcomeUnknown,
+        None,
+    ),
+    (
+        200,
+        r#"{"data":null}"#,
+        crate::error::ErrorCode::OutcomeUnknown,
+        None,
+    ),
+    (
+        200,
+        r#"{"code":"1001","data":null}"#,
+        crate::error::ErrorCode::OutcomeUnknown,
+        None,
+    ),
+    (
+        200,
+        "not-json",
+        crate::error::ErrorCode::OutcomeUnknown,
+        None,
+    ),
+    (500, "", crate::error::ErrorCode::OutcomeUnknown, None),
+];
+
 #[test]
 fn 续借业务拒绝与结果未知分别归类() {
-    use crate::error::ErrorCode::{BusinessRejected, OutcomeUnknown};
-
     block_on_test(async {
-        let cases = [
-            (
-                200,
-                r#"{"code":0,"msg":"不得公开的外层说明","data":{"loan-1":"META-403060: 不允许续借,未达到到期前续借天数"}}"#,
-                BusinessRejected,
-                Some("尚未进入续借窗口，请稍后再试"),
-            ),
-            (
-                200,
-                r#"{"code":1001,"msg":"读者测试甲当前不能续借","data":null}"#,
-                BusinessRejected,
-                None,
-            ),
-            (
-                200,
-                r#"{"code":0,"data":{"loan-1":"<script>不得公开</script>"}}"#,
-                BusinessRejected,
-                None,
-            ),
-            (
-                200,
-                r#"{"code":0,"data":{"loan-1":"不得公开: loan-1"}}"#,
-                BusinessRejected,
-                None,
-            ),
-            (
-                200,
-                r#"{"code":0,"data":{"loan-1":"不得公开: \u202e说明"}}"#,
-                BusinessRejected,
-                None,
-            ),
-            (
-                200,
-                r#"{"code":0,"data":{"loan-1":"不得公开\n说明"}}"#,
-                BusinessRejected,
-                None,
-            ),
-            (
-                200,
-                r#"{"code":0,"data":{"loan-1":{"message":"不得公开"}}}"#,
-                BusinessRejected,
-                None,
-            ),
-            (
-                200,
-                r#"{"code":0,"msg":"不得公开","data":{"loan-2":"不得公开的另一记录原因"}}"#,
-                OutcomeUnknown,
-                None,
-            ),
-            (
-                200,
-                r#"{"code":1001,"msg":"token: 不得公开","data":{"loan-1":"不得公开"}}"#,
-                BusinessRejected,
-                None,
-            ),
-            (
-                200,
-                r#"{"code":0,"data":"unexpected"}"#,
-                OutcomeUnknown,
-                None,
-            ),
-            (200, r#"{"data":null}"#, OutcomeUnknown, None),
-            (200, r#"{"code":"1001","data":null}"#, OutcomeUnknown, None),
-            (200, "not-json", OutcomeUnknown, None),
-            (500, "", OutcomeUnknown, None),
-        ];
-        for (status, response, code, reason) in cases {
+        for &(status, response, code, reason) in LIBRARY_RENEW_REJECTION_CASES {
             let mut step = Step::post(LIB_RENEW, r#"{"loanIds":["loan-1"],"source":1}"#, response);
             step.status = status;
             let (mut client, _, _) = renewal_runtime(
@@ -992,7 +1006,7 @@ fn 续借业务拒绝与结果未知分别归类() {
                     error.diagnostic().reason.as_deref(),
                     Some("library_renew_rejected_with_message")
                 );
-            } else if code == BusinessRejected {
+            } else if code == crate::error::ErrorCode::BusinessRejected {
                 assert_eq!(error.message, "学校未接受本次续借，请刷新后查看借阅记录");
                 assert_eq!(
                     error.diagnostic().reason.as_deref(),
