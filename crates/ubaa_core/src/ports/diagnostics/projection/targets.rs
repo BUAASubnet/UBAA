@@ -82,6 +82,7 @@ fn dynamic_segment(host: &str, segments: &[&str]) -> Option<usize> {
     match (host, segments) {
         ("bhpan.buaa.edu.cn", ["", "link", _] | ["", "folders", _, ..]) => Some(2),
         ("bhpan.buaa.edu.cn", ["", "api", "efast", "v1", "folders", _, ..]) => Some(5),
+        ("bhpan.buaa.edu.cn", ["", "api", "efast", "v1", "quota", "doc-lib", _]) => Some(6),
         ("repair.buaa.edu.cn", ["", root, directory, _])
             if root.eq_ignore_ascii_case("Buaa")
                 && directory.eq_ignore_ascii_case("DownloadPhoto") =>

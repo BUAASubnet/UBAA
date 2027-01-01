@@ -13480,16 +13480,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BhpanItem dco_decode_bhpan_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return BhpanItem(
       handle: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
       kind: dco_decode_bhpan_item_kind(arr[2]),
       scope: dco_decode_bhpan_scope(arr[3]),
-      bytes: dco_decode_opt_box_autoadd_i_64(arr[4]),
-      createdAt: dco_decode_opt_box_autoadd_i_64(arr[5]),
-      modifiedAt: dco_decode_opt_box_autoadd_i_64(arr[6]),
+      rev: dco_decode_opt_String(arr[4]),
+      bytes: dco_decode_opt_box_autoadd_i_64(arr[5]),
+      createdAt: dco_decode_opt_box_autoadd_i_64(arr[6]),
+      modifiedAt: dco_decode_opt_box_autoadd_i_64(arr[7]),
     );
   }
 
@@ -13541,17 +13542,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BhpanShare dco_decode_bhpan_share(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
     return BhpanShare(
       handle: dco_decode_String(arr[0]),
       title: dco_decode_String(arr[1]),
       itemKind: dco_decode_opt_box_autoadd_bhpan_item_kind(arr[2]),
-      expiresAt: dco_decode_String(arr[3]),
-      passwordRequired: dco_decode_bool(arr[4]),
-      limitedTimes: dco_decode_i_64(arr[5]),
-      permissions: dco_decode_list_bhpan_permission(arr[6]),
-      canUpdate: dco_decode_bool(arr[7]),
+      path: dco_decode_opt_String(arr[3]),
+      expiresAt: dco_decode_String(arr[4]),
+      createdAt: dco_decode_opt_String(arr[5]),
+      passwordRequired: dco_decode_bool(arr[6]),
+      limitedTimes: dco_decode_i_64(arr[7]),
+      accessedTimes: dco_decode_opt_box_autoadd_i_64(arr[8]),
+      permissions: dco_decode_list_bhpan_permission(arr[9]),
+      canUpdate: dco_decode_bool(arr[10]),
     );
   }
 
@@ -13571,12 +13575,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BhpanSize dco_decode_bhpan_size(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return BhpanSize(
       folders: dco_decode_i_64(arr[0]),
       files: dco_decode_i_64(arr[1]),
       bytes: dco_decode_i_64(arr[2]),
+      recycleBytes: dco_decode_opt_box_autoadd_i_64(arr[3]),
     );
   }
 
@@ -23971,6 +23976,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_name = sse_decode_String(deserializer);
     var var_kind = sse_decode_bhpan_item_kind(deserializer);
     var var_scope = sse_decode_bhpan_scope(deserializer);
+    var var_rev = sse_decode_opt_String(deserializer);
     var var_bytes = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_createdAt = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_modifiedAt = sse_decode_opt_box_autoadd_i_64(deserializer);
@@ -23979,6 +23985,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       name: var_name,
       kind: var_kind,
       scope: var_scope,
+      rev: var_rev,
       bytes: var_bytes,
       createdAt: var_createdAt,
       modifiedAt: var_modifiedAt,
@@ -24041,18 +24048,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_handle = sse_decode_String(deserializer);
     var var_title = sse_decode_String(deserializer);
     var var_itemKind = sse_decode_opt_box_autoadd_bhpan_item_kind(deserializer);
+    var var_path = sse_decode_opt_String(deserializer);
     var var_expiresAt = sse_decode_String(deserializer);
+    var var_createdAt = sse_decode_opt_String(deserializer);
     var var_passwordRequired = sse_decode_bool(deserializer);
     var var_limitedTimes = sse_decode_i_64(deserializer);
+    var var_accessedTimes = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_permissions = sse_decode_list_bhpan_permission(deserializer);
     var var_canUpdate = sse_decode_bool(deserializer);
     return BhpanShare(
       handle: var_handle,
       title: var_title,
       itemKind: var_itemKind,
+      path: var_path,
       expiresAt: var_expiresAt,
+      createdAt: var_createdAt,
       passwordRequired: var_passwordRequired,
       limitedTimes: var_limitedTimes,
+      accessedTimes: var_accessedTimes,
       permissions: var_permissions,
       canUpdate: var_canUpdate,
     );
@@ -24074,7 +24087,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_folders = sse_decode_i_64(deserializer);
     var var_files = sse_decode_i_64(deserializer);
     var var_bytes = sse_decode_i_64(deserializer);
-    return BhpanSize(folders: var_folders, files: var_files, bytes: var_bytes);
+    var var_recycleBytes = sse_decode_opt_box_autoadd_i_64(deserializer);
+    return BhpanSize(
+      folders: var_folders,
+      files: var_files,
+      bytes: var_bytes,
+      recycleBytes: var_recycleBytes,
+    );
   }
 
   @protected
@@ -37072,6 +37091,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.name, serializer);
     sse_encode_bhpan_item_kind(self.kind, serializer);
     sse_encode_bhpan_scope(self.scope, serializer);
+    sse_encode_opt_String(self.rev, serializer);
     sse_encode_opt_box_autoadd_i_64(self.bytes, serializer);
     sse_encode_opt_box_autoadd_i_64(self.createdAt, serializer);
     sse_encode_opt_box_autoadd_i_64(self.modifiedAt, serializer);
@@ -37134,9 +37154,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.handle, serializer);
     sse_encode_String(self.title, serializer);
     sse_encode_opt_box_autoadd_bhpan_item_kind(self.itemKind, serializer);
+    sse_encode_opt_String(self.path, serializer);
     sse_encode_String(self.expiresAt, serializer);
+    sse_encode_opt_String(self.createdAt, serializer);
     sse_encode_bool(self.passwordRequired, serializer);
     sse_encode_i_64(self.limitedTimes, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.accessedTimes, serializer);
     sse_encode_list_bhpan_permission(self.permissions, serializer);
     sse_encode_bool(self.canUpdate, serializer);
   }
@@ -37157,6 +37180,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_64(self.folders, serializer);
     sse_encode_i_64(self.files, serializer);
     sse_encode_i_64(self.bytes, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.recycleBytes, serializer);
   }
 
   @protected

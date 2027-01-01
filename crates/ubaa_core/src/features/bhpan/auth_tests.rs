@@ -56,7 +56,7 @@ fn 云盘认证使用编码service并在回调后清理临时challenge() {
         n.redirect(
             "https://bhpan.buaa.edu.cn/anyshare/oauth2/login?redirect=%2Fanyshare%2Fzh-cn%2Fportal",
             303,
-            Some("/oauth2/signin?login_challenge=fixture-challenge&ignored=fixture"),
+            Some("https://bhpan.buaa.edu.cn:443/oauth2/signin?login_challenge=fixture-challenge&ignored=fixture"),
             None,
         );
         n.redirect("https://bhpan.buaa.edu.cn/oauth2/signin?login_challenge=fixture-challenge&ignored=fixture",200,None,None);
@@ -106,7 +106,7 @@ fn 跨域回调和缺token立即失败且不重试() {
                     None,
                 );
                 n.redirect(
-                    "https://bhpan.buaa.edu.cn/anyshare/oauth2/login/refreshToken",
+                    "https://bhpan.buaa.edu.cn/anyshare/oauth2/login/refreshToken?isforced=false",
                     200,
                     None,
                     None,
@@ -125,4 +125,69 @@ fn 跨域回调和缺token立即失败且不重试() {
             std::fs::remove_dir_all(root).unwrap();
         }
     });
+}
+
+#[test]
+fn 认证地址仅移除默认端口并保留查询串() {
+    for path in [
+        "/oauth2/signin",
+        "/oauth2/auth",
+        "/oauth2/consent",
+        "/anyshare/oauth2/login/callback",
+    ] {
+        let u = auth::checked(&format!("{}:443{path}?state=a%2Bb", wire::ORIGIN)).unwrap();
+        assert_eq!(u.as_str(), format!("{}{path}?state=a%2Bb", wire::ORIGIN));
+        assert!(auth::checked(&format!("{}:8443{path}", wire::ORIGIN)).is_err());
+    }
+}
+
+#[tokio::test]
+async fn 刷新成功跳过登录且拒绝后回退并清除两类授权() {
+    const REFRESH: &str =
+        "https://bhpan.buaa.edu.cn/anyshare/oauth2/login/refreshToken?isforced=false";
+    for rejected in [false, true] {
+        let n = FakeBhpanTransport::default();
+        let cookie = Some("client.oauth2_token=fixture-new; Path=/; Secure");
+        if rejected {
+            n.redirect(REFRESH, 403, None, None);
+            n.redirect("https://bhpan.buaa.edu.cn/anyshare/oauth2/login?redirect=%2Fanyshare%2Fzh-cn%2Fportal",302,Some("/oauth2/signin?login_challenge=fixture"),None);
+            n.redirect(
+                "https://bhpan.buaa.edu.cn/oauth2/signin?login_challenge=fixture",
+                200,
+                None,
+                None,
+            );
+            n.redirect("https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fbhpan.buaa.edu.cn%2Foauth2%2Fsignin",302,Some("https://bhpan.buaa.edu.cn:443/anyshare/oauth2/login/callback"),None);
+            n.redirect(
+                "https://bhpan.buaa.edu.cn/anyshare/oauth2/login/callback",
+                200,
+                None,
+                cookie,
+            );
+        } else {
+            n.redirect(REFRESH, 200, None, cookie);
+        }
+        let (mut rt, _root) = runtime(n.clone());
+        rt.set_scoped_cookie(
+            "client.oauth2_refresh_token=fixture-refresh; Path=/anyshare; Secure",
+            wire::ORIGIN,
+        )
+        .unwrap();
+        rt.refresh_authentication(&mut || {}).unwrap();
+        assert_eq!(
+            auth::login(&mut rt).await.unwrap().expose_secret(),
+            "fixture-new"
+        );
+        assert!(
+            n.calls.lock().unwrap()[0].headers["Cookie"].contains("client.oauth2_refresh_token=")
+        );
+        assert!(n.steps.lock().unwrap().is_empty());
+        assert!(auth::clear_all_oauth_token_cookies(&mut rt).unwrap());
+        assert!(
+            rt.cookie_value("client.oauth2_refresh_token", REFRESH)
+                .unwrap()
+                .is_none()
+        );
+        assert!(auth::cached_oauth_token(&rt).unwrap().is_none());
+    }
 }

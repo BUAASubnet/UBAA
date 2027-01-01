@@ -140,6 +140,11 @@ async fn 已登记动态路由的三处地址遮蔽标识() {
             "",
         ),
         (
+            "https://bhpan.buaa.edu.cn/api/efast/v1/quota/doc-lib/",
+            "fixtureLibraryIdentity",
+            "",
+        ),
+        (
             "https://bhpan.buaa.edu.cn/api/efast/v1/folders/",
             "fixtureFolderIdentity",
             "/sub_objects",

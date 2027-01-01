@@ -988,6 +988,14 @@ impl<T: HttpTransport> HttpTransport for RecordingTransport<T> {
         self.capture_upload(request, body, observer, AddressProjection::Object)
             .await
     }
+    async fn download_signed_bytes(
+        &self,
+        request: HttpRequest,
+        limit: usize,
+    ) -> Result<HttpResponse> {
+        // 同步对象可能包含完整个人数据，原文诊断也不采集。
+        self.inner.download_signed_bytes(request, limit).await
+    }
     async fn download(
         &self,
         request: HttpRequest,

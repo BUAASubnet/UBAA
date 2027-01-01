@@ -81,6 +81,35 @@ pub(crate) fn finish(url: &str, response: HttpResponse, write: bool) -> Result<V
             .with_diagnostic("redirect", "response_target_mismatch")
             .with_http_status(response.status));
     }
+    if response.status == 403
+        && let Ok(value) = serde_json::from_slice::<Value>(&response.body)
+    {
+        let code = &value["code"];
+        let error = if url.ends_with("/file/osbeginupload")
+            && (code == "403002203" || code == 403_002_203)
+        {
+            Some(
+                UbaaError::business_rejected("云盘文件版本已变化，请重新读取后合并")
+                    .with_diagnostic("response", "bhpan_version_conflict"),
+            )
+        } else if url.ends_with("/file/osdownload") && (code == "403002018" || code == 403_002_018)
+        {
+            Some(
+                UbaaError::new(
+                    ErrorCode::BusinessUnavailable,
+                    ErrorKind::Upstream,
+                    false,
+                    "云盘文件尚未完成登记",
+                )
+                .with_diagnostic("response", "bhpan_object_incomplete"),
+            )
+        } else {
+            None
+        };
+        if let Some(error) = error {
+            return Err(error.with_business_response(&response.body, Some(403), "code"));
+        }
+    }
     status(&response, write)?;
     Ok(response.body)
 }

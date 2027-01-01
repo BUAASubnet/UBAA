@@ -58,22 +58,14 @@ pub(crate) async fn list(
     runtime: &mut ClientRuntime,
     token: &SecretValue,
     id: &str,
-    recycle: bool,
 ) -> Result<Vec<parse::Item>> {
-    let (path, body) = if recycle {
-        (
-            "recycle/list",
-            json!({"by":"time","docid":id,"limit":100,"sort":"desc","start":0}),
-        )
-    } else {
-        ("dir/list", json!({"by":"name","docid":id,"sort":"asc"}))
-    };
+    let body = json!({"by":"name","docid":id,"sort":"asc"});
     parse::directory(
         &wire::api(
             runtime,
             token,
             HttpMethod::Post,
-            &format!("{EFAST}/{path}"),
+            &format!("{EFAST}/dir/list"),
             Some(body),
             None,
             false,

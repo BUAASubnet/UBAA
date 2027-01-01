@@ -15921,6 +15921,7 @@ const _: fn() = || {
         let _: String = BhpanItem.name;
         let _: crate::api::mirrors::BhpanItemKind = BhpanItem.kind;
         let _: crate::api::mirrors::BhpanScope = BhpanItem.scope;
+        let _: Option<String> = BhpanItem.rev;
         let _: Option<i64> = BhpanItem.bytes;
         let _: Option<i64> = BhpanItem.created_at;
         let _: Option<i64> = BhpanItem.modified_at;
@@ -15937,9 +15938,12 @@ const _: fn() = || {
         let _: String = BhpanShare.handle;
         let _: String = BhpanShare.title;
         let _: Option<crate::api::mirrors::BhpanItemKind> = BhpanShare.item_kind;
+        let _: Option<String> = BhpanShare.path;
         let _: String = BhpanShare.expires_at;
+        let _: Option<String> = BhpanShare.created_at;
         let _: bool = BhpanShare.password_required;
         let _: i64 = BhpanShare.limited_times;
+        let _: Option<i64> = BhpanShare.accessed_times;
         let _: Vec<crate::api::mirrors::BhpanPermission> = BhpanShare.permissions;
         let _: bool = BhpanShare.can_update;
     }
@@ -15953,6 +15957,7 @@ const _: fn() = || {
         let _: i64 = BhpanSize.folders;
         let _: i64 = BhpanSize.files;
         let _: i64 = BhpanSize.bytes;
+        let _: Option<i64> = BhpanSize.recycle_bytes;
     }
     {
         let BhpanTransferProgress = None::<crate::api::mirrors::BhpanTransferProgress>.unwrap();
@@ -18313,6 +18318,7 @@ impl SseDecode for crate::api::mirrors::BhpanItem {
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_kind = <crate::api::mirrors::BhpanItemKind>::sse_decode(deserializer);
         let mut var_scope = <crate::api::mirrors::BhpanScope>::sse_decode(deserializer);
+        let mut var_rev = <Option<String>>::sse_decode(deserializer);
         let mut var_bytes = <Option<i64>>::sse_decode(deserializer);
         let mut var_createdAt = <Option<i64>>::sse_decode(deserializer);
         let mut var_modifiedAt = <Option<i64>>::sse_decode(deserializer);
@@ -18321,6 +18327,7 @@ impl SseDecode for crate::api::mirrors::BhpanItem {
             name: var_name,
             kind: var_kind,
             scope: var_scope,
+            rev: var_rev,
             bytes: var_bytes,
             created_at: var_createdAt,
             modified_at: var_modifiedAt,
@@ -18418,9 +18425,12 @@ impl SseDecode for crate::api::mirrors::BhpanShare {
         let mut var_title = <String>::sse_decode(deserializer);
         let mut var_itemKind =
             <Option<crate::api::mirrors::BhpanItemKind>>::sse_decode(deserializer);
+        let mut var_path = <Option<String>>::sse_decode(deserializer);
         let mut var_expiresAt = <String>::sse_decode(deserializer);
+        let mut var_createdAt = <Option<String>>::sse_decode(deserializer);
         let mut var_passwordRequired = <bool>::sse_decode(deserializer);
         let mut var_limitedTimes = <i64>::sse_decode(deserializer);
+        let mut var_accessedTimes = <Option<i64>>::sse_decode(deserializer);
         let mut var_permissions =
             <Vec<crate::api::mirrors::BhpanPermission>>::sse_decode(deserializer);
         let mut var_canUpdate = <bool>::sse_decode(deserializer);
@@ -18428,9 +18438,12 @@ impl SseDecode for crate::api::mirrors::BhpanShare {
             handle: var_handle,
             title: var_title,
             item_kind: var_itemKind,
+            path: var_path,
             expires_at: var_expiresAt,
+            created_at: var_createdAt,
             password_required: var_passwordRequired,
             limited_times: var_limitedTimes,
+            accessed_times: var_accessedTimes,
             permissions: var_permissions,
             can_update: var_canUpdate,
         };
@@ -18455,10 +18468,12 @@ impl SseDecode for crate::api::mirrors::BhpanSize {
         let mut var_folders = <i64>::sse_decode(deserializer);
         let mut var_files = <i64>::sse_decode(deserializer);
         let mut var_bytes = <i64>::sse_decode(deserializer);
+        let mut var_recycleBytes = <Option<i64>>::sse_decode(deserializer);
         return crate::api::mirrors::BhpanSize {
             folders: var_folders,
             files: var_files,
             bytes: var_bytes,
+            recycle_bytes: var_recycleBytes,
         };
     }
 }
@@ -31347,6 +31362,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::BhpanItem
             self.0.name.into_into_dart().into_dart(),
             self.0.kind.into_into_dart().into_dart(),
             self.0.scope.into_into_dart().into_dart(),
+            self.0.rev.into_into_dart().into_dart(),
             self.0.bytes.into_into_dart().into_dart(),
             self.0.created_at.into_into_dart().into_dart(),
             self.0.modified_at.into_into_dart().into_dart(),
@@ -31507,9 +31523,12 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::BhpanShar
             self.0.handle.into_into_dart().into_dart(),
             self.0.title.into_into_dart().into_dart(),
             self.0.item_kind.into_into_dart().into_dart(),
+            self.0.path.into_into_dart().into_dart(),
             self.0.expires_at.into_into_dart().into_dart(),
+            self.0.created_at.into_into_dart().into_dart(),
             self.0.password_required.into_into_dart().into_dart(),
             self.0.limited_times.into_into_dart().into_dart(),
+            self.0.accessed_times.into_into_dart().into_dart(),
             self.0.permissions.into_into_dart().into_dart(),
             self.0.can_update.into_into_dart().into_dart(),
         ]
@@ -31555,6 +31574,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::BhpanSize
             self.0.folders.into_into_dart().into_dart(),
             self.0.files.into_into_dart().into_dart(),
             self.0.bytes.into_into_dart().into_dart(),
+            self.0.recycle_bytes.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -41926,6 +41946,7 @@ impl SseEncode for crate::api::mirrors::BhpanItem {
         <String>::sse_encode(self.name, serializer);
         <crate::api::mirrors::BhpanItemKind>::sse_encode(self.kind, serializer);
         <crate::api::mirrors::BhpanScope>::sse_encode(self.scope, serializer);
+        <Option<String>>::sse_encode(self.rev, serializer);
         <Option<i64>>::sse_encode(self.bytes, serializer);
         <Option<i64>>::sse_encode(self.created_at, serializer);
         <Option<i64>>::sse_encode(self.modified_at, serializer);
@@ -42035,9 +42056,12 @@ impl SseEncode for crate::api::mirrors::BhpanShare {
         <String>::sse_encode(self.handle, serializer);
         <String>::sse_encode(self.title, serializer);
         <Option<crate::api::mirrors::BhpanItemKind>>::sse_encode(self.item_kind, serializer);
+        <Option<String>>::sse_encode(self.path, serializer);
         <String>::sse_encode(self.expires_at, serializer);
+        <Option<String>>::sse_encode(self.created_at, serializer);
         <bool>::sse_encode(self.password_required, serializer);
         <i64>::sse_encode(self.limited_times, serializer);
+        <Option<i64>>::sse_encode(self.accessed_times, serializer);
         <Vec<crate::api::mirrors::BhpanPermission>>::sse_encode(self.permissions, serializer);
         <bool>::sse_encode(self.can_update, serializer);
     }
@@ -42057,6 +42081,7 @@ impl SseEncode for crate::api::mirrors::BhpanSize {
         <i64>::sse_encode(self.folders, serializer);
         <i64>::sse_encode(self.files, serializer);
         <i64>::sse_encode(self.bytes, serializer);
+        <Option<i64>>::sse_encode(self.recycle_bytes, serializer);
     }
 }
 

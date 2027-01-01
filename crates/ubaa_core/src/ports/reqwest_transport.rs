@@ -460,6 +460,14 @@ impl HttpTransport for ReqwestTransport {
     ) -> Result<HttpResponse> {
         self.upload_object(request, body, observer).await
     }
+    async fn download_signed_bytes(
+        &self,
+        request: HttpRequest,
+        limit: usize,
+    ) -> Result<HttpResponse> {
+        let clients = self.current_clients();
+        execute_with_client(clients.object_client().await?, request, limit).await
+    }
     async fn download(
         &self,
         request: HttpRequest,

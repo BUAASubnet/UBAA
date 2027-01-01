@@ -471,6 +471,7 @@ mod tests {
         let mut remote = BhpanRemote::new(&client, binding, &scratch);
         let items = [
             BhpanItem {
+                rev: None,
                 handle: "dir-1".into(),
                 name: "恢复副本".into(),
                 kind: BhpanItemKind::Folder,
@@ -480,6 +481,7 @@ mod tests {
                 modified_at: None,
             },
             BhpanItem {
+                rev: None,
                 handle: "file-stray".into(),
                 name: "00000000-0000-0000-0000-000000000000-1(1).json".into(),
                 kind: BhpanItemKind::File,

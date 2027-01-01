@@ -125,6 +125,7 @@ impl BhpanState {
             .or_insert_with(|| uuid::Uuid::new_v4().to_string())
             .clone();
         let item = BhpanItem {
+            rev: authority.item.rev.clone(),
             handle: handle.clone(),
             name: authority.item.name.clone(),
             kind: authority.item.kind,
@@ -148,6 +149,9 @@ impl BhpanState {
             _ => None,
         };
         let result = BhpanShare {
+            path: share.path.clone(),
+            accessed_times: share.accessed_times,
+            created_at: share.created_at.clone(),
             handle: handle.clone(),
             title: share.title.clone(),
             item_kind,

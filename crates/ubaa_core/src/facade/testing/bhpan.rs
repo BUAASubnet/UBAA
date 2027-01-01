@@ -199,7 +199,9 @@ impl FakeBhpanTransport {
                     actual
                         .get("client_mtime")
                         .and_then(serde_json::Value::as_u64)
-                        .is_some()
+                        .is_some_and(
+                            |t| (1_000_000_000_000_000..10_000_000_000_000_000).contains(&t)
+                        )
                 );
                 actual.as_object_mut().unwrap().remove("client_mtime");
             }
@@ -222,7 +224,7 @@ impl FakeBhpanTransport {
                 vec!["/anyshare/oauth2/login/callback".into()],
             );
         } else if url.ends_with("/anyshare/oauth2/login/callback") {
-        } else if url.ends_with("/refreshToken") {
+        } else if url.ends_with("/refreshToken?isforced=false") {
             response.headers.insert(
                 "Set-Cookie".into(),
                 vec!["client.oauth2_token=synthetic; Path=/; Secure".into()],
@@ -267,9 +269,12 @@ impl FakeBhpanTransport {
             response.body = br#"{"match":false}"#.to_vec();
         } else if url.ends_with("/file/delete") {
             let body = serde_json::from_slice::<Value>(&request.body).unwrap();
+            assert_eq!(body, json!({"docid":"gns://fixture/file"}));
+        } else if url.ends_with("/dir/delete") {
+            let body = serde_json::from_slice::<Value>(&request.body).unwrap();
             assert!(
-                body == json!({"docid":"gns://fixture/file"})
-                    || body == json!({"docid":"gns://fixture/root"})
+                body == json!({"docid":"gns://fixture/root"})
+                    || body == json!({"docid":"gns://fixture/docs"})
             );
         } else if url.ends_with("/document/anonymous") {
             response.body = br#"{"id":"fixture-share"}"#.to_vec();
@@ -288,9 +293,14 @@ impl FakeBhpanTransport {
 impl HttpTransport for FakeBhpanTransport {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
         let url = &request.url;
-        if ["/api/efast/", "/api/doc-share/", "/api/shared-link/"]
-            .iter()
-            .any(|prefix| url.contains(prefix))
+        if [
+            "/api/efast/",
+            "/api/doc-share/",
+            "/api/shared-link/",
+            "/api/ecosearch/",
+        ]
+        .iter()
+        .any(|prefix| url.contains(prefix))
         {
             for (key, value) in &request.headers {
                 if key.eq_ignore_ascii_case("cookie") {
@@ -304,25 +314,27 @@ impl HttpTransport for FakeBhpanTransport {
         }
         self.business_calls.fetch_add(1, Ordering::SeqCst);
         self.calls.lock().unwrap().push(request.clone());
-        if url.ends_with("/file/delete") || url.ends_with("/document/anonymous") {
+        let recycle = url.ends_with("/file/delete") || url.ends_with("/dir/delete");
+        if recycle || url.ends_with("/document/anonymous") {
             self.writes.fetch_add(1, Ordering::SeqCst);
         }
-        assert!(
-            !self.panic.is_some_and(|suffix| url.ends_with(suffix)),
-            "合成发送边界异常"
-        );
+        // 共享目录树按移入回收站操作注入故障，具体目标与路径仍由 canned 逐项核对。
+        let matches_fault = |suffix: &str| {
+            url.ends_with(suffix) || (self.canned && recycle && suffix == "/file/delete")
+        };
+        assert!(!self.panic.is_some_and(matches_fault), "合成发送边界异常");
         let step = self.steps.lock().unwrap().pop_front();
         let response = match step {
             Some(step) => Self::scripted(&request, step),
             None => Ok(self.canned(&request)),
         };
         if let Some((suffix, gate)) = &self.pause
-            && url.ends_with(suffix)
+            && matches_fault(suffix)
         {
             gate.entered.notify_one();
             gate.released.notified().await;
         }
-        if self.fail.is_some_and(|suffix| url.ends_with(suffix)) {
+        if self.fail.is_some_and(matches_fault) {
             return Err(UbaaError::new(
                 ErrorCode::NetworkError,
                 ErrorKind::Network,
@@ -361,6 +373,8 @@ impl HttpTransport for FakeBhpanTransport {
                 observer.advance(n as u64);
                 remaining -= n as u64;
             }
+        } else if !self.skip_upload_body && request.method == HttpMethod::Put {
+            assert_eq!(Some(request.body.len() as u64), step.length);
         } else if !self.skip_upload_body {
             assert_eq!(request.method, HttpMethod::Post);
             assert!(request.body.starts_with(b"<Complete"));
@@ -379,6 +393,18 @@ impl HttpTransport for FakeBhpanTransport {
             response.headers.insert("ETag".into(), vec![etag]);
         }
         Ok(response)
+    }
+    async fn download_signed_bytes(
+        &self,
+        request: HttpRequest,
+        limit: usize,
+    ) -> Result<HttpResponse> {
+        let step = self.object(&request);
+        assert_eq!(request.method, HttpMethod::Get);
+        if step.bytes.len() > limit {
+            return Err(UbaaError::upstream_changed("对象超过下载上限"));
+        }
+        Ok(HttpResponse::new(step.status, request.url, step.bytes))
     }
     async fn download(
         &self,

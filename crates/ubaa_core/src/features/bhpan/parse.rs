@@ -17,6 +17,7 @@ pub(crate) fn json<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
 
 #[derive(Clone)]
 pub(crate) struct Item {
+    pub rev: Option<String>,
     pub id: String,
     pub name: String,
     pub kind: BhpanItemKind,
@@ -35,6 +36,7 @@ pub(crate) fn roots(bytes: &[u8]) -> Result<Vec<Item>> {
         .map(|r| {
             nonempty(&r.id)?;
             Ok(Item {
+                rev: None,
                 id: r.id,
                 name: r.name,
                 kind: BhpanItemKind::Folder,
@@ -63,6 +65,7 @@ impl WireItem {
             _ => return Err(invalid()),
         };
         Ok(Item {
+            rev: None,
             id: self.docid,
             name: self.name,
             kind,
@@ -74,16 +77,22 @@ impl WireItem {
 }
 #[derive(Deserialize)]
 struct Directory {
+    servertime: Option<i64>,
     dirs: Vec<WireItem>,
     files: Vec<WireItem>,
 }
 pub(crate) fn directory(bytes: &[u8]) -> Result<Vec<Item>> {
+    directory_page(bytes).map(|(items, _)| items)
+}
+pub(crate) fn directory_page(bytes: &[u8]) -> Result<(Vec<Item>, Option<i64>)> {
     let d: Directory = json(bytes)?;
-    d.dirs
+    let items = d
+        .dirs
         .into_iter()
         .map(|i| i.item(BhpanItemKind::Folder))
         .chain(d.files.into_iter().map(|i| i.item(BhpanItemKind::File)))
-        .collect()
+        .collect::<Result<_>>()?;
+    Ok((items, d.servertime))
 }
 pub(crate) fn size(bytes: &[u8]) -> Result<BhpanSize> {
     #[derive(Deserialize)]
@@ -91,9 +100,15 @@ pub(crate) fn size(bytes: &[u8]) -> Result<BhpanSize> {
         dirnum: u64,
         filenum: u64,
         totalsize: u64,
+        recyclesize: Option<u64>,
     }
     let s: Size = json(bytes)?;
     Ok(BhpanSize {
+        recycle_bytes: s
+            .recyclesize
+            .map(i64::try_from)
+            .transpose()
+            .map_err(|_| invalid())?,
         folders: s.dirnum.try_into().map_err(|_| invalid())?,
         files: s.filenum.try_into().map_err(|_| invalid())?,
         bytes: s.totalsize.try_into().map_err(|_| invalid())?,
@@ -125,6 +140,9 @@ pub(crate) struct ShareItem {
 }
 #[derive(Clone, Deserialize)]
 pub(crate) struct Share {
+    pub path: Option<String>,
+    pub accessed_times: Option<i64>,
+    pub created_at: Option<String>,
     pub id: String,
     pub title: String,
     pub expires_at: String,
@@ -149,6 +167,8 @@ pub(crate) fn share_records(bytes: &[u8]) -> Result<Vec<Share>> {
 pub(crate) fn share_history(bytes: &[u8]) -> Result<Vec<Share>> {
     #[derive(Deserialize)]
     struct Link {
+        accessed_times: Option<i64>,
+        created_at: Option<String>,
         id: String,
         title: String,
         allow: Vec<BhpanPermission>,
@@ -158,6 +178,7 @@ pub(crate) fn share_history(bytes: &[u8]) -> Result<Vec<Share>> {
     }
     #[derive(Deserialize)]
     struct Document {
+        path: Option<String>,
         id: String,
         #[serde(rename = "type")]
         kind: String,
@@ -181,6 +202,9 @@ pub(crate) fn share_history(bytes: &[u8]) -> Result<Vec<Share>> {
         for link in entry.link_configs {
             nonempty(&link.id)?;
             result.push(Share {
+                path: entry.doc.path.clone(),
+                created_at: link.created_at,
+                accessed_times: link.accessed_times,
                 id: link.id,
                 title: link.title,
                 expires_at: link.expires_at,
@@ -214,6 +238,7 @@ pub(crate) fn received_share(bytes: &[u8]) -> Result<Item> {
             .map_err(|_| invalid())
     };
     Ok(Item {
+        rev: None,
         id: item.id,
         name: item.name,
         kind: if item.size.is_some() {

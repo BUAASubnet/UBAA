@@ -55,6 +55,23 @@ impl ClientRuntime {
             .await
     }
 
+    pub(crate) async fn object_download_bytes(
+        &mut self,
+        request: HttpRequest,
+        limit: usize,
+    ) -> Result<HttpResponse> {
+        self.check_authentication_scope()?;
+        self.check_account_and_session()?;
+        self.check_read_dispatch().await?;
+        let transport = self.transport();
+        let response = self
+            .receive_read(transport.download_signed_bytes(request, limit))
+            .await?;
+        self.check_account_and_session()?;
+        self.check_authentication_scope()?;
+        Ok(response)
+    }
+
     pub(crate) async fn download_stream(
         &mut self,
         mut request: HttpRequest,

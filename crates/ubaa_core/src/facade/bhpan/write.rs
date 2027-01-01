@@ -2,8 +2,8 @@ use super::{Authority, UbaaClient, parse, share, wire};
 use crate::domain::{
     ConnectionMode, SecretValue,
     bhpan::{
-        BhpanItemKind, BhpanPreparedWrite, BhpanScope, BhpanShareSettings, BhpanTransferPhase,
-        BhpanWriteIntent, BhpanWriteReceipt,
+        BhpanDupPolicy, BhpanItemKind, BhpanPreparedWrite, BhpanScope, BhpanShareSettings,
+        BhpanTransferPhase, BhpanWriteIntent, BhpanWriteReceipt,
     },
 };
 use crate::error::{Result, UbaaError};
@@ -37,6 +37,25 @@ impl Drop for PendingUpload {
     }
 }
 impl Mutation {
+    fn new(
+        method: HttpMethod,
+        path: String,
+        body: Option<Value>,
+        secondary: Option<SecretValue>,
+        receipt: Receipt,
+    ) -> Self {
+        Self {
+            method,
+            path,
+            body,
+            secondary,
+            receipt,
+            created_at: std::time::Instant::now(),
+            upload: None,
+            object_upload: None,
+        }
+    }
+
     pub(super) fn take_object_upload(
         mut self,
     ) -> Option<(
@@ -107,6 +126,9 @@ fn share_body(item: &parse::ShareItem, settings: &BhpanShareSettings, password: 
 }
 fn share_from(item: parse::ShareItem, s: BhpanShareSettings, password: &str) -> parse::Share {
     parse::Share {
+        path: None,
+        accessed_times: None,
+        created_at: None,
         id: String::new(),
         title: s.title,
         expires_at: s.expires_at,
@@ -143,6 +165,8 @@ fn summary(state: &super::state::BhpanState, intent: &BhpanWriteIntent) -> Resul
         ),
         BhpanWriteIntent::Recycle { item }
         | BhpanWriteIntent::Restore { item }
+        | BhpanWriteIntent::RestoreWithPolicy { item, .. }
+        | BhpanWriteIntent::RestoreRevision { item, .. }
         | BhpanWriteIntent::DeleteForever { item }
         | BhpanWriteIntent::CreateShare { item, .. } => item_label(&state.item(item)?).to_owned(),
         BhpanWriteIntent::UpdateShare { share, .. } | BhpanWriteIntent::CancelShare { share } => {
@@ -151,12 +175,25 @@ fn summary(state: &super::state::BhpanState, intent: &BhpanWriteIntent) -> Resul
     };
     Ok(result)
 }
+fn recycle_target(state: &super::state::BhpanState, item: &str) -> Result<Authority> {
+    let a = state.item(item)?;
+    if a.scope != BhpanScope::Recycle {
+        return Err(UbaaError::invalid_input("请选择回收站条目"));
+    }
+    Ok(a)
+}
 fn files(
     state: &super::state::BhpanState,
     intent: BhpanWriteIntent,
 ) -> Result<(Mutation, &'static str)> {
     let copy = matches!(&intent, BhpanWriteIntent::Copy { .. });
-    let restore = matches!(&intent, BhpanWriteIntent::Restore { .. });
+    let intent = match intent {
+        BhpanWriteIntent::Restore { item } => BhpanWriteIntent::RestoreWithPolicy {
+            item,
+            policy: BhpanDupPolicy::Fail,
+        },
+        other => other,
+    };
     let (path, body, receipt, description) = match intent {
         BhpanWriteIntent::CreateFolder { parent, name: n } => {
             name(&n)?;
@@ -193,55 +230,58 @@ fn files(
             let a = state.item(&item)?;
             a.personal()?;
             (
-                format!("{}/file/delete", wire::EFAST),
+                match a.item.kind {
+                    BhpanItemKind::Folder => format!("{}/dir/delete", wire::EFAST),
+                    BhpanItemKind::File => format!("{}/file/delete", wire::EFAST),
+                },
                 Some(json!({"docid":a.item.id})),
                 Receipt::Empty,
                 "移入回收站",
             )
         }
-        BhpanWriteIntent::Restore { item } | BhpanWriteIntent::DeleteForever { item } => {
-            let mut a = state.item(&item)?;
-            if a.scope != BhpanScope::Recycle {
-                return Err(UbaaError::invalid_input("请选择回收站条目"));
+        BhpanWriteIntent::RestoreRevision { item, rev } => {
+            let a = state.item(&item)?;
+            a.personal()?;
+            if a.item.kind != BhpanItemKind::File || rev.trim().is_empty() {
+                return Err(UbaaError::invalid_input("请选择文件和需要恢复的版本"));
             }
-            let body = if restore {
-                json!({"docid":a.item.id,"ondup":1})
-            } else {
-                json!({"docid":a.item.id})
+            (
+                format!("{}/file/restorerevision", wire::EFAST),
+                Some(json!({"docid":a.item.id,"rev":rev})),
+                Receipt::Empty,
+                "恢复文件历史版本",
+            )
+        }
+        BhpanWriteIntent::RestoreWithPolicy { item, policy } => {
+            let mut a = recycle_target(state, &item)?;
+            let description = match policy {
+                BhpanDupPolicy::Overwrite => {
+                    return Err(UbaaError::invalid_input("回收站恢复不支持覆盖同名文件"));
+                }
+                BhpanDupPolicy::Fail => "恢复回收站条目",
+                BhpanDupPolicy::Rename => "恢复回收站条目，重名时自动改名",
             };
             a.scope = BhpanScope::Personal;
             (
-                format!(
-                    "{}/recycle/{}",
-                    wire::EFAST,
-                    if restore { "restore" } else { "delete" }
-                ),
-                Some(body),
-                if restore {
-                    Receipt::Item(a)
-                } else {
-                    Receipt::Empty
-                },
-                if restore {
-                    "恢复回收站条目"
-                } else {
-                    "永久删除，无法恢复"
-                },
+                format!("{}/recycle/restore", wire::EFAST),
+                Some(json!({"docid":a.item.id,"ondup":policy as u8})),
+                Receipt::Item(a),
+                description,
+            )
+        }
+        BhpanWriteIntent::DeleteForever { item } => {
+            let a = recycle_target(state, &item)?;
+            (
+                format!("{}/recycle/delete", wire::EFAST),
+                Some(json!({"docid":a.item.id})),
+                Receipt::Empty,
+                "永久删除，无法恢复",
             )
         }
         _ => return Err(UbaaError::invalid_input("请选择文件管理操作")),
     };
     Ok((
-        Mutation {
-            method: HttpMethod::Post,
-            path,
-            body,
-            secondary: None,
-            receipt,
-            created_at: std::time::Instant::now(),
-            upload: None,
-            object_upload: None,
-        },
+        Mutation::new(HttpMethod::Post, path, body, None, receipt),
         description,
     ))
 }
@@ -287,16 +327,7 @@ fn relocate(
         )
     };
     Ok((
-        Mutation {
-            method: HttpMethod::Post,
-            path,
-            body,
-            secondary,
-            receipt,
-            created_at: std::time::Instant::now(),
-            upload: None,
-            object_upload: None,
-        },
+        Mutation::new(HttpMethod::Post, path, body, secondary, receipt),
         description,
     ))
 }
@@ -350,6 +381,9 @@ fn shares(
             let body = share_body(&old.item, &s, &password);
             let mut updated = share_from(old.item, s, &password);
             updated.id = old.id;
+            updated.created_at = old.created_at;
+            updated.path = old.path;
+            updated.accessed_times = old.accessed_times;
             method = HttpMethod::Put;
             (
                 format!(
@@ -375,16 +409,7 @@ fn shares(
         _ => return Err(UbaaError::invalid_input("请选择分享管理操作")),
     };
     Ok((
-        Mutation {
-            method,
-            path,
-            body,
-            secondary: None,
-            receipt,
-            created_at: std::time::Instant::now(),
-            upload: None,
-            object_upload: None,
-        },
+        Mutation::new(method, path, body, None, receipt),
         description,
     ))
 }
@@ -541,10 +566,16 @@ impl UbaaClient {
                 p.total,
             );
         }
-        if result.is_ok()
-            && let Ok(mutation_seq) =
-                self.repository
-                    .invalidate(ConnectionMode::Direct, &[], &[], &["bhpan"])
+        if result.is_ok() {
+            self.notify_bhpan_write();
+        }
+        result
+    }
+
+    pub(super) fn notify_bhpan_write(&self) {
+        if let Ok(mutation_seq) =
+            self.repository
+                .invalidate(ConnectionMode::Direct, &[], &[], &["bhpan"])
         {
             self.events.emit(crate::events::CoreEvent::ResourceUpdated {
                 scope_key: None,
@@ -553,7 +584,6 @@ impl UbaaClient {
                 batch_final: true,
             });
         }
-        result
     }
 
     fn parse_write_receipt(&self, receipt: Receipt, bytes: &[u8]) -> Result<BhpanWriteReceipt> {
@@ -579,6 +609,7 @@ impl UbaaClient {
                 }
             }
             Receipt::Item(mut a) => {
+                a.item.rev = None;
                 a.item.id = parse::field(bytes, "docid").map_err(|_| wire::unknown())?;
                 result.item = Some(self.lock_bhpan().publish(a));
             }

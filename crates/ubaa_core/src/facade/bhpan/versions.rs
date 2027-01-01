@@ -1,4 +1,4 @@
-//! 版本协议复用云盘认证和流式端口。部署能力保持 Unverified，自动同步须遵守能力状态。
+//! 版本协议复用云盘认证和流式端口。条件更新以服务端校验的基版为准。
 use super::{BhpanTransfer, UbaaClient, parse, state::Authority, wire};
 use crate::{
     domain::bhpan::{
@@ -34,6 +34,7 @@ impl UbaaClient {
             .or_insert_with(|| uuid::Uuid::new_v4().to_string())
             .clone();
         authority.item.bytes = Some(bytes);
+        authority.item.rev = Some(rev.clone());
         authority.item.name.clone_from(&name);
         let version = BhpanFileVersion {
             handle: handle.clone(),

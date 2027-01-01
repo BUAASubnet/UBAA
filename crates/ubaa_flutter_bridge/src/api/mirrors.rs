@@ -2200,6 +2200,7 @@ pub struct _BhpanItem {
     pub name: String,
     pub kind: BhpanItemKind,
     pub scope: BhpanScope,
+    pub rev: Option<String>,
     pub bytes: Option<i64>,
     pub created_at: Option<i64>,
     pub modified_at: Option<i64>,
@@ -2218,6 +2219,7 @@ pub struct _BhpanSize {
     pub folders: i64,
     pub files: i64,
     pub bytes: i64,
+    pub recycle_bytes: Option<i64>,
 }
 
 #[frb(mirror(BhpanShare))]
@@ -2225,9 +2227,12 @@ pub struct _BhpanShare {
     pub handle: String,
     pub title: String,
     pub item_kind: Option<BhpanItemKind>,
+    pub path: Option<String>,
     pub expires_at: String,
+    pub created_at: Option<String>,
     pub password_required: bool,
     pub limited_times: i64,
+    pub accessed_times: Option<i64>,
     pub permissions: Vec<BhpanPermission>,
     pub can_update: bool,
 }

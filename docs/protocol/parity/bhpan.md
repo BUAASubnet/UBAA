@@ -6,7 +6,26 @@
 
 ### 北航云盘
 
-独立北航云盘的 login、25 个公开业务操作、双冻结来源及协议缺口见[北航云盘来源对照](#北航云盘协议来源对照)，公开边界见[北航云盘合同](../../contracts/core-and-session.md#北航云盘)。OAuth wire 差异、WebVPN、条件写入、动态对象存储目标和列表完整性按专项中的停止与补证条件处理。
+当前实现以本节的 Direct 实证和[协议来源对照](#北航云盘协议来源对照)为依据。下文冻结来源保留当时的参数与限制，部署差异以本节为准。公开边界见[北航云盘合同](../../contracts/core-and-session.md#北航云盘)。
+
+#### AnyShare 7.0.6.8 Direct（2027-01-01）
+
+依据为维护者提供的脱敏验证记录及本地探针摘要。下表的相对路径以 `https://bhpan.buaa.edu.cn/api/efast/v1/` 为起点。个人 API 沿用下文 P 的 Bearer 授权和 JSON 编码，对象传输沿用 X 的动态授权与严格 TLS 校验。业务请求不跟随重定向，写入每阶段只发送一次，结果不明时先只读核对。
+
+| 操作 | 请求及已验证结果 |
+|---|---|
+| OAuth | 回调同时设置 `client.oauth2_token` 与 `client.oauth2_refresh_token`。访问授权缺失或被拒绝时，有刷新 Cookie 就先向同一源站 GET `/anyshare/oauth2/login/refreshToken?isforced=false`。未取得有效授权再进入 SSO。清除 OAuth 或退出时移除两类 Cookie。导航仅允许既定主机和路径，signin、auth、consent 与 callback 的 HTTPS 默认端口 `:443` 统一省略，避免 macOS 系统代理例外匹配差异。 |
+| 同名上传 | `ondup` 取 1 失败、2 改名、3 覆盖。默认 1。普通上传和秒传的 `client_mtime` 为 Unix 微秒（16 位）。`osbeginupload` 传 3 后 PUT 并 `osendupload`，三步均为 200。原对象标识不变，版本推进，同名列表只剩一个文件，回收站新增零项。 |
+| 条件更新 | POST `file/osbeginupload` 传文件 `docid`、空 `name`、`length`、`client_mtime`、`ondup=1` 和基版 `editedrev`。旧基版在开始阶段返回 HTTP 403，业务码 `403002203` 表示版本冲突。当前基版通过后 PUT 正文，再 POST `file/osendupload`，传同一 `docid`、新 `rev` 与原 `editedrev`。三步均为 200，新版正文读回一致。 |
+| 可见性和下载 | PUT 后、最终登记前，列表不可见，`file/metadata` 返回 500，`file/osdownload` 返回 HTTP 403 和 `403002018`（对象未登记）。登记成功后列表立即可见。两个 403 业务码均按字符串或数字识别，不触发重新登录。 |
+| 完整目录 | GET `folders/{编码后的目录标识}/sub_objects?limit=1000` 按 `next_marker` 翻页。`id/rev/size/name` 与 metadata 的 `docid/rev/size/name` 一致，可直接 POST `file/osdownload`，传 `docid/rev/authtype=QUERY_STRING`。同步对象在内存中传输，单次最多 1 MiB，下载核对版本、授权大小和实际长度。 |
+| 目录和路径 | POST `dir/attribute` 传 `docid`，返回 `id/name/rev/modified/modified_at`。创建、覆盖、删除子项均改变父目录版本。POST `file/getinfobypath` 传 `namepath`，返回 `docid/name/rev/size/modified/client_mtime`，目录的 `size=-1`。POST `file/convertpath` 传 `docid`，返回 `namepath`。 |
+| 配额和统计 | GET `quota/user`、`quota/doc-lib/{编码后的文档库标识}` 返回 `allocated/used`。POST `dir/size` 传 `docid/onlyrecycle=false`，返回 `dirnum/filenum/totalsize/recyclesize`。 |
+| 回收站 | 目录 POST `dir/delete`，文件 POST `file/delete`，均只传 `docid`。以个人根为 `docid`，POST `recycle/getretentiondays` 读 `admincontrol/days`（-1 永久），POST `recycle/list` 传 `by=time,sort=desc,start,limit` 读 `dirs/files/servertime`。目录与文件合计等于 limit 时继续翻页。恢复使用回收站返回的标识，POST `recycle/restore` 仅支持 `ondup=1` 或 `2`。 |
+| 名称搜索 | 源站 POST `/api/ecosearch/v1/file-search`，传 `keyword,start,rows,range=["<目录标识>/*"],dimension=["basename"],type="doc",quick_search=true,model="phrase",delimiter=""`。读取 `files/hits/next`，按 `doc_id` 签发句柄，拼接 `basename` 和 `extension`，保留 `parent_path` 和大小，`created_at/modified_at` 从微秒转成秒。 |
+| 历史版本和分享 | POST `file/revisions` 传 `docid`，逐项读 `rev/name/size/modified/client_mtime/editor`。POST `file/restorerevision` 传 `docid/rev`，HTTP 2xx 表示成功。源站 GET `/api/doc-share/v1/docs-shared-with-anyone` 可返回 `doc.path` 及各链接的 `accessed_times/created_at`。 |
+
+Direct 的 `conditional_replace` 已可用。实证覆盖开始阶段的冲突和正常登记，尚未验证两个客户端以同一基版并发最终登记的原子性。历史版本列表未同时包含本次覆盖前后的两个版本，不能据此推断历史完整性。WebVPN 云盘链路尚未验证，需取得该路线授权并完成登录后独立复测。
 
 ### 北航云盘协议来源对照
 
@@ -129,9 +148,9 @@ share_parse 时间字符串按 D:181–192 的解析和 UTC+8 转换处理，与
 | TLS 默认配置 | context.rs:249–255 默认 tls=true，request.rs:17–21 直接传给 danger_accept_invalid_certs，实际默认忽略证书错误。 | 不可照搬。按已有规则保持 TLS 校验；证书失败如实报告，不改为绕过。 |
 | 原始错误与秘密泄漏 | D:24–28 将原响应交给 error.rs:82–98 记录；C:127–138 也可能记录原文。示例 cloud.rs:174–194、219 打印含 Token 的 Debug 模型及签名 URL。 | 不可照搬。错误、Debug、CLI JSON、Bridge、日志与诊断只接受安全字段，不传播原始异常 source、授权头、分享密码、Token 或签名地址。 |
 | 对象存储目标与请求头 | O:508–547、570–661 与 K:397–419、455–549 从本次 API 响应取得对象 URL 与头；K:818–828 明确动态授权数组。两源没有固定对象主机表或对象重定向规则。 | Direct 可消费本次、同操作、经严格 TLS 与账号/路线检查的 API 授权响应。Core 校验结构、预期方法、合法 HTTPS 地址与头，并隔离 Cookie、个人及分享 Bearer，不接受宿主自定 URL 或历史授权。当前拒绝对象重定向和额外认证分支，扩展时再补同路线、同操作证据。真实传输仍按具体操作授权与验收。见[动态传输授权](../decision-log.md#2026-11-05北航云盘的动态传输授权)。 |
-| 条件写入与固定文件更新 | 两份冻结实现没有版本条件。2026-11-05 的官方检索正文补充 `metadata/osdownload.rev` 与开始、初始化、最终登记的 `editedrev`，详见下节。 | 可据此设计本机同步及 Mock 路径。北航部署的同版本下载、最终比较原子性、创建竞争与结构化冲突仍未验证，真实自动同步保持未验证。禁止删旧后传新。 |
+| 条件写入与固定文件更新 | 两份冻结实现没有版本条件。2026-11-05 的官方检索正文补充 `metadata/osdownload.rev` 与开始、初始化、最终登记的 `editedrev`，详见下节。 | Direct 已验证固定版本下载及旧基版拒绝。并发最终登记和创建竞争仍待验证。禁止删旧后传新。 |
 | WebVPN | 云盘两源均为 Direct。sso/auth.rs:18–27 的 VPN 登录说明仅用于 Class，不能证明云盘链路。 | 云盘 OAuth、分享 Cookie、对象存储和下载各阶段分别待证。通用 URL 包装不能解除阻塞；获授权后逐路线验证并记录失败位置与重跑前提，不透明回退 Direct。 |
-| 列表完整性 | 回收站固定 start=0/limit=100；其他列表亦无总数/分页结束处理。 | 已返回范围可以展示，完整性保持未知/部分。分页参数、页间去重、顺序、总数与终止条件必须有来源或脱敏上游证据后才能扩展并声明完整；仅凭短页不补出完整标记。 |
+| 列表完整性 | 回收站固定 start=0/limit=100；其他列表亦无总数/分页结束处理。 | 普通目录列表仍保留未知范围。完整目录和回收站分别采用上文的标记分页和计数分页。 |
 | 多阶段重试与核对 | K:411–429 自动重试 PUT；K:562–570 核对只比较文件名；两源无 OutcomeUnknown、回滚或恢复依据。 | 不可照搬写重试、按名称确认成功或整条流程重放。每阶段一次发送，未知后停止后续写入，使用同目标/同路线只读证据核对；缺少强身份核对时继续保持未知。 |
 
 #### 实现与验收所需证据
@@ -168,10 +187,10 @@ share_parse 时间字符串按 D:181–192 的解析和 UTC+8 转换处理，与
 | 首次文件创建 | K:388–419、435–455 普通/分片开始均使用 `ondup=1` | O:508–520、560–572 同为 `ondup=1` | 个人 `UBAA/agenda.json` 首次创建保持不覆盖。范围未知不能推断缺失；首次启用已明确确认创建时，可直接以 `ondup=1` 尝试，冲突后只读重定位，不删除或覆盖原文件 |
 | 普通与分片条件更新 | K 普通/分片均没有 editedrev | O 普通/分片均没有 editedrev | 官方 osbeginupload/osinitmultiupload 支持 `editedrev=R`。新上传返回版本 U，U 不能替代基版 R |
 | 最终条件登记 | K:540–560 仅传 `docid/rev` | O:538–547、653–662 仅传 `docid/rev` | 官方 osendupload 的 `rev=U, editedrev=R` 分工明确。实际最终比较原子性仍待北航部署验证 |
-| 成功或 unknown 核对 | K:562–573 只轮询同名可见；不能证明内容与版本 | 无上传后正文核对或结果未知模型 | 成功后对同对象固定 U 读回并逐记录核对；unknown 保留待同步，先只读核对，不自动重发。官方字段说明的 `403203` 与错误表 `403002203` 尚有歧义，不猜测稳定错误码 |
+| 成功或 unknown 核对 | K:562–573 只轮询同名可见；不能证明内容与版本 | 无上传后正文核对或结果未知模型 | 成功后对同对象固定 U 读回并逐记录核对；unknown 保留待同步，先只读核对，不自动重发。北航部署已确认开始阶段的旧基版错误码为 `403002203` |
 | 同步文档、合并与本机确认 | 无等价本机日程协议，不适用 | 无等价本机日程协议，不适用 | `schema/items/overlays` 属于 UBAA 本地产品格式。Core 负责记录排序、删除标记、事务及快照确认，不从学校 DTO 推断同步字段 |
 
-上述版本字段已接入最小 Core facade，并由 Mock 验证同对象/R 下载、开始与最终登记的 R/U 分工、未知结果保留 U 及首次不覆盖参数。真实能力恢复前，需要当前会话的具体授权及同版本下载、两客户端同 R 最终登记至多一个成功、首次同名创建不覆盖和结构化冲突的脱敏部署证据。WebVPN 单独验证。
+上述版本字段已接入最小 Core facade，并由 Mock 验证同对象/R 下载、开始与最终登记的 R/U 分工、未知结果保留 U 及首次不覆盖参数。Direct 部署证据及并发验证范围见上文 7.0.6.8 记录。
 
 
 #### 日程不可变快照的操作组合
@@ -189,7 +208,7 @@ share_parse 时间字符串按 D:181–192 的解析和 UTC+8 转换处理，与
 
 同步复用每个云盘 facade 自身的发送前路线解析。当前 WebVPN 云盘能力未验证，云盘用进程内原因标识不支持路线，同步统一归约为 `Unverified`（命令 `sync_unverified`、退出码 6），覆盖作业内 Auto 路线变化。Direct 认证错误与共享身份失效继续保留原分类。冻结旧版 K:276–334 与 buaa-api C:33–110 只提供 Direct 认证，没有 WebVPN 云盘或同步退出码约定，本项不适用。引导、URL、认证材料、请求字段与编码沿用各操作原有规则。
 
-不可变快照不改变普通云盘业务的现有成功与错误约定。生产同步使用独立快照的分页发现与发布确认，不读取旧共享文件。Direct 的分页与初次文件可见性已有下述部署证据，旧共享文件的条件覆盖能力继续保持 `Unverified`。
+不可变快照不改变普通云盘业务的现有成功与错误约定。生产同步使用独立快照的分页发现与发布确认，不读取旧共享文件。Direct 的分页与初次文件可见性已有下述部署证据，日程同步继续使用不可变快照。
 
 
 官方分页来源为 [AnyShare 7.0.0 文档](https://developers.aishutech.com/napi/documents/307)的“分页列举目录”。2026-11-05 检索正文确认 limit 的开区间为 0 到 10000、推荐 1000，marker 由前次成功响应取得，首轮不传。新列表条目标识为 id，包含 name、rev、size 和 RFC 3339 的 created_at/modified_at；目录示例 size=-1。旧 dir/list 的 docid 与数值时间结构不适用于该接口。

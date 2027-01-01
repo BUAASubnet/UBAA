@@ -635,6 +635,7 @@ fn 新建目录可用首次查询补全的时间核对且不能误用同名目�
     let folder = |modified_at| {
         drive_entry(
             ubaa_core::facade::BhpanItem {
+                rev: None,
                 handle: "folder".into(),
                 name: "作业".into(),
                 kind: BhpanItemKind::Folder,

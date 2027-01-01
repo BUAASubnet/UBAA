@@ -200,6 +200,7 @@ class BhpanItem {
   final String name;
   final BhpanItemKind kind;
   final BhpanScope scope;
+  final String? rev;
   final PlatformInt64? bytes;
   final PlatformInt64? createdAt;
   final PlatformInt64? modifiedAt;
@@ -209,6 +210,7 @@ class BhpanItem {
     required this.name,
     required this.kind,
     required this.scope,
+    this.rev,
     this.bytes,
     this.createdAt,
     this.modifiedAt,
@@ -220,6 +222,7 @@ class BhpanItem {
       name.hashCode ^
       kind.hashCode ^
       scope.hashCode ^
+      rev.hashCode ^
       bytes.hashCode ^
       createdAt.hashCode ^
       modifiedAt.hashCode;
@@ -233,6 +236,7 @@ class BhpanItem {
           name == other.name &&
           kind == other.kind &&
           scope == other.scope &&
+          rev == other.rev &&
           bytes == other.bytes &&
           createdAt == other.createdAt &&
           modifiedAt == other.modifiedAt;
@@ -280,9 +284,12 @@ class BhpanShare {
   final String handle;
   final String title;
   final BhpanItemKind? itemKind;
+  final String? path;
   final String expiresAt;
+  final String? createdAt;
   final bool passwordRequired;
   final PlatformInt64 limitedTimes;
+  final PlatformInt64? accessedTimes;
   final List<BhpanPermission> permissions;
   final bool canUpdate;
 
@@ -290,9 +297,12 @@ class BhpanShare {
     required this.handle,
     required this.title,
     this.itemKind,
+    this.path,
     required this.expiresAt,
+    this.createdAt,
     required this.passwordRequired,
     required this.limitedTimes,
+    this.accessedTimes,
     required this.permissions,
     required this.canUpdate,
   });
@@ -302,9 +312,12 @@ class BhpanShare {
       handle.hashCode ^
       title.hashCode ^
       itemKind.hashCode ^
+      path.hashCode ^
       expiresAt.hashCode ^
+      createdAt.hashCode ^
       passwordRequired.hashCode ^
       limitedTimes.hashCode ^
+      accessedTimes.hashCode ^
       permissions.hashCode ^
       canUpdate.hashCode;
 
@@ -316,9 +329,12 @@ class BhpanShare {
           handle == other.handle &&
           title == other.title &&
           itemKind == other.itemKind &&
+          path == other.path &&
           expiresAt == other.expiresAt &&
+          createdAt == other.createdAt &&
           passwordRequired == other.passwordRequired &&
           limitedTimes == other.limitedTimes &&
+          accessedTimes == other.accessedTimes &&
           permissions == other.permissions &&
           canUpdate == other.canUpdate;
 }
@@ -345,15 +361,21 @@ class BhpanSize {
   final PlatformInt64 folders;
   final PlatformInt64 files;
   final PlatformInt64 bytes;
+  final PlatformInt64? recycleBytes;
 
   const BhpanSize({
     required this.folders,
     required this.files,
     required this.bytes,
+    this.recycleBytes,
   });
 
   @override
-  int get hashCode => folders.hashCode ^ files.hashCode ^ bytes.hashCode;
+  int get hashCode =>
+      folders.hashCode ^
+      files.hashCode ^
+      bytes.hashCode ^
+      recycleBytes.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -362,7 +384,8 @@ class BhpanSize {
           runtimeType == other.runtimeType &&
           folders == other.folders &&
           files == other.files &&
-          bytes == other.bytes;
+          bytes == other.bytes &&
+          recycleBytes == other.recycleBytes;
 }
 
 enum BhpanTransferPhase {

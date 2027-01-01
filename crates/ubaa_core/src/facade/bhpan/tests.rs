@@ -106,6 +106,7 @@ fn item_with_root(
 ) -> BhpanItem {
     client.lock_bhpan().publish(Authority {
         item: parse::Item {
+            rev: None,
             id: "gns://fixture/target".into(),
             name: "目录".into(),
             kind: BhpanItemKind::Folder,
@@ -144,7 +145,7 @@ fn 写确认消费一次且网络响应丢失保持结果未知() {
         let script = Script::default();
         script.push_step(Step {
             method: HttpMethod::Post,
-            path: "/api/efast/v1/file/delete",
+            path: "/api/efast/v1/dir/delete",
             body: Some(json!({"docid":"gns://fixture/target"})),
             token: Some("Bearer personal-fixture"),
             secondary: None,
@@ -727,6 +728,11 @@ fn 冷启动后另一账号登录清除原账号的云盘_cookie并保留主会�
         wire::ORIGIN,
     )
     .unwrap();
+    rt.set_scoped_cookie(
+        "client.oauth2_refresh_token=fixture-refresh; Domain=buaa.edu.cn; Path=/; Secure",
+        wire::ORIGIN,
+    )
+    .unwrap();
     rt.set_scoped_cookie("login_challenge=fixture; Path=/; Secure", wire::ORIGIN)
         .unwrap();
     let sso = "https://sso.buaa.edu.cn/";
@@ -744,6 +750,11 @@ fn 冷启动后另一账号登录清除原账号的云盘_cookie并保留主会�
     assert!(auth::cached_oauth_token(&rt).unwrap().is_none());
     assert!(
         rt.cookie_value("login_challenge", wire::ORIGIN)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        rt.cookie_value("client.oauth2_refresh_token", wire::ORIGIN)
             .unwrap()
             .is_none()
     );
@@ -894,7 +905,7 @@ async fn private_read_retries_once_with_a_new_oauth_token() {
 fn add_fresh_oauth(script: &Script) {
     let login = "/anyshare/oauth2/login?redirect=%2Fanyshare%2Fzh-cn%2Fportal";
     let callback = "/anyshare/oauth2/login/callback";
-    let refresh = "/anyshare/oauth2/login/refreshToken";
+    let refresh = "/anyshare/oauth2/login/refreshToken?isforced=false";
     for target in [login, callback, refresh] {
         script.add(HttpMethod::Get, target, None, b"");
         let mut steps = script.steps.lock().unwrap();
@@ -1084,6 +1095,7 @@ fn 云盘旧响应不能发放新账号的目录句柄() {
     client.bhpan_scope().unwrap();
 
     let roots = vec![parse::Item {
+        rev: None,
         id: "gns://fixture/old-account".into(),
         name: "旧目录".into(),
         kind: BhpanItemKind::Folder,
@@ -1132,4 +1144,56 @@ async fn 云盘重认证保留验票网络错误() {
         .await
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::NetworkError);
+}
+
+#[tokio::test]
+async fn 冷启动访问授权失效时先刷新且退出后不复用刷新授权() {
+    let script = Script::default();
+    let (initial, root) = cold_client(script.clone());
+    let mut rt = initial.runtime_for(ConnectionMode::Direct);
+    rt.set_scoped_cookie(
+        "client.oauth2_refresh_token=fixture-refresh; Path=/; Secure",
+        wire::ORIGIN,
+    )
+    .unwrap();
+    rt.refresh_authentication(&mut || {}).unwrap();
+    drop((rt, initial));
+    let client = reopen_client(script.clone(), &root);
+    script.add(
+        HttpMethod::Get,
+        "/api/doc-share/v1/docs-shared-with-anyone",
+        None,
+        b"",
+    );
+    script.status(401);
+    let refresh = "https://bhpan.buaa.edu.cn/anyshare/oauth2/login/refreshToken?isforced=false";
+    let mut response = HttpResponse::new(200, refresh, vec![]);
+    response.headers.insert(
+        "Set-Cookie".into(),
+        vec!["client.oauth2_token=fixture-fresh; Path=/; Secure".into()],
+    );
+    script.push_step(Step {
+        method: HttpMethod::Get,
+        path: refresh,
+        body: None,
+        token: None,
+        secondary: None,
+        response: Ok(response),
+    });
+    add_share_history(&script);
+    client.bhpan_share_history().await.unwrap();
+    assert!(
+        script.calls.lock().unwrap()[1].headers["Cookie"].contains("client.oauth2_refresh_token=")
+    );
+    script.done();
+    client.logout().await.unwrap();
+    drop(client);
+    let reopened = reopen_client(script, &root);
+    let mut rt = reopened.runtime_for(ConnectionMode::Direct);
+    assert!(
+        rt.cookie_value("client.oauth2_refresh_token", refresh)
+            .unwrap()
+            .is_none()
+    );
+    assert!(auth::cached_oauth_token(&rt).unwrap().is_none());
 }

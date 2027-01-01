@@ -26,9 +26,11 @@ pub(crate) mod command_executor;
 #[path = "client/operation_control.rs"]
 pub(crate) mod operation_control;
 pub use crate::domain::bhpan::{
-    BhpanCapabilities, BhpanCapability, BhpanDownloadPreparation, BhpanDownloadReceipt,
-    BhpanFileVersion, BhpanItem, BhpanItemKind, BhpanListRange, BhpanPage, BhpanPathLookup,
-    BhpanPermission, BhpanPreparedWrite, BhpanRootKind, BhpanScope, BhpanShare, BhpanShareDelivery,
+    BhpanCapabilities, BhpanCapability, BhpanDirAttribute, BhpanDownloadPreparation,
+    BhpanDownloadReceipt, BhpanDupPolicy, BhpanFileRevision, BhpanFileVersion, BhpanItem,
+    BhpanItemKind, BhpanListRange, BhpanPage, BhpanPathInfo, BhpanPathLookup, BhpanPermission,
+    BhpanPreparedWrite, BhpanQuota, BhpanRecyclePage, BhpanRecycleRetention, BhpanRootKind,
+    BhpanScope, BhpanSearchHit, BhpanSearchResult, BhpanShare, BhpanShareDelivery,
     BhpanShareSettings, BhpanSize, BhpanTransferPhase, BhpanTransferProgress,
     BhpanVersionDownloadReceipt, BhpanVersionUploadOutcome, BhpanWriteIntent, BhpanWriteReceipt,
 };
