@@ -31,8 +31,8 @@ pub use ubaa_core::facade::{
     CgyyOrder, CgyyOrderState, CgyyOrdersPage, CgyyPurposeSource, CgyyPurposeType,
     CgyyPurposeTypes, CgyyReservationPreflight, CgyyReservationReceipt, CgyyReservationSelection,
     CgyyReservationTarget, CgyySlotStatus, CgyySpaceAvailability, CgyyTimeSlot, CgyyVenueSite,
-    ClassChapter, ClassQuestion, ClassSlide, ClassSummary, ClassroomInfo,
-    ClassroomNotesExportOptions, ClassroomNotesFormat, ClassroomNotesMetadata,
+    ClassChapter, ClassQuestion, ClassSlide, ClassSummary, ClassroomCourseSession, ClassroomDetail,
+    ClassroomInfo, ClassroomNotesExportOptions, ClassroomNotesFormat, ClassroomNotesMetadata,
     ClassroomSlideExportItem, ClassroomSlideExportPhase, ClassroomSlideExportPlan,
     ClassroomSlideExportProgress, ClassroomSlidePdfReceipt, ConnectionMode, CourseClass,
     DormitoryInfo, DormitorySnapshot, ElectricityMeter, ErrorKind, EvaluationCourse,
@@ -752,6 +752,28 @@ pub struct _ClassroomInfo {
     pub floor_id: String,
     pub name: String,
     pub available_sections: String,
+}
+
+#[frb(mirror(ClassroomDetail))]
+pub struct _ClassroomDetail {
+    pub code: i32,
+    pub message: String,
+    pub campus_name: String,
+    pub building_name: String,
+    pub room_name: String,
+    pub capacity: Option<i32>,
+    pub week_label: String,
+    pub anchor_date: String,
+    pub weekdays: Vec<String>,
+    pub sessions: Vec<ClassroomCourseSession>,
+}
+
+#[frb(mirror(ClassroomCourseSession))]
+pub struct _ClassroomCourseSession {
+    pub weekday: i32,
+    pub start_section: i32,
+    pub section_count: i32,
+    pub name: String,
 }
 
 #[frb(mirror(SigninClass))]

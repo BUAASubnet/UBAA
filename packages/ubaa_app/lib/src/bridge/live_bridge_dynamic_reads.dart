@@ -35,6 +35,8 @@ Future<Object?> fetchLiveDynamicSlot(
       );
     case ClassroomsKey():
       return _fetchDynamicClassrooms(client, key);
+    case ClassroomDetailKey():
+      return _fetchDynamicClassroomDetail(client, key);
     case ScheduleWeekKey():
       final (data, meta) = bridgeRequireOnlineRead(
         await client.scheduleWeek(
@@ -579,4 +581,17 @@ Future<ReadResult<BridgeClassroomQuery>> _fetchDynamicClassrooms(
     date: key.date,
   );
   return bridgeReadResult<BridgeClassroomQuery>(data, meta);
+}
+
+Future<ReadResult<ClassroomDetail>> _fetchDynamicClassroomDetail(
+  BridgeClient client,
+  ClassroomDetailKey key,
+) async {
+  final (data, meta) = await client.classroomDetail(
+    campus: key.campus,
+    floorId: key.floorId,
+    roomId: key.roomId,
+    date: key.date,
+  );
+  return bridgeReadResult<ClassroomDetail>(data, meta);
 }

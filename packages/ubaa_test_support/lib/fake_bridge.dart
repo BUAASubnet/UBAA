@@ -575,6 +575,21 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       ),
       resolvedRoute: ConnectionMode.direct,
     ),
+    ClassroomDetailKey(:final date) => ReadResult<ClassroomDetail>(
+      data: ClassroomDetail(
+        code: 0,
+        message: '',
+        campusName: '',
+        buildingName: '',
+        roomName: '',
+        capacity: null,
+        weekLabel: '',
+        anchorDate: date,
+        weekdays: const <String>[],
+        sessions: const <ClassroomCourseSession>[],
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    ),
     LibbookLibrariesKey() => const ReadResult<List<LibBookLibrary>>(
       data: <LibBookLibrary>[],
       resolvedRoute: ConnectionMode.direct,

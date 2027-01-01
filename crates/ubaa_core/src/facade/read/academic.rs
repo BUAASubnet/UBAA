@@ -5,8 +5,8 @@ use std::time::SystemTime;
 use crate::auth::tree::SubsystemKind;
 use crate::cache::{CachePayload, CacheQuery, valid_grade_baseline_term};
 use crate::domain::{
-    ClassroomQuery, ConnectionMode, ExamArrangement, GradeData, ReadonlyFeature, StudentKind, Term,
-    TodayClass, Week, WeeklySchedule,
+    ClassroomDetail, ClassroomQuery, ConnectionMode, ExamArrangement, GradeData, ReadonlyFeature,
+    StudentKind, Term, TodayClass, Week, WeeklySchedule,
 };
 use crate::error::{Result, UbaaError};
 use crate::features::{academic, grades, schedule};
@@ -317,6 +317,36 @@ impl UbaaClient {
             crate::features::classroom::search(
                 &mut self.runtime_for(resolution.mode),
                 campus_id,
+                date,
+            )
+            .await
+        );
+        self.finish_routed(resolution, result)
+    }
+
+    /// 查询指定教室在日期所在周的课程与占用情况。
+    ///
+    /// # Errors
+    ///
+    /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
+    pub async fn classroom_detail(
+        &self,
+        campus_id: i32,
+        floor_id: &str,
+        room_id: &str,
+        date: &str,
+    ) -> RoutedResult<ClassroomDetail> {
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Classroom))
+            .await?;
+        let (resolution, result) = crate::facade::routing::read_with_fallback!(
+            self,
+            resolution,
+            crate::features::classroom::detail(
+                &mut self.runtime_for(resolution.mode),
+                campus_id,
+                floor_id,
+                room_id,
                 date,
             )
             .await

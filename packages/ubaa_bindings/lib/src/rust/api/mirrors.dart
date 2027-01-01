@@ -1817,6 +1817,92 @@ class ClassSummary {
           chapters == other.chapters;
 }
 
+class ClassroomCourseSession {
+  final int weekday;
+  final int startSection;
+  final int sectionCount;
+  final String name;
+
+  const ClassroomCourseSession({
+    required this.weekday,
+    required this.startSection,
+    required this.sectionCount,
+    required this.name,
+  });
+
+  @override
+  int get hashCode =>
+      weekday.hashCode ^
+      startSection.hashCode ^
+      sectionCount.hashCode ^
+      name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClassroomCourseSession &&
+          runtimeType == other.runtimeType &&
+          weekday == other.weekday &&
+          startSection == other.startSection &&
+          sectionCount == other.sectionCount &&
+          name == other.name;
+}
+
+class ClassroomDetail {
+  final int code;
+  final String message;
+  final String campusName;
+  final String buildingName;
+  final String roomName;
+  final int? capacity;
+  final String weekLabel;
+  final String anchorDate;
+  final List<String> weekdays;
+  final List<ClassroomCourseSession> sessions;
+
+  const ClassroomDetail({
+    required this.code,
+    required this.message,
+    required this.campusName,
+    required this.buildingName,
+    required this.roomName,
+    this.capacity,
+    required this.weekLabel,
+    required this.anchorDate,
+    required this.weekdays,
+    required this.sessions,
+  });
+
+  @override
+  int get hashCode =>
+      code.hashCode ^
+      message.hashCode ^
+      campusName.hashCode ^
+      buildingName.hashCode ^
+      roomName.hashCode ^
+      capacity.hashCode ^
+      weekLabel.hashCode ^
+      anchorDate.hashCode ^
+      weekdays.hashCode ^
+      sessions.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClassroomDetail &&
+          runtimeType == other.runtimeType &&
+          code == other.code &&
+          message == other.message &&
+          campusName == other.campusName &&
+          buildingName == other.buildingName &&
+          roomName == other.roomName &&
+          capacity == other.capacity &&
+          weekLabel == other.weekLabel &&
+          anchorDate == other.anchorDate &&
+          weekdays == other.weekdays &&
+          sessions == other.sessions;
+}
+
 class ClassroomInfo {
   final String id;
   final String floorId;

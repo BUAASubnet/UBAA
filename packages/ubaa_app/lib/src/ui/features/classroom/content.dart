@@ -12,6 +12,7 @@ import '../../shared/place_memory.dart' show UiPlaceKeys, UiPlaceMemory;
 import '../../shared/refresh.dart' show RefreshViewport;
 import '../../shared/schedule_values.dart' show uiWeekdays;
 import '../../theme.dart';
+import 'detail_sheet.dart' show ClassroomOpenCallback;
 
 typedef ClassroomQueryCallback =
     Future<void> Function({required int campus, required DateTime date});
@@ -25,6 +26,7 @@ class ClassroomContent extends StatefulWidget {
     required this.date,
     this.searchQuery = '',
     this.onChangeQuery,
+    this.onOpenRoom,
   });
 
   final BridgeClassroomQuery data;
@@ -32,6 +34,7 @@ class ClassroomContent extends StatefulWidget {
   final DateTime date;
   final String searchQuery;
   final ClassroomQueryCallback? onChangeQuery;
+  final ClassroomOpenCallback? onOpenRoom;
 
   @override
   State<ClassroomContent> createState() => _ClassroomContentState();
@@ -188,6 +191,7 @@ class _ClassroomContentState extends State<ClassroomContent> {
                     availableColor,
                     current,
                     campus,
+                    dateObj,
                     formattedDate,
                     filteredEntries,
                   ),
@@ -276,6 +280,7 @@ class _ClassroomContentState extends State<ClassroomContent> {
     Color availableColor,
     int? current,
     int campus,
+    DateTime dateObj,
     String formattedDate,
     List<(String floorName, ClassroomInfo room)> filteredEntries,
   ) {
@@ -346,6 +351,7 @@ class _ClassroomContentState extends State<ClassroomContent> {
                       current,
                       availableColor,
                       campus,
+                      dateObj,
                       formattedDate,
                     );
                   },
@@ -426,6 +432,7 @@ class _ClassroomContentState extends State<ClassroomContent> {
     int? current,
     Color availableColor,
     int campus,
+    DateTime queryDateObj,
     String formattedDate,
   ) {
     final free = room.sectionTokens
@@ -433,6 +440,28 @@ class _ClassroomContentState extends State<ClassroomContent> {
         .whereType<int>()
         .where((n) => n >= 1 && n <= 14)
         .toSet();
+    void openRoom() {
+      final callback = widget.onOpenRoom;
+      if (callback != null) {
+        callback(
+          campus: campus,
+          floorName: floorName,
+          room: room,
+          date: queryDateObj,
+        );
+        return;
+      }
+      unawaited(
+        _showClassroomDetails(
+          context,
+          campus: campus,
+          floorName: floorName,
+          room: room,
+          queryDate: formattedDate,
+        ),
+      );
+    }
+
     return SizedBox(
       key: ValueKey('classroom-row-$rowIndex'),
       height: rowHeight,
@@ -440,18 +469,23 @@ class _ClassroomContentState extends State<ClassroomContent> {
         children: [
           _buildSectionCells(context, free, current),
           _buildAvailabilityBars(free, availableColor),
+          Positioned.fill(
+            left: width * 22 / 162,
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                key: ValueKey('classroom-row-tap-$rowIndex'),
+                excludeFromSemantics: true,
+                onTap: openRoom,
+              ),
+            ),
+          ),
           _ClassroomPinnedName(
             controller: _horizontal,
             width: width * 22 / 162,
             child: _ClassroomCell(
               child: InkWell(
-                onTap: () => _showClassroomDetails(
-                  context,
-                  campus: campus,
-                  floorName: floorName,
-                  room: room,
-                  queryDate: formattedDate,
-                ),
+                onTap: openRoom,
                 child: Center(
                   child: Text(
                     room.name,

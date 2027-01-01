@@ -37,10 +37,8 @@ DTO/解析器只解码 `WeeklyScheduleResponse.datas`，不要求两者相等。
 
 ### 空教室查询
 
-当前实现补充：`crates/ubaa_core/src/features/classroom.rs::parse_response` 与冻结
-`LocalClassroomApi` 一致，仅要求完整 `e/m/d.list` 信封和教室字符串字段；`e` 的具体数值
-不作为额外成功门控，而是原样保留在 `ClassroomQuery.code`。脱敏回归测试覆盖 `e=1`
-的兼容解析，避免引入旧版不存在的非零状态码拒绝。
+`search1` 的解析器沿用旧版 `LocalClassroomApi` 的规则。只要 `e/m/d.list` 和教室字符串字段完整，
+就把 `e` 保留在 `ClassroomQuery.code` 中，包括 `e=1`。HTTP 层在解析列表前单独识别会话失效。
 
 | 启动/服务 URL | 重定向/最终 URL | Cookie/会话范围 | 方法与精确参数 | 请求头/正文编码 | 加密常量 | DTO/解析字段 | 缓存/并发 | 错误/退出语义 |
 |---|---|---|---|---|---|---|---|---|
@@ -52,6 +50,33 @@ Referer、每客户端一次且路线隔离的同步、尽力失败后的重试�
 原始 SSO Location、401 和登录 HTML 均返回 `authentication_required`，清理选定的持久化路线及
 功能状态；成功替换会话会强制后续再次同步。状态级并发测试证明双重检查异步互斥锁只执行一次
 同步。固定示例 Classroom API 不等价，未向本实现提供协议值。
+
+### 教室周课表与占用详情
+
+通过 Playwright 在[空教室页面](https://app.buaa.edu.cn/site/classRoomQuery/index)观察到，
+选中教室后，页面向 `https://app.buaa.edu.cn/buaafreeclass/wap/default/detail` 发起 GET 请求。
+`id` 和 `floorid` 取自列表中的教室，`date` 为所选日期（`yyyy-mm-dd`），`xqid` 为校区编号。
+详情和列表共用当前路线的 Cookie、[会话同步](#空教室会话同步)和[查询请求头](#空教室查询)，
+包括按路线转换的 Referer。两者均不跟随业务请求的重定向，也不缓存查询结果。
+
+当请求带有 `X-Requested-With: XMLHttpRequest` 时，实测两个接口都可能用 HTTP 200 和
+`e=10013` 表示用户信息已失效。此时 `d.login_url` 指向登录页。Core 将该响应与 HTTP 401、
+SSO 跳转和登录 HTML 同样处理，清除教室同步状态，标记当前路线的主会话失效并返回
+`authentication_required`。实测详情请求的 `id` 为空时返回 `e=1`、必填参数为空的提示和
+`d={}`。除 `10013` 外，详情接口的非零业务码统一映射为 `upstream_changed`。
+
+详情成功时 `e=0`，`m` 为消息，`d` 的字段见[脱敏夹具](../../../fixtures/readonly/classroom-detail.json)。
+
+| 字段 | 含义与解析规则 |
+|---|---|
+| `roomInfo` | `defaultQu`、`defaultNum`、`defaultName` 分别为校区、教学楼和教室名称。容量 `defaultNumber` 实测为整数，兼容数字字符串，缺失、`null` 或空字符串表示未知。教室不存在时返回 `[]`，三个名称留空，容量未知。 |
+| `weekdays`、`dateInfo` | `weekdays` 按周一至周日排列七个日期。取 `dateInfo.date` 作为锚点日期，原样保留 `dateInfo.name`。假期标签可能只有日期范围，如 `01.25-01.31`。 |
+| `kclist` | 星期键 `1` 至 `7` 对应周一至周日。节次键为 `c_1` 至 `c_14`，空节次为 `[]` 或 `null`。占用项的 `name`、`order`、`totalLength` 分别表示名称、起始节次和连续节数。连堂只记录起始项，后续节次省略。兼容 PHP 将整周空映射序列化为 `[]`。 |
+
+Core 按星期、起始节次、名称升序返回占用项。
+
+Direct 和 WebVPN 已通过模拟传输测试。两条路线的真实账号读取均待授权。获得对应路线授权后，
+先查列表再查详情，核对同一教室的周课表、同步次数及自然失效后的会话状态。
 
 ## 专项记录
 

@@ -12,6 +12,7 @@ import '../../common/slot_visibility_scope.dart';
 import '../../shared/app_bar_slot.dart' show UiAppBarPicker, UiAppBarSlot;
 import '../../shared/place_memory.dart' show UiPlaceKeys, UiPlaceMemory;
 import 'content.dart';
+import 'detail_sheet.dart' show showClassroomDetailSheet;
 
 /// 空教室类型化页面：直接订阅 `ClassroomsKey` 动态槽位，独立持有校区/日期/搜索状态。
 class ClassroomPage extends StatefulWidget {
@@ -177,6 +178,22 @@ class _ClassroomPageState extends State<ClassroomPage> {
                   date: _date,
                   searchQuery: _searchText,
                   onChangeQuery: _changeQuery,
+                  onOpenRoom:
+                      ({
+                        required int campus,
+                        required String floorName,
+                        required ClassroomInfo room,
+                        required DateTime date,
+                      }) => unawaited(
+                        showClassroomDetailSheet(
+                          context,
+                          store: widget.store,
+                          campus: campus,
+                          floorName: floorName,
+                          room: room,
+                          initialDate: date,
+                        ),
+                      ),
                 ),
               );
             },

@@ -151,6 +151,7 @@ FakeBridgeAdapter featureAdapter({
       BykcKey() => readBykc?.call(key) ?? client.defaultDynamicValue(key),
       ClassroomsKey() =>
         readClassrooms?.call(key) ?? client.defaultDynamicValue(key),
+      ClassroomDetailKey() => client.defaultDynamicValue(key),
       SpocDetailKey(:final assignmentId) =>
         readSpocDetail?.call(assignmentId) ?? client.defaultDynamicValue(key),
       JudgeDetailKey(:final courseId, :final assignmentId) =>

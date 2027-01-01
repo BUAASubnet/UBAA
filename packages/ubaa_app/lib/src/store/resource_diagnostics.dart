@@ -78,7 +78,7 @@ Enum _dynamic(DynamicResourceKey key) => switch (key) {
     hangzhou ? FeatureId.hangzhouCgyy : FeatureId.cgyy,
   LibbookKey() => FeatureId.libbook,
   BykcKey() => FeatureId.bykc,
-  ClassroomsKey() => FeatureId.classroom,
+  ClassroomsKey() || ClassroomDetailKey() => FeatureId.classroom,
   ScheduleWeekKey() || ScheduleWeeksKey() => FeatureId.schedule,
   ExamArrangementKey() => FeatureId.exam,
   GradesTermKey() || GradesOverviewKey() => FeatureId.grades,

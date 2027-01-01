@@ -1746,6 +1746,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClassSummary dco_decode_class_summary(dynamic raw);
 
   @protected
+  ClassroomCourseSession dco_decode_classroom_course_session(dynamic raw);
+
+  @protected
+  ClassroomDetail dco_decode_classroom_detail(dynamic raw);
+
+  @protected
   ClassroomInfo dco_decode_classroom_info(dynamic raw);
 
   @protected
@@ -2239,6 +2245,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ClassSlide> dco_decode_list_class_slide(dynamic raw);
+
+  @protected
+  List<ClassroomCourseSession> dco_decode_list_classroom_course_session(
+    dynamic raw,
+  );
 
   @protected
   List<ClassroomInfo> dco_decode_list_classroom_info(dynamic raw);
@@ -3217,6 +3228,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (ClassSummary, BridgeReadMeta)
   dco_decode_record_class_summary_bridge_read_meta(dynamic raw);
+
+  @protected
+  (ClassroomDetail, BridgeReadMeta)
+  dco_decode_record_classroom_detail_bridge_read_meta(dynamic raw);
 
   @protected
   (DormitorySnapshot, BridgeDormitoryMeta)
@@ -5716,6 +5731,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClassSummary sse_decode_class_summary(SseDeserializer deserializer);
 
   @protected
+  ClassroomCourseSession sse_decode_classroom_course_session(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassroomDetail sse_decode_classroom_detail(SseDeserializer deserializer);
+
+  @protected
   ClassroomInfo sse_decode_classroom_info(SseDeserializer deserializer);
 
   @protected
@@ -6325,6 +6348,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ClassSlide> sse_decode_list_class_slide(SseDeserializer deserializer);
+
+  @protected
+  List<ClassroomCourseSession> sse_decode_list_classroom_course_session(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<ClassroomInfo> sse_decode_list_classroom_info(
@@ -7551,6 +7579,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (ClassSummary, BridgeReadMeta)
   sse_decode_record_class_summary_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (ClassroomDetail, BridgeReadMeta)
+  sse_decode_record_classroom_detail_bridge_read_meta(
     SseDeserializer deserializer,
   );
 
@@ -10675,6 +10709,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_class_summary(ClassSummary self, SseSerializer serializer);
 
   @protected
+  void sse_encode_classroom_course_session(
+    ClassroomCourseSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classroom_detail(
+    ClassroomDetail self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_classroom_info(ClassroomInfo self, SseSerializer serializer);
 
   @protected
@@ -11436,6 +11482,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_class_slide(
     List<ClassSlide> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_classroom_course_session(
+    List<ClassroomCourseSession> self,
     SseSerializer serializer,
   );
 
@@ -12911,6 +12963,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_record_class_summary_bridge_read_meta(
     (ClassSummary, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_classroom_detail_bridge_read_meta(
+    (ClassroomDetail, BridgeReadMeta) self,
     SseSerializer serializer,
   );
 

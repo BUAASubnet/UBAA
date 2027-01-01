@@ -184,6 +184,7 @@ Future<Object?> readLiveLocalDynamicSlot(
     case LibbookKey():
     case BykcKey():
     case ClassroomsKey():
+    case ClassroomDetailKey():
     case YgdkRecordsKey():
     case LibraryLoansKey():
     case SigninAttendanceCoursesKey():

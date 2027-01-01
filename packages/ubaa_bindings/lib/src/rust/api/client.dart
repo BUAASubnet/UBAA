@@ -213,6 +213,13 @@ abstract class BridgeClient implements RustOpaqueInterface {
     ConnectionMode? expectedRoute,
   });
 
+  Future<(ClassroomDetail, BridgeReadMeta)> classroomDetail({
+    required int campus,
+    required String floorId,
+    required String roomId,
+    required String date,
+  });
+
   Future<(BridgeClassroomQuery, BridgeReadMeta)> classroomSearch({
     required int campus,
     required String date,
