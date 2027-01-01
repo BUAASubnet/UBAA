@@ -8,7 +8,7 @@ use super::ClientRuntime;
 use crate::domain::ConnectionMode;
 use crate::error::{ErrorCode, ErrorKind, UbaaError};
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
-use crate::session::{FileSessionStore, StoredCookie};
+use crate::session::{EncryptedFileSessionStore, StoredCookie};
 
 fn failing_transport(calls: Arc<AtomicU64>) -> impl HttpTransport + Clone {
     FnTransport(move |_request: HttpRequest| {
@@ -61,7 +61,8 @@ fn 非幂等请求越过传输边界后的失败保留真实错误并标记已�
         let _ = std::fs::remove_dir_all(&root);
 
         let transport_calls = Arc::new(AtomicU64::new(0));
-        let store = FileSessionStore::new(root.join("transport")).expect("创建传输测试存储");
+        let store =
+            EncryptedFileSessionStore::fixture(root.join("transport")).expect("创建传输测试存储");
         let mut runtime = ClientRuntime::new(
             ConnectionMode::Direct,
             failing_transport(Arc::clone(&transport_calls)),
@@ -94,7 +95,8 @@ fn 非幂等请求越过传输边界后的失败保留真实错误并标记已�
         );
 
         let cookie_calls = Arc::new(AtomicU64::new(0));
-        let store = FileSessionStore::new(root.join("cookie")).expect("创建 Cookie 测试存储");
+        let store =
+            EncryptedFileSessionStore::fixture(root.join("cookie")).expect("创建 Cookie 测试存储");
         let mut runtime = ClientRuntime::new(
             ConnectionMode::Direct,
             invalid_cookie_transport(Arc::clone(&cookie_calls)),
@@ -129,7 +131,7 @@ fn 非幂等请求发送前失败保留原错误且不调用传输() {
         ));
         let _ = std::fs::remove_dir_all(&root);
         let calls = Arc::new(AtomicU64::new(0));
-        let store = FileSessionStore::new(&root).expect("创建发送前测试存储");
+        let store = EncryptedFileSessionStore::fixture(&root).expect("创建发送前测试存储");
         let mut runtime = ClientRuntime::new(
             ConnectionMode::Direct,
             failing_transport(Arc::clone(&calls)),
@@ -148,7 +150,8 @@ fn 非幂等请求发送前失败保留原错误且不调用传输() {
         assert!(!runtime.take_non_idempotent_boundary_crossed());
 
         let revision_root = root.join("revision");
-        let revision_store = FileSessionStore::new(&revision_root).expect("创建修订冲突测试存储");
+        let revision_store =
+            EncryptedFileSessionStore::fixture(&revision_root).expect("创建修订冲突测试存储");
         let mut revision_runtime = ClientRuntime::new(
             ConnectionMode::Direct,
             failing_transport(Arc::clone(&calls)),
@@ -156,13 +159,13 @@ fn 非幂等请求发送前失败保留原错误且不调用传输() {
         )
         .expect("创建修订冲突运行时");
         let revision = revision_store
-            .load_dual_versioned()
+            .versioned_routes()
             .expect("读取外部更新前修订")
             .revision;
         let mutation = revision_store
-            .compare_exchange_dual(
+            .replace_routes(
                 revision,
-                Some(&crate::session::DualSessionSnapshot::new(
+                Some(&crate::session::RouteSessions::new(
                     Some(crate::session::RouteSessionSnapshot {
                         cookies: Vec::new(),
                         authenticated_at: 1_000,
@@ -212,7 +215,7 @@ fn 调用方_guard_在_transport_之前同步执行() {
         let mut ordered_runtime = ClientRuntime::new(
             ConnectionMode::Direct,
             ordered_transport(Arc::clone(&sequence)),
-            FileSessionStore::new(root.join("ordered")).expect("创建顺序测试存储"),
+            EncryptedFileSessionStore::fixture(root.join("ordered")).expect("创建顺序测试存储"),
         )
         .expect("创建顺序测试运行时");
         let guard_sequence = Arc::clone(&sequence);
@@ -250,7 +253,7 @@ fn 调用方_guard_失败时零传输且不跨越非幂等边界() {
         let mut guarded_runtime = ClientRuntime::new(
             ConnectionMode::Direct,
             failing_transport(Arc::clone(&calls)),
-            FileSessionStore::new(&root).expect("创建拒绝测试存储"),
+            EncryptedFileSessionStore::fixture(&root).expect("创建拒绝测试存储"),
         )
         .expect("创建拒绝测试运行时");
         let rejected = || {
@@ -321,7 +324,7 @@ fn fork_shares_immutable_handles_and_feature_state_but_isolates_cookies() {
         NEXT_ID.fetch_add(1, Ordering::Relaxed)
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).expect("创建运行时测试存储");
+    let store = EncryptedFileSessionStore::fixture(&root).expect("创建运行时测试存储");
     let mut parent =
         ClientRuntime::new(ConnectionMode::WebVpn, PanicTransport, store).expect("创建父运行时");
     parent.with_jar_write(|jar| {
@@ -385,7 +388,7 @@ fn fork_shares_immutable_handles_and_feature_state_but_isolates_cookies() {
         "KEEP"
     );
 
-    let other_store = FileSessionStore::new(&root).expect("创建独立运行时存储");
+    let other_store = EncryptedFileSessionStore::fixture(&root).expect("创建独立运行时存储");
     let other = ClientRuntime::new(ConnectionMode::Direct, PanicTransport, other_store)
         .expect("创建独立运行时");
     assert!(!Arc::ptr_eq(

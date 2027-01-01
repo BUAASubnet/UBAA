@@ -150,9 +150,9 @@ fn setup_with_limits(
     transport: ImportTransport,
     limits: CacheLimits,
 ) -> (UbaaClient, OfflineCache) {
-    let store = FileSessionStore::new(root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(root).unwrap();
     store
-        .save_dual(&{
+        .save_routes(&{
             let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1000,
@@ -160,10 +160,10 @@ fn setup_with_limits(
             };
             match mode {
                 ConnectionMode::Direct => {
-                    ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+                    ubaa_core::facade::testing::RouteSessions::new(Some(slot), None)
                 }
                 ConnectionMode::WebVpn => {
-                    ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+                    ubaa_core::facade::testing::RouteSessions::new(None, Some(slot))
                 }
             }
         })
@@ -248,10 +248,10 @@ async fn 缺少账号仓库时优先报告缺会话且不发送请求() {
             (false, ErrorCode::AuthenticationRequired),
             (true, ErrorCode::InternalError),
         ] {
-            let store = FileSessionStore::new(&root).unwrap();
+            let store = EncryptedFileSessionStore::fixture(&root).unwrap();
             if signed_in {
                 store
-                    .save_dual(&{
+                    .save_routes(&{
                         let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
                             cookies: Vec::new(),
                             authenticated_at: 1000,
@@ -259,16 +259,10 @@ async fn 缺少账号仓库时优先报告缺会话且不发送请求() {
                         };
                         match mode {
                             ConnectionMode::Direct => {
-                                ubaa_core::facade::testing::DualSessionSnapshot::new(
-                                    Some(slot),
-                                    None,
-                                )
+                                ubaa_core::facade::testing::RouteSessions::new(Some(slot), None)
                             }
                             ConnectionMode::WebVpn => {
-                                ubaa_core::facade::testing::DualSessionSnapshot::new(
-                                    None,
-                                    Some(slot),
-                                )
+                                ubaa_core::facade::testing::RouteSessions::new(None, Some(slot))
                             }
                         }
                     })

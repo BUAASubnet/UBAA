@@ -1,49 +1,41 @@
 use super::state::{AccountState, PendingTransition};
 use crate::vault::{Error, Result, Transaction};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use rand::TryRng;
-use serde::Deserialize;
 use std::path::Path;
+use ubaa_core::crypto::AccountKey;
 use zeroize::Zeroizing;
 
 const STATE: &str = "account-state.v1";
-pub(super) const CREDENTIAL: &str = "credential";
+
 pub(super) type Key = Zeroizing<[u8; 32]>;
 
-#[derive(Deserialize, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Credential {
-    pub username: String,
-    pub password: Zeroizing<String>,
-    pub auto_login: bool,
-}
-impl Credential {
-    fn decode(raw: &str) -> Result<Self> {
-        let value: Self = serde_json::from_str(raw).map_err(|_| Error::Unavailable)?;
-        if value.username.trim().is_empty() || value.password.is_empty() {
-            return Err(Error::Unavailable);
-        }
-        Ok(value)
-    }
-    fn keep_for_login(&self, username: &str) -> bool {
-        self.username.eq_ignore_ascii_case(username)
-    }
-    pub(super) fn permits(&self, username: &str) -> bool {
-        self.auto_login && self.username.trim() == username
-    }
-}
-pub(super) fn credential(tx: &mut Transaction<'_>) -> Result<Option<Credential>> {
-    tx.read(CREDENTIAL)?
-        .map(|raw| Credential::decode(&raw))
-        .transpose()
-}
-pub(super) fn restore(
+pub(super) fn logout_routes(
     tx: &mut Transaction<'_>,
-    username: &str,
-) -> Result<Option<Zeroizing<String>>> {
-    Ok(credential(tx)?
-        .filter(|c| c.permits(username))
-        .map(|c| c.password))
+    root: &Path,
+    id: &str,
+) -> Option<ubaa_core::session::MemorySessionStore> {
+    use ubaa_core::{
+        account::{AccountId, AccountPaths},
+        session::{EncryptedFileSessionStore, MemorySessionStore, SessionSnapshot, SessionStore},
+    };
+    let key = logout_key(tx, id).ok()?;
+    let paths = AccountPaths::new(root, AccountId::parse(id).ok()?);
+    let saved = EncryptedFileSessionStore::open_existing(&paths, &AccountKey::from_bytes(*key))
+        .ok()??
+        .load()
+        .ok()?;
+    Some(MemorySessionStore::from_snapshot(SessionSnapshot {
+        direct: saved.direct,
+        webvpn: saved.webvpn,
+        ..Default::default()
+    }))
+}
+pub(super) fn delete_session(root: &Path, id: &str) -> Result<()> {
+    let id = ubaa_core::account::AccountId::parse(id).map_err(|_| Error::InvalidInput)?;
+    ubaa_core::session::EncryptedFileSessionStore::delete(&ubaa_core::account::AccountPaths::new(
+        root, id,
+    ))
+    .map_err(|_| Error::Unavailable)
 }
 
 pub(super) fn load(tx: &mut Transaction<'_>, root: &Path) -> Result<Option<AccountState>> {
@@ -66,31 +58,26 @@ pub(super) fn register(
     tx: &mut Transaction<'_>,
     state: &mut AccountState,
     username: &str,
-) -> Result<()> {
+) -> Result<Key> {
     let fresh = state.retain(username)?;
     let id = &state.active().ok_or(Error::InvalidInput)?.data_id;
-    if fresh {
+    let key = if fresh {
         let name = format!("cache-key.{id}");
         if tx.read(&name)?.is_some() {
             return Err(Error::Uncertain);
         }
-        let mut key = Key::default();
-        rand::rngs::SysRng
-            .try_fill_bytes(key.as_mut_slice())
-            .map_err(|_| Error::Unavailable)?;
-        tx.write(&name, &Zeroizing::new(STANDARD.encode(key.as_slice())))?;
+        let key = AccountKey::generate().map_err(|_| Error::Unavailable)?;
+        tx.write(&name, &Zeroizing::new(STANDARD.encode(key.as_bytes())))?;
+        Zeroizing::new(*key.as_bytes())
     } else {
-        logout_key(tx, id)?;
-    }
+        logout_key(tx, id)?
+    };
     state.pending = Some(PendingTransition::Activating);
     state.can_restore = false;
     save(tx, state)?;
-    if credential(tx)?.is_some_and(|value| !value.keep_for_login(username)) {
-        tx.delete(CREDENTIAL)?;
-    }
     state.pending = None;
     state.can_restore = true;
-    Ok(())
+    Ok(key)
 }
 
 pub(super) fn clear(tx: &mut Transaction<'_>, root: &Path, state: &mut AccountState) -> Result<()> {
@@ -133,7 +120,7 @@ fn resume(tx: &mut Transaction<'_>, root: &Path, state: &mut AccountState) -> Re
                 }
             }
         }
-        tx.delete(CREDENTIAL)?;
+        delete_session(root, &id)?;
         tx.delete(&format!("mail-credential.{id}"))?;
         state.pending = Some(PendingTransition::RemovingKey);
         save(tx, state)?;

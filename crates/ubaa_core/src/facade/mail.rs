@@ -96,6 +96,13 @@ impl MailAccess<'_> {
         self.current().map(drop)
     }
 
+    pub(crate) async fn cancelled(&self) -> UbaaError {
+        tokio::select! {
+            ()=self.client.consumer_closed.cancelled()=>UbaaError::client_closed(),
+            ()=self.fence.revoked()=>UbaaError::shared_account_conflict(),
+        }
+    }
+
     pub(crate) async fn gate(&self) -> Result<()> {
         self.check_current()?;
         self.client
@@ -638,13 +645,13 @@ mod tests {
         CacheKey, CacheLimits, NetworkState, OfflineRepository,
         testing::{PanicTransport, TestProbe},
     };
-    use crate::session::FileSessionStore;
+    use crate::session::EncryptedFileSessionStore;
 
     fn sqlite_client(dir: &std::path::Path) -> UbaaClient {
         let client = UbaaClient::with_routing(
             PanicTransport,
             PanicTransport,
-            FileSessionStore::new(dir).unwrap(),
+            EncryptedFileSessionStore::fixture(dir).unwrap(),
             None,
             TestProbe::Fixed(NetworkState::Unknown),
         )

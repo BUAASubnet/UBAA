@@ -74,7 +74,7 @@ impl UbaaClient {
         self.guard_latest_session_ownership()?;
         self.reset_campus_preference_for_login(login.username());
         {
-            let mut inner = self.interactive.inner.lock().await;
+            let mut inner = self.interactive.lock_inner();
             inner.context = None;
             inner.current_login = None;
             inner.pending_diagnostics = None;
@@ -112,7 +112,7 @@ impl UbaaClient {
                 context.routes[index].state = InteractiveRouteState::Prepared;
             }
         }
-        self.finish_interactive(context, frames).await
+        self.finish_interactive(context, frames)
     }
 
     /// 只向未完成的普通路线或带本路线有效答案的挑战提交；不缓存密码。
@@ -125,17 +125,15 @@ impl UbaaClient {
         input: DualLoginInput,
         answers: Vec<CaptchaAnswer>,
     ) -> Result<InteractiveLoginOutcome> {
-        self.ensure_interactive(login).await?;
+        self.ensure_interactive(login)?;
         self.check_school_requests()?;
         if input.username.trim() != login.username() || input.password.expose_secret().is_empty() {
             return Err(invalid_interaction());
         }
-        let mut supplied = self.collect_interactive_answers(login, answers).await?;
+        let mut supplied = self.collect_interactive_answers(login, answers)?;
         let mut context = self
             .interactive
-            .inner
-            .lock()
-            .await
+            .lock_inner()
             .context
             .take()
             .ok_or_else(invalid_interaction)?;
@@ -164,7 +162,7 @@ impl UbaaClient {
                 InteractiveRouteState::Ready | InteractiveRouteState::Failed => {}
             }
         }
-        self.finish_interactive(context, frames).await
+        self.finish_interactive(context, frames)
     }
 
     async fn submit_captcha_route(
@@ -279,12 +277,12 @@ impl UbaaClient {
         Ok(())
     }
 
-    async fn collect_interactive_answers(
+    fn collect_interactive_answers(
         &self,
         login: &InteractiveLoginHandle,
         answers: Vec<CaptchaAnswer>,
     ) -> Result<[Option<CaptchaAnswer>; 2]> {
-        let inner = self.interactive.inner.lock().await;
+        let inner = self.interactive.lock_inner();
         let context = inner.context.as_ref().ok_or_else(invalid_interaction)?;
         let now = self.interactive.now();
         let mut supplied: [Option<CaptchaAnswer>; 2] = [None, None];
@@ -312,11 +310,11 @@ impl UbaaClient {
         login: &InteractiveLoginHandle,
         route: ConnectionMode,
     ) -> Result<InteractiveLoginOutcome> {
-        self.ensure_interactive(login).await?;
+        self.ensure_interactive(login)?;
         self.check_school_requests()?;
         let index = route_index(route);
         let mut context = {
-            let mut inner = self.interactive.inner.lock().await;
+            let mut inner = self.interactive.lock_inner();
             if inner
                 .context
                 .as_ref()
@@ -334,7 +332,7 @@ impl UbaaClient {
         }
         let mut frames = [None, None];
         frames[index] = self.prepare_interactive_route(&mut context, index).await?;
-        self.finish_interactive(context, frames).await
+        self.finish_interactive(context, frames)
     }
 
     /// 用户明确选择就绪路线后结束交互（v2 保持纯 `Auto` 软路由）。
@@ -368,7 +366,7 @@ impl UbaaClient {
             .continue_interactive_route(login, selected_route, pin_ready_route)
             .await;
         if result.is_err() {
-            let mut inner = self.interactive.inner.lock().await;
+            let mut inner = self.interactive.lock_inner();
             if let Some(context) = inner.context.as_mut()
                 && context.login.same(login)
                 && !context.keep_route_policy
@@ -387,9 +385,9 @@ impl UbaaClient {
         selected_route: ConnectionMode,
         pin_ready_route: bool,
     ) -> Result<LoginOutcome> {
-        self.ensure_interactive(login).await?;
+        self.ensure_interactive(login)?;
         let keep_route_policy = {
-            let inner = self.interactive.inner.lock().await;
+            let inner = self.interactive.lock_inner();
             let context = inner.context.as_ref().ok_or_else(invalid_interaction)?;
             if context.routes[route_index(selected_route)].state != InteractiveRouteState::Ready
                 || !self.active_routes().contains(&selected_route)
@@ -415,7 +413,7 @@ impl UbaaClient {
         }
         self.ensure_interactive_active(login)?;
         let (state, keep_route_policy, context) = {
-            let mut inner = self.interactive.inner.lock().await;
+            let mut inner = self.interactive.lock_inner();
             let now = self.interactive.now();
             let context = inner.context.as_ref().ok_or_else(invalid_interaction)?;
             if context.routes[route_index(selected_route)].state != InteractiveRouteState::Ready
@@ -449,7 +447,7 @@ impl UbaaClient {
             for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
                 self.auth_tree.l1_gate(route).workflow.lock().await.clear();
             }
-            self.interactive.inner.lock().await.pending_diagnostics =
+            self.interactive.lock_inner().pending_diagnostics =
                 Some(Box::new(PendingLoginDiagnostics {
                     generation: context.diagnostic_generation,
                     routes: context
@@ -467,7 +465,7 @@ impl UbaaClient {
     /// 宿主激活账号后，仅接纳与该身份一致的登录记录。
     pub async fn confirm_pending_login_diagnostics(&self, expected_identity: &str) {
         let (login, matches) = {
-            let inner = self.interactive.inner.lock().await;
+            let inner = self.interactive.lock_inner();
             let (Some(login), Some(pending)) = (&inner.current_login, &inner.pending_diagnostics)
             else {
                 return;
@@ -483,7 +481,7 @@ impl UbaaClient {
 
     /// 放弃宿主尚未接纳的交互登录记录。
     pub async fn discard_pending_login_diagnostics(&self) {
-        let login = self.interactive.inner.lock().await.current_login.clone();
+        let login = self.interactive.lock_inner().current_login.clone();
         if let Some(login) = login {
             self.finish_interactive_login_diagnostics(&login, false)
                 .await;
@@ -491,13 +489,14 @@ impl UbaaClient {
     }
 
     /// 只有仍有效的宿主登录句柄能确认对应的显式登录记录。
+    #[allow(clippy::unused_async)]
     pub async fn finish_interactive_login_diagnostics(
         &self,
         login: &InteractiveLoginHandle,
         accepted: bool,
     ) {
         let pending = {
-            let mut inner = self.interactive.inner.lock().await;
+            let mut inner = self.interactive.lock_inner();
             if !inner
                 .current_login
                 .as_ref()
@@ -537,14 +536,17 @@ impl UbaaClient {
             }
         } else {
             drop(pending);
+            if !accepted || !login.is_active() {
+                self.discard_candidate();
+            }
             self.raw_diagnostics.discard_interactive();
         }
         login.revoke_if_current();
     }
 
-    async fn ensure_interactive(&self, login: &InteractiveLoginHandle) -> Result<()> {
+    fn ensure_interactive(&self, login: &InteractiveLoginHandle) -> Result<()> {
         login.ensure_owner(&self.interactive.cancellation)?;
-        let inner = self.interactive.inner.lock().await;
+        let inner = self.interactive.lock_inner();
         let current = inner.context.as_ref().ok_or_else(invalid_interaction)?;
         if !current.login.same(login) {
             return Err(invalid_interaction());
@@ -608,7 +610,7 @@ impl UbaaClient {
             InteractivePreparation::Image(page) => {
                 context.routes[index].state = InteractiveRouteState::CaptchaRequired;
                 let (challenge_id, now) = {
-                    let mut inner = self.interactive.inner.lock().await;
+                    let mut inner = self.interactive.lock_inner();
                     inner.next_challenge += 1;
                     (inner.next_challenge, self.interactive.now())
                 };
@@ -729,7 +731,7 @@ impl UbaaClient {
         Ok(())
     }
 
-    async fn finish_interactive(
+    fn finish_interactive(
         &self,
         mut context: InteractiveContext,
         mut frames: [Option<CaptchaFrame>; 2],
@@ -756,7 +758,7 @@ impl UbaaClient {
             }
         }
         let outcome = context.outcome(frames, now);
-        self.interactive.inner.lock().await.context = Some(context);
+        self.interactive.lock_inner().context = Some(context);
         Ok(outcome)
     }
 
@@ -767,20 +769,20 @@ impl UbaaClient {
     }
 
     pub(super) async fn clear_interactive_state(&self) {
-        if self.reset_interactive_state().await {
+        if self.reset_interactive_state() {
             for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
                 self.auth_tree.l1_gate(route).workflow.lock().await.clear();
             }
         }
     }
 
-    pub(super) async fn reset_interactive_state(&self) -> bool {
+    pub(super) fn reset_interactive_state(&self) -> bool {
         *self
             .verified_login
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         let cleared = {
-            let mut inner = self.interactive.inner.lock().await;
+            let mut inner = self.interactive.lock_inner();
             inner.pending_diagnostics = None;
             let had_login = inner.current_login.take().is_some();
             inner.context.take().is_some() || had_login
@@ -793,23 +795,38 @@ impl UbaaClient {
 
     /// 在空闲或异步返回后释放已经撤销的 Core 准备状态；不发网络请求。
     pub fn discard_cancelled_interactive_login(&self) {
-        let Ok(mut inner) = self.interactive.inner.try_lock() else {
-            return;
+        let should_clear = {
+            let mut inner = self.interactive.lock_inner();
+            let cancelled = inner
+                .current_login
+                .as_ref()
+                .is_some_and(|login| !login.is_active());
+            if cancelled {
+                inner.pending_diagnostics = None;
+                inner.current_login = None;
+                inner.context = None;
+            }
+            cancelled
         };
-        let should_clear = inner
-            .current_login
-            .as_ref()
-            .is_some_and(|login| !login.is_active());
         if should_clear {
-            inner.pending_diagnostics = None;
-            inner.current_login = None;
-            inner.context = None;
-            drop(inner);
+            self.discard_candidate();
             let _ = self.guard_latest_session_ownership();
             self.raw_diagnostics.discard_interactive();
             for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
                 if let Ok(mut wf) = self.auth_tree.l1_gate(route).workflow.try_lock() {
                     wf.clear();
+                }
+            }
+        }
+    }
+
+    fn discard_candidate(&self) {
+        if let Ok(true) = self.sessions.discard_candidate() {
+            self.clear_runtime_memory();
+            self.auth_tree.ibuaa.reset_scope(None);
+            for route in [&self.direct_state, &self.webvpn_state] {
+                if let Err(error) = route.rehydrate_from_store() {
+                    tracing::warn!(code=?error.code,"无法恢复原会话状态");
                 }
             }
         }
@@ -830,5 +847,61 @@ impl UbaaClient {
             .clock
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = clock;
+    }
+}
+
+#[cfg(test)]
+mod candidate_tests {
+    use super::*;
+    use crate::facade::testing::{MemorySessionStore, PanicTransport, TestProbe};
+    use crate::session::{RouteSessionSnapshot, SessionSnapshot, StoredCookie};
+
+    #[test]
+    fn 重复开始候选登录成功且取消候选恢复路线内存状态() {
+        let mut cookie = StoredCookie::fixture("SESSION", "live-direct");
+        cookie.domain = "sso.buaa.edu.cn".into();
+        let live_route = RouteSessionSnapshot {
+            cookies: vec![cookie],
+            authenticated_at: 100,
+            last_activity: 200,
+        };
+        let store = MemorySessionStore::from_snapshot(SessionSnapshot {
+            revision: 1,
+            direct_revision: 1,
+            direct: Some(live_route.clone()),
+            ..Default::default()
+        });
+        let client = UbaaClient::with_routing(
+            PanicTransport,
+            PanicTransport,
+            store,
+            None,
+            TestProbe::Never,
+        )
+        .unwrap();
+        assert!(client.direct_state.has_local_session());
+        assert_eq!(client.active_routes(), vec![ConnectionMode::Direct]);
+
+        // 连续调用两次 begin_login_candidate（模拟验证码失败后重试）不得报 session_conflict。
+        client.begin_login_candidate().unwrap();
+        assert!(!client.direct_state.has_local_session());
+        client.begin_login_candidate().unwrap();
+        assert!(!client.direct_state.has_local_session());
+
+        // 取消候选后，原 live 会话的认证状态、Cookie 与版本都应完整恢复。
+        client.discard_candidate();
+        assert!(client.direct_state.has_local_session());
+        assert_eq!(client.active_routes(), vec![ConnectionMode::Direct]);
+        assert_eq!(client.direct_state.current_session_revision(), 1);
+        let header = client
+            .runtime_for(ConnectionMode::Direct)
+            .with_jar_write(|jar| {
+                jar.cookie_header(
+                    "https://sso.buaa.edu.cn/login",
+                    std::time::SystemTime::UNIX_EPOCH,
+                )
+            })
+            .unwrap();
+        assert!(header.contains("SESSION=live-direct"));
     }
 }

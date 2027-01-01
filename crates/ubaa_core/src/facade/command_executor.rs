@@ -326,7 +326,7 @@ mod tests {
 
     use crate::domain::ReadonlyFeature;
     use crate::error::ErrorCode;
-    use crate::facade::testing::{FileSessionStore, zero_byte_connect_error};
+    use crate::facade::testing::{EncryptedFileSessionStore, zero_byte_connect_error};
 
     use crate::facade::testing::TestProbe;
 
@@ -336,7 +336,7 @@ mod tests {
         UbaaClient::with_routing(
             PanicTransport,
             PanicTransport,
-            FileSessionStore::new(root).unwrap(),
+            EncryptedFileSessionStore::fixture(root).unwrap(),
             None,
             TestProbe::Fixed(crate::facade::NetworkState::OffCampus),
         )
@@ -473,7 +473,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
         let root = ubaa_test_support::test_temp_dir("write_sso_timeout").unwrap();
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         let client = UbaaClient::with_routing(
             FnTransport(|_| {
                 Err(UbaaError::new(
@@ -518,6 +518,6 @@ mod tests {
             .unwrap_err();
         assert_eq!(failure.error.code, ErrorCode::Timeout);
         assert_eq!(calls.load(Ordering::Relaxed), 1);
-        assert!(store.load_dual().unwrap().unwrap().direct().is_some());
+        assert!(store.routes().unwrap().unwrap().direct().is_some());
     }
 }

@@ -3,7 +3,7 @@ use crate::domain::{CampusArea, CampusPreference, DualLoginInput, StudentKind};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::facade::testing::FnTransport;
 use crate::ports::{HttpRequest, HttpResponse};
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 
 fn offline_transport(_request: HttpRequest) -> Result<HttpResponse> {
     Err(UbaaError::new(
@@ -15,16 +15,14 @@ fn offline_transport(_request: HttpRequest) -> Result<HttpResponse> {
 }
 
 fn offline_client(directory: &std::path::Path) -> UbaaClient {
-    let mut client = UbaaClient::with_routing(
+    UbaaClient::with_routing(
         FnTransport(offline_transport),
         FnTransport(offline_transport),
-        FileSessionStore::new(directory).unwrap(),
+        EncryptedFileSessionStore::fixture(directory).unwrap(),
         None,
         crate::connection::SystemGatewayProbe,
     )
-    .unwrap();
-    client.config_dir = Some(directory.to_path_buf());
-    client
+    .unwrap()
 }
 
 #[tokio::test]

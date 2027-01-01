@@ -3,8 +3,8 @@ use ubaa_core::facade::testing::TestProbe;
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
-    RouteSessionSnapshot,
+    EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport, RouteSessionSnapshot,
+    RouteSessions,
 };
 use ubaa_core::facade::{
     BykcActionResult, ConnectionMode, ErrorCode, ErrorKind, Result, Routed, UbaaClient, UbaaError,
@@ -287,9 +287,9 @@ fn ubaa_client_发送后会话变化保持确定结果或结果未知() {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&root);
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         store
-            .save_dual(&DualSessionSnapshot::new(Some(ready_route(1_001)), None))
+            .save_routes(&RouteSessions::new(Some(ready_route(1_001)), None))
             .unwrap();
         let requests = Arc::new(Mutex::new(Vec::new()));
         let unused_requests = Arc::new(Mutex::new(Vec::new()));
@@ -376,9 +376,9 @@ fn exercise(
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -447,7 +447,7 @@ impl HttpTransport for CourseActionTransport {
 #[derive(Clone)]
 struct PostSendMutationTransport {
     inner: CourseActionTransport,
-    store: FileSessionStore,
+    store: EncryptedFileSessionStore,
 }
 
 #[async_trait]
@@ -458,7 +458,7 @@ impl HttpTransport for PostSendMutationTransport {
         let response = self.inner.execute(request).await?;
         if is_write {
             self.store
-                .save_dual(&DualSessionSnapshot::new(Some(ready_route(2_001)), None))?;
+                .save_routes(&RouteSessions::new(Some(ready_route(2_001)), None))?;
         }
         Ok(response)
     }

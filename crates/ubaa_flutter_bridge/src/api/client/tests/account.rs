@@ -2,11 +2,23 @@ use super::{BridgeClient, BridgeErrorCode};
 use std::sync::Arc;
 use ubaa_core::facade as core;
 use ubaa_core::facade::testing::{
-    ExpectedRequest, FileSessionStore, HttpMethod, HttpResponse, MockTransport, PanicTransport,
-    TestProbe, to_webvpn_url,
+    EncryptedFileSessionStore, ExpectedRequest, HttpMethod, HttpResponse, MockTransport,
+    PanicTransport, TestProbe, to_webvpn_url,
 };
 
-fn seed_session(store: &FileSessionStore) {
+fn account_store(root: &std::path::Path) -> EncryptedFileSessionStore {
+    use ubaa_core::{
+        account::{AccountId, AccountPaths},
+        crypto::AccountKey,
+    };
+    let paths = AccountPaths::new(
+        root.join("core"),
+        AccountId::parse("0123456789abcdef0123456789abcdef").unwrap(),
+    );
+    EncryptedFileSessionStore::new(&paths, &AccountKey::from_bytes([7; 32])).unwrap()
+}
+
+fn seed_session(store: &EncryptedFileSessionStore) {
     let route = |domain: &str, value: &str| {
         let mut cookie = core::testing::StoredCookie::fixture("SESSION", value);
         cookie.domain = domain.into();
@@ -17,7 +29,7 @@ fn seed_session(store: &FileSessionStore) {
         }
     };
     store
-        .save_dual(&core::testing::DualSessionSnapshot::new(
+        .save_routes(&core::testing::RouteSessions::new(
             Some(route("sso.buaa.edu.cn", "direct")),
             Some(route("d.buaa.edu.cn", "vpn")),
         ))
@@ -37,17 +49,14 @@ fn fixture() -> std::path::PathBuf {
     root
 }
 #[tokio::test]
-async fn 票据绑定校验密钥并把文件清理交给核心() {
+async fn 票据绑定校验密钥参数() {
     let root = ubaa_test_support::test_temp_dir("ubaa_bridge_ibuaa_ticket").unwrap();
     let client = BridgeClient::open(root.to_string_lossy().into()).unwrap();
-    let ticket = root.join("ibuaa_ticket.enc");
-    std::fs::write(&ticket, b"synthetic sealed bytes").unwrap();
 
     client
         .bind_ibuaa_ticket_key(Some("fixture-user".into()), Some(vec![8; 32]))
         .await
         .unwrap();
-    assert!(ticket.is_file());
     for (account, key) in [
         (Some("fixture-user".into()), Some(vec![8; 31])),
         (Some("fixture-user".into()), Some(vec![8; 33])),
@@ -60,18 +69,14 @@ async fn 票据绑定校验密钥并把文件清理交给核心() {
             .await
             .unwrap_err();
         assert_eq!(error.code, BridgeErrorCode::InvalidInput);
-        assert!(ticket.is_file());
     }
     client.bind_ibuaa_ticket_key(None, None).await.unwrap();
-    assert!(ticket.is_file());
 }
 
 #[tokio::test]
 async fn 已销毁客户端拒绝绑定和清理票据() {
     let root = ubaa_test_support::test_temp_dir("ubaa_bridge_closed_ibuaa_ticket").unwrap();
     let client = BridgeClient::open(root.to_string_lossy().into()).unwrap();
-    let ticket = root.join("ibuaa_ticket.enc");
-    std::fs::write(&ticket, b"synthetic sealed bytes").unwrap();
     client.dispose().await.unwrap();
 
     for error in [
@@ -86,7 +91,29 @@ async fn 已销毁客户端拒绝绑定和清理票据() {
     ] {
         assert_eq!(error.code, BridgeErrorCode::ClientDisposed);
     }
-    assert!(ticket.is_file());
+}
+
+#[tokio::test]
+async fn 不保留会话激活账号会删除残留会话文件() {
+    let root = ubaa_test_support::test_temp_dir("ubaa_bridge_no_retain_deletes").unwrap();
+    let id = ubaa_core::account::AccountId::parse("0123456789abcdef0123456789abcdef").unwrap();
+    let paths = ubaa_core::account::AccountPaths::new(&root, id.clone());
+    let store =
+        EncryptedFileSessionStore::new(&paths, &ubaa_core::crypto::AccountKey::from_bytes([7; 32]))
+            .unwrap();
+    seed_session(&store);
+    assert!(paths.session_file().is_file());
+
+    let bridge = BridgeClient::open(root.to_string_lossy().into()).unwrap();
+    bridge
+        .bind_account_generation(1, false, Some("synthetic-user".into()))
+        .unwrap();
+    bridge
+        .activate_account(id.to_string(), "synthetic-user".into(), vec![7; 32])
+        .await
+        .unwrap();
+    assert!(!paths.session_file().exists());
+    bridge.dispose().await.unwrap();
 }
 
 #[tokio::test]
@@ -170,7 +197,7 @@ async fn 退出期间绑定下一代次立即撤销清理许可() {
         core::UbaaClient::with_routing(
             PanicTransport,
             PanicTransport,
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
             None,
             TestProbe::Never,
         )
@@ -212,12 +239,12 @@ async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
         HttpResponse::new(200, &routed, Vec::new()),
     )]);
     let bridge = BridgeClient::open(root.join("core").to_string_lossy().into()).unwrap();
-    seed_session(&FileSessionStore::new(root.join("core")).unwrap());
+    seed_session(&account_store(&root));
     bridge.replace_core_for_test(
         core::UbaaClient::with_routing(
             direct.clone(),
             web.clone(),
-            FileSessionStore::new(root.join("core")).unwrap(),
+            account_store(&root),
             None,
             TestProbe::Never,
         )
@@ -305,7 +332,7 @@ async fn 退出_future取消也恢复旧归属不遗留活动清理许可() {
         core::UbaaClient::with_routing(
             PanicTransport,
             MockTransport::new([]),
-            FileSessionStore::new(root.join("core")).unwrap(),
+            account_store(&root),
             None,
             TestProbe::Never,
         )
@@ -359,7 +386,7 @@ async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() 
     for panic in [false, true] {
         let root = fixture();
         let bridge = BridgeClient::open(root.join("core").to_string_lossy().into()).unwrap();
-        let session = FileSessionStore::new(root.join("core")).unwrap();
+        let session = account_store(&root);
         seed_session(&session);
         let client = if panic {
             core::UbaaClient::with_routing(
@@ -428,7 +455,7 @@ async fn 受限退出本地失败也恢复旧归属不采纳更新版本() {
         core::UbaaClient::with_routing(
             PanicTransport,
             MockTransport::new([]),
-            FileSessionStore::new(root.join("core")).unwrap(),
+            account_store(&root),
             None,
             TestProbe::Never,
         )
@@ -436,11 +463,11 @@ async fn 受限退出本地失败也恢复旧归属不采纳更新版本() {
     );
     bridge.bind_account_generation(1, true, None).unwrap();
     bridge.revoke_account_generation();
-    let store = FileSessionStore::new(root.join("core")).unwrap();
+    let store = account_store(&root);
     seed_session(&store);
-    let newer = store.load_dual().unwrap();
+    let newer = store.routes().unwrap();
     assert!(bridge.logout().await.is_err());
-    assert_eq!(store.load_dual().unwrap(), newer);
+    assert_eq!(store.routes().unwrap(), newer);
     assert!(
         bridge
             .current_client()

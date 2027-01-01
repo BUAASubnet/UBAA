@@ -36,7 +36,7 @@ fn debug_formatting_redacts_sensitive_request_response_and_domain_values() {
     };
     let profile = sensitive_profile();
     let cookie = sensitive_cookie();
-    let snapshot = ubaa_core::facade::testing::DualSessionSnapshot::new(
+    let snapshot = ubaa_core::facade::testing::RouteSessions::new(
         Some(ubaa_core::facade::testing::RouteSessionSnapshot {
             cookies: vec![cookie.clone()],
             authenticated_at: 111,
@@ -44,7 +44,7 @@ fn debug_formatting_redacts_sensitive_request_response_and_domain_values() {
         }),
         None,
     );
-    let versioned = ubaa_core::facade::testing::VersionedDualSession {
+    let versioned = ubaa_core::facade::testing::VersionedRoutes {
         snapshot: Some(snapshot.clone()),
         revision: 7,
     };

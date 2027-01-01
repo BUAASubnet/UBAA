@@ -332,7 +332,7 @@ mod tests {
                 .code,
             BridgeErrorCode::ClientDisposed
         );
-        std::fs::remove_dir_all(root).unwrap();
+        assert!(!root.exists());
     }
 
     fn amount(value: &str) -> domain::CampusAmount {

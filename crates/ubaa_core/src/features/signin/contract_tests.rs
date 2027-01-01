@@ -11,7 +11,7 @@ use crate::error::{ErrorCode, Result, UbaaError};
 use crate::facade::testing::FnTransport;
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 
 #[test]
 fn 网关根相对跳转按实际签到目标验证() {
@@ -159,7 +159,7 @@ fn session(
     transport: impl HttpTransport + 'static,
 ) -> (ubaa_test_support::TestTempDir, ClientRuntime) {
     let root = ubaa_test_support::test_temp_dir("signin").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let mut runtime = ClientRuntime::new(mode, transport, store).unwrap();
     runtime.refresh_authentication(&mut || {}).unwrap();
     (root, runtime)

@@ -33,7 +33,21 @@ impl AuthWorkflow {
         }
         self.manual_captcha = None;
         let mut preparation = self.prepare_interactive(runtime).await?;
-        for _ in 0..MAX_AUTOMATIC_ATTEMPTS {
+        let background =
+            runtime.shared.runtime_mode == crate::facade::RuntimeMode::BackgroundIsolated;
+        if matches!(preparation, InteractivePreparation::Plain) {
+            runtime.check_authentication_scope()?;
+            match self
+                .login_plain_for_automatic(runtime, input.clone())
+                .await?
+            {
+                PlainLoginOutcome::Complete(profile) => return Ok(profile),
+                PlainLoginOutcome::Captcha(page) => {
+                    preparation = InteractivePreparation::Image(page);
+                }
+            }
+        }
+        for attempt in 0..MAX_AUTOMATIC_ATTEMPTS {
             runtime.check_authentication_scope()?;
             let page = match preparation {
                 InteractivePreparation::Plain => {
@@ -56,6 +70,9 @@ impl AuthWorkflow {
             let answer = self.recognize_captcha(runtime, &page.id).await?;
             runtime.check_authentication_scope()?;
             let Some(answer) = answer else {
+                if background && attempt + 1 == MAX_AUTOMATIC_ATTEMPTS {
+                    return Err(UbaaError::captcha_required());
+                }
                 preparation = self.prepare_interactive(runtime).await?;
                 continue;
             };
@@ -74,6 +91,7 @@ impl AuthWorkflow {
             InteractivePreparation::Plain => Err(UbaaError::authentication_required(
                 "登录页面已变化，请重新登录",
             )),
+            InteractivePreparation::Image(_) if background => Err(UbaaError::captcha_required()),
             InteractivePreparation::Image(page) => {
                 let frame = fetch_captcha_frame(runtime, &page.id).await?;
                 runtime.check_authentication_scope()?;
@@ -119,7 +137,7 @@ impl AuthWorkflow {
 #[tokio::test]
 async fn 未启用识别时首张图片直接交给用户() {
     use crate::facade::testing::{
-        FileSessionStore, FnTransport, HttpMethod, HttpRequest, HttpResponse, TestProbe,
+        FnTransport, HttpMethod, HttpRequest, HttpResponse, MemorySessionStore, TestProbe,
         from_webvpn_url,
     };
     use crate::facade::{
@@ -127,7 +145,6 @@ async fn 未启用识别时首张图片直接交给用户() {
     };
     use std::sync::{Arc, Mutex};
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-        let root = ubaa_test_support::test_temp_dir("manual_captcha").unwrap();
         let requests = Arc::new(Mutex::new(Vec::new()));
         let observed = requests.clone();
         let transport = FnTransport(move |request: HttpRequest| {
@@ -145,7 +162,7 @@ async fn 未启用识别时首张图片直接交给用户() {
         let client = UbaaClient::with_routing(
             transport.clone(),
             transport,
-            FileSessionStore::new(&root).unwrap(),
+            MemorySessionStore::default(),
             Some(route),
             TestProbe::Never,
         )

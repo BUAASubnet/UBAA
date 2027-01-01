@@ -4,8 +4,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
-    RouteSessionSnapshot, StoredCookie, TestProbe, from_webvpn_url, to_webvpn_url,
+    EncryptedFileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
+    RouteSessionSnapshot, RouteSessions, StoredCookie, TestProbe, from_webvpn_url, to_webvpn_url,
 };
 use ubaa_core::facade::{ClassroomStatus, NetworkState, UbaaClient};
 use ubaa_core::facade::{ConnectionMode, ErrorCode};
@@ -223,7 +223,7 @@ fn setup_with_cookies(
     extra: &[StoredCookie],
 ) -> (UbaaClient, Script, TestTempDir) {
     let root = test_temp_dir("msa_read").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let slot = |route_vpn| {
         let mut cookie = StoredCookie::fixture("NAV", "fixture-navigation");
         cookie.domain = if route_vpn {
@@ -239,10 +239,7 @@ fn setup_with_cookies(
         }
     };
     store
-        .save_dual(&DualSessionSnapshot::new(
-            Some(slot(false)),
-            Some(slot(true)),
-        ))
+        .save_routes(&RouteSessions::new(Some(slot(false)), Some(slot(true))))
         .unwrap();
     let script = Script(Arc::new(Mutex::new(steps.into())));
     let config = Some(if vpn {
@@ -378,7 +375,10 @@ async fn 两条路线从冷启动读取同名课程与全部课堂数据且导�
         assert_eq!(slides.slides[1].offset_ms, 12000);
         assert!(script.0.lock().unwrap().is_empty());
         assert_private_export(&diagnostics.export_json());
-        let stored = FileSessionStore::new(&root).unwrap().load_dual().unwrap();
+        let stored = EncryptedFileSessionStore::fixture(&root)
+            .unwrap()
+            .routes()
+            .unwrap();
         let store_text = serde_json::to_string(&stored).unwrap();
         assert!(!store_text.contains("_token"));
         assert!(!store_text.contains("TEST_JWT"));

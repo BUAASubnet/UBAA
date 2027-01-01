@@ -1,12 +1,10 @@
 //! 会话持久化快照和比较交换类型。
 
-use std::ops::Deref;
-
 use serde::{Deserialize, Serialize};
 
 use super::cookies::StoredCookie;
 
-/// schema-v2 会话文件中的一个持久化路线槽位。
+/// 会话文件中的一个持久化路线槽位。
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RouteSessionSnapshot {
@@ -18,73 +16,91 @@ pub struct RouteSessionSnapshot {
     pub last_activity: i64,
 }
 
-/// 在 schema 版本 2 中原子持久化的 Direct 与 `WebVPN` 槽位。
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DualSessionSnapshot {
-    /// 架构判别字段。
-    pub schema_version: u32,
-    /// 按路线隔离的会话。
-    pub sessions: RouteSessions,
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct SessionSnapshot {
+    pub account_id: Option<crate::account::AccountId>,
+    pub revision: u64,
+    pub direct_revision: u64,
+    pub webvpn_revision: u64,
+    pub direct: Option<RouteSessionSnapshot>,
+    pub webvpn: Option<RouteSessionSnapshot>,
+    pub business: super::BusinessSessionSnapshot,
+    pub ibuaa: Option<IbuaaSessionSnapshot>,
+}
+impl SessionSnapshot {
+    pub(super) fn advance(&mut self) -> crate::error::Result<()> {
+        // 删除后新建的会话不能复用上一代的修订号。
+        self.revision = if self.revision == 0 {
+            use rand::{TryRng, rngs::SysRng};
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static LAST_INITIAL: AtomicU64 = AtomicU64::new(0);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |duration| {
+                    u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
+                });
+            let mut entropy = [0_u8; 2];
+            let jitter = SysRng
+                .try_fill_bytes(&mut entropy)
+                .map_or(1, |()| u64::from(u16::from_le_bytes(entropy)).max(1));
+            let base = nanos.saturating_add(jitter).max(1);
+            let prev = LAST_INITIAL
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |last| {
+                    Some(base.max(last.saturating_add(1)))
+                })
+                .unwrap_or(0);
+            base.max(prev.saturating_add(1))
+        } else {
+            self.revision
+                .checked_add(1)
+                .ok_or_else(crate::error::UbaaError::session_conflict)?
+        };
+        Ok(())
+    }
 }
 
-/// 双路线快照及用于比较交换的版本号。
+#[derive(Clone, Serialize, Deserialize)]
+pub struct IbuaaSessionSnapshot {
+    pub(crate) account: String,
+    pub(crate) alias: Option<String>,
+    pub(crate) user_id: u64,
+    pub(crate) corp_id: u64,
+    pub(crate) device_id: uuid::Uuid,
+    pub(crate) tgt: zeroize::Zeroizing<Vec<u8>>,
+    pub(crate) key: zeroize::Zeroizing<[u8; 16]>,
+}
+
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct VersionedDualSession {
-    /// 当前 schema-v2 快照（如果存在）。
-    pub snapshot: Option<DualSessionSnapshot>,
-    /// 与快照使用同一把锁保护的单调版本号。
+pub struct VersionedRoutes {
+    pub snapshot: Option<RouteSessions>,
     pub revision: u64,
 }
-
-/// schema-v2 会话文件中的路线槽位。
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct RouteSessions {
-    /// Direct 路线会话。
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub direct: Option<RouteSessionSnapshot>,
-    /// `WebVPN` 路线会话。
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub webvpn: Option<RouteSessionSnapshot>,
 }
-
-impl DualSessionSnapshot {
-    /// 构造 schema-v2 快照。
+#[cfg(any(test, feature = "test-support"))]
+impl RouteSessions {
     #[must_use]
     pub const fn new(
         direct: Option<RouteSessionSnapshot>,
         webvpn: Option<RouteSessionSnapshot>,
     ) -> Self {
-        Self {
-            schema_version: 2,
-            sessions: RouteSessions { direct, webvpn },
-        }
+        Self { direct, webvpn }
     }
-
-    /// Direct 路线槽位。
     #[must_use]
-    #[cfg(any(test, feature = "test-support"))]
     pub fn direct(&self) -> Option<&RouteSessionSnapshot> {
-        self.sessions.direct.as_ref()
+        self.direct.as_ref()
     }
-
-    /// `WebVPN` 路线槽位。
     #[must_use]
-    #[cfg(feature = "test-support")]
     pub fn webvpn(&self) -> Option<&RouteSessionSnapshot> {
-        self.sessions.webvpn.as_ref()
+        self.webvpn.as_ref()
     }
 }
-
-impl Deref for DualSessionSnapshot {
-    type Target = RouteSessions;
-
-    fn deref(&self) -> &Self::Target {
-        &self.sessions
-    }
-}
-
-/// schema-v2 双路线会话比较交换的结果。
+/// 双路线会话比较交换的结果。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DualSessionMutation {
     /// 变更已应用，版本号已前进。

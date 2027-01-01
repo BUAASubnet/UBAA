@@ -88,7 +88,7 @@ impl BridgeClient {
         (BridgeClient, BridgeBootstrapSnapshot),
         super::initialization::BridgeInitializationError,
     > {
-        let bytes = <[u8; 32]>::try_from(cache_key.as_slice());
+        let bytes = <[u8; 32]>::try_from(cache_key.as_slice()).map(zeroize::Zeroizing::new);
         cache_key.fill(0);
         let bytes = bytes.map_err(|_| {
             super::initialization::map_cache_init_error(core::CacheError::InvalidInput)
@@ -99,16 +99,22 @@ impl BridgeClient {
                 core::CacheError::InvalidInput,
             ));
         }
+        let id = ubaa_core::account::AccountId::parse(account_id).map_err(|_| {
+            super::initialization::map_cache_init_error(core::CacheError::InvalidInput)
+        })?;
         let root = PathBuf::from(config_dir);
         let cache = core::OfflineCache::open(
             &root,
             account_id,
             trimmed_identity,
-            core::CacheKey::new(bytes),
+            core::CacheKey::new(*bytes),
             core::CacheLimits::default(),
         )
         .map_err(super::initialization::map_cache_init_error)?;
-        let client = super::initialization::open(config_dir)?;
+        let client = super::initialization::open(
+            config_dir,
+            Some((id, &ubaa_core::crypto::AccountKey::from_bytes(*bytes))),
+        )?;
         client.enable_interactive_l0b();
 
         client
@@ -147,9 +153,11 @@ impl BridgeClient {
         expected_identity: String,
         mut cache_key: Vec<u8>,
     ) -> Result<BridgeBootstrapSnapshot, BridgeError> {
-        let bytes = <[u8; 32]>::try_from(cache_key.as_slice());
+        let bytes = <[u8; 32]>::try_from(cache_key.as_slice()).map(zeroize::Zeroizing::new);
         cache_key.fill(0);
         let bytes = bytes.map_err(|_| cache_error(core::CacheError::InvalidInput))?;
+        let id = ubaa_core::account::AccountId::parse(&account_id)
+            .map_err(|_| cache_error(core::CacheError::InvalidInput))?;
         let trimmed_identity = expected_identity.trim().to_owned();
         if trimmed_identity.is_empty() || trimmed_identity.len() > 128 {
             return Err(cache_error(core::CacheError::InvalidInput));
@@ -160,7 +168,7 @@ impl BridgeClient {
         let local_cache_slot = Arc::clone(&self.local_cache);
         let expected_slot = Arc::clone(&self.expected_identity);
         let snapshot = local_task(move || {
-            let key = core::CacheKey::new(bytes);
+            let key = core::CacheKey::new(*bytes);
             let limits = core::CacheLimits::default();
             let cache = if let Some(guard) = client.account_fence() {
                 core::OfflineCache::open_shared(
@@ -192,6 +200,22 @@ impl BridgeClient {
                     false,
                     "当前账号与本机内容不一致，请重新登录",
                 ));
+            }
+            let paths = ubaa_core::account::AccountPaths::new(&config_dir, id);
+            if client.account_fence().is_none_or(|f| f.retains_session()) {
+                let key = ubaa_core::crypto::AccountKey::from_bytes(*bytes);
+                if let Err(error) = ubaa_core::session::EncryptedFileSessionStore::new(&paths, &key)
+                    .and_then(|store| client.activate_account(store))
+                {
+                    client.unbind_repository();
+                    let _ = cache.close();
+                    return Err(BridgeError::from_core(error, None));
+                }
+            } else if let Err(error) = ubaa_core::session::EncryptedFileSessionStore::delete(&paths)
+            {
+                client.unbind_repository();
+                let _ = cache.close();
+                return Err(BridgeError::from_core(error, None));
             }
             let previous = local_cache_slot
                 .write()

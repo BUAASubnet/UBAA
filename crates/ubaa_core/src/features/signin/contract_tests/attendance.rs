@@ -272,9 +272,9 @@ async fn 空白编号在登录前拒绝且空学期不再查询课程() {
 async fn 部分恢复返回可用排课并保留完整缓存() {
     use crate::facade::{CacheKey, CacheLimits, CacheQuery, OfflineCache, UbaaClient, testing};
     let root = ubaa_test_support::test_temp_dir("signin-cache").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&testing::DualSessionSnapshot::new(
+        .save_routes(&testing::RouteSessions::new(
             Some(testing::RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: 1000,

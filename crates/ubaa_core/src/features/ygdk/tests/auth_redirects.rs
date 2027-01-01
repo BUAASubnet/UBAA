@@ -36,7 +36,7 @@ fn 双路线只从回调取一次授权码并编码后交换() {
         let root =
             std::env::temp_dir().join(format!("ubaa-ygdk-redirect-{case}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         save_session(&store, &{
             let slot = crate::session::RouteSessionSnapshot {
                 cookies: vec![],
@@ -44,12 +44,8 @@ fn 双路线只从回调取一次授权码并编码后交换() {
                 last_activity: 1_001,
             };
             match mode {
-                ConnectionMode::Direct => {
-                    crate::session::DualSessionSnapshot::new(Some(slot), None)
-                }
-                ConnectionMode::WebVpn => {
-                    crate::session::DualSessionSnapshot::new(None, Some(slot))
-                }
+                ConnectionMode::Direct => crate::session::RouteSessions::new(Some(slot), None),
+                ConnectionMode::WebVpn => crate::session::RouteSessions::new(None, Some(slot)),
             }
         })
         .unwrap();
@@ -128,7 +124,7 @@ fn 双路线阳光登录经过_sso_后才交换回调授权码() {
     for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let root =
             ubaa_test_support::test_temp_dir("ubaa_core_features_ygdk_auth_redirects").unwrap();
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         save_session(&store, &{
             let slot = crate::session::RouteSessionSnapshot {
                 cookies: vec![],
@@ -136,12 +132,8 @@ fn 双路线阳光登录经过_sso_后才交换回调授权码() {
                 last_activity: 1_001,
             };
             match mode {
-                ConnectionMode::Direct => {
-                    crate::session::DualSessionSnapshot::new(Some(slot), None)
-                }
-                ConnectionMode::WebVpn => {
-                    crate::session::DualSessionSnapshot::new(None, Some(slot))
-                }
+                ConnectionMode::Direct => crate::session::RouteSessions::new(Some(slot), None),
+                ConnectionMode::WebVpn => crate::session::RouteSessions::new(None, Some(slot)),
             }
         })
         .unwrap();

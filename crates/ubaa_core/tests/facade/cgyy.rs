@@ -4,9 +4,9 @@ use super::*;
 fn cgyy_webvpn_uses_webvpn_business_transport_after_route_resolution() {
     let root = test_root("cgyy-direct-business");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -46,7 +46,7 @@ fn cgyy_webvpn_uses_webvpn_business_transport_after_route_resolution() {
     assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
     assert_eq!(direct_calls.load(Ordering::SeqCst), 0);
     assert_eq!(webvpn_calls.load(Ordering::SeqCst), 1);
-    assert!(store.load_dual().unwrap().unwrap().webvpn().is_some());
+    assert!(store.routes().unwrap().unwrap().webvpn().is_some());
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -54,9 +54,9 @@ fn cgyy_webvpn_uses_webvpn_business_transport_after_route_resolution() {
 fn cgyy_webvpn_writes_use_webvpn_business_transport() {
     let root = test_root("cgyy-direct-write-business");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -107,9 +107,9 @@ fn cgyy_webvpn_writes_use_webvpn_business_transport() {
 fn cgyy_cancel_expected_route_mismatch_is_rejected_before_http() {
     let root = test_root("cgyy-cancel-expected-route-mismatch");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -166,7 +166,7 @@ fn cgyy_cancel_invalid_id_is_rejected_before_auto_probe_or_http() {
     let client = UbaaClient::with_routing(
         CountingTransport(http_calls.clone()),
         CountingTransport(http_calls.clone()),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         None,
         CountingProbe(probe_calls.clone()),
     )
@@ -200,9 +200,9 @@ fn cgyy_cancel_invalid_id_is_rejected_before_auto_probe_or_http() {
 fn cgyy_caller_pinned_readback_ignores_current_auto_route_without_fallback() {
     let root = test_root("cgyy-caller-pinned-readback");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -289,9 +289,9 @@ impl HttpTransport for LockDisplayTransport {
 #[test]
 fn 门锁页面固定webvpn并拒绝取消路线变更异实例和迟到结果() {
     let root = test_root("lock-display");
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             None,
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),

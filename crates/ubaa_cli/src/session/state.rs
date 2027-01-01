@@ -32,10 +32,7 @@ pub(crate) struct AccountState {
 fn valid(username: &str, id: &str) -> bool {
     !username.trim().is_empty()
         && username.encode_utf16().count() <= 128
-        && id.len() == 32
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        && ubaa_core::account::AccountId::parse(id).is_ok()
 }
 impl AccountState {
     pub fn decode(raw: &str) -> Result<Self> {

@@ -1,6 +1,6 @@
 //! `UbaaClient` 全 `&self` 并发门面入口。
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{
     Arc, RwLock,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use zeroize::Zeroizing;
 
+use super::app_service::ClientAppService;
 use crate::auth::ibuaa::IbuaaCoordinator;
 use crate::auth::tree::AuthTree;
 use crate::connection::{CachingGatewayProbe, GatewayProbe, NetworkState, SystemGatewayProbe};
@@ -20,8 +21,53 @@ use crate::repository::Repository;
 use crate::routing::RoutingEngine;
 use crate::runtime::ClientRuntime;
 use crate::runtime::session_state::RouteSessionState;
-use crate::session::{DualSessionCoordinator, FileSessionStore};
+use crate::session::{
+    EncryptedFileSessionStore, MemorySessionStore, SessionCoordinator, SessionStore,
+};
 use crate::transport::{CancellationToken, RequestContext, TransportHub};
+
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+pub enum RuntimeMode {
+    #[default]
+    Foreground,
+    BackgroundIsolated,
+    Tool,
+}
+
+pub trait CredentialProvider: Send + Sync {
+    fn password(&self, username: &str) -> Option<Zeroizing<String>>;
+}
+
+pub struct ClientOptions {
+    pub mode: RuntimeMode,
+    pub sessions: Arc<dyn SessionStore>,
+    pub route_pin: Option<ConnectionMode>,
+    pub enable_ibuaa: bool,
+    pub credentials: Option<Arc<dyn CredentialProvider>>,
+    pub app_service: Option<ClientAppService>,
+}
+impl Default for ClientOptions {
+    fn default() -> Self {
+        Self {
+            mode: RuntimeMode::Foreground,
+            sessions: Arc::new(MemorySessionStore::default()),
+            route_pin: None,
+            enable_ibuaa: true,
+            credentials: None,
+            app_service: None,
+        }
+    }
+}
+impl ClientOptions {
+    #[must_use]
+    pub fn tool(route: ConnectionMode) -> Self {
+        Self {
+            mode: RuntimeMode::Tool,
+            route_pin: Some(route),
+            ..Self::default()
+        }
+    }
+}
 
 #[path = "client/account_scope.rs"]
 mod account_scope;
@@ -54,13 +100,11 @@ pub struct UbaaClient {
     pub(super) auth_tree: Arc<AuthTree>,
     pub(super) repository: Arc<Repository>,
     pub(super) network: super::ClientNetworkControl,
-    pub(super) config_dir: Option<PathBuf>,
     pub(super) route_generation: Arc<AtomicU64>,
     pub(super) direct_state: Arc<RouteSessionState>,
     pub(super) webvpn_state: Arc<RouteSessionState>,
-    pub(super) sessions: DualSessionCoordinator,
+    pub(super) sessions: SessionCoordinator,
     pub(super) session_conflict_seen: Arc<AtomicBool>,
-    pub(super) business_sessions: Arc<crate::session::business_cache::BusinessSessionCache>,
     pub(super) interactive: Arc<super::interactive_auth::state::InteractiveAuthController>,
     pub(super) mail: Arc<std::sync::Mutex<super::mail::MailState>>,
     pub(super) bhpan: Arc<std::sync::Mutex<super::bhpan::state::BhpanState>>,
@@ -201,13 +245,27 @@ impl UbaaClient {
             (Some(current), Some(next)) => !current.same_account(next),
             _ => true,
         };
+        if let Some(next) = &guard
+            && !next.retains_session()
+            && current
+                .as_ref()
+                .is_none_or(super::AccountFence::retains_session)
+            && let Err(error) = next
+                .with_current(|| self.sessions.stop_retaining())
+                .and_then(std::convert::identity)
+        {
+            tracing::warn!(code=?error.code,"无法撤销本机持久会话材料");
+        }
         if changed {
             mail.reset();
             self.reset_campus_preference();
             let adopting_account = username
                 .as_deref()
                 .filter(|_| current.is_none() && guard.is_some());
-            if current.is_some() {
+            if current.is_some() || guard.is_none() {
+                if let Err(error) = self.sessions.detach() {
+                    tracing::warn!(code=?error.code,"原账号会话已失效");
+                }
                 self.repository.unbind_sqlite();
                 self.direct_state.clear_memory();
                 self.webvpn_state.clear_memory();
@@ -238,19 +296,6 @@ impl UbaaClient {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         }
-        if !changed
-            && let (Some(previous), Some(next)) = (&current, &guard)
-            && previous.retains_session()
-            && !next.retains_session()
-            && let Err(error) = next
-                .with_current(|| {
-                    self.clear_business_session_cache();
-                    self.auth_tree.ibuaa.discard_ticket_binding()
-                })
-                .and_then(std::convert::identity)
-        {
-            tracing::warn!(code = ?error.code, "无法撤销本机持久会话材料");
-        }
         let diagnostic_username = guard
             .as_ref()
             .and_then(super::AccountFence::account_identity)
@@ -268,47 +313,70 @@ impl UbaaClient {
         }
     }
 
-    /// 使用纯 `Auto` 软路由与配置目录构造客户端；绝不读取或保存 `domain_routes.json`。
-    ///
+    /// 使用内存会话打开登录前的前台客户端。
     /// # Errors
-    /// 配置目录不可用或双路线会话损坏时返回稳定初始化失败原因。
-    pub fn open(config_dir: impl AsRef<Path>) -> Result<Self> {
-        Self::open_with_route_pin(config_dir, None)
+    /// 客户端初始化失败时返回错误。
+    pub fn open(_config_dir: impl AsRef<Path>) -> Result<Self> {
+        Self::open_with_options(ClientOptions::default())
     }
-
-    /// 供 `core_live` / `bhpan_publish` 显式固定路线打开客户端；App 宿主应使用 [`Self::open`]。
-    ///
+    /// 返回当前客户端的本地会话是否已因外部变更而冲突失效。
+    #[must_use]
+    pub fn is_session_conflicted(&self) -> bool {
+        self.sessions.is_conflicted() || self.session_conflict_seen.load(Ordering::Acquire)
+    }
+    /// 检查当前客户端的本地会话是否仍与底层会话存储版本一致。
+    #[must_use]
+    pub fn is_session_current(&self) -> bool {
+        !self.is_session_conflicted() && self.sessions.is_current()
+    }
     /// # Errors
-    /// 配置目录不可用或双路线会话损坏时返回稳定初始化失败原因。
-    pub fn open_with_route_pin(
-        config_dir: impl AsRef<Path>,
-        route_pin: Option<ConnectionMode>,
-    ) -> Result<Self> {
-        Self::open_with_diagnostics(
-            config_dir.as_ref(),
-            super::RawDiagnostics::default(),
-            route_pin,
-        )
-    }
-
-    fn open_with_diagnostics(
-        config_dir: &Path,
-        diagnostics: super::RawDiagnostics,
-        route_pin: Option<ConnectionMode>,
-    ) -> Result<Self> {
+    /// 无法加载会话或初始化路线时失败。
+    pub fn open_with_options(options: ClientOptions) -> Result<Self> {
         let probe = CachingGatewayProbe::with_default_ttl(
             Box::new(SystemGatewayProbe) as Box<dyn GatewayProbe>
         );
-        Self::build_with_probe(
+        Self::build(
             ReqwestTransport::new(),
             ReqwestTransport::new(),
-            FileSessionStore::new(config_dir).map_err(|error| {
-                error.with_initialization_failure(InitializationFailure::Session)
-            })?,
             probe,
-            (diagnostics, route_pin, Some(config_dir.to_path_buf())),
+            super::RawDiagnostics::default(),
+            options,
         )
         .map_err(|error| error.with_initialization_failure(InitializationFailure::Session))
+    }
+    /// # Errors
+    /// 仅允许有效前台账号接管已确认的内存登录。
+    pub fn activate_account(&self, store: EncryptedFileSessionStore) -> Result<()> {
+        if self.direct_state.runtime_mode != RuntimeMode::Foreground {
+            return Err(crate::error::UbaaError::invalid_input(
+                "当前模式不允许持久化会话",
+            ));
+        }
+        let _direct = self
+            .direct_state
+            .session_store_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _vpn = self
+            .webvpn_state
+            .session_store_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(fence) = self.account_fence() {
+            fence.check()?;
+            if !fence.retains_session() {
+                return Ok(());
+            }
+        }
+        self.sessions.activate_account(store)?;
+        self.sync_session_revisions()
+    }
+
+    pub(super) fn sync_session_revisions(&self) -> Result<()> {
+        for route in [&self.direct_state, &self.webvpn_state] {
+            route.set_session_revision(route.store.load_versioned()?.0);
+        }
+        Ok(())
     }
 
     /// 使用可注入传输和文件会话存储构造客户端，默认采用 `Auto` 策略和系统网关探测。
@@ -320,7 +388,7 @@ impl UbaaClient {
     pub fn with_transports<TDirect, TWebVpn>(
         direct_transport: TDirect,
         webvpn_transport: TWebVpn,
-        store: FileSessionStore,
+        store: impl SessionStore + 'static,
     ) -> Result<Self>
     where
         TDirect: HttpTransport + 'static,
@@ -346,7 +414,7 @@ impl UbaaClient {
     pub fn with_routing<TDirect, TWebVpn, P>(
         direct_transport: TDirect,
         webvpn_transport: TWebVpn,
-        store: FileSessionStore,
+        store: impl SessionStore + 'static,
         route_pin: Option<ConnectionMode>,
         probe: P,
     ) -> Result<Self>
@@ -373,7 +441,7 @@ impl UbaaClient {
     pub fn with_routing_and_probe_ttl<TDirect, TWebVpn, P>(
         direct_transport: TDirect,
         webvpn_transport: TWebVpn,
-        store: FileSessionStore,
+        store: impl SessionStore + 'static,
         route_pin: Option<ConnectionMode>,
         probe: P,
         probe_ttl: Duration,
@@ -392,15 +460,16 @@ impl UbaaClient {
         )
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn build_with_probe<TDirect, TWebVpn>(
         direct_transport: TDirect,
         webvpn_transport: TWebVpn,
-        store: FileSessionStore,
+        store: impl SessionStore + 'static,
         probe: CachingGatewayProbe<Box<dyn GatewayProbe>>,
         extras: (
             super::RawDiagnostics,
             Option<ConnectionMode>,
-            Option<PathBuf>,
+            Option<std::path::PathBuf>,
         ),
     ) -> Result<Self>
     where
@@ -408,10 +477,64 @@ impl UbaaClient {
         TWebVpn: HttpTransport + 'static,
     {
         let (diagnostics, route_pin, config_dir) = extras;
-        let business_sessions = Arc::new(
-            crate::session::business_cache::BusinessSessionCache::new(&store),
-        );
-        let sessions = DualSessionCoordinator::new(store)?.with_business_cache(&business_sessions);
+        Self::build(
+            direct_transport,
+            webvpn_transport,
+            probe,
+            diagnostics,
+            ClientOptions {
+                sessions: Arc::new(store),
+                enable_ibuaa: config_dir.is_some(),
+                route_pin,
+                ..ClientOptions::default()
+            },
+        )
+    }
+
+    /// 在合成网络中运行完整的客户端配置。
+    /// # Errors
+    /// 存储不可用时失败。
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn with_test_options(
+        direct: impl HttpTransport + 'static,
+        webvpn: impl HttpTransport + 'static,
+        probe: impl GatewayProbe + 'static,
+        options: ClientOptions,
+    ) -> Result<Self> {
+        Self::build(
+            direct,
+            webvpn,
+            CachingGatewayProbe::with_default_ttl(Box::new(probe) as Box<dyn GatewayProbe>),
+            super::RawDiagnostics::default(),
+            options,
+        )
+    }
+
+    fn build(
+        direct_transport: impl HttpTransport + 'static,
+        webvpn_transport: impl HttpTransport + 'static,
+        probe: CachingGatewayProbe<Box<dyn GatewayProbe>>,
+        diagnostics: super::RawDiagnostics,
+        options: ClientOptions,
+    ) -> Result<Self> {
+        let ClientOptions {
+            mode,
+            sessions,
+            route_pin,
+            mut enable_ibuaa,
+            credentials,
+            app_service,
+        } = options;
+        if mode == RuntimeMode::BackgroundIsolated {
+            if !sessions.allows_background_isolated() {
+                return Err(crate::error::UbaaError::invalid_input(
+                    "后台隔离模式不允许使用前台会话存储",
+                ));
+            }
+            enable_ibuaa = false;
+        }
+        let sessions = SessionCoordinator::new(sessions)?;
         let probe = Arc::new(probe);
         let events = Arc::new(CoreEventBus::new());
         let direct_http: Arc<dyn HttpTransport> =
@@ -431,11 +554,14 @@ impl UbaaClient {
             webvpn_http,
             Arc::new(ReqwestTransport::for_ibuaa()),
         ));
-        let ibuaa = Arc::new(match config_dir.as_deref() {
-            Some(dir) => IbuaaCoordinator::new(Arc::clone(transport_hub.ibuaa_http()), dir),
-            None => IbuaaCoordinator::disabled(),
+        let ibuaa = Arc::new(if enable_ibuaa {
+            IbuaaCoordinator::new(Arc::clone(transport_hub.ibuaa_http()), sessions.clone())
+        } else {
+            IbuaaCoordinator::disabled()
         });
-        let auth_tree = Arc::new(AuthTree::new(Arc::clone(&events), Arc::clone(&ibuaa)));
+        let mut auth_tree = AuthTree::new(Arc::clone(&events), ibuaa);
+        auth_tree.credentials = credentials;
+        let auth_tree = Arc::new(auth_tree);
         let repository = Repository::new(Arc::clone(&events));
 
         let routing = Arc::new(RoutingEngine::production_with_probe(
@@ -450,7 +576,8 @@ impl UbaaClient {
             &transport_hub,
             &diagnostics,
             &shared_closed,
-            &business_sessions,
+            mode,
+            app_service.clone(),
         )?;
         let mut webvpn_state = build_route_state(
             ConnectionMode::WebVpn,
@@ -458,7 +585,8 @@ impl UbaaClient {
             &transport_hub,
             &diagnostics,
             &shared_closed,
-            &business_sessions,
+            mode,
+            app_service.clone(),
         )?;
 
         direct_state.account_fence = Arc::clone(&repository.account_fence);
@@ -474,13 +602,11 @@ impl UbaaClient {
             auth_tree,
             repository: Arc::new(repository),
             network,
-            config_dir,
             route_generation: Arc::new(AtomicU64::new(0)),
             direct_state,
             webvpn_state,
             sessions,
             session_conflict_seen: Arc::new(AtomicBool::new(false)),
-            business_sessions,
             interactive: Arc::new(
                 super::interactive_auth::state::InteractiveAuthController::default(),
             ),
@@ -540,11 +666,12 @@ impl UbaaClient {
 
 fn build_route_state(
     mode: ConnectionMode,
-    sessions: &DualSessionCoordinator,
+    sessions: &SessionCoordinator,
     transport_hub: &Arc<TransportHub>,
     diagnostics: &super::RawDiagnostics,
     shared_closed: &CancellationToken,
-    business_sessions: &Arc<crate::session::business_cache::BusinessSessionCache>,
+    runtime_mode: RuntimeMode,
+    app_service: Option<ClientAppService>,
 ) -> Result<RouteSessionState> {
     let store = sessions.route_store(mode);
     let mut state = RouteSessionState::from_versioned(
@@ -558,10 +685,8 @@ fn build_route_state(
         .consumer_closed
         .write()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = shared_closed.clone();
-    *state
-        .business_sessions
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(business_sessions));
+    state.runtime_mode = runtime_mode;
+    state.app_service = RwLock::new(app_service);
     Ok(state)
 }
 
@@ -570,11 +695,10 @@ fn build_route_state(
 fn 手动重试保留域名回退记录而换网立即清除() {
     use crate::facade::testing::{PanicTransport, TestProbe};
     use crate::routing::domains::RouteTarget;
-    let root = ubaa_test_support::test_temp_dir("manual_retry").unwrap();
     let client = UbaaClient::with_routing(
         PanicTransport,
         PanicTransport,
-        FileSessionStore::new(&root).unwrap(),
+        MemorySessionStore::default(),
         None,
         TestProbe::Fixed(NetworkState::Unknown),
     )
@@ -599,11 +723,10 @@ fn 手动重试保留域名回退记录而换网立即清除() {
 async fn 首次绑定账号时清除绑定前的自动登录冷却() {
     use crate::facade::testing::{PanicTransport, TestProbe};
     use futures_util::FutureExt;
-    let root = ubaa_test_support::test_temp_dir("initial_bind_cooldown").unwrap();
     let client = UbaaClient::with_routing(
         PanicTransport,
         PanicTransport,
-        FileSessionStore::new(&root).unwrap(),
+        MemorySessionStore::default(),
         None,
         TestProbe::Fixed(NetworkState::Unknown),
     )

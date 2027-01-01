@@ -10,6 +10,23 @@ use ubaa_core::facade::{
 };
 
 impl Snapshot {
+    pub(super) fn encrypted_sessions(
+        &self,
+        root: &Path,
+        key: &Key,
+    ) -> Result<ubaa_core::session::EncryptedFileSessionStore> {
+        use ubaa_core::{
+            account::{AccountId, AccountPaths},
+            crypto::AccountKey,
+            session::EncryptedFileSessionStore,
+        };
+        let id = AccountId::parse(&self.account()?.data_id)?;
+        Ok(EncryptedFileSessionStore::new(
+            &AccountPaths::new(root, id),
+            &AccountKey::from_bytes(**key),
+        )?)
+    }
+
     fn open_sync(&self, root: &Path) -> Result<SyncStore> {
         Ok(SyncStore::open_shared(
             root,
@@ -120,24 +137,29 @@ impl Session {
         }
         Ok(())
     }
-    fn ticket(&self, client: &UbaaClient, key: Option<&Key>) -> Result<()> {
-        client.bind_ibuaa_ticket_key(
-            key.and_then(|_| self.username().map(str::to_owned)),
-            key.map(|k| CacheKey::new(**k)),
-        )?;
-        Ok(())
-    }
-    pub(super) async fn activate(&self, client: &UbaaClient) -> Result<()> {
+    pub(crate) async fn online_options(&self) -> Result<ubaa_core::facade::ClientOptions> {
         let key = self.key().await?;
-        if self.bound()?.existing(&self.root, "agenda")? {
+        Ok(ubaa_core::facade::ClientOptions {
+            sessions: std::sync::Arc::new(
+                self.bound()?
+                    .encrypted_sessions(&self.root, &key)?
+                    .with_process_lock(self.vault.lock_path()),
+            ),
+            ..Default::default()
+        })
+    }
+    pub(super) async fn activate(&self, client: &UbaaClient, key: &Key) -> Result<()> {
+        let snapshot = self.bound()?;
+        if snapshot.existing(&self.root, "agenda")? {
             self.agenda()?.activate()?;
         }
-        if self.bound()?.existing(&self.root, "sync")? {
+        if snapshot.existing(&self.root, "sync")? {
             self.sync_store()?.activate()?;
         }
-        self.bind(client)?;
-        self.bound()?.attach(&self.root, client, &key, true)?;
-        self.ticket(client, Some(&key))?;
+        if let Some(pref) = snapshot.campus_preference {
+            client.set_campus_preference(pref);
+        }
+        snapshot.attach(&self.root, client, key, true)?;
         self.restore_mail(client).await
     }
     /// 本机日程读取学校缓存时不得隐式新建空库。
@@ -154,7 +176,7 @@ impl Session {
         self.restore_mail(client).await?;
         Ok(cache)
     }
-    /// 同步仅绑定原生票据；普通命令还可附加账号业务缓存。
+    /// 同步仅使用账号会话；普通命令还可附加账号业务缓存。
     /// # Errors
     /// 写入必须有可用缓存，所有命令均拒绝身份不符或已失效的库。
     pub async fn bind_online(
@@ -174,18 +196,17 @@ impl Session {
         client: &UbaaClient,
         mode: Binding,
     ) -> Result<Option<OfflineCache>> {
+        if mode == Binding::Sync {
+            return Ok(None);
+        }
         let key = match self.key().await {
             Ok(key) => key,
             Err(Error::MissingKey) if mode != Binding::Write => {
-                self.ticket(client, None)?;
                 return Ok(None);
             }
             Err(e) => return Err(e),
         };
-        self.ticket(client, Some(&key))?;
-        if mode == Binding::Sync {
-            return Ok(None);
-        }
+
         match self.bound()?.attach(&self.root, client, &key, false) {
             Ok(cache) => Ok(Some(cache)),
             Err(Error::Cache(e))

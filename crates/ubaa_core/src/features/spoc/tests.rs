@@ -524,15 +524,14 @@ async fn 缓存spoc凭据遇到querykclb_500_json自动淘汰并刷新重试成�
     use crate::facade::testing::FnTransport;
     use crate::ports::{HttpRequest, HttpResponse};
     use crate::runtime::ClientRuntime;
-    use crate::session::FileSessionStore;
-    use crate::session::business_cache::{BusinessMaterial, BusinessScope, BusinessSessionCache};
+    use crate::session::MemorySessionStore;
+    use crate::session::business_cache::{BusinessMaterial, BusinessScope};
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
 
-    let dir = ubaa_test_support::test_temp_dir("spoc-500-recover").unwrap();
-    let store = FileSessionStore::new(&dir).unwrap();
+    let store = MemorySessionStore::default();
     let cas_calls = Arc::new(AtomicUsize::new(0));
     let cas_calls_clone = Arc::clone(&cas_calls);
     let transport = FnTransport(move |request: HttpRequest| {
@@ -575,11 +574,10 @@ async fn 缓存spoc凭据遇到querykclb_500_json自动淘汰并刷新重试成�
         }
     });
 
-    let mut runtime = ClientRuntime::new(ConnectionMode::Direct, transport, store.clone()).unwrap();
+    let mut runtime = ClientRuntime::new(ConnectionMode::Direct, transport, store).unwrap();
     runtime.refresh_authentication(&mut || {}).unwrap();
     runtime.remember_account_name(Some("fixture-user"));
-    let cache = Arc::new(BusinessSessionCache::new(&store));
-    *runtime.shared.business_sessions.write().unwrap() = Some(Arc::clone(&cache));
+    let cache = runtime.shared.store.coordinator.clone();
 
     let cached_cred = super::SpocCredential::new("stale-token".into(), "01".into());
     let now = crate::runtime::now_seconds_at(runtime.now()).unwrap();
@@ -591,7 +589,6 @@ async fn 缓存spoc凭据遇到querykclb_500_json自动淘汰并刷新重试成�
         now + 3600,
     ));
     runtime.persist_business_session();
-    cache.wait_for_pending_writes();
 
     let courses = super::scan::courses(&mut runtime, "2026-20271")
         .await
@@ -603,7 +600,6 @@ async fn 缓存spoc凭据遇到querykclb_500_json自动淘汰并刷新重试成�
         "fresh-token"
     );
 
-    cache.wait_for_pending_writes();
     let (_, seeds) = cache.seeds("fixture-user", ConnectionMode::Direct, now + 1);
     assert!(
         !matches!(
@@ -612,7 +608,6 @@ async fn 缓存spoc凭据遇到querykclb_500_json自动淘汰并刷新重试成�
         ),
         "旁车中的失效凭据应已被淘汰"
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]
@@ -622,14 +617,13 @@ async fn 新签发spoc凭据仍遇500_json不重复登录不伤主会话且定�
     use crate::facade::testing::FnTransport;
     use crate::ports::{HttpRequest, HttpResponse};
     use crate::runtime::ClientRuntime;
-    use crate::session::FileSessionStore;
+    use crate::session::MemorySessionStore;
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
 
-    let dir = ubaa_test_support::test_temp_dir("spoc-500-fresh-no-retry").unwrap();
-    let store = FileSessionStore::new(&dir).unwrap();
+    let store = MemorySessionStore::default();
     let cas_calls = Arc::new(AtomicUsize::new(0));
     let cas_calls_clone = Arc::clone(&cas_calls);
     let transport = FnTransport(move |request: HttpRequest| {
@@ -678,7 +672,6 @@ async fn 新签发spoc凭据仍遇500_json不重复登录不伤主会话且定�
         "source 应指向具体调用点，实际: {}",
         error.diagnostic().source
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]
@@ -687,10 +680,9 @@ async fn 内存已过期spoc_jwt直接重新登录而不发送旧令牌() {
     use crate::facade::testing::FnTransport;
     use crate::ports::{HttpRequest, HttpResponse};
     use crate::runtime::ClientRuntime;
-    use crate::session::FileSessionStore;
+    use crate::session::MemorySessionStore;
 
-    let dir = ubaa_test_support::test_temp_dir("spoc-expired-jwt-skip").unwrap();
-    let store = FileSessionStore::new(&dir).unwrap();
+    let store = MemorySessionStore::default();
     let now = chrono::Utc::now().timestamp();
     let expired_jwt = synthetic_spoc_jwt(now - 60);
     let fresh_jwt = synthetic_spoc_jwt(now + 18000);
@@ -741,5 +733,4 @@ async fn 内存已过期spoc_jwt直接重新登录而不发送旧令牌() {
         .await
         .expect("过期 JWT 应直接刷新并成功");
     assert_eq!(courses.0.len(), 1);
-    std::fs::remove_dir_all(dir).unwrap();
 }

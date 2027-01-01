@@ -71,9 +71,9 @@ fn make(
         std::process::id(),
         SERIAL.fetch_add(1, Ordering::SeqCst)
     ));
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&{
+        .save_routes(&{
             let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1000,
@@ -81,10 +81,10 @@ fn make(
             };
             match mode {
                 ConnectionMode::Direct => {
-                    ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+                    ubaa_core::facade::testing::RouteSessions::new(Some(slot), None)
                 }
                 ConnectionMode::WebVpn => {
-                    ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+                    ubaa_core::facade::testing::RouteSessions::new(None, Some(slot))
                 }
             }
         })

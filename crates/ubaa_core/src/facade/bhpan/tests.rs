@@ -5,7 +5,7 @@ use crate::domain::bhpan::{
 };
 use crate::error::ErrorCode;
 use crate::facade::testing::{
-    FakeBhpanTransport as Script, FileSessionStore, HttpRequest, HttpResponse, TestProbe,
+    EncryptedFileSessionStore, FakeBhpanTransport as Script, HttpRequest, HttpResponse, TestProbe,
     bhpan::Step,
 };
 impl Script {
@@ -72,7 +72,7 @@ fn client(script: Script) -> (UbaaClient, ubaa_test_support::TestTempDir) {
     let client = UbaaClient::with_routing(
         script,
         Script::default(),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         config,
         TestProbe::Never,
     )
@@ -608,7 +608,7 @@ fn reopen_client(script: Script, root: &std::path::Path) -> UbaaClient {
     UbaaClient::with_routing(
         script,
         Script::default(),
-        FileSessionStore::new(root).unwrap(),
+        EncryptedFileSessionStore::fixture(root).unwrap(),
         Some(ConnectionMode::Direct),
         TestProbe::Never,
     )
@@ -1045,7 +1045,7 @@ async fn external_session_change_blocks_oauth_read_retry() {
         let client = UbaaClient::with_routing(
             logout_transport.clone(),
             logout_transport.clone(),
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
             Some(crate::facade::ConnectionMode::Direct),
             TestProbe::Never,
         )
@@ -1124,7 +1124,7 @@ async fn 云盘重认证保留验票网络错误() {
     let client = UbaaClient::with_routing(
         FnTransport(|_| Err(UbaaError::network_error("合成验票失败"))),
         PanicTransport,
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         Some(ConnectionMode::Direct),
         TestProbe::Never,
     )

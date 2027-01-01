@@ -6,8 +6,8 @@ use std::sync::{
 };
 use ubaa_core::facade::Result;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
-    RouteSessionSnapshot, TestProbe,
+    EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport, RouteSessionSnapshot,
+    RouteSessions, TestProbe,
 };
 use ubaa_core::facade::testing::{from_webvpn_url, to_webvpn_url};
 use ubaa_core::facade::{ConnectionMode, ErrorCode, ErrorKind, RoutePolicy, UbaaClient};
@@ -196,7 +196,7 @@ fn client_with_network(
     network: ubaa_core::facade::NetworkState,
 ) -> (BridgeClient, ubaa_test_support::TestTempDir) {
     let root = ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_cloud_print").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     if sessions {
         let slot = RouteSessionSnapshot {
             cookies: vec![],
@@ -204,7 +204,7 @@ fn client_with_network(
             last_activity: 1000,
         };
         store
-            .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+            .save_routes(&RouteSessions::new(Some(slot.clone()), Some(slot)))
             .unwrap();
     }
     let config = match policy {

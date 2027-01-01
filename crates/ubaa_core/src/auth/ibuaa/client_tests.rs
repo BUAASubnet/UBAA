@@ -67,15 +67,15 @@ async fn 业务授权仅复用当前路线同账号的已核验原生会话() {
     use std::sync::atomic::Ordering::Relaxed;
     use url::Url;
 
-    let root = ubaa_test_support::test_temp_dir("ubaa_core_ibuaa_business_oauth").unwrap();
     let transport = Arc::new(OAuthTransport::default());
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         OAuthTransport::default(),
-        crate::session::FileSessionStore::new(&root).unwrap(),
+        crate::session::MemorySessionStore::default(),
     )
     .unwrap();
-    let coordinator = IbuaaCoordinator::new(transport.clone(), &root);
+    let coordinator =
+        IbuaaCoordinator::new(transport.clone(), runtime.shared.store.coordinator.clone());
     let ticket = Arc::new(
         Ticket::new(
             Device {
@@ -252,17 +252,16 @@ async fn 原生重认证返回不同用户标识时拒绝覆盖状态与票据()
     use crate::domain::{ConnectionMode, LoginInput, SecretValue};
     use crate::error::ErrorCode;
 
-    let root = ubaa_test_support::test_temp_dir("ubaa_core_ibuaa_reauth_mismatch").unwrap();
     let private_key = rsa::PrivateKey::new(&mut rand::rng(), 2048).unwrap();
     let transport = Arc::new(DifferentUserTransport { private_key });
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         OAuthTransport::default(),
-        crate::session::FileSessionStore::new(&root).unwrap(),
+        crate::session::MemorySessionStore::default(),
     )
     .unwrap();
     runtime.remember_account_name(Some("synthetic-account"));
-    let coordinator = IbuaaCoordinator::new(transport, &root);
+    let coordinator = IbuaaCoordinator::new(transport, runtime.shared.store.coordinator.clone());
     let original_ticket = Arc::new(
         Ticket::new(
             Device {

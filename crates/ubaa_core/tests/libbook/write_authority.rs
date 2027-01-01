@@ -3,7 +3,8 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, from_webvpn_url, to_webvpn_url,
+    EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport, from_webvpn_url,
+    to_webvpn_url,
 };
 use ubaa_core::facade::{
     ConnectionMode, ErrorCode, ErrorKind, LibBookReserveRequest, Result, UbaaError,
@@ -507,8 +508,10 @@ fn client_for_mode(
     scenario: Scenario,
 ) -> (ubaa_core::facade::UbaaClient, std::path::PathBuf) {
     let root = test_root(name);
-    let store = FileSessionStore::new(&root).expect("创建会话存储");
-    store.save_dual(&ready_session(mode)).expect("写入脱敏会话");
+    let store = EncryptedFileSessionStore::fixture(&root).expect("创建会话存储");
+    store
+        .save_routes(&ready_session(mode))
+        .expect("写入脱敏会话");
     let client = {
         let http = scenario;
         let client = ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store)
@@ -529,7 +532,7 @@ fn test_root(name: &str) -> std::path::PathBuf {
     root
 }
 
-fn ready_session(mode: ConnectionMode) -> ubaa_core::facade::testing::DualSessionSnapshot {
+fn ready_session(mode: ConnectionMode) -> ubaa_core::facade::testing::RouteSessions {
     {
         let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
             cookies: Vec::new(),
@@ -538,10 +541,10 @@ fn ready_session(mode: ConnectionMode) -> ubaa_core::facade::testing::DualSessio
         };
         match mode {
             ConnectionMode::Direct => {
-                ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+                ubaa_core::facade::testing::RouteSessions::new(Some(slot), None)
             }
             ConnectionMode::WebVpn => {
-                ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+                ubaa_core::facade::testing::RouteSessions::new(None, Some(slot))
             }
         }
     }

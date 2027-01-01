@@ -10,7 +10,8 @@ use std::{
     sync::Arc,
 };
 use ubaa_core::facade::testing::{
-    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, from_webvpn_url,
+    EncryptedFileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
+    from_webvpn_url,
 };
 use ubaa_core::facade::{
     self as core, UbaaClient,
@@ -19,7 +20,7 @@ use ubaa_core::facade::{
 use ubaa_test_support::{TestTempDir, test_temp_dir};
 
 const INDEX: &str = "account-state.v1";
-const CREDENTIAL: &str = "credential";
+
 const LOGIN: &[&str] = &["auth", "login", "--username-stdin", "--password-stdin"];
 const WRITE: &[&str] = &["bykc", "select", "--course-id", "42"];
 const DRAFT:&[u8]=br#"{"kind":"event","title":"fixture-event","start":"2026-12-01T09:00:00+08:00","end":"2026-12-01T10:00:00+08:00"}"#;
@@ -67,11 +68,12 @@ impl Sandbox {
                     .join("change-owner")
                     .exists()
                     .then(|| session.clone());
+                let sandbox_root = self.root.to_path_buf();
                 Ok(crate::ops::OperationContext::with_factory(
                     session,
-                    move |root| {
+                    move |options| {
                         assert!(!local);
-                        open_client(root, revoke.clone())
+                        open_client(&sandbox_root, options, revoke.clone())
                     },
                 ))
             },
@@ -91,15 +93,34 @@ impl Sandbox {
         assert_eq!(code, 0, "登录错误类别：{}", result["error"]["code"]);
         assert!(self.session(dir).await.can_restore());
     }
-    fn slots(&self, dir: &str) -> (bool, bool) {
-        let saved = FileSessionStore::new(self.root.join(dir))
-            .unwrap()
-            .load_dual()
-            .unwrap();
-        saved.map_or((false, false), |s| {
-            (s.direct().is_some(), s.webvpn().is_some())
-        })
+    fn session_file(&self, dir: &str) -> PathBuf {
+        let id = core_id(&self.index());
+        ubaa_core::account::AccountPaths::new(self.root.join(dir), id).session_file()
     }
+    fn slots(&self, dir: &str) -> (bool, bool) {
+        use base64::Engine as _;
+        let id = core_id(&self.index());
+        let raw = self
+            .vault
+            .coordinate(|tx| tx.read(&format!("cache-key.{id}")))
+            .unwrap()
+            .unwrap();
+        let key: [u8; 32] = base64::engine::general_purpose::STANDARD
+            .decode(raw.as_bytes())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let paths = ubaa_core::account::AccountPaths::new(self.root.join(dir), id);
+        let saved =
+            EncryptedFileSessionStore::new(&paths, &ubaa_core::crypto::AccountKey::from_bytes(key))
+                .unwrap()
+                .routes()
+                .unwrap();
+        saved.map_or((false, false), |s| (s.direct.is_some(), s.webvpn.is_some()))
+    }
+}
+fn core_id(index: &Value) -> ubaa_core::account::AccountId {
+    ubaa_core::account::AccountId::parse(index["owner"]["dataId"].as_str().unwrap()).unwrap()
 }
 
 #[derive(Clone)]
@@ -109,15 +130,19 @@ impl GatewayProbe for Fixture {
         panic!("不允许真实探测")
     }
 }
-fn open_client(root: &Path, fence: Option<Session>) -> Result<UbaaClient, Error> {
-    let transport = Fixture(root.parent().unwrap().to_owned(), fence);
-    let store = FileSessionStore::new(root)?;
-    Ok(UbaaClient::with_routing(
+fn open_client(
+    sandbox_root: &Path,
+    mut options: core::ClientOptions,
+    fence: Option<Session>,
+) -> Result<UbaaClient, Error> {
+    let transport = Fixture(sandbox_root.to_owned(), fence);
+    options.route_pin = Some(core::ConnectionMode::Direct);
+    options.enable_ibuaa = false;
+    Ok(UbaaClient::with_test_options(
         transport.clone(),
         transport.clone(),
-        store,
-        Some(ubaa_core::facade::ConnectionMode::Direct),
         transport,
+        options,
     )?)
 }
 #[async_trait]
@@ -184,12 +209,6 @@ async fn 登录后跨命令读写日程并在登出后撤销旧守卫() {
     let app = Sandbox::new();
     app.login("a").await;
     assert_eq!(app.slots("a"), (true, true));
-    assert!(
-        app.vault
-            .coordinate(|tx| tx.read(CREDENTIAL))
-            .unwrap()
-            .is_none()
-    );
     let old = app.session("a").await;
     assert_eq!(app.run("a", &["auth", "status"], b"").await.0, 0);
     assert_eq!(app.run("a", &["user", "show"], b"").await.0, 0);
@@ -247,11 +266,12 @@ async fn logout_damaged(missing_key: bool) {
         )
         .unwrap();
     }
-    assert_eq!(app.slots("a"), (true, true));
+    let file = app.session_file("a");
+    assert!(file.is_file());
     let (code, _) = app.run("a", &["auth", "logout"], b"").await;
     assert_ne!(code, 0);
     assert!(!app.session("a").await.can_restore());
-    assert_eq!(app.slots("a"), (false, false));
+    assert!(!file.exists());
 }
 #[tokio::test]
 async fn 缺密钥仍注销双槽() {
@@ -419,9 +439,10 @@ async fn 操作引擎跨登录和外部撤销重新绑定账号() {
     use crate::ops::{OperationContext, dispatch_json};
     use serde_json::json;
     let app = Sandbox::new();
+    let sandbox_root = app.root.to_path_buf();
     let ctx = Arc::new(OperationContext::with_factory(
         app.session("a").await,
-        |root| open_client(root, None),
+        move |options| open_client(&sandbox_root, options, None),
     ));
     let run = |id: &'static str, input| Box::pin(dispatch_json(ctx.clone(), id, input));
     assert_eq!(
@@ -476,9 +497,10 @@ async fn 交互登录取消和完成后均不能再次使用句柄() {
     use crate::ops::{OperationContext, dispatch_json};
     use serde_json::json;
     let app = Sandbox::new();
+    let sandbox_root = app.root.to_path_buf();
     let ctx = Arc::new(OperationContext::with_factory(
         app.session("a").await,
-        |root| open_client(root, None),
+        move |options| open_client(&sandbox_root, options, None),
     ));
     let run = |id: &'static str, input| Box::pin(dispatch_json(ctx.clone(), id, input));
     let prepare = || run("auth.interactive.prepare", json!({"username":"fixture-a"}));
@@ -523,9 +545,10 @@ async fn 刷新验证码后拒绝旧答案并允许单路线继续登记() {
     use serde_json::json;
     let app = Sandbox::new();
     File::create(app.root.join("captcha")).unwrap();
+    let sandbox_root = app.root.to_path_buf();
     let ctx = Arc::new(OperationContext::with_factory(
         app.session("a").await,
-        |root| open_client(root, None),
+        move |options| open_client(&sandbox_root, options, None),
     ));
     let run = |id: &'static str, input| Box::pin(dispatch_json(ctx.clone(), id, input));
     let prepared = run("auth.interactive.prepare", json!({"username":"fixture-a"}))
@@ -570,13 +593,17 @@ async fn 旧邮箱凭据可读且别名增删跨客户端保留() {
         })
         .unwrap();
     let session = app.session("a").await;
+    let sandbox_root = app.root.to_path_buf();
     let restore = || async {
-        let client = open_client(session.root(), None).unwrap();
+        let client =
+            open_client(&sandbox_root, session.online_options().await.unwrap(), None).unwrap();
         session.bind_online(&client, Binding::Read).await.unwrap();
         client
     };
-    let ctx =
-        crate::ops::OperationContext::with_factory(session.clone(), |root| open_client(root, None));
+    let ctx_root = app.root.to_path_buf();
+    let ctx = crate::ops::OperationContext::with_factory(session.clone(), move |options| {
+        open_client(&ctx_root, options, None)
+    });
     let mut status = ctx
         .bind_online(Binding::Read)
         .await
@@ -616,9 +643,10 @@ async fn 校区偏好跨上下文保留且退出后清除() {
     let app = Sandbox::new();
     app.login("a").await;
     let fresh = || async {
+        let sandbox_root = app.root.to_path_buf();
         Arc::new(OperationContext::with_factory(
             app.session("a").await,
-            |root| open_client(root, None),
+            move |options| open_client(&sandbox_root, options, None),
         ))
     };
     dispatch_json(
@@ -641,8 +669,10 @@ async fn 读取预检和写入沿用同一客户端且写入未知不重试() {
     use crate::{ops::OperationContext, session::Binding};
     let app = Sandbox::new();
     app.login("a").await;
-    let ctx =
-        OperationContext::with_factory(app.session("a").await, |root| open_client(root, None));
+    let sandbox_root = app.root.to_path_buf();
+    let ctx = OperationContext::with_factory(app.session("a").await, move |options| {
+        open_client(&sandbox_root, options, None)
+    });
     let read = ctx.bind_online(Binding::Read).await.unwrap();
     let mut count = 0;
     let error = ctx
@@ -674,8 +704,9 @@ async fn 读取预检和写入沿用同一客户端且写入未知不重试() {
 async fn 终端登录在一次命令内回答两条路线的验证码并登记() {
     let app = Sandbox::new();
     File::create(app.root.join("captcha")).unwrap();
-    let ctx = crate::ops::OperationContext::with_factory(app.session("a").await, |root| {
-        open_client(root, None)
+    let sandbox_root = app.root.to_path_buf();
+    let ctx = crate::ops::OperationContext::with_factory(app.session("a").await, move |options| {
+        open_client(&sandbox_root, options, None)
     });
     let log = Capture::default();
     let out = Capture::default();
@@ -728,4 +759,85 @@ async fn 保留数据登出停用同步库且同号重登沿用原库() {
     let restored = app.session("a").await.sync_store().unwrap();
     assert_eq!(restored.device_id().unwrap(), id);
     assert!(restored.master_enabled().unwrap());
+}
+
+#[tokio::test]
+async fn 外部推进会话修订号后共享上下文驱逐冲突客户端并恢复() {
+    use crate::{
+        ops::{OperationContext, dispatch_json},
+        session::Binding,
+    };
+    use serde_json::json;
+    use ubaa_core::facade::testing::{RouteSessionSnapshot, RouteSessions, StoredCookie};
+
+    let app = Sandbox::new();
+    app.login("a").await;
+    let sandbox_root = app.root.to_path_buf();
+    let ctx = Arc::new(OperationContext::with_factory(
+        app.session("a").await,
+        move |options| open_client(&sandbox_root, options, None),
+    ));
+
+    // 1. 先缓存一个已绑定的客户端。
+    let first = ctx.bind_online(Binding::Read).await.unwrap();
+    assert!(!first.client.is_session_conflicted());
+
+    // 2. 模拟另一 CLI 进程推进 session.enc 修订号（不改动 Vault AccountState.revision）。
+    let id = core_id(&app.index());
+    let key_b64 = app
+        .vault
+        .coordinate(|tx| tx.read(&format!("cache-key.{}", id.as_str())))
+        .unwrap()
+        .unwrap();
+    let key_bytes: [u8; 32] =
+        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, key_b64.as_str())
+            .unwrap()
+            .try_into()
+            .unwrap();
+    let store = ubaa_core::session::EncryptedFileSessionStore::new(
+        &ubaa_core::account::AccountPaths::new(app.root.join("a"), id),
+        &ubaa_core::crypto::AccountKey::from_bytes(key_bytes),
+    )
+    .unwrap()
+    .with_process_lock(app.vault.lock_path());
+    let mut cookie = StoredCookie::fixture("SESSION", "advanced-by-cli");
+    cookie.domain = "sso.buaa.edu.cn".into();
+    store
+        .save_routes(&RouteSessions::new(
+            Some(RouteSessionSnapshot {
+                cookies: vec![cookie],
+                authenticated_at: 10,
+                last_activity: 20,
+            }),
+            None,
+        ))
+        .unwrap();
+
+    // 3. 触发 first.client 检测到冲突，再验证 bind_online 驱逐已冲突客户端并重建。
+    assert!(first.client.auth_status().await.is_err());
+    assert!(first.client.is_session_conflicted());
+    let second = ctx.bind_online(Binding::Read).await.unwrap();
+    assert!(!Arc::ptr_eq(&first.client, &second.client));
+    assert!(!second.client.is_session_conflicted());
+
+    // 4. 再次外部推进 session.enc，验证 dispatch/refresh 主动驱逐旧客户端且无需先报错。
+    let mut cookie2 = StoredCookie::fixture("SESSION", "advanced-twice");
+    cookie2.domain = "sso.buaa.edu.cn".into();
+    store
+        .save_routes(&RouteSessions::new(
+            Some(RouteSessionSnapshot {
+                cookies: vec![cookie2],
+                authenticated_at: 11,
+                last_activity: 21,
+            }),
+            None,
+        ))
+        .unwrap();
+    let user = dispatch_json(ctx.clone(), "user.show", json!({}))
+        .await
+        .unwrap();
+    assert!(user.route_meta.is_some());
+    let third = ctx.bind_online(Binding::Read).await.unwrap();
+    assert!(!Arc::ptr_eq(&second.client, &third.client));
+    assert!(!third.client.is_session_conflicted());
 }

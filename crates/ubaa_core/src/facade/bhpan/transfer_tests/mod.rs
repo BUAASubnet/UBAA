@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     domain::bhpan::{BhpanItem, BhpanItemKind, BhpanTransferPhase},
     facade::testing::{
-        FakeBhpanTransport as Transport, FileSessionStore, TestProbe,
+        EncryptedFileSessionStore, FakeBhpanTransport as Transport, TestProbe,
         bhpan::{OBJECT, ObjectStep},
     },
 };
@@ -29,7 +29,7 @@ impl Fixture {
         let mut client = UbaaClient::with_routing(
             transport.clone(),
             transport.clone(),
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
             config,
             TestProbe::Never,
         )

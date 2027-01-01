@@ -162,9 +162,8 @@ async fn 重开客户端验票后可用同账号的加密票据扫码() {
     use ubaa_core::facade::ReadonlyFeature;
 
     let route = ConnectionMode::Direct;
-    let mut case = Case::new(route, true, [], Submit::Business(r#"{"STATUS":0}"#)).await;
-    Fixture::bind(&mut case.client);
-    assert!(case.fixture.ticket().is_file());
+    let case = Case::new(route, true, [], Submit::Business(r#"{"STATUS":0}"#)).await;
+    assert!(case.fixture.ticket().is_some());
     case.fixture.native.hook(|_| {});
     drop(case.client);
     let mut client = case.fixture.client_with_transport(
@@ -175,7 +174,6 @@ async fn 重开客户端验票后可用同账号的加密票据扫码() {
             route,
         },
     );
-    Fixture::bind(&mut client);
     let before = case.fixture.native.commands().len();
     client
         .recover_required_session(ReadonlyFeature::Signin)
@@ -619,10 +617,13 @@ async fn 原生票据被拒时返回原生会话不可用诊断且仅重建原�
         Submit::Business(r#"{"STATUS":0}"#),
     )
     .await;
-    Fixture::bind(&mut case.client);
-    assert!(case.fixture.ticket().is_file());
-    let original_ticket = std::fs::read(case.fixture.ticket()).unwrap();
-    let session_json_before = std::fs::read(case.fixture.root.join("session.json")).unwrap();
+    assert!(case.fixture.ticket().is_some());
+    let original_ticket = case.fixture.ticket().unwrap();
+    let routes_before =
+        ubaa_core::facade::testing::EncryptedFileSessionStore::fixture(&case.fixture.root)
+            .unwrap()
+            .routes()
+            .unwrap();
     let sso_requests_before = case.fixture.sso.requests().len();
 
     case.fixture.native.hook(|_| {});
@@ -643,8 +644,11 @@ async fn 原生票据被拒时返回原生会话不可用诊断且仅重建原�
         [131, 3004]
     );
     assert_eq!(
-        std::fs::read(case.fixture.root.join("session.json")).unwrap(),
-        session_json_before
+        ubaa_core::facade::testing::EncryptedFileSessionStore::fixture(&case.fixture.root)
+            .unwrap()
+            .routes()
+            .unwrap(),
+        routes_before
     );
     assert_eq!(case.fixture.sso.requests().len(), sso_requests_before);
 
@@ -659,10 +663,13 @@ async fn 原生票据被拒时返回原生会话不可用诊断且仅重建原�
     );
     assert_eq!(case.fixture.sso.requests().len(), sso_requests_before);
     assert_eq!(
-        std::fs::read(case.fixture.root.join("session.json")).unwrap(),
-        session_json_before
+        ubaa_core::facade::testing::EncryptedFileSessionStore::fixture(&case.fixture.root)
+            .unwrap()
+            .routes()
+            .unwrap(),
+        routes_before
     );
-    let updated_ticket = std::fs::read(case.fixture.ticket()).unwrap();
+    let updated_ticket = case.fixture.ticket().unwrap();
     assert_ne!(updated_ticket, original_ticket);
 
     let before_retry = case.fixture.native.commands().len();
@@ -673,15 +680,14 @@ async fn 原生票据被拒时返回原生会话不可用诊断且仅重建原�
 
 #[tokio::test]
 async fn 原生重认证拒绝账号不匹配且_5006_被拒不报密码错误() {
-    let mut case = Case::new(
+    let case = Case::new(
         ConnectionMode::Direct,
         true,
         [],
         Submit::Business(r#"{"STATUS":0}"#),
     )
     .await;
-    Fixture::bind(&mut case.client);
-    let original_ticket = std::fs::read(case.fixture.ticket()).unwrap();
+    let original_ticket = case.fixture.ticket().unwrap();
     let sso_requests_before = case.fixture.sso.requests().len();
     let native_before = case.fixture.native.commands().len();
 
@@ -705,10 +711,7 @@ async fn 原生重认证拒绝账号不匹配且_5006_被拒不报密码错误()
             .is_some_and(|r| r.wire_name() == "identity_mismatch")
     );
     assert_eq!(case.fixture.native.commands().len(), native_before);
-    assert_eq!(
-        std::fs::read(case.fixture.ticket()).unwrap(),
-        original_ticket
-    );
+    assert_eq!(case.fixture.ticket().unwrap(), original_ticket);
 
     case.fixture.native.hook(|_| {});
     case.fixture.native.reject_password();
@@ -726,10 +729,7 @@ async fn 原生重认证拒绝账号不匹配且_5006_被拒不报密码错误()
     );
     assert_eq!(&case.fixture.native.commands()[native_before..], [5006]);
     assert_eq!(case.fixture.sso.requests().len(), sso_requests_before);
-    assert_eq!(
-        std::fs::read(case.fixture.ticket()).unwrap(),
-        original_ticket
-    );
+    assert_eq!(case.fixture.ticket().unwrap(), original_ticket);
 }
 
 #[tokio::test]
@@ -755,7 +755,7 @@ async fn 仅_webvpn_有会话时也能执行原生重认证且未登录时拒绝
 
 #[tokio::test]
 async fn 原生重认证期间账号代次变化时拒绝覆盖票据() {
-    let mut case = Case::new(
+    let case = Case::new(
         ConnectionMode::Direct,
         true,
         [],
@@ -767,8 +767,7 @@ async fn 原生重认证期间账号代次变化时拒绝覆盖票据() {
         Some(guard.clone()),
         Some(super::ibuaa_fixture::ACCOUNT.into()),
     );
-    Fixture::bind(&mut case.client);
-    let original_ticket = std::fs::read(case.fixture.ticket()).unwrap();
+    let original_ticket = case.fixture.ticket().unwrap();
 
     case.fixture.native.hook(move |command| {
         if command == 5006 {
@@ -782,10 +781,7 @@ async fn 原生重认证期间账号代次变化时拒绝覆盖票据() {
         .await
         .unwrap_err();
     assert!(error.is_shared_account_conflict());
-    assert_eq!(
-        std::fs::read(case.fixture.ticket()).unwrap(),
-        original_ticket
-    );
+    assert_eq!(case.fixture.ticket().unwrap(), original_ticket);
 }
 
 #[tokio::test]

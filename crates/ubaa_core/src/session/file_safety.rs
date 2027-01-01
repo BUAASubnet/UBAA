@@ -11,11 +11,41 @@ use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 const MAX_TEMP_FILE_ATTEMPTS: usize = 128;
 static NEXT_TEMP_FILE: AtomicU64 = AtomicU64::new(0);
 
+struct TemporaryFile {
+    path: PathBuf,
+    remove_on_drop: bool,
+}
+
+impl TemporaryFile {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            remove_on_drop: true,
+        }
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn persisted(&mut self) {
+        self.remove_on_drop = false;
+    }
+}
+
+impl Drop for TemporaryFile {
+    fn drop(&mut self) {
+        if self.remove_on_drop {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
 pub(crate) fn replace_private_file(parent: &Path, name: &str, body: &[u8]) -> Result<()> {
     let path = parent.join(name);
     validate_regular_file(&path, "session path is not a regular file")?;
     let (temporary, mut file) = create_temporary_file(parent, name)?;
-    let mut cleanup = super::storage::TemporaryFile::new(temporary);
+    let mut cleanup = TemporaryFile::new(temporary);
     restrict_open_file(&file, "could not restrict session file")?;
     file.write_all(body)
         .map_err(|_| session_error("could not write session"))?;
@@ -40,6 +70,7 @@ pub(super) fn create_temporary_file(parent: &Path, file_name: &str) -> Result<(P
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         restrict_file_creation(&mut options);
+        prevent_symlink_following(&mut options);
         match options.open(&path) {
             Ok(file) => return Ok((path, file)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -124,15 +155,28 @@ pub(super) fn prevent_symlink_following(options: &mut OpenOptions) {
 pub(crate) fn sync_directory(path: &Path) -> Result<()> {
     #[cfg(unix)]
     {
-        File::open(path)
-            .and_then(|directory| directory.sync_all())
+        let mut options = OpenOptions::new();
+        options.read(true);
+        prevent_symlink_following(&mut options);
+        let directory = options
+            .open(path)
+            .map_err(|_| session_error("could not sync config directory"))?;
+        if !directory
+            .metadata()
+            .map_err(|_| session_error("could not sync config directory"))?
+            .is_dir()
+        {
+            return Err(session_error("could not sync config directory"));
+        }
+        directory
+            .sync_all()
             .map_err(|_| session_error("could not sync config directory"))?;
     }
     #[cfg(windows)]
     {
         let metadata = fs::symlink_metadata(path)
             .map_err(|_| session_error("could not sync config directory"))?;
-        if !metadata.file_type().is_dir() {
+        if metadata.file_type().is_symlink() || !metadata.file_type().is_dir() {
             return Err(session_error("could not sync config directory"));
         }
     }
@@ -165,12 +209,16 @@ pub(crate) fn session_error(message: impl Into<String>) -> UbaaError {
     )
 }
 
-pub(super) fn restrict_directory(path: &Path) -> Result<()> {
+pub(crate) fn restrict_directory(path: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let directory =
-            File::open(path).map_err(|_| session_error("could not restrict config directory"))?;
+        let mut options = OpenOptions::new();
+        options.read(true);
+        prevent_symlink_following(&mut options);
+        let directory = options
+            .open(path)
+            .map_err(|_| session_error("无法打开私有目录"))?;
         let mode = directory
             .metadata()
             .map_err(|_| session_error("could not restrict config directory"))?

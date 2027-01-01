@@ -114,9 +114,9 @@ impl HttpTransport for CacheTransport {
     }
 }
 fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
-    let store = FileSessionStore::new(root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1000,

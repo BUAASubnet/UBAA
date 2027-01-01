@@ -4,7 +4,7 @@ use crate::cache::{CacheKey, CacheLimits, OfflineRepository};
 use crate::domain::ConnectionMode;
 use crate::events::{CoreEvent, CoreEventBus, CoreEventReceiver};
 use crate::ports::{HttpResponse, HttpTransport};
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -112,7 +112,7 @@ fn setup(
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         fixture,
-        FileSessionStore::new(root).unwrap(),
+        EncryptedFileSessionStore::fixture(root).unwrap(),
     )
     .unwrap();
     runtime.refresh_authentication(&mut || {}).unwrap();

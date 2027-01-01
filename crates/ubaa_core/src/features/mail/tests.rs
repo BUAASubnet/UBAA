@@ -3,15 +3,14 @@ use crate::facade::{
     testing::{PanicTransport, TestProbe},
     *,
 };
-use crate::session::FileSessionStore;
+use crate::session::MemorySessionStore;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream, duplex};
 
 fn client() -> UbaaClient {
-    let dir = ubaa_test_support::test_temp_dir("mail").unwrap();
     let client = UbaaClient::with_routing(
         PanicTransport,
         PanicTransport,
-        FileSessionStore::new(&dir).unwrap(),
+        MemorySessionStore::default(),
         None,
         TestProbe::Fixed(NetworkState::Unknown),
     )
@@ -796,4 +795,59 @@ fn 附件只为缺少扩展名且类型已知的文件补后缀() {
             "data"
         ]
     );
+}
+
+#[tokio::test]
+async fn 邮箱连接和读写等待响应取消及总期限() {
+    use std::time::Duration;
+    for stage in 0..3 {
+        let c = client();
+        let access = c
+            .mail_access(c.mail_binding_status().binding_epoch)
+            .unwrap();
+        let (mut server, stream) = duplex(16);
+        if stage == 2 {
+            server.write_all(b"* OK ready\r\n").await.unwrap();
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(30);
+        let check = move || {
+            if tokio::time::Instant::now() >= deadline {
+                Err(UbaaError::new(
+                    ErrorCode::Timeout,
+                    ErrorKind::Network,
+                    false,
+                    "合成期限",
+                ))
+            } else {
+                Ok(())
+            }
+        };
+        let connect = async move {
+            if stage == 0 {
+                std::future::pending::<()>().await;
+            }
+            Ok(stream)
+        };
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            with_operation_control(check, Imap::login(connect, &access)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.err().unwrap().code, ErrorCode::Timeout);
+    }
+    let c = client();
+    let access = c
+        .mail_access(c.mail_binding_status().binding_epoch)
+        .unwrap();
+    let (stream, _peer) = duplex(16);
+    let close = c.close_control();
+    let (result, ()) = tokio::join!(
+        Imap::login(std::future::ready(Ok(stream)), &access),
+        async {
+            tokio::task::yield_now().await;
+            close.close();
+        }
+    );
+    assert!(result.err().unwrap().is_client_closed());
 }

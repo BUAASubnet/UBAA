@@ -59,7 +59,7 @@ async fn captcha_marker_is_rejected_without_fetching_image_or_posting_credential
         let client = ubaa_core::facade::UbaaClient::with_transports(
             http.clone(),
             http,
-            ubaa_core::facade::testing::FileSessionStore::new(&session_dir2).unwrap(),
+            ubaa_core::facade::testing::EncryptedFileSessionStore::fixture(&session_dir2).unwrap(),
         )
         .unwrap();
         ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
@@ -106,7 +106,7 @@ async fn nonstandard_interactive_login_control_is_rejected_without_posting_crede
         let client = ubaa_core::facade::UbaaClient::with_transports(
             http.clone(),
             http,
-            ubaa_core::facade::testing::FileSessionStore::new(&session_dir3).unwrap(),
+            ubaa_core::facade::testing::EncryptedFileSessionStore::fixture(&session_dir3).unwrap(),
         )
         .unwrap();
         ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
@@ -153,7 +153,7 @@ async fn nameless_input_and_button_login_controls_are_rejected_without_posting_c
         let client = ubaa_core::facade::UbaaClient::with_transports(
             http.clone(),
             http,
-            ubaa_core::facade::testing::FileSessionStore::new(&session_dir4).unwrap(),
+            ubaa_core::facade::testing::EncryptedFileSessionStore::fixture(&session_dir4).unwrap(),
         )
         .unwrap();
         ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
@@ -203,7 +203,7 @@ async fn password_risk_page_is_continued_once_with_new_execution() {
         let client = ubaa_core::facade::UbaaClient::with_transports(
             http.clone(),
             http,
-            ubaa_core::facade::testing::FileSessionStore::new(&session_dir5).unwrap(),
+            ubaa_core::facade::testing::EncryptedFileSessionStore::fixture(&session_dir5).unwrap(),
         )
         .unwrap();
         ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
@@ -237,7 +237,7 @@ async fn repeated_password_risk_page_fails_after_one_continuation() {
         let client = ubaa_core::facade::UbaaClient::with_transports(
             http.clone(),
             http,
-            ubaa_core::facade::testing::FileSessionStore::new(&session_dir6).unwrap(),
+            ubaa_core::facade::testing::EncryptedFileSessionStore::fixture(&session_dir6).unwrap(),
         )
         .unwrap();
         ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
@@ -280,7 +280,7 @@ async fn webvpn_login_uses_gateway_for_every_auth_request() {
         let client = ubaa_core::facade::UbaaClient::with_transports(
             http.clone(),
             http,
-            ubaa_core::facade::testing::FileSessionStore::new(&session_dir7).unwrap(),
+            ubaa_core::facade::testing::EncryptedFileSessionStore::fixture(&session_dir7).unwrap(),
         )
         .unwrap();
         ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));

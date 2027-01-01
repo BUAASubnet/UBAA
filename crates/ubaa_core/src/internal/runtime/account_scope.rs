@@ -48,13 +48,8 @@ impl ClientRuntime {
         if !self.has_local_session() || self.account_name().as_deref() != Some(account) {
             return (None, None);
         }
-        let cache = self
-            .shared
-            .business_sessions
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let (Some(cache), Ok(now)) = (cache, now_seconds_at(self.now())) else {
+        let cache = &self.shared.store.coordinator;
+        let Ok(now) = now_seconds_at(self.now()) else {
             return (None, None);
         };
         let (_, seeds) = cache.seeds(account, self.mode(), now);

@@ -174,8 +174,8 @@ mod tests {
     use crate::{
         error::{ErrorCode, ErrorKind, Result, UbaaError},
         facade::testing::{
-            DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
-            RouteSessionSnapshot, sso_fixture_ticket,
+            EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport,
+            RouteSessionSnapshot, RouteSessions, sso_fixture_ticket,
         },
     };
     use std::sync::{
@@ -228,7 +228,7 @@ mod tests {
     #[tokio::test]
     async fn 门锁读取重认证发现异号身份后清理原路线并拒绝重读() {
         let root = ubaa_test_support::test_temp_dir("lock_display_identity_mismatch").unwrap();
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         let direct = RouteSessionSnapshot {
             cookies: Vec::new(),
             authenticated_at: 1_000,
@@ -240,7 +240,7 @@ mod tests {
             last_activity: 1_001,
         };
         store
-            .save_dual(&DualSessionSnapshot::new(Some(direct), Some(webvpn)))
+            .save_routes(&RouteSessions::new(Some(direct), Some(webvpn)))
             .unwrap();
         let config = Some(crate::facade::ConnectionMode::Direct);
         let transport = IdentityMismatchTransport::default();
@@ -275,7 +275,7 @@ mod tests {
             client.state_for(ConnectionMode::Direct).account_name(),
             None
         );
-        let persisted = store.load_dual().unwrap().unwrap();
+        let persisted = store.routes().unwrap().unwrap();
         assert!(persisted.direct().is_none());
         assert!(persisted.webvpn().is_some());
     }
@@ -293,7 +293,7 @@ mod tests {
                 Ok(HttpResponse::new(401, request.url, Vec::new()))
             }),
             PanicTransport,
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
             Some(ConnectionMode::Direct),
             TestProbe::Never,
         )
@@ -321,7 +321,7 @@ mod tests {
         let client = UbaaClient::with_routing(
             PanicTransport,
             PanicTransport,
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
             Some(ConnectionMode::Direct),
             TestProbe::Never,
         )

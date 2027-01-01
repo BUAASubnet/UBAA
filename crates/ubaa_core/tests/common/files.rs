@@ -3,7 +3,7 @@ use ubaa_core::facade::testing::TestProbe;
 
 use ubaa_core::facade::UbaaClient;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, HttpResponse, RouteSessionSnapshot, StoredCookie,
+    EncryptedFileSessionStore, HttpResponse, RouteSessionSnapshot, RouteSessions, StoredCookie,
     to_webvpn_url,
 };
 use ubaa_test_support::{TestTempDir, test_temp_dir};
@@ -40,7 +40,7 @@ pub fn step(path: &str, vpn: bool, status: u16, kind: &str, body: &str) -> Step 
 }
 pub fn client(script: Vec<Step>, vpn: bool) -> (UbaaClient, SpocTransport, TestTempDir) {
     let root = test_temp_dir("spoc_files").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let mut navigation = StoredCookie::fixture("NAV", "fixture");
     navigation.domain = if vpn {
         "d.buaa.edu.cn"
@@ -59,7 +59,7 @@ pub fn client(script: Vec<Step>, vpn: bool) -> (UbaaClient, SpocTransport, TestT
         (Some(slot), None)
     };
     store
-        .save_dual(&DualSessionSnapshot::new(direct, webvpn))
+        .save_routes(&RouteSessions::new(direct, webvpn))
         .unwrap();
     let transport = SpocTransport::new(script);
     let empty = SpocTransport::new([]);

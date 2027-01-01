@@ -19,7 +19,7 @@ struct Observer {
 impl HttpTransferObserver for Observer {
     fn check(&self) -> Result<()> {
         if let Some(check) = &self.operation {
-            check()?;
+            check.check()?;
         }
         self.transfer.ensure_active()?;
         if self.closed.is_cancelled() {
@@ -32,7 +32,7 @@ impl HttpTransferObserver for Observer {
             return Err(session_conflict());
         }
         if let Some(check) = &self.operation {
-            check()?;
+            check.check()?;
         }
         self.transfer.ensure_active()?;
         if self.closed.is_cancelled() {

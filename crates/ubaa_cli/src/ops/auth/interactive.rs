@@ -158,7 +158,7 @@ pub(super) async fn prepare(ctx: Context, input: Prepare) -> Output<Progress> {
     let cancellation = client.interactive_login_cancellation();
     let handle = cancellation.begin(&input.username)?;
     let entry = Arc::new(Entry {
-        _lease: session.listen(client.clone(), false),
+        _lease: crate::session::ClientLease::new(&client),
         client,
         handle,
         cancellation,
@@ -277,7 +277,7 @@ pub(super) async fn cancel(ctx: Context, input: Cancel) -> Output<()> {
 
 // 一次性命令直接持有 Core 句柄，验证码和答案不经过 JSON 输出。
 pub(super) async fn terminal(
-    client: &ubaa_core::facade::UbaaClient,
+    client: &Arc<ubaa_core::facade::UbaaClient>,
     session: &mut crate::session::Session,
     credentials: DualLoginInput,
     clear: bool,

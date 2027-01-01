@@ -311,7 +311,7 @@ async fn judge_empty_batches_require_a_local_session_before_zero_network_short_c
         let client = ubaa_core::facade::UbaaClient::with_transports(
             http.clone(),
             http,
-            ubaa_core::facade::testing::FileSessionStore::new(&session_dir7).unwrap(),
+            ubaa_core::facade::testing::EncryptedFileSessionStore::fixture(&session_dir7).unwrap(),
         )
         .unwrap();
         ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));

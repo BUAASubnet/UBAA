@@ -4,9 +4,9 @@ use super::*;
 fn aggregate_facade_opens_saved_routes_without_host_session_inspection() {
     let root = test_root("saved-routes");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             None,
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
@@ -16,7 +16,11 @@ fn aggregate_facade_opens_saved_routes_without_host_session_inspection() {
         ))
         .unwrap();
 
-    let client = UbaaClient::open(&root).unwrap();
+    let client = UbaaClient::open_with_options(ubaa_core::facade::ClientOptions {
+        sessions: std::sync::Arc::new(store),
+        ..Default::default()
+    })
+    .unwrap();
 
     assert_eq!(client.active_routes(), vec![ConnectionMode::WebVpn]);
     let _ = std::fs::remove_dir_all(root);
@@ -66,7 +70,7 @@ fn aggregate_facade_owns_one_cached_auto_probe() {
     let client = UbaaClient::with_routing(
         CountingTransport(requests.clone()),
         CountingTransport(requests.clone()),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         None,
         CountingProbe(calls.clone()),
     )
@@ -93,9 +97,9 @@ fn aggregate_facade_owns_one_cached_auto_probe() {
 fn routed_success_contains_the_core_default_resolution() {
     let root = test_root("routed-success");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -114,7 +118,7 @@ fn routed_success_contains_the_core_default_resolution() {
                 .to_vec(),
         )),
         CountingTransport(Arc::new(AtomicUsize::new(0))),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         config,
         TestProbe::Never,
     )
@@ -137,9 +141,9 @@ fn routed_success_contains_the_core_default_resolution() {
 fn aggregate_facade_exposes_safe_judge_diagnostics_with_route_resolution() {
     let root = test_root("judge-diagnostics");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -153,7 +157,7 @@ fn aggregate_facade_exposes_safe_judge_diagnostics_with_route_resolution() {
     let client = UbaaClient::with_routing(
         empty_judge_transport(requests.clone()),
         CountingTransport(Arc::new(AtomicUsize::new(0))),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         config,
         TestProbe::Never,
     )
@@ -189,7 +193,7 @@ fn aggregate_facade_resolves_spoc_diagnostics_before_session_preflight() {
     let client = UbaaClient::with_routing(
         CountingTransport(requests.clone()),
         CountingTransport(requests.clone()),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         config,
         CountingProbe(Arc::new(AtomicUsize::new(0))),
     )

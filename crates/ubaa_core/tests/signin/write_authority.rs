@@ -4,8 +4,8 @@ use ubaa_core::facade::testing::TestProbe;
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
-    RouteSessionSnapshot, from_webvpn_url,
+    EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport, RouteSessionSnapshot,
+    RouteSessions, from_webvpn_url,
 };
 use ubaa_core::facade::{ConnectionMode, ErrorCode, ErrorKind, Result, UbaaClient, UbaaError};
 
@@ -70,9 +70,9 @@ fn direct_submission_with_existing_iclass_cookie_keeps_session_and_form_contract
 fn webvpn_mode_uses_8181_https_without_query_and_submits_once() {
     let scenario = Scenario::new([today_row(SCHEDULE_ID, "signStatus", "0")]);
     let root = test_root("webvpn-allowed");
-    let store = FileSessionStore::new(&root).expect("创建会话存储");
+    let store = EncryptedFileSessionStore::fixture(&root).expect("创建会话存储");
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             None,
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
@@ -315,9 +315,9 @@ fn ubaa_client_post_send_session_change_preserves_business_false_and_unknown() {
         ("aggregate-unknown", r#"{"STATUS":0,"result":{}}"#, true),
     ] {
         let root = test_root(name);
-        let store = FileSessionStore::new(&root).expect("创建会话存储");
+        let store = EncryptedFileSessionStore::fixture(&root).expect("创建会话存储");
         store
-            .save_dual(&DualSessionSnapshot::new(Some(ready_route(1_001)), None))
+            .save_routes(&RouteSessions::new(Some(ready_route(1_001)), None))
             .expect("写入双路线会话");
         let scenario = Scenario::new([today_row(SCHEDULE_ID, "signStatus", "0")])
             .with_submit(Submit::Response(200, response.into()));
@@ -396,9 +396,9 @@ fn client_for(
     scenario: Scenario,
 ) -> (ubaa_core::facade::UbaaClient, std::path::PathBuf) {
     let root = test_root(name);
-    let store = FileSessionStore::new(&root).expect("创建会话存储");
+    let store = EncryptedFileSessionStore::fixture(&root).expect("创建会话存储");
     store
-        .save_dual(&ready_session(1_001))
+        .save_routes(&ready_session(1_001))
         .expect("写入脱敏会话");
     let client = {
         let http = scenario;
@@ -420,8 +420,8 @@ fn test_root(name: &str) -> std::path::PathBuf {
     root
 }
 
-fn ready_session(last_activity: i64) -> ubaa_core::facade::testing::DualSessionSnapshot {
-    ubaa_core::facade::testing::DualSessionSnapshot::new(
+fn ready_session(last_activity: i64) -> ubaa_core::facade::testing::RouteSessions {
+    ubaa_core::facade::testing::RouteSessions::new(
         Some(ubaa_core::facade::testing::RouteSessionSnapshot {
             cookies: Vec::new(),
             authenticated_at: 1_000,
@@ -654,7 +654,7 @@ impl HttpTransport for Scenario {
 #[derive(Clone)]
 struct PostSendMutationTransport {
     inner: Scenario,
-    store: FileSessionStore,
+    store: EncryptedFileSessionStore,
 }
 
 #[async_trait]
@@ -666,7 +666,7 @@ impl HttpTransport for PostSendMutationTransport {
         let response = self.inner.execute(request).await?;
         if is_write {
             self.store
-                .save_dual(&DualSessionSnapshot::new(Some(ready_route(2_001)), None))?;
+                .save_routes(&RouteSessions::new(Some(ready_route(2_001)), None))?;
         }
         Ok(response)
     }

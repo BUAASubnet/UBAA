@@ -26,7 +26,7 @@ impl UbaaClient {
             return Err(unverified());
         }
         self.sessions.begin_candidate()?;
-        self.auth_tree.ibuaa.set_candidate(true);
+        self.auth_tree.ibuaa.reset_scope(None);
         self.clear_login_routes()
     }
 
@@ -39,10 +39,7 @@ impl UbaaClient {
     ) -> Result<()> {
         guard.with_current(|| {
             self.bind_account_fence_with_diagnostics(Some(guard.clone()), username);
-            if self.sessions.commit_candidate()? {
-                self.auth_tree.ibuaa.set_candidate(false);
-                self.auth_tree.ibuaa.discard_ticket_binding()?;
-            }
+            self.sessions.commit_candidate()?;
             Ok(())
         })?
     }

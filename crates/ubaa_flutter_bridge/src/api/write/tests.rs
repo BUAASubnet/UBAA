@@ -8,8 +8,8 @@ use crate::api::mirrors::{
     BykcSignRequest, CgyyCancelOrderRequest, YgdkClockinSubmitRequest, YgdkPhotoUpload,
 };
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, ExpectedRequest, FileSessionStore, HttpMethod, HttpResponse,
-    HttpTransport, MockTransport, RouteSessionSnapshot,
+    EncryptedFileSessionStore, ExpectedRequest, HttpMethod, HttpResponse, HttpTransport,
+    MockTransport, RouteSessionSnapshot, RouteSessions,
 };
 use ubaa_core::facade::{ErrorCode, ErrorKind, RoutedError, UbaaClient, UbaaError};
 
@@ -88,7 +88,7 @@ fn bykc_sign_write_request(status: u16, body: &'static str) -> ExpectedRequest {
 
 fn install_core<Direct, WebVpn>(
     bridge: &BridgeClient,
-    store: FileSessionStore,
+    store: EncryptedFileSessionStore,
     config: Option<ubaa_core::facade::ConnectionMode>,
     direct: Direct,
     webvpn: WebVpn,
@@ -101,10 +101,10 @@ fn install_core<Direct, WebVpn>(
     bridge.replace_core_for_test(core);
 }
 
-fn seed_sessions(root: &Path, direct: bool, webvpn: bool) -> FileSessionStore {
-    let store = FileSessionStore::new(root).expect("创建测试会话存储");
+fn seed_sessions(root: &Path, direct: bool, webvpn: bool) -> EncryptedFileSessionStore {
+    let store = EncryptedFileSessionStore::fixture(root).expect("创建测试会话存储");
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             direct.then(|| ready_slot(1_001)),
             webvpn.then(|| ready_slot(1_001)),
         ))

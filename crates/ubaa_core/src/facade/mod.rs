@@ -39,7 +39,7 @@ pub use crate::domain::{
     combine_undergraduate_statistics, summarize_undergraduate_grades,
 };
 pub use crate::routing::with_read_route;
-pub use operation_control::{with_command_route_owner, with_operation_control};
+pub use operation_control::{OperationControl, with_command_route_owner, with_operation_control};
 mod account_fence;
 mod read_recovery;
 pub use crate::ports::diagnostics::RawDiagnostics;
@@ -97,7 +97,7 @@ pub use crate::domain::{CgyyLockDisplay, CgyyOrderState};
 pub use crate::events::{CoreEvent, CoreEventReceiver};
 pub use crate::repository::{BootstrapSnapshot, CachedTodaySchedule, CachedWeekSchedule};
 pub use auth::PendingLogout;
-pub use client::UbaaClient;
+pub use client::{ClientOptions, CredentialProvider, RuntimeMode, UbaaClient};
 pub use read::webpage::{CampusWebpageOutcome, extract_html_redirect_url, is_campus_webpage_url};
 mod sensitive;
 pub use sensitive::{CgyyLockDisplayLease, contains_credentials_or_local_path};

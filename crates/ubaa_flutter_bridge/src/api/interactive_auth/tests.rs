@@ -6,7 +6,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 use ubaa_core::facade::testing::{
-    FileSessionStore, GatewayProbe, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
+    EncryptedFileSessionStore, GatewayProbe, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
 };
 use ubaa_core::facade::{NetworkState, Result, UbaaClient};
 
@@ -84,7 +84,7 @@ impl Fixture {
         let core = UbaaClient::with_routing(
             direct,
             webvpn,
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
             None,
             FixedProbe(NetworkState::Campus),
         )
@@ -341,7 +341,7 @@ fn candidate(root: &std::path::Path) -> BridgeClient {
     let core = UbaaClient::with_routing(
         transport.clone(),
         transport,
-        FileSessionStore::new(root).unwrap(),
+        ubaa_core::session::MemorySessionStore::default(),
         Some(ConnectionMode::Direct),
         FixedProbe(NetworkState::Campus),
     )
@@ -397,8 +397,28 @@ async fn 候选账号激活后导出登录和业务请求且拒绝或取消不�
             .activate_account("a".repeat(32), ACCOUNT.into(), vec![7; 32])
             .await
             .unwrap();
+        let session = root
+            .join("accounts")
+            .join("a".repeat(32))
+            .join("session.enc");
+        assert_eq!(session.exists(), action == "激活");
         let report = client.export_raw_diagnostics().await;
         if action == "激活" {
+            let (reopened, _) = BridgeClient::open_account(
+                root.to_string_lossy().into_owned(),
+                "a".repeat(32),
+                ACCOUNT.into(),
+                vec![7; 32],
+            )
+            .unwrap();
+            assert!(
+                reopened
+                    .current_client()
+                    .unwrap()
+                    .active_routes()
+                    .contains(&ConnectionMode::Direct)
+            );
+            reopened.dispose().await.unwrap();
             assert!(report.contains("合成登录成功"));
             let _ = client.bykc_profile().await;
             assert!(

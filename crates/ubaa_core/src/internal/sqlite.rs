@@ -16,6 +16,18 @@ pub(crate) fn open(path: &Path, mode: OpenFlags) -> rusqlite::Result<Connection>
     Ok(db)
 }
 
+pub(crate) fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
+    let db = open(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA query_only=ON;")?;
+    Ok(db)
+}
+
+pub(crate) fn configure_wal(db: &Connection) -> rusqlite::Result<()> {
+    db.busy_timeout(BUSY_TIMEOUT)?;
+    db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
+    configure_private_store(db)
+}
+
 pub(crate) fn configure_private_store(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch("PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF;")
 }

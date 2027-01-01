@@ -3,7 +3,7 @@ use crate::domain::ConnectionMode;
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 use std::future::Future;
 use std::task::{Context, Waker};
 use std::time::Duration;
@@ -39,7 +39,7 @@ impl HttpTransport for Outcome {
 #[test]
 fn 区域请求仅支持直连并保留安全诊断() {
     let root = test_temp_dir("campus_scope").unwrap();
-    let store = FileSessionStore::new(root.join("test-session")).unwrap();
+    let store = EncryptedFileSessionStore::fixture(root.join("test-session")).unwrap();
     let direct = ClientRuntime::new(ConnectionMode::Direct, Outcome::Wait, store.clone()).unwrap();
     let webvpn = ClientRuntime::new(ConnectionMode::WebVpn, Outcome::Wait, store).unwrap();
     let reason = "fixture_direct_only";
@@ -57,7 +57,7 @@ fn 区域请求仅支持直连并保留安全诊断() {
 #[tokio::test]
 async fn 区域请求成功或失败均保留全局路线观测() {
     let root = test_temp_dir("campus_scope").unwrap();
-    let store = FileSessionStore::new(root.join("test-session")).unwrap();
+    let store = EncryptedFileSessionStore::fixture(root.join("test-session")).unwrap();
     for (outcome, expected) in [
         (Outcome::Success, Ok(200)),
         (Outcome::NetworkError, Err(ErrorCode::NetworkError)),
@@ -92,7 +92,7 @@ async fn 区域请求成功或失败均保留全局路线观测() {
 #[tokio::test]
 async fn 区域请求超时或被外层取消均保留全局路线观测() {
     let root = test_temp_dir("campus_scope").unwrap();
-    let store = FileSessionStore::new(root.join("test-session")).unwrap();
+    let store = EncryptedFileSessionStore::fixture(root.join("test-session")).unwrap();
     let mut runtime = ClientRuntime::new(ConnectionMode::Direct, Outcome::Wait, store).unwrap();
     runtime.ctx.network_failure_domain = Some(FAILURE_DOMAIN.to_owned());
     runtime

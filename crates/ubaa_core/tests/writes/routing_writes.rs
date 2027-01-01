@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
+    EncryptedFileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
     with_routing_in_config_directory, zero_byte_connect_error,
 };
 use ubaa_core::facade::{
@@ -237,8 +237,8 @@ fn make_cgyy_client(
     Arc<AtomicUsize>,
     Arc<AtomicUsize>,
 ) {
-    let store = FileSessionStore::new(root).unwrap();
-    let snap = ubaa_core::facade::testing::DualSessionSnapshot::new(
+    let store = EncryptedFileSessionStore::fixture(root).unwrap();
+    let snap = ubaa_core::facade::testing::RouteSessions::new(
         Some(ubaa_core::facade::testing::RouteSessionSnapshot {
             cookies: vec![],
             authenticated_at: 1000,
@@ -250,7 +250,7 @@ fn make_cgyy_client(
             last_activity: 1000,
         }),
     );
-    store.save_dual(&snap).unwrap();
+    store.save_routes(&snap).unwrap();
 
     let direct_submit_calls = Arc::new(AtomicUsize::new(0));
     let webvpn_submit_calls = Arc::new(AtomicUsize::new(0));

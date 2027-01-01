@@ -8,7 +8,7 @@ pub use crate::app_service::{
     CounterDimensions, CounterEvent, CounterResult, EraseAttempt, ErrorDimensions, ErrorEvent,
     Feature, Platform, Route, Surface, TelemetryEvent, TimingBucket, TimingDimensions,
     TimingMetric, UpdateActiveSource, UpdateAsset, UpdateBhpanSource, UpdateDownloadError,
-    UpdateDownloadEvent, UpdateDownloadSource, UpdateManifest, UploadAttempt,
+    UpdateDownloadEvent, UpdateDownloadSource, UpdateGate, UpdateManifest, UploadAttempt,
 };
 use std::{path::Path, sync::Arc};
 
@@ -25,6 +25,19 @@ pub fn open_installation(
     AppService::open(directory, config, surface, policy_version)
 }
 
+#[derive(Clone)]
+pub enum ClientAppService {
+    Full(Arc<AppService>),
+    ReadOnly(Arc<UpdateGate>, AppServiceConfig),
+}
+impl ClientAppService {
+    pub(crate) fn update_gate_active(&self) -> AppServiceResult<bool> {
+        match self {
+            Self::Full(service) => service.update_gate_active(),
+            Self::ReadOnly(gate, config) => gate.active(config),
+        }
+    }
+}
 impl UbaaClient {
     /// 将宿主打开的安装服务绑定到两条学校路线，派生客户端继续使用同一门控。
     pub fn bind_app_service(&self, service: Arc<AppService>) {
@@ -32,12 +45,14 @@ impl UbaaClient {
             .direct_state
             .app_service
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(&service));
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(ClientAppService::Full(Arc::clone(&service)));
         *self
             .webvpn_state
             .app_service
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(service);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(ClientAppService::Full(service));
     }
 
     /// 宿主在为学校操作撤销旧绑定前，可先检查取消状态和已保存的更新门控。

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::auth::sso_identity;
-use crate::session::{DualSessionCoordinator, FileSessionStore, StoredCookie};
+use crate::session::{EncryptedFileSessionStore, SessionCoordinator, StoredCookie};
 
 struct SharedProfile(std::path::PathBuf);
 
@@ -13,7 +13,7 @@ impl SharedProfile {
         let root = Self(
             std::env::temp_dir().join(format!("ubaa-shared-profile-{}", uuid::Uuid::new_v4())),
         );
-        let coordinator = DualSessionCoordinator::new(root.store()).unwrap();
+        let coordinator = SessionCoordinator::new(Arc::new(root.store())).unwrap();
         let route = coordinator.route_store(ConnectionMode::Direct);
         route
             .compare_exchange(
@@ -31,16 +31,16 @@ impl SharedProfile {
         root
     }
 
-    fn store(&self) -> FileSessionStore {
-        FileSessionStore::new(&self.0).unwrap()
+    fn store(&self) -> EncryptedFileSessionStore {
+        EncryptedFileSessionStore::fixture(&self.0).unwrap()
     }
 
     fn client(
         &self,
         time: &Arc<AtomicU64>,
         cookie: Option<&'static str>,
-    ) -> (DualSessionCoordinator, ClientRuntime) {
-        let coordinator = DualSessionCoordinator::new(self.store()).unwrap();
+    ) -> (SessionCoordinator, ClientRuntime) {
+        let coordinator = SessionCoordinator::new(Arc::new(self.store())).unwrap();
         let mode = ConnectionMode::Direct;
         let coordinated = coordinator.route_store(mode);
         let time = Arc::clone(time);
@@ -118,11 +118,10 @@ async fn shared_profile_cookie_unchanged_read_keeps_other_client_current() {
         assert_eq!(
             profile
                 .store()
-                .load_dual_versioned()
+                .versioned_routes()
                 .unwrap()
                 .snapshot
                 .unwrap()
-                .sessions
                 .direct
                 .unwrap()
                 .last_activity,
@@ -145,15 +144,15 @@ async fn shared_profile_cookie_change_keeps_external_conflict_terminal() {
         let now = Arc::new(AtomicU64::new(1_011));
         let (first, mut reader_a) = profile.client(&now, None);
         let (_, mut reader_b) = profile.client(&now, Some(header));
-        let before = profile.store().load_dual_versioned().unwrap().revision;
+        let before = profile.store().versioned_routes().unwrap().revision;
 
         sso_identity::validate_status(&mut reader_b, &mut || {})
             .await
             .unwrap();
 
-        let persisted = profile.store().load_dual_versioned().unwrap();
+        let persisted = profile.store().versioned_routes().unwrap();
         assert_eq!(persisted.revision, before + 1);
-        let snapshot = persisted.snapshot.unwrap().sessions.direct.unwrap();
+        let snapshot = persisted.snapshot.unwrap().direct.unwrap();
         assert_eq!(
             (
                 snapshot.cookies[0].value.as_str(),
@@ -176,7 +175,7 @@ async fn shared_profile_cookie_change_keeps_external_conflict_terminal() {
         assert!(first.is_conflicted());
         let _ = reader_a.clear_with(|| {});
         assert_eq!(
-            profile.store().load_dual_versioned().unwrap().revision,
+            profile.store().versioned_routes().unwrap().revision,
             before + 1
         );
     }
@@ -187,13 +186,13 @@ async fn shared_profile_activity_is_saved_at_interval_since_last_write() {
     let profile = SharedProfile::new(None);
     let now = Arc::new(AtomicU64::new(1_069));
     let (_, mut reader) = profile.client(&now, None);
-    let before = profile.store().load_dual_versioned().unwrap();
+    let before = profile.store().versioned_routes().unwrap();
 
     sso_identity::validate_status(&mut reader, &mut || {})
         .await
         .unwrap();
     assert_eq!(
-        profile.store().load_dual_versioned().unwrap().revision,
+        profile.store().versioned_routes().unwrap().revision,
         before.revision
     );
 
@@ -201,16 +200,10 @@ async fn shared_profile_activity_is_saved_at_interval_since_last_write() {
     sso_identity::validate_status(&mut reader, &mut || {})
         .await
         .unwrap();
-    let persisted = profile.store().load_dual_versioned().unwrap();
+    let persisted = profile.store().versioned_routes().unwrap();
     assert_eq!(persisted.revision, before.revision + 1);
     assert_eq!(
-        persisted
-            .snapshot
-            .unwrap()
-            .sessions
-            .direct
-            .unwrap()
-            .last_activity,
+        persisted.snapshot.unwrap().direct.unwrap().last_activity,
         1_070
     );
 }
@@ -231,7 +224,7 @@ async fn 旧会话修订清理不清除新认证槽位() {
     assert!(
         profile
             .store()
-            .load_dual_versioned()
+            .versioned_routes()
             .unwrap()
             .snapshot
             .unwrap()
@@ -259,7 +252,7 @@ async fn 主会话持久化与加载过滤研讨室业务cookie() {
         .unwrap();
     runtime.refresh_authentication(&mut || {}).unwrap();
 
-    let loaded = profile.store().load_dual_versioned().unwrap();
+    let loaded = profile.store().versioned_routes().unwrap();
     let persisted = loaded
         .snapshot
         .as_ref()
@@ -273,10 +266,10 @@ async fn 主会话持久化与加载过滤研讨室业务cookie() {
             .iter()
             .all(|cookie| cookie.name != "sso_buaa_zhjs_token"
                 && !cookie.domain.eq_ignore_ascii_case("cgyy.buaa.edu.cn")),
-        "cgyy 业务 Cookie 不应持久化进 session.json"
+        "cgyy 业务 Cookie 不应持久化进 session.enc"
     );
 
-    // 兼容历史 session.json 已落盘的 cgyy Cookie：重新加载时必须过滤掉。
+    // 兼容历史 session.enc 已落盘的 cgyy Cookie：重新加载时必须过滤掉。
     let mut legacy_cookies = persisted;
     let mut legacy_jsid = StoredCookie::fixture("JSESSIONID", "legacy-jsid");
     legacy_jsid.domain = "cgyy.buaa.edu.cn".into();
@@ -286,7 +279,7 @@ async fn 主会话持久化与加载过滤研讨室业务cookie() {
     legacy_sso.host_only = false;
     legacy_cookies.push(legacy_jsid);
     legacy_cookies.push(legacy_sso);
-    let coordinator = DualSessionCoordinator::new(profile.store()).unwrap();
+    let coordinator = SessionCoordinator::new(Arc::new(profile.store())).unwrap();
     let route = coordinator.route_store(ConnectionMode::Direct);
     route
         .compare_exchange(
@@ -341,7 +334,7 @@ fn 主会话排除课堂业务_cookie_并在保存间隔内清理旧快照() {
     runtime.with_jar_write(|jar| jar.replace(cookies.clone()));
     runtime.refresh_authentication(&mut || {}).unwrap();
 
-    let coordinator = DualSessionCoordinator::new(profile.store()).unwrap();
+    let coordinator = SessionCoordinator::new(Arc::new(profile.store())).unwrap();
     let route = coordinator.route_store(ConnectionMode::Direct);
     let (revision, saved) = route.load_versioned().unwrap();
     let mut snapshot = saved.unwrap();
@@ -357,7 +350,7 @@ fn 主会话排除课堂业务_cookie_并在保存间隔内清理旧快照() {
     reopened.refresh_authentication(&mut || {}).unwrap();
     let saved = profile
         .store()
-        .load_dual_versioned()
+        .versioned_routes()
         .unwrap()
         .snapshot
         .unwrap();

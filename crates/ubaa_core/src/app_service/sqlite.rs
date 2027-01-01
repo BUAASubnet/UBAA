@@ -5,7 +5,13 @@ use crate::{config, internal::sqlite};
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::{fs::OpenOptions, io::ErrorKind, path::Path, sync::Mutex, time::Duration};
+use std::{
+    fs::OpenOptions,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::Duration,
+};
 
 pub(super) const DATABASE_NAME: &str = "app_service.sqlite3";
 const SCHEMA: u32 = 7;
@@ -32,25 +38,64 @@ pub(super) struct Store {
     gate_queries: AtomicUsize,
 }
 
-impl Store {
-    pub(super) fn open(config_dir: &Path, policy_version: Option<u32>) -> AppServiceResult<Self> {
-        if !config_dir.is_absolute() {
-            return Err(AppServiceError::StorageUnavailable);
-        }
+pub struct UpdateGate(Store);
+impl UpdateGate {
+    /// # Errors
+    /// 已存在的安装数据库无法只读打开时失败。
+    pub fn open(config_dir: &Path) -> AppServiceResult<Option<Self>> {
+        Store::open_gate_read_only(config_dir)
+    }
+    /// # Errors
+    /// 无法读取同意状态或最低支持版本时失败。
+    pub fn active(&self, config: &super::AppServiceConfig) -> AppServiceResult<bool> {
+        self.0.gate_active(config, true)
+    }
+}
+
+fn validated_database_path(config_dir: &Path, create: bool) -> AppServiceResult<Option<PathBuf>> {
+    if !config_dir.is_absolute() {
+        return Err(AppServiceError::StorageUnavailable);
+    }
+    if create {
         std::fs::create_dir_all(config_dir).map_err(|_| AppServiceError::StorageUnavailable)?;
         config::validate_config_directory(config_dir, false)
             .map_err(|_| AppServiceError::StorageUnavailable)?;
         config::restrict_config_directory(config_dir)
             .map_err(|_| AppServiceError::StorageUnavailable)?;
-        // 系统祖先目录允许链接；应用目录自身已经通过无链接检查。
-        let config_dir = config_dir
-            .canonicalize()
+    } else if !config::validate_config_directory(config_dir, true)
+        .map_err(|_| AppServiceError::StorageUnavailable)?
+    {
+        return Ok(None);
+    }
+    // 系统祖先目录允许链接；应用目录自身已经通过无链接检查。
+    let root = config_dir
+        .canonicalize()
+        .map_err(|_| AppServiceError::StorageUnavailable)?;
+    let path = root.join(DATABASE_NAME);
+    let main_exists =
+        config::validate_config_target(&path).map_err(|_| AppServiceError::StorageUnavailable)?;
+    if !create && !main_exists {
+        return Ok(None);
+    }
+    for suffix in ["-journal", "-wal", "-shm"] {
+        config::validate_config_target(&root.join(format!("{DATABASE_NAME}{suffix}")))
             .map_err(|_| AppServiceError::StorageUnavailable)?;
-        let path = config_dir.join(DATABASE_NAME);
-        for suffix in ["", "-journal", "-wal", "-shm"] {
-            config::validate_config_target(&config_dir.join(format!("{DATABASE_NAME}{suffix}")))
-                .map_err(|_| AppServiceError::StorageUnavailable)?;
-        }
+    }
+    Ok(Some(path))
+}
+
+impl Store {
+    pub(super) fn open_gate_read_only(config_dir: &Path) -> AppServiceResult<Option<UpdateGate>> {
+        let Some(path) = validated_database_path(config_dir, false)? else {
+            return Ok(None);
+        };
+        let db = sqlite::open_read_only(&path)?;
+        Ok(Some(UpdateGate(Self::from_connection(db))))
+    }
+
+    pub(super) fn open(config_dir: &Path, policy_version: Option<u32>) -> AppServiceResult<Self> {
+        let path = validated_database_path(config_dir, true)?
+            .ok_or(AppServiceError::StorageUnavailable)?;
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         config::restrict_file_creation(&mut options);
@@ -63,8 +108,8 @@ impl Store {
         }
         let mut db = sqlite::open(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         // 启动时允许等待另一进程完成短事务。后续学校请求仍使用常规读取时限。
+        sqlite::configure_wal(&db)?;
         db.busy_timeout(OPEN_BUSY_TIMEOUT)?;
-        sqlite::configure_private_store(&db)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
         match version {
@@ -105,7 +150,11 @@ impl Store {
         }
         tx.commit()?;
         db.busy_timeout(sqlite::BUSY_TIMEOUT)?;
-        Ok(Self {
+        Ok(Self::from_connection(db))
+    }
+
+    fn from_connection(db: Connection) -> Self {
+        Self {
             inner: Mutex::new(StoreInner {
                 db,
                 write_epoch: 0,
@@ -113,7 +162,7 @@ impl Store {
             }),
             #[cfg(test)]
             gate_queries: AtomicUsize::new(0),
-        })
+        }
     }
 
     #[cfg(test)]

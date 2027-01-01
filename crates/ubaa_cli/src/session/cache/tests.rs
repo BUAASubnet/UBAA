@@ -1,7 +1,7 @@
 use crate::session::{Snapshot, state::AccountState};
 
 use ubaa_core::facade::testing::{
-    FileSessionStore, FnTransport, HttpRequest, HttpResponse, from_webvpn_url,
+    FnTransport, HttpRequest, HttpResponse, MemorySessionStore, from_webvpn_url,
 };
 use ubaa_core::facade::{
     self as core, DualLoginInput, SecretValue, UbaaClient,
@@ -42,7 +42,7 @@ async fn 合成登录一次性身份激活缓存且退出停用旧库() {
     let client = UbaaClient::with_routing(
         FnTransport(|request| Ok(login_response(request))),
         FnTransport(|request| Ok(login_response(request))),
-        FileSessionStore::new(root.path()).unwrap(),
+        MemorySessionStore::default(),
         Some(ubaa_core::facade::ConnectionMode::Direct),
         TestProbe::Never,
     )

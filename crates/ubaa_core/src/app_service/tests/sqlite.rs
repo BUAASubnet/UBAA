@@ -406,3 +406,52 @@ fn check_migration(version: u32) {
     drop(installation);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn 只读门控不建库且能读取未检查点的更新() {
+    let root = ubaa_test_support::test_temp_dir("gate_read_only").unwrap();
+    assert!(Store::open_gate_read_only(&root).unwrap().is_none());
+    let path = root.join(DATABASE_NAME);
+    assert!(!path.exists());
+    let store = Store::open(&root, Some(1)).unwrap();
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(
+        db.pragma_query_value(None, "journal_mode", |r| r.get::<_, String>(0))
+            .unwrap(),
+        "wal"
+    );
+    let gate = Store::open_gate_read_only(&root).unwrap().unwrap();
+    let config = super::AppServiceConfig::from_build(
+        Some("http://localhost"),
+        Some("github"),
+        Some("1.0.0"),
+        super::Platform::Android,
+        false,
+    );
+    assert!(!gate.active(&config).unwrap());
+    db.execute_batch("UPDATE app_service_state SET accepted_policy=policy_version; INSERT INTO app_service_bootstrap(channel,min_supported_version) VALUES ('github','2.0.0');").unwrap();
+    assert!(gate.active(&config).unwrap());
+    drop(gate);
+    drop(db);
+    drop(store);
+
+    // 全部写连接释放并完成 WAL 检查点后，只读门控仍可正确读取且满足只读连接加固参数。
+    let gate_after_close = Store::open_gate_read_only(&root).unwrap().unwrap();
+    assert!(gate_after_close.active(&config).unwrap());
+    let ro = crate::internal::sqlite::open_read_only(&path).unwrap();
+    assert_eq!(
+        ro.pragma_query_value(None, "query_only", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        ro.pragma_query_value(None, "trusted_schema", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        ro.pragma_query_value(None, "temp_store", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+}

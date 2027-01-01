@@ -10,7 +10,7 @@ use crate::domain::{
 };
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 
 use super::YgdkCredential;
 use super::auth::{code_from_url, ensure_login, percent_decode, validate_oauth_target};
@@ -74,13 +74,13 @@ fn 阳光打卡_oauth只允许已证实主机和安全网关包装() {
 }
 
 fn save_session(
-    store: &FileSessionStore,
-    snapshot: &crate::session::DualSessionSnapshot,
+    store: &EncryptedFileSessionStore,
+    snapshot: &crate::session::RouteSessions,
 ) -> crate::error::Result<()> {
     loop {
-        let current = store.load_dual_versioned()?;
+        let current = store.versioned_routes()?;
         if matches!(
-            store.compare_exchange_dual(current.revision, Some(snapshot))?,
+            store.replace_routes(current.revision, Some(snapshot))?,
             crate::session::DualSessionMutation::Applied { .. }
         ) {
             return Ok(());

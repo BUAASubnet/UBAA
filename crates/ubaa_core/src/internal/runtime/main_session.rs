@@ -105,18 +105,6 @@ impl ClientRuntime {
                     cookies_match_persisted(&persistable_cookies(jar), &saved.cookies)
                 })
         });
-        if matches_persisted {
-            #[cfg(test)]
-            if let Some(before_revocation) = self
-                .shared
-                .before_login_revocation
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
-            {
-                before_revocation();
-            }
-        }
         let snapshot = (!matches_persisted).then(|| RouteSessionSnapshot {
             cookies: self.with_jar_read(persistable_cookies),
             authenticated_at,
@@ -226,10 +214,7 @@ impl ClientRuntime {
                 Err(session_conflict())
             };
         };
-        if store.revoke_business_for_login(revision, event)?.is_err() {
-            tracing::warn!("登录准备轮换业务会话缓存撤销令牌失败");
-        }
-        Ok(())
+        store.revoke_business_for_login(revision, event)
     }
 
     pub(crate) fn discard_library_loan_cookies(&mut self) -> Result<()> {
@@ -353,13 +338,13 @@ fn cookies_match_persisted(
 mod tests {
     use super::*;
     use crate::facade::{AccountFence, ConnectionMode, UbaaClient, testing::PanicTransport};
-    use crate::session::{FileSessionStore, StoredCookie};
+    use crate::session::{EncryptedFileSessionStore, StoredCookie};
 
     #[tokio::test]
     async fn 注销或撤销后已准备好的认证快照不能写回() {
         for logout in [false, true] {
             let root = ubaa_test_support::test_temp_dir("stale_session_cas").unwrap();
-            let store = FileSessionStore::new(&root).unwrap();
+            let store = EncryptedFileSessionStore::fixture(&root).unwrap();
             let client = UbaaClient::with_routing(
                 PanicTransport,
                 PanicTransport,
@@ -384,12 +369,12 @@ mod tests {
             } else {
                 fence.revoke();
             }
-            let after = store.load_dual_versioned().unwrap();
+            let after = store.versioned_routes().unwrap();
             assert!(
                 old.persist_main_session_cas(revision, Some(prepared), None, (1, 1), &mut || {})
                     .is_err()
             );
-            assert_eq!(store.load_dual_versioned().unwrap(), after);
+            assert_eq!(store.versioned_routes().unwrap(), after);
             assert!(!old.has_local_session());
         }
     }

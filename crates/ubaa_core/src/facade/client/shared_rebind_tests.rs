@@ -3,7 +3,7 @@ use crate::domain::CampusPreference;
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::facade::testing::{FnTransport, TestProbe};
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 
 fn offline_transport(_request: HttpRequest) -> Result<HttpResponse> {
     Err(UbaaError::new(
@@ -30,7 +30,7 @@ fn fixture_client(
     UbaaClient::build_with_probe(
         direct,
         webvpn,
-        FileSessionStore::new(directory).unwrap(),
+        EncryptedFileSessionStore::fixture(directory).unwrap(),
         crate::connection::CachingGatewayProbe::with_default_ttl(Box::new(TestProbe::Fixed(
             crate::facade::NetworkState::Unknown,
         ))),
@@ -74,15 +74,10 @@ fn unnamed_generation_rebind_clears_previous_account_state() {
         .bhpan_token
         .set(binding.clone(), SecretValue::new("fixture-token"));
     *client.cloud_print.lock().unwrap() = Some(Box::new(direct.fork_with_cookie_filter(|_| false)));
-    client
-        .bind_ibuaa_ticket_key(Some("user_a".into()), Some(CacheKey::new([9; 32])))
-        .unwrap();
-
     client.bind_account_fence_with_diagnostics(Some(guard(2)), Some("user_a".into()));
     assert!(client.direct_state.has_local_session());
     assert!(client.webvpn_state.has_local_session());
     assert!(client.repository.begin_fence().unwrap().is_some());
-    assert!(client.auth_tree.ibuaa.has_ticket_binding());
     assert!(client.bhpan_token.get(&binding).is_some());
     assert!(client.cloud_print.lock().unwrap().is_some());
 
@@ -93,7 +88,6 @@ fn unnamed_generation_rebind_clears_previous_account_state() {
     assert!(!client.webvpn_state.has_local_session());
     assert_eq!(client.known_account_username(), None);
     assert!(client.repository.begin_fence().unwrap().is_none());
-    assert!(!client.auth_tree.ibuaa.has_ticket_binding());
     assert!(client.bhpan_token.get(&binding).is_none());
     assert!(client.cloud_print.lock().unwrap().is_none());
 
@@ -267,7 +261,6 @@ async fn 未绑定快照核验账号后在首次学段请求恢复门户会话()
         rt.set_scoped_cookie("fixture=portal; Path=/; Secure", "https://it.buaa.edu.cn/")
             .unwrap();
         rt.persist_business_session();
-        client.business_sessions.wait_for_pending_writes();
     }
     let direct = FnTransport(|request: HttpRequest| {
         if let Some(ticket) = sso_fixture_ticket(&request) {

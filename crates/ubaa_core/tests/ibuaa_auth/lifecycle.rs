@@ -5,10 +5,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use ubaa_core::facade::testing::FileSessionStore;
+use ubaa_core::facade::testing::EncryptedFileSessionStore;
 use ubaa_core::facade::{
-    AccountFence, CacheKey, ConnectionMode, CoreEvent, ErrorCode, ErrorKind, ReadonlyFeature,
-    RoutePolicy, UbaaError, with_operation_control,
+    AccountFence, ConnectionMode, CoreEvent, ErrorCode, ErrorKind, ReadonlyFeature, RoutePolicy,
+    UbaaError, with_operation_control,
 };
 
 use super::{ACCOUNT, Fixture, NATIVE_LOGIN, seed_ticket};
@@ -34,16 +34,15 @@ async fn 并行静默登录只作一次失败的原生密码认证() {
 #[tokio::test]
 async fn 同账号重绑及新代次保留原生会话和密钥() {
     let fixture = Fixture::new();
-    let mut client = fixture.client();
+    let client = fixture.client();
     let guard = AccountFence::new(1);
 
     client.bind_account_fence_with_diagnostics(Some(guard.clone()), Some(ACCOUNT.into()));
-    Fixture::bind(&mut client);
     client
         .login_required_route(ConnectionMode::Direct, Fixture::input())
         .await
         .unwrap();
-    let ticket = std::fs::read(fixture.ticket()).unwrap();
+    let ticket = fixture.ticket().unwrap();
 
     client.bind_account_fence_with_diagnostics(Some(guard), Some(ACCOUNT.to_ascii_uppercase()));
     let mut input = Fixture::input();
@@ -53,7 +52,7 @@ async fn 同账号重绑及新代次保留原生会话和密钥() {
         .await
         .unwrap();
     assert_eq!(&fixture.native.commands()[NATIVE_LOGIN.len()..], [131]);
-    assert_eq!(std::fs::read(fixture.ticket()).unwrap(), ticket);
+    assert_eq!(fixture.ticket().unwrap(), ticket);
 
     let next = AccountFence::new(2);
     client.bind_account_fence_with_diagnostics(Some(next), Some(ACCOUNT.into()));
@@ -62,15 +61,14 @@ async fn 同账号重绑及新代次保留原生会话和密钥() {
         .await
         .unwrap();
     assert_eq!(&fixture.native.commands()[NATIVE_LOGIN.len() + 1..], [131]);
-    assert_eq!(std::fs::read(fixture.ticket()).unwrap(), ticket);
+    assert_eq!(fixture.ticket().unwrap(), ticket);
 }
 
 #[tokio::test]
 async fn 原地交互重认证失败及取消保留旧会话_成功发出认证事件() {
     let fixture = Fixture::new();
-    let mut client = fixture.client();
+    let client = fixture.client();
     client.bind_account_fence_with_diagnostics(Some(AccountFence::new(1)), Some(ACCOUNT.into()));
-    Fixture::bind(&mut client);
     client
         .login_required_route(ConnectionMode::Direct, Fixture::input())
         .await
@@ -140,23 +138,21 @@ async fn 原地交互重认证失败及取消保留旧会话_成功发出认证�
 async fn 首次认领只保留已验票的同账号原生票据() {
     for username in [ACCOUNT.to_ascii_uppercase(), "other-account".to_string()] {
         let fixture = Fixture::new();
-        let mut client = fixture.client();
+        let client = fixture.client();
         client
             .login_required_route(ConnectionMode::Direct, Fixture::input())
             .await
             .unwrap();
-        assert!(!fixture.ticket().exists());
+        assert!(fixture.ticket().is_some());
 
         let guard = AccountFence::new(1);
         let same_account = username.eq_ignore_ascii_case(ACCOUNT);
         client.bind_account_fence_with_diagnostics(Some(guard.clone()), Some(username));
-        Fixture::bind(&mut client);
-        assert_eq!(fixture.ticket().exists(), same_account);
+        assert_eq!(fixture.ticket().is_some(), same_account);
         if same_account {
             drop(client);
-            let mut reopened = fixture.client();
+            let reopened = fixture.client();
             reopened.bind_account_fence_with_diagnostics(Some(guard), Some(ACCOUNT.into()));
-            Fixture::bind(&mut reopened);
             reopened
                 .login_required_route(ConnectionMode::Direct, Fixture::input())
                 .await
@@ -174,7 +170,7 @@ async fn 命令用验票学号登记后可在新实例复用按用户名取得�
     let fixture = Fixture::new();
     let school_id = "synthetic-school-id";
     fixture.sso.set_school_id(school_id);
-    let mut first = fixture.client();
+    let first = fixture.client();
     first.login(Fixture::dual_input()).await.unwrap();
     let identity = first.take_verified_login_identity().unwrap();
     let registered = first.validate_login_identity(&identity).unwrap().clone();
@@ -182,19 +178,16 @@ async fn 命令用验票学号登记后可在新实例复用按用户名取得�
     first.consume_login_identity(&identity).unwrap();
 
     let guard = AccountFence::new(1);
-    let bind = |client: &mut ubaa_core::facade::UbaaClient| {
+    let bind = |client: &ubaa_core::facade::UbaaClient| {
         client.bind_account_fence_with_diagnostics(Some(guard.clone()), Some(registered.clone()));
-        client
-            .bind_ibuaa_ticket_key(Some(registered.clone()), Some(CacheKey::new([17; 32])))
-            .unwrap();
     };
-    bind(&mut first);
-    assert!(fixture.ticket().exists());
+    bind(&first);
+    assert!(fixture.ticket().is_some());
     let before = fixture.native.commands().len();
     drop(first);
 
-    let mut reopened = fixture.client();
-    bind(&mut reopened);
+    let reopened = fixture.client();
+    bind(&reopened);
     let mut input = Fixture::input();
     input.username = school_id.to_owned();
     reopened
@@ -207,10 +200,9 @@ async fn 命令用验票学号登记后可在新实例复用按用户名取得�
 #[tokio::test]
 async fn 同账号发布新代次后使用续期替换的票据并拒绝过时清理() {
     let fixture = Fixture::new();
-    let mut client = fixture.client();
+    let client = fixture.client();
     let guard = AccountFence::new(1);
     client.bind_account_fence_with_diagnostics(Some(guard), Some(ACCOUNT.into()));
-    Fixture::bind(&mut client);
     client
         .login_required_route(ConnectionMode::Direct, Fixture::input())
         .await
@@ -221,20 +213,19 @@ async fn 同账号发布新代次后使用续期替换的票据并拒绝过时�
         .login_required_route(ConnectionMode::WebVpn, Fixture::input())
         .await
         .unwrap();
-    let ticket = std::fs::read(fixture.ticket()).unwrap();
+    let ticket = fixture.ticket().unwrap();
 
     client.account_fence().unwrap().revoke();
     let guard = AccountFence::new(2);
     assert!(
         client
-            .bind_ibuaa_ticket_key(Some(ACCOUNT.into()), Some(CacheKey::new([2; 32])))
+            .activate_account(EncryptedFileSessionStore::fixture(&fixture.root).unwrap())
             .unwrap_err()
             .is_shared_account_conflict()
     );
-    assert_eq!(std::fs::read(fixture.ticket()).unwrap(), ticket);
+    assert_eq!(fixture.ticket().unwrap(), ticket);
 
     client.bind_account_fence_with_diagnostics(Some(guard), Some(ACCOUNT.into()));
-    Fixture::bind(&mut client);
     let before = fixture.native.commands().len();
     client
         .login_required_route(ConnectionMode::Direct, Fixture::input())
@@ -242,9 +233,8 @@ async fn 同账号发布新代次后使用续期替换的票据并拒绝过时�
         .unwrap();
     assert_eq!(&fixture.native.commands()[before..], [131]);
     drop(client);
-    let mut reopened = fixture.client();
+    let reopened = fixture.client();
     reopened.bind_account_fence_with_diagnostics(Some(AccountFence::new(2)), Some(ACCOUNT.into()));
-    Fixture::bind(&mut reopened);
     reopened
         .login_required_route(ConnectionMode::Direct, Fixture::input())
         .await
@@ -258,13 +248,12 @@ async fn 同账号发布新代次后使用续期替换的票据并拒绝过时�
 #[tokio::test]
 async fn 未绑定共享归属的客户端释放时也撤销原生会话和密钥() {
     let fixture = Fixture::new();
-    let mut client = fixture.client();
-    Fixture::bind(&mut client);
+    let client = fixture.client();
     client
         .login_required_route(ConnectionMode::Direct, Fixture::input())
         .await
         .unwrap();
-    let ticket = std::fs::read(fixture.ticket()).unwrap();
+    let ticket = fixture.ticket().unwrap();
 
     client.bind_account_fence(None);
     client
@@ -276,46 +265,48 @@ async fn 未绑定共享归属的客户端释放时也撤销原生会话和密�
         &fixture.native.commands()[NATIVE_LOGIN.len()..],
         NATIVE_LOGIN
     );
-    assert_eq!(std::fs::read(fixture.ticket()).unwrap(), ticket);
+    assert_eq!(fixture.ticket().unwrap(), ticket);
 }
 
 #[tokio::test]
 async fn 同账号收紧会话保留策略会删除票据且保留已登录会话() {
     let fixture = Fixture::new();
-    let mut client = fixture.client();
+    let client = fixture.client();
     client.bind_account_fence_with_diagnostics(Some(AccountFence::new(1)), Some(ACCOUNT.into()));
-    Fixture::bind(&mut client);
     client
         .login_required_route(ConnectionMode::Direct, Fixture::input())
         .await
         .unwrap();
-    assert!(fixture.ticket().exists());
+    assert!(fixture.ticket().is_some());
 
     client.bind_account_fence_with_diagnostics(
         Some(AccountFence::new(2).with_session_retention(false)),
         Some(ACCOUNT.into()),
     );
-    assert!(!fixture.ticket().exists());
+    assert!(fixture.ticket().is_none());
     assert_eq!(client.active_routes(), vec![ConnectionMode::Direct]);
-    Fixture::bind(&mut client);
-    assert!(!fixture.ticket().exists());
+    assert!(fixture.ticket().is_none());
 }
 
 async fn 仅保留原生票据(fixture: &Fixture) {
     seed_ticket(fixture).await;
-    let store = FileSessionStore::new(&fixture.root).unwrap();
-    let revision = store.load_dual_versioned().unwrap().revision;
-    store.compare_exchange_dual(revision, None).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&fixture.root).unwrap();
+    let revision = store.versioned_routes().unwrap().revision;
+    store
+        .replace_routes(
+            revision,
+            Some(&ubaa_core::facade::testing::RouteSessions::new(None, None)),
+        )
+        .unwrap();
 }
 
 #[tokio::test]
 async fn 冷启动所需路线无密码时可用本机原生票据恢复() {
     let fixture = Fixture::new();
     仅保留原生票据(&fixture).await;
-    let mut reopened = fixture.client();
+    let reopened = fixture.client();
     let guard = AccountFence::new(1);
     reopened.bind_account_fence_with_diagnostics(Some(guard), Some(ACCOUNT.into()));
-    Fixture::bind(&mut reopened);
 
     let recovered = reopened
         .recover_required_session(ReadonlyFeature::Schedule)
@@ -332,22 +323,16 @@ async fn 冷启动所需路线无密码时可用本机原生票据恢复() {
 }
 
 #[tokio::test]
-async fn 无恢复许可密钥或票据时所需路线恢复没有原生请求() {
-    for (retain_session, has_ticket, has_key) in [
-        (false, true, true),
-        (true, false, true),
-        (true, true, false),
-    ] {
+async fn 无恢复许可或票据时所需路线恢复没有原生请求() {
+    for (retain_session, has_ticket) in [(false, true), (true, false)] {
         let fixture = Fixture::new();
         if has_ticket {
             仅保留原生票据(&fixture).await;
         }
-        let mut reopened = fixture.client();
+        let reopened = fixture.client();
         let guard = AccountFence::new(1).with_session_retention(retain_session);
         reopened.bind_account_fence_with_diagnostics(Some(guard), Some(ACCOUNT.into()));
-        if has_key {
-            Fixture::bind(&mut reopened);
-        }
+
         let before = fixture.native.commands().len();
 
         let error = reopened
@@ -371,12 +356,11 @@ async fn 无密码恢复区分票据拒绝和传输超时() {
     ] {
         let fixture = Fixture::new();
         仅保留原生票据(&fixture).await;
-        let original = std::fs::read(fixture.ticket()).unwrap();
+        let original = fixture.ticket().unwrap();
         fixture.native.reject_renewal(failure);
-        let mut reopened = fixture.client();
+        let reopened = fixture.client();
         let guard = AccountFence::new(1);
         reopened.bind_account_fence_with_diagnostics(Some(guard), Some(ACCOUNT.into()));
-        Fixture::bind(&mut reopened);
 
         let error = reopened
             .recover_required_session(ReadonlyFeature::Schedule)
@@ -386,7 +370,7 @@ async fn 无密码恢复区分票据拒绝和传输超时() {
         assert_eq!(error.error.code, expected);
         assert_eq!(&fixture.native.commands()[NATIVE_LOGIN.len()..], [3004]);
         assert_eq!(fixture.sso.password_posts(), 0);
-        assert_eq!(std::fs::read(fixture.ticket()).unwrap(), original);
+        assert_eq!(fixture.ticket().unwrap(), original);
     }
 }
 
@@ -467,7 +451,7 @@ async fn 票据恢复遇到桥接超时直接返回且不进入密码登录() {
     use ubaa_core::facade::testing::FnTransport;
     let fixture = Fixture::new();
     仅保留原生票据(&fixture).await;
-    let mut client = fixture.client_with_transport(
+    let client = fixture.client_with_transport(
         RoutePolicy::Direct,
         FnTransport(|_| {
             Err(UbaaError::new(
@@ -479,7 +463,6 @@ async fn 票据恢复遇到桥接超时直接返回且不进入密码登录() {
         }),
     );
     client.bind_account_fence_with_diagnostics(Some(AccountFence::new(1)), Some(ACCOUNT.into()));
-    Fixture::bind(&mut client);
     let failure = client
         .recover_required_session(ReadonlyFeature::Schedule)
         .await
@@ -497,9 +480,8 @@ async fn 完整补跑仅在本轮刷新主会话时标记恢复() {
 
     let fixture = Fixture::new();
     仅保留原生票据(&fixture).await;
-    let mut client = fixture.client();
+    let client = fixture.client();
     client.bind_account_fence_with_diagnostics(Some(AccountFence::new(1)), Some(ACCOUNT.into()));
-    Fixture::bind(&mut client);
     for refreshed in [true, false] {
         let resolution = client
             .resolve_route_for_feature(ReadonlyFeature::Schedule)
@@ -537,7 +519,7 @@ async fn 只读恢复不会重复执行已失败的票据桥接() {
     仅保留原生票据(&fixture).await;
     let requests = Arc::new(AtomicUsize::new(0));
     let count = requests.clone();
-    let mut client = fixture.client_with_transport(
+    let client = fixture.client_with_transport(
         RoutePolicy::Direct,
         FnTransport(move |request: HttpRequest| {
             count.fetch_add(1, Ordering::Relaxed);
@@ -545,7 +527,6 @@ async fn 只读恢复不会重复执行已失败的票据桥接() {
         }),
     );
     client.bind_account_fence_with_diagnostics(Some(AccountFence::new(1)), Some(ACCOUNT.into()));
-    Fixture::bind(&mut client);
     let failure = read_with_recovery(&client, Some(RecoveryTarget::User), || {
         client.get_user_info()
     })
@@ -611,8 +592,7 @@ async fn 恢复过期网关(status: u16) {
     }
 
     let fixture = Fixture::new();
-    let mut first = fixture.client_for(RoutePolicy::Auto);
-    Fixture::bind(&mut first);
+    let first = fixture.client_for(RoutePolicy::Auto);
     first.login(Fixture::dual_input()).await.unwrap();
     drop(first);
 
@@ -623,9 +603,8 @@ async fn 恢复过期网关(status: u16) {
         expired: Arc::new(AtomicBool::new(true)),
         visits: Arc::default(),
     };
-    let mut client = fixture.client_with_transport(RoutePolicy::Auto, transport.clone());
+    let client = fixture.client_with_transport(RoutePolicy::Auto, transport.clone());
     client.bind_account_fence_with_diagnostics(Some(AccountFence::new(1)), Some(ACCOUNT.into()));
-    Fixture::bind(&mut client);
     assert!(client.active_routes().contains(&ConnectionMode::WebVpn));
     let read = client.portal_profile().await.unwrap();
     assert!(read.resolution.diagnostic.used_fallback);

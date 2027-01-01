@@ -1,5 +1,5 @@
 use chrono::NaiveDateTime;
-use ubaa_core::facade::testing::FileSessionStore;
+use ubaa_core::facade::testing::EncryptedFileSessionStore;
 use ubaa_core::facade::testing::HttpMethod;
 use ubaa_core::facade::{
     ActionEligibility, CgyyCancelOrderRequest, ConnectionMode, ErrorCode, ErrorKind,
@@ -448,9 +448,9 @@ fn 场馆取消最终发送前会话修订检查失败保留原错误且不误�
         std::thread::current().id(),
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).expect("创建场馆取消测试会话存储");
+    let store = EncryptedFileSessionStore::fixture(&root).expect("创建场馆取消测试会话存储");
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,

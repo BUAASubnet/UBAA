@@ -1,17 +1,17 @@
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
 use ubaa_core::facade::testing::{
-    FileSessionStore, FnTransport, HttpRequest, HttpResponse, HttpTransport,
+    EncryptedFileSessionStore, FnTransport, HttpRequest, HttpResponse, HttpTransport,
 };
 use ubaa_core::facade::{ConnectionMode, ErrorCode, Result};
 
-fn temp_store(label: &str) -> (std::path::PathBuf, FileSessionStore) {
+fn temp_store(label: &str) -> (std::path::PathBuf, EncryptedFileSessionStore) {
     let root =
         std::env::temp_dir().join(format!("ubaa-cgyy-recovery-{label}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -272,8 +272,8 @@ impl HttpTransport for LoginEnvelopeRejectTransport {
 mod shared_slot {
     use std::sync::{Arc, Mutex};
     use ubaa_core::facade::testing::{
-        DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
-        RouteSessionSnapshot, sso_fixture_ticket,
+        EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport, RouteSessionSnapshot,
+        RouteSessions, sso_fixture_ticket,
     };
     use ubaa_core::facade::{ConnectionMode, Result};
 
@@ -345,9 +345,9 @@ mod shared_slot {
     async fn 研讨室迟到的业务登录拒绝保留共享槽位的新_cookie() {
         let root =
             std::env::temp_dir().join(format!("ubaa-cgyy-shared-slot-{}", uuid::Uuid::new_v4()));
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         store
-            .save_dual(&DualSessionSnapshot::new(
+            .save_routes(&RouteSessions::new(
                 Some(RouteSessionSnapshot {
                     cookies: Vec::new(),
                     authenticated_at: 1_000,
@@ -369,7 +369,7 @@ mod shared_slot {
             let client = ubaa_core::facade::UbaaClient::with_transports(
                 http.clone(),
                 http,
-                FileSessionStore::new(&root).unwrap(),
+                EncryptedFileSessionStore::fixture(&root).unwrap(),
             )
             .unwrap();
             ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
@@ -381,13 +381,13 @@ mod shared_slot {
             Some((Arc::clone(&entered), Arc::clone(&release))),
         );
         let newer = open("B", Some("sso-new"), None);
-        let initial_revision = store.load_dual_versioned().unwrap().revision;
+        let initial_revision = store.versioned_routes().unwrap().revision;
         let pending = std::pin::pin!(old.cgyy_sites());
         let publish = async {
             entered.notified().await;
             assert_eq!(newer.cgyy_sites().await.unwrap().data[0].id, 101);
             newer.auth_status().await.unwrap();
-            let saved = store.load_dual_versioned().unwrap();
+            let saved = store.versioned_routes().unwrap();
             assert_eq!(saved.revision, initial_revision + 1);
             let cookies = &saved.snapshot.as_ref().unwrap().direct().unwrap().cookies;
             assert!(
@@ -405,7 +405,7 @@ mod shared_slot {
         .await
         .expect("旧登录拒绝和继任快照须按顺序完成");
 
-        assert_eq!(store.load_dual_versioned().unwrap(), saved);
+        assert_eq!(store.versioned_routes().unwrap(), saved);
         assert!(rejected.unwrap_err().error.is_session_conflict());
         assert_eq!(
             open("C", Some("sso-reopened"), None)

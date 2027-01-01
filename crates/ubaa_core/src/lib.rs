@@ -24,7 +24,7 @@ mod ports;
 mod repository;
 mod routing;
 pub(crate) use internal::runtime;
-mod session;
+pub mod session;
 pub mod sync;
 mod time;
 mod transport;
@@ -32,3 +32,5 @@ mod upstream;
 
 /// 当前 Core 包版本。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub use internal::{account, crypto};

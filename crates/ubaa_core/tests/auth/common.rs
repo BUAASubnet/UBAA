@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use ubaa_core::facade::testing::{
-    ExpectedRequest, FileSessionStore, HttpMethod, HttpResponse, MockTransport, StoredCookie,
+    EncryptedFileSessionStore, ExpectedRequest, HttpMethod, HttpResponse, MockTransport,
+    StoredCookie,
 };
 use ubaa_core::facade::{LoginInput, SecretValue};
 
@@ -49,7 +50,9 @@ pub(crate) fn login_page() -> String {
     .into()
 }
 
-pub(crate) fn basic_direct_transport(root: &std::path::Path) -> (MockTransport, FileSessionStore) {
+pub(crate) fn basic_direct_transport(
+    root: &std::path::Path,
+) -> (MockTransport, EncryptedFileSessionStore) {
     let login = "https://sso.buaa.edu.cn/login";
     let landing = "https://uc.buaa.edu.cn/landing";
     let status = "https://sso.buaa.edu.cn/serviceValidate?service=https%3A%2F%2Fbyxt.buaa.edu.cn%2Fjwapp%2Fsys%2Fhomeapp%2Findex.do%3FcontextPath%3D%2Fjwapp&ticket=ST-fixture&format=JSON";
@@ -80,13 +83,13 @@ pub(crate) fn basic_direct_transport(root: &std::path::Path) -> (MockTransport, 
             ),
         ),
     ]);
-    (transport, FileSessionStore::new(root).unwrap())
+    (transport, EncryptedFileSessionStore::fixture(root).unwrap())
 }
 
-pub(crate) fn persisted_store(root: &std::path::Path) -> FileSessionStore {
-    let store = FileSessionStore::new(root).unwrap();
+pub(crate) fn persisted_store(root: &std::path::Path) -> EncryptedFileSessionStore {
+    let store = EncryptedFileSessionStore::fixture(root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: vec![StoredCookie::fixture("SESSION", "fixture-cookie")],
                 authenticated_at: 1,

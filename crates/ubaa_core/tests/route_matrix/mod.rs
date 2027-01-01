@@ -6,8 +6,8 @@ use std::time::Duration;
 use ubaa_core::facade::testing::FnTransport;
 
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-    RouteSessionSnapshot, from_webvpn_url,
+    EncryptedFileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
+    RouteSessionSnapshot, RouteSessions, from_webvpn_url,
 };
 use ubaa_core::facade::{
     ConnectionMode, ErrorCode, ErrorKind, EvaluationCourseOutcome, EvaluationSubmitCoursesRequest,
@@ -504,9 +504,9 @@ fn assert_route_case(runtime: &tokio::runtime::Runtime, case: &RouteMatrixCase) 
     let case_name = case.name;
     let root = test_root(case.name);
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).expect("创建测试会话存储");
+    let store = EncryptedFileSessionStore::fixture(&root).expect("创建测试会话存储");
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             case.direct_ready.then(ready_slot),
             case.webvpn_ready.then(ready_slot),
         ))

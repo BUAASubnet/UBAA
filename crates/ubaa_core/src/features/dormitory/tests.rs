@@ -17,7 +17,7 @@ use crate::error::ErrorCode;
 use crate::facade::testing::FnTransport;
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
-use crate::session::{DualSessionSnapshot, FileSessionStore, RouteSessionSnapshot};
+use crate::session::{EncryptedFileSessionStore, RouteSessionSnapshot, RouteSessions};
 
 fn fixture_dormitory() -> DormitoryInfo {
     dormitory(
@@ -306,17 +306,17 @@ fn fixture_runtime(
     ubaa_test_support::TestTempDir,
 ) {
     let root = ubaa_test_support::test_temp_dir("ubaa_core_features_dormitory").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let slot = RouteSessionSnapshot {
         cookies: vec![],
         authenticated_at: 1000,
         last_activity: 1001,
     };
     let dual = match mode {
-        ConnectionMode::Direct => DualSessionSnapshot::new(Some(slot), None),
-        ConnectionMode::WebVpn => DualSessionSnapshot::new(None, Some(slot)),
+        ConnectionMode::Direct => RouteSessions::new(Some(slot), None),
+        ConnectionMode::WebVpn => RouteSessions::new(None, Some(slot)),
     };
-    store.save_dual(&dual).unwrap();
+    store.save_routes(&dual).unwrap();
     let state = Arc::new(Mutex::new(scenario));
     (
         ClientRuntime::new(mode, mock_transport(state.clone()), store).unwrap(),
@@ -1432,7 +1432,7 @@ fn make_cached_dormitory_client(
     let client = crate::facade::UbaaClient::with_routing(
         mock_transport(state.clone()),
         mock_transport(state),
-        FileSessionStore::new(root).unwrap(),
+        EncryptedFileSessionStore::fixture(root).unwrap(),
         Some(mode),
         crate::facade::testing::TestProbe::Never,
     )

@@ -368,7 +368,7 @@ async fn 门面在确认路线提交且部门查询按诉求区分() {
     let client = UbaaClient::with_routing(
         transport(Arc::clone(&state)),
         transport(Arc::clone(&state)),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         Some(Direct),
         TestProbe::Never,
     )

@@ -4,8 +4,8 @@ use ubaa_core::facade::testing::TestProbe;
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
-    RouteSessionSnapshot,
+    EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport, RouteSessionSnapshot,
+    RouteSessions,
 };
 use ubaa_core::facade::{
     ConnectionMode, ErrorCode, EvaluationSubmitCoursesRequest, EvaluationSubmitTarget, Result,
@@ -43,9 +43,9 @@ fn test_root(label: &str) -> std::path::PathBuf {
     ))
 }
 
-fn save_both_routes(store: &FileSessionStore) {
+fn save_both_routes(store: &EncryptedFileSessionStore) {
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,

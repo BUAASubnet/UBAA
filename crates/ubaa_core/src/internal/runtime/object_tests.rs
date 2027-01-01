@@ -12,7 +12,7 @@ fn stops_before_delivery(stop: Stop) {
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         super::super::bearer_tests::BearerTransport(Arc::default()),
-        crate::session::FileSessionStore::new(root.join("session")).unwrap(),
+        crate::session::EncryptedFileSessionStore::fixture(root.join("session")).unwrap(),
     )
     .unwrap();
     let fence = crate::facade::AccountFence::new(1);

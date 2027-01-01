@@ -26,15 +26,18 @@ impl UbaaClient {
             .select_initial_route(crate::routing::domains::RouteTarget::Authentication, false)
             .await
             .resolution;
-        let required = if resolution.policy == crate::domain::RoutePolicy::Auto
+        let background =
+            self.direct_state.runtime_mode == crate::facade::RuntimeMode::BackgroundIsolated;
+        let required = if !background
+            && resolution.policy == crate::domain::RoutePolicy::Auto
             && resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
         {
             None
         } else {
             Some(resolution.mode)
         };
-        let ibuaa_disabled = !self.auth_tree.ibuaa.enabled();
-        self.prepare_interactive_routes(login, required, ibuaa_disabled)
+        let prepare_sso = !background && !self.auth_tree.ibuaa.enabled();
+        self.prepare_interactive_routes(login, required, prepare_sso)
             .await
     }
 
@@ -47,16 +50,14 @@ impl UbaaClient {
         login: &InteractiveLoginHandle,
         input: DualLoginInput,
     ) -> Result<InteractiveLoginOutcome> {
-        self.ensure_interactive(login).await?;
+        self.ensure_interactive(login)?;
         self.check_school_requests()?;
         if input.username.trim() != login.username() || input.password.expose_secret().is_empty() {
             return Err(invalid_interaction());
         }
         let mut context = self
             .interactive
-            .inner
-            .lock()
-            .await
+            .lock_inner()
             .context
             .take()
             .ok_or_else(invalid_interaction)?;
@@ -125,7 +126,7 @@ impl UbaaClient {
         let (direct, webvpn) = outcomes?;
         self.apply_quiet_login_outcomes(&mut context, [direct, webvpn], &mut frames)
             .await?;
-        self.finish_interactive(context, frames).await
+        self.finish_interactive(context, frames)
     }
 
     async fn apply_quiet_login_outcomes(
@@ -147,8 +148,8 @@ impl UbaaClient {
                         .await?;
                 }
                 Err(error) if error.is_captcha_required() => {
-                    let manual = manual.ok_or_else(invalid_interaction)?;
-                    frames[index] = Some(self.adopt_manual_captcha(context, index, manual).await?);
+                    let manual = manual.ok_or(error)?;
+                    frames[index] = Some(self.adopt_manual_captcha(context, index, manual)?);
                 }
                 Err(error) => {
                     context.fail_route_diagnostics(index, Some(&error));
@@ -162,7 +163,7 @@ impl UbaaClient {
         Ok(())
     }
 
-    async fn adopt_manual_captcha(
+    fn adopt_manual_captcha(
         &self,
         context: &mut InteractiveContext,
         index: usize,
@@ -172,7 +173,7 @@ impl UbaaClient {
             return Err(invalid_interaction());
         }
         let (challenge_id, now) = {
-            let mut inner = self.interactive.inner.lock().await;
+            let mut inner = self.interactive.lock_inner();
             inner.next_challenge += 1;
             (inner.next_challenge, self.interactive.now())
         };

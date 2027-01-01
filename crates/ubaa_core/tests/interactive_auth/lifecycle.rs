@@ -99,7 +99,7 @@ async fn 直连取图期间另一实例更换网页代理会话时丢弃旧挑�
         let successor = UbaaClient::with_transports(
             fixture.direct.clone(),
             fixture.webvpn.clone(),
-            FileSessionStore::new(&fixture.root).unwrap(),
+            EncryptedFileSessionStore::fixture(&fixture.root).unwrap(),
         )
         .unwrap();
         let mut refresh = Box::pin(
@@ -626,7 +626,7 @@ fn external_session_conflict_and_logout_reject_old_challenges_before_http() {
         let external = UbaaClient::with_transports(
             fixture.direct.clone(),
             fixture.webvpn.clone(),
-            FileSessionStore::new(&fixture.root).unwrap(),
+            EncryptedFileSessionStore::fixture(&fixture.root).unwrap(),
         )
         .unwrap();
         external
@@ -693,7 +693,7 @@ fn cancelled_cleanup_preserves_external_session_conflict_for_the_old_api() {
             let external = UbaaClient::with_transports(
                 fixture.direct.clone(),
                 fixture.webvpn.clone(),
-                FileSessionStore::new(&fixture.root).unwrap(),
+                EncryptedFileSessionStore::fixture(&fixture.root).unwrap(),
             )
             .unwrap();
             external
@@ -740,7 +740,7 @@ fn dropping_in_flight_interactive_prepare_future_does_not_lock_client() {
             HangingTransport {
                 entered: Arc::clone(&entered),
             },
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
         )
         .unwrap();
         let control = client.interactive_login_cancellation();

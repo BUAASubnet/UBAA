@@ -232,7 +232,7 @@ pub(super) fn reject_credential(
     runtime.reject_business_material(
         stamp,
         BusinessScope::Ygdk,
-        BusinessMaterial::Ygdk(credential.clone()),
+        &BusinessMaterial::Ygdk(credential.clone()),
     );
     runtime
         .feature_state()

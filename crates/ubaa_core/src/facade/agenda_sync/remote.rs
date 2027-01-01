@@ -595,7 +595,7 @@ mod tests {
         let client = UbaaClient::build_with_probe(
             PanicTransport,
             PanicTransport,
-            crate::session::FileSessionStore::new(&root).unwrap(),
+            crate::session::EncryptedFileSessionStore::fixture(&root).unwrap(),
             crate::connection::CachingGatewayProbe::with_default_ttl(Box::new(TestProbe::Fixed(
                 crate::facade::NetworkState::Campus,
             ))

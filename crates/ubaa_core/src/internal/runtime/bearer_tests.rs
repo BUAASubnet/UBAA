@@ -23,7 +23,7 @@ async fn stopped_before_delivery(write: bool, transfer_cancel: bool) {
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         BearerTransport(calls.clone()),
-        crate::session::FileSessionStore::new(root.join("session")).unwrap(),
+        crate::session::EncryptedFileSessionStore::fixture(root.join("session")).unwrap(),
     )
     .unwrap();
     runtime
@@ -74,7 +74,7 @@ async fn bearer请求隔离导航cookie() {
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         BearerTransport(calls.clone()),
-        crate::session::FileSessionStore::new(&root).unwrap(),
+        crate::session::EncryptedFileSessionStore::fixture(&root).unwrap(),
     )
     .unwrap();
     runtime

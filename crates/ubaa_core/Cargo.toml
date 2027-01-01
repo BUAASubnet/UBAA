@@ -72,9 +72,6 @@ zeroize = { workspace = true, features = ["serde"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.192"
 
-[target.'cfg(target_os = "android")'.dependencies]
-fs2.workspace = true
-
 [[test]]
 name = "auth_and_session"
 required-features = ["test-support"]

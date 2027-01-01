@@ -1,6 +1,6 @@
 use super::{
-    Arc, ConnectionMode, FileSessionStore, HttpRequest, HttpResponse, HttpTransport, Mutex,
-    Scenario, fixture, transport,
+    Arc, ConnectionMode, EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport,
+    Mutex, Scenario, fixture, transport,
 };
 use crate::facade::testing::{PanicTransport, TEST_HANG_TIMEOUT, TestProbe};
 use crate::facade::{CacheKey, CacheLimits, CachePayload, CacheQuery, OfflineCache, UbaaClient};
@@ -56,7 +56,7 @@ fn setup() -> (
     let client = UbaaClient::with_routing(
         http.clone(),
         PanicTransport,
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         Some(ConnectionMode::Direct),
         TestProbe::Never,
     )

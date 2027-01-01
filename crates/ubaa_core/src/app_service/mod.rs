@@ -21,6 +21,7 @@ pub use bootstrap_response::{
 pub use config::AppServiceConfig;
 pub use queue::{BatchDisposition, FrozenBatch};
 pub use service::{AppService, ConfirmedAccount};
+pub use sqlite::UpdateGate;
 pub use state::{AppServiceState, Consent};
 pub use types::*;
 pub use updater::{

@@ -2,7 +2,9 @@ use ubaa_core::facade::testing::FnTransport;
 mod list_shape;
 use std::sync::{Arc, Mutex};
 
-use ubaa_core::facade::testing::{FileSessionStore, HttpRequest, HttpResponse, HttpTransport};
+use ubaa_core::facade::testing::{
+    EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport,
+};
 use ubaa_core::facade::{
     ActionEligibility, ConnectionMode, LibBookCancelRequest, LibBookReserveRequest,
 };
@@ -15,9 +17,9 @@ mod write_authority;
 fn 图书馆查询完成八跳内的_cas_换票并复用独立令牌() {
     let root = std::env::temp_dir().join(format!("ubaa-libbook-http-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -89,9 +91,9 @@ fn 图书馆查询完成八跳内的_cas_换票并复用独立令牌() {
 fn 图书馆预约取消写链发送冻结加密请求() {
     let root = std::env::temp_dir().join(format!("ubaa-libbook-write-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,

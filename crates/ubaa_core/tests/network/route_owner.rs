@@ -55,15 +55,7 @@ async fn 双路线显式登录只保留与所请求账号一致的成功路线()
         .unwrap();
     assert_eq!(outcome.readiness, LoginReadiness::Partial);
     assert_eq!(client.active_routes(), vec![ConnectionMode::Direct]);
-    assert!(
-        store
-            .load_dual()
-            .unwrap()
-            .unwrap()
-            .sessions
-            .webvpn
-            .is_none()
-    );
+    assert!(store.routes().unwrap().unwrap().webvpn.is_none());
     assert!(client.get_user_info().await.is_ok());
 }
 
@@ -269,7 +261,7 @@ async fn 交互双路同一别名出现不同规范学工号仅保留一条路�
         .unwrap();
     assert_eq!(outcome.readiness, LoginReadiness::Partial);
     assert_eq!(client.active_routes(), [ConnectionMode::Direct]);
-    assert!(sessions.load_dual().unwrap().unwrap().webvpn().is_none());
+    assert!(sessions.routes().unwrap().unwrap().webvpn().is_none());
 }
 
 #[tokio::test]
@@ -335,7 +327,7 @@ async fn 门锁固定网关发现异号时拒绝读取() {
     );
     assert!(
         sessions
-            .load_dual()
+            .routes()
             .unwrap()
             .is_none_or(|snapshot| snapshot.webvpn().is_none())
     );

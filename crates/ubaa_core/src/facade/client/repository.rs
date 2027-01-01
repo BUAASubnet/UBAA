@@ -25,6 +25,9 @@ impl UbaaClient {
     /// # Errors
     /// 保留结果类型以兼容调用方；当前绑定不会失败。
     pub fn bind_offline_cache(&self, cache: &OfflineCache) -> CacheResult<()> {
+        if self.direct_state.runtime_mode == crate::facade::RuntimeMode::BackgroundIsolated {
+            return Err(crate::cache::CacheError::Inactive);
+        }
         if let Some(guard) = &cache.guard {
             self.bind_account_fence_with_diagnostics(
                 Some(guard.clone()),

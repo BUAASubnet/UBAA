@@ -8,7 +8,7 @@ use crate::{
         CacheLimits, CachePayload, CacheQuery, CacheScope, OfflineCache, OfflineRepository,
     },
     ports::{HttpFileRange, HttpRequest, HttpResponse, HttpTransferObserver, HttpTransport},
-    session::FileSessionStore,
+    session::EncryptedFileSessionStore,
 };
 use std::{
     io::{BufRead, BufReader, Write as _},
@@ -89,7 +89,7 @@ async fn 门控拒绝学校发送与路由探测并保留本机缓存日程和�
         let mut client = UbaaClient::with_routing(
             school.clone(),
             school.clone(),
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
             None,
             TestProbe::Never,
         )
@@ -143,25 +143,28 @@ async fn 门控拒绝学校发送与路由探测并保留本机缓存日程和�
 }
 
 #[tokio::test]
-async fn 门控读锁超时放行学校请求且不删除已保存门控() {
+async fn 写事务期间仍按已提交的门控决定是否放行() {
     let root = directory();
     {
         let school = School::default();
-        let client = UbaaClient::with_routing(
-            school.clone(),
-            school.clone(),
-            FileSessionStore::new(&root).unwrap(),
-            None,
-            TestProbe::Never,
-        )
-        .unwrap();
         let gui = open_installation(&root, service_config(), Surface::Gui, 1).unwrap();
         gui.agree(1).unwrap();
         gui.refresh_bootstrap_with(&bootstrap(), true)
             .await
             .unwrap();
-        let command = open_installation(&root, service_config(), Surface::Command, 1).unwrap();
-        client.bind_app_service(Arc::new(command));
+        let gate = UpdateGate::open(&root).unwrap().unwrap();
+        let client = UbaaClient::with_test_options(
+            school.clone(),
+            school.clone(),
+            TestProbe::Never,
+            crate::facade::ClientOptions {
+                mode: crate::facade::RuntimeMode::BackgroundIsolated,
+                app_service: Some(ClientAppService::ReadOnly(Arc::new(gate), service_config())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(!client.auth_tree.ibuaa.enabled());
         let lock = rusqlite::Connection::open(root.join("app_service.sqlite3")).unwrap();
         let url = "https://school.example.test/request";
         assert_eq!(
@@ -182,8 +185,12 @@ async fn 门控读锁超时放行学校请求且不删除已保存门控() {
                 .request(HttpRequest::get(url))
                 .await;
             lock.execute_batch("ROLLBACK").unwrap();
-            assert_eq!(response.unwrap().status, 503);
-            assert_eq!(school.0.load(Ordering::SeqCst), index + 1);
+            if index == 0 {
+                assert_eq!(response.unwrap_err().code, ErrorCode::UpdateRequired);
+            } else {
+                assert_eq!(response.unwrap().status, 503);
+            }
+            assert_eq!(school.0.load(Ordering::SeqCst), index);
             if consent == Consent::Agreed(1) {
                 assert_eq!(
                     client.check_school_requests().unwrap_err().code,

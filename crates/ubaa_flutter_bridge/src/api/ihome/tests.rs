@@ -2,7 +2,7 @@ use super::BridgeClient;
 use crate::api::client::BridgeErrorCode;
 use crate::api::mirrors::{IhomeCreateAppealRequest, IhomeReaction, IhomeSubmitEvaluationRequest};
 use ubaa_core::facade::UbaaClient;
-use ubaa_core::facade::testing::{FileSessionStore, MockTransport, TestProbe};
+use ubaa_core::facade::testing::{EncryptedFileSessionStore, MockTransport, TestProbe};
 use ubaa_test_support::test_temp_dir;
 
 #[tokio::test]
@@ -15,7 +15,7 @@ async fn 原路线已变化时发送前拒绝且保留实际路线() {
             UbaaClient::with_routing(
                 transport.clone(),
                 transport.clone(),
-                FileSessionStore::new(root.path()).unwrap(),
+                EncryptedFileSessionStore::fixture(root.path()).unwrap(),
                 match policy {
                     "direct" => Some(ubaa_core::facade::ConnectionMode::Direct),
                     "webvpn" => Some(ubaa_core::facade::ConnectionMode::WebVpn),
@@ -69,7 +69,7 @@ async fn 原路线已变化时发送前拒绝且保留实际路线() {
 #[tokio::test]
 async fn ihome_同意用户须知经bridge提交一次并返回路线元数据() {
     use ubaa_core::facade::testing::{
-        DualSessionSnapshot, ExpectedRequest, HttpMethod, HttpResponse, RouteSessionSnapshot,
+        ExpectedRequest, HttpMethod, HttpResponse, RouteSessionSnapshot, RouteSessions,
     };
 
     let root = test_temp_dir("ihome_agree").unwrap();
@@ -99,9 +99,9 @@ async fn ihome_同意用户须知经bridge提交一次并返回路线元数据()
         ExpectedRequest::new(HttpMethod::Get, callback_url, cb_resp),
         ExpectedRequest::new(HttpMethod::Post, agree_url, agree_resp),
     ]);
-    let store = FileSessionStore::new(root.path()).unwrap();
+    let store = EncryptedFileSessionStore::fixture(root.path()).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: 1000,

@@ -217,8 +217,10 @@ async fn 分片恢复认证与最终单发后只读核对() {
                         result.unwrap_err().error.code,
                         ErrorCode::AuthenticationRequired
                     );
-                    let store = ubaa_core::facade::testing::FileSessionStore::new(&root).unwrap();
-                    let snapshot = store.load_dual().unwrap().unwrap();
+                    let store =
+                        ubaa_core::facade::testing::EncryptedFileSessionStore::fixture(&root)
+                            .unwrap();
+                    let snapshot = store.routes().unwrap().unwrap();
                     assert!(
                         if vpn {
                             snapshot.webvpn()

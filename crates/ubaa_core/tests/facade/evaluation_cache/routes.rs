@@ -35,14 +35,14 @@ async fn 评教课程网络失败回退后激活新路线并提交完整结果()
     let root = test_root("evaluation-domain");
     let (client, cache, transport) = setup(&root);
     drop(client);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let slot = RouteSessionSnapshot {
         cookies: Vec::new(),
         authenticated_at: 1000,
         last_activity: 1001,
     };
     store
-        .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+        .save_routes(&RouteSessions::new(Some(slot.clone()), Some(slot)))
         .unwrap();
     let route = |vpn| RouteTransport {
         inner: transport.clone(),

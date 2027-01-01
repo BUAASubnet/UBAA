@@ -14,7 +14,7 @@ use crate::upstream::interactive_auth::ImageCaptchaPage;
 
 pub(crate) struct InteractiveAuthController {
     pub(crate) cancellation: InteractiveLoginCancellation,
-    pub(crate) inner: tokio::sync::Mutex<InteractiveAuthState>,
+    pub(crate) inner: std::sync::Mutex<InteractiveAuthState>,
     pub(crate) clock: std::sync::RwLock<Arc<dyn Fn() -> Instant + Send + Sync>>,
 }
 
@@ -22,13 +22,19 @@ impl Default for InteractiveAuthController {
     fn default() -> Self {
         Self {
             cancellation: InteractiveLoginCancellation::default(),
-            inner: tokio::sync::Mutex::new(InteractiveAuthState::default()),
+            inner: std::sync::Mutex::new(InteractiveAuthState::default()),
             clock: std::sync::RwLock::new(Arc::new(Instant::now)),
         }
     }
 }
 
 impl InteractiveAuthController {
+    pub(crate) fn lock_inner(&self) -> std::sync::MutexGuard<'_, InteractiveAuthState> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     pub(crate) fn now(&self) -> Instant {
         (self
             .clock

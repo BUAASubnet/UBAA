@@ -59,7 +59,7 @@ async fn login(ctx: Context, input: Login) -> Output<LoginOutcome> {
     }
     let mut session = ctx.session().await?;
     let client = ctx.client()?;
-    let _lease = session.listen(client.clone(), false);
+    let _lease = crate::session::ClientLease::new(&client);
     client.check_school_requests()?;
     client.begin_login_candidate()?;
     let credentials = DualLoginInput {
@@ -140,8 +140,8 @@ async fn logout(ctx: Context, input: Logout) -> Output<()> {
     let mut session = ctx.session().await?;
     let logout = session.revoke().await?;
     ctx.interactive().clear();
-    let client = ctx.client()?;
-    let _lease = session.listen(client.clone(), false);
+    let client = ctx.logout_client(&logout)?;
+    let _lease = crate::session::ClientLease::new(&client);
     let cleanup = logout.prepare(&client).await;
     session.transaction(|_, _| Ok(())).await?;
     let result = Box::pin(client.logout_and_wait()).await;

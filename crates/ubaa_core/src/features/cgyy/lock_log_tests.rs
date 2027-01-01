@@ -35,7 +35,7 @@ fn 门锁响应不记录整包指纹或低熵密码() {
     let runtime = crate::runtime::ClientRuntime::new(
         crate::domain::ConnectionMode::WebVpn,
         crate::facade::testing::PanicTransport,
-        crate::session::FileSessionStore::new(&root).unwrap(),
+        crate::session::EncryptedFileSessionStore::fixture(&root).unwrap(),
     )
     .unwrap();
     let response = crate::ports::HttpResponse::new(
@@ -63,7 +63,7 @@ fn 登录订单与写入响应日志不派生敏感正文摘要() {
     let runtime = crate::runtime::ClientRuntime::new(
         crate::domain::ConnectionMode::Direct,
         crate::facade::testing::PanicTransport,
-        crate::session::FileSessionStore::new(&root).unwrap(),
+        crate::session::EncryptedFileSessionStore::fixture(&root).unwrap(),
     )
     .unwrap();
     for operation in [

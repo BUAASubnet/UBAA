@@ -213,7 +213,7 @@ impl Session {
     // 交互入口在 Core 内校验各路线身份，只接受这次继续操作直接返回的学号。
     pub(crate) async fn finish_interactive(
         &mut self,
-        client: &UbaaClient,
+        client: &Arc<UbaaClient>,
         handle: &ubaa_core::facade::InteractiveLoginHandle,
         route: ubaa_core::facade::ConnectionMode,
         pin: bool,
@@ -249,7 +249,7 @@ impl Session {
 
     async fn register_candidate(
         &mut self,
-        client: &UbaaClient,
+        client: &Arc<UbaaClient>,
         username: String,
         clear_previous: bool,
         consume: impl FnOnce() -> ubaa_core::facade::Result<()> + Send + 'static,
@@ -264,7 +264,8 @@ impl Session {
             )));
         }
         let root = self.root.clone();
-        let snapshot = self
+        let candidate = Arc::clone(client);
+        let (snapshot, key) = self
             .transaction(move |tx, index| {
                 consume().map_err(|_| crate::vault::Error::InvalidInput)?;
                 if index
@@ -273,13 +274,21 @@ impl Session {
                 {
                     materials::clear(tx, &root, index)?;
                 }
-                materials::register(tx, index, &username)?;
+                let key = materials::register(tx, index, &username)?;
+                let snapshot = Snapshot::new(index);
+                let store = snapshot
+                    .encrypted_sessions(&root, &key)
+                    .map_err(|_| crate::vault::Error::Unavailable)?;
                 materials::save(tx, index)?;
-                Ok(Snapshot::new(index))
+                candidate
+                    .activate_account_fence(&snapshot.guard, Some(username))
+                    .and_then(|()| candidate.activate_account(store))
+                    .map_err(|_| crate::vault::Error::Unavailable)?;
+                Ok((snapshot, key))
             })
             .await?;
         self.replace_snapshot(snapshot);
-        self.activate(client).await
+        self.activate(client, &key).await
     }
     /// # Errors
     /// 撤销后身份变化、缺钥或文件仍在使用时停止清除。
@@ -301,10 +310,20 @@ impl Session {
     /// # Errors
     /// 快照已变更或撤销无法持久化时禁止继续清理。
     pub async fn revoke(&mut self) -> Result<Logout> {
-        let (revoked, owner) = self
-            .transaction(|tx, index| {
+        let root = self.root.clone();
+        let (revoked, owner, routes) = self
+            .transaction(move |tx, index| {
                 let owner = index.owner.clone();
+                // 远端注销只需要两条路线的 Cookie。缺钥或密文损坏仍执行本机撤销。
+                let routes = if index.can_restore {
+                    owner
+                        .as_ref()
+                        .and_then(|owner| materials::logout_routes(tx, &root, &owner.data_id))
+                } else {
+                    None
+                };
                 if let Some(owner) = &owner {
+                    materials::delete_session(&root, &owner.data_id)?;
                     tx.delete(&format!("sync-rvk.{}", owner.data_id))?;
                     tx.delete(&format!("sync-ai-keys.{}", owner.data_id))?;
                     tx.delete(&format!("mail-credential.{}", owner.data_id))?;
@@ -313,13 +332,14 @@ impl Session {
                 index.campus_preference = None;
 
                 materials::save(tx, index)?;
-                Ok((Snapshot::new(index), owner))
+                Ok((Snapshot::new(index), owner, routes))
             })
             .await?;
         self.replace_snapshot(revoked.clone());
         Ok(Logout {
             session: self.clone(),
             cleanup: Snapshot { owner, ..revoked },
+            routes,
         })
     }
 }
@@ -328,6 +348,7 @@ impl Session {
 pub struct Logout {
     session: Session,
     cleanup: Snapshot,
+    pub(crate) routes: Option<ubaa_core::session::MemorySessionStore>,
 }
 
 pub use cache::Binding;

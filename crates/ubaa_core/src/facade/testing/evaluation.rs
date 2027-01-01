@@ -338,8 +338,8 @@ pub fn direct_client(
     root: &std::path::Path,
     transport: EvaluationMock,
 ) -> Result<crate::facade::UbaaClient> {
-    let store = super::FileSessionStore::new(root)?;
-    store.save_dual(&super::DualSessionSnapshot::new(
+    let store = super::EncryptedFileSessionStore::fixture(root)?;
+    store.save_routes(&super::RouteSessions::new(
         Some(super::RouteSessionSnapshot {
             cookies: Vec::new(),
             authenticated_at: 1_000,

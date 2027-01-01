@@ -3,8 +3,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, with_routing_in_config_directory,
-    zero_byte_connect_error,
+    EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport,
+    with_routing_in_config_directory, zero_byte_connect_error,
 };
 use ubaa_core::facade::{ConnectionMode, NetworkState};
 
@@ -66,9 +66,9 @@ impl HttpTransport for SpocScannerFallbackTransport {
 #[tokio::test]
 async fn probe_f5_scan_spoc_switches_direct_zero_byte_to_webvpn() {
     let root = test_root("f5_scan_spoc_fallback");
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: 1000,

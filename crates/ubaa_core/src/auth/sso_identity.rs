@@ -277,7 +277,7 @@ fn invalid_response() -> UbaaError {
 #[tokio::test]
 async fn 仅网关登录跳转允许主会话恢复() {
     use crate::domain::ConnectionMode::{Direct, WebVpn};
-    use crate::facade::testing::{FileSessionStore, FnTransport};
+    use crate::facade::testing::{FnTransport, MemorySessionStore};
     for validate in [false, true] {
         for (mode, target, recover) in [
             (WebVpn, "/login", true),
@@ -288,7 +288,6 @@ async fn 仅网关登录跳转允许主会话恢复() {
             (WebVpn, "https://d.buaa.edu.cn/login/other", false),
             (WebVpn, "https://example.org/login", false),
         ] {
-            let root = ubaa_test_support::test_temp_dir("sso_gateway").unwrap();
             let transport = FnTransport(move |request: HttpRequest| {
                 if validate
                     && let Some(ticket) = crate::facade::testing::sso_fixture_ticket(&request)
@@ -302,7 +301,7 @@ async fn 仅网关登录跳转允许主会话恢复() {
                 Ok(response)
             });
             let mut runtime =
-                ClientRuntime::new(mode, transport, FileSessionStore::new(&root).unwrap()).unwrap();
+                ClientRuntime::new(mode, transport, MemorySessionStore::default()).unwrap();
             let error = identity(&mut runtime).await.unwrap_err();
             assert_eq!(error.permits_primary_reauth(), recover);
             assert_eq!(

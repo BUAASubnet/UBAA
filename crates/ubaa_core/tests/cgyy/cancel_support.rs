@@ -5,7 +5,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use async_trait::async_trait;
 use chrono::DateTime;
 use ubaa_core::facade::testing::{
-    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, from_webvpn_url,
+    EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport, from_webvpn_url,
 };
 use ubaa_core::facade::{
     CgyyCancelOrderRequest, ConnectionMode, ErrorCode, ErrorKind, Result, UbaaError,
@@ -18,7 +18,7 @@ pub(super) const FIXED_NOW: &str = "2026-04-04T06:30:00Z";
 
 #[derive(Clone)]
 pub(super) struct Scenario {
-    pub(super) replace_after_login: Option<FileSessionStore>,
+    pub(super) replace_after_login: Option<EncryptedFileSessionStore>,
     state: Arc<Mutex<State>>,
 }
 
@@ -124,7 +124,7 @@ impl HttpTransport for Scenario {
             }
             "/venue-zhjs-server/api/login" => {
                 if let Some(store) = &self.replace_after_login {
-                    store.save_dual(&store.load_dual()?.unwrap())?;
+                    store.save_routes(&store.routes()?.unwrap())?;
                 }
                 Ok(HttpResponse::new(
                     200,
@@ -192,9 +192,9 @@ pub(super) fn client_for_at(
         std::thread::current().id(),
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).expect("创建场馆取消测试会话存储");
+    let store = EncryptedFileSessionStore::fixture(&root).expect("创建场馆取消测试会话存储");
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,

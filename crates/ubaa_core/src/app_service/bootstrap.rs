@@ -173,28 +173,8 @@ impl AppService {
     /// # Errors
     /// 读取安装级存储失败时返回错误。
     pub fn update_gate_active(&self) -> AppServiceResult<bool> {
-        let Some(config) = self.config.available() else {
-            return Ok(false);
-        };
-        let host_privacy = self.host_privacy_accepted();
-        let channel = config.channel.wire();
         self.store
-            .cached_update_gate(host_privacy, channel, &config.version, |tx| {
-                if !host_privacy
-                    || !matches!(self.permissions(tx)?.consent, Consent::Agreed(_))
-                {
-                    return Ok(false);
-                }
-                let minimum = tx
-                    .query_row(
-                        "SELECT min_supported_version FROM app_service_bootstrap WHERE channel = ?1",
-                        [channel],
-                        |row| row.get::<_, Option<String>>(0),
-                    )
-                    .optional()?
-                    .flatten();
-                Ok(below_minimum(config, minimum.as_deref()))
-            })
+            .gate_active(&self.config, self.host_privacy_accepted())
     }
 
     /// GUI 启动或重新同意时强制刷新，其他前台触发距上次尝试至少两小时。
@@ -471,3 +451,35 @@ fn load_bootstrap(
 #[cfg(test)]
 #[path = "tests/bootstrap.rs"]
 mod tests;
+
+impl super::sqlite::Store {
+    pub(super) fn gate_active(
+        &self,
+        config: &super::AppServiceConfig,
+        host_privacy: bool,
+    ) -> AppServiceResult<bool> {
+        let Some(config) = config.available() else {
+            return Ok(false);
+        };
+        let channel = config.channel.wire();
+        self.cached_update_gate(host_privacy, channel, &config.version, |tx| {
+            if !host_privacy
+                || !matches!(
+                    super::state::StoredState::load(tx)?.consent(),
+                    Consent::Agreed(_)
+                )
+            {
+                return Ok(false);
+            }
+            let minimum = tx
+                .query_row(
+                    "SELECT min_supported_version FROM app_service_bootstrap WHERE channel = ?1",
+                    [channel],
+                    |row| row.get::<_, Option<String>>(0),
+                )
+                .optional()?
+                .flatten();
+            Ok(below_minimum(config, minimum.as_deref()))
+        })
+    }
+}

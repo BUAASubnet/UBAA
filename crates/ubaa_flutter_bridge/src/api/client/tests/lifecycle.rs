@@ -9,8 +9,8 @@ use std::sync::{
 use std::time::Duration;
 use tokio::sync::Notify;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-    RouteSessionSnapshot,
+    EncryptedFileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
+    RouteSessionSnapshot, RouteSessions,
 };
 use ubaa_core::facade::{
     AgendaContent, AgendaItem, AgendaKind, AgendaStore, AgendaTime, CacheInvalidation, CacheKey,
@@ -21,9 +21,9 @@ use ubaa_core::facade::{
 fn fixture() -> ubaa_test_support::TestTempDir {
     let root =
         ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_client_lifecycle").unwrap();
-    FileSessionStore::new(root.join("core"))
+    EncryptedFileSessionStore::fixture(root.join("core"))
         .unwrap()
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: 1000,
@@ -372,7 +372,7 @@ async fn concurrent_event_starts_leave_one_pump_and_replay_pending_l0b_once() {
     let client = UbaaClient::with_routing(
         StubTransport,
         StubTransport,
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         None,
         CountingProbe::default(),
     )
@@ -466,10 +466,10 @@ impl HttpTransport for BlockingSpoc {
 
 fn blocking_spoc(root: &std::path::Path) -> (BridgeClient, Arc<Notify>) {
     let entered = Arc::new(Notify::new());
-    let store = FileSessionStore::new(root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(root).unwrap();
     let now = chrono::Utc::now().timestamp();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: now,
@@ -648,7 +648,7 @@ async fn routing_controls_and_account_fence_isolation() {
     let core_client = UbaaClient::with_routing(
         StubTransport,
         StubTransport,
-        FileSessionStore::new(root.join("core")).unwrap(),
+        EncryptedFileSessionStore::fixture(root.join("core")).unwrap(),
         None,
         probe.clone(),
     )
@@ -684,7 +684,7 @@ async fn foreground_resume_control_respects_client_lifecycle() {
     let core_client = UbaaClient::with_routing(
         StubTransport,
         StubTransport,
-        FileSessionStore::new(root.join("core")).unwrap(),
+        EncryptedFileSessionStore::fixture(root.join("core")).unwrap(),
         None,
         probe.clone(),
     )
@@ -731,7 +731,7 @@ async fn 手动重试后再次发生相同冷却仍推送实时交互事件() {
         UbaaClient::with_routing(
             StubTransport,
             StubTransport,
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
             None,
             CountingProbe::default(),
         )
@@ -782,7 +782,7 @@ async fn 共享运行时关闭恢复许可时不向宿主取凭据() {
     let client = UbaaClient::with_routing(
         StubTransport,
         StubTransport,
-        FileSessionStore::new(root.join("empty")).unwrap(),
+        EncryptedFileSessionStore::fixture(root.join("empty")).unwrap(),
         None,
         CountingProbe::default(),
     )

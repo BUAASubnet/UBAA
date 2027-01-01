@@ -1,5 +1,5 @@
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, RouteSessionSnapshot, StoredCookie, TestProbe,
+    EncryptedFileSessionStore, RouteSessionSnapshot, RouteSessions, StoredCookie, TestProbe,
 };
 use ubaa_core::facade::{ConnectionMode, ErrorCode, NetworkState, UbaaClient};
 
@@ -351,7 +351,7 @@ async fn spoc_second_business_authentication_failure_preserves_a_valid_primary_s
 
     assert_eq!(error.error.code, ErrorCode::UpstreamUnavailable);
     assert!(error.error.retryable);
-    assert!(store.load_dual().unwrap().is_some());
+    assert!(store.routes().unwrap().is_some());
     observed.assert_exhausted();
     assert_eq!(
         observed
@@ -410,14 +410,14 @@ async fn spoc_invalid_primary_session_clears_only_the_selected_route_slot() {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let slot = |_mode, label| RouteSessionSnapshot {
         cookies: vec![StoredCookie::fixture("SID", label)],
         authenticated_at: 1,
         last_activity: 2,
     };
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(slot(ConnectionMode::Direct, "direct-fixture")),
             Some(slot(ConnectionMode::WebVpn, "webvpn-fixture")),
         ))
@@ -438,7 +438,7 @@ async fn spoc_invalid_primary_session_clears_only_the_selected_route_slot() {
         .expect_err("UC rejected Direct");
 
     assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
-    let persisted = store.load_dual().unwrap().expect("remaining WebVPN slot");
+    let persisted = store.routes().unwrap().expect("remaining WebVPN slot");
     assert!(persisted.direct().is_none());
     assert!(persisted.webvpn().is_some());
     observed.assert_exhausted();
@@ -505,7 +505,7 @@ async fn spoc_second_business_authentication_failure_preserves_session_when_uc_i
 
     assert_eq!(error.error.code, ErrorCode::UpstreamUnavailable);
     assert!(error.error.retryable);
-    assert!(store.load_dual().unwrap().is_some());
+    assert!(store.routes().unwrap().is_some());
     observed.assert_exhausted();
 }
 
@@ -546,7 +546,7 @@ async fn spoc_malformed_json_with_token_text_is_not_retried_as_authentication() 
         .expect_err("malformed JSON must be a parse error");
 
     assert_eq!(error.error.code, ErrorCode::ParseError);
-    assert!(store.load_dual().unwrap().is_some());
+    assert!(store.routes().unwrap().is_some());
     observed.assert_exhausted();
     assert_eq!(
         observed.requests().len(),
@@ -594,7 +594,7 @@ async fn spoc_cas_login_auth_shapes_validate_the_primary_session_before_classifi
             .expect_err("SPOC CAS login shape must fail");
 
         assert_eq!(error.error.code, ErrorCode::UpstreamUnavailable);
-        assert!(store.load_dual().unwrap().is_some());
+        assert!(store.routes().unwrap().is_some());
         observed.assert_exhausted();
     }
 }

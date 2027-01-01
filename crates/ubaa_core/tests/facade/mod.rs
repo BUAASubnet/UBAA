@@ -5,8 +5,8 @@ use ubaa_core::facade::testing::{FnTransport, TestProbe};
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-    RouteSessionSnapshot,
+    EncryptedFileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
+    RouteSessionSnapshot, RouteSessions,
 };
 use ubaa_core::facade::{
     ConnectionMode, ErrorCode, NetworkState, ReadonlyFeature, Result, RoutePolicy, UbaaClient,
@@ -195,7 +195,7 @@ async fn 无效写入在预检和两种提交入口均不解析路线() {
     let client = UbaaClient::with_routing(
         CountingTransport(calls.clone()),
         CountingTransport(calls.clone()),
-        FileSessionStore::new(root.path()).unwrap(),
+        EncryptedFileSessionStore::fixture(root.path()).unwrap(),
         None,
         TestProbe::Never,
     )

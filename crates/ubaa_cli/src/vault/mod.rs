@@ -58,6 +58,10 @@ pub struct Vault {
 }
 
 impl Vault {
+    pub(crate) fn lock_path(&self) -> PathBuf {
+        self.directory.join("vault.lock")
+    }
+
     #[must_use]
     pub(crate) fn with_profile(mut self, id: [u8; 16]) -> Self {
         self.profile = Some(format!("profile.{:032x}", u128::from_be_bytes(id)));

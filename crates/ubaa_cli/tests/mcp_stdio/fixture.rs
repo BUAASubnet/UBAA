@@ -1,10 +1,7 @@
 use crate::common::login::LoginTransport;
 use std::sync::{Arc, atomic::Ordering};
 use ubaa_cli::{session::Session, vault::Vault};
-use ubaa_core::facade::{
-    ConnectionMode, UbaaClient,
-    testing::{FileSessionStore, TestProbe},
-};
+use ubaa_core::facade::{ConnectionMode, UbaaClient, testing::TestProbe};
 
 pub async fn run(mode: String) -> i32 {
     let root = ubaa_test_support::test_temp_dir("mcp_stdio").unwrap();
@@ -17,13 +14,16 @@ pub async fn run(mode: String) -> i32 {
         ..Default::default()
     };
     let writes = transport.writes.clone();
-    let code = ubaa_cli::mcp::serve(session, move |path| {
-        Ok(UbaaClient::with_routing(
+    let code = ubaa_cli::mcp::serve(session, move |mut options| {
+        Ok(UbaaClient::with_test_options(
             transport.clone(),
             transport.clone(),
-            FileSessionStore::new(path)?,
-            Some(ConnectionMode::Direct),
             TestProbe::Never,
+            {
+                options.route_pin = Some(ConnectionMode::Direct);
+                options.enable_ibuaa = false;
+                options
+            },
         )?)
     })
     .await;

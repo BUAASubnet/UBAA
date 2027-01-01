@@ -1,7 +1,9 @@
 use std::sync::{Arc, Mutex};
 use ubaa_core::facade::testing::FnTransport;
 
-use ubaa_core::facade::testing::{FileSessionStore, HttpRequest, HttpResponse, HttpTransport};
+use ubaa_core::facade::testing::{
+    EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport,
+};
 use ubaa_core::facade::{
     ConnectionMode, ErrorCode, ErrorKind, Result, UbaaError, YgdkClockinSubmitRequest,
     YgdkPhotoUpload, YgdkSubmitTarget,
@@ -29,9 +31,9 @@ fn valid_submit_request() -> YgdkClockinSubmitRequest {
 fn 概览统计和学期请求失败仍按冻结实现返回基础数据() {
     let root = std::env::temp_dir().join(format!("ubaa-ygdk-optional-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -62,9 +64,9 @@ fn 概览统计和学期请求失败仍按冻结实现返回基础数据() {
 fn 阳光打卡登录后分两轮读取概览再上传和提交() {
     let root = std::env::temp_dir().join(format!("ubaa-ygdk-write-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -136,9 +138,9 @@ fn 记录查询在概览刷新凭据后使用当前代次() {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -183,9 +185,9 @@ fn 记录查询在概览刷新凭据后使用当前代次() {
 #[tokio::test]
 async fn 记录认证拒绝单次返回且保留路线会话() {
     let root = std::env::temp_dir().join(format!("ubaa-ygdk-records-auth-{}", std::process::id()));
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -210,7 +212,7 @@ async fn 记录认证拒绝单次返回且保留路线会话() {
 
     let error = client.ygdk_records(1, 20, None).await.unwrap_err();
     assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
-    assert!(store.load_dual().unwrap().is_some());
+    assert!(store.routes().unwrap().is_some());
     {
         let state = state.lock().unwrap();
         assert_eq!(state.login_calls, 1);
@@ -314,9 +316,9 @@ fn run_write_failure_scenario(
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -343,7 +345,7 @@ fn run_write_failure_scenario(
             .block_on(client.ygdk_submit(valid_submit_request()))
             .map_err(|error| error.error),
     );
-    assert!(store.load_dual().unwrap().is_some());
+    assert!(store.routes().unwrap().is_some());
     let collected = requests.lock().unwrap().clone();
     let _ = std::fs::remove_dir_all(root);
     collected

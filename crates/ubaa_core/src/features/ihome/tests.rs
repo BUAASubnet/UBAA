@@ -50,7 +50,7 @@ fn ihome_失效令牌不能回写() {
 }
 
 use crate::ports::{HttpMethod, HttpRequest, HttpResponse, HttpTransport};
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 use std::sync::{Arc, Mutex};
 #[derive(Default)]
 #[allow(clippy::struct_excessive_bools)]
@@ -220,10 +220,10 @@ fn fixture(
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
-    let current = store.load_dual_versioned().unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
+    let current = store.versioned_routes().unwrap();
     store
-        .compare_exchange_dual(
+        .replace_routes(
             current.revision,
             Some(&{
                 let slot = crate::session::RouteSessionSnapshot {
@@ -232,12 +232,8 @@ fn fixture(
                     last_activity: 1001,
                 };
                 match mode {
-                    ConnectionMode::Direct => {
-                        crate::session::DualSessionSnapshot::new(Some(slot), None)
-                    }
-                    ConnectionMode::WebVpn => {
-                        crate::session::DualSessionSnapshot::new(None, Some(slot))
-                    }
+                    ConnectionMode::Direct => crate::session::RouteSessions::new(Some(slot), None),
+                    ConnectionMode::WebVpn => crate::session::RouteSessions::new(None, Some(slot)),
                 }
             }),
         )

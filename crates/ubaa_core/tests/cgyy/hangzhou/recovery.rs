@@ -35,13 +35,13 @@ async fn 杭州主站未签发票据时两个读取入口均经_l1_重放() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use ubaa_core::facade::UbaaClient;
     use ubaa_core::facade::testing::TestProbe;
-    use ubaa_core::facade::testing::{DualSessionSnapshot, RouteSessionSnapshot};
+    use ubaa_core::facade::testing::{RouteSessionSnapshot, RouteSessions};
     for orders in [false, true] {
         let root = ubaa_test_support::test_temp_dir("ubaa_hangzhou_l1").unwrap();
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         let now = chrono::Utc::now().timestamp();
         store
-            .save_dual(&DualSessionSnapshot::new(
+            .save_routes(&RouteSessions::new(
                 Some(RouteSessionSnapshot {
                     cookies: vec![],
                     authenticated_at: now,

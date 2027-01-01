@@ -5,7 +5,7 @@
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
 use ubaa_core::facade::testing::{
-    FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport, TestProbe,
+    EncryptedFileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport, TestProbe,
 };
 use ubaa_core::facade::{ConnectionMode, ErrorCode, Result};
 
@@ -18,9 +18,9 @@ fn client(
 ) -> (ubaa_core::facade::UbaaClient, std::path::PathBuf) {
     let root = std::env::temp_dir().join(format!("ubaa-hz-cgyy-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&{
+        .save_routes(&{
             let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -28,10 +28,10 @@ fn client(
             };
             match mode {
                 ConnectionMode::Direct => {
-                    ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+                    ubaa_core::facade::testing::RouteSessions::new(Some(slot), None)
                 }
                 ConnectionMode::WebVpn => {
-                    ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+                    ubaa_core::facade::testing::RouteSessions::new(None, Some(slot))
                 }
             }
         })
@@ -526,13 +526,13 @@ impl HttpTransport for HzTransport {
 
 #[test]
 fn 应用路线客户端在直连策略下读取杭州站点与我的预约() {
-    use ubaa_core::facade::testing::{DualSessionSnapshot, RouteSessionSnapshot};
+    use ubaa_core::facade::testing::{RouteSessionSnapshot, RouteSessions};
 
     let root = std::env::temp_dir().join(format!("ubaa-hz-cgyy-routed-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    FileSessionStore::new(&root)
+    EncryptedFileSessionStore::fixture(&root)
         .unwrap()
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -579,13 +579,13 @@ fn routed_client(
     Arc<Mutex<Vec<HttpRequest>>>,
     std::path::PathBuf,
 ) {
-    use ubaa_core::facade::testing::{DualSessionSnapshot, RouteSessionSnapshot};
+    use ubaa_core::facade::testing::{RouteSessionSnapshot, RouteSessions};
 
     let root = std::env::temp_dir().join(format!("ubaa-hz-cgyy-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    FileSessionStore::new(&root)
+    EncryptedFileSessionStore::fixture(&root)
         .unwrap()
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,

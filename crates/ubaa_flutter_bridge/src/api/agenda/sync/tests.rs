@@ -6,7 +6,7 @@ use crate::api::{
 };
 
 use std::path::Path;
-use ubaa_core::facade::testing::{FileSessionStore, PanicTransport, TestProbe};
+use ubaa_core::facade::testing::{EncryptedFileSessionStore, PanicTransport, TestProbe};
 fn now() -> BridgeAgendaTime {
     BridgeAgendaTime {
         rfc3339: "2026-03-01T00:00:00+08:00".into(),
@@ -25,7 +25,7 @@ fn bridge_client(directory: &Path, policy: core::RoutePolicy) -> BridgeClient {
     let client = core::UbaaClient::with_routing(
         PanicTransport,
         PanicTransport,
-        FileSessionStore::new(directory).unwrap(),
+        EncryptedFileSessionStore::fixture(directory).unwrap(),
         config,
         TestProbe::Never,
     )

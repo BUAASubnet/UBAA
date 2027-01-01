@@ -4,9 +4,9 @@ use super::*;
 fn cgyy_webvpn_only_session_does_not_require_direct_session() {
     let root = test_root("cgyy-webvpn-only");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             None,
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
@@ -56,9 +56,9 @@ fn cgyy_webvpn_only_session_does_not_require_direct_session() {
 fn cgyy_auto_uses_the_resolved_webvpn_runtime() {
     let root = test_root("cgyy-auto-webvpn");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             None,
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
@@ -101,9 +101,9 @@ fn cgyy_auto_uses_the_resolved_webvpn_runtime() {
 fn cgyy_auto_uses_resolved_direct_runtime_when_on_campus() {
     let root = test_root("cgyy-auto-direct");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -149,8 +149,8 @@ fn cgyy_auto_uses_resolved_direct_runtime_when_on_campus() {
 fn stale_writer_is_rejected_before_any_write_request() {
     let root = test_root("stale-writer-before-request");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
-    let initial = ubaa_core::facade::testing::DualSessionSnapshot::new(
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
+    let initial = ubaa_core::facade::testing::RouteSessions::new(
         Some(ubaa_core::facade::testing::RouteSessionSnapshot {
             cookies: Vec::new(),
             authenticated_at: 1_000,
@@ -158,14 +158,14 @@ fn stale_writer_is_rejected_before_any_write_request() {
         }),
         None,
     );
-    store.save_dual(&initial).unwrap();
+    store.save_routes(&initial).unwrap();
     let writes = Arc::new(AtomicUsize::new(0));
     let probes = Arc::new(AtomicUsize::new(0));
     let config = None;
     let client = UbaaClient::with_routing(
         CountingTransport(writes.clone()),
         CountingTransport(writes.clone()),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         config,
         CountingProbe(probes.clone()),
     )
@@ -173,7 +173,7 @@ fn stale_writer_is_rejected_before_any_write_request() {
 
     // 另一个进程已经写入同一路线，推进共享 CAS 修订。
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -199,9 +199,9 @@ fn stale_writer_is_rejected_before_any_write_request() {
 fn stale_reader_is_rejected_before_any_read_request() {
     let root = test_root("stale-reader-before-request");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -215,13 +215,13 @@ fn stale_reader_is_rejected_before_any_read_request() {
     let client = UbaaClient::with_routing(
         CountingTransport(reads.clone()),
         CountingTransport(reads.clone()),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         None,
         CountingProbe(probes.clone()),
     )
     .unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,

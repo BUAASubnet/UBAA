@@ -33,14 +33,14 @@ async fn 校外名单直接选择网关且校园网和显式策略保持原选�
         ),
     ] {
         let root = ubaa_test_support::test_temp_dir("ubaa_core_facade_domain_routes").unwrap();
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         let slot = RouteSessionSnapshot {
             cookies: vec![],
             authenticated_at: 1000,
             last_activity: 1000,
         };
         store
-            .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+            .save_routes(&RouteSessions::new(Some(slot.clone()), Some(slot)))
             .unwrap();
         let calls = Arc::new(AtomicUsize::new(0));
         let config = match policy {
@@ -94,9 +94,9 @@ async fn 校外名单直接选择网关且校园网和显式策略保持原选�
 #[tokio::test]
 async fn 名单域名缺少网关会话时直接请求恢复且不发送直连() {
     let root = ubaa_test_support::test_temp_dir("ubaa_core_facade_domain_routes").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: 1000,
@@ -180,14 +180,14 @@ async fn 校外先直连且只在网络错误后回退并复用同域名记录()
         ErrorCode::PermissionDenied,
     ] {
         let root = test_root("domain-fallback");
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         let slot = RouteSessionSnapshot {
             cookies: Vec::new(),
             authenticated_at: 1000,
             last_activity: 1000,
         };
         store
-            .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+            .save_routes(&RouteSessions::new(Some(slot.clone()), Some(slot)))
             .unwrap();
         let visits = Arc::new(Mutex::new(Vec::new()));
         let transport = |route| DomainTransport {
@@ -271,14 +271,14 @@ async fn 已记录的网关路线网络失败后下次重新判断域名() {
         })
     }
     let root = test_root("domain-vpn-failure");
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let slot = RouteSessionSnapshot {
         cookies: Vec::new(),
         authenticated_at: 1000,
         last_activity: 1000,
     };
     store
-        .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+        .save_routes(&RouteSessions::new(Some(slot.clone()), Some(slot)))
         .unwrap();
     let visits = Arc::new(Mutex::new(Vec::new()));
     let vpn_ok = Arc::new(std::sync::atomic::AtomicBool::new(true));
@@ -323,9 +323,9 @@ async fn 内存域名记录不写盘且重开重新直连_两路失败不记录(
             authenticated_at: 1000,
             last_activity: 1000,
         };
-        FileSessionStore::new(&root)
+        EncryptedFileSessionStore::fixture(&root)
             .unwrap()
-            .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+            .save_routes(&RouteSessions::new(Some(slot.clone()), Some(slot)))
             .unwrap();
         let visits = Arc::new(Mutex::new(Vec::new()));
         let transport = |route| DomainTransport {
@@ -389,9 +389,9 @@ async fn 内存域名记录不写盘且重开重新直连_两路失败不记录(
 #[tokio::test]
 async fn 校内单路线会话移到校外后恢复实际缺失的_webvpn() {
     let root = test_root("campus-transition");
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1000,
@@ -456,14 +456,14 @@ impl GatewayProbe for MovingNetwork {
 #[tokio::test]
 async fn 直连失败后重新检测并推翻尚未过期的校内判断() {
     let root = test_root("stale-campus-fallback");
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let slot = RouteSessionSnapshot {
         cookies: vec![],
         authenticated_at: 1000,
         last_activity: 1000,
     };
     store
-        .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+        .save_routes(&RouteSessions::new(Some(slot.clone()), Some(slot)))
         .unwrap();
     let network = Arc::new(AtomicUsize::new(0));
     let visits = Arc::new(Mutex::new(vec![]));
@@ -497,9 +497,9 @@ async fn 直连失败后重新检测并推翻尚未过期的校内判断() {
 async fn 网络恢复撤销校内探测缓存并保留显式路线() {
     for policy in [RoutePolicy::Auto, RoutePolicy::Direct, RoutePolicy::WebVpn] {
         let root = test_root("network-session");
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         store
-            .save_dual(&DualSessionSnapshot::new(
+            .save_routes(&RouteSessions::new(
                 Some(RouteSessionSnapshot {
                     cookies: vec![],
                     authenticated_at: 1000,
@@ -561,9 +561,9 @@ async fn 网络恢复撤销校内探测缓存并保留显式路线() {
 #[tokio::test]
 async fn unknown网络下直连回退缺失_webvpn后恢复解析到_webvpn() {
     let root = test_root("unknown-fallback-recovery");
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1000,

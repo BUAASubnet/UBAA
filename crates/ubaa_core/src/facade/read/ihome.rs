@@ -261,7 +261,8 @@ mod tests {
 
     use crate::error::Result;
     use crate::facade::testing::{
-        FileSessionStore, HttpRequest, HttpResponse, HttpTransport, zero_byte_connect_error,
+        EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport,
+        zero_byte_connect_error,
     };
     use std::sync::Arc;
     use tokio::sync::Notify;
@@ -299,7 +300,7 @@ mod tests {
         let client = UbaaClient::with_routing(
             config("直连配置", Arc::clone(&direct_requests)),
             config("网关配置", Arc::clone(&webvpn_requests)),
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
             None,
             TestProbe::Fixed(crate::facade::NetworkState::Campus),
         )
@@ -386,7 +387,7 @@ mod tests {
         let client = UbaaClient::with_routing(
             transport(true),
             transport(false),
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
             None,
             TestProbe::Fixed(crate::facade::NetworkState::Campus),
         )

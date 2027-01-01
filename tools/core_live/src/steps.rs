@@ -58,7 +58,7 @@ async fn run(args: Args) -> Result<Evidence> {
         })
     });
     let (username, password) = read_credentials()?;
-    let client = UbaaClient::open_with_route_pin(&args.config_dir, Some(mode))?;
+    let client = UbaaClient::open_with_options(ubaa_core::facade::ClientOptions::tool(mode))?;
     run_with_client(
         &args,
         &client,

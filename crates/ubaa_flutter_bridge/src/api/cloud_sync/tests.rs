@@ -57,14 +57,14 @@ async fn 拉取偏好向当前订阅交付摘要且旧账号不能继续同步()
     use ubaa_core::facade::{
         ConnectionMode, UbaaClient,
         testing::{
-            DualSessionSnapshot, FakeBhpanTransport, FileSessionStore, RouteSessionSnapshot,
+            EncryptedFileSessionStore, FakeBhpanTransport, RouteSessionSnapshot, RouteSessions,
             TestProbe,
         },
     };
     let root = ubaa_test_support::test_temp_dir("bridge_sync_events").unwrap();
-    let sessions = FileSessionStore::new(&root).unwrap();
+    let sessions = EncryptedFileSessionStore::fixture(&root).unwrap();
     sessions
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: 1000,

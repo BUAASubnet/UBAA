@@ -214,7 +214,7 @@ impl BridgeClient {
     pub fn open(
         config_dir: String,
     ) -> Result<Self, super::initialization::BridgeInitializationError> {
-        let client = super::initialization::open(&config_dir)?;
+        let client = super::initialization::open(&config_dir, None)?;
         Ok(Self::from_core_at(PathBuf::from(config_dir), client))
     }
 
@@ -852,14 +852,14 @@ impl BridgeClient {
         generation
     }
 
-    /// 为当前账号绑定平台安全存储提供的密钥。两个参数均为空时解除绑定。
+    /// 旧版宿主的票据绑定入口。账号打开或激活时已统一绑定会话密钥。
     ///
     /// # Errors
     /// 账号与密钥未成对提供、账号为空、密钥长度非法、账号代次失效或客户端已关闭时拒绝。
     #[expect(
         clippy::unused_async,
         clippy::unused_async_trait_impl,
-        reason = "保留 FRB 异步调度，在轮询时检查账号代次并绑定密钥"
+        reason = "保留 FRB 异步调度，在轮询时检查账号代次"
     )]
     pub async fn bind_ibuaa_ticket_key(
         &self,
@@ -868,27 +868,24 @@ impl BridgeClient {
     ) -> Result<(), BridgeError> {
         use std::sync::atomic::Ordering::SeqCst;
 
-        let key = key
-            .map(|mut key| {
-                let bytes = <[u8; 32]>::try_from(key.as_slice());
-                key.fill(0);
-                bytes.map(core::CacheKey::new)
-            })
-            .transpose();
+        let length = key.map(|mut key| {
+            key.fill(0);
+            key.len()
+        });
         if self.is_disposed.load(SeqCst) {
             return Err(disposed_error());
         }
         let invalid = || cache_error(core::CacheError::InvalidInput);
-        let key = key.map_err(|_| invalid())?;
-        if account_id.is_some() != key.is_some()
+        if account_id.is_some() != length.is_some()
+            || length.is_some_and(|n| n != 32)
             || account_id.as_ref().is_some_and(|id| id.trim().is_empty())
         {
             return Err(invalid());
         }
-        let client = self.current_client()?;
-        client
-            .bind_ibuaa_ticket_key(account_id, key)
-            .map_err(|error| BridgeError::from_core(error, None))
+        if let Some(fence) = self.current_client()?.account_fence() {
+            fence.check().map_err(|e| BridgeError::from_core(e, None))?;
+        }
+        Ok(())
     }
 
     /// 仅使用账号密码重建当前账号的 i 北航原生会话，不修改已有 CAS 会话。

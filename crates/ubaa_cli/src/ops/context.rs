@@ -17,16 +17,21 @@ use ubaa_core::facade::{
     read_with_recovery, with_command_route_owner,
 };
 
-fn open_client(root: &Path) -> Result<UbaaClient, Error> {
-    let client = UbaaClient::open(root)?;
-    client.set_ibuaa_surface(ubaa_core::facade::app_service::Surface::Command);
+fn open_client(
+    root: &Path,
+    mut options: ubaa_core::facade::ClientOptions,
+) -> Result<UbaaClient, Error> {
     if let Some(service) = crate::app_service::open(root) {
-        client.bind_app_service(Arc::new(service));
+        options.app_service = Some(ubaa_core::facade::app_service::ClientAppService::Full(
+            Arc::new(service),
+        ));
     }
+    let client = UbaaClient::open_with_options(options)?;
+    client.set_ibuaa_surface(ubaa_core::facade::app_service::Surface::Command);
     Ok(client)
 }
 
-type Factory = dyn Fn(&Path) -> Result<UbaaClient, Error> + Send + Sync;
+type Factory = dyn Fn(ubaa_core::facade::ClientOptions) -> Result<UbaaClient, Error> + Send + Sync;
 type InteractiveLoginStore = Mutex<HashMap<String, Arc<InteractiveLoginEntry>>>;
 
 pub(super) struct InteractiveLoginEntry {
@@ -75,11 +80,15 @@ pub struct OperationContext {
 impl OperationContext {
     #[must_use]
     pub fn new(session: Session) -> Self {
-        Self::with_factory(session, open_client)
+        let root = session.root().to_owned();
+        Self::with_factory(session, move |options| open_client(&root, options))
     }
     pub fn with_factory(
         session: Session,
-        open: impl Fn(&Path) -> Result<UbaaClient, Error> + Send + Sync + 'static,
+        open: impl Fn(ubaa_core::facade::ClientOptions) -> Result<UbaaClient, Error>
+        + Send
+        + Sync
+        + 'static,
     ) -> Self {
         Self {
             shared: Arc::new(Shared {
@@ -123,7 +132,21 @@ impl OperationContext {
         self.spec.and_then(|spec| spec.recovery_target)
     }
     pub(super) fn client(&self) -> Result<Arc<UbaaClient>, OpError> {
-        Ok(Arc::new((self.shared.open)(self.root())?))
+        Ok(Arc::new((self.shared.open)(
+            ubaa_core::facade::ClientOptions::default(),
+        )?))
+    }
+    pub(super) fn logout_client(
+        &self,
+        logout: &crate::session::Logout,
+    ) -> Result<Arc<UbaaClient>, OpError> {
+        Ok(Arc::new((self.shared.open)(
+            ubaa_core::facade::ClientOptions {
+                sessions: Arc::new(logout.routes.clone().unwrap_or_default()),
+                enable_ibuaa: false,
+                ..Default::default()
+            },
+        )?))
     }
     pub(super) fn interactive(
         &self,
@@ -137,9 +160,18 @@ impl OperationContext {
         let session = self.shared.source.reopen().await?;
         let mut cached = self.shared.bound.lock().await;
         if let Some(bound) = cached.as_ref() {
-            if bound.session.same_binding(&session)
+            let reusable = bound.session.same_binding(&session)
                 && bound.session.guard().is_some_and(|g| g.check().is_ok())
-            {
+                && !bound.client.is_session_conflicted();
+            let current = if reusable {
+                let client = Arc::clone(&bound.client);
+                tokio::task::spawn_blocking(move || client.is_session_current())
+                    .await
+                    .unwrap_or(false)
+            } else {
+                false
+            };
+            if current {
                 return Ok(bound.session.clone());
             }
             if bound.session.revision() != session.revision()
@@ -234,6 +266,12 @@ impl OperationContext {
             return Err(UbaaError::authentication_required("请先登录").into());
         }
         let mut cached = self.shared.bound.lock().await;
+        if cached
+            .as_ref()
+            .is_some_and(|b| b.client.is_session_conflicted())
+        {
+            *cached = None;
+        }
         if mode != Binding::Sync
             && let Some(bound) = cached.as_mut().filter(|b| b.session.same_binding(&session))
         {
@@ -247,12 +285,12 @@ impl OperationContext {
                 ..bound.clone()
             });
         }
-        let client = self.client()?;
+        let client = Arc::new((self.shared.open)(session.online_options().await?)?);
         session.bind_online(&client, mode).await?;
-        // 监听器随客户端存活，不沿用首次请求的截止时间。
+        // 共享客户端不沿用首次请求的截止时间。
         let base = self.current.clone().unwrap_or_else(|| session.clone());
         let bound = BoundClient {
-            _lease: Arc::new(base.listen(client.clone(), true)),
+            _lease: Arc::new(ClientLease::new(&client)),
             client,
             session: base,
             mode,
