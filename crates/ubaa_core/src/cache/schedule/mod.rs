@@ -53,7 +53,7 @@ impl CachedSemesterSchedule {
         }
         Ok(value)
     }
-    pub(super) fn is_valid(&self) -> bool {
+    pub(crate) fn is_valid(&self) -> bool {
         if self.term_code.trim().is_empty()
             || self.term_code.len() > 1024
             || self.fetched_at < 0

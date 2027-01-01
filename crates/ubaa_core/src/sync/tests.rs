@@ -213,3 +213,105 @@ fn 缺值不当作重置且解压和传输均有限额() {
         Err(CacheError::Capacity)
     );
 }
+
+#[test]
+fn 私密偏好与秘密分域且秘密只记录存在标记() {
+    use SyncDomain::{PrivatePreferences as private, SecretsVault as secrets};
+    let (_root, s) = fixture();
+    s.set_kv(private, "mail_aliases", Some("[]".into()), 1)
+        .unwrap();
+    assert!(s.set_kv(private, "theme", None, 1).is_err());
+    assert!(
+        s.set_kv(secrets, "mail_password", Some("123".into()), 2)
+            .is_err()
+    );
+    s.record_secret_changed("mail_password", true, 2).unwrap();
+    let row = s.get_kv(secrets, "mail_password").unwrap().unwrap();
+    assert_eq!(row.value_json.as_deref(), Some("present"));
+    s.record_secret_changed("mail_password", true, 1).unwrap();
+    assert!(s.get_kv(secrets, "mail_password").unwrap().unwrap().version > row.version);
+    s.record_secret_changed("mail_password", false, 3).unwrap();
+    assert!(
+        s.get_kv(secrets, "mail_password")
+            .unwrap()
+            .unwrap()
+            .value_json
+            .is_none()
+    );
+    assert!(s.record_secret_changed("ai_api_key.bad", true, 4).is_err());
+}
+
+#[test]
+fn 换口令保留数据且拒绝篡改和越界参数() {
+    use crypto::*;
+    let (e, k) = create_vault("甲").unwrap();
+    assert_eq!(format!("{k:?}"), "RootVaultKey([REDACTED])");
+    let cached = RootVaultKey::from_base64(&k.to_base64()).unwrap();
+    let p = Uuid::new_v4();
+    let bytes = encrypt_payload(
+        &k,
+        KeyPurpose::Data,
+        e.vault_id,
+        e.key_id,
+        "ai_history",
+        p,
+        "chunk",
+        b"test",
+    )
+    .unwrap();
+    assert_eq!(&bytes[..4], b"UBAE");
+    assert!(unlock_vault(&e, "乙").is_err());
+    assert!(rewrap_vault_passphrase(&e, &RootVaultKey::from_bytes([0; 32]), "乙").is_err());
+    let mut next = rewrap_vault_passphrase(&e, &cached, "乙").unwrap();
+    assert_eq!(next.version, 2);
+    let new = unlock_vault(&next, "乙").unwrap();
+    next.version += 1;
+    assert!(unlock_vault(&next, "乙").is_err());
+    next.kdf.memory_kib = u32::MAX;
+    assert!(unlock_vault(&next, "乙").is_err());
+    let open = |b: &[u8], purpose, domain: &str, pub_id, tag: &str, max| {
+        decrypt_payload(&new, purpose, e.vault_id, domain, pub_id, tag, b, max)
+    };
+    let data = KeyPurpose::Data;
+    assert_eq!(
+        open(&bytes, data, "ai_history", p, "chunk", 4).unwrap(),
+        b"test"
+    );
+    assert!(open(&bytes, data, "ai_history", p, "chunk", 3).is_err());
+    assert!(open(&bytes, KeyPurpose::Secrets, "ai_history", p, "chunk", 4).is_err());
+    assert!(open(&bytes, data, "ai_memory", p, "chunk", 4).is_err());
+    assert!(open(&bytes, data, "ai_history", Uuid::new_v4(), "chunk", 4).is_err());
+    assert!(open(&bytes, data, "ai_history", p, "other", 4).is_err());
+    for i in [0, 4, 12, bytes.len() - 1] {
+        let mut bad = bytes.clone();
+        bad[i] ^= 1;
+        assert!(open(&bad, data, "ai_history", p, "chunk", 4).is_err());
+    }
+}
+
+#[test]
+fn 非法密钥与跨库文件拒绝解密() {
+    use crypto::*;
+    let vault = Uuid::new_v4();
+    let dev = Uuid::new_v4();
+    let rvk = RootVaultKey::from_bytes([1; 32]);
+    let data = KeyPurpose::Data;
+    let bytes = encrypt_payload(
+        &rvk,
+        data,
+        vault,
+        Uuid::new_v4(),
+        "ai_memory",
+        dev,
+        "m",
+        b"ok",
+    )
+    .unwrap();
+    let wrong = RootVaultKey::from_bytes([2; 32]);
+    for (key, id) in [(&wrong, vault), (&rvk, Uuid::new_v4())] {
+        assert!(decrypt_payload(key, data, id, "ai_memory", dev, "m", &bytes, 2).is_err());
+    }
+    assert!(RootVaultKey::from_base64("AAAA").is_err());
+    let code = generate_recovery_passphrase();
+    assert_eq!(code.split('-').map(str::len).collect::<Vec<_>>(), [4; 6]);
+}

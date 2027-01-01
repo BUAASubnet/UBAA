@@ -1,6 +1,8 @@
 //! 每次操作在同一事务内检查账号状态，跨连接也能及时看到退出与清理。
 mod entries;
 mod publish;
+mod secrets;
+mod vault;
 use super::{FolderCursor, SyncDomain, SyncDomainSummary, SyncStatus};
 use crate::{
     cache::{CacheError, CacheResult},
@@ -9,6 +11,7 @@ use crate::{
 };
 use SyncDomain::Preferences as PREF;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, params};
+pub use secrets::SecretsApplyToken;
 use std::{
     path::Path,
     sync::{Arc, Mutex},
@@ -19,7 +22,7 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct SyncStore {
     db: Arc<Mutex<Connection>>,
-    pub(crate) preference_job: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) sync_job: Arc<tokio::sync::Mutex<()>>,
     alias: Arc<str>,
     guard: Option<AccountFence>,
 }
@@ -96,7 +99,7 @@ impl SyncStore {
         }
         let store = Self {
             db: Arc::new(Mutex::new(db)),
-            preference_job: Arc::default(),
+            sync_job: Arc::default(),
             alias: alias.into(),
             guard: None,
         };
@@ -272,30 +275,30 @@ impl SyncStore {
 }
 
 impl SyncStore {
-    pub(crate) fn touch_preferences(&self, now: i64) -> CacheResult<()> {
+    pub(crate) fn touch_domain(&self, domain: SyncDomain, now: i64) -> CacheResult<()> {
         self.access(true, true, |tx| {
             tx.execute(
                 "UPDATE sync_domains SET last_synced_at=?2 WHERE domain=?1",
-                params![PREF.slug(), now],
+                params![domain.slug(), now],
             )?;
             Ok(())
         })
     }
-    pub(crate) fn forget_folder(&self) -> CacheResult<()> {
+    pub(crate) fn forget_folder(&self, domain: SyncDomain) -> CacheResult<()> {
         self.access(true, true, |tx| {
             tx.execute(
                 "UPDATE sync_domains SET folder_docid=NULL,last_dir_rev=NULL,own_docid=NULL,own_rev=NULL,stray_count=0 WHERE domain=?1",
-                [PREF.slug()],
+                [domain.slug()],
             )?;
-            tx.execute("DELETE FROM sync_remote_cursors WHERE domain=?1", [PREF.slug()])?;
+            tx.execute("DELETE FROM sync_remote_cursors WHERE domain=?1", [domain.slug()])?;
             Ok(())
         })
     }
-    pub(crate) fn invalidate_directory_revision(&self) -> CacheResult<()> {
+    pub(crate) fn invalidate_directory_revision(&self, domain: SyncDomain) -> CacheResult<()> {
         self.access(true, true, |tx| {
             tx.execute(
                 "UPDATE sync_domains SET last_dir_rev=NULL WHERE domain=?1",
-                [PREF.slug()],
+                [domain.slug()],
             )?;
             Ok(())
         })

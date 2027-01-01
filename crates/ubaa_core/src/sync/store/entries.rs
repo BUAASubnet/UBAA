@@ -61,19 +61,25 @@ pub(super) fn list(tx: &Transaction<'_>, domain: SyncDomain) -> CacheResult<Vec<
     Ok(q.query_map([domain.slug()], entry)?
         .collect::<rusqlite::Result<_>>()?)
 }
-fn put(
+pub(super) fn put(
     tx: &Transaction<'_>,
+    domain: SyncDomain,
     key: &str,
     value: Option<&Value>,
     version: SyncVersion,
     local: bool,
 ) -> CacheResult<()> {
+    let json = if domain == SyncDomain::SecretsVault {
+        value.map(|_| "present".to_owned())
+    } else {
+        value.map(Value::to_string)
+    };
     tx.execute(
         "INSERT OR REPLACE INTO sync_kv_entries(domain,key,value_json,updated_at,device_id,sequence,locally_modified) VALUES(?1,?2,?3,?4,?5,?6,?7)",
         params![
-            PREF.slug(),
+            domain.slug(),
             key,
-            value.map(Value::to_string),
+            json,
             version.updated_at,
             version.device_id.to_string(),
             i64::try_from(version.sequence).map_err(|_| CacheError::Capacity)?,
@@ -84,11 +90,12 @@ fn put(
 }
 fn local_write(
     tx: &Transaction<'_>,
+    domain: SyncDomain,
     key: &str,
     json: Option<String>,
     now: Option<i64>,
 ) -> CacheResult<()> {
-    let prev = get(tx, PREF, key)?;
+    let prev = get(tx, domain, key)?;
     if now.is_none() && prev.is_some() {
         return Ok(());
     }
@@ -96,7 +103,13 @@ fn local_write(
         .map(|text| serde_json::from_str::<Value>(&text))
         .transpose()
         .map_err(|_| CacheError::InvalidInput)?;
-    kv_sync::validate(key, value.as_ref())?;
+    if domain == SyncDomain::SecretsVault {
+        if !kv_sync::secret_key(key) {
+            return Err(CacheError::InvalidInput);
+        }
+    } else {
+        kv_sync::validate(domain, key, value.as_ref())?;
+    }
     let updated_at = now.map_or(0, |ms| {
         next_timestamp(ms, prev.as_ref().map_or(0, |v| v.version.updated_at))
     });
@@ -128,7 +141,7 @@ fn local_write(
             [PREF.slug()],
         )?;
     }
-    put(tx, key, value.as_ref(), version, true)
+    put(tx, domain, key, value.as_ref(), version, true)
 }
 pub(super) fn save_cursor(
     tx: &Transaction<'_>,
@@ -169,11 +182,28 @@ impl SyncStore {
         value_json: Option<String>,
         now_ms: i64,
     ) -> CacheResult<()> {
-        if domain != PREF {
+        if !matches!(
+            domain,
+            PREF | SyncDomain::PrivatePreferences | SyncDomain::ImportedSchedules
+        ) {
             return Err(CacheError::InvalidInput);
         }
         self.access(true, true, |tx| {
-            local_write(tx, key, value_json, Some(now_ms))
+            local_write(tx, domain, key, value_json, Some(now_ms))
+        })
+    }
+    /// 在系统安全存储修改成功后调用。相同存在状态也会生成新版本。
+    /// # Errors
+    /// 键名非法、账号失效或事务失败。
+    pub fn record_secret_changed(&self, key: &str, present: bool, now_ms: i64) -> CacheResult<()> {
+        self.access(true, true, |tx| {
+            local_write(
+                tx,
+                SyncDomain::SecretsVault,
+                key,
+                present.then(|| "true".into()),
+                Some(now_ms),
+            )
         })
     }
     /// # Errors
@@ -186,7 +216,7 @@ impl SyncStore {
         self.access(true, true, |tx| {
             if tx.execute("INSERT OR IGNORE INTO sync_legacy_imports(source,imported_at) VALUES('flutter_prefs_v1',?1)", [now_ms])? != 0 {
                 for (key, value) in entries {
-                    local_write(tx, &key, Some(value), None)?;
+                    local_write(tx, PREF,&key, Some(value), None)?;
                 }
             }
             Ok(())
@@ -202,7 +232,7 @@ impl SyncStore {
                 return Ok(());
             }
             for key in load()? {
-                local_write(tx, &key, Some("false".into()), None)?;
+                local_write(tx, PREF,&key, Some("false".into()), None)?;
             }
             Ok(())
         })
@@ -241,21 +271,31 @@ impl SyncStore {
         stray_count: u32,
         now_ms: i64,
     ) -> CacheResult<MergeOutcome> {
-        if domain != PREF {
+        if !matches!(
+            domain,
+            PREF | SyncDomain::PrivatePreferences | SyncDomain::ImportedSchedules
+        ) {
             return Err(CacheError::InvalidInput);
         }
-        self.merge_preferences_listing(remote_docs, folder_cursor, stray_count, now_ms, true)
+        self.merge_listing(
+            domain,
+            remote_docs,
+            folder_cursor,
+            stray_count,
+            now_ms,
+            true,
+        )
     }
 
-    pub(crate) fn merge_preferences_listing(
+    pub(crate) fn merge_listing(
         &self,
+        domain: SyncDomain,
         remote_docs: Vec<(RemoteCursor, KvSyncDocument)>,
         folder_cursor: FolderCursor,
         stray_count: u32,
         now_ms: i64,
         retain_own: bool,
     ) -> CacheResult<MergeOutcome> {
-        let domain = PREF;
         self.access(true, true, |tx| {
             let FolderCursor { docid, dir_rev } = folder_cursor;
             if !retain_own {
@@ -291,7 +331,7 @@ impl SyncStore {
                         continue;
                     }
                 }
-                put(tx, &key, value.as_ref(), *version, false)?;
+                put(tx, domain, &key, value.as_ref(), *version, false)?;
                 changed_count += 1;
             }
             tx.execute(

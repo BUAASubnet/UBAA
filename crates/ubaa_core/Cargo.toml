@@ -19,6 +19,7 @@ schemars = { workspace = true, optional = true, features = ["chrono04", "uuid1"]
 async-trait.workspace = true
 futures-util.workspace = true
 aes.workspace = true
+argon2.workspace = true
 base64.workspace = true
 cipher.workspace = true
 chrono.workspace = true
@@ -63,6 +64,7 @@ url.workspace = true
 utf7-imap.workspace = true
 rusqlite.workspace = true
 aes-gcm.workspace = true
+hkdf.workspace = true
 hmac.workspace = true
 sha2.workspace = true
 zeroize = { workspace = true, features = ["serde"] }

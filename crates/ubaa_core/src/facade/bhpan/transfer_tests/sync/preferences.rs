@@ -321,3 +321,5 @@ async fn 意外版本保留待核对记录直到显式覆盖且每次只下载�
     }
     f.finish();
 }
+
+mod encrypted;

@@ -48,11 +48,21 @@ impl SyncStore {
         if domain != PREF {
             return Err(CacheError::InvalidInput);
         }
+        self.prepare_state(domain, now_ms, false, None, KvSyncDocument::encode)
+    }
+    pub(crate) fn prepare_state(
+        &self,
+        domain: SyncDomain,
+        now_ms: i64,
+        republish: bool,
+        listed_base: Option<&Option<(String, String)>>,
+        encode: impl FnOnce(&KvSyncDocument) -> CacheResult<Vec<u8>>,
+    ) -> CacheResult<Option<PreparedKvPublish>> {
         self.access(true, true, |tx| {
             if pending(tx, domain)?.is_some() {
                 return Err(CacheError::Busy);
             }
-            if entries::pending_count(tx, domain)? == 0 {
+            if !republish && entries::pending_count(tx, domain)? == 0 {
                 return Ok(None);
             }
             let theme = entries::theme_enabled(tx)?;
@@ -75,16 +85,26 @@ impl SyncStore {
                 document.entries.insert(
                     item.key,
                     KvSyncValue {
-                        value: item.value_json.as_deref().map(serde_json::from_str).transpose().map_err(|_| CacheError::Corrupt)?,
+                        value: if domain == SyncDomain::SecretsVault {
+                            item.value_json.map(serde_json::Value::String)
+                        } else {
+                            item.value_json.as_deref().map(serde_json::from_str).transpose().map_err(|_| CacheError::Corrupt)?
+                        },
                         updated_at,
                         device_id,
                         sequence,
                     },
                 );
             }
-            let bytes = document.encode()?;
+            let bytes = encode(&document)?;
             let sha256: [u8; 32] = Sha256::digest(&bytes).into();
-            let (docid, rev): (Option<String>, Option<String>) = tx.query_row("SELECT own_docid,own_rev FROM sync_domains WHERE domain=?1", [domain.slug()], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let (docid, rev): (Option<String>, Option<String>) = match listed_base {
+                Some(base) => base.clone().unzip(),
+                None => tx.query_row(
+                    "SELECT own_docid,own_rev FROM sync_domains WHERE domain=?1",
+                    [domain.slug()], |r| Ok((r.get(0)?, r.get(1)?)),
+                )?,
+            };
             tx.execute(
                 "INSERT INTO sync_pending(domain,attempt,target_docid,base_rev,payload_sha256,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
                 params![domain.slug(), serde_json::to_string(&attempt).map_err(|_| CacheError::Corrupt)?, docid, rev, sha256, now_ms],
@@ -140,12 +160,17 @@ impl SyncStore {
                 rev: rev.into(),
                 sha256: Some(sha256.into()),
             };
-            entries::save_cursor(tx, domain, &cursor)?;
+            // 秘密文件可能包含宿主还未保存的合并值，其游标随应用令牌提交。
+            if domain == SyncDomain::SecretsVault {
+                tx.execute("UPDATE sync_domains SET last_dir_rev=NULL WHERE domain=?1", [domain.slug()])?;
+            } else {
+                entries::save_cursor(tx, domain, &cursor)?;
+                tx.execute("UPDATE sync_domains SET last_synced_at=?2 WHERE domain=?1", params![domain.slug(), now_ms])?;
+            }
             let mut update = tx.prepare("UPDATE sync_kv_entries SET locally_modified=0 WHERE domain=?1 AND key=?2 AND updated_at=?3 AND device_id=?4 AND sequence=?5")?;
             for (key, v) in published_versions {
                 update.execute(params![domain.slug(), key, v.updated_at, v.device_id.to_string(), i64::try_from(v.sequence).map_err(|_| CacheError::Corrupt)?])?;
             }
-            tx.execute("UPDATE sync_domains SET last_synced_at=?2 WHERE domain=?1", params![domain.slug(), now_ms])?;
             tx.execute("DELETE FROM sync_pending WHERE domain=?1", [domain.slug()])?;
             Ok(())
         })

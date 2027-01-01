@@ -110,7 +110,34 @@ pub(crate) fn judge_parts(key: &str) -> Option<(&str, &str)> {
                 .all(|v| !v.trim().is_empty() && v.len() <= 1024)
         })
 }
-pub(super) fn validate(key: &str, value: Option<&Value>) -> CacheResult<()> {
+pub(crate) fn secret_key(key: &str) -> bool {
+    key == "mail_password"
+        || key.strip_prefix("ai_api_key.").is_some_and(|id| {
+            Uuid::parse_str(id)
+                .is_ok_and(|v| !v.is_nil() && (v.to_string() == id || v.simple().to_string() == id))
+        })
+}
+pub(super) fn validate(domain: SyncDomain, key: &str, value: Option<&Value>) -> CacheResult<()> {
+    match domain {
+        SyncDomain::Preferences
+            if !matches!(key, "cgyy_defaults" | "mail_aliases")
+                && !key.starts_with("schedule.") => {}
+        SyncDomain::PrivatePreferences if matches!(key, "cgyy_defaults" | "mail_aliases") => {}
+        SyncDomain::ImportedSchedules
+            if let Some(term) = key.strip_prefix("schedule.")
+                && !term.trim().is_empty()
+                && term.len() <= 1024 =>
+        {
+            if let Some(v) = value {
+                let schedule: crate::cache::CachedSemesterSchedule =
+                    serde_json::from_value(v.clone()).map_err(|_| CacheError::InvalidInput)?;
+                if !schedule.is_valid() || schedule.term_code != term {
+                    return Err(CacheError::InvalidInput);
+                }
+            }
+        }
+        _ => return Err(CacheError::InvalidInput),
+    }
     if key.trim() != key
         || key.is_empty()
         || key.len() > 2080
@@ -135,7 +162,12 @@ impl KvSyncDocument {
     }
     pub(super) fn validate(&self, domain: SyncDomain, publisher: Uuid) -> CacheResult<()> {
         if self.schema != 1
-            || domain != SyncDomain::Preferences
+            || !matches!(
+                domain,
+                SyncDomain::Preferences
+                    | SyncDomain::PrivatePreferences
+                    | SyncDomain::ImportedSchedules
+            )
             || self.domain != domain.slug()
             || publisher.is_nil()
             || publisher != self.publisher
@@ -151,7 +183,7 @@ impl KvSyncDocument {
             {
                 return Err(CacheError::Corrupt);
             }
-            validate(key, v.value.as_ref()).map_err(|_| CacheError::Corrupt)?;
+            validate(domain, key, v.value.as_ref()).map_err(|_| CacheError::Corrupt)?;
         }
         Ok(())
     }
@@ -172,6 +204,9 @@ impl KvSyncDocument {
     /// # Errors
     /// 文件过大、损坏或与文件名对应的发布设备不符时拒绝整份文档。
     pub fn decode(bytes: &[u8], domain: SyncDomain, publisher: Uuid) -> CacheResult<Self> {
+        if domain != SyncDomain::Preferences {
+            return Err(CacheError::InvalidInput);
+        }
         if bytes.len() >= MAX_SYNC_MEMORY_BYTES {
             return Err(CacheError::Capacity);
         }

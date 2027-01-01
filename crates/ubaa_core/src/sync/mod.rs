@@ -1,5 +1,6 @@
 //! 多设备同步共用的版本、游标、事件和云盘传输。
 pub mod codec;
+pub mod crypto;
 pub mod remote;
 mod types;
 pub use crate::agenda::sync::AgendaSyncAction;
@@ -12,4 +13,4 @@ mod store;
 #[cfg(test)]
 mod tests;
 pub use kv_sync::{KvSyncDocument, KvSyncValue, MergeOutcome, PreparedKvPublish, SyncKvEntry};
-pub use store::SyncStore;
+pub use store::{SecretsApplyToken, SyncStore};
