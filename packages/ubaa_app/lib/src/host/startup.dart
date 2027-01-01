@@ -54,14 +54,11 @@ extension _BackendStartup on _UbaaAppHostState {
       stage = DiagnosticInitializationStage.backendInstall;
       _installBridge(
         adapter,
-        createSession: () => AppSession(
-          telemetry: _recorder,
-          diagnostics: _diagnostics,
+        createSession: () => _createSession(
+          adapter,
           configDir: _usesSyntheticBackend
               ? 'synthetic'
               : defaultConfigDirectory(),
-          bridge: adapter,
-          localAccountStore: _accounts,
           appService: appService,
         ),
         appService: appService == null

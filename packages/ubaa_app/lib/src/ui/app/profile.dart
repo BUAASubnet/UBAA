@@ -9,6 +9,7 @@ import 'package:ubaa_app/src/ui/theme.dart';
 import '../common/section.dart';
 import '../features/cloud_sync/format.dart' show CloudSyncSettingsTile;
 import '../features/cloud_sync/scope.dart' show CloudSyncScope;
+import '../settings/notifications_page.dart' show NotificationsSettingsPage;
 import 'app_service/settings.dart' show AppServiceControls, AppServiceSettings;
 import 'account/account_scope.dart' show AccountScopeScope;
 import 'cache_settings.dart' show CacheSettings;
@@ -34,6 +35,7 @@ class ProfileView extends StatelessWidget {
     this.cloudSync,
     this.bhpanService,
     this.onOpenBhpanFolder,
+    this.notifications,
   });
 
   final bool settingsOnly, dataOnly;
@@ -46,6 +48,7 @@ class ProfileView extends StatelessWidget {
   final CloudSyncService? cloudSync;
   final BhpanService? bhpanService;
   final VoidCallback? onOpenBhpanFolder;
+  final NotificationAccess? notifications;
 
   /// 构建接入应用服务时由宿主提供；为 null 时不显示隐私与统计条目。
   final AppServiceControls? appService;
@@ -148,6 +151,41 @@ class ProfileView extends StatelessWidget {
         if (AccountScopeScope.maybeOf(context) case final controls?) ...[
           const UiSectionTitle('校区设置'),
           CampusSettings(controls: controls),
+          const SizedBox(height: 16),
+        ],
+        if (notifications case final notify?) ...[
+          const UiSectionTitle('通知与提醒'),
+          Card(
+            child: ValueListenableBuilder<NotificationState>(
+              valueListenable: notify.state,
+              builder: (context, state, _) => ListTile(
+                key: const ValueKey('settings-notifications'),
+                leading: const Icon(Icons.notifications_outlined),
+                title: const Text('通知与提醒'),
+                subtitle: Text(
+                  state.ephemeralDisabled
+                      ? '临时模式下已停用通知'
+                      : state.capabilityProbeFailed
+                      ? '通知能力探测失败，请稍后重试'
+                      : !state.supportedOnPlatform
+                      ? '当前桌面平台暂不支持'
+                      : state.settings.enabled
+                      ? (state.capabilities.supportsBackgroundPoll
+                            ? '已开启 · 本地定时与后台提醒'
+                            : '已开启 · 本地定时提醒')
+                      : '课前、考试、待办截止与校园动态提醒',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => unawaited(
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => NotificationsSettingsPage(access: notify),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
           const SizedBox(height: 16),
         ],
         if ((cloudSync ?? CloudSyncScope.maybeOf(context))

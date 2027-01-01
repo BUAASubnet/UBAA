@@ -8,6 +8,7 @@ import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';
 import 'agenda/live_agenda_backend.dart';
+import 'agenda/school.dart' show toAgendaQuery;
 import 'bridge_adapter.dart';
 import 'cloud_sync/live_cloud_sync_backend.dart';
 import 'features/bhpan_cloud_print.dart';
@@ -565,6 +566,22 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
     ConnectionMode? route,
   }) =>
       _client.projectLocalReminders(agenda: agenda, query: query, route: route);
+  @override
+  Future<List<BridgeLocalReminderItem>> projectAccountLocalReminders({
+    required AgendaQuery query,
+    ConnectionMode? route,
+  }) async {
+    final store = _agendaBackend?.openStore;
+    if (store == null) {
+      throw const AgendaException(AgendaFailure.unavailable);
+    }
+    return _client.projectLocalReminders(
+      agenda: store,
+      query: toAgendaQuery(query),
+      route: route,
+    );
+  }
+
   @override
   Future<BootstrapData> activateEphemeralAccount({
     required String accountId,

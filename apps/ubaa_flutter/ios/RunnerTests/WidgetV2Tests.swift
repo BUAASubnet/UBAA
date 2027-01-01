@@ -208,9 +208,9 @@ final class WidgetV2Tests: XCTestCase {
 
     func testColdLaunchRetainsOnlyLatestUntilDartTakesAndWarmLaunchIsImmediate() throws {
         let first = try XCTUnwrap(URL(string: "ubaa://widget/open?target=home"))
-        let latest = try XCTUnwrap(URL(string: "ubaa://widget/open?target=agendaTodo"))
+        let latest = try XCTUnwrap(URL(string: "ubaa://open?target=mail"))
         let invalid = try XCTUnwrap(URL(string: "ubaa://widget/opened?target=home"))
-        let inbox = WidgetLaunchInbox()
+        let inbox = AppLaunchInbox()
         var pushed: [String] = []
         inbox.receive(first)
         inbox.connect { pushed.append($0) }

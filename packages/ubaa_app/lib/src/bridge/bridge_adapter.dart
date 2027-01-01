@@ -306,6 +306,10 @@ abstract interface class BridgeSessionClient {
     required BridgeAgendaQuery query,
     ConnectionMode? route,
   });
+  Future<List<BridgeLocalReminderItem>> projectAccountLocalReminders({
+    required AgendaQuery query,
+    ConnectionMode? route,
+  });
   Future<BootstrapData> activateEphemeralAccount({
     required String accountId,
     required String expectedIdentity,

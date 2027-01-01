@@ -1200,12 +1200,26 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     baseline: baseline,
     notice: gradeNotices[baseline.termCode],
   );
+  List<BridgeLocalReminderItem> localReminders = const [];
+  Future<List<BridgeLocalReminderItem>> Function(
+    AgendaQuery query,
+    ConnectionMode? route,
+  )?
+  onProjectLocalReminders;
+
   @override
   Future<List<BridgeLocalReminderItem>> projectLocalReminders({
     required BridgeAgendaStore agenda,
     required BridgeAgendaQuery query,
     ConnectionMode? route,
-  }) async => const [];
+  }) async => localReminders;
+  @override
+  Future<List<BridgeLocalReminderItem>> projectAccountLocalReminders({
+    required AgendaQuery query,
+    ConnectionMode? route,
+  }) async => onProjectLocalReminders != null
+      ? onProjectLocalReminders!(query, route)
+      : localReminders;
   @override
   Future<BootstrapData> activateEphemeralAccount({
     required String accountId,

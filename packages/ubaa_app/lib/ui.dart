@@ -34,3 +34,4 @@ export 'src/ui/app/account/account_scope.dart';
 export 'src/ui/shared/feature_catalog.dart' show UiDestination;
 
 export 'src/ui/shared/place_memory.dart' show UiPlaceKeys;
+export 'src/ui/settings/notifications_page.dart' show NotificationsSettingsPage;

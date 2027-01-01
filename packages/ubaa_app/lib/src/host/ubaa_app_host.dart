@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/app_service_host.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/platform.dart' as platform show openExternalUrl;
+import 'package:ubaa_bindings/ubaa_bindings.dart' show BridgeAppService;
 
 import 'coordinators/app_service_popups.dart';
 import 'coordinators/app_service_sync.dart';
@@ -178,7 +179,8 @@ class UbaaAppHost extends StatefulWidget {
     this.onGradeCheckComplete,
     this.scheduleWidgetGateway,
     this.systemCalendarGateway,
-    this.widgetLaunchChannel,
+    this.notificationGateway,
+    this.appLaunchChannel,
     this.urlOpener,
     this.navigatorKey,
     this.splashShownAt,
@@ -212,7 +214,8 @@ class UbaaAppHost extends StatefulWidget {
   final void Function(bool persisted)? onGradeCheckComplete;
   final ScheduleWidgetGateway? scheduleWidgetGateway;
   final SystemCalendarGateway? systemCalendarGateway;
-  final WidgetLaunchChannel? widgetLaunchChannel;
+  final NotificationGateway? notificationGateway;
+  final AppLaunchChannel? appLaunchChannel;
   final GlobalKey<NavigatorState>? navigatorKey;
   final Future<bool> Function(Uri url)? urlOpener;
   final DateTime? splashShownAt;

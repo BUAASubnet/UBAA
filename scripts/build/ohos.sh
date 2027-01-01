@@ -36,13 +36,25 @@ if [[ "${UBAA_OHOS_NO_CODESIGN:-0}" == "1" && "$artifact" == app ]]; then
 fi
 
 temp_files=()
+agent_reminder_manifest=""
+agent_reminder_backup=""
+restore_agent_reminder_manifest() {
+  if [[ -n "$agent_reminder_backup" && -f "$agent_reminder_backup" ]]; then
+    cp -- "$agent_reminder_backup" "$agent_reminder_manifest" || true
+    rm -f -- "$agent_reminder_backup"
+    agent_reminder_backup=""
+  fi
+}
 cleanup() {
   local file
+  restore_agent_reminder_manifest
   for file in "${temp_files[@]+"${temp_files[@]}"}"; do
     rm -f -- "$file"
   done
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 verify_ohos_hap() {
   local hap_path=$1
@@ -82,6 +94,28 @@ if [[ ! -d "$app_root/ohos" ]]; then
   exit 1
 fi
 
+# 只有签名 Profile 已开通代理提醒时才显式启用，构建结束或被中断时恢复原始清单。
+if [[ "${UBAA_OHOS_ENABLE_AGENT_REMINDER:-}" == true ]]; then
+  agent_reminder_manifest="$app_root/ohos/entry/src/main/module.json5"
+  backup=$(mktemp)
+  temp_files+=("$backup")
+  cp -- "$agent_reminder_manifest" "$backup"
+  agent_reminder_backup=$backup
+  python3 - "$agent_reminder_manifest" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+profile = json.loads(path.read_text(encoding="utf-8"))
+permissions = profile["module"].setdefault("requestPermissions", [])
+permission = "ohos.permission.PUBLISH_AGENT_REMINDER"
+if not any(isinstance(entry, dict) and entry.get("name") == permission for entry in permissions):
+    permissions.append({"name": permission})
+path.write_text(json.dumps(profile, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PY
+fi
+
 (
   cd "$app_root"
   build_args=(--"$mode" --target-platform ohos-arm64)
@@ -100,6 +134,7 @@ fi
   fi
   "${flutter_command[@]}" build "$artifact" "${build_args[@]}"
 )
+restore_agent_reminder_manifest
 
 # OHOS fork 会移动 buildinfo 模板；从本次配置恢复，保留本地的渲染选项。
 buildinfo=apps/ubaa_ohos/ohos/entry/src/main/resources/base/profile/buildinfo.json5

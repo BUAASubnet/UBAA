@@ -7,6 +7,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   late final _accounts = widget.localAccountStore;
   late ScheduleWidgetGateway? _widgets;
   late SystemCalendarGateway? _calendar;
+  NotificationGateway? _notifications;
 
   late final _preferences =
       widget.preferenceValues ??
@@ -48,8 +49,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   Future<AppBootstrapBackend?> Function()? _retryOpen;
   HostLoginPresenter? _login;
   HostAppServicePopups? _popups;
-  late final _launch =
-      widget.widgetLaunchChannel ?? platformWidgetLaunchChannel();
+  late final _launch = widget.appLaunchChannel ?? platformAppLaunchChannel();
   String? _pendingLaunch;
 
   String? _takePendingLaunch() {
@@ -128,12 +128,9 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
         final appService = backend.appServiceOverride;
         _installBridge(
           backend,
-          createSession: () => AppSession(
-            telemetry: _recorder,
-            diagnostics: _diagnostics,
+          createSession: () => _createSession(
+            backend,
             configDir: backend.configDirOverride ?? defaultConfigDirectory(),
-            bridge: backend,
-            localAccountStore: _accounts,
             appService: appService,
           ),
           appService: appService == null
@@ -147,6 +144,20 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       unawaited(_openBackend());
     }
   }
+
+  AppSession _createSession(
+    BridgeAdapter bridge, {
+    required String configDir,
+    BridgeAppService? appService,
+  }) => AppSession(
+    telemetry: _recorder,
+    diagnostics: _diagnostics,
+    configDir: configDir,
+    bridge: bridge,
+    localAccountStore: _accounts,
+    cleanupNotifications: _cleanupNotifications,
+    appService: appService,
+  );
 
   void _installPreferenceStores() {
     _appearance.attach(
@@ -186,25 +197,27 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _calendar =
         widget.systemCalendarGateway ??
         (_usesSyntheticBackend ? null : platformSystemCalendarGateway());
+    _notifications =
+        widget.notificationGateway ??
+        (_usesSyntheticBackend ? null : platformNotificationGateway());
     _readySession?.phase.removeListener(_onPhase);
     if (_readySession case final prior?) unawaited(prior.dispose());
     _readySession = createSession != null
         ? createSession()
-        : AppSession(
-            telemetry: _recorder,
-            diagnostics: _diagnostics,
+        : _createSession(
+            adapter,
             configDir: _usesSyntheticBackend
                 ? 'synthetic'
                 : defaultConfigDirectory(),
-            bridge: adapter,
-            localAccountStore: _accounts,
           );
     _session.clearPlatformState = (clearData) async {
       await Future.wait([
         if (_widgets case final gateway?)
           gateway.begin(null).then<void>((_) {}),
-        if (clearData && _calendar != null)
-          SystemCalendarSyncEngine(_calendar!).clearManagedCalendars(),
+        if (_calendar case final calendar?)
+          clearData
+              ? SystemCalendarSyncEngine(calendar).clearManagedCalendars()
+              : _clearFallbackCalendarReminders(calendar),
         if (clearData && _session.authenticated == null)
           DevicePreferences(values: _preferences).clearMirror(),
         widget.media.webView.clearAllData(),
@@ -242,6 +255,30 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
         },
       ),
     );
+  }
+
+  Future<void> _cleanupNotifications(String accountId) async {
+    if (_notifications case final gateway?) {
+      await gateway.cancelAll();
+    }
+  }
+
+  Future<void> _clearFallbackCalendarReminders(
+    SystemCalendarGateway calendar,
+  ) async {
+    if (_accounts?.ephemeral == true) return;
+    final gateway = _notifications;
+    if (gateway == null) return;
+    final NotificationCapabilities capabilities;
+    try {
+      capabilities = await gateway.getCapabilities();
+    } on Object {
+      return;
+    }
+    if (!capabilities.needsCalendarKitFallback) return;
+    await SystemCalendarSyncEngine(
+      calendar,
+    ).clearManagedEventReminders(now: clock.now());
   }
 
   void _recordFeatureOpened(String feature) => _recorder.opened(feature);

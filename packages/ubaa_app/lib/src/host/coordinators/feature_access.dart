@@ -14,6 +14,7 @@ import '../session_home_projection.dart' show homeCoreSlots;
 import '../spoc_files.dart';
 import 'agenda_access_coordinator.dart';
 import 'grades_access_coordinator.dart';
+import 'notifications.dart';
 import 'schedule_imports.dart';
 import 'system_calendar.dart';
 
@@ -48,15 +49,18 @@ final class HostFeatureAccess {
     required this.onTaskLogin,
     required HostFeatureInputs Function() inputs,
     SystemCalendarGateway? systemCalendarGateway,
+    NotificationGateway? notificationGateway,
   }) : _session = session,
        _bindings = bindings,
        _auth = session.current,
        _inputs = inputs,
        _systemCalendarGateway = systemCalendarGateway,
+       _notificationGateway = notificationGateway,
        _grades = HostGradesAccess(session.current) {
+    // 立即挂载通知与系统日历监听，保持防双响与自动重排同步。
+    _notifications;
     if (_systemCalendarGateway != null) {
-      // 立即挂载监听，确保在首页刷新课表时也能触发后台自动同步。
-      _systemCalendar;
+      _notifications.attachCalendarState(_systemCalendar.stateListenable);
     }
   }
 
@@ -66,6 +70,7 @@ final class HostFeatureAccess {
   final AuthenticatedSession _auth;
   final HostFeatureInputs Function() _inputs;
   final SystemCalendarGateway? _systemCalendarGateway;
+  final NotificationGateway? _notificationGateway;
   final HostGradesAccess _grades;
   bool _disposed = false;
   late final HostAgendaAccess _agenda = HostAgendaAccess(
@@ -76,12 +81,21 @@ final class HostFeatureAccess {
     reminder: () => widgetReminder.value.settings,
     reminderListenable: widgetReminder,
   );
+  late final NotificationCoordinator _notifications = NotificationCoordinator(
+    session: _session,
+    gateway: _notificationGateway,
+    agendaLiveState: _agenda.liveState,
+    ygdkReminder: widgetReminder,
+    setYgdkReminderEnabled: setYgdkReminderEnabled,
+    isDisposed: () => _disposed,
+  );
   late final SystemCalendarSyncCoordinator _systemCalendar =
       SystemCalendarSyncCoordinator(
         session: _session,
         gateway: _systemCalendarGateway,
         agendaLiveState: _agenda.liveState,
         reminder: widgetReminder,
+        reminderPolicy: _notifications.calendarReminderPolicy,
         isDisposed: () => _disposed,
       );
 
@@ -98,14 +112,32 @@ final class HostFeatureAccess {
 
   void onAppResumed() {
     unawaited(_systemCalendar.onAppResumed());
+    unawaited(_notifications.onAppResumed());
   }
 
   void dispose() {
     _disposed = true;
     _systemCalendar.dispose();
+    _notifications.dispose();
     _agenda.dispose();
     widgetReminder.dispose();
     scheduleImports.dispose();
+  }
+
+  NotificationAccess get notificationAccess => _notifications.access;
+
+  Future<void> setYgdkReminderEnabled(bool enabled) async {
+    if (_disposed || !_auth.isActive) return;
+    final current = widgetReminder.value.owner == _auth.account.id
+        ? widgetReminder.value.settings
+        : await _auth.accounts.readReminder();
+    final next = current.copyWith(enabled: enabled, manualEnabled: enabled);
+    await _auth.guard(
+      () => _auth.trackWrite(_auth.accounts.saveReminder(next)),
+    );
+    if (!_disposed && _auth.isActive) {
+      publishYgdkReminder(next);
+    }
   }
 
   AgendaAccess get agendaAccess => _agenda.access;

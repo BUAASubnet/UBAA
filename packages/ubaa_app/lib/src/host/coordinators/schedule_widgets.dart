@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/ubaa_app.dart';
@@ -12,7 +13,7 @@ final class ScheduleWidgetCoordinator {
   ScheduleWidgetCoordinator({
     required AppSession session,
     required ScheduleWidgetGateway? gateway,
-    required WidgetLaunchChannel? launch,
+    required AppLaunchChannel? launch,
     String? pendingLink,
     required GlobalKey<WidgetNavigationState> shellKey,
     required Listenable agendaRevision,
@@ -48,7 +49,7 @@ final class ScheduleWidgetCoordinator {
   final AppSession _session;
   final AuthenticatedSession _auth;
   final ScheduleWidgetGateway? _gateway;
-  final WidgetLaunchChannel? _launch;
+  final AppLaunchChannel? _launch;
   final GlobalKey<WidgetNavigationState> _shellKey;
   final bool Function() _isDisposed;
   final ValueListenable<({String? owner, YgdkReminderSettings settings})>
@@ -57,8 +58,28 @@ final class ScheduleWidgetCoordinator {
 
   bool _tookColdLink = false;
   String? _pendingLink;
+  int _lastLaunchGeneration = -1;
+  int? _minSessionGeneration;
+  String? _lastLaunchRaw;
+  DateTime? _lastLaunchAt;
   bool _publishing = false;
   bool _pendingPublish = false;
+
+  static const _duplicateTapWindow = Duration(seconds: 2);
+
+  Future<int> _readMinSessionGeneration() async {
+    final cached = _minSessionGeneration;
+    if (cached != null) return cached;
+    if (_auth.accounts.ephemeral) {
+      return _minSessionGeneration = 1;
+    }
+    try {
+      final loaded = await _auth.accounts.readNotificationGeneration();
+      return _minSessionGeneration = loaded;
+    } on Object {
+      return 1;
+    }
+  }
 
   bool get _active => !_isDisposed() && _auth.isActive;
   bool get needsHomeFrame =>
@@ -99,16 +120,29 @@ final class ScheduleWidgetCoordinator {
       return;
     }
     final owner = _auth.account.id;
-    final legacyOwner = _session.user.value?.username;
-    final target =
-        parseWidgetLaunch(raw, owner: owner) ??
-        (legacyOwner != null && legacyOwner.isNotEmpty
-            ? parseWidgetLaunch(raw, owner: legacyOwner)
-            : null);
+    final target = parseAppLaunch(raw, owner: owner);
     if (target == null) return;
-    _auth.store.telemetry?.opened('widget');
+    if (target.generation case final gen?) {
+      final minSessionGen = await _readMinSessionGeneration();
+      if (!_active) return;
+      // 拒绝退登前旧会话代次或严格落后的代次；同批不同提醒共享同一会话代次，允许正常打开。
+      if (gen < minSessionGen || gen < _lastLaunchGeneration) return;
+      final now = clock.now();
+      if (gen == _lastLaunchGeneration &&
+          raw == _lastLaunchRaw &&
+          _lastLaunchAt != null &&
+          now.difference(_lastLaunchAt!) < _duplicateTapWindow) {
+        return;
+      }
+      _lastLaunchGeneration = gen;
+      _lastLaunchRaw = raw;
+      _lastLaunchAt = now;
+    }
+    _auth.store.telemetry?.opened(
+      target.isWidgetLink ? 'widget' : 'notification',
+    );
     bool current() => _active;
-    await shell.openWidget(
+    await shell.openLaunch(
       target,
       (day) => _resolveWeek(day, current),
       current,

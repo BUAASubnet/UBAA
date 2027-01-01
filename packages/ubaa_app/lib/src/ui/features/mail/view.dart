@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../app/navigation/shell_utility.dart' show UtilityLaunchRequest;
 import '../../common/state_panel.dart';
 import '../../shared/feedback.dart' show UbaaFeedback;
 import '../../shared/loading.dart' show LoadingPlaceholder;
@@ -18,11 +20,13 @@ class MailFeatureView extends StatefulWidget {
     required this.access,
     this.scopeKey,
     this.connecting = false,
+    this.launchRequest,
   });
 
   final MailAccess? access;
   final Object? scopeKey;
   final bool connecting;
+  final ValueListenable<UtilityLaunchRequest?>? launchRequest;
 
   @override
   State<MailFeatureView> createState() => _MailFeatureViewState();
@@ -137,6 +141,7 @@ class _MailFeatureViewState extends State<MailFeatureView> {
       access: access,
       binding: binding,
       connecting: widget.connecting,
+      launchRequest: widget.launchRequest,
       onBindingUpdated: (status) => setState(() => _binding = status),
       onRebind: () => setState(() {
         _forceSetup = true;

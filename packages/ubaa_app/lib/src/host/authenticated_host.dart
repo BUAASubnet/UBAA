@@ -20,6 +20,7 @@ class AuthenticatedHost extends StatefulWidget {
     required this.navigator,
     this.gateway,
     this.systemCalendarGateway,
+    this.notificationGateway,
     required this.inputs,
     required this.login,
     required this.popups,
@@ -38,12 +39,13 @@ class AuthenticatedHost extends StatefulWidget {
   final Widget navigator;
   final ScheduleWidgetGateway? gateway;
   final SystemCalendarGateway? systemCalendarGateway;
+  final NotificationGateway? notificationGateway;
   final HostFeatureInputs inputs;
   final HostLoginPresenter login;
   final HostAppServicePopups popups;
   final UiAppearanceSettings appearance;
   final UiDestination initialDestination;
-  final ({WidgetLaunchChannel? channel, String? Function() takePending}) launch;
+  final ({AppLaunchChannel? channel, String? Function() takePending}) launch;
   final ValueChanged<String> onFeatureOpened;
   final ValueChanged<bool>? onGradeCheckComplete;
   final Listenable foregroundResumed;
@@ -128,6 +130,9 @@ class _AuthenticatedHostState extends State<AuthenticatedHost> {
       systemCalendarGateway: _auth.accounts.ephemeral
           ? null
           : widget.systemCalendarGateway,
+      notificationGateway: _auth.accounts.ephemeral
+          ? null
+          : widget.notificationGateway,
     );
     _widgets = ScheduleWidgetCoordinator(
       session: _session,
@@ -557,6 +562,11 @@ final class _HostShellAdapter implements UbaaShellHost {
   @override
   ValueChanged<YgdkReminderSettings?>? get publishYgdkReminder =>
       _features.publishYgdkReminder;
+  @override
+  ValueListenable<({String? owner, YgdkReminderSettings settings})>?
+  get ygdkReminderListenable => _features.widgetReminder;
+  @override
+  NotificationAccess? get notificationAccess => _features.notificationAccess;
   @override
   YgdkSubmitExecutor? get ygdkSubmit => _features.ygdkSubmit;
   @override

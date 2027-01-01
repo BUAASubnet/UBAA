@@ -11,6 +11,9 @@
 		D33172EECF9AC65000CDDCE1 /* ScheduleWidgetModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5C1D0100000000000000A1 /* ScheduleWidgetModels.swift */; };
 		D33172EECF9AC65000CDDCE2 /* ScheduleWidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5C1D0100000000000000A2 /* ScheduleWidgetStore.swift */; };
 		AB5C1D0100000000000000CA /* NotificationGrantStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5C1D0100000000000000C9 /* NotificationGrantStore.swift */; };
+		AB5C1D0200000000000000D5 /* NotificationsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5C1D0200000000000000D4 /* NotificationsPlugin.swift */; };
+		AB5C1D0200000000000000D3 /* NotificationPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5C1D0200000000000000D2 /* NotificationPresenter.swift */; };
+		AB5C1D0200000000000000D1 /* AppLaunchInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5C1D0200000000000000D0 /* AppLaunchInbox.swift */; };
 		D33172EECF9AC65000CDDCE4 /* ScheduleTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5C1D0100000000000000AF /* ScheduleTimeline.swift */; };
 		D33172EECF9AC65000CDDCE5 /* ScheduleTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5C1D0100000000000000AB /* ScheduleTheme.swift */; };
 		D33172EECF9AC65000CDDCE6 /* ScheduleTimelineProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5C1D0100000000000000A5 /* ScheduleTimelineProvider.swift */; };
@@ -116,6 +119,9 @@
 		AB5C1D0100000000000000A5 /* ScheduleTimelineProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleTimelineProvider.swift; sourceTree = "<group>"; };
 		AB5C1D0100000000000000A6 /* ScheduleWidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleWidgetViews.swift; sourceTree = "<group>"; };
 		AB5C1D0100000000000000C9 /* NotificationGrantStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationGrantStore.swift; sourceTree = "<group>"; };
+		AB5C1D0200000000000000D4 /* NotificationsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsPlugin.swift; sourceTree = "<group>"; };
+		AB5C1D0200000000000000D2 /* NotificationPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationPresenter.swift; sourceTree = "<group>"; };
+		AB5C1D0200000000000000D0 /* AppLaunchInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLaunchInbox.swift; sourceTree = "<group>"; };
 		AB5C1D0100000000000000AC /* WeekBumpIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekBumpIntent.swift; sourceTree = "<group>"; };
 		AB5C1D0100000000000000AD /* WeekScheduleWidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekScheduleWidgetViews.swift; sourceTree = "<group>"; };
 		AB5C1D0100000000000000AE /* ScheduleWidgetConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleWidgetConfiguration.swift; sourceTree = "<group>"; };
@@ -314,6 +320,9 @@
 				A39E86CE97624DDBAD4CBB5A /* AppUpdatePlugin.swift */,
 				AB5C1D0100000000000000A3 /* ScheduleWidgetPlugin.swift */,
 				AB5C1D0100000000000000C9 /* NotificationGrantStore.swift */,
+				AB5C1D0200000000000000D4 /* NotificationsPlugin.swift */,
+				AB5C1D0200000000000000D2 /* NotificationPresenter.swift */,
+				AB5C1D0200000000000000D0 /* AppLaunchInbox.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
@@ -641,6 +650,9 @@
 				AB5C1D0100000000000000B2 /* ScheduleWidgetModels.swift in Sources */,
 				AB5C1D0100000000000000B3 /* ScheduleWidgetStore.swift in Sources */,
 				AB5C1D0100000000000000CA /* NotificationGrantStore.swift in Sources */,
+				AB5C1D0200000000000000D5 /* NotificationsPlugin.swift in Sources */,
+				AB5C1D0200000000000000D3 /* NotificationPresenter.swift in Sources */,
+				AB5C1D0200000000000000D1 /* AppLaunchInbox.swift in Sources */,
 				AB5C1D0100000000000000F2 /* ScheduleTimeline.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,

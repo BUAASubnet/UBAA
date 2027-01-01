@@ -104,7 +104,7 @@ void main() {
 
   testWidgets('单一生命周期观察者完整转发后台挂起、桌面小组件发布与恢复链接读取回调', (tester) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    const launchChannel = MethodChannel('cn.edu.buaa.ubaa/widget-launch');
+    const launchChannel = MethodChannel('cn.edu.buaa.ubaa/app-launch');
     var widgetTakes = 0;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       launchChannel,
@@ -134,7 +134,7 @@ void main() {
         localAccountStore: accounts,
         preferenceValues: acceptedPrivacyPreferences(),
         scheduleWidgetGateway: gateway,
-        widgetLaunchChannel: WidgetLaunchChannel(),
+        appLaunchChannel: AppLaunchChannel(),
       ),
     );
     await accounts.settle(tester);

@@ -169,6 +169,7 @@ final class SystemCalendarEventDraft {
     required this.isAllDay,
     this.location,
     this.description,
+    this.reminderMinutes,
   });
 
   /// 16 位十六进制稳定标识，用于单向 diff 匹配。
@@ -179,6 +180,43 @@ final class SystemCalendarEventDraft {
   final bool isAllDay;
   final String? location;
   final String? description;
+
+  /// 系统日历事件提前提醒分钟数；为 null 表示不附加闹钟（防双响）。
+  final int? reminderMinutes;
+}
+
+/// 系统日历事件提醒策略：按来源返回提前提醒分钟数，或全部为 null 以避免双响。
+final class SystemCalendarReminderPolicy {
+  const SystemCalendarReminderPolicy({
+    this.scheduleExamMinutes,
+    this.agendaDdlMinutes,
+  });
+
+  static const none = SystemCalendarReminderPolicy();
+
+  final int? scheduleExamMinutes;
+  final int? agendaDdlMinutes;
+
+  bool get hasAnyReminder =>
+      scheduleExamMinutes != null || agendaDdlMinutes != null;
+
+  int? minutesFor(SystemCalendarSource source) => switch (source) {
+    SystemCalendarSource.schedule ||
+    SystemCalendarSource.exam => scheduleExamMinutes,
+    SystemCalendarSource.bykc ||
+    SystemCalendarSource.cgyy ||
+    SystemCalendarSource.coursework ||
+    SystemCalendarSource.personal => agendaDdlMinutes,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is SystemCalendarReminderPolicy &&
+      other.scheduleExamMinutes == scheduleExamMinutes &&
+      other.agendaDdlMinutes == agendaDdlMinutes;
+
+  @override
+  int get hashCode => Object.hash(scheduleExamMinutes, agendaDdlMinutes);
 }
 
 /// 系统日历中已存在的事件快照。
@@ -191,6 +229,7 @@ final class SystemCalendarExistingEvent {
     required this.isAllDay,
     this.location,
     this.description,
+    this.reminderMinutes,
   });
 
   final String eventId;
@@ -200,6 +239,7 @@ final class SystemCalendarExistingEvent {
   final bool isAllDay;
   final String? location;
   final String? description;
+  final int? reminderMinutes;
 }
 
 /// 平台系统日历写入抽象；桌面端不提供该网关。

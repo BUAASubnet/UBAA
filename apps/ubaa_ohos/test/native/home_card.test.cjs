@@ -533,7 +533,11 @@ test('系统定时回调和翻周事件会重新读取并推送卡片', async ()
 test('卡片链接只在应用内链接且未就绪时排队', () => {
   const launch = run(compile('HomeCardLaunch.ets'));
   launch.captureLaunch({parameters: {link: 'ubaa://widget/open?owner=a&target=home'}});
+  launch.captureLaunch({});
   assert.equal(launch.takeLaunch(), 'ubaa://widget/open?owner=a&target=home');
+  launch.captureLaunch({uri: 'ubaa://open?target=mail'});
+  launch.captureLaunch({parameters: {link: 'ubaa://opened?target=mail'}});
+  assert.equal(launch.takeLaunch(), 'ubaa://open?target=mail');
 
   launch.captureLaunch({parameters: {link: 'https://evil.example/'}});
   assert.equal(launch.takeLaunch(), null);

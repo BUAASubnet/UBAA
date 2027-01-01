@@ -292,14 +292,14 @@ void main() {
         'week': '6',
       },
     ).toString();
-    final target = parseWidgetLaunch(link, owner: owner);
-    expect(target, isNotNull);
-    expect(target!.target, 'schedule');
-    expect(target.navigation!.feature, FeatureId.schedule);
-    final schedule = target.navigation as OpenScheduleTarget;
+    final target = parseAppLaunch(link, owner: owner);
+    expect(target, isA<ScheduleAppLaunch>());
+    final scheduleLaunch = target as ScheduleAppLaunch;
+    expect(scheduleLaunch.navigation!.feature, FeatureId.schedule);
+    final schedule = scheduleLaunch.navigation!;
     expect(schedule.term, '合成学期 2026-1');
     expect(schedule.week, 6);
-    expect(parseWidgetLaunch(link, owner: '另一个账号'), isNull);
+    expect(parseAppLaunch(link, owner: '另一个账号'), isNull);
     for (final suffix in [
       'term=合成学期',
       'week=6',
@@ -310,7 +310,7 @@ void main() {
       'term=合成学期&week=6&date=2026-11-16',
     ]) {
       expect(
-        parseWidgetLaunch(
+        parseAppLaunch(
           'ubaa://widget/open?owner=${Uri.encodeQueryComponent(owner)}&target=schedule&$suffix',
           owner: owner,
         ),
@@ -329,8 +329,8 @@ void main() {
       'agenda&date=2026-11-16',
       'feature&feature=bykc&view=bykcChosenCourses',
     ]) {
-      expect(parseWidgetLaunch('$prefix$target', owner: owner), isNotNull);
-      expect(parseWidgetLaunch('$prefix$target', owner: '其他账号'), isNull);
+      expect(parseAppLaunch('$prefix$target', owner: owner), isNotNull);
+      expect(parseAppLaunch('$prefix$target', owner: '其他账号'), isNull);
     }
     for (final bad in [
       'schedule',
@@ -342,7 +342,7 @@ void main() {
       'feature&feature=judge&view=judgeDetail',
       'feature&feature=bykc&view=bykcDetail&courseId=${'甲' * 129}',
     ])
-      expect(parseWidgetLaunch('$prefix$bad', owner: owner), isNull);
+      expect(parseAppLaunch('$prefix$bad', owner: owner), isNull);
     const destinations = {
       AgendaFeature.bykc: (FeatureId.bykc, 'bykcChosenCourses'),
       AgendaFeature.spoc: (FeatureId.spoc, 'spocDetail'),
@@ -425,7 +425,7 @@ void main() {
         expect(today['rows'][0]['link'], '$prefix$suffix');
         expect(today['cardLink'], '${prefix}schedule&date=2026-11-16');
       }
-      expect(parseWidgetLaunch('$prefix$suffix', owner: owner), isNotNull);
+      expect(parseAppLaunch('$prefix$suffix', owner: owner), isNotNull);
     }
   });
   test('Unicode 显示上限、表段上限和 UTF-8 整体上限互相独立', () {
@@ -497,7 +497,7 @@ void main() {
       '&feature=spoc&assignmentId=%20%09',
     ]) {
       expect(
-        parseWidgetLaunch('$prefix$suffix', owner: owner),
+        parseAppLaunch('$prefix$suffix', owner: owner),
         isNull,
         reason: suffix,
       );

@@ -35,7 +35,7 @@ test('router JSON params survive a cold launch and are consumed once', () => {
   assert.equal(api.takeLaunch(), null);
 });
 
-test('a no-link card replaces an earlier pending launch', () => {
+test('无关或格式错误的 Want 保留待处理链接', () => {
   for (const want of [
     {}, { parameters: {} }, { parameters: { params: '{}' } },
     { parameters: { params: '{' } }, { parameters: { params: 'null' } },
@@ -47,7 +47,7 @@ test('a no-link card replaces an earlier pending launch', () => {
     const api = inbox();
     api.captureLaunch({ parameters: { link } });
     api.captureLaunch(want);
-    assert.equal(api.takeLaunch(), null);
+    assert.equal(api.takeLaunch(), link);
   }
 });
 
@@ -111,7 +111,7 @@ function pluginHarness() {
 }
 
 const schedule = 'cn.edu.buaa.ubaa/schedule-widgets';
-const launchChannel = 'cn.edu.buaa.ubaa/widget-launch';
+const launchChannel = 'cn.edu.buaa.ubaa/app-launch';
 
 test('schedule and launch handlers reject cross-channel methods without effects', async () => {
   const h = pluginHarness();
@@ -121,6 +121,10 @@ test('schedule and launch handlers reject cross-channel methods without effects'
   assert.deepEqual(await h.invoke(launchChannel, 'publish', { scope: 'scope', snapshot: {} }), { notImplemented: true });
   assert.deepEqual(h.calls, []);
   assert.deepEqual(await h.invoke(launchChannel, 'take'), { success: link });
+  const deepLink = 'ubaa://open?target=mail';
+  h.launch.captureLaunch({ parameters: { deepLink } });
+  assert.deepEqual(h.calls, [['launch', deepLink]]);
+  assert.deepEqual(await h.invoke(launchChannel, 'take'), { success: null });
 });
 
 test('begin and publish preserve their native arguments and report storage errors', async () => {

@@ -33,6 +33,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
                       controller: _session,
                       gateway: _widgets,
                       systemCalendarGateway: _calendar,
+                      notificationGateway: _notifications,
                       inputs: HostFeatureInputs(
                         media: widget.media,
                         agendaFileSaver: widget.agendaFileSaver,

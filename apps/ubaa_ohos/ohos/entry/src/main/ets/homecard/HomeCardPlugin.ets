@@ -80,7 +80,7 @@ export default class HomeCardPlugin implements FlutterPlugin, MethodCallHandler 
     this.schedule.setMethodCallHandler(this);
     this.launch = new MethodChannel(
       binding.getBinaryMessenger(),
-      'cn.edu.buaa.ubaa/widget-launch',
+      'cn.edu.buaa.ubaa/app-launch',
     );
     this.launch.setMethodCallHandler(new LaunchChannelHandler());
     attachLaunch((link: string) => {

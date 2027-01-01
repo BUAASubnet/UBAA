@@ -42,7 +42,7 @@ import '../features/grades/page.dart' show GradesPage;
 import '../features/home/shell_helpers.dart';
 import '../features/home/shortcuts.dart';
 import '../features/home/ygdk_schedule.dart';
-import '../features/libbook/page.dart' show LibbookPage;
+import '../features/libbook/page.dart' show LibbookPage, LibbookTab;
 import '../features/mail/access.dart' show MailAccess;
 import '../features/repair/access.dart' show RepairAccess;
 import '../features/schedule/page.dart' show SchedulePage;
@@ -189,6 +189,9 @@ abstract interface class UbaaShellHost {
   Future<YgdkReminderSettings> Function()? get loadYgdkReminder;
   Future<void> Function(YgdkReminderSettings)? get saveYgdkReminder;
   ValueChanged<YgdkReminderSettings?>? get publishYgdkReminder;
+  ValueListenable<({String? owner, YgdkReminderSettings settings})>?
+  get ygdkReminderListenable;
+  NotificationAccess? get notificationAccess;
   YgdkSubmitExecutor? get ygdkSubmit;
   YgdkPhotoPicker? get ygdkPickPhoto;
   YgdkPhotoPicker? get ygdkCapturePhoto;
@@ -231,8 +234,8 @@ class UbaaMainShell extends StatefulWidget {
 abstract class WidgetNavigationState extends State<UbaaMainShell> {
   AssistantShell? assistantDevice();
 
-  Future<void> openWidget(
-    WidgetLaunch target,
+  Future<void> openLaunch(
+    AppLaunch target,
     Future<Week?> Function(DateTime) weekOn,
     bool Function() isCurrent,
   );
@@ -324,8 +327,8 @@ class _UbaaMainShellState extends WidgetNavigationState {
   }
 
   @override
-  Future<void> openWidget(
-    WidgetLaunch target,
+  Future<void> openLaunch(
+    AppLaunch target,
     Future<Week?> Function(DateTime) weekOn,
     bool Function() isCurrent,
   ) async {
@@ -337,19 +340,45 @@ class _UbaaMainShellState extends WidgetNavigationState {
         scope == _contentEpoch &&
         navigation == _navigationGeneration &&
         !_writeBusy;
-    if (!current() || target.target == 'home') return;
-    switch (target.target) {
-      case 'schedule' || 'feature':
-        final nav =
-            target.navigation ?? await target.scheduleNavigation(weekOn);
+    if (!current()) return;
+    switch (target) {
+      case HomeAppLaunch(:final forceRefresh):
+        _selectTab(UiDestination.home.index, popToRoot: true);
+        if (forceRefresh) unawaited(_refreshHome());
+      case AgendaTodoAppLaunch(:final forceRefresh):
+        _openAgenda();
+        if (forceRefresh) unawaited(_joinRefresh('home-core', _host.refresh));
+      case AgendaAppLaunch(:final date, :final forceRefresh):
+        _openAgenda(date);
+        if (forceRefresh) unawaited(_joinRefresh('home-core', _host.refresh));
+      case ScheduleAppLaunch(:final forceRefresh):
+        final nav = await target.scheduleNavigation(weekOn);
         if (!current()) return;
         if (nav != null) {
-          _openHomeNavigation(nav, replaceTopFeature: true);
+          _openHomeNavigation(
+            nav,
+            replaceTopFeature: true,
+            forceRefresh: forceRefresh,
+          );
         } else {
-          _openFeatureList(FeatureId.schedule);
+          _openFeatureList(FeatureId.schedule, forceRefresh: forceRefresh);
         }
-      case 'agendaTodo' || 'agenda':
-        _openAgenda(target.date);
+      case FeatureAppLaunch(:final navigation, :final forceRefresh):
+        _openHomeNavigation(
+          navigation,
+          replaceTopFeature: true,
+          forceRefresh: forceRefresh,
+        );
+      case UtilityAppLaunch(
+        :final utility,
+        :final openUid,
+        :final forceRefresh,
+      ):
+        _openUtility(
+          ShellUtility.fromLaunchUtility(utility),
+          forceRefresh: forceRefresh,
+          openUid: openUid,
+        );
     }
   }
 
@@ -453,6 +482,16 @@ class _UbaaMainShellState extends WidgetNavigationState {
   final _utilitySync = ValueNotifier<Map<Object, UiUtilitySyncState>>(const {});
   final _utilitySyncKeys = <Route<dynamic>, Object>{};
   final _utilityBhpanBacks = <Route<dynamic>, BhpanBackHandle>{};
+  final _utilityLaunches =
+      <ShellUtility, ValueNotifier<UtilityLaunchRequest?>>{};
+  int _utilityLaunchSeq = 0;
+
+  ValueNotifier<UtilityLaunchRequest?> _utilityLaunchNotifier(
+    ShellUtility page,
+  ) => _utilityLaunches.putIfAbsent(
+    page,
+    () => ValueNotifier<UtilityLaunchRequest?>(null),
+  );
   late final _shortcutListenable = Listenable.merge([
     _navRevision,
     _utilitySync,
@@ -536,6 +575,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
       });
     }
     _checkYgdkSchedule();
+    _host.ygdkReminderListenable?.addListener(_onExternalYgdkReminderChanged);
     unawaited(_loadReminderSettings());
     unawaited(_loadBykcFilters());
     unawaited(_loadRecentFeatures());
@@ -554,6 +594,15 @@ class _UbaaMainShellState extends WidgetNavigationState {
   @override
   void didUpdateWidget(covariant UbaaMainShell oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(
+      oldWidget.host.ygdkReminderListenable,
+      _host.ygdkReminderListenable,
+    )) {
+      oldWidget.host.ygdkReminderListenable?.removeListener(
+        _onExternalYgdkReminderChanged,
+      );
+      _host.ygdkReminderListenable?.addListener(_onExternalYgdkReminderChanged);
+    }
     _checkYgdkSchedule();
     final accountChanged =
         oldWidget.host.cacheAccountId != _host.cacheAccountId;
@@ -613,16 +662,20 @@ class _UbaaMainShellState extends WidgetNavigationState {
     _openHomeNavigation(gradeNoticeTarget(notice));
   }
 
-  void _openFeatureList(FeatureId feature) {
+  void _openFeatureList(FeatureId feature, {bool forceRefresh = false}) {
     if (_writeBusy) return;
     _pushFeatureRoute(
       OpenFeatureRootTarget(feature: feature),
       recordVisit: true,
+      forceRefresh: forceRefresh,
     );
   }
 
   @override
   void dispose() {
+    _host.ygdkReminderListenable?.removeListener(
+      _onExternalYgdkReminderChanged,
+    );
     _bykcWriter.cancel();
     if (_reportedHubVisible) _host.onLeaveCourseHub?.call();
     if (_reportedMeVisible) _host.onCampusVisibilityChanged?.call(false);
@@ -638,6 +691,9 @@ class _UbaaMainShellState extends WidgetNavigationState {
     _rootCanPop.dispose();
     _appBarSlot.dispose();
     _utilitySync.dispose();
+    for (final notifier in _utilityLaunches.values) {
+      notifier.dispose();
+    }
     super.dispose();
   }
 

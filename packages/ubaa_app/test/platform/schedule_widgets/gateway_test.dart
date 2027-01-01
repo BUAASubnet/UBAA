@@ -6,10 +6,10 @@ import 'package:ubaa_app/platform.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('启动通道取出后清空，热启动只接收字符串', () async {
-    const launch = MethodChannel('cn.edu.buaa.ubaa/widget-launch');
+    const launch = MethodChannel('cn.edu.buaa.ubaa/app-launch');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final gateway = WidgetLaunchChannel();
+    final gateway = AppLaunchChannel();
     String? pending = '冷启动';
     final opened = <String>[];
     messenger.setMockMethodCallHandler(launch, (call) async {
@@ -104,10 +104,10 @@ void main() {
     );
     for (final os in const ['macos', 'windows', 'linux']) {
       expect(platformScheduleWidgetGateway(os), isNull);
-      expect(platformWidgetLaunchChannel(os), isNull);
+      expect(platformAppLaunchChannel(os), isNull);
     }
     for (final os in const ['ios', 'android', 'ohos']) {
-      expect(platformWidgetLaunchChannel(os), isNotNull);
+      expect(platformAppLaunchChannel(os), isNotNull);
     }
   });
 }

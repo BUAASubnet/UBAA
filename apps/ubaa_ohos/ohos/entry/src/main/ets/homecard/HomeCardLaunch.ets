@@ -5,7 +5,7 @@ interface CardLaunchParams {
   link?: string;
 }
 
-class LaunchInbox {
+class AppLaunchInbox {
   private ready: boolean = false;
   private taken: boolean = false;
   private pending: string | null = null;
@@ -24,7 +24,7 @@ class LaunchInbox {
   }
 
   offer(raw: string): void {
-    if (!raw.startsWith(linkPrefix) || raw.length > 2048) return;
+    if (raw.length > 2048 || (!raw.startsWith(linkPrefix) && !raw.startsWith('ubaa://open?'))) return;
     if (this.ready && this.listener !== null) {
       this.listener(raw);
       this.pending = null;
@@ -42,9 +42,11 @@ class LaunchInbox {
   }
 
   capture(want: Want): void {
-    this.pending = null;
     const parameters = want.parameters;
-    if (parameters === undefined) return;
+    if (parameters === undefined) {
+      if (want.uri !== undefined) this.offer(want.uri);
+      return;
+    }
     const raw = parameters['params'];
     if (raw !== undefined) {
       if (typeof raw !== 'string' || raw.length > 8192) return;
@@ -56,12 +58,12 @@ class LaunchInbox {
       }
       return;
     }
-    const value = parameters['link'];
+    const value = parameters['deepLink'] ?? parameters['link'] ?? want.uri;
     if (typeof value === 'string') this.offer(value);
   }
 }
 
-const inbox: LaunchInbox = new LaunchInbox();
+const inbox: AppLaunchInbox = new AppLaunchInbox();
 
 export function captureLaunch(want: Want): void {
   inbox.capture(want);

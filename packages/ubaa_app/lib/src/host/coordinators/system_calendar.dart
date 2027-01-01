@@ -13,6 +13,7 @@ final class SystemCalendarSyncCoordinator {
     required ValueListenable<AgendaLiveState> agendaLiveState,
     required ValueListenable<({String? owner, YgdkReminderSettings settings})>
     reminder,
+    ValueListenable<SystemCalendarReminderPolicy>? reminderPolicy,
     required bool Function() isDisposed,
     Duration debounce = const Duration(seconds: 2),
   }) : _session = session,
@@ -20,11 +21,13 @@ final class SystemCalendarSyncCoordinator {
        _gateway = gateway,
        _agendaLiveState = agendaLiveState,
        _reminder = reminder,
+       _reminderPolicy = reminderPolicy,
        _isDisposed = isDisposed,
        _debounce = debounce,
        _sources = Listenable.merge([
          agendaLiveState,
          reminder,
+         ?reminderPolicy,
          session.accountScope,
          session.store.scheduleTerms,
          session.store.scheduleWeeks,
@@ -45,6 +48,7 @@ final class SystemCalendarSyncCoordinator {
   final ValueListenable<AgendaLiveState> _agendaLiveState;
   final ValueListenable<({String? owner, YgdkReminderSettings settings})>
   _reminder;
+  final ValueListenable<SystemCalendarReminderPolicy>? _reminderPolicy;
   final bool Function() _isDisposed;
   final Duration _debounce;
   final Listenable _sources;
@@ -61,6 +65,8 @@ final class SystemCalendarSyncCoordinator {
   int _generation = 0;
 
   bool get _active => !_disposed && !_isDisposed() && _auth.isActive;
+
+  ValueListenable<SystemCalendarSyncState> get stateListenable => _state;
 
   SystemCalendarSyncAccess? get access => _gateway == null
       ? null
@@ -380,6 +386,8 @@ final class SystemCalendarSyncCoordinator {
           windowStart: window.from,
           windowEnd: window.to,
           isCurrent: () => _active && token == _generation,
+          reminderPolicy:
+              _reminderPolicy?.value ?? SystemCalendarReminderPolicy.none,
         );
       } on Object catch (error, stack) {
         if (_active && token == _generation) {

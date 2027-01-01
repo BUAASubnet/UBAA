@@ -388,18 +388,14 @@ void main() {
 
   testWidgets('主界面未挂载时收到的组件链接，首帧只派发最新一条', (tester) async {
     _mockTake(tester, () async => null);
-    final (accounts, _) = await _mountLaunchHost(tester, signedIn: false);
+    final (accounts, owner) = await _mountLaunchHost(tester, signedIn: false);
     expect(find.byType(UbaaMainShell), findsNothing);
     for (final date in ['2050-02-20', '2050-03-21']) {
       final raw = Uri(
         scheme: 'ubaa',
         host: 'widget',
         path: '/open',
-        queryParameters: {
-          'owner': 'fixture-user',
-          'target': 'agenda',
-          'date': date,
-        },
+        queryParameters: {'owner': owner, 'target': 'agenda', 'date': date},
       );
       final reply = await tester.binding.defaultBinaryMessenger
           .handlePlatformMessage(
@@ -473,7 +469,7 @@ void main() {
   });
 }
 
-const _launchChannel = MethodChannel('cn.edu.buaa.ubaa/widget-launch');
+const _launchChannel = MethodChannel('cn.edu.buaa.ubaa/app-launch');
 
 void _mockTake(WidgetTester tester, Future<String?> Function() take) {
   final messenger = tester.binding.defaultBinaryMessenger;
@@ -507,7 +503,7 @@ Future<(startup.WidgetAccounts, String)> _mountLaunchHost(
       ),
       localAccountStore: accounts,
       preferenceValues: acceptedPrivacyPreferences(),
-      widgetLaunchChannel: WidgetLaunchChannel(),
+      appLaunchChannel: AppLaunchChannel(),
     ),
   );
   await accounts.settle(tester);

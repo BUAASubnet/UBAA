@@ -19,6 +19,7 @@ export 'src/platform/ui_error.dart';
 export 'src/platform/app_information.dart';
 export 'src/platform/infrastructure/appearance.dart';
 export 'src/platform/schedule_widgets.dart';
+export 'src/platform/notifications.dart';
 export 'src/platform/system_calendar.dart';
 export 'src/platform/infrastructure/network_monitor.dart';
 

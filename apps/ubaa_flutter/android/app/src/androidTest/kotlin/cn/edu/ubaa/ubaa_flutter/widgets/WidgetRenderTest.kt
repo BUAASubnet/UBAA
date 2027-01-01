@@ -305,7 +305,7 @@ class WidgetRenderTest {
         assertFalse(click.hasExtra(WIDGET_LINK))
         click.fillIn(Intent().putExtra(WIDGET_LINK, publishedLink), 0)
         assertEquals(ComponentName(target, MainActivity::class.java), click.component)
-        val inbox = WidgetLaunchInbox()
+        val inbox = AppLaunchInbox.apply { awaitTake() }
         assertNull(inbox.receive(click))
         assertEquals(publishedLink, inbox.take())
     }
@@ -333,8 +333,8 @@ class WidgetRenderTest {
     }
 
     @Test
-    fun 无链接的组件入口清空待处理链接且普通启动保留() {
-        val inbox = WidgetLaunchInbox()
+    fun 无关启动不清空待处理链接且两类入口共用通道() {
+        val inbox = AppLaunchInbox.apply { awaitTake() }
         val first = "${WIDGET_LINK_PREFIX}target=home"
         val second = "${WIDGET_LINK_PREFIX}target=today"
         val linked = widgetOpenIntent(target, first)
@@ -344,13 +344,16 @@ class WidgetRenderTest {
         assertEquals(WIDGET_OPEN, noLink.action)
         assertFalse(noLink.hasExtra(WIDGET_LINK))
         assertNull(inbox.receive(noLink))
-        assertNull(inbox.take())
+        assertEquals(first, inbox.take())
         inbox.awaitTake()
         inbox.receive(widgetOpenIntent(target, first))
         inbox.receive(widgetOpenIntent(target, second))
-        inbox.receive(Intent(Intent.ACTION_MAIN).putExtra(WIDGET_LINK, first))
+        inbox.receive(Intent(Intent.ACTION_MAIN))
         assertEquals(second, inbox.take())
         assertEquals(first, inbox.receive(widgetOpenIntent(target, first)))
+        val link = "ubaa://open?target=mail"
+        assertEquals(link, inbox.receive(Intent(Intent.ACTION_VIEW, Uri.parse(link))))
+        assertEquals(link, inbox.receive(Intent().putExtra(APP_LAUNCH_LINK, link)))
     }
 
     @Test

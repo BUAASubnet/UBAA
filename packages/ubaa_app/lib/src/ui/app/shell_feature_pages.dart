@@ -7,6 +7,7 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
     bool recordVisit = false,
     int? orderId,
     bool replaceTopFeature = false,
+    bool forceRefresh = false,
     BykcCourseCatalogItem? bykcPreviewItem,
     int? bykcChosenRecordId,
   }) {
@@ -34,6 +35,7 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
           observer: observer,
           target: target,
           fromHome: fromHome,
+          forceRefresh: forceRefresh,
           orderId: orderId,
           bykcPreviewItem: bykcPreviewItem,
           bykcChosenRecordId: bykcChosenRecordId,
@@ -55,6 +57,7 @@ class _FeatureRouteHost extends StatefulWidget {
     required this.observer,
     required this.target,
     required this.fromHome,
+    this.forceRefresh = false,
     this.orderId,
     this.bykcPreviewItem,
     this.bykcChosenRecordId,
@@ -66,6 +69,7 @@ class _FeatureRouteHost extends StatefulWidget {
   final FeatureNavigationTarget target;
   FeatureId get feature => target.feature;
   final bool fromHome;
+  final bool forceRefresh;
   final int? orderId;
   final BykcCourseCatalogItem? bykcPreviewItem;
   final int? bykcChosenRecordId;
@@ -80,7 +84,20 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
   ResourceStore? _fallbackStore;
   Future<void> Function()? _refreshAction;
   VoidCallback? _selectTermAction;
+  late bool _pendingForceRefresh =
+      widget.forceRefresh && widget.feature != FeatureId.schedule;
   bool _disposed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_pendingForceRefresh && widget.target is OpenCgyyLockCodeTarget) {
+      _pendingForceRefresh = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_disposed && mounted) unawaited(_triggerRefresh());
+      });
+    }
+  }
 
   void _registerSelectTerm(VoidCallback? action) {
     _selectTermAction = action;
@@ -104,6 +121,12 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
       }
     } else {
       widget.shell._featureRefreshes[widget.feature] = action;
+      if (_pendingForceRefresh) {
+        _pendingForceRefresh = false;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!_disposed && mounted) unawaited(_triggerRefresh());
+        });
+      }
     }
   }
 
@@ -143,6 +166,7 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
     OpenFeatureRootTarget() ||
     OpenScheduleTarget() ||
     OpenCgyyOrdersTarget() ||
+    OpenLibbookBookingsTarget() ||
     OpenBykcCourseTarget() => null,
   };
 
@@ -315,6 +339,7 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
           OpenScheduleTarget(:final week) => week,
           _ => null,
         },
+        initialForceRefresh: widget.forceRefresh,
         loadTerms: host.loadScheduleTerms,
         loadWeeks: host.loadScheduleWeeks,
         imports: host.scheduleImports,
@@ -350,7 +375,9 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
       FeatureId.libbook => LibbookPage(
         store: store,
         cacheEpoch: shell._contentEpoch,
-
+        initialTab: widget.target is OpenLibbookBookingsTarget
+            ? LibbookTab.bookings
+            : LibbookTab.reservation,
         onReserve: shell._hasWriteCommands && host.libbookReserve != null
             ? shell._startLibbookReserveWrite
             : null,

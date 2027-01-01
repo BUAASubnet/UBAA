@@ -105,11 +105,45 @@ String? _cleanOptional(String? value) {
   return trimmed == null || trimmed.isEmpty ? null : trimmed;
 }
 
+bool _isCalendarReminderEligible(AgendaEntry entry) {
+  if (entry.hidden || entry.completed) return false;
+  if (entry.school case final school?) {
+    final status = school.upstreamStatus;
+    if (status.completed) return false;
+    if (status.feature == AgendaFeature.cgyy) {
+      if (status.orderStatus == 2) return false;
+      if ((status.checkStatus ?? 0) < 0) return false;
+      if (!school.homeTodo) return false;
+    }
+  }
+  return true;
+}
+
+int? _computeCalendarReminderMinutes({
+  required AgendaEntry entry,
+  required SystemCalendarSource source,
+  required bool isAllDay,
+  required SystemCalendarReminderPolicy reminderPolicy,
+}) {
+  if (isAllDay || !_isCalendarReminderEligible(entry)) return null;
+  final configured = reminderPolicy.minutesFor(source);
+  if (configured == null) return null;
+  if (entry.timing.kind == AgendaTimingKind.deadline) {
+    // 截止事件表示为 [due - 30m, due]，而系统日历按事件开始时间倒推提前量；
+    // 扣除 30m 事件时长以对齐真实截止时间（30m -> 0m 即 due - 30m；60m -> 30m 即 due - 60m）。
+    final relativeToStart = configured - _deadlineDuration.inMinutes;
+    return relativeToStart < 0 ? 0 : relativeToStart;
+  }
+  return configured;
+}
+
 /// 将 UBAA 日程查询结果投影为待写入系统日历的规范事件列表。
 SystemCalendarProjection projectSystemCalendarEvents(
   AgendaQueryResult data,
-  SystemCalendarSyncSettings settings,
-) {
+  SystemCalendarSyncSettings settings, {
+  SystemCalendarReminderPolicy reminderPolicy =
+      SystemCalendarReminderPolicy.none,
+}) {
   final events = <SystemCalendarEventDraft>[];
   final seenTags = <String>{};
   var skipped = 0;
@@ -211,6 +245,13 @@ SystemCalendarProjection projectSystemCalendarEvents(
     final tag = _computeSyncTag(rawKey);
     if (!seenTags.add(tag)) continue;
 
+    final reminderMinutes = _computeCalendarReminderMinutes(
+      entry: entry,
+      source: source,
+      isAllDay: span.isAllDay,
+      reminderPolicy: reminderPolicy,
+    );
+
     events.add(
       SystemCalendarEventDraft(
         syncTag: tag,
@@ -220,6 +261,7 @@ SystemCalendarProjection projectSystemCalendarEvents(
         isAllDay: span.isAllDay,
         location: location,
         description: _buildDescription(descriptionLines, tag),
+        reminderMinutes: reminderMinutes,
       ),
     );
   }
@@ -239,6 +281,9 @@ bool _matchesExisting(
   }
   if (_cleanOptional(existing.description) !=
       _cleanOptional(draft.description)) {
+    return false;
+  }
+  if (existing.reminderMinutes != draft.reminderMinutes) {
     return false;
   }
   if (draft.isAllDay) {
@@ -300,8 +345,14 @@ final class SystemCalendarSyncEngine {
     required DateTime windowStart,
     required DateTime windowEnd,
     required bool Function() isCurrent,
+    SystemCalendarReminderPolicy reminderPolicy =
+        SystemCalendarReminderPolicy.none,
   }) async {
-    final projection = projectSystemCalendarEvents(data, settings);
+    final projection = projectSystemCalendarEvents(
+      data,
+      settings,
+      reminderPolicy: reminderPolicy,
+    );
     final calendarId = await _ensureCalendar(settings.calendarId);
     if (!isCurrent()) {
       return SystemCalendarSyncReport(
@@ -389,6 +440,73 @@ final class SystemCalendarSyncEngine {
       updatedCount: updated,
       deletedCount: deleted,
     );
+  }
+
+  /// 仅撤销 UBAA 专属日历中托管事件的提前提醒闹钟，保留事件本身（普通退登时撤销降级闹钟）。
+  /// 未获得权限时不弹窗请求，直接跳过。
+  Future<int> clearManagedEventReminders({
+    String? preferredId,
+    DateTime? now,
+  }) async {
+    final permission = await _gateway.permissionStatus();
+    if (permission != SystemCalendarPermissionStatus.granted) return 0;
+
+    final calendars = await _gateway.listCalendars();
+    final targetIds = <String>{};
+    for (final calendar in calendars) {
+      if (calendar.readOnly) continue;
+      if ((preferredId != null && calendar.id == preferredId) ||
+          _isManagedCalendar(calendar)) {
+        targetIds.add(calendar.id);
+      }
+    }
+    if (targetIds.isEmpty) return 0;
+
+    final window = systemCalendarSyncWindow(now ?? DateTime.now());
+    final queryStart = DateTime(
+      window.from.year,
+      window.from.month,
+      window.from.day,
+    ).subtract(const Duration(days: 1));
+    final queryEnd = DateTime(
+      window.to.year,
+      window.to.month,
+      window.to.day,
+    ).add(const Duration(days: 1));
+
+    var cleared = 0;
+    for (final calendarId in targetIds) {
+      try {
+        final events = await _gateway.listEvents(
+          calendarId,
+          queryStart,
+          queryEnd,
+        );
+        for (final event in events) {
+          if (event.reminderMinutes == null) continue;
+          final tag = extractSystemCalendarSyncTag(event.description);
+          if (tag == null) continue;
+          await _gateway.updateEvent(
+            calendarId,
+            event.eventId,
+            SystemCalendarEventDraft(
+              syncTag: tag,
+              title: event.title,
+              start: event.start,
+              end: event.end,
+              isAllDay: event.isAllDay,
+              location: event.location,
+              description: event.description,
+              reminderMinutes: null,
+            ),
+          );
+          cleared++;
+        }
+      } on Object {
+        // 忽略单本日历的闹钟撤销失败，不阻断退登流程。
+      }
+    }
+    return cleared;
   }
 
   /// 清理 UBAA 专属日历（退出登录、切号或关闭同步时调用）。

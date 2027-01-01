@@ -319,6 +319,11 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
     ConnectionMode? route,
   }) => inner.projectLocalReminders(agenda: agenda, query: query, route: route);
   @override
+  Future<List<BridgeLocalReminderItem>> projectAccountLocalReminders({
+    required AgendaQuery query,
+    ConnectionMode? route,
+  }) => inner.projectAccountLocalReminders(query: query, route: route);
+  @override
   Future<BootstrapData> activateEphemeralAccount({
     required String accountId,
     required String expectedIdentity,

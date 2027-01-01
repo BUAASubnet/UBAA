@@ -51,12 +51,17 @@ final class HostAgendaAccess {
   final ValueListenable<Object?>? _reminderListenable;
   bool get _active => !_disposed && _session.isActive;
   final ValueNotifier<
-    ({AgendaService? service, AgendaFailure? failure, int revision})
+    ({AgendaService? service, AgendaFailure? failure, bool ready, int revision})
   >
   _agendaState =
       ValueNotifier<
-        ({AgendaService? service, AgendaFailure? failure, int revision})
-      >((service: null, failure: null, revision: 0));
+        ({
+          AgendaService? service,
+          AgendaFailure? failure,
+          bool ready,
+          int revision,
+        })
+      >((service: null, failure: null, ready: false, revision: 0));
   late final ComputedListenable<AgendaLiveState> _agendaLiveState =
       ComputedListenable<AgendaLiveState>(
         dependencies: [
@@ -71,6 +76,7 @@ final class HostAgendaAccess {
           return AgendaLiveState(
             service: agenda.service,
             failure: agenda.failure,
+            ready: agenda.ready,
             term: _session.store.currentAgendaTerm,
             revision: agenda.revision + _bindings.agendaRevision.value,
           );
@@ -172,19 +178,20 @@ final class HostAgendaAccess {
   }
 
   Future<void> _open(AgendaService service) async {
-    void publish(AgendaFailure? failure) {
+    void publish(AgendaFailure? failure, {required bool ready}) {
       _agendaState.value = (
         service: service,
         failure: failure,
+        ready: ready,
         revision: _agendaState.value.revision + 1,
       );
     }
 
-    publish(null);
+    publish(null, ready: false);
     try {
       await service.openAccount(_session.account.id);
       if (!_active) return;
-      publish(null);
+      publish(null, ready: true);
       _bindings.onAgendaStoreOpened(service);
     } on Object catch (error, stack) {
       if (!_active) return;
@@ -192,7 +199,7 @@ final class HostAgendaAccess {
       final failure = error is AgendaException
           ? error.failure
           : AgendaFailure.unavailable;
-      publish(failure);
+      publish(failure, ready: false);
       _bindings.onAgendaStoreOpened(null, failure: failure);
     }
   }

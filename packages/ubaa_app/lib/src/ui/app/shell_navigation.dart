@@ -231,8 +231,38 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   void _openUtility(
     ShellUtility page, {
     List<String> bhpanInitialPath = const [],
+    bool forceRefresh = false,
+    String? openUid,
   }) {
     if (_writeBusy) return;
+    final launchNotifier = _utilityLaunchNotifier(page);
+    int? launchedRequestId;
+    if (forceRefresh || openUid != null) {
+      final requestId = ++_utilityLaunchSeq;
+      launchedRequestId = requestId;
+      launchNotifier.value = UtilityLaunchRequest(
+        id: requestId,
+        forceRefresh: forceRefresh,
+        openUid: openUid,
+        onConsume: () {
+          void clear() {
+            if (mounted && launchNotifier.value?.id == requestId) {
+              launchNotifier.value = null;
+            }
+          }
+
+          if (WidgetsBinding.instance.schedulerPhase ==
+              SchedulerPhase.persistentCallbacks) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => clear());
+          } else {
+            clear();
+          }
+        },
+      );
+    } else if (launchNotifier.value != null) {
+      // 普通进入工具页前清除未被消费的旧启动请求，防止重放历史 openUid / forceRefresh。
+      launchNotifier.value = null;
+    }
     final wide = MediaQuery.sizeOf(context).width >= 600;
     final wideTab = _wideTabForUtility(page);
     if (wide && wideTab != null) {
@@ -250,6 +280,19 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       if (_tabObservers[tab]?.topInfo case UtilityRouteInfo(
         :final utility,
       ) when utility == page) {
+        // 已在目标工具页栈顶时不再空操作；若带 forceRefresh/openUid 则已通过 launchNotifier 派发，
+        // 否则若仅请求 forceRefresh 且页面使用统一同步槽位则触发在线刷新。
+        if (forceRefresh &&
+            page != ShellUtility.mail &&
+            page != ShellUtility.dormitory &&
+            page != ShellUtility.libraryLoans) {
+          final topRoute = _tabObservers[tab]?.topRoute.value;
+          final key = topRoute == null ? null : _utilitySyncKeys[topRoute];
+          final refresh = key == null
+              ? null
+              : _utilitySync.value[key]?.onRefresh;
+          if (refresh != null) unawaited(refresh());
+        }
         return;
       }
       final wire = page.wireName;
@@ -278,6 +321,11 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         navigator.push(route).whenComplete(() {
           _utilitySyncKeys.remove(route);
           _utilityBhpanBacks.remove(route);
+          if (mounted &&
+              launchedRequestId != null &&
+              launchNotifier.value?.id == launchedRequestId) {
+            launchNotifier.value = null;
+          }
         }),
       );
     });
@@ -286,6 +334,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   void _openHomeNavigation(
     FeatureNavigationTarget target, {
     bool replaceTopFeature = false,
+    bool forceRefresh = false,
   }) {
     if (_writeBusy) return;
     _pushFeatureRoute(
@@ -293,6 +342,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       fromHome: true,
       recordVisit: true,
       replaceTopFeature: replaceTopFeature,
+      forceRefresh: forceRefresh,
     );
   }
 
@@ -540,6 +590,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           onLoadAppVersion: _host.loadAppVersion,
           onOpenAppLink: _host.openAppLink,
           appUpdate: _host.appUpdate,
+          launchRequest: _utilityLaunchNotifier(page),
         );
 
   Widget _buildAgendaTab() {
@@ -817,6 +868,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     onOpenBhpanFolder: _host.bhpanService == null
         ? null
         : () => _openBhpanFolder(),
+    notifications: _host.notificationAccess,
   );
 
   Widget _buildRailContent(BuildContext context) => _withUpdateBadge(

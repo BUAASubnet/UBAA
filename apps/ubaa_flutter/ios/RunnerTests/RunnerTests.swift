@@ -1,6 +1,7 @@
 import CryptoKit
 import Flutter
 import UIKit
+import UserNotifications
 import XCTest
 @testable import Runner
 
@@ -496,5 +497,74 @@ final class ScheduleWeekLaneTests: XCTestCase {
                 XCTAssertTrue(leftMax <= rightMin || rightMax <= leftMin)
             }
         }
+    }
+}
+
+final class NotificationPresenterTests: XCTestCase {
+    private func item(_ index: Int) -> [String: Any] {
+        ["id": "test-\(index)", "channel": "agenda_ddl", "fireAtMs": 1000000 + index * 60000,
+         "title": "合成标题", "body": "合成内容", "redactedTitle": "提醒", "redactedBody": "请打开应用",
+         "deepLink": "ubaa://open?target=mail&index=\(index)"]
+    }
+
+    func testNearest64FutureRequestsHaveStableIdentifiers() throws {
+        let payload: [String: Any] = [
+            "items": (-1...68).reversed().map(item),
+            "hideDetailsOnLockScreen": true,
+        ]
+        let requests = try NotificationPresenter.localRequests(payload, now: Date(timeIntervalSince1970: 1000))
+        XCTAssertEqual(requests.map(\.identifier), (1...64).map { "ubaa.local.test-\($0)" })
+        let first = try XCTUnwrap(requests.first)
+        XCTAssertEqual(first.content.threadIdentifier, "agenda_ddl")
+        XCTAssertEqual(first.content.title, "提醒")
+        XCTAssertEqual(first.content.body, "请打开应用")
+        XCTAssertNotNil(first.trigger)
+    }
+
+    func testImmediateTapReachesLaunchInboxAndCompletes() throws {
+        XCTAssertEqual(AppLaunchInbox.channelName, "cn.edu.buaa.ubaa/app-launch")
+        let inbox = AppLaunchInbox()
+        let presenter = NotificationPresenter(inbox: inbox)
+        var args = item(1)
+        args["hideDetailsOnLockScreen"] = false
+        let request = try NotificationPresenter.immediateRequest(args)
+        XCTAssertEqual(request.identifier, "ubaa.push.test-1")
+        XCTAssertNil(request.trigger)
+        XCTAssertEqual(request.content.title, "合成标题")
+        let done = expectation(description: "点击通知后完成回调")
+        presenter.didReceive(request) {
+            XCTAssertEqual(inbox.take(), args["deepLink"] as? String)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 1)
+    }
+
+    func testWillPresentSuppressesForegroundNotification() {
+        var options: UNNotificationPresentationOptions?
+        NotificationPresenter.shared.willPresent { options = $0 }
+        XCTAssertEqual(options, [])
+    }
+
+    func testCapabilitiesReportAgentReminderSupported() {
+        let granted = NotificationPresenter.capabilities(for: .authorized)
+        XCTAssertEqual(granted["supported"] as? Bool, true)
+        XCTAssertEqual(granted["canScheduleLocal"] as? Bool, true)
+        XCTAssertEqual(granted["supportsAgentReminder"] as? Bool, true)
+        XCTAssertEqual(granted["supportsBackgroundPoll"] as? Bool, false)
+        XCTAssertEqual(granted["permissionStatus"] as? String, "granted")
+        XCTAssertEqual(NotificationPresenter.capabilities(for: .notDetermined)["permissionStatus"] as? String, "notDetermined")
+        XCTAssertEqual(NotificationPresenter.capabilities(for: .denied)["permissionStatus"] as? String, "denied")
+        XCTAssertEqual(NotificationPresenter.capabilities(for: .denied)["supportsAgentReminder"] as? Bool, true)
+    }
+
+    func testSubSecondFutureLocalRequestClampsTriggerToOneSecond() throws {
+        var soon = item(1)
+        soon["fireAtMs"] = 1_000_050
+        let requests = try NotificationPresenter.localRequests(
+            ["items": [soon], "hideDetailsOnLockScreen": false],
+            now: Date(timeIntervalSince1970: 1000)
+        )
+        let trigger = try XCTUnwrap(requests.first?.trigger as? UNTimeIntervalNotificationTrigger)
+        XCTAssertEqual(trigger.timeInterval, 1.0)
     }
 }

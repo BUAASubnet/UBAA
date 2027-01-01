@@ -225,13 +225,49 @@ class LocalAccountStore {
 
   Future<void> signOut() async {
     final id = activeAccountId;
+    final db = _db;
+    _db = null;
     detach();
     _activeAccountId = null;
     if (ephemeral && id != null) {
+      db?.dispose();
       await removeAccount(id);
       return;
     }
+    try {
+      if (id != null) {
+        await _bumpNotificationGenerationDirect(id, db);
+      }
+    } on Object {
+      // 退登时尽力递增本地通知会话代次，失败不阻断退登。
+    } finally {
+      db?.dispose();
+    }
     await AccountSecretBox.writeIndex(storage, null, _accounts);
+  }
+
+  Future<void> _bumpNotificationGenerationDirect(
+    String id,
+    BridgeSyncStore? db,
+  ) async {
+    const key = 'notifications.generation';
+    const domain = ValueDomain.localOnly;
+    final raw = db == null
+        ? _memory[(id, domain, key)]
+        : await db.readValue(domain: domain, key: key);
+    final decoded = raw == null ? null : jsonDecode(raw);
+    final current = decoded is int && decoded >= 1 ? decoded : 1;
+    final next = current + 1;
+    if (db == null) {
+      _memory[(id, domain, key)] = jsonEncode(next);
+    } else {
+      await db.writeValue(
+        domain: domain,
+        key: key,
+        valueJson: jsonEncode(next),
+        nowMs: DateTime.now().millisecondsSinceEpoch,
+      );
+    }
   }
 
   Future<void> removeAccount(String id) async {
@@ -439,6 +475,42 @@ class LocalAccountStore {
       writeValue('reminders.week_done_key', v.weekDoneKey),
       writeValue('reminders.term_done_key', v.termDoneKey),
     ]);
+  }
+
+  NotificationSettings initialNotificationSettings() =>
+      const NotificationSettings();
+
+  Future<NotificationSettings> readNotificationSettings() async {
+    final value = await readValue(
+      'notifications.settings',
+      domain: ValueDomain.localOnly,
+    );
+    return NotificationSettings.fromJson(value);
+  }
+
+  Future<void> saveNotificationSettings(NotificationSettings value) =>
+      writeValue(
+        'notifications.settings',
+        value.toJson(),
+        domain: ValueDomain.localOnly,
+      );
+
+  Future<int> readNotificationGeneration() async {
+    final value = await readValue(
+      'notifications.generation',
+      domain: ValueDomain.localOnly,
+    );
+    return value is int && value >= 1 ? value : 1;
+  }
+
+  Future<int> bumpNotificationGeneration() async {
+    final next = (await readNotificationGeneration()) + 1;
+    await writeValue(
+      'notifications.generation',
+      next,
+      domain: ValueDomain.localOnly,
+    );
+    return next;
   }
 
   Future<BykcCourseFilters?> readBykcFilters() async {
