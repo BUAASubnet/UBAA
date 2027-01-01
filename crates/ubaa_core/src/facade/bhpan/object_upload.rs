@@ -2,7 +2,7 @@ use super::{BhpanTransfer, BhpanUploadSource, UbaaClient, parse, state::Authorit
 use crate::{
     domain::{
         ConnectionMode, SecretValue,
-        bhpan::{BhpanPreparedWrite, BhpanTransferPhase, BhpanWriteReceipt},
+        bhpan::{BhpanDupPolicy, BhpanPreparedWrite, BhpanTransferPhase, BhpanWriteReceipt},
     },
     error::{Result, UbaaError},
     features::bhpan::{multipart, object, upload::FileSnapshot},
@@ -10,11 +10,44 @@ use crate::{
 };
 use serde_json::{Value, json};
 
+pub(super) fn upload_body(
+    docid: &str,
+    name: &str,
+    length: u64,
+    policy: BhpanDupPolicy,
+    editedrev: Option<&str>,
+) -> Value {
+    let mut body = json!({"docid":docid,"length":length,"name":if editedrev.is_some(){""}else{name},"ondup":policy as u8});
+    if let Some(base) = editedrev {
+        body["editedrev"] = json!(base);
+    }
+    body
+}
+pub(super) fn end_body(docid: &str, rev: &str, editedrev: Option<&str>) -> Value {
+    let mut body = json!({"docid":docid,"rev":rev});
+    if let Some(base) = editedrev {
+        body["editedrev"] = json!(base);
+    }
+    body
+}
+pub(super) fn check_end(bytes: &[u8]) -> Result<Option<String>> {
+    let value: Value = parse::json(bytes).map_err(|_| wire::unknown())?;
+    if !value.is_object() || value.get("error").is_some() {
+        return Err(wire::unknown());
+    }
+    Ok(value
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned))
+}
+
 pub(super) struct PendingObjectUpload {
     pub(super) source: FileSnapshot,
     binding: super::state::Binding,
     parent: Authority,
     name: String,
+    policy: BhpanDupPolicy,
     base: Option<crate::domain::bhpan::BhpanFileVersion>,
     uploaded: Option<(String, String)>,
     initial_rejection: bool,
@@ -36,6 +69,21 @@ impl UbaaClient {
         name: &str,
         transfer: BhpanTransfer,
     ) -> Result<BhpanWriteReceipt> {
+        self.bhpan_upload_file_with_policy(parent, source, name, transfer, BhpanDupPolicy::Fail)
+            .await
+    }
+
+    /// 按指定同名策略上传文件，改名或覆盖直接使用对象上传协议。
+    /// # Errors
+    /// 目标无效、文件变化或传输失败时返回错误。
+    pub async fn bhpan_upload_file_with_policy(
+        &self,
+        parent: &str,
+        source: impl Into<BhpanUploadSource>,
+        name: &str,
+        transfer: BhpanTransfer,
+        policy: BhpanDupPolicy,
+    ) -> Result<BhpanWriteReceipt> {
         let source = source.into();
         source.verify_current()?;
         let can_fast = self.lock_bhpan().item(parent).is_ok_and(|item| {
@@ -45,7 +93,7 @@ impl UbaaClient {
                     | crate::domain::bhpan::BhpanRootKind::All
             ) && item.scope != crate::domain::bhpan::BhpanScope::Recycle
         });
-        if can_fast {
+        if can_fast && policy == BhpanDupPolicy::Fail {
             let fast_res = self
                 .bhpan_prepare_fast_upload(parent, source.clone(), name, transfer.clone())
                 .await;
@@ -68,7 +116,7 @@ impl UbaaClient {
             }
         }
         let prepared = self
-            .bhpan_prepare_upload(parent, source, name, transfer)
+            .bhpan_prepare_upload_with_policy(parent, source, name, transfer, policy)
             .await?;
         self.bhpan_commit_write(&prepared.handle).await
     }
@@ -84,6 +132,21 @@ impl UbaaClient {
         name: &str,
         transfer: BhpanTransfer,
     ) -> Result<BhpanPreparedWrite> {
+        self.bhpan_prepare_upload_with_policy(parent, source, name, transfer, BhpanDupPolicy::Fail)
+            .await
+    }
+
+    /// 准备一次指定同名策略的普通或分片上传。
+    /// # Errors
+    /// 目标无效、文件变化或预处理失败时返回错误。
+    pub async fn bhpan_prepare_upload_with_policy(
+        &self,
+        parent: &str,
+        source: impl Into<BhpanUploadSource>,
+        name: &str,
+        transfer: BhpanTransfer,
+        policy: BhpanDupPolicy,
+    ) -> Result<BhpanPreparedWrite> {
         transfer.claim()?;
         self.bhpan_scope()?;
         super::write::name(name)?;
@@ -92,7 +155,7 @@ impl UbaaClient {
         if parent.scope == crate::domain::bhpan::BhpanScope::Recycle {
             return Err(UbaaError::invalid_input("回收站不能上传文件"));
         }
-        self.prepare_object_upload(parent, source.into(), name, transfer, None)
+        self.prepare_object_upload(parent, source.into(), name, transfer, policy, None)
             .await
     }
     pub(super) async fn prepare_object_upload(
@@ -101,6 +164,7 @@ impl UbaaClient {
         selection: BhpanUploadSource,
         name: &str,
         transfer: BhpanTransfer,
+        policy: BhpanDupPolicy,
         base: Option<crate::domain::bhpan::BhpanFileVersion>,
     ) -> Result<BhpanPreparedWrite> {
         let binding = self.bhpan_binding();
@@ -112,7 +176,12 @@ impl UbaaClient {
         transfer.ensure_active()?;
         let handle = uuid::Uuid::new_v4().to_string();
         transfer.set(BhpanTransferPhase::AwaitingConfirmation, 0, source.length);
-        let description = format!("上传 {} 到 {}", name, parent.item.name);
+        let suffix = match policy {
+            BhpanDupPolicy::Fail => "",
+            BhpanDupPolicy::Rename => "，重名时自动改名",
+            BhpanDupPolicy::Overwrite => "，覆盖同名文件",
+        };
+        let description = format!("上传 {} 到 {}{suffix}", name, parent.item.name);
         let upload = PendingObjectUpload {
             source,
             binding: binding.clone(),
@@ -120,6 +189,7 @@ impl UbaaClient {
             name: name.into(),
             transfer,
             base,
+            policy,
             uploaded: None,
             initial_rejection: false,
         };
@@ -206,17 +276,8 @@ impl UbaaClient {
         upload
             .transfer
             .set(phase, progress.bytes, upload.source.length);
-        if result.is_ok()
-            && let Ok(mutation_seq) =
-                self.repository
-                    .invalidate(ConnectionMode::Direct, &[], &[], &["bhpan"])
-        {
-            self.events.emit(crate::events::CoreEvent::ResourceUpdated {
-                scope_key: None,
-                resource: "bhpan".to_owned(),
-                mutation_seq,
-                batch_final: true,
-            });
+        if result.is_ok() {
+            self.notify_bhpan_write();
         }
         (result, version)
     }
@@ -229,24 +290,27 @@ impl UbaaClient {
         upload
             .transfer
             .set(BhpanTransferPhase::Submitting, 0, length);
-        let mut body = json!({"docid":upload.parent.item.id,"length":length,"name":if upload.base.is_some(){""}else{&upload.name},"ondup":1});
-        if let Some(base) = &upload.base {
-            body["editedrev"] = json!(base.rev);
-        }
+        let body = upload_body(
+            &upload.parent.item.id,
+            &upload.name,
+            length,
+            upload.policy,
+            upload.base.as_ref().map(|base| base.rev.as_str()),
+        );
         let (docid, rev) = self.upload_objects(upload, token, body).await?;
         upload.source.verify()?;
         upload.transfer.ensure_active()?;
         upload
             .transfer
             .set(BhpanTransferPhase::Finalizing, length, length);
-        let mut end = json!({"docid":docid,"rev":rev});
-        if let Some(base) = &upload.base {
-            end["editedrev"] = json!(base.rev);
-        }
+        let end = end_body(
+            &docid,
+            &rev,
+            upload.base.as_ref().map(|base| base.rev.as_str()),
+        );
         let bytes = self.upload_api("osendupload", end, token, upload).await?;
-        let value: Value = parse::json(&bytes)?;
-        if !value.is_object() || value.get("error").is_some() {
-            return Err(wire::unknown());
+        if let Some(name) = check_end(&bytes)? {
+            upload.name = name;
         }
         upload.source.verify()?;
         Ok(())
@@ -260,16 +324,7 @@ impl UbaaClient {
         let length = upload.source.length;
         let result = if length <= multipart::SMALL_MAX {
             let mut body = body;
-            body["client_mtime"] = json!(
-                u64::try_from(
-                    self.state_for(ConnectionMode::Direct)
-                        .now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map_err(|_| parse::invalid())?
-                        .as_millis()
-                )
-                .map_err(|_| parse::invalid())?
-            );
+            body["client_mtime"] = json!(self.bhpan_client_mtime()?);
             let bytes = self
                 .upload_api("osbeginupload", body, token, upload)
                 .await?;

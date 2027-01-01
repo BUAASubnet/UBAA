@@ -98,6 +98,9 @@ final class _ParityClient implements BridgeSessionClient {
   Stream<AppBridgeEvent> subscribeEvents() => _inner.subscribeEvents();
 
   @override
+  CloudSyncBackend? get cloudSyncBackend => null;
+
+  @override
   void declineL0bCredentialTransient(String requestId) =>
       _inner.declineL0bCredentialTransient(requestId);
 

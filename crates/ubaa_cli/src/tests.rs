@@ -142,3 +142,30 @@ async fn 输入错误不接触账号且不回显原始输入() {
         assert!(err.0.lock().unwrap().is_empty());
     }
 }
+
+#[test]
+fn 历史网关偏好保留诊断但不提示本轮切换() {
+    use crate::{command::io::schema::CliJsonEnvelope, ops::OpSuccess};
+    use ubaa_core::facade::{
+        ConnectionMode, NetworkState, RouteDiagnostic, RoutePolicy, RouteResolution, Routed,
+    };
+    let mode = ConnectionMode::WebVpn;
+    let value = OpSuccess::from(Routed {
+        data: serde_json::Value::Null,
+        resolution: RouteResolution {
+            mode,
+            policy: RoutePolicy::Auto,
+            switched_fallback: false,
+            auth_recovered: false,
+            diagnostic: RouteDiagnostic {
+                used_fallback: true,
+                ..RouteDiagnostic::new(NetworkState::Unknown, mode)
+            },
+        },
+    });
+    let (envelope, _) = CliJsonEnvelope::new("portal.profile", Ok(value));
+    assert_eq!(serde_json::json!(envelope)["meta"]["usedFallback"], true);
+    let mut errors = Vec::new();
+    crate::output::render(&envelope, false, &mut io::sink(), &mut errors).unwrap();
+    assert_eq!(errors, b"");
+}

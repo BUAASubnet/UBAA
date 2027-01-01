@@ -24,6 +24,7 @@ class CoreErrorPayload {
     this.message,
     this.issueId,
     this.resolvedRoute,
+    this.routeDecision,
     this.authStage,
     this.authReason,
     this.diagnostic,
@@ -36,6 +37,7 @@ class CoreErrorPayload {
   final String? message;
   final String? issueId;
   final ConnectionMode? resolvedRoute;
+  final BridgeRouteDecision? routeDecision;
   final AuthFailureStage? authStage;
   final AuthFailureReason? authReason;
   final ErrorDiagnostic? diagnostic;
@@ -136,6 +138,7 @@ class UiErrorMapper {
       issueId: issueId,
       kind: kind,
       resolvedRoute: payload.resolvedRoute,
+      routeDecision: payload.routeDecision,
       authStage: payload.authStage,
       authReason: payload.authReason,
       diagnostic: payload.diagnostic,
@@ -516,6 +519,11 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
     message: '续借目标已变化，请刷新后重试',
     actionLabel: '刷新',
   ),
+  (UbaaErrorCode.businessRejected, 'library_renew_rejected_with_message') => (
+    title: '暂未到续借时间',
+    message: '尚未进入续借窗口，请稍后再试',
+    actionLabel: null,
+  ),
   (UbaaErrorCode.timeout, _)
       when kind == UiErrorKind.internal && diagnostic?.isCacheBusy == true =>
     (title: '本机缓存暂时繁忙', message: '本机缓存正在使用，请稍后重试', actionLabel: '重试'),
@@ -525,8 +533,8 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
     actionLabel: null,
   ),
   (UbaaErrorCode.businessRejected, 'ihome_not_activated') => (
-    title: 'iHome 尚未激活',
-    message: '请先使用浏览器访问i.buaa.edu.cn激活',
+    title: '需先同意 iHome 用户须知',
+    message: '请先阅读并同意 iHome 用户须知后继续使用',
     actionLabel: null,
   ),
   (UbaaErrorCode.businessUnavailable, 'outside_reservation_hours') => (

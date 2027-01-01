@@ -88,7 +88,7 @@ fn classroom_errors_preserve_codes_and_resolved_route() {
     };
 
     let mode = ConnectionMode::WebVpn;
-    for (error, expected, retryable) in [
+    for (error, expected, retryable, auth_recovered) in [
         (
             UbaaError::new(
                 ErrorCode::Unsupported,
@@ -98,21 +98,34 @@ fn classroom_errors_preserve_codes_and_resolved_route() {
             ),
             BridgeErrorCode::Unsupported,
             false,
+            false,
         ),
         (
             UbaaError::business_unavailable("该课程未开通课堂直录播"),
             BridgeErrorCode::BusinessUnavailable,
+            true,
             true,
         ),
     ] {
         let projected = BridgeError::from_routed(core::RoutedError {
             error,
             resolution: Some(RouteResolution {
+                switched_fallback: true,
+                auth_recovered,
                 mode,
-                policy: RoutePolicy::WebVpn,
-                diagnostic: RouteDiagnostic::new(NetworkState::OffCampus, mode),
+                policy: RoutePolicy::Auto,
+                diagnostic: RouteDiagnostic {
+                    initial_route: ConnectionMode::Direct,
+                    used_fallback: true,
+                    ..RouteDiagnostic::new(NetworkState::Unknown, mode)
+                },
             }),
         });
+        let decision = projected.route_decision.unwrap();
+        assert_eq!(decision.initial_route, ConnectionMode::Direct);
+        assert_eq!(decision.resolved_route, mode);
+        assert!(decision.switched_fallback);
+        assert_eq!(decision.auth_recovered, auth_recovered);
         assert_eq!(projected.code, expected);
         assert_eq!(projected.retryable, retryable);
         assert!(matches!(

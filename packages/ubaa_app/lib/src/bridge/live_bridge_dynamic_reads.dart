@@ -22,9 +22,9 @@ Future<Object?> fetchLiveDynamicSlot(
       final (data, meta) = bridgeRequireOnlineRead(
         await client.libraryLoans(mode: BridgeReadMode.auto),
       );
-      return ReadResult<LibraryLoans>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<LibraryLoans>(
+        data,
+        meta,
         evidence: DataEvidence(
           accountId: accountId,
           origin: DataOrigin.online,
@@ -35,6 +35,8 @@ Future<Object?> fetchLiveDynamicSlot(
       );
     case ClassroomsKey():
       return _fetchDynamicClassrooms(client, key);
+    case ClassroomDetailKey():
+      return _fetchDynamicClassroomDetail(client, key);
     case ScheduleWeekKey():
       final (data, meta) = bridgeRequireOnlineRead(
         await client.scheduleWeek(
@@ -43,9 +45,9 @@ Future<Object?> fetchLiveDynamicSlot(
           mode: BridgeReadMode.auto,
         ),
       );
-      return ReadResult<WeeklySchedule>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<WeeklySchedule>(
+        data,
+        meta,
         evidence: DataEvidence(
           origin: DataOrigin.online,
           fetchedAt: DateTime.now(),
@@ -58,9 +60,9 @@ Future<Object?> fetchLiveDynamicSlot(
       final (data, meta) = bridgeRequireOnlineRead(
         await client.scheduleWeeks(term: key.term, mode: BridgeReadMode.auto),
       );
-      return ReadResult<List<Week>>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<List<Week>>(
+        data,
+        meta,
         evidence: DataEvidence(
           origin: DataOrigin.online,
           fetchedAt: DateTime.now(),
@@ -73,9 +75,9 @@ Future<Object?> fetchLiveDynamicSlot(
       final (data, meta) = bridgeRequireOnlineRead(
         await client.examArrangement(term: key.term, mode: BridgeReadMode.auto),
       );
-      return ReadResult<ExamArrangement>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<ExamArrangement>(
+        data,
+        meta,
         evidence: DataEvidence(
           accountId: accountId,
           origin: DataOrigin.online,
@@ -105,9 +107,9 @@ Future<Object?> fetchLiveDynamicSlot(
               statistics: raw.statistics,
               undergraduateStatistics: raw.undergraduateStatistics,
             );
-      return ReadResult<GradeData>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<GradeData>(
+        data,
+        meta,
         evidence: DataEvidence(
           accountId: accountId,
           origin: DataOrigin.online,
@@ -131,9 +133,9 @@ Future<Object?> fetchLiveDynamicSlot(
       if (data.graduate && data.statistics == null) {
         throw const BackendException(UbaaErrorCode.upstreamChanged);
       }
-      return ReadResult<GradeOverview>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<GradeOverview>(
+        data,
+        meta,
         // Core 成功返回前核实全部成绩页，分页不完整会返回错误。
         evidence: DataEvidence(
           accountId: accountId,
@@ -150,9 +152,9 @@ Future<Object?> fetchLiveDynamicSlot(
           mode: BridgeReadMode.auto,
         ),
       );
-      return ReadResult<SpocAssignmentDetail>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<SpocAssignmentDetail>(
+        data,
+        meta,
         evidence: DataEvidence(
           accountId: accountId,
           origin: DataOrigin.online,
@@ -178,9 +180,9 @@ Future<Object?> fetchLiveDynamicSlot(
         ),
       );
       final complete = meta.complete && meta.failedSubscopes.isEmpty;
-      return ReadResult<List<JudgeAssignmentSummary>>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<List<JudgeAssignmentSummary>>(
+        data,
+        meta,
         evidence: DataEvidence(
           accountId: accountId,
           origin: DataOrigin.online,
@@ -208,19 +210,16 @@ Future<Object?> fetchLiveDynamicSlot(
           mode: BridgeReadMode.auto,
         ),
       );
-      return ReadResult<JudgeAssignmentDetail>(
-        data: data,
-        resolvedRoute: meta.route,
-      );
+      return bridgeReadResult<JudgeAssignmentDetail>(data, meta);
     case YgdkRecordsKey():
       final (data, meta) = await client.ygdkRecords(
         page: key.page,
         size: key.size,
         classifyId: key.classifyId,
       );
-      return ReadResult<YgdkRecordsPage>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<YgdkRecordsPage>(
+        data,
+        meta,
         pagination: PageInfo(
           page: data.page <= 0 ? 1 : data.page,
           size: data.size <= 0 ? 1 : data.size,
@@ -247,9 +246,9 @@ Future<Object?> fetchLiveDynamicSlot(
       final (data, meta) = await client.signinAttendanceCourses(
         termCode: key.termCode,
       );
-      return ReadResult<SigninAttendanceCourses>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<SigninAttendanceCourses>(
+        data,
+        meta,
         evidence: DataEvidence(
           accountId: accountId,
           origin: DataOrigin.online,
@@ -266,9 +265,9 @@ Future<Object?> fetchLiveDynamicSlot(
       final (data, meta) = await client.signinCourseAttendance(
         courseId: courseId,
       );
-      return ReadResult<SigninCourseAttendance>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<SigninCourseAttendance>(
+        data,
+        meta,
         evidence: DataEvidence(
           accountId: accountId,
           origin: DataOrigin.online,
@@ -295,26 +294,17 @@ Future<Object> _fetchLibbook(
   switch (key) {
     case LibbookLibrariesKey():
       final (data, meta) = await client.libbookLibraries(day: key.day);
-      return ReadResult<List<LibBookLibrary>>(
-        data: data,
-        resolvedRoute: meta.route,
-      );
+      return bridgeReadResult<List<LibBookLibrary>>(data, meta);
     case LibbookAreasKey():
       final (data, meta) = await client.libbookAreas(
         premisesId: key.premisesId,
         storeyId: key.storeyId,
         day: key.day,
       );
-      return ReadResult<List<LibBookArea>>(
-        data: data,
-        resolvedRoute: meta.route,
-      );
+      return bridgeReadResult<List<LibBookArea>>(data, meta);
     case LibbookAreaDetailKey():
       final (data, meta) = await client.libbookAreaSchedule(areaId: key.areaId);
-      return ReadResult<LibBookAreaSchedule>(
-        data: data,
-        resolvedRoute: meta.route,
-      );
+      return bridgeReadResult<LibBookAreaSchedule>(data, meta);
     case LibbookSeatsKey():
       final areaId = bridgeRequiredQueryValue(key.areaId, '分区 ID');
       bridgeRequiredQueryValue(key.segment, '时段');
@@ -326,19 +316,16 @@ Future<Object> _fetchLibbook(
         startTime: startTime,
         endTime: endTime,
       );
-      return ReadResult<List<LibBookSeat>>(
-        data: data,
-        resolvedRoute: meta.route,
-      );
+      return bridgeReadResult<List<LibBookSeat>>(data, meta);
     case LibbookBookingsKey():
       final (data, meta) = await client.libbookBookings(
         page: key.page,
         limit: key.limit,
       );
       final complete = meta.complete && data.complete;
-      return ReadResult<LibBookBookingsPage>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<LibBookBookingsPage>(
+        data,
+        meta,
         pagination: PageInfo(
           page: data.page <= 0 ? 1 : data.page,
           size: data.limit <= 0 ? 1 : data.limit,
@@ -373,14 +360,11 @@ Future<Object> _fetchCgyy(
     case CgyySitesKey():
       final (data, meta) = await client.cgyySites(campus: campus);
       if (key.hangzhou) {
-        return ReadResult<List<CgyyVenueSite>>(
-          data: data,
-          resolvedRoute: meta.route,
-        );
+        return bridgeReadResult<List<CgyyVenueSite>>(data, meta);
       }
-      return ReadResult<List<CgyyVenueSite>>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<List<CgyyVenueSite>>(
+        data,
+        meta,
         evidence: DataEvidence(
           accountId: accountId,
           origin: DataOrigin.online,
@@ -403,7 +387,7 @@ Future<Object> _fetchCgyy(
         siteId: key.siteId,
         date: key.date,
       );
-      return ReadResult<CgyyDayInfo>(data: data, resolvedRoute: meta.route);
+      return bridgeReadResult<CgyyDayInfo>(data, meta);
     case CgyyOrderDetailKey():
       final (data, meta) = bridgeRequireOnlineRead(
         await client.cgyyOrderDetail(
@@ -411,7 +395,7 @@ Future<Object> _fetchCgyy(
           mode: BridgeReadMode.auto,
         ),
       );
-      return ReadResult<CgyyOrder>(data: data, resolvedRoute: meta.route);
+      return bridgeReadResult<CgyyOrder>(data, meta);
     case CgyyOrdersKey():
       final (data, meta) = bridgeRequireOnlineRead(
         await client.cgyyOrders(
@@ -428,15 +412,15 @@ Future<Object> _fetchCgyy(
         totalPages: data.totalPages > 0 ? data.totalPages : null,
       );
       if (key.hangzhou) {
-        return ReadResult<CgyyOrdersPage>(
-          data: data,
-          resolvedRoute: meta.route,
+        return bridgeReadResult<CgyyOrdersPage>(
+          data,
+          meta,
           pagination: pageInfo,
         );
       }
-      return ReadResult<CgyyOrdersPage>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<CgyyOrdersPage>(
+        data,
+        meta,
         pagination: pageInfo,
         evidence: DataEvidence(
           accountId: accountId,
@@ -470,9 +454,9 @@ Future<Object> _fetchBykc(
         all: key.all,
       );
       final complete = meta.complete && data.complete;
-      return ReadResult<BykcCourseCatalogPage>(
-        data: data,
-        resolvedRoute: meta.route,
+      return bridgeReadResult<BykcCourseCatalogPage>(
+        data,
+        meta,
         pagination: PageInfo(
           page: key.page,
           size: key.size <= 0 ? 1 : key.size,
@@ -500,14 +484,11 @@ Future<Object> _fetchBykc(
         final (data, meta) = await client.bykcCourseFullDetail(
           id: key.courseId,
         );
-        return ReadResult<BykcCourseFullDetail>(
-          data: data,
-          resolvedRoute: meta.route,
-        );
+        return bridgeReadResult<BykcCourseFullDetail>(data, meta);
       }
       final (data, meta) = await client.bykcCourseDetail(id: key.courseId);
-      return ReadResult<BykcCourseFullDetail>(
-        data: BykcCourseFullDetail(
+      return bridgeReadResult<BykcCourseFullDetail>(
+        BykcCourseFullDetail(
           course: BykcCourseCatalogItem(
             course: data,
             audienceCampuses: const <String>[],
@@ -517,14 +498,14 @@ Future<Object> _fetchBykc(
           audienceTerms: const <String>[],
           audienceGroups: const <String>[],
         ),
-        resolvedRoute: meta.route,
+        meta,
       );
     case BykcStatisticsKey():
       final (data, meta) = await client.bykcStatistics();
-      return ReadResult<BykcStatistics>(data: data, resolvedRoute: meta.route);
+      return bridgeReadResult<BykcStatistics>(data, meta);
     case BykcProfileKey():
       final (data, meta) = await client.bykcProfile();
-      return ReadResult<BykcUserProfile>(data: data, resolvedRoute: meta.route);
+      return bridgeReadResult<BykcUserProfile>(data, meta);
     case BykcChosenDetailKey():
       return _fetchDynamicBykcChosenDetail(client, key, accountId);
   }
@@ -544,9 +525,9 @@ _fetchDynamicBykcChosenDetail(
       .toList(growable: false);
   // 退选后课程已不在已选列表中，跳过多余的课程详情请求。
   if (matches.length != 1) {
-    return ReadResult<(BykcChosenCourse?, BykcCourseFullDetail?)>(
-      data: (null, null),
-      resolvedRoute: chosenMeta.route,
+    return bridgeReadResult<(BykcChosenCourse?, BykcCourseFullDetail?)>(
+      (null, null),
+      chosenMeta,
       evidence: DataEvidence(
         accountId: accountId,
         origin: DataOrigin.online,
@@ -559,16 +540,19 @@ _fetchDynamicBykcChosenDetail(
   final (fullData, fullMeta) = await client.bykcCourseFullDetail(
     id: key.courseId,
   );
-  return ReadResult<(BykcChosenCourse?, BykcCourseFullDetail?)>(
-    data: (matches.single, fullData),
-    resolvedRoute: chosenMeta.route,
-    evidence: DataEvidence(
-      accountId: accountId,
-      origin: DataOrigin.online,
-      fetchedAt: DateTime.now(),
-      complete: chosenMeta.complete && fullMeta.complete,
-      savedForOffline: false,
+  return mergeBridgeReadMeta(
+    bridgeReadResult<(BykcChosenCourse?, BykcCourseFullDetail?)>(
+      (matches.single, fullData),
+      chosenMeta,
+      evidence: DataEvidence(
+        accountId: accountId,
+        origin: DataOrigin.online,
+        fetchedAt: DateTime.now(),
+        complete: chosenMeta.complete && fullMeta.complete,
+        savedForOffline: false,
+      ),
     ),
+    fullMeta,
   );
 }
 
@@ -596,8 +580,18 @@ Future<ReadResult<BridgeClassroomQuery>> _fetchDynamicClassrooms(
     campus: key.campus,
     date: key.date,
   );
-  return ReadResult<BridgeClassroomQuery>(
-    data: data,
-    resolvedRoute: meta.route,
+  return bridgeReadResult<BridgeClassroomQuery>(data, meta);
+}
+
+Future<ReadResult<ClassroomDetail>> _fetchDynamicClassroomDetail(
+  BridgeClient client,
+  ClassroomDetailKey key,
+) async {
+  final (data, meta) = await client.classroomDetail(
+    campus: key.campus,
+    floorId: key.floorId,
+    roomId: key.roomId,
+    date: key.date,
   );
+  return bridgeReadResult<ClassroomDetail>(data, meta);
 }

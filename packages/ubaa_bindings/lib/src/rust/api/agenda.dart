@@ -75,6 +75,10 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
     required BridgeAgendaTime now,
   });
 
+  /// # Errors
+  /// 账号失效或本机存储不可写。
+  Future<void> disableSync();
+
   /// 原子保存内容、重复规则与假期排除日期。
   ///
   /// # Errors
@@ -100,6 +104,10 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
   /// # Errors
   /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
   Future<BridgeAgendaItem?> get_({required String itemId});
+
+  /// # Errors
+  /// 账号失效或本机存储不可读。
+  Future<PlatformInt64?> lastSyncedAt();
 
   /// 按已核实别名打开独立日程文件。
   ///

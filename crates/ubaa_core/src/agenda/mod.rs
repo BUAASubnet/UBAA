@@ -36,4 +36,4 @@ pub(crate) mod sync;
 pub use sync::{AgendaSyncDocument, AgendaSyncItem, AgendaSyncOverlay, AgendaSyncSnapshot};
 pub use sync::{AgendaSyncItemDeletion, AgendaSyncOverlayDeletion};
 
-pub use sync::{AgendaSyncAction, AgendaSyncReport, AgendaSyncStatus};
+pub use sync::{AgendaSyncReport, AgendaSyncStatus};

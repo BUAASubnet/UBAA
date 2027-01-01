@@ -7,10 +7,13 @@ import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_app/ubaa_app.dart' show DiagnosticCalls;
 import 'package:ubaa_app/ui.dart';
 
+import 'telemetry_recorder.dart';
+
 /// 宿主应用服务设置页控件、更新控制器与更新/公告弹窗协调器。
 final class HostAppServicePopups {
   HostAppServicePopups({
     this.diagnostics,
+    this.telemetry,
     required PreferenceValues preferences,
     required GlobalKey<NavigatorState> navigatorKey,
     required GlobalKey<ScaffoldMessengerState> messengerKey,
@@ -36,6 +39,7 @@ final class HostAppServicePopups {
     } else if (appService case final AppUpdateBackend updateBackend) {
       _updater = AppUpdateController(
         diagnostics: diagnostics,
+        telemetry: telemetry,
         backend: updateBackend,
         preferences: preferences,
         openExternal: openExternalUrl,
@@ -52,6 +56,7 @@ final class HostAppServicePopups {
   static const _updateReminderKey = 'flutter.ubaa.update_reminder';
 
   final LocalDiagnostics? diagnostics;
+  final HostTelemetryRecorder? telemetry;
   void _recordFailure(Object error, StackTrace stack) {
     if (!_isDisposed()) {
       diagnostics?.capture(
@@ -79,6 +84,7 @@ final class HostAppServicePopups {
     bundledPrivacyPolicy.version,
   );
   int _viewEpoch = 0;
+  bool _erasing = false;
   bool _updateReminderLoaded = false;
   bool _popupOpen = false;
   bool _updatePromptOpen = false;
@@ -116,16 +122,23 @@ final class HostAppServicePopups {
 
   void applyView(AppServiceView next) => _setView(next);
 
-  void _setView(AppServiceView next) {
+  void _setView(AppServiceView next, {bool preserveRunning = true}) {
     if (_isDisposed()) return;
+    final resolved =
+        preserveRunning &&
+            _erasing &&
+            next.erase != AppServiceEraseStatus.running
+        ? next.withEraseStatus(AppServiceEraseStatus.running)
+        : next;
     _viewEpoch++;
-    if (_view.update?.gateActive == true && next.update?.gateActive != true) {
+    if (_view.update?.gateActive == true &&
+        resolved.update?.gateActive != true) {
       _requiredMinimumVersion = null;
       _requiredPromptShown = false;
       _updateRequiredReported = false;
     }
-    final minimum = next.update?.minSupportedVersion;
-    if (next.update?.gateActive == true &&
+    final minimum = resolved.update?.minSupportedVersion;
+    if (resolved.update?.gateActive == true &&
         minimum != null &&
         minimum.isNotEmpty) {
       if (_requiredMinimumVersion != null &&
@@ -134,10 +147,10 @@ final class HostAppServicePopups {
       }
       _requiredMinimumVersion = minimum;
     }
-    _view = next;
+    _view = resolved;
     final updater = _updater;
     if (updater != null) {
-      unawaited(updater.syncView(next));
+      unawaited(updater.syncView(resolved));
     }
     _onChanged?.call();
     sync();
@@ -196,6 +209,90 @@ final class HostAppServicePopups {
     } on Object catch (error, stack) {
       if (_isDisposed() || diagnostics == null) rethrow;
       throw diagnostics!.capture(DiagnosticOperation.appService, error, stack);
+    }
+  }
+
+  Future<AppServiceEraseOutcome> _eraseTelemetry() async {
+    final service = _appService;
+    if (service == null) throw StateError('应用服务不可用');
+    if (_erasing || _view.erase == AppServiceEraseStatus.running) {
+      return AppServiceEraseOutcome.unavailable;
+    }
+    final wasPending = _view.erase == AppServiceEraseStatus.pending;
+    final previousErase = _view.erase;
+    _erasing = true;
+    _setView(
+      _view.withEraseStatus(AppServiceEraseStatus.running),
+      preserveRunning: false,
+    );
+    try {
+      if (wasPending) {
+        final AppServiceView latest;
+        try {
+          latest = await service.appServiceState();
+        } on Object catch (error, stack) {
+          _recordFailure(error, stack);
+          _erasing = false;
+          if (!_isDisposed()) {
+            _setView(
+              _view.withEraseStatus(AppServiceEraseStatus.pending),
+              preserveRunning: false,
+            );
+          }
+          return AppServiceEraseOutcome.pending;
+        }
+        if (_isDisposed()) return AppServiceEraseOutcome.unavailable;
+        if (latest.erase != AppServiceEraseStatus.pending) {
+          // 后台同步已完成删除（可能已轮换 install_id），不再重复发起擦除。
+          _erasing = false;
+          _setView(latest, preserveRunning: false);
+          return AppServiceEraseOutcome.succeeded;
+        }
+      }
+      final outcome = await service.eraseAppService();
+      if (_isDisposed()) return outcome;
+      try {
+        final next = await service.appServiceState();
+        _erasing = false;
+        _setView(next, preserveRunning: false);
+      } on Object catch (error, stack) {
+        _recordFailure(error, stack);
+        _erasing = false;
+        _setView(
+          _view.withEraseStatus(
+            outcome == AppServiceEraseOutcome.pending
+                ? AppServiceEraseStatus.pending
+                : outcome == AppServiceEraseOutcome.succeeded
+                ? AppServiceEraseStatus.idle
+                : previousErase,
+          ),
+          preserveRunning: false,
+        );
+      }
+      return outcome;
+    } on Object catch (error, stack) {
+      if (!_isDisposed()) {
+        try {
+          final next = await service.appServiceState();
+          _erasing = false;
+          _setView(next, preserveRunning: false);
+        } on Object {
+          _erasing = false;
+          // 异常且回读失败时不回滚成 idle，避免遮盖可能已落盘的 pending 状态。
+          _setView(
+            _view.withEraseStatus(
+              previousErase == AppServiceEraseStatus.idle
+                  ? AppServiceEraseStatus.pending
+                  : previousErase,
+            ),
+            preserveRunning: false,
+          );
+        }
+      }
+      if (_isDisposed() || diagnostics == null) rethrow;
+      throw diagnostics!.capture(DiagnosticOperation.appService, error, stack);
+    } finally {
+      _erasing = false;
     }
   }
 
@@ -287,6 +384,7 @@ final class HostAppServicePopups {
     return AppServiceControls(
       view: _view,
       onTelemetryChanged: _setProductTelemetry,
+      onEraseTelemetry: _eraseTelemetry,
       update: updateControls,
     );
   }

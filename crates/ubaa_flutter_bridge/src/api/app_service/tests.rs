@@ -186,6 +186,27 @@ async fn 崩溃和功能打开实际入队且关闭遥测后拒绝新增() {
     assert!(agreed.telemetry_allowed);
     assert!(opened(HealthCloud).await.unwrap());
     assert!(opened(LibraryLoans).await.unwrap());
+    assert!(opened(Feature::AppUpdate).await.unwrap());
+    assert!(
+        gui.enqueue_counter(
+            CounterEvent::CacheRead,
+            Feature::CourseHub,
+            Route::None,
+            CounterResult::Partial
+        )
+        .await
+        .unwrap()
+    );
+    assert!(
+        gui.enqueue_timing(
+            TimingMetric::AssistantTurn,
+            Feature::Assistant,
+            Route::None,
+            TimingBucket::Lt5000
+        )
+        .await
+        .unwrap()
+    );
     assert!(crash().await.unwrap());
     let batch = gui.inner.core.freeze_next().unwrap().unwrap();
     let payload = std::str::from_utf8(batch.body()).unwrap();

@@ -5,7 +5,14 @@ import 'package:ubaa_bindings/ubaa_bindings.dart'
         BhpanPermission,
         BhpanRootKind,
         BhpanShare,
-        BhpanTransferProgress;
+        BhpanTransferProgress,
+        BridgeBhpanDupPolicy,
+        BridgeBhpanFileRevision,
+        BridgeBhpanQuota,
+        BridgeBhpanRecyclePage,
+        BridgeBhpanRecycleRetention,
+        BridgeBhpanSearchHit,
+        BridgeBhpanSearchResult;
 
 export 'package:ubaa_bindings/ubaa_bindings.dart'
     show
@@ -24,7 +31,22 @@ export 'package:ubaa_bindings/ubaa_bindings.dart'
         BhpanShareDelivery,
         BhpanSize,
         BhpanTransferPhase,
-        BhpanTransferProgress;
+        BhpanTransferProgress,
+        BridgeBhpanDupPolicy,
+        BridgeBhpanFileRevision,
+        BridgeBhpanQuota,
+        BridgeBhpanRecyclePage,
+        BridgeBhpanRecycleRetention,
+        BridgeBhpanSearchHit,
+        BridgeBhpanSearchResult;
+
+typedef BhpanDupPolicy = BridgeBhpanDupPolicy;
+typedef BhpanFileRevision = BridgeBhpanFileRevision;
+typedef BhpanQuota = BridgeBhpanQuota;
+typedef BhpanRecycleListPage = BridgeBhpanRecyclePage;
+typedef BhpanRecycleRetention = BridgeBhpanRecycleRetention;
+typedef BhpanSearchHit = BridgeBhpanSearchHit;
+typedef BhpanSearchResult = BridgeBhpanSearchResult;
 
 enum BhpanReadView { personalRoot, roots, directory, recycle, receivedShare }
 

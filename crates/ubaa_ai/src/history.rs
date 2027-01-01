@@ -1,4 +1,10 @@
 //! 按账号管理历史，保存问答时记录本机使用的服务。
+mod sync;
+mod sync_history;
+mod sync_memory;
+pub use sync::AiSyncError;
+pub use sync_history::{fetch_ai_conversation_chunks, sync_ai_history};
+pub use sync_memory::sync_ai_memories;
 mod cards;
 mod memory;
 mod session;
@@ -123,7 +129,7 @@ impl History {
     pub fn list(&self) -> Result<Vec<ConversationSummary>, AiError> {
         let db = self.db()?;
         let mut stmt = db.conn.prepare(
-            "SELECT id,title,updated,service FROM conversations ORDER BY updated DESC,rowid DESC",
+            "SELECT id,title,updated,coalesce(service,'') FROM conversations WHERE deleted_at IS NULL ORDER BY updated DESC,rowid DESC",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok(ConversationSummary {
@@ -144,8 +150,12 @@ impl History {
     ) -> Result<Vec<PastConversation>, AiError> {
         let db = self.db()?;
         let mut stmt = db.conn.prepare(
-            "SELECT id,title,updated,revision FROM conversations
-             WHERE id<>?1 AND (?2 IS NULL OR updated>=?2) ORDER BY updated DESC,rowid DESC",
+            "SELECT id,title,updated,
+                (SELECT count(*) FROM turns WHERE conversation=conversations.id AND deleted_at IS NULL)
+                + coalesce((SELECT sum(turn_count) FROM history_chunks
+                            WHERE conversation_id=conversations.id AND downloaded=0),0)
+             FROM conversations
+             WHERE deleted_at IS NULL AND id<>?1 AND (?2 IS NULL OR updated>=?2) ORDER BY updated DESC,rowid DESC",
         )?;
         let mut rows = stmt.query(params![exclude_conversation_id, since_ms])?;
         let mut conversations = Vec::new();
@@ -182,8 +192,8 @@ impl History {
         }
         let db = self.db()?;
         let mut stmt = db.conn.prepare(
-            "SELECT id FROM conversations WHERE EXISTS (
-               SELECT 1 FROM turns WHERE conversation = conversations.id
+            "SELECT id FROM conversations WHERE deleted_at IS NULL AND EXISTS (
+               SELECT 1 FROM turns WHERE deleted_at IS NULL AND conversation = conversations.id
                AND (instr(history_lower(prompt), ?1) OR instr(history_lower(answer), ?1))
              )",
         )?;
@@ -214,7 +224,7 @@ impl History {
         }
         let tx = db.conn.transaction()?;
         let revision = tx.query_row(
-            "SELECT revision FROM conversations WHERE id=?1",
+            "SELECT revision FROM conversations WHERE id=?1 AND deleted_at IS NULL",
             [id],
             |r| r.get(0),
         )?;
@@ -231,37 +241,73 @@ impl History {
         let mut db = self.db()?;
         if let Some(draft) = db.drafts.get_mut(id) {
             title.clone_into(draft);
-        } else if db.conn.execute(
-            "UPDATE conversations SET title=?2,updated=?3 WHERE id=?1",
-            params![id, title, Utc::now().timestamp_millis()],
-        )? == 0
-        {
-            return Err(AiError::History);
+        } else {
+            let tx = db.conn.transaction()?;
+            let (device, seq) = store::next_version(&tx)?;
+            if tx.execute(
+                "UPDATE conversations SET title=?2,updated=max(updated,?3,title_updated_at+1),
+                 title_updated_at=max(title_updated_at+1,?3),title_device_id=?4,title_sequence=?5,
+                 locally_modified=1 WHERE id=?1 AND deleted_at IS NULL",
+                params![id, title, Utc::now().timestamp_millis(), device, seq],
+            )? == 0
+            {
+                return Err(AiError::History);
+            }
+            tx.commit()?;
         }
         Ok(())
     }
 
     /// 删除指定对话及其所有问答。重复删除不产生影响。
-    ///
     /// # Errors
     /// 数据库无法写入。
     pub fn delete(&self, id: &str) -> Result<(), AiError> {
-        let mut db = self.db()?;
-        db.conn
-            .execute("DELETE FROM conversations WHERE id=?1", [id])?;
-        db.drafts.remove(id);
-        Ok(())
+        self.delete_conversations(Some(id))
     }
 
     /// 清空本账号的所有对话，包括尚未完成首轮的草稿。
-    ///
     /// # Errors
     /// 数据库无法写入。
     pub fn clear(&self) -> Result<(), AiError> {
+        self.delete_conversations(None)
+    }
+
+    fn delete_conversations(&self, id: Option<&str>) -> Result<(), AiError> {
         let mut db = self.db()?;
-        db.conn.execute("DELETE FROM conversations", [])?;
-        db.drafts.clear();
+        let tx = db.conn.transaction()?;
+        let (device, seq) = store::next_version(&tx)?;
+        tx.execute(
+            "UPDATE conversations SET deleted_at=max(updated+1,?2),deletion_device_id=?3,
+            deletion_sequence=?4,locally_modified=1,service=NULL,title=''
+            WHERE (?1 IS NULL OR id=?1) AND deleted_at IS NULL",
+            params![id, Utc::now().timestamp_millis(), device, seq],
+        )?;
+        tx.execute(
+            "DELETE FROM turns WHERE ?1 IS NULL OR conversation=?1",
+            [id],
+        )?;
+        tx.execute(
+            "DELETE FROM history_chunks WHERE ?1 IS NULL OR conversation_id=?1",
+            [id],
+        )?;
+        tx.commit()?;
+        if let Some(id) = id {
+            db.drafts.remove(id);
+        } else {
+            db.drafts.clear();
+        }
         Ok(())
+    }
+
+    /// # Errors
+    /// 历史库不可读。
+    pub fn has_undownloaded_chunks(&self, conversation_id: &str) -> Result<bool, AiError> {
+        Ok(self.db()?.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM history_chunks h JOIN conversations c
+          ON h.conversation_id=c.id WHERE c.id=?1 AND c.deleted_at IS NULL AND h.downloaded=0)",
+            [conversation_id],
+            |r| r.get(0),
+        )?)
     }
 
     /// 读取开库时核实的本机账号别名。
@@ -331,15 +377,16 @@ impl History {
         let Database { conn, drafts, .. } = &mut *db;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let now = Utc::now().timestamp_millis();
+        let (device, seq) = store::next_version(&tx)?;
         if revision == 0 {
             let title = drafts.get(id).ok_or(AiError::History)?;
             tx.execute(
-                "INSERT INTO conversations(id,title,updated,service,revision) VALUES(?1,?2,?3,?4,1)",
-                params![id, title, now, service],
+                "INSERT INTO conversations(id,title,updated,service,revision,title_updated_at,title_device_id,title_sequence,locally_modified) VALUES(?1,?2,?3,?4,1,?3,?5,?6,1)",
+                params![id, title, now, service, device, seq],
             )?;
         } else if tx.execute(
-            "UPDATE conversations SET updated=?4,service=?2,revision=revision+1
-            WHERE id=?1 AND revision=?3",
+            "UPDATE conversations SET updated=max(updated,?4),service=?2,revision=revision+1,locally_modified=1
+            WHERE id=?1 AND revision=?3 AND deleted_at IS NULL",
             params![id, service, revision, now],
         )? == 0
         {
@@ -347,8 +394,20 @@ impl History {
             return Err(AiError::History);
         }
         tx.execute(
-            "INSERT INTO turns(conversation,prompt,answer,model_calls,local_meta) VALUES(?1,?2,?3,?4,?5)",
-            params![id, prompt, answer, model_calls, local_meta],
+            "INSERT INTO turns(conversation,prompt,answer,model_calls,local_meta,
+             turn_id,created_at,sort_order,device_id,sequence)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,(SELECT coalesce(max(seq),0)+1 FROM turns),?8,?9)",
+            params![
+                id,
+                prompt,
+                answer,
+                model_calls,
+                local_meta,
+                Uuid::new_v4().to_string(),
+                now,
+                device,
+                seq
+            ],
         )?;
         tx.commit()?;
         drafts.remove(id);
@@ -372,7 +431,7 @@ fn conversation_revision(
         return Ok(0);
     }
     Ok(conn.query_row(
-        "SELECT revision FROM conversations WHERE id=?1",
+        "SELECT revision FROM conversations WHERE id=?1 AND deleted_at IS NULL",
         [id],
         |row| row.get(0),
     )?)

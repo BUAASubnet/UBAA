@@ -44,6 +44,9 @@ struct State {
     iclass_authorizations: usize,
     password_count: usize,
     seen_ticket: Vec<Vec<u8>>,
+    seen_device_ids: Vec<String>,
+    seen_device_names: Vec<String>,
+    expected_device_name: Option<String>,
     hook: Option<Hook>,
 }
 
@@ -85,6 +88,18 @@ impl Native {
 
     pub(crate) fn seen_tickets(&self) -> Vec<Vec<u8>> {
         self.0.lock().unwrap().seen_ticket.clone()
+    }
+
+    pub(crate) fn seen_device_ids(&self) -> Vec<String> {
+        self.0.lock().unwrap().seen_device_ids.clone()
+    }
+
+    pub(crate) fn seen_device_names(&self) -> Vec<String> {
+        self.0.lock().unwrap().seen_device_names.clone()
+    }
+
+    pub(crate) fn expect_device_name(&self, name: impl Into<String>) {
+        self.0.lock().unwrap().expected_device_name = Some(name.into());
     }
 }
 
@@ -139,7 +154,7 @@ impl HttpTransport for Native {
                     "ad_domain_login_task",
                     false,
                 );
-                password(&mut state, body)
+                password(&mut state, header[&8].bytes(), body)
             }
             3004 => {
                 check_call(&request, &url, "/cgi-bin/unkey", "get_st", true);
@@ -187,7 +202,7 @@ fn check_call(request: &HttpRequest, url: &url::Url, path: &str, name: &str, wit
     );
 }
 
-fn password(state: &mut State, body: &[u8]) -> Vec<u8> {
+fn password(state: &mut State, header_device_id: &[u8], body: &[u8]) -> Vec<u8> {
     if state.reject_password {
         return plain_reply(5006, -2006, &[]);
     }
@@ -204,7 +219,9 @@ fn password(state: &mut State, body: &[u8]) -> Vec<u8> {
     assert_eq!(fields[&3].bytes(), PASSWORD.as_bytes());
     let key: &[u8; 16] = fields[&4].bytes().try_into().unwrap();
     assert!(!key.contains(&0));
-    check_cli_info(fields[&6].bytes(), 0);
+    let device_id = check_cli_info(state, fields[&6].bytes(), 0);
+    assert_eq!(header_device_id, device_id.as_bytes());
+    state.seen_device_ids.push(device_id);
     let ticket = format!("synthetic-tgt-{}", state.password_count);
     let account = message(&[
         number(1, USER),
@@ -230,7 +247,7 @@ fn st(state: &mut State, body: &[u8]) -> Result<Vec<u8>> {
     }
     let clear = decrypt(TGT_KEY, request[&2].bytes());
     let inner = fields(&clear);
-    check_cli_info(inner[&1].bytes(), USER);
+    check_cli_info(state, inner[&1].bytes(), USER);
     assert_eq!(fields(inner[&2].bytes())[&1].bytes(), b"wework");
     let mut reply = message(&[bytes(1, SESSION_KEY), bytes(2, ST), bytes(3, b"")]);
     if state.invalid_integrity {
@@ -254,7 +271,7 @@ fn business(state: &mut State, command: u64, body: &[u8]) -> Vec<u8> {
     let input = fields(body);
     let mut reply = bytes(1, &number(1, 0));
     if command == 2251 {
-        check_cli_info(input[&1].bytes(), USER);
+        check_cli_info(state, input[&1].bytes(), USER);
         assert_eq!(input[&2].number(), 0);
         assert_eq!(input[&3].number(), 1);
     } else {
@@ -297,13 +314,40 @@ fn business(state: &mut State, command: u64, body: &[u8]) -> Vec<u8> {
     )
 }
 
-fn check_cli_info(body: &[u8], user: u64) {
+fn expected_gui_device_name() -> &'static str {
+    if cfg!(target_os = "android") {
+        "UBAA-Android"
+    } else if cfg!(target_os = "ios") {
+        "UBAA-iOS"
+    } else if cfg!(target_env = "ohos") {
+        "UBAA-HarmonyOS"
+    } else if cfg!(target_os = "macos") {
+        "UBAA-macOS"
+    } else if cfg!(target_os = "windows") {
+        "UBAA-Windows"
+    } else if cfg!(target_os = "linux") {
+        "UBAA-Linux"
+    } else {
+        "UBAA"
+    }
+}
+
+fn check_cli_info(state: &mut State, body: &[u8], user: u64) -> String {
     let info = fields(body);
     assert_eq!(info[&2].number(), user);
     assert_eq!(info[&3].bytes(), b"");
+    let device_id = std::str::from_utf8(info[&4].bytes()).unwrap().to_owned();
+    assert!(!uuid::Uuid::parse_str(&device_id).unwrap().is_nil());
     assert_eq!(info[&6].bytes(), b"3.5.0.4370");
-    assert_eq!(info[&7].bytes(), b"UBAA");
+    let device_name = std::str::from_utf8(info[&7].bytes()).unwrap().to_owned();
+    let expected = state
+        .expected_device_name
+        .as_deref()
+        .unwrap_or(expected_gui_device_name());
+    assert_eq!(device_name, expected);
+    state.seen_device_names.push(device_name);
     assert_eq!(info[&1008].bytes(), b"Windows-10-10.0.19045-SP0");
+    device_id
 }
 
 fn private_key() -> &'static PrivateKey {

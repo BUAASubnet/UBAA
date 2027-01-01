@@ -13,8 +13,10 @@ use std::{
 };
 use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 use url::Url;
+use uuid::Uuid;
 
 use crate::{
+    app_service::Surface,
     cache::CacheKey,
     domain::{AuthStatus, LoginInput, UserProfile},
     error::{ErrorCode, Result, UbaaError},
@@ -82,6 +84,8 @@ struct State {
     candidate: bool,
     binding: Option<Binding>,
     account: Option<Account>,
+    device_id: Option<Uuid>,
+    device_id_persisted: bool,
     revision: u64,
 }
 
@@ -135,6 +139,12 @@ impl IbuaaCoordinator {
 
     pub(crate) const fn enabled(&self) -> bool {
         self.native.is_some()
+    }
+
+    pub(crate) fn set_surface(&self, surface: Surface) {
+        if let Some(native) = &self.native {
+            native.set_surface(surface);
+        }
     }
 
     pub(crate) fn disabled() -> Self {
@@ -194,7 +204,11 @@ impl IbuaaCoordinator {
     }
 
     pub(crate) fn set_candidate(&self, value: bool) {
-        self.state.lock().expect("i 北航会话锁").candidate = value;
+        let mut state = self.state.lock().expect("i 北航会话锁");
+        state.candidate = value;
+        if !value {
+            self.persist_device_id(&mut state);
+        }
     }
 
     pub(crate) fn bind_ticket_key(&self, account: Option<String>, key: Option<CacheKey>) {
@@ -203,7 +217,7 @@ impl IbuaaCoordinator {
             .filter(|account| !account.trim().is_empty())
             .zip(key)
             .map(|(account, key)| Binding::new(account, key));
-        self.save_bound(&state);
+        self.save_bound(&mut state);
     }
 
     pub(crate) fn reset_scope(&self, adopting_account: Option<&str>) {
@@ -258,7 +272,53 @@ impl IbuaaCoordinator {
         }
     }
 
-    fn save_bound(&self, state: &State) {
+    fn persist_device_id(&self, state: &mut State) {
+        if state.candidate || state.device_id_persisted {
+            return;
+        }
+        let Some(id) = state.device_id.filter(|id| !id.is_nil()) else {
+            return;
+        };
+        if let Some(store) = &self.store {
+            if store.save_device_id(id).is_ok() {
+                state.device_id_persisted = true;
+            } else {
+                tracing::warn!("无法保存 i 北航设备标识");
+            }
+        }
+    }
+
+    fn resolve_device_id(&self, state: &mut State, fallback_device_id: Option<Uuid>) -> Uuid {
+        if let Some(id) = state.device_id.filter(|id| !id.is_nil()) {
+            self.persist_device_id(state);
+            return id;
+        }
+        if let Some(store) = &self.store {
+            match store.load_device_id() {
+                Ok(Some(id)) => {
+                    state.device_id = Some(id);
+                    state.device_id_persisted = true;
+                    return id;
+                }
+                Ok(None) => {}
+                Err(_) => tracing::warn!("无法读取 i 北航设备标识，将重新生成"),
+            }
+        }
+        let id = fallback_device_id
+            .filter(|id| !id.is_nil())
+            .unwrap_or_else(Uuid::new_v4);
+        state.device_id = Some(id);
+        self.persist_device_id(state);
+        id
+    }
+
+    pub(super) fn resolve_device_id_for_login(&self, fallback_device_id: Option<Uuid>) -> Uuid {
+        let mut state = self.state.lock().expect("i 北航会话锁");
+        self.resolve_device_id(&mut state, fallback_device_id)
+    }
+
+    fn save_bound(&self, state: &mut State) {
+        self.persist_device_id(state);
         if let (Some(store), Some(binding), Some(account)) =
             (&self.store, &state.binding, &state.account)
             && account.matches(&binding.account)
@@ -303,6 +363,7 @@ impl IbuaaCoordinator {
             });
             (state.revision, ticket)
         };
+        let fallback_device_id = ticket.as_ref().map(|ticket| ticket.device.id);
         let renewed = if !verify_password && let Some(ticket) = ticket {
             native.renew_with_tgt(runtime, ticket).await
         } else {
@@ -312,7 +373,12 @@ impl IbuaaCoordinator {
             (
                 Err(NativeError::Rejected(_) | NativeError::TicketUnavailable),
                 Credential::Password(input),
-            ) => native.login_with_password(runtime, input).await?,
+            ) => {
+                let device_id = self.resolve_device_id_for_login(fallback_device_id);
+                native
+                    .login_with_password(runtime, input, device_id)
+                    .await?
+            }
             (result, _) => result?,
         };
         check_scope(runtime).map_err(NativeError::Stopped)?;
@@ -322,6 +388,9 @@ impl IbuaaCoordinator {
         let mut state = self.state.lock().expect("i 北航会话锁");
         if state.revision != revision {
             return Err(NativeError::Stopped(UbaaError::shared_account_conflict()));
+        }
+        if !state.device_id_persisted {
+            self.resolve_device_id(&mut state, Some(session.ticket.device.id));
         }
         if let Some(owner) = state.account.as_mut()
             && owner.matches(&account)
@@ -338,7 +407,7 @@ impl IbuaaCoordinator {
                 alias: None,
             });
         }
-        self.save_bound(&state);
+        self.save_bound(&mut state);
         Ok(SessionAttempt {
             session,
             cached: false,

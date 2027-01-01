@@ -30,7 +30,7 @@
 
 部署前再次核对 main 的最新提交。`app-service-production` 环境保存主部署密钥 `UBAA_DEPLOY_KEY` 与 `UBAA_DEPLOY_HOST_KEYS`。专用 `ubaa-deploy` 用户只能通过 sudo 运行 root 维护的固定部署入口 `/usr/local/lib/ubaa/deploy.py`，不能取得交互 Shell，应用部署过程也不从业务包内反向覆写该特权脚本。学校凭据不进入 GitHub Actions。
 
-服务器按顺序解包、安装生产依赖、以应用账号应用 PostgreSQL Schema、切换 `current`、重启应用并检查 `/healthz`。重启或健康检查失败时恢复原应用指针。数据库变更采用可被上一应用版本读取的方式；回退应用不会自动撤销数据库变更。`/etc/ubaa/service.env` 必须配置 `CONTENT_PATH=/var/lib/ubaa/content.json`，使服务始终读取线上持久化的渠道与公告文件而非应用包内默认文件；应用部署不改写已发布的 `/var/lib/ubaa/content.json`，只有服务器上尚未存在该文件时才用包内内容初始化。
+服务器按顺序解包、安装生产依赖、以应用账号应用 PostgreSQL Schema、切换 `current`、重启应用并检查 `/healthz`。重启或健康检查失败时恢复原应用指针。数据库变更采用可被上一应用版本读取的方式；回退应用不会自动撤销数据库变更。`/etc/ubaa/service.env` 必须配置 `APP_CONFIG_PATH=/var/lib/ubaa/content.json`，使服务始终读取线上持久化的渠道与公告文件而非应用包内默认文件；应用部署不改写已发布的 `/var/lib/ubaa/content.json`，只有服务器上尚未存在该文件时才用包内内容初始化。
 
 维护者运行 `just app-service-deploy` 校验本地内容并触发 main 的完整部署工作流。
 
@@ -44,7 +44,7 @@
 
 ## PostgreSQL 与定时汇总
 
-数据库为 `ubaa`。应用角色 `ubaa` 管理应用表；Grafana 使用两个最小权限只读角色：`ubaa_grafana` 供使用情况看板查询聚合数据（禁止读取 `error_samples`），`ubaa_diagnostics` 仅供维护者错误诊断看板查询诊断相关明细表。数据库连接信息不提交。初始化脚本位于 `services/app_service/migrations/`，执行记录保存在 `schema_versions`。
+数据库为 `ubaa`。应用角色 `ubaa` 管理应用表；Grafana 使用两个最小权限只读角色：`ubaa_grafana` 供使用情况看板查询明细与 5 张长期预聚合表（`active_daily`、`active_monthly`、`counter_daily`、`error_daily`、`timing_daily`，严禁读取 `error_samples`），`ubaa_diagnostics` 仅供维护者错误诊断看板查询诊断相关明细表。数据库连接信息不提交。初始化脚本位于 `services/app_service/migrations/`，执行记录保存在 `schema_versions`。
 
 同一安装的上报与删除使用事务级 advisory lock 串行处理。批次去重、明细写入和拒收结果在同一事务中完成，失败时全部回滚。汇总保留期与客户端协议不变。
 
@@ -68,10 +68,11 @@ Grafana 使用内置 PostgreSQL 数据源。匿名访问和自行注册关闭，
 PostgreSQL 只读角色权限按最小权限严格隔离（在 `ubaa` 数据库以 `ubaa` 或超级用户执行）：
 
 ```sql
--- 1. 公开使用情况看板角色（严禁授予 error_samples）
+-- 1. 公开使用情况看板角色（含 5 张长期预聚合表，严禁授予 error_samples）
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ubaa_grafana;
 GRANT USAGE ON SCHEMA public TO ubaa_grafana;
 GRANT SELECT ON active_days, counter_days, timing_days, error_days,
+                active_daily, active_monthly, counter_daily, error_daily, timing_daily,
                 minute_counts, batches, erased_installs, job_state
   TO ubaa_grafana;
 

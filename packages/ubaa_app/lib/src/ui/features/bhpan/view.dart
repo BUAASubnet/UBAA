@@ -12,6 +12,7 @@ import 'dialogs.dart';
 import 'format.dart';
 import 'location.dart';
 import 'recycle_page.dart';
+import 'revisions_page.dart';
 import 'selection.dart';
 import 'share_form.dart';
 import 'shares_page.dart';
@@ -110,12 +111,14 @@ class BhpanView extends StatefulWidget {
     this.backHandle,
     this.scopeKey,
     this.connecting = false,
+    this.initialPath = const [],
     super.key,
   });
   final BhpanAccess access;
   final BhpanBackHandle? backHandle;
   final Object? scopeKey;
   final bool connecting;
+  final List<String> initialPath;
   @override
   State<BhpanView> createState() => _BhpanViewState();
 }
@@ -153,6 +156,14 @@ class _BhpanViewState extends State<BhpanView> {
   final _selected = <String>{};
   List<(String, BhpanBatchStatus)>? _batchResults;
   final _transfer = TransferProgressTracker();
+  BhpanQuota? _quota;
+  bool _initialPathApplied = false;
+  bool _globalSearch = false;
+  bool _searchingGlobal = false;
+  bool _loadingMoreSearch = false;
+  BhpanSearchResult? _searchResult;
+  Object? _searchError;
+  int _searchGeneration = 0;
   BhpanService? get _service => widget.access.service;
   BhpanMemoryCache? get _cache => _service == null
       ? null
@@ -203,6 +214,7 @@ class _BhpanViewState extends State<BhpanView> {
     if (!widget.connecting) {
       final seeded = _seedPersonalRootFromCache();
       unawaited(_load(keep: seeded));
+      unawaited(_loadQuota());
     }
   }
 
@@ -227,6 +239,8 @@ class _BhpanViewState extends State<BhpanView> {
       _working = false;
       _transfer.reset();
       _batchResults = null;
+      _quota = null;
+      _initialPathApplied = false;
       _generation++;
       _selected.clear();
       if (!sameAccount) {
@@ -250,6 +264,7 @@ class _BhpanViewState extends State<BhpanView> {
         } else {
           unawaited(_load(keep: sameAccount));
         }
+        unawaited(_loadQuota());
       }
     }
   }
@@ -309,6 +324,12 @@ class _BhpanViewState extends State<BhpanView> {
 
   void _clearSearch() {
     _searchVisible = false;
+    _globalSearch = false;
+    _searchingGlobal = false;
+    _loadingMoreSearch = false;
+    _searchResult = null;
+    _searchError = null;
+    _searchGeneration++;
     _filter = '';
     _search.clear();
     // 搜索框移除后焦点收回页面，⌘F 等快捷键继续可用。
@@ -542,6 +563,34 @@ class _BhpanViewState extends State<BhpanView> {
     );
   }
 
+  Future<void> _openRevisions(BhpanItem item) async {
+    final service = _service;
+    if (service == null || item.isFolder) return;
+    await _push(
+      (onChanged) => BhpanRevisionsPage(
+        service: service,
+        item: item,
+        scope: _scope,
+        pickDownload: widget.access.pickDownload,
+        writable: widget.access.runWrite != null && !_working,
+        onChanged: onChanged,
+      ),
+    );
+  }
+
+  Future<void> _loadQuota() async {
+    final service = _service;
+    if (service == null || widget.connecting) return;
+    try {
+      final quota = await service.quota();
+      if (mounted && identical(service, _service)) {
+        setState(() => _quota = quota);
+      }
+    } on Object {
+      // 配额展示失败不阻塞文件列表。
+    }
+  }
+
   Future<void> _openRecycle() async {
     final service = _service;
     if (service == null) return;
@@ -622,12 +671,20 @@ class _BhpanViewState extends State<BhpanView> {
           BhpanAction.rename,
           BhpanAction.copy,
           BhpanAction.details,
+          BhpanAction.revisions,
           BhpanAction.shareRecords,
           BhpanAction.recycle,
         ];
 
+  List<BhpanAction> _actionsForItem(BhpanItem item) => [
+    for (final action in _actionsFor(item))
+      if (!(action == BhpanAction.revisions && item.isFolder)) action,
+  ];
+
   bool _actionEnabled(BhpanAction a) => switch (a) {
-    BhpanAction.details || BhpanAction.shareRecords => !_busy,
+    BhpanAction.details ||
+    BhpanAction.revisions ||
+    BhpanAction.shareRecords => !_busy,
     BhpanAction.download => !_busy && widget.access.pickDownload != null,
     BhpanAction.view => !_busy && widget.access.previewFile != null,
     _ => _writable,
@@ -645,6 +702,9 @@ class _BhpanViewState extends State<BhpanView> {
       switch (action) {
         case BhpanAction.details:
           await _showDetails(item);
+          return null;
+        case BhpanAction.revisions:
+          await _openRevisions(item);
           return null;
         case BhpanAction.shareRecords:
           await _openShares(item: item);
@@ -722,7 +782,9 @@ class _BhpanViewState extends State<BhpanView> {
         case BhpanAction.view:
           await _download([item], preview: true);
           return null;
-        case BhpanAction.restore || BhpanAction.deleteForever:
+        case BhpanAction.restore ||
+            BhpanAction.restoreRename ||
+            BhpanAction.deleteForever:
           return null;
       }
     } on Object catch (e) {
@@ -972,6 +1034,9 @@ class _BhpanViewState extends State<BhpanView> {
                   key: _createMenu,
                   enabled: !_busy,
                   onUpload: _canUpload ? _upload : null,
+                  onUploadWithPolicy: _canUpload
+                      ? _uploadSelectingPolicy
+                      : null,
                   onNewFolder: _canCreateFolder ? _newFolder : null,
                 ),
               ),

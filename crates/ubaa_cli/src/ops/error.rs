@@ -6,12 +6,14 @@ use ubaa_core::facade::{
     app_service::AppServiceError,
 };
 
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "接口分别表达可重试性、结果未知、登录要求与过期状态"
 )]
 pub struct OpError {
+    #[serde(skip)]
+    pub(crate) route: Option<ubaa_core::facade::ConnectionMode>,
     pub code: String,
     pub kind: String,
     pub message: String,
@@ -64,6 +66,7 @@ impl From<UbaaError> for OpError {
         let outcome_unknown = error.code == ErrorCode::OutcomeUnknown;
         let auth_required = error.code == ErrorCode::AuthenticationRequired;
         Self {
+            route: None,
             code: match error.code {
                 ErrorCode::InvalidInput => "invalid_params".into(),
                 ErrorCode::AuthenticationRequired if stale => "stale".into(),
@@ -82,7 +85,10 @@ impl From<UbaaError> for OpError {
 }
 impl From<RoutedError> for OpError {
     fn from(error: RoutedError) -> Self {
-        error.error.into()
+        Self {
+            route: error.resolution.map(|r| r.mode),
+            ..error.error.into()
+        }
     }
 }
 impl From<CacheError> for OpError {
@@ -159,6 +165,20 @@ impl From<crate::command::StopReason> for OpError {
                 code: "cancelled".into(),
                 ..Self::internal(reason.message())
             },
+        }
+    }
+}
+
+impl From<ubaa_core::facade::CloudSyncError> for OpError {
+    fn from(error: ubaa_core::facade::CloudSyncError) -> Self {
+        use ubaa_core::{facade::CloudSyncError as Sync, sync::SyncRemoteError};
+        match error {
+            Sync::Local(e) => e.into(),
+            Sync::Remote(SyncRemoteError::Core(e)) => e.into(),
+            Sync::OutcomeUnknown => {
+                UbaaError::outcome_unknown("同步发布结果未知，请先拉取核对").into()
+            }
+            _ => Self::invalid(&error.to_string()),
         }
     }
 }

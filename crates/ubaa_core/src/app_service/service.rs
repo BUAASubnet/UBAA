@@ -198,7 +198,17 @@ impl AppService {
     /// # Errors
     /// 无法完成数据库事务时返回错误。
     pub fn finish_batch(&self, id: Uuid, disposition: BatchDisposition) -> AppServiceResult<bool> {
-        self.store.write(|tx| queue::finish(tx, id, disposition))
+        self.store.write(|tx| {
+            if !queue::finish(tx, id, disposition)? {
+                return Ok(false);
+            }
+            if disposition == BatchDisposition::Retry {
+                self.schedule_retry(tx)?;
+            } else {
+                super::state::reset_retry(tx)?;
+            }
+            Ok(true)
+        })
     }
 
     /// 删除发送前读取共享标记。未同意当前政策时，命令进程不能重试删除。

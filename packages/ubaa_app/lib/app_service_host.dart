@@ -78,8 +78,9 @@ final class BridgeAppServiceBackend
       bridgeAppServiceErase(await _service.erase());
 
   @override
-  Future<void> uploadAppService({required bool force}) async {
-    await _service.upload(force: force, budgetMillis: 2000);
+  Future<AppServiceEraseOutcome> uploadAppService({required bool force}) async {
+    final upload = await _service.upload(force: force);
+    return bridgeAppServiceErase(upload.erase);
   }
 
   @override

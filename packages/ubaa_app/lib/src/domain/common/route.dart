@@ -1,6 +1,7 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart' show ConnectionMode;
 
-export 'package:ubaa_bindings/ubaa_bindings.dart' show ConnectionMode;
+export 'package:ubaa_bindings/ubaa_bindings.dart'
+    show BridgeRouteDecision, ConnectionMode;
 
 /// 路由策略。Auto 由 Rust Core 根据可达性和会话状态解析。
 enum RoutePolicy { auto, direct, webvpn }

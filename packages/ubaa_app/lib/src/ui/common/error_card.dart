@@ -16,6 +16,7 @@ class UiDiagnosticsScope extends InheritedWidget {
     this.exportReport,
     this.issues,
     this.onLogin,
+    this.onErrorShown,
     this.exportLabel = '分享诊断报告',
     this.openAppLink,
     required super.child,
@@ -25,6 +26,7 @@ class UiDiagnosticsScope extends InheritedWidget {
   final String exportLabel;
   final UiIssueAccess? issues;
   final void Function(BuildContext)? onLogin;
+  final void Function(UiError error, {String? feature})? onErrorShown;
   final Future<bool> Function(AppLink)? openAppLink;
 
   static UiDiagnosticsScope? of(BuildContext context) =>
@@ -33,6 +35,7 @@ class UiDiagnosticsScope extends InheritedWidget {
   @override
   bool updateShouldNotify(UiDiagnosticsScope oldWidget) =>
       onLogin != oldWidget.onLogin ||
+      onErrorShown != oldWidget.onErrorShown ||
       issues != oldWidget.issues ||
       exportReport != oldWidget.exportReport ||
       exportLabel != oldWidget.exportLabel ||
@@ -75,9 +78,10 @@ const uiDiagnosticsGuidance = '如需反馈，请查看「设置 › 诊断信�
 }
 
 /// 统一错误卡片，避免将上游正文、URL 或堆栈直接展示给用户。
-class FriendlyErrorCard extends StatelessWidget {
+class FriendlyErrorCard extends StatefulWidget {
   const FriendlyErrorCard({
     required this.error,
+    this.feature,
     this.onRetry,
     this.allowManualRetry = false,
     this.showLoginAction = true,
@@ -86,6 +90,7 @@ class FriendlyErrorCard extends StatelessWidget {
   });
 
   final UiError error;
+  final String? feature;
   final VoidCallback? onRetry;
   final bool allowManualRetry;
   final bool showLoginAction;
@@ -94,7 +99,58 @@ class FriendlyErrorCard extends StatelessWidget {
   final String diagnosticsGuidance;
 
   @override
+  State<FriendlyErrorCard> createState() => _FriendlyErrorCardState();
+}
+
+class _FriendlyErrorCardState extends State<FriendlyErrorCard> {
+  (String?, String)? _lastReportedKey;
+  bool _reportScheduled = false;
+
+  (String?, String) _dedupeKey(UiError error) =>
+      (widget.feature, _safeIssueId(error) ?? error.code.wireName);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (UiDiagnosticsScope.of(context)?.onErrorShown != null &&
+        _dedupeKey(widget.error) != _lastReportedKey) {
+      _scheduleReport();
+    }
+  }
+
+  @override
+  void didUpdateWidget(FriendlyErrorCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.feature != widget.feature ||
+        _dedupeKey(widget.error) != _lastReportedKey) {
+      _scheduleReport();
+    }
+  }
+
+  void _scheduleReport() {
+    if (_reportScheduled) return;
+    _reportScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _reportScheduled = false;
+      if (!mounted) return;
+      final onErrorShown = context
+          .getInheritedWidgetOfExactType<UiDiagnosticsScope>()
+          ?.onErrorShown;
+      if (onErrorShown == null) return;
+      final key = _dedupeKey(widget.error);
+      if (key == _lastReportedKey) return;
+      _lastReportedKey = key;
+      onErrorShown(widget.error, feature: widget.feature);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final error = widget.error;
+    final onRetry = widget.onRetry;
+    final allowManualRetry = widget.allowManualRetry;
+    final showLoginAction = widget.showLoginAction;
+    final diagnosticsGuidance = widget.diagnosticsGuidance;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;

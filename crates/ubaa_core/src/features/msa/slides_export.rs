@@ -128,6 +128,7 @@ fn build_slide_http_client() -> Result<reqwest::Client> {
         }
     });
     reqwest::Client::builder()
+        .no_proxy()
         .redirect(redirect)
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(20))

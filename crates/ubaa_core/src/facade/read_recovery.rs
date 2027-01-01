@@ -83,11 +83,27 @@ pub async fn read_with_recovery<T>(
         && client.l0_cooldown_reason().is_none()
     {
         let recovered = match reason {
-            ReadFailure::SharedStateChanged => Box::pin(client.auth_status()).await.is_ok(),
-            ReadFailure::AuthExpired(_) => Box::pin(recover_target(client, target)).await.is_ok(),
+            ReadFailure::SharedStateChanged => {
+                Box::pin(client.auth_status()).await.ok().map(|_| false)
+            }
+            ReadFailure::AuthExpired(_) => Box::pin(recover_target(client, target))
+                .await
+                .ok()
+                .map(|r| r.resolution.auth_recovered),
         };
-        if recovered && AccountFence::check_delivery(scope.as_ref()).is_ok() {
+        if let Some(refreshed) = recovered
+            && AccountFence::check_delivery(scope.as_ref()).is_ok()
+        {
+            let previous = result.err().and_then(|failure| failure.resolution);
             result = attempt.run().await;
+            let resolution = match &mut result {
+                Ok(value) => Some(&mut value.resolution),
+                Err(failure) => failure.resolution.as_mut(),
+            };
+            if let Some(route) = resolution {
+                route.auth_recovered |= refreshed || previous.is_some_and(|r| r.auth_recovered);
+                route.switched_fallback |= previous.is_some_and(|r| r.switched_fallback);
+            }
         }
     }
     AccountFence::check_delivery(scope.as_ref()).map_err(|error| RoutedError {

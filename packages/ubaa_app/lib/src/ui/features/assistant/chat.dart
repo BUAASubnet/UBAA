@@ -14,6 +14,8 @@ import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../../theme.dart';
 import '../../write_callbacks.dart' show YgdkPhotoPicker;
 import '../mail/compose_page.dart' show MailComposePage;
+import '../cloud_sync/scope.dart' show CloudSyncScope;
+import '../../../services/cloud_sync.dart' show CloudSyncService;
 import 'recording_link.dart';
 import 'chat_business.dart';
 import 'chat_composer.dart';
@@ -89,6 +91,7 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
   String? _profileError;
   UiError? _profileUiError;
   bool _loading = true;
+  CloudSyncService? _cloudSync;
 
   List<AiChatTurn> get _turns => _session.turns;
   AiChatTurn? get _active => _session.active;
@@ -163,7 +166,14 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _cloudSync = CloudSyncScope.maybeOf(context);
+  }
+
+  @override
   void dispose() {
+    unawaited(_cloudSync?.flushAiHistoryPush());
     _input.removeListener(_syncDraft);
     _session
       ..removeListener(_onSessionChanged)

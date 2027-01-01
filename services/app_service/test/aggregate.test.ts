@@ -414,3 +414,140 @@ it.each([
     expect(await column("minute_counts", "minute_at")).toEqual([]);
   },
 );
+
+it("新增 partial、计数事件、耗时指标与 5 项新功能无缝进入预聚合表", async () => {
+  const batch = createBatch();
+  const [day] = batch.days;
+  day.day = "2025-11-29";
+  day.app_version = "2.5.0";
+  day.counters = [
+    {
+      event: "feature_opened",
+      feature: "assistant",
+      route: "none",
+      result: "success",
+      count: 2,
+    },
+    {
+      event: "feature_opened",
+      feature: "agenda",
+      route: "none",
+      result: "success",
+      count: 1,
+    },
+    {
+      event: "feature_loaded",
+      feature: "course_hub",
+      route: "direct",
+      result: "partial",
+      count: 4,
+    },
+    {
+      event: "route_fallback",
+      feature: "app_update",
+      route: "webvpn",
+      result: "success",
+      count: 3,
+    },
+    {
+      event: "auth_recovered",
+      feature: "auth",
+      route: "direct",
+      result: "success",
+      count: 2,
+    },
+    {
+      event: "cache_read",
+      feature: "widget",
+      route: "none",
+      result: "partial",
+      count: 5,
+    },
+  ];
+  day.errors = [
+    {
+      event: "feature_failed",
+      feature: "course_hub",
+      route: "direct",
+      error_code: "partial_timeout",
+      error_kind: "network",
+      retryable: true,
+      count: 1,
+    },
+  ];
+  day.timings = [
+    {
+      metric: "write_commit",
+      feature: "agenda",
+      route: "direct",
+      bucket: "lt_500",
+      count: 2,
+    },
+    {
+      metric: "assistant_turn",
+      feature: "assistant",
+      route: "none",
+      bucket: "lt_2000",
+      count: 3,
+    },
+  ];
+
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2025-11-29T05:00:00Z"));
+  try {
+    expect((await postTelemetry(batch)).status).toBe(204);
+  } finally {
+    vi.useRealTimers();
+  }
+  await scheduled("2025-11-29T19:00:00Z");
+
+  expect((await groups("2025-11-29"))["all/"]).toEqual([0, 1]);
+  expect((await groups("2025-11"))["all/"]).toEqual([0, 1]);
+
+  const counterRows = await pool.query(
+    "SELECT event, feature, result, count FROM counter_daily ORDER BY event, feature",
+  );
+  expect(counterRows.rows).toEqual([
+    { event: "auth_recovered", feature: "auth", result: "success", count: 2 },
+    { event: "cache_read", feature: "widget", result: "partial", count: 5 },
+    {
+      event: "feature_loaded",
+      feature: "course_hub",
+      result: "partial",
+      count: 4,
+    },
+    {
+      event: "feature_opened",
+      feature: "agenda",
+      result: "success",
+      count: 1,
+    },
+    {
+      event: "feature_opened",
+      feature: "assistant",
+      result: "success",
+      count: 2,
+    },
+    {
+      event: "route_fallback",
+      feature: "app_update",
+      result: "success",
+      count: 3,
+    },
+  ]);
+
+  const errorRows = await pool.query(
+    "SELECT feature, error_code, count FROM error_daily",
+  );
+  expect(errorRows.rows).toEqual([
+    { feature: "course_hub", error_code: "partial_timeout", count: 1 },
+  ]);
+
+  const timingRows = await pool.query(
+    "SELECT metric, feature, count FROM timing_daily ORDER BY metric",
+  );
+  expect(timingRows.rows).toEqual([
+    { metric: "assistant_turn", feature: "assistant", count: 3 },
+    { metric: "write_commit", feature: "agenda", count: 2 },
+  ]);
+});

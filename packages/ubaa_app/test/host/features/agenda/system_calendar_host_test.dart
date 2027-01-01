@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/src/host/coordinators/system_calendar.dart';
+import 'package:ubaa_app/src/host/coordinators/telemetry_recorder.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -78,6 +81,7 @@ final class _HostAgendaBackend implements AgendaBackend {
 }
 
 final class _FakeGateway implements SystemCalendarGateway {
+  bool failListCalendars = false;
   SystemCalendarPermissionStatus permission =
       SystemCalendarPermissionStatus.notDetermined;
   bool grantOnRequest = true;
@@ -107,8 +111,10 @@ final class _FakeGateway implements SystemCalendarGateway {
   Future<void> openAppSettings() async {}
 
   @override
-  Future<List<SystemCalendarInfo>> listCalendars() async =>
-      calendars.values.toList();
+  Future<List<SystemCalendarInfo>> listCalendars() async {
+    if (failListCalendars) throw StateError('calendar unavailable');
+    return calendars.values.toList();
+  }
 
   @override
   Future<String> createCalendar({
@@ -242,4 +248,89 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
   });
+
+  test(
+    'SystemCalendarSyncCoordinator 仅在有变更或失败时上报 agenda 遥测，失败带 route: none',
+    () async {
+      final gateway = _FakeGateway()
+        ..permission = SystemCalendarPermissionStatus.granted;
+      final store = PreferencesSystemCalendarSyncStore(
+        scope: 'host-telemetry-test',
+        values: MemoryPreferenceValues(),
+      );
+      final sink = MockTelemetryClient();
+      final recorder = HostTelemetryRecorder(LocalDiagnostics())..connect(sink);
+      final agendaBackend = _HostAgendaBackend()..active = true;
+      final agendaService = AgendaService(agendaBackend);
+      await agendaService.openAccount(_accountHex);
+      addTearDown(agendaService.dispose);
+      final client = FakeBridgeSessionClient(accountId: _accountHex)
+        ..savedSession = true
+        ..fakeAgendaBackend = agendaBackend;
+      final session = AppSession(
+        configDir: 'fixture',
+        telemetry: recorder,
+        bridge: FakeBridgeAdapter(
+          openClientFactory: () => client,
+          accountClientFactory: (_, _) => client,
+        ),
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(
+            id: _accountHex,
+            username: '22379999',
+          ),
+        ),
+      );
+      addTearDown(session.dispose);
+      await session.bootstrap(triggerStartupRevalidation: false);
+      sink.reset();
+      final agendaLive = ValueNotifier(
+        AgendaLiveState(term: '2026-2027-1', service: agendaService),
+      );
+      addTearDown(agendaLive.dispose);
+      final reminder =
+          ValueNotifier<({String? owner, YgdkReminderSettings settings})>((
+            owner: _accountHex,
+            settings: const YgdkReminderSettings(),
+          ));
+      addTearDown(reminder.dispose);
+      final coordinator = SystemCalendarSyncCoordinator(
+        session: session,
+        gateway: gateway,
+        store: store,
+        agendaLiveState: agendaLive,
+        reminder: reminder,
+        isDisposed: () => false,
+      );
+      addTearDown(coordinator.dispose);
+
+      // 首次同步创建事件 -> 上报 write_completed(success) + write_commit
+      await coordinator.syncNow();
+      expect(sink.records.map((r) => r.name), [
+        'write_completed',
+        'write_commit',
+      ]);
+      expect(sink.records.first.properties, {
+        'feature': 'agenda',
+        'route': 'none',
+        'result': 'success',
+      });
+
+      // 无变化空跑同步 -> 零上报
+      sink.reset();
+      await coordinator.syncNow();
+      expect(sink.records, isEmpty);
+
+      // 同步失败 -> write_completed(failure) + write_failed + write_commit(route: none)
+      gateway.failListCalendars = true;
+      await coordinator.syncNow();
+      expect(sink.records.map((r) => r.name), [
+        'write_completed',
+        'write_failed',
+        'write_commit',
+      ]);
+      expect(sink.records.first.properties['result'], 'failure');
+      expect(sink.records.last.properties['route'], 'none');
+    },
+  );
 }

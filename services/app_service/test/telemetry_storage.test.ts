@@ -639,6 +639,131 @@ it("诊断样本按来源累加，保留最新诊断并随安装删除", async (
   expect(deleted.rows).toHaveLength(0);
 });
 
+it("error.source 为空时 error_days 与 error_samples 统一归一化来源并合并同键计数", async () => {
+  const payload = createBatch();
+  const [day] = payload.days;
+  const diagSource = "crates/ubaa_core/src/features/assistant.rs:42";
+  const baseError = {
+    ...day.errors[0],
+    feature: "assistant",
+    route: "none",
+    error_code: "upstream_timeout",
+    error_kind: "network",
+    retryable: true,
+    source: undefined,
+  };
+  const errors = [
+    { ...baseError, count: 2, diagnostic: { source: diagSource, stage: "a" } },
+    { ...baseError, source: diagSource, count: 3 },
+  ];
+  expect(
+    (await postTelemetry({ ...payload, days: [{ ...day, errors }] })).status,
+  ).toBe(204);
+
+  const errorDays = await pool.query(
+    "SELECT source, count FROM error_days WHERE install_id = $1",
+    [payload.install_id],
+  );
+  expect(errorDays.rows).toEqual([{ source: diagSource, count: 5 }]);
+
+  const errorSamples = await pool.query(
+    "SELECT source, sample_count FROM error_samples WHERE install_id = $1",
+    [payload.install_id],
+  );
+  expect(errorSamples.rows).toEqual([{ source: diagSource, sample_count: 2 }]);
+});
+
+it("error_samples 时间守卫防止晚到的旧批次覆盖最新样本，同时累加计数", async () => {
+  const payload = createBatch();
+  const [day] = payload.days;
+  const source = "crates/ubaa_core/src/features/agenda.rs:88";
+  const baseError = {
+    ...day.errors[0],
+    feature: "agenda",
+    route: "direct",
+    error_code: "bad_status",
+    source,
+  };
+  const newerDiagnostic = { source, stage: "response", status: 502 };
+  const olderDiagnostic = { source, stage: "request", status: 504 };
+
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-12-01T10:00:00.000Z"));
+    expect(
+      (
+        await postTelemetry({
+          ...payload,
+          platform: "ios",
+          channel: "app_store",
+          days: [
+            {
+              ...day,
+              day: "2026-12-01",
+              errors: [
+                {
+                  ...baseError,
+                  error_kind: "upstream",
+                  retryable: false,
+                  count: 2,
+                  diagnostic: newerDiagnostic,
+                },
+              ],
+            },
+          ],
+        })
+      ).status,
+    ).toBe(204);
+
+    // 模拟 7 天内晚到但时间戳更早的旧批次
+    vi.setSystemTime(new Date("2026-12-01T08:00:00.000Z"));
+    expect(
+      (
+        await postTelemetry({
+          ...payload,
+          batch_id: crypto.randomUUID(),
+          platform: "android",
+          channel: "github",
+          days: [
+            {
+              ...day,
+              day: "2026-12-01",
+              errors: [
+                {
+                  ...baseError,
+                  error_kind: "network",
+                  retryable: true,
+                  count: 5,
+                  diagnostic: olderDiagnostic,
+                },
+              ],
+            },
+          ],
+        })
+      ).status,
+    ).toBe(204);
+  } finally {
+    vi.useRealTimers();
+  }
+
+  const rows = await pool.query(
+    `SELECT diagnostic, platform, channel, error_kind, retryable, sample_count, updated_at
+     FROM error_samples WHERE install_id = $1`,
+    [payload.install_id],
+  );
+  expect(rows.rows).toEqual([
+    {
+      diagnostic: newerDiagnostic,
+      platform: "ios",
+      channel: "app_store",
+      error_kind: "upstream",
+      retryable: 0,
+      sample_count: 7,
+      updated_at: "2026-12-01T10:00:00.000Z",
+    },
+  ]);
+});
+
 it("汇总锁被占用时跳过，释放后仅汇总北京时间昨天及以前的数据", async () => {
   const payload = createBatch();
   const [day] = payload.days;

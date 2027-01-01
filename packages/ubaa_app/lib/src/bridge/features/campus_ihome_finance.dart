@@ -15,7 +15,11 @@ import '../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../bridge_exceptions.dart' show BackendException;
 import '../live_bridge_mappers.dart';
 import '../support/mapping.dart'
-    show bridgeCacheTime, bridgeMapError, bridgeRequireOnlineRead;
+    show
+        bridgeCacheTime,
+        bridgeMapError,
+        bridgeReadResult,
+        bridgeRequireOnlineRead;
 
 Future<CampusAccountSnapshot> bridgeReadCachedCampusAccount(
   rust.BridgeClient client,
@@ -55,9 +59,9 @@ ReadResult<T> _financeResult<T>(
 ) {
   final read = meta.read;
   final cached = read.origin == rust.BridgeReadOrigin.cached;
-  return ReadResult(
-    data: data,
-    resolvedRoute: read.route,
+  return bridgeReadResult(
+    data,
+    read,
     evidence: DataEvidence(
       accountId: accountId,
       origin: cached ? DataOrigin.persisted : DataOrigin.online,
@@ -140,7 +144,7 @@ Future<ReadResult<HealthCloudPage>> bridgeFetchHealthCloudPage(
 }) async {
   try {
     final (page, meta) = await client.healthCloudPage(year: year);
-    return ReadResult(data: page, resolvedRoute: meta.route);
+    return bridgeReadResult(page, meta);
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
   }
@@ -154,11 +158,7 @@ Future<ReadResult<DormitorySnapshot>> bridgeFetchDormitorySnapshot(
     final meterError = meta.meterError == null
         ? null
         : UbaaErrorMapper.fromException(bridgeMapError(meta.meterError!));
-    return ReadResult(
-      data: snapshot,
-      resolvedRoute: meta.read.route,
-      partialError: meterError,
-    );
+    return bridgeReadResult(snapshot, meta.read, partialError: meterError);
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
   }
@@ -189,7 +189,50 @@ Future<ReadResult<IhomeAppeal>> bridgeSetIhomeReaction(
       retryable: false,
     );
   }
-  return ReadResult(data: data, resolvedRoute: route);
+  return bridgeReadResult(data, meta);
+}
+
+/// 发起诉求携带读取配置时的路线；回执路线不一致时视为结果未知且不重发。
+Future<ReadResult<void>> bridgeCreateIhomeAppeal(
+  rust.BridgeClient client,
+  IhomeCreateAppealRequest request,
+  ConnectionMode expectedRoute,
+) async {
+  final meta = await client.ihomeCreateAppeal(
+    request: request,
+    expectedRoute: expectedRoute,
+  );
+  final route = meta.route;
+  if (route != expectedRoute) {
+    throw BackendException(
+      UbaaErrorCode.outcomeUnknown,
+      resolvedRoute: route,
+      retryable: false,
+    );
+  }
+  return bridgeReadResult<void>(null, meta);
+}
+
+/// 提交评价携带读取待评价部门时的路线；回执路线不一致时视为结果未知且不重发。
+Future<ReadResult<IhomePendingEvaluationDepartment?>>
+bridgeSubmitIhomeEvaluation(
+  rust.BridgeClient client,
+  IhomeSubmitEvaluationRequest request,
+  ConnectionMode expectedRoute,
+) async {
+  final (data, meta) = await client.ihomeSubmitEvaluation(
+    request: request,
+    expectedRoute: expectedRoute,
+  );
+  final route = meta.route;
+  if (route != expectedRoute) {
+    throw BackendException(
+      UbaaErrorCode.outcomeUnknown,
+      resolvedRoute: route,
+      retryable: false,
+    );
+  }
+  return bridgeReadResult(data, meta);
 }
 
 final class LiveIhomeService implements IhomeService {
@@ -219,7 +262,7 @@ final class LiveIhomeService implements IhomeService {
     Future<(T, rust.BridgeReadMeta)> Function() call,
   ) => _call(() async {
     final (data, meta) = await call();
-    return ReadResult(data: data, resolvedRoute: meta.route);
+    return bridgeReadResult(data, meta);
   });
 
   @override
@@ -242,6 +285,12 @@ final class LiveIhomeService implements IhomeService {
       _read(() => _client.ihomeNotice(id: id));
 
   @override
+  Future<ReadResult<void>> acceptAgreement() => _call(() async {
+    final meta = await _client.ihomeAcceptAgreement();
+    return bridgeReadResult<void>(null, meta);
+  });
+
+  @override
   Future<ReadResult<IhomeAppeal>> setReaction(
     int id,
     IhomeReaction reaction,
@@ -250,4 +299,22 @@ final class LiveIhomeService implements IhomeService {
   ) => _call(
     () => bridgeSetIhomeReaction(_client, id, reaction, enabled, expectedRoute),
   );
+
+  @override
+  Future<ReadResult<void>> createAppeal(
+    IhomeCreateAppealRequest request,
+    ConnectionMode expectedRoute,
+  ) => _call(() => bridgeCreateIhomeAppeal(_client, request, expectedRoute));
+
+  @override
+  Future<ReadResult<IhomePendingEvaluationDepartment?>>
+  waitEvaluationDepartment(int appealId) =>
+      _read(() => _client.ihomeWaitEvaluationDepartment(appealId: appealId));
+
+  @override
+  Future<ReadResult<IhomePendingEvaluationDepartment?>> submitEvaluation(
+    IhomeSubmitEvaluationRequest request,
+    ConnectionMode expectedRoute,
+  ) =>
+      _call(() => bridgeSubmitIhomeEvaluation(_client, request, expectedRoute));
 }

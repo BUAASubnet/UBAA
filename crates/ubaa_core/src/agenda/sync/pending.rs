@@ -6,6 +6,7 @@ use uuid::Uuid;
 pub(super) enum SyncAttempt {
     Directory(String),
     Publication,
+    Republish(u64),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

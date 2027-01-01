@@ -51,11 +51,15 @@ impl PersonalMemories {
     ) -> Result<Option<String>, AiError> {
         let content = trimmed(content)?;
         let id = Uuid::new_v4().simple().to_string();
-        let rows = self.history().db()?.conn.execute(
-            "INSERT INTO personal_memories(id,content,updated) SELECT ?1,?2,?3
-             WHERE NOT ?4 OR NOT EXISTS(SELECT 1 FROM personal_memories WHERE content=?2)",
-            params![id, content, Utc::now().timestamp_millis(), skip_duplicate],
+        let mut db = self.history().db()?;
+        let tx = db.conn.transaction()?;
+        let (device, seq) = super::store::next_version(&tx)?;
+        let rows = tx.execute(
+            "INSERT INTO personal_memories(id,content,updated,device_id,sequence,locally_modified) SELECT ?1,?2,?3,?5,?6,1
+             WHERE NOT ?4 OR NOT EXISTS(SELECT 1 FROM personal_memories WHERE deleted_at IS NULL AND content=?2)",
+            params![id, content, Utc::now().timestamp_millis(), skip_duplicate,device,seq],
         )?;
+        tx.commit()?;
         Ok((rows > 0).then_some(id))
     }
 
@@ -82,7 +86,7 @@ impl PersonalMemories {
     pub fn list_memories(&self) -> Result<Vec<PersonalMemory>, AiError> {
         let db = self.history().db()?;
         let mut stmt = db.conn.prepare(
-            "SELECT id,content,updated FROM personal_memories ORDER BY updated DESC,rowid DESC",
+            "SELECT id,content,updated FROM personal_memories WHERE deleted_at IS NULL ORDER BY updated DESC,rowid DESC",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok(PersonalMemory {
@@ -100,24 +104,33 @@ impl PersonalMemories {
         version: Option<i64>,
         content: Option<&str>,
     ) -> Result<bool, AiError> {
-        let db = self.history().db()?;
-        let rows = if let Some(content) = content {
-            db.conn.execute(
-                "UPDATE personal_memories SET content=?3,updated=max(updated+1,?4)
-                 WHERE id=?1 AND (?2 IS NULL OR updated=?2)",
-                params![
-                    id,
-                    version,
-                    trimmed(content)?,
-                    Utc::now().timestamp_millis()
-                ],
-            )?
-        } else {
-            db.conn.execute(
-                "DELETE FROM personal_memories WHERE id=?1 AND (?2 IS NULL OR updated=?2)",
-                params![id, version],
-            )?
-        };
+        self.write_memory(Some(id), version, content.map(trimmed).transpose()?)
+    }
+
+    fn write_memory(
+        &self,
+        id: Option<&str>,
+        version: Option<i64>,
+        content: Option<&str>,
+    ) -> Result<bool, AiError> {
+        let mut db = self.history().db()?;
+        let tx = db.conn.transaction()?;
+        let (device, seq) = super::store::next_version(&tx)?;
+        let rows = tx.execute(
+            "UPDATE personal_memories SET content=coalesce(?3,''),
+            updated=max(updated+1,?4),device_id=?5,sequence=?6,locally_modified=1,
+            deleted_at=CASE WHEN ?3 IS NULL THEN ?4 END
+            WHERE deleted_at IS NULL AND (?1 IS NULL OR id=?1) AND (?2 IS NULL OR updated=?2)",
+            params![
+                id,
+                version,
+                content,
+                Utc::now().timestamp_millis(),
+                device,
+                seq
+            ],
+        )?;
+        tx.commit()?;
         Ok(rows > 0)
     }
 
@@ -130,11 +143,7 @@ impl PersonalMemories {
     /// # Errors
     /// 数据库无法写入。
     pub fn clear_memories(&self) -> Result<(), AiError> {
-        self.history()
-            .db()?
-            .conn
-            .execute("DELETE FROM personal_memories", [])?;
-        Ok(())
+        self.write_memory(None, None, None).map(drop)
     }
 
     /// # Errors
@@ -142,7 +151,9 @@ impl PersonalMemories {
     pub fn clear_local_data(&self) -> Result<(), AiError> {
         let mut db = self.history().db()?;
         let tx = db.conn.transaction()?;
-        tx.execute_batch("DELETE FROM conversations; DELETE FROM personal_memories;")?;
+        tx.execute_batch(
+            "DELETE FROM history_chunks; DELETE FROM conversations; DELETE FROM personal_memories;",
+        )?;
         tx.commit()?;
         db.drafts.clear();
         Ok(())

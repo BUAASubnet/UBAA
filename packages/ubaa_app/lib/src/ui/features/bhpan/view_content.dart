@@ -18,6 +18,19 @@ extension _BhpanContent on _BhpanViewState {
         _query = BhpanRead(BhpanReadView.directory, target: root.handle);
         result = (await service.read(_query)).data;
         if (!_current(generation)) return;
+        if (!_initialPathApplied && widget.initialPath.isNotEmpty) {
+          _initialPathApplied = true;
+          for (final segment in widget.initialPath) {
+            final match = result.items
+                .where((i) => i.isFolder && i.name == segment)
+                .firstOrNull;
+            if (match == null) break;
+            _trail.add(match);
+            _query = BhpanRead(BhpanReadView.directory, target: match.handle);
+            result = (await service.read(_query)).data;
+            if (!_current(generation)) return;
+          }
+        }
       } else {
         cache.personalRoot = null;
         _trail.clear();
@@ -234,6 +247,210 @@ extension _BhpanContent on _BhpanViewState {
     ],
   );
 
+  Future<void> _runGlobalSearch({bool append = false}) async {
+    final service = _service;
+    final keyword = _filter.trim();
+    if (service == null || keyword.isEmpty) {
+      _update(() {
+        _searchResult = null;
+        _searchError = null;
+        _searchingGlobal = false;
+        _loadingMoreSearch = false;
+      });
+      return;
+    }
+    final existing = _searchResult;
+    final start = append && existing != null ? existing.next : 0;
+    final gen = ++_searchGeneration;
+    _update(() {
+      if (append) {
+        _loadingMoreSearch = true;
+      } else {
+        _searchingGlobal = true;
+        _searchResult = null;
+      }
+      _searchError = null;
+    });
+    try {
+      final result = await service.search(keyword, start: start, rows: 50);
+      if (!mounted || gen != _searchGeneration) return;
+      _update(() {
+        _searchResult = append && existing != null
+            ? BhpanSearchResult(
+                hits: [...existing.hits, ...result.hits],
+                totalHits: result.totalHits,
+                next: result.next,
+              )
+            : result;
+      });
+    } on Object catch (error) {
+      if (!mounted || gen != _searchGeneration) return;
+      _update(() => _searchError = error);
+    } finally {
+      if (mounted && gen == _searchGeneration) {
+        _update(() {
+          _searchingGlobal = false;
+          _loadingMoreSearch = false;
+        });
+      }
+    }
+  }
+
+  Widget _quotaBar(BuildContext context) {
+    final quota = _quota;
+    if (quota == null || _received || _rootKind != BhpanRootKind.personal) {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final total = quota.allocatedBytes;
+    final used = quota.usedBytes;
+    final ratio = total > 0 ? (used / total).clamp(0.0, 1.0) : 0.0;
+    final high = ratio >= 0.9;
+    return Padding(
+      key: const ValueKey('bhpan-quota-bar'),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                value: total > 0 ? ratio : null,
+                minHeight: 4,
+                backgroundColor: colors.surfaceContainerHighest,
+                color: high ? colors.error : colors.primary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            total > 0
+                ? '${formatByteSize(used)} / ${formatByteSize(total)}'
+                : '已用 ${formatByteSize(used)}',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: high ? colors.error : colors.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _globalSearchContent(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    if (_filter.trim().isEmpty) {
+      return const UiStatePanel(
+        icon: Icons.search,
+        title: '输入关键词搜索全云盘',
+        detail: '按回车或点击搜索按钮开始跨目录查找',
+      );
+    }
+    if (_searchingGlobal && _searchResult == null) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: LoadingPlaceholder(compact: true),
+      );
+    }
+    if (_searchError case final error? when _searchResult == null) {
+      return UiStatePanel(
+        icon: Icons.cloud_off_outlined,
+        title: '全云盘搜索失败',
+        detail: error is UiError ? error.message : '请检查网络后重试',
+        error: error is UiError ? error : null,
+        action: '重试',
+        onAction: () => unawaited(_runGlobalSearch()),
+      );
+    }
+    final result = _searchResult;
+    if (result == null) {
+      return UiStatePanel(
+        icon: Icons.search,
+        title: '按回车或点击「搜索」开始查找',
+        detail: '将在全云盘范围内搜索「${_filter.trim()}」',
+      );
+    }
+    if (result.hits.isEmpty) {
+      return UiStatePanel(
+        icon: Icons.search_off,
+        title: '全云盘没有找到「${_filter.trim()}」',
+      );
+    }
+    final hasMore = result.hits.length < result.totalHits;
+    return ListView.builder(
+      key: const ValueKey('bhpan-global-search-results'),
+      padding: const EdgeInsets.only(bottom: 32),
+      itemCount: result.hits.length + 2,
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+            child: Text(
+              '全云盘共找到 ${result.totalHits} 项',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          );
+        }
+        if (index == result.hits.length + 1) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Column(
+              children: [
+                if (hasMore)
+                  TextButton.icon(
+                    key: const ValueKey('bhpan-search-load-more'),
+                    onPressed: _loadingMoreSearch
+                        ? null
+                        : () => unawaited(_runGlobalSearch(append: true)),
+                    icon: _loadingMoreSearch
+                        ? const LoadingGlyph(dimension: 16)
+                        : const Icon(Icons.expand_more),
+                    label: Text(_loadingMoreSearch ? '正在加载…' : '加载更多'),
+                  ),
+                Text(
+                  '已显示 ${result.hits.length} / ${result.totalHits} 项',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.outline,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+        final hit = result.hits[index - 1];
+        final item = hit.item;
+        final meta = [
+          bhpanItemMeta(item),
+          if (hit.parentPath != null && hit.parentPath!.trim().isNotEmpty)
+            hit.parentPath!.trim(),
+        ].where((s) => s.isNotEmpty).join(' · ');
+        return BhpanItemTile(
+          item: item,
+          meta: meta,
+          selecting: false,
+          selected: false,
+          enabled: !_busy,
+          onTap: () => item.isFolder ? _open(item) : _tapFile(item),
+          onLongPress: () {},
+          onMore: () async {
+            final action = await bhpanActionSheet(
+              context,
+              item: item,
+              actions: _actionsForItem(item),
+              enabled: _actionEnabled,
+              location: hit.parentPath ?? _locationText,
+              boundary: _dialogScope,
+            );
+            if (action != null && mounted) await _action(action, item);
+          },
+        );
+      },
+    );
+  }
+
   Widget _buildBody(
     List<BhpanItem> items,
     List<BhpanItem> all,
@@ -242,15 +459,82 @@ extension _BhpanContent on _BhpanViewState {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       _locationBar(),
+      _quotaBar(context),
       if (_searchVisible)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: UiSearchField(
-            controller: _search,
-            focusNode: _searchFocus,
-            hintText: '在此文件夹中搜索',
-            clearTooltip: '清除',
-            onChanged: (v) => _update(() => _filter = v),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: UiSearchField(
+                      controller: _search,
+                      focusNode: _searchFocus,
+                      hintText: _globalSearch ? '搜索全云盘文件' : '在此文件夹中搜索',
+                      clearTooltip: '清除',
+                      onChanged: (v) => _update(() {
+                        _filter = v;
+                        if (!_globalSearch) _searchResult = null;
+                      }),
+                      onSubmitted: (_) {
+                        if (_globalSearch) unawaited(_runGlobalSearch());
+                      },
+                    ),
+                  ),
+                  if (_globalSearch) ...[
+                    const SizedBox(width: 6),
+                    FilledButton.tonal(
+                      key: const ValueKey('bhpan-search-submit'),
+                      onPressed: _filter.trim().isEmpty || _searchingGlobal
+                          ? null
+                          : () => unawaited(_runGlobalSearch()),
+                      child: const Text('搜索'),
+                    ),
+                  ],
+                ],
+              ),
+              if (!_received) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    ChoiceChip(
+                      key: const ValueKey('bhpan-search-scope-folder'),
+                      label: const Text('当前文件夹'),
+                      selected: !_globalSearch,
+                      onSelected: (selected) {
+                        if (selected && _globalSearch) {
+                          _update(() {
+                            _globalSearch = false;
+                            _searchResult = null;
+                            _searchError = null;
+                          });
+                        }
+                      },
+                    ),
+                    ChoiceChip(
+                      key: const ValueKey('bhpan-search-scope-all'),
+                      label: const Text('全云盘搜索'),
+                      selected: _globalSearch,
+                      onSelected: (selected) {
+                        if (selected && !_globalSearch) {
+                          _update(() {
+                            _globalSearch = true;
+                            _searchResult = null;
+                            _searchError = null;
+                          });
+                          if (_filter.trim().isNotEmpty) {
+                            unawaited(_runGlobalSearch());
+                          }
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ],
           ),
         ),
       ListenableBuilder(
@@ -272,22 +556,26 @@ extension _BhpanContent on _BhpanViewState {
           onClose: () => _update(() => _batchResults = null),
         ),
       Expanded(
-        child: UiPageTransition(
-          pageKey: (
-            _rootKind,
-            _received,
-            _trail.length <= _baseDepth ? null : _trail.lastOrNull?.handle,
-          ),
-          order: (_trail.length - _baseDepth).clamp(0, _trail.length),
-          lane: (_rootKind, _received),
-          onBack:
-              uiIsTouchPlatform(context) &&
-                  _hasInnerBack &&
-                  (_canBrowse || !_busy)
-              ? () => _handleBack()
-              : null,
-          child: _content(items, selecting),
-        ),
+        child: _searchVisible && _globalSearch
+            ? _globalSearchContent(context)
+            : UiPageTransition(
+                pageKey: (
+                  _rootKind,
+                  _received,
+                  _trail.length <= _baseDepth
+                      ? null
+                      : _trail.lastOrNull?.handle,
+                ),
+                order: (_trail.length - _baseDepth).clamp(0, _trail.length),
+                lane: (_rootKind, _received),
+                onBack:
+                    uiIsTouchPlatform(context) &&
+                        _hasInnerBack &&
+                        (_canBrowse || !_busy)
+                    ? () => _handleBack()
+                    : null,
+                child: _content(items, selecting),
+              ),
       ),
       if (selecting)
         BhpanSelectionBar(
@@ -348,7 +636,7 @@ extension _BhpanContent on _BhpanViewState {
         final action = await bhpanActionSheet(
           context,
           item: item,
-          actions: _actionsFor(item),
+          actions: _actionsForItem(item),
           enabled: _actionEnabled,
           location: _locationText,
           boundary: _dialogScope,

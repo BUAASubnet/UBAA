@@ -6,6 +6,16 @@ use crate::ports::HttpMethod;
 use serde_json::json;
 
 impl UbaaClient {
+    pub(super) fn bhpan_client_mtime(&self) -> Result<u64> {
+        let micros = self
+            .state_for(crate::domain::ConnectionMode::Direct)
+            .now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| UbaaError::invalid_input("系统时钟无效"))?
+            .as_micros();
+        u64::try_from(micros).map_err(|_| UbaaError::invalid_input("系统时钟无效"))
+    }
+
     /// 使用有界缓冲计算协议所需摘要，匹配时准备一次秒传确认。
     /// # Errors
     /// 分享目标、文件变化、取消或无法秒传时停止，不自动开始普通上传。
@@ -102,14 +112,8 @@ impl UbaaClient {
             return Err(UbaaError::invalid_input("文件任务所属账号或路线已变化"));
         }
         transfer.ensure_active()?;
-        let millis = self
-            .state_for(crate::domain::ConnectionMode::Direct)
-            .now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|_| UbaaError::invalid_input("系统时钟无效"))?
-            .as_millis();
-        let millis = u64::try_from(millis).map_err(|_| UbaaError::invalid_input("系统时钟无效"))?;
-        let body = json!({"client_mtime":millis,"crc32":source.crc32,"docid":parent.item.id,"length":source.length,"md5":source.md5,"name":name,"ondup":1});
+        let micros = self.bhpan_client_mtime()?;
+        let body = json!({"client_mtime":micros,"crc32":source.crc32,"docid":parent.item.id,"length":source.length,"md5":source.md5,"name":name,"ondup":1});
         let handle = uuid::Uuid::new_v4().to_string();
         let p = BhpanPreparedWrite {
             handle: handle.clone(),

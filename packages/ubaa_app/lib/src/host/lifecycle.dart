@@ -331,6 +331,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _popups?.dispose();
     _popups = HostAppServicePopups(
       diagnostics: _diagnostics,
+      telemetry: _recorder,
       preferences: _preferences,
       navigatorKey: _navigatorKey,
       messengerKey: _messengerKey,
@@ -396,7 +397,37 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
         _session.phase.value == AppPhase.home) {
       _recorder.firstContent();
     }
+    if (_session.phase.value == AppPhase.home) {
+      final auth = _session.authenticated;
+      if (auth != null) {
+        final cloudSync = auth.cloudSync;
+        cloudSync?.setRemotePreferenceCallbacks(
+          onPreferences: _appearance.applySyncedPreferences,
+        );
+        _appearance.attachAccount(auth.account.id, cloudSync: cloudSync);
+        if (cloudSync != null) {
+          final themeStore = ThemePreferenceStore(values: _preferences);
+          unawaited(
+            _localStores
+                .collectLegacyPreferencesForSync(
+                  auth.accountKey,
+                  themeStore: themeStore,
+                )
+                .then((legacy) async {
+                  if (legacy.isNotEmpty && cloudSync.isOpened) {
+                    await cloudSync.importLegacyAccountData(
+                      legacyPreferences: legacy,
+                    );
+                  }
+                })
+                .catchError((Object _) {}),
+          );
+        }
+      }
+      return;
+    }
     if (_session.phase.value != AppPhase.login) return;
+    _appearance.attachAccount(null);
     _messengerKey.currentState?.removeCurrentMaterialBanner();
     _messengerKey.currentState?.removeCurrentSnackBar();
     _listenForLaunch();

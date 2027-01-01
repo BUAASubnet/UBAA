@@ -29,10 +29,14 @@ final class AgendaSyncReport {
     required this.status,
     required this.pendingCount,
     required this.changedCount,
+    this.lastSyncedAt,
+    this.strayCount = 0,
   });
   final AgendaSyncStatus status;
   final int pendingCount;
   final int changedCount;
+  final int? lastSyncedAt;
+  final int strayCount;
 }
 
 final class AgendaSyncState {
@@ -42,12 +46,16 @@ final class AgendaSyncState {
     this.phase,
     this.error,
     this.localPendingCount,
+    this.lastSyncedAt,
+    this.strayCount = 0,
   });
   final AgendaSyncReport? report;
   final bool running;
   final AgendaSyncPhase? phase;
   final Object? error;
   final int? localPendingCount;
+  final int? lastSyncedAt;
+  final int strayCount;
 }
 
 typedef AgendaSyncJob = Future<AgendaSyncReport> Function();
@@ -66,6 +74,23 @@ abstract interface class AgendaSyncBackend {
 abstract interface class AgendaSyncProgressBackend {
   AgendaSyncJob prepareSyncWithProgress(
     AgendaSyncAction action,
+    AgendaTime now, {
+    void Function(AgendaSyncPhase phase)? onPhase,
+  });
+}
+
+/// 可选能力：停用同步、查询上次成功时间、重发及丢弃已清除的待核对记录。
+abstract interface class AgendaSyncControlBackend {
+  Future<void> disableSync();
+
+  Future<int?> lastSyncedAt();
+
+  AgendaSyncJob prepareForceRepublish(
+    AgendaTime now, {
+    void Function(AgendaSyncPhase phase)? onPhase,
+  });
+
+  AgendaSyncJob prepareDiscardClearedPending(
     AgendaTime now, {
     void Function(AgendaSyncPhase phase)? onPhase,
   });

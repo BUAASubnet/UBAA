@@ -183,7 +183,7 @@ mixin AppSessionWrites {
     return res;
   }
 
-  Future<String> fetchSigninQr(String courseId, Duration offset) =>
+  Future<ReadResult<String>> fetchSigninQr(String courseId, Duration offset) =>
       requireActiveWriteClient().signinQr(
         courseId,
         offsetMs: offset.inMilliseconds,

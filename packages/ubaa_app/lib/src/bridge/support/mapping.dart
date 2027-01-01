@@ -1,5 +1,11 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show BridgeSafeError, BridgeError, BridgeErrorCode, ErrorKind, UserProfile;
+    show
+        BridgeSafeError,
+        BridgeError,
+        BridgeErrorCode,
+        BridgeReadMeta,
+        ErrorKind,
+        UserProfile;
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/bridge/bridge_exceptions.dart';
 part 'time.dart';
@@ -32,6 +38,46 @@ T bridgeRequireOnlineRead<T extends Object>(T? read) {
     );
   }
   return read;
+}
+
+ReadResult<T> bridgeReadResult<T>(
+  T data,
+  BridgeReadMeta meta, {
+  DataEvidence? evidence,
+  PageInfo? pagination,
+  UiError? partialError,
+}) => ReadResult<T>(
+  data: data,
+  resolvedRoute: meta.route,
+  evidence: evidence,
+  pagination: pagination,
+  partialError: partialError,
+  switchedFallback: meta.decision?.switchedFallback ?? false,
+  authRecovered: meta.authRecovered,
+);
+
+ReadResult<T> mergeBridgeReadMeta<T>(
+  ReadResult<T> result,
+  BridgeReadMeta? extra,
+) {
+  if (extra == null) return result;
+  final switchedFallback =
+      result.switchedFallback || (extra.decision?.switchedFallback ?? false);
+  final authRecovered = result.authRecovered || extra.authRecovered;
+  if (switchedFallback == result.switchedFallback &&
+      authRecovered == result.authRecovered &&
+      result.resolvedRoute != null) {
+    return result;
+  }
+  return ReadResult<T>(
+    data: result.data,
+    resolvedRoute: result.resolvedRoute ?? extra.route,
+    evidence: result.evidence,
+    pagination: result.pagination,
+    partialError: result.partialError,
+    switchedFallback: switchedFallback,
+    authRecovered: authRecovered,
+  );
 }
 
 DataEvidence bridgePersistedEvidence(
@@ -84,18 +130,14 @@ BackendException bridgeMapError(BridgeError error) {
     authStage: AuthFailureStage.parse(error.authStage),
     authReason: AuthFailureReason.parse(error.authReason),
     diagnostic: diagnostic,
-    libraryLoanRejectionReason:
-        error.code == BridgeErrorCode.businessRejected &&
-            diagnostic?.reason == 'library_renew_rejected_with_message'
-        ? bridgeNonBlank(error.message)
-        : null,
     cacheFailure: error.cacheFailure,
     accountMismatch: error.code == BridgeErrorCode.cacheIdentityMismatch,
     clientDisposed: error.code == BridgeErrorCode.clientDisposed,
     captchaRequired: error.code == BridgeErrorCode.captchaRequired,
     kind: _typedErrorKind(error.kind),
     retryable: error.retryable,
-    resolvedRoute: error.resolvedRoute,
+    resolvedRoute: error.resolvedRoute ?? error.routeDecision?.resolvedRoute,
+    routeDecision: error.routeDecision,
   );
 }
 

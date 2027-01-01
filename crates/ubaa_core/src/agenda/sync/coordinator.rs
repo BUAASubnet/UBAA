@@ -2,8 +2,10 @@ use super::{
     AgendaSyncDocument, AgendaSyncError, AgendaSyncSnapshot,
     pending::{PendingOperation, PublicationReceipt, SyncAttempt},
     publication::Publication,
-    transaction::RestoredAttempt,
+    transaction::{PullProgress, RestoredAttempt},
 };
+use crate::sync::{FolderCursor, RemoteCursor, SyncDomain, SyncEvent};
+pub use crate::sync::{SyncPhase as AgendaSyncPhase, SyncStatus as AgendaSyncStatus};
 use crate::{
     agenda::AgendaStore,
     cache::{CacheError, CacheResult},
@@ -11,51 +13,42 @@ use crate::{
 };
 use async_trait::async_trait;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::BTreeMap,
     sync::{
         Arc,
         atomic::{AtomicU8, Ordering},
     },
 };
+use tokio::sync::{broadcast, watch};
 
-/// 同步作业当前阶段，供跨 FFI 无锁轮询展示给用户。
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-#[repr(u8)]
-pub enum AgendaSyncPhase {
-    #[default]
-    Idle = 0,
-    Connecting = 1,
-    Locating = 2,
-    CreatingDirectory = 3,
-    Downloading = 4,
-    Uploading = 5,
-    Verifying = 6,
+#[derive(Clone)]
+pub(crate) struct SyncPhaseTracker {
+    pub handle: Arc<AtomicU8>,
+    pub phase: watch::Sender<AgendaSyncPhase>,
+    pub events: broadcast::Sender<SyncEvent>,
 }
 
-impl AgendaSyncPhase {
-    #[must_use]
-    pub const fn from_u8(value: u8) -> Self {
-        match value {
-            1 => Self::Connecting,
-            2 => Self::Locating,
-            3 => Self::CreatingDirectory,
-            4 => Self::Downloading,
-            5 => Self::Uploading,
-            6 => Self::Verifying,
-            _ => Self::Idle,
+impl Default for SyncPhaseTracker {
+    fn default() -> Self {
+        Self {
+            handle: Arc::default(),
+            phase: watch::Sender::new(AgendaSyncPhase::Idle),
+            events: broadcast::channel(32).0,
         }
     }
 }
 
-#[derive(Clone, Default)]
-pub(crate) struct SyncPhaseTracker(Arc<AtomicU8>);
-
 impl SyncPhaseTracker {
-    pub(crate) fn from_handle(handle: Arc<AtomicU8>) -> Self {
-        Self(handle)
-    }
     pub(crate) fn set(&self, phase: AgendaSyncPhase) {
-        self.0.store(phase as u8, Ordering::Relaxed);
+        self.handle.store(phase as u8, Ordering::Relaxed);
+        if *self.phase.borrow() == phase {
+            return;
+        }
+        self.phase.send_replace(phase);
+        let _ = self.events.send(SyncEvent::Phase {
+            domain: SyncDomain::Agenda,
+            phase,
+        });
     }
 }
 
@@ -65,24 +58,16 @@ pub enum AgendaSyncAction {
     Pull,
     Push,
     CreateConfirmed,
-}
-/// 同步文件或本机记录的当前结果，不包含授权材料。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum AgendaSyncStatus {
-    UpToDate,
-    Pending,
-    NeedsCreation,
-    LocationUnknown,
-    Unverified,
-    Failed,
-    Conflict,
-    OutcomeUnknown,
+    ForceRepublish,
+    DiscardClearedPending,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AgendaSyncReport {
     pub status: AgendaSyncStatus,
     pub pending_count: usize,
     pub changed_count: usize,
+    pub last_synced_at: Option<i64>,
+    pub stray_count: u32,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum RemoteError {
@@ -97,9 +82,9 @@ pub(crate) enum RemoteLocation<V> {
     Missing,
     Unknown,
 }
-pub(crate) enum RemoteCommit<V> {
-    Committed(V),
-    OutcomeUnknown(Option<V>),
+pub(crate) enum RemoteCommit {
+    Committed(String),
+    OutcomeUnknown(Option<String>),
 }
 pub(crate) type BeforeCommit<'a> = &'a (dyn Fn() -> Result<(), RemoteError> + Sync);
 
@@ -111,7 +96,19 @@ pub(crate) trait SyncRemote: Send {
     fn publication(&self, version: &Self::Version) -> Publication;
     fn same_version(&self, left: &Self::Version, right: &Self::Version) -> bool;
     fn object_key(&self, version: &Self::Version) -> String;
-    async fn locate(&mut self) -> Result<RemoteLocation<Vec<Self::Version>>, RemoteError>;
+    fn folder_cursor(&self) -> Option<FolderCursor> {
+        None
+    }
+    fn cursor(&self, _version: &Self::Version) -> Option<RemoteCursor> {
+        None
+    }
+    fn stray_count(&self) -> u32 {
+        0
+    }
+    async fn locate(
+        &mut self,
+        cached: Option<&FolderCursor>,
+    ) -> Result<RemoteLocation<Vec<Self::Version>>, RemoteError>;
     fn directory_target(&self) -> Option<String> {
         None
     }
@@ -130,7 +127,7 @@ pub(crate) trait SyncRemote: Send {
         identity: Publication,
         body: &[u8],
         before_commit: BeforeCommit<'_>,
-    ) -> Result<RemoteCommit<Self::Version>, RemoteError>;
+    ) -> Result<RemoteCommit, RemoteError>;
     async fn cleanup_old_own_snapshots(
         &mut self,
         _publisher: uuid::Uuid,
@@ -138,15 +135,10 @@ pub(crate) trait SyncRemote: Send {
     ) {
     }
 }
-pub(crate) struct Committed<V> {
-    attempt: uuid::Uuid,
-    epoch: u64,
-    uploaded: V,
-}
 pub(crate) struct SyncCoordinator<R: SyncRemote> {
     pub(crate) store: AgendaStore,
     pub(crate) remote: R,
-    pub(crate) committed: Option<Committed<R::Version>>,
+    progress: PullProgress,
     pub(crate) phase: SyncPhaseTracker,
 }
 impl<R: SyncRemote> SyncCoordinator<R> {
@@ -154,7 +146,7 @@ impl<R: SyncRemote> SyncCoordinator<R> {
         Self {
             store,
             remote,
-            committed: None,
+            progress: PullProgress::default(),
             phase: SyncPhaseTracker::default(),
         }
     }
@@ -172,24 +164,8 @@ impl<R: SyncRemote> SyncCoordinator<R> {
         action: AgendaSyncAction,
         now: AgendaTime,
     ) -> Result<AgendaSyncReport, AgendaSyncError> {
-        let pending = self
-            .store_blocking(AgendaStore::restore_sync_attempt)
-            .await?;
-        let scope = match pending.as_ref().map(|v| v.snapshot.clone()) {
-            Some(snapshot) => snapshot,
-            None => self.store_blocking(AgendaStore::sync_snapshot).await?,
-        };
-        if pending.as_ref().is_none_or(|pending| {
-            !pending.retains_body()
-                || self.committed.as_ref().is_none_or(|cached| {
-                    pending.snapshot.attempt != Some(cached.attempt)
-                        || pending.snapshot.epoch != cached.epoch
-                        || pending.operation.object()
-                            != Some(self.remote.object_key(&cached.uploaded).as_str())
-                })
-        }) {
-            self.committed = None;
-        }
+        let (scope, pending, progress) = self.store_blocking(AgendaStore::sync_start).await?;
+        self.progress = progress;
         let mut changed = 0;
         match self
             .run_inner(action, now, &scope, pending, &mut changed)
@@ -226,43 +202,35 @@ impl<R: SyncRemote> SyncCoordinator<R> {
         pending: Option<RestoredAttempt>,
         changed: &mut usize,
     ) -> RunResult<AgendaSyncReport> {
-        self.check_async(scope).await?;
-        let mut read_cache = HashMap::<String, AgendaSyncDocument>::new();
-        if let Some(pending) = pending {
-            if matches!(&pending.operation, PendingOperation::Directory { .. }) {
-                return self.reconcile_directory(scope, pending).await;
-            }
-            return self
-                .reconcile_file(scope, pending, now, changed, &mut read_cache)
-                .await;
+        if action == AgendaSyncAction::DiscardClearedPending {
+            let snapshot = scope.clone();
+            self.store_blocking(move |store| store.discard_cleared_pending(&snapshot))
+                .await?;
+            return Ok(self
+                .report_async(scope, self.pending_status_async(scope).await?, 0)
+                .await?);
         }
-        self.phase.set(AgendaSyncPhase::Locating);
-        let mut location = self.remote.locate().await;
         self.check_async(scope).await?;
-        for _ in 0..2 {
-            if !matches!(location, Ok(RemoteLocation::Missing))
-                || action != AgendaSyncAction::CreateConfirmed
+        let force = action == AgendaSyncAction::ForceRepublish;
+        if force {
+            if !pending
+                .as_ref()
+                .is_some_and(|p| p.retains_body() && p.snapshot.publication.is_some())
             {
-                break;
+                return Err(CacheError::InvalidInput.into());
             }
-            let Some(target) = self.remote.directory_target() else {
-                break;
-            };
-            self.phase.set(AgendaSyncPhase::CreatingDirectory);
-            if !self.create_directory(scope, target).await? {
-                return Ok(self
-                    .report_async(scope, AgendaSyncStatus::OutcomeUnknown, 0)
-                    .await?);
-            }
-            if self.remote.needs_locate_after_directory_create() {
-                self.phase.set(AgendaSyncPhase::Locating);
-                location = self.remote.locate().await;
-                self.check_async(scope).await?;
+        } else if let Some(pending) = pending {
+            if matches!(&pending.operation, PendingOperation::Directory { .. }) {
+                if !self.reconcile_directory(scope, pending).await? {
+                    return Ok(self
+                        .report_async(scope, AgendaSyncStatus::OutcomeUnknown, 0)
+                        .await?);
+                }
             } else {
-                location = Ok(RemoteLocation::Missing);
+                return self.reconcile_file(scope, pending, now, changed).await;
             }
         }
-        let versions = match location? {
+        let versions = match self.locate(scope, action).await? {
             RemoteLocation::Found(versions) => versions,
             RemoteLocation::Missing => {
                 return Ok(self
@@ -275,43 +243,98 @@ impl<R: SyncRemote> SyncCoordinator<R> {
                     .await?);
             }
         };
-        self.phase.set(AgendaSyncPhase::Downloading);
+        let attempt = if force {
+            let highest = versions
+                .iter()
+                .map(|v| self.remote.publication(v))
+                .filter(|p| p.publisher == scope.device_id)
+                .map(|p| p.sequence)
+                .max()
+                .unwrap_or(0);
+            SyncAttempt::Republish(highest)
+        } else {
+            SyncAttempt::Publication
+        };
         let (document, _) = self
-            .read_all(scope, versions, None, None, &mut read_cache)
+            .read_all(scope, versions, force.then_some(scope.device_id), None)
             .await?;
-        let scope_for_merge = scope.clone();
-        let merged_doc = document.clone();
-        *changed = self
-            .store_blocking(move |store| store.merge_sync_at(&scope_for_merge, &merged_doc, now))
-            .await?;
-        if action == AgendaSyncAction::Pull {
-            let status = self.pending_status_async(scope).await?;
+        *changed = self.merge(scope, document, now, !force).await?;
+        let status = self.pending_status_async(scope).await?;
+        if action == AgendaSyncAction::Pull || (!force && status == AgendaSyncStatus::UpToDate) {
             return Ok(self.report_async(scope, status, *changed).await?);
         }
-        let sent = self.store_blocking(AgendaStore::sync_snapshot).await?;
         self.check_async(scope).await?;
-        if sent.document() == &document {
-            let status = self.pending_status_async(scope).await?;
-            return Ok(self.report_async(scope, status, *changed).await?);
+        self.publish_snapshot(scope, attempt, now, changed).await
+    }
+
+    async fn locate(
+        &mut self,
+        scope: &AgendaSyncSnapshot,
+        action: AgendaSyncAction,
+    ) -> RunResult<RemoteLocation<Vec<R::Version>>> {
+        self.phase.set(AgendaSyncPhase::Locating);
+        let cached = if scope.attempt.is_none() {
+            self.progress.folder.as_ref()
+        } else {
+            None
+        };
+        let mut location = if action == AgendaSyncAction::CreateConfirmed
+            && !self.remote.needs_locate_after_directory_create()
+        {
+            Ok(RemoteLocation::Missing)
+        } else {
+            self.remote.locate(cached).await
+        };
+        self.check_async(scope).await?;
+        for _ in 0..2 {
+            if !matches!(location, Ok(RemoteLocation::Missing))
+                || action != AgendaSyncAction::CreateConfirmed
+            {
+                break;
+            }
+            let Some(target) = self.remote.directory_target() else {
+                break;
+            };
+            self.phase.set(AgendaSyncPhase::CreatingDirectory);
+            if !self.create_directory(scope, target).await? {
+                return Err(RemoteError::Failed.into());
+            }
+            if self.remote.needs_locate_after_directory_create() {
+                self.phase.set(AgendaSyncPhase::Locating);
+                location = self.remote.locate(None).await;
+                self.check_async(scope).await?;
+            } else {
+                location = Ok(RemoteLocation::Missing);
+            }
         }
-        self.publish_snapshot(scope, sent, now, changed, &mut read_cache)
+        Ok(location?)
+    }
+    async fn merge(
+        &self,
+        scope: &AgendaSyncSnapshot,
+        document: AgendaSyncDocument,
+        now: AgendaTime,
+        complete: bool,
+    ) -> CacheResult<usize> {
+        let scope = scope.clone();
+        let progress = complete.then(|| self.progress.clone());
+        self.store_blocking(move |store| store.merge_sync_at(&scope, &document, now, progress))
             .await
     }
     async fn publish_snapshot(
         &mut self,
         scope: &AgendaSyncSnapshot,
-        mut sent: AgendaSyncSnapshot,
+        attempt: SyncAttempt,
         now: AgendaTime,
         changed: &mut usize,
-        read_cache: &mut HashMap<String, AgendaSyncDocument>,
     ) -> RunResult<AgendaSyncReport> {
-        let (sent_after, attempt) = self
+        let mut sent = scope.clone();
+        let sent = self
             .store_blocking(move |store| {
-                let attempt = store.begin_sync_attempt(&mut sent, SyncAttempt::Publication)?;
-                Ok((sent, attempt))
+                store.begin_sync_attempt(&mut sent, attempt)?;
+                Ok(sent)
             })
             .await?;
-        let sent = sent_after;
         let identity = Publication::from_snapshot(&sent)?;
         let body = match identity.encode(sent.document()) {
             Ok(body) => body,
@@ -340,9 +363,7 @@ impl<R: SyncRemote> SyncCoordinator<R> {
                 Err(error.into())
             }
             Ok(RemoteCommit::OutcomeUnknown(uploaded)) => {
-                let receipt = PublicationReceipt::Unknown(
-                    uploaded.as_ref().map(|v| self.remote.object_key(v)),
-                );
+                let receipt = PublicationReceipt::Unknown(uploaded);
                 let sent_record = sent.clone();
                 self.store_blocking(move |store| store.record_sync_receipt(&sent_record, receipt))
                     .await?;
@@ -351,21 +372,15 @@ impl<R: SyncRemote> SyncCoordinator<R> {
                     .await?)
             }
             Ok(RemoteCommit::Committed(uploaded)) => {
-                let receipt = PublicationReceipt::Registered(self.remote.object_key(&uploaded));
+                let receipt = PublicationReceipt::Registered(uploaded);
                 let sent_record = sent.clone();
                 self.store_blocking(move |store| store.record_sync_receipt(&sent_record, receipt))
                     .await?;
-                self.committed = Some(Committed {
-                    attempt,
-                    epoch: sent.epoch,
-                    uploaded,
-                });
                 let pending = self
                     .store_blocking(AgendaStore::restore_sync_attempt)
                     .await?
                     .ok_or(CacheError::Superseded)?;
-                self.reconcile_file(scope, pending, now, changed, read_cache)
-                    .await
+                self.reconcile_file(scope, pending, now, changed).await
             }
         }
     }
@@ -375,7 +390,6 @@ impl<R: SyncRemote> SyncCoordinator<R> {
         versions: Vec<R::Version>,
         ignored: Option<uuid::Uuid>,
         expected: Option<&AgendaSyncSnapshot>,
-        read_cache: &mut HashMap<String, AgendaSyncDocument>,
     ) -> RunResult<(AgendaSyncDocument, Option<R::Version>)> {
         let mut latest = BTreeMap::<uuid::Uuid, R::Version>::new();
         for version in versions {
@@ -400,18 +414,27 @@ impl<R: SyncRemote> SyncCoordinator<R> {
             }
             let is_expected = expected
                 .is_some_and(|sent| Publication::from_snapshot(sent).ok() == Some(identity));
-            let key = self.remote.object_key(&version);
-            let document = if !is_expected && let Some(cached) = read_cache.get(&key) {
-                cached.clone()
-            } else {
-                let bytes = self.remote.read_version(&version).await;
-                self.check_async(scope).await?;
-                let document = identity.decode(&bytes?)?;
-                if !is_expected {
-                    read_cache.insert(key, document.clone());
-                }
-                document
-            };
+            let cursor = self.remote.cursor(&version);
+            if !is_expected
+                && cursor.as_ref().is_some_and(|c| {
+                    self.progress.cursors.get(&c.device_id).is_some_and(|prev| {
+                        prev.publication == c.publication
+                            && prev.docid == c.docid
+                            && prev.rev == c.rev
+                    })
+                })
+            {
+                continue;
+            }
+            if expected.is_none() && ignored.is_none() {
+                self.phase.set(AgendaSyncPhase::Downloading);
+            }
+            let bytes = self.remote.read_version(&version).await;
+            self.check_async(scope).await?;
+            let document = identity.decode(&bytes?)?;
+            if let Some(c) = cursor {
+                self.progress.cursors.insert(c.device_id, c);
+            }
             if let Some(sent) = expected
                 && Publication::from_snapshot(sent)? == identity
             {
@@ -422,6 +445,7 @@ impl<R: SyncRemote> SyncCoordinator<R> {
             }
             combined = combined.merge(&document)?;
         }
+        self.progress.folder = self.remote.folder_cursor();
         Ok((combined, matching))
     }
     async fn reconcile_file(
@@ -430,10 +454,9 @@ impl<R: SyncRemote> SyncCoordinator<R> {
         pending: RestoredAttempt,
         now: AgendaTime,
         changed: &mut usize,
-        read_cache: &mut HashMap<String, AgendaSyncDocument>,
     ) -> RunResult<AgendaSyncReport> {
         self.phase.set(AgendaSyncPhase::Verifying);
-        let location = self.remote.locate().await;
+        let location = self.remote.locate(None).await;
         self.check_async(scope).await?;
         let RemoteLocation::Found(versions) = location? else {
             return Ok(self
@@ -449,13 +472,8 @@ impl<R: SyncRemote> SyncCoordinator<R> {
             .is_some_and(|version| pending.can_confirm_object(&self.remote.object_key(version)));
         let ignored = (!current_matches).then_some(scope.device_id);
         let expected = current_matches.then_some(&pending.snapshot);
-        let (document, matching) = self
-            .read_all(scope, versions, ignored, expected, read_cache)
-            .await?;
-        let scope_for_merge = scope.clone();
-        *changed += self
-            .store_blocking(move |store| store.merge_sync_at(&scope_for_merge, &document, now))
-            .await?;
+        let (document, matching) = self.read_all(scope, versions, ignored, expected).await?;
+        *changed += self.merge(scope, document, now, matching.is_some()).await?;
         if let Some(current) = matching
             && pending.can_confirm_object(&self.remote.object_key(&current))
         {
@@ -464,7 +482,6 @@ impl<R: SyncRemote> SyncCoordinator<R> {
                 store.confirm_sync(&sent_confirm, sent_confirm.document())
             })
             .await?;
-            self.committed = None;
             self.remote
                 .cleanup_old_own_snapshots(scope.device_id, expected_pub.sequence)
                 .await;
@@ -518,7 +535,7 @@ impl<R: SyncRemote> SyncCoordinator<R> {
         &mut self,
         scope: &AgendaSyncSnapshot,
         pending: RestoredAttempt,
-    ) -> RunResult<AgendaSyncReport> {
+    ) -> RunResult<bool> {
         self.phase.set(AgendaSyncPhase::Verifying);
         let PendingOperation::Directory {
             target: Some(target),
@@ -532,13 +549,9 @@ impl<R: SyncRemote> SyncCoordinator<R> {
             let snapshot = pending.snapshot;
             self.store_blocking(move |store| store.clear_sync_attempt(&snapshot))
                 .await?;
-            return Ok(self
-                .report_async(scope, AgendaSyncStatus::NeedsCreation, 0)
-                .await?);
+            return Ok(true);
         }
-        Ok(self
-            .report_async(scope, AgendaSyncStatus::OutcomeUnknown, 0)
-            .await?)
+        Ok(false)
     }
     async fn check_async(&self, scope: &AgendaSyncSnapshot) -> RunResult<()> {
         let scope = scope.clone();
@@ -568,13 +581,17 @@ impl<R: SyncRemote> SyncCoordinator<R> {
         changed_count: usize,
     ) -> CacheResult<AgendaSyncReport> {
         let scope = scope.clone();
-        let pending_count = self
-            .store_blocking(move |store| store.sync_pending_count(&scope))
+        let (pending_count, last_synced_at) = self
+            .store_blocking(move |store| {
+                Ok((store.sync_pending_count(&scope)?, store.last_synced_at()?))
+            })
             .await?;
         Ok(AgendaSyncReport {
             status,
             pending_count,
             changed_count,
+            last_synced_at,
+            stray_count: self.remote.stray_count(),
         })
     }
 }

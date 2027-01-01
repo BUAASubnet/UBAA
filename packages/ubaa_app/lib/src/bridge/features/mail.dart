@@ -13,7 +13,11 @@ import 'package:ubaa_bindings/ubaa_bindings.dart'
 import '../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../bridge_exceptions.dart' show BackendException;
 import '../support/mapping.dart'
-    show bridgeCacheTime, bridgeMapError, bridgeRequireOnlineRead;
+    show
+        bridgeCacheTime,
+        bridgeMapError,
+        bridgeReadResult,
+        bridgeRequireOnlineRead;
 
 /// 生产环境校园邮箱服务：封装全部 `mail*` Bridge 方法并保留离线快照语义。
 final class LiveMailService implements MailService {
@@ -42,9 +46,9 @@ final class LiveMailService implements MailService {
 
   ReadResult<T> _wrapRead<T>(T data, rust.BridgeReadMeta meta) {
     final cached = meta.origin == rust.BridgeReadOrigin.cached;
-    return ReadResult<T>(
-      data: data,
-      resolvedRoute: meta.route,
+    return bridgeReadResult<T>(
+      data,
+      meta,
       evidence: DataEvidence(
         accountId: accountId(),
         origin: cached ? DataOrigin.persisted : DataOrigin.online,

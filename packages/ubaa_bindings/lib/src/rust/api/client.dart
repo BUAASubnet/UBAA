@@ -7,12 +7,15 @@ import '../frb_generated.dart';
 import 'agenda/models.dart';
 import 'agenda/school.dart';
 import 'agenda/sync.dart';
+import 'ai/history.dart';
 import 'app_service.dart';
 import 'bhpan.dart';
 import 'bhpan/models.dart';
 import 'cache.dart';
 import 'campus.dart';
 import 'cloud_print.dart';
+import 'cloud_sync/models.dart';
+import 'cloud_sync/store.dart';
 import 'dormitory.dart';
 import 'finance.dart';
 import 'initialization.dart';
@@ -26,6 +29,10 @@ import 'read/spoc_files.dart';
 import 'sensitive.dart';
 import 'write.dart';
 import 'write/signin.dart';
+
+export 'cloud_sync/models.dart';
+export 'cloud_sync/store.dart';
+export 'cloud_sync/vault.dart';
 
 // These functions are ignored because they are not marked as `pub`: `account_fence`, `begin_logout`, `current_client`, `end_local_session`, `expected_identity`, `from_core_at`, `from_core`, `from_routed`, `invalidate_generation`, `local_cache`, `local_diagnostic`, `local`, `login_without_handle`, `parse_l0b_request_id`, `with_diagnostic`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `LogoutFence`
@@ -51,6 +58,20 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required List<int> cacheKey,
   });
 
+  /// # Errors
+  /// 账号失效或无法丢弃已清除数据的待核对记录。
+  Future<BridgeAgendaSyncReport> agendaSyncDiscardClearedPending({
+    required BridgeAgendaSyncService service,
+    required BridgeAgendaTime now,
+  });
+
+  /// # Errors
+  /// 账号失效或云盘重发失败。
+  Future<BridgeAgendaSyncReport> agendaSyncForceRepublish({
+    required BridgeAgendaSyncService service,
+    required BridgeAgendaTime now,
+  });
+
   /// 绑定应用服务门控与事件回调。
   ///
   /// # Errors
@@ -70,6 +91,8 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   Future<BhpanCapabilities> bhpanCapabilities();
 
+  Future<BridgeBhpanQuota> bhpanDocLibQuota({required String rootHandle});
+
   /// 完整下载到宿主选定文件，签名地址和授权头不跨过 Bridge。
   Future<BhpanDownloadReceipt> bhpanDownload({
     required List<String> handles,
@@ -84,9 +107,40 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required String name,
   });
 
+  Future<BhpanDownloadReceipt> bhpanDownloadRevision({
+    required String fileHandle,
+    required String rev,
+    required String destPath,
+    required bool overwrite,
+    required BridgeBhpanTransfer transfer,
+  });
+
+  Future<List<BridgeBhpanFileRevision>> bhpanFileRevisions({
+    required String fileHandle,
+  });
+
   Future<void> bhpanLogin();
 
+  Future<BridgeBhpanQuota> bhpanQuota();
+
   Future<BhpanPage> bhpanRead({required BridgeBhpanQuery query});
+
+  Future<void> bhpanRecoverAuth();
+
+  Future<BridgeBhpanRecyclePage> bhpanRecycleListPage({
+    required int start,
+    required int limit,
+  });
+
+  Future<BridgeBhpanRecycleRetention> bhpanRecycleRetention();
+
+  /// 未指定目录时在个人根目录搜索。
+  Future<BridgeBhpanSearchResult> bhpanSearch({
+    required String keyword,
+    String? scopeFolder,
+    required int start,
+    required int rows,
+  });
 
   Future<BhpanShareDelivery> bhpanShareDelivery({required String share});
 
@@ -106,6 +160,14 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required String parent,
     required String path,
     required String name,
+    required BridgeBhpanTransfer transfer,
+  });
+
+  Future<BhpanWriteReceipt> bhpanUploadWithPolicy({
+    required String parent,
+    required String path,
+    required String name,
+    required BridgeBhpanDupPolicy policy,
     required BridgeBhpanTransfer transfer,
   });
 
@@ -213,6 +275,13 @@ abstract class BridgeClient implements RustOpaqueInterface {
     ConnectionMode? expectedRoute,
   });
 
+  Future<(ClassroomDetail, BridgeReadMeta)> classroomDetail({
+    required int campus,
+    required String floorId,
+    required String roomId,
+    required String date,
+  });
+
   Future<(BridgeClassroomQuery, BridgeReadMeta)> classroomSearch({
     required int campus,
     required String date,
@@ -251,6 +320,91 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<List<BridgeError?>> cloudPrintUpload({
     required List<BridgePrintFile> files,
     required BridgePrintOptions options,
+  });
+
+  Future<BridgeSyncDomainSummary> cloudSyncAiHistory({
+    required BridgeSyncStore store,
+    required BridgeAiHistory history,
+    required String rvkBase64,
+    required bool push,
+    required bool forceRepublish,
+    required PlatformInt64 nowMs,
+  });
+
+  Future<BridgeSyncDomainSummary> cloudSyncAiMemories({
+    required BridgeSyncStore store,
+    required BridgeAiHistory history,
+    required String rvkBase64,
+    required bool push,
+    required bool forceRepublish,
+    required PlatformInt64 nowMs,
+  });
+
+  Future<PlatformInt64> cloudSyncChangePassphrase({
+    required BridgeSyncStore store,
+    required String rvkBase64,
+    required String newPassphrase,
+  });
+
+  Future<BridgeCloudSyncPresence> cloudSyncDetectPresence();
+
+  Future<List<BridgeRemoteVaultHead>> cloudSyncDiscoverVaults();
+
+  Future<int> cloudSyncFetchAiConversationChunks({
+    required BridgeSyncStore store,
+    required BridgeAiHistory history,
+    required String rvkBase64,
+    required String conversationId,
+  });
+
+  Future<BridgeSyncDomainSummary> cloudSyncImportedSchedules({
+    required BridgeSyncStore store,
+    required String rvkBase64,
+    required bool push,
+    required bool forceRepublish,
+    required PlatformInt64 nowMs,
+  });
+
+  Future<String> cloudSyncInitVault({
+    required BridgeSyncStore store,
+    required String passphrase,
+    required PlatformInt64 nowMs,
+  });
+
+  Future<BridgeSyncDomainSummary> cloudSyncPreferences({
+    required BridgeSyncStore store,
+    required bool push,
+    required bool forceRepublish,
+    required PlatformInt64 nowMs,
+  });
+
+  Future<BridgeSyncDomainSummary> cloudSyncPrivatePreferences({
+    required BridgeSyncStore store,
+    required String rvkBase64,
+    required bool push,
+    required bool forceRepublish,
+    required PlatformInt64 nowMs,
+  });
+
+  Future<String> cloudSyncResetVault({
+    required BridgeSyncStore store,
+    required String newPassphrase,
+    required PlatformInt64 nowMs,
+  });
+
+  Future<BridgeSecretsSyncOutcome> cloudSyncSecretsVault({
+    required BridgeSyncStore store,
+    required String rvkBase64,
+    required Map<String, String> localSecrets,
+    required bool push,
+    required bool forceRepublish,
+    required PlatformInt64 nowMs,
+  });
+
+  Future<String> cloudSyncUnlockVault({
+    required BridgeSyncStore store,
+    required String passphrase,
+    String? vaultId,
   });
 
   /// 提交宿主已确认的签到二维码，消费准备时固定账号与路线的材料。
@@ -384,7 +538,14 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 会话未就绪或站点读取失败。
   Future<(HealthCloudPage, BridgeReadMeta)> healthCloudPage({String? year});
 
+  Future<BridgeReadMeta> ihomeAcceptAgreement();
+
   Future<(IhomeConfig, BridgeReadMeta)> ihomeConfig();
+
+  Future<BridgeReadMeta> ihomeCreateAppeal({
+    required IhomeCreateAppealRequest request,
+    required ConnectionMode expectedRoute,
+  });
 
   Future<(IhomeAppeal, BridgeReadMeta)> ihomeDetail({
     required PlatformInt64 id,
@@ -405,6 +566,15 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required bool enabled,
     required ConnectionMode expectedRoute,
   });
+
+  Future<(IhomePendingEvaluationDepartment?, BridgeReadMeta)>
+  ihomeSubmitEvaluation({
+    required IhomeSubmitEvaluationRequest request,
+    required ConnectionMode expectedRoute,
+  });
+
+  Future<(IhomePendingEvaluationDepartment?, BridgeReadMeta)>
+  ihomeWaitEvaluationDepartment({required PlatformInt64 appealId});
 
   Future<(JudgeAssignmentDetail, BridgeReadMeta)?> judgeAssignment({
     required JudgeAssignmentKey key,
@@ -1046,6 +1216,9 @@ class BridgeError implements FrbException {
   /// 与学校错误分列，不从message推断本地故障。
   final CacheError? cacheFailure;
 
+  /// Core 已作出路线决策时保留完整诊断。
+  final BridgeRouteDecision? routeDecision;
+
   const BridgeError({
     this.authStage,
     this.authReason,
@@ -1056,6 +1229,7 @@ class BridgeError implements FrbException {
     required this.message,
     this.resolvedRoute,
     this.cacheFailure,
+    this.routeDecision,
   });
 
   @override
@@ -1068,7 +1242,8 @@ class BridgeError implements FrbException {
       retryable.hashCode ^
       message.hashCode ^
       resolvedRoute.hashCode ^
-      cacheFailure.hashCode;
+      cacheFailure.hashCode ^
+      routeDecision.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1083,7 +1258,8 @@ class BridgeError implements FrbException {
           retryable == other.retryable &&
           message == other.message &&
           resolvedRoute == other.resolvedRoute &&
-          cacheFailure == other.cacheFailure;
+          cacheFailure == other.cacheFailure &&
+          routeDecision == other.routeDecision;
 }
 
 /// Core 与 bridge 共用的机器错误码。
@@ -1237,13 +1413,23 @@ class BridgeRouteDecision {
   final ConnectionMode resolvedRoute;
   final NetworkState network;
   final ConnectionMode initialRoute;
+
+  /// 包括历史 `WebVPN` 偏好。
   final bool usedFallback;
+
+  /// 仅在本轮实际尝试回退时为真。
+  final bool switchedFallback;
+
+  /// 本轮静默认证恢复成功，后续业务请求失败时仍保留。
+  final bool authRecovered;
 
   const BridgeRouteDecision({
     required this.resolvedRoute,
     required this.network,
     required this.initialRoute,
     required this.usedFallback,
+    required this.switchedFallback,
+    required this.authRecovered,
   });
 
   @override
@@ -1251,7 +1437,9 @@ class BridgeRouteDecision {
       resolvedRoute.hashCode ^
       network.hashCode ^
       initialRoute.hashCode ^
-      usedFallback.hashCode;
+      usedFallback.hashCode ^
+      switchedFallback.hashCode ^
+      authRecovered.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1261,7 +1449,9 @@ class BridgeRouteDecision {
           resolvedRoute == other.resolvedRoute &&
           network == other.network &&
           initialRoute == other.initialRoute &&
-          usedFallback == other.usedFallback;
+          usedFallback == other.usedFallback &&
+          switchedFallback == other.switchedFallback &&
+          authRecovered == other.authRecovered;
 }
 
 /// 单条路线登录结果。

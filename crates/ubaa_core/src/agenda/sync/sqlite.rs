@@ -8,7 +8,9 @@ use crate::{
 };
 use rusqlite::{OptionalExtension, Transaction, params};
 use uuid::Uuid;
+mod cursors;
 mod deletions;
+pub(crate) use cursors::migrate;
 
 pub(crate) fn initialize(tx: &Transaction<'_>, data: &AgendaData) -> CacheResult<()> {
     tx.execute_batch("CREATE TABLE agenda_sync_meta(id INTEGER PRIMARY KEY CHECK(id=1),device_id TEXT NOT NULL,next_sequence INTEGER NOT NULL CHECK(next_sequence>0),epoch INTEGER NOT NULL CHECK(epoch>=0),next_publication INTEGER NOT NULL CHECK(next_publication>0),enabled INTEGER NOT NULL CHECK(enabled IN (0,1))); CREATE TABLE agenda_sync_stamps(kind INTEGER NOT NULL CHECK(kind IN (1,2)),key TEXT NOT NULL,device_id TEXT NOT NULL,sequence INTEGER NOT NULL CHECK(sequence>0),PRIMARY KEY(kind,key));")?;
@@ -54,6 +56,10 @@ pub(crate) fn load_legacy(tx: &Transaction<'_>, data: &mut AgendaData) -> CacheR
     Ok(())
 }
 pub(crate) fn load(tx: &Transaction<'_>, data: &mut AgendaData) -> CacheResult<()> {
+    load_v4(tx, data)?;
+    cursors::load(tx, &mut data.sync)
+}
+pub(crate) fn load_v4(tx: &Transaction<'_>, data: &mut AgendaData) -> CacheResult<()> {
     load_base(tx, data)?;
     let (publication, enabled): (i64, i64) = tx
         .query_row(
@@ -228,6 +234,7 @@ pub(crate) fn save(tx: &Transaction<'_>, before: &SyncState, after: &SyncState) 
             tx.execute("DELETE FROM agenda_sync_pending WHERE id=1", [])?;
         }
     }
+    cursors::save(tx, before, after)?;
     save_stamps(tx, before, after)?;
     deletions::save(tx, before, after)
 }

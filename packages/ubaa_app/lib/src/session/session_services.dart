@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart'
     show DiagnosticOperation, LocalDiagnostics;
+import 'package:ubaa_app/telemetry.dart' show TelemetryOutcome;
 
 import '../host/coordinators/telemetry_recorder.dart';
 import '../bridge/bridge_adapter.dart';
@@ -61,6 +62,7 @@ final class SessionServices {
     DiagnosticOperation op,
     Future<T> Function() call, {
     bool write = false,
+    bool cacheOnly = false,
   }) async {
     if (!current()) {
       throw const BackendException(UbaaErrorCode.operationConflict);
@@ -69,16 +71,22 @@ final class SessionServices {
     final timer = Stopwatch()..start();
     try {
       final result = await call();
+      final elapsed = timer.elapsed;
       if (current() && write) {
         if (result is List<UiError?>) {
-          for (final issue in result) {
-            telemetry?.write(feature, error: issue);
+          if (result.isNotEmpty) {
+            telemetry?.write(
+              feature,
+              elapsed: elapsed,
+              error: result.nonNulls.firstOrNull,
+            );
           }
         } else if (result is MailSendOutcome) {
           if (result.status == MailSendStatus.outcomeUnknown) {
             telemetry?.write(
               feature,
               route: ConnectionMode.direct,
+              elapsed: elapsed,
               error: const UiError(
                 code: UbaaErrorCode.outcomeUnknown,
                 kind: UbaaErrorKind.upstream,
@@ -88,15 +96,24 @@ final class SessionServices {
               ),
             );
           } else {
-            telemetry?.write(feature, route: ConnectionMode.direct);
+            telemetry?.write(
+              feature,
+              route: ConnectionMode.direct,
+              elapsed: elapsed,
+            );
           }
         } else if (result is MailTrashOutcome) {
           if (result.status == MailTrashStatus.moved) {
-            telemetry?.write(feature, route: ConnectionMode.direct);
+            telemetry?.write(
+              feature,
+              route: ConnectionMode.direct,
+              elapsed: elapsed,
+            );
           } else {
             telemetry?.write(
               feature,
               route: ConnectionMode.direct,
+              elapsed: elapsed,
               error: UiError(
                 code: result.status == MailTrashStatus.partialOrUnknown
                     ? UbaaErrorCode.outcomeUnknown
@@ -112,10 +129,16 @@ final class SessionServices {
           telemetry?.write(
             feature,
             route: result is ReadMetadata ? result.resolvedRoute : null,
+            elapsed: elapsed,
           );
         }
+      } else if (current() && cacheOnly) {
+        telemetry?.cacheRead(
+          feature,
+          result: HostTelemetryRecorder.classifyCacheRead(result),
+        );
       } else if (current()) {
-        telemetry?.serviceRead(op, timer.elapsed, data: result);
+        telemetry?.serviceRead(op, elapsed, data: result);
       }
       if ((op == DiagnosticOperation.cloudPrintUpload ||
               op == DiagnosticOperation.cloudPrintDelete) &&
@@ -150,13 +173,22 @@ final class SessionServices {
       return result;
     } on Object catch (error, stack) {
       if (!current()) rethrow;
-      final issue = log.capture(op, error, stack, elapsed: timer.elapsed);
+      final elapsed = timer.elapsed;
+      final issue = log.capture(op, error, stack, elapsed: elapsed);
       if (write) {
-        telemetry?.write(feature, error: issue, cause: error, stack: stack);
+        telemetry?.write(
+          feature,
+          elapsed: elapsed,
+          error: issue,
+          cause: error,
+          stack: stack,
+        );
+      } else if (cacheOnly) {
+        telemetry?.cacheRead(feature, result: TelemetryOutcome.failure);
       } else {
         telemetry?.serviceRead(
           op,
-          timer.elapsed,
+          elapsed,
           error: issue,
           cause: error,
           stack: stack,
@@ -191,6 +223,9 @@ final class _Ihome implements IhomeService {
   Future<ReadResult<IhomeNotice>> notice(int id) =>
       scope.run(DiagnosticOperation.ihomeNotice, () => service.notice(id));
   @override
+  Future<ReadResult<void>> acceptAgreement() =>
+      scope.write(DiagnosticOperation.ihomeAgree, service.acceptAgreement);
+  @override
   Future<ReadResult<IhomeAppeal>> setReaction(
     int id,
     IhomeReaction reaction,
@@ -199,6 +234,28 @@ final class _Ihome implements IhomeService {
   ) => scope.write(
     DiagnosticOperation.ihomeReaction,
     () => service.setReaction(id, reaction, enabled, expectedRoute),
+  );
+  @override
+  Future<ReadResult<void>> createAppeal(
+    IhomeCreateAppealRequest request,
+    ConnectionMode expectedRoute,
+  ) => scope.write(
+    DiagnosticOperation.ihomeCreate,
+    () => service.createAppeal(request, expectedRoute),
+  );
+  @override
+  Future<ReadResult<IhomePendingEvaluationDepartment?>>
+  waitEvaluationDepartment(int appealId) => scope.run(
+    DiagnosticOperation.ihomeWaitEvaluation,
+    () => service.waitEvaluationDepartment(appealId),
+  );
+  @override
+  Future<ReadResult<IhomePendingEvaluationDepartment?>> submitEvaluation(
+    IhomeSubmitEvaluationRequest request,
+    ConnectionMode expectedRoute,
+  ) => scope.write(
+    DiagnosticOperation.ihomeEvaluate,
+    () => service.submitEvaluation(request, expectedRoute),
   );
 }
 
@@ -297,6 +354,9 @@ final class _Pan implements BhpanService {
   Future<void> login() =>
       scope.run(DiagnosticOperation.bhpanLogin, service.login);
   @override
+  Future<void> recoverAuth() =>
+      scope.run(DiagnosticOperation.bhpanLogin, service.recoverAuth);
+  @override
   Future<ReadResult<BhpanPage>> read(BhpanRead query) =>
       scope.run(DiagnosticOperation.bhpanList, () => service.read(query));
   @override
@@ -321,6 +381,88 @@ final class _Pan implements BhpanService {
   Future<BhpanReceipt> execute(BhpanMutation request) => scope.write(
     DiagnosticOperation.bhpanWrite,
     () => service.execute(request),
+  );
+  @override
+  Future<BhpanQuota> quota() =>
+      scope.run(DiagnosticOperation.bhpanSize, service.quota);
+  @override
+  Future<BhpanQuota> docLibQuota(String rootHandle) => scope.run(
+    DiagnosticOperation.bhpanSize,
+    () => service.docLibQuota(rootHandle),
+  );
+  @override
+  Future<BhpanRecycleRetention> recycleRetention() =>
+      scope.run(DiagnosticOperation.bhpanList, service.recycleRetention);
+  @override
+  Future<BhpanRecycleListPage> recycleListPage(int start, int limit) =>
+      scope.run(
+        DiagnosticOperation.bhpanList,
+        () => service.recycleListPage(start, limit),
+      );
+  @override
+  Future<BhpanSearchResult> search(
+    String keyword, {
+    String? scopeFolder,
+    int start = 0,
+    int rows = 50,
+  }) => scope.run(
+    DiagnosticOperation.bhpanList,
+    () => service.search(
+      keyword,
+      scopeFolder: scopeFolder,
+      start: start,
+      rows: rows,
+    ),
+  );
+  @override
+  Future<List<BhpanFileRevision>> fileRevisions(String fileHandle) => scope.run(
+    DiagnosticOperation.bhpanList,
+    () => service.fileRevisions(fileHandle),
+  );
+  @override
+  Future<BhpanDownloadReceipt> downloadRevision({
+    required String fileHandle,
+    required String rev,
+    required String destPath,
+    required bool overwrite,
+    required BhpanTransferTask transfer,
+  }) => scope.run(
+    DiagnosticOperation.bhpanDownload,
+    () => service.downloadRevision(
+      fileHandle: fileHandle,
+      rev: rev,
+      destPath: destPath,
+      overwrite: overwrite,
+      transfer: transfer,
+    ),
+  );
+  @override
+  Future<BhpanReceipt> uploadWithPolicy({
+    required String parent,
+    required String path,
+    required String name,
+    required BhpanDupPolicy policy,
+    BhpanTransferTask? transfer,
+  }) => scope.write(
+    DiagnosticOperation.bhpanWrite,
+    () => service.uploadWithPolicy(
+      parent: parent,
+      path: path,
+      name: name,
+      policy: policy,
+      transfer: transfer,
+    ),
+  );
+  @override
+  Future<BhpanReceipt> restoreWithPolicy(String item, BhpanDupPolicy policy) =>
+      scope.write(
+        DiagnosticOperation.bhpanWrite,
+        () => service.restoreWithPolicy(item, policy),
+      );
+  @override
+  Future<BhpanReceipt> restoreRevision(String item, String rev) => scope.write(
+    DiagnosticOperation.bhpanWrite,
+    () => service.restoreRevision(item, rev),
   );
 }
 
@@ -542,6 +684,7 @@ final class _Mail implements MailService {
       scope.run(
         DiagnosticOperation.mailFolders,
         () => service.cachedFolders(bindingEpoch),
+        cacheOnly: true,
       );
 
   @override
@@ -558,6 +701,7 @@ final class _Mail implements MailService {
   ) => scope.run(
     DiagnosticOperation.mailList,
     () => service.cachedList(bindingEpoch, query),
+    cacheOnly: true,
   );
 
   @override

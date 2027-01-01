@@ -31,6 +31,25 @@ class NativeBindingsTest(unittest.TestCase):
                 native.normalize(root)
             self.assertTrue((root / 'frb_generated.web.dart').exists())
 
+    def test_client_exports_cloud_sync_api(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'frb_generated.dart').write_text(
+                "import 'frb_generated.io.dart' if (dart.library.js_interop) 'frb_generated.web.dart';\n"
+            )
+            sync = root / 'api/cloud_sync'
+            sync.mkdir(parents=True)
+            for name in ('vault', 'models', 'store'):
+                (sync / f'{name}.dart').touch()
+            client = sync.parent / 'client.dart'
+            client.write_text("// 客户端\nimport 'cloud_sync/store.dart';\n\nclass BridgeClient {}\n")
+            native.normalize(root)
+            self.assertEqual(client.read_text(),
+                             "// 客户端\nimport 'cloud_sync/store.dart';\n\n"
+                             "export 'cloud_sync/models.dart';\n"
+                             "export 'cloud_sync/store.dart';\n"
+                             "export 'cloud_sync/vault.dart';\n\nclass BridgeClient {}\n")
+
     def test_dispose_override_is_normalized_when_present(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

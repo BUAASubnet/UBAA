@@ -18,6 +18,9 @@ fn day() -> NaiveDate {
 
 fn database() -> Connection {
     let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(crate::app_service::state::SCHEMA).unwrap();
+    db.execute_batch(crate::app_service::state::RETRY_SCHEMA)
+        .unwrap();
     db.execute_batch(SCHEMA).unwrap();
     db.execute_batch(MINUTE_SCHEMA).unwrap();
     db.execute_batch(DIAGNOSTIC_SCHEMA).unwrap();
@@ -425,6 +428,32 @@ fn app_service_clearing_unconfirmed_batch_preserves_daily_quota_but_allows_fresh
         days(&after_erase)[0]["users"][0]["key"].as_str(),
         Some(user(3).key())
     );
+}
+
+#[test]
+fn 仅最后一个冻结批次过期时清除退避() {
+    let mut db = database();
+    let tx = transaction(&mut db);
+    for date in [day() - Days::new(7), day()] {
+        assert!(enqueue(&tx, date, VERSION, Surface::Gui, &counter(), None).unwrap());
+        frozen(&tx, date, Uuid::new_v4());
+    }
+    tx.execute_batch(
+        "UPDATE app_service_state SET consecutive_failures=3, next_retry_at=1800000000",
+    )
+    .unwrap();
+    let retry = || {
+        tx.query_row(
+            "SELECT consecutive_failures, next_retry_at FROM app_service_state",
+            [],
+            |row| Ok((row.get::<_, u32>(0)?, row.get::<_, Option<i64>>(1)?)),
+        )
+        .unwrap()
+    };
+    purge_expired(&tx, day() + Days::new(1)).unwrap();
+    assert_eq!(retry(), (3, Some(1_800_000_000)));
+    purge_expired(&tx, day() + Days::new(8)).unwrap();
+    assert_eq!(retry(), (0, None));
 }
 
 #[test]

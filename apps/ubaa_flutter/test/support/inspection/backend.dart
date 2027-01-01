@@ -67,7 +67,7 @@ FakeBridgeAdapter createInspectionAdapter({
         final feature = switch (key) {
           BykcKey() => FeatureId.bykc,
           CgyyKey() => FeatureId.cgyy,
-          ClassroomsKey() => FeatureId.classroom,
+          ClassroomsKey() || ClassroomDetailKey() => FeatureId.classroom,
           ScheduleWeekKey() || ScheduleWeeksKey() => FeatureId.schedule,
           GradesTermKey() => FeatureId.grades,
           ExamArrangementKey() => FeatureId.exam,

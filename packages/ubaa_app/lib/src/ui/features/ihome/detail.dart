@@ -99,6 +99,17 @@ extension _IhomeCards on _IhomeViewState {
                   icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
                   label: Text(expanded ? '收起详情' : '查看详情'),
                 ),
+                if (_scope == IhomeScope.mine && appeal.canEvaluate)
+                  FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: widget.connecting || busy
+                        ? null
+                        : () => _openEvaluateAppeal(appeal),
+                    icon: const Icon(Icons.rate_review_outlined, size: 18),
+                    label: const Text('去评价'),
+                  ),
               ],
             ),
           ),

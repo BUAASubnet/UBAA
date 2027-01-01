@@ -198,6 +198,14 @@ pub trait HttpTransport: Send + Sync {
     ) -> Result<HttpResponse> {
         self.upload(request, body, observer).await
     }
+    /// 读取签名对象，接收正文时逐块检查上限，不记录签名地址和正文。
+    async fn download_signed_bytes(
+        &self,
+        _request: HttpRequest,
+        _limit: usize,
+    ) -> Result<HttpResponse> {
+        Err(object_transfer::unavailable())
+    }
     /// 下载成功正文直接写入调用者持有的临时文件，不跨出 Core。
     async fn download(
         &self,

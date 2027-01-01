@@ -225,14 +225,18 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   RepairService? get repair => null;
   @override
-  BhpanService? get bhpan => null;
+  BhpanService? get bhpan => fakeBhpanService;
   @override
   CloudPrintService? get cloudPrint => null;
   @override
   AgendaBackend? get agendaBackend => fakeAgendaBackend;
+  @override
+  CloudSyncBackend? get cloudSyncBackend => fakeCloudSyncBackend;
 
   MailService? fakeMailService;
+  BhpanService? fakeBhpanService;
   AgendaBackend? fakeAgendaBackend;
+  CloudSyncBackend? fakeCloudSyncBackend;
 
   final StreamController<AppBridgeEvent> _events =
       StreamController<AppBridgeEvent>.broadcast(sync: true);
@@ -575,6 +579,21 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       ),
       resolvedRoute: ConnectionMode.direct,
     ),
+    ClassroomDetailKey(:final date) => ReadResult<ClassroomDetail>(
+      data: ClassroomDetail(
+        code: 0,
+        message: '',
+        campusName: '',
+        buildingName: '',
+        roomName: '',
+        capacity: null,
+        weekLabel: '',
+        anchorDate: date,
+        weekdays: const <String>[],
+        sessions: const <ClassroomCourseSession>[],
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    ),
     LibbookLibrariesKey() => const ReadResult<List<LibBookLibrary>>(
       data: <LibBookLibrary>[],
       resolvedRoute: ConnectionMode.direct,
@@ -833,6 +852,11 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       data: IhomeConfig(
         supportEnabled: false,
         supportLabel: '',
+        appealTitle: '我要提诉求',
+        appealPrompt: '',
+        openToUsersEnabled: false,
+        anonymousEnabled: false,
+        distributionDepartment: null,
         categories: <IhomeCategory>[],
       ),
       resolvedRoute: ConnectionMode.direct,
@@ -1264,8 +1288,10 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   }
 
   @override
-  Future<String> signinQr(String courseId, {int offsetMs = 0}) async =>
-      'signin:$courseId:$offsetMs';
+  Future<ReadResult<String>> signinQr(
+    String courseId, {
+    int offsetMs = 0,
+  }) async => ReadResult<String>(data: 'signin:$courseId:$offsetMs');
 
   @override
   Future<BykcCourseImage> bykcCourseImage(String src) async => BykcCourseImage(

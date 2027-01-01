@@ -7,6 +7,7 @@ import 'package:ubaa_app/app_service_host.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_app/src/bridge/app_service.dart' show consumeUpdateEvent;
+import 'package:ubaa_app/src/host/coordinators/telemetry_recorder.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart' as bridge;
 
 const _asset = AppUpdateAsset(
@@ -578,4 +579,72 @@ void main() {
       );
     });
   }
+
+  test('checkNow、下载与安装拉起上报成败对称，外部安装器不计入 write_completed(success)', () async {
+    final sink = MockTelemetryClient();
+    final recorder = HostTelemetryRecorder(diagnostics)..connect(sink);
+    final controller = AppUpdateController(
+      diagnostics: diagnostics,
+      telemetry: recorder,
+      backend: backend,
+      preferences: preferences,
+      platform: NativeAppUpdatePlatform(operatingSystem: 'android'),
+      channel: 'github',
+      currentVersion: '2.9.0+42',
+    );
+    addTearDown(controller.dispose);
+    await controller.setAutoPrefetchOnWifi(false);
+
+    // 1. checkNow 成功（upToDate）
+    backend.view = _view(status: AppUpdateStatus.upToDate);
+    await controller.checkNow();
+    expect(sink.records.map((r) => (r.name, r.properties['result'])), [
+      ('feature_loaded', 'success'),
+      ('feature_load', null),
+    ]);
+    sink.reset();
+
+    // 2. checkNow 成功（发现新版本且拿到清单）
+    backend.view = _view();
+    await controller.checkNow();
+    expect(sink.records.map((r) => (r.name, r.properties['result'])), [
+      ('feature_loaded', 'success'),
+      ('feature_load', null),
+    ]);
+    sink.reset();
+
+    // 3. checkNow 失败
+    backend.view = null;
+    await controller.checkNow();
+    expect(sink.records.map((r) => (r.name, r.properties['result'])), [
+      ('feature_loaded', 'failure'),
+      ('feature_failed', null),
+    ]);
+    sink.reset();
+
+    // 4. 下载校验就绪
+    backend.view = _view();
+    await controller.checkNow();
+    sink.reset();
+    await controller.startDownload();
+    backend.streams.last.add(_ready);
+    expect(sink.records.map((r) => (r.name, r.properties['result'])), [
+      ('feature_loaded', 'success'),
+      ('feature_load', null),
+    ]);
+    sink.reset();
+
+    // 5. 拉起外部安装器不计入 write_completed(success)
+    installStatus = 'opened_external';
+    await controller.installReadyPackage();
+    expect(sink.records, isEmpty);
+
+    // 6. 安装启动失败计入 write_completed(failure) + write_failed
+    installStatus = 'failed';
+    await controller.installReadyPackage();
+    expect(sink.records.map((r) => (r.name, r.properties['result'])), [
+      ('write_completed', 'failure'),
+      ('write_failed', null),
+    ]);
+  });
 }

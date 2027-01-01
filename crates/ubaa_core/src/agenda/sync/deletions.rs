@@ -153,13 +153,8 @@ pub(super) fn append(data: &AgendaData, document: &mut AgendaSyncDocument) -> Ca
     Ok(())
 }
 
-pub(super) fn merge_into(
-    data: &mut AgendaData,
-    merged: &AgendaSyncDocument,
-    remote: &AgendaSyncDocument,
-) -> CacheResult<usize> {
+pub(super) fn merge_into(data: &mut AgendaData, merged: &AgendaSyncDocument) -> CacheResult<usize> {
     let mut changed = 0;
-    let remote_items: BTreeMap<_, _> = remote.item_deletions.iter().map(|v| (v.id, v)).collect();
     for record in &merged.item_deletions {
         let value = record.value();
         super::transaction::imported_sequence(&mut data.sync, value.stamp)?;
@@ -172,22 +167,13 @@ pub(super) fn merge_into(
                 let old = item.clone();
                 item.deleted_at = Some(record.deleted_at);
                 item.updated_at = record.updated_at;
-                item.locally_modified = data.sync.pending.is_some()
-                    && item.locally_modified
-                    && old_version == value.version()
-                    || remote_items.get(&record.id).copied() != Some(record)
-                        && (item.locally_modified || old_version != value.version());
+                item.locally_modified &= old_version == value.version();
                 data.sync.items.insert(record.id, value.stamp);
                 record_changed |= item != &old;
             }
         }
         changed += usize::from(record_changed);
     }
-    let remote_overlays: BTreeMap<_, _> = remote
-        .overlay_deletions
-        .iter()
-        .map(|v| Ok((overlay_key(&v.key)?, v)))
-        .collect::<CacheResult<_>>()?;
     for record in &merged.overlay_deletions {
         let key = overlay_key(&record.key)?;
         let value = record.value();
@@ -201,11 +187,7 @@ pub(super) fn merge_into(
                 let old = overlay.clone();
                 overlay.deleted_at = Some(record.deleted_at);
                 overlay.updated_at = record.updated_at;
-                overlay.locally_modified = data.sync.pending.is_some()
-                    && overlay.locally_modified
-                    && old_version == value.version()
-                    || remote_overlays.get(&key).copied() != Some(record)
-                        && (overlay.locally_modified || old_version != value.version());
+                overlay.locally_modified &= old_version == value.version();
                 data.sync.overlays.insert(key, value.stamp);
                 record_changed |= overlay != &old;
             }

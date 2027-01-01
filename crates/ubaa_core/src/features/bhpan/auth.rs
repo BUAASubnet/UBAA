@@ -14,6 +14,8 @@ const LOGIN: &str =
 const CALLBACK: &str = "/anyshare/oauth2/login/callback";
 const SSO: &str =
     "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fbhpan.buaa.edu.cn%2Foauth2%2Fsignin";
+const REFRESH_TOKEN: &str = "client.oauth2_refresh_token";
+const REFRESH: &str = "https://bhpan.buaa.edu.cn/anyshare/oauth2/login/refreshToken?isforced=false";
 const OAUTH_TOKEN: &str = "client.oauth2_token";
 
 pub(crate) fn cached_oauth_token(runtime: &ClientRuntime) -> Result<Option<SecretValue>> {
@@ -37,7 +39,7 @@ pub(crate) fn clear_oauth_token_if_matches(
 
 pub(crate) fn is_oauth_token_cookie(cookie: &crate::session::StoredCookie) -> bool {
     const HOST: &str = "bhpan.buaa.edu.cn";
-    cookie.name == OAUTH_TOKEN
+    matches!(cookie.name.as_str(), OAUTH_TOKEN | REFRESH_TOKEN)
         && (cookie.domain.eq_ignore_ascii_case(HOST)
             || (!cookie.host_only
                 && HOST.ends_with(&format!(".{}", cookie.domain.to_ascii_lowercase()))))
@@ -64,6 +66,28 @@ pub(crate) async fn login(runtime: &mut ClientRuntime) -> Result<SecretValue> {
     result
 }
 async fn login_inner(runtime: &mut ClientRuntime) -> Result<SecretValue> {
+    if runtime
+        .cookie_value(REFRESH_TOKEN, REFRESH)?
+        .is_some_and(|v| !v.is_empty())
+    {
+        let response = runtime
+            .request_with_pre_send_check(
+                HttpRequest::get(REFRESH),
+                ClientRuntime::ensure_session_revision,
+            )
+            .await?;
+        runtime.ensure_session_revision()?;
+        if response.final_url != REFRESH {
+            return Err(parse::invalid());
+        }
+        if (200..=299).contains(&response.status)
+            && let Some(token) = cached_oauth_token(runtime)?
+        {
+            runtime.refresh_authentication(&mut || {})?;
+            return Ok(token);
+        }
+        clear_all_oauth_token_cookies(runtime)?;
+    }
     let landing = navigate(runtime, LOGIN, true).await?;
     if landing.path() == "/oauth2/signin" {
         let raw = landing.query().ok_or_else(|| parse::invalid())?;
@@ -83,11 +107,13 @@ async fn login_inner(runtime: &mut ClientRuntime) -> Result<SecretValue> {
             return Err(parse::invalid());
         }
     } else if landing.path() == CALLBACK {
-        let refresh = format!("{ORIGIN}/anyshare/oauth2/login/refreshToken");
-        let final_url = navigate(runtime, &refresh, false).await?;
-        if final_url.path() != "/anyshare/oauth2/login/refreshToken" && final_url.path() != CALLBACK
-        {
-            return Err(parse::invalid());
+        if cached_oauth_token(runtime)?.is_none() {
+            let final_url = navigate(runtime, REFRESH, false).await?;
+            if final_url.path() != "/anyshare/oauth2/login/refreshToken"
+                && final_url.path() != CALLBACK
+            {
+                return Err(parse::invalid());
+            }
         }
     } else {
         return Err(parse::invalid());
@@ -151,7 +177,11 @@ pub(crate) fn requires_main_session(error: &UbaaError) -> bool {
 }
 
 pub(crate) fn checked(raw: &str) -> Result<Url> {
-    let u = Url::parse(raw).map_err(|_| parse::invalid())?;
+    let mut u = Url::parse(raw).map_err(|_| parse::invalid())?;
+    // 代理例外按主机匹配。所有跳转都使用不带 HTTPS 默认端口的地址。
+    if u.scheme() == "https" && u.port_or_known_default() == Some(443) {
+        u.set_port(None).map_err(|()| parse::invalid())?;
+    }
     if !crate::connection::is_valid_auth_target(
         &u,
         &["bhpan.buaa.edu.cn", "sso.buaa.edu.cn"],

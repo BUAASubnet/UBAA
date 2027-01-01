@@ -25,6 +25,7 @@ mod repository;
 mod routing;
 pub(crate) use internal::runtime;
 mod session;
+pub mod sync;
 mod time;
 mod transport;
 mod upstream;

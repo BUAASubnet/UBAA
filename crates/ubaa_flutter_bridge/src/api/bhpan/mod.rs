@@ -5,6 +5,7 @@ use crate::api::mirrors::{
     BhpanSize, BhpanTransferProgress, BhpanWriteReceipt,
 };
 pub(crate) mod convert;
+mod metadata;
 pub mod models;
 mod transfer;
 use crate::api::client::{BridgeClient, BridgeError, disposed_error};
@@ -149,6 +150,16 @@ impl BridgeClient {
                 let item = required(query.target)?;
                 metadata(&client, None, || client.bhpan_list(&item)).await?
             }
+            BridgeBhpanReadView::CompleteList => {
+                let folder = required(query.target)?;
+                let items = metadata(&client, None, || client.bhpan_list_complete(&folder)).await?;
+                BhpanPage {
+                    items,
+                    range: c::BhpanListRange::Unknown,
+                    route: c::ConnectionMode::Direct,
+                    fetched_at: chrono::Utc::now().timestamp(),
+                }
+            }
             BridgeBhpanReadView::OpenShare => {
                 let link = required(query.link)?;
                 let password = query.password.map(c::SecretValue::new);
@@ -221,16 +232,35 @@ impl BridgeClient {
         name: String,
         transfer: &BridgeBhpanTransfer,
     ) -> Result<BhpanWriteReceipt, BridgeError> {
+        self.bhpan_upload_with_policy(
+            parent,
+            path,
+            name,
+            models::BridgeBhpanDupPolicy::Fail,
+            transfer,
+        )
+        .await
+    }
+
+    pub async fn bhpan_upload_with_policy(
+        &self,
+        parent: String,
+        path: String,
+        name: String,
+        policy: models::BridgeBhpanDupPolicy,
+        transfer: &BridgeBhpanTransfer,
+    ) -> Result<BhpanWriteReceipt, BridgeError> {
         let _guard = self.register_bhpan_transfer(transfer.control.clone())?;
         let client = self.current_client()?;
         let r = tokio::select! {
             biased;
             interruption = transfer.control.cancelled() => return Err(error(interruption)),
-            res = client.bhpan_upload_file(
+            res = client.bhpan_upload_file_with_policy(
                 &parent,
                 std::path::PathBuf::from(path),
                 &name,
                 transfer.control.clone(),
+                policy.into(),
             ) => res.map_err(error)?,
         };
         Ok(r)

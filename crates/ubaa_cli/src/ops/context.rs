@@ -17,6 +17,7 @@ use ubaa_core::facade::{
 
 fn open_client(root: &Path) -> Result<UbaaClient, Error> {
     let client = UbaaClient::open(root)?;
+    client.set_ibuaa_surface(ubaa_core::facade::app_service::Surface::Command);
     if let Some(service) = crate::app_service::open(root) {
         client.bind_app_service(Arc::new(service));
     }
@@ -49,6 +50,7 @@ pub struct OperationContext {
     delivery: Option<Arc<OnceLock<Session>>>,
     control: Option<CommandControl>,
     spec: Option<&'static OpSpec>,
+    pub(crate) passphrase: Option<Arc<zeroize::Zeroizing<String>>>,
     pub(crate) login_prompt: Option<Arc<Mutex<Option<crate::input::LoginPrompt>>>>,
 }
 
@@ -73,6 +75,7 @@ impl OperationContext {
             delivery: None,
             control: None,
             spec: None,
+            passphrase: None,
             login_prompt: None,
         }
     }
@@ -155,6 +158,7 @@ impl OperationContext {
                     delivery: self.delivery.clone(),
                     control: Some(control.clone()),
                     spec: Some(spec),
+                    passphrase: self.passphrase.clone(),
                     login_prompt: self.login_prompt.clone(),
                 });
                 let execute = (spec.execute)(ctx.clone(), args);

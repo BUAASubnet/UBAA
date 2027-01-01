@@ -258,6 +258,7 @@ bool matchesDynamicResource(
   HealthCloudKey() => resource == 'health_cloud',
   IhomeConfigKey() => resource == 'ihome',
   ClassroomsKey() ||
+  ClassroomDetailKey() ||
   ExamArrangementKey() ||
   GradesTermKey() ||
   GradesOverviewKey() => false,

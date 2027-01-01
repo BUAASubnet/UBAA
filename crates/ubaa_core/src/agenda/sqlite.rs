@@ -1,4 +1,4 @@
-//! 日程 schema 4：逐记录明文、发布身份、启用许可与删除摘要。
+//! 日程 schema 5，日程和同步游标在同一事务内更新。
 use super::{operations::overlay_key, recurrence::validate_item, store::AgendaData};
 use crate::{
     cache::{CacheError, CacheResult},
@@ -7,13 +7,9 @@ use crate::{
 use rusqlite::{
     Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
 };
-use std::{
-    collections::BTreeMap,
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{collections::BTreeMap, fs, path::Path};
 use uuid::Uuid;
-pub(super) const SCHEMA: i64 = 4;
+pub(super) const SCHEMA: i64 = 5;
 const RECORD_LIMIT: usize = 16 * 1024 * 1024;
 
 #[cfg(test)]
@@ -30,7 +26,7 @@ pub(super) fn open(
     root: &Path,
     account: &str,
 ) -> CacheResult<(Connection, Option<(i64, AgendaData)>)> {
-    let (path, created) = database_path(root, account)?;
+    let (path, created) = crate::internal::sqlite::private_database_path(root, account, "agenda")?;
     let mut checked: Option<(u32, AgendaData)> = None;
     if !created {
         // 先用只读连接检查，旧版、未知版及损坏库不执行配置、建表或写入。
@@ -63,6 +59,7 @@ pub(super) fn open(
             params![SCHEMA, account],
         )?;
         super::sync::sqlite::initialize(&tx, &AgendaData::default())?;
+        super::sync::sqlite::migrate(&tx)?;
         tx.pragma_update(None, "user_version", SCHEMA)?;
         tx.commit()?;
         None
@@ -70,18 +67,14 @@ pub(super) fn open(
         // 重新检查打开窗口内的替换或版本变化；仍未执行持久配置。
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        let data = if version == 2 {
-            let legacy = load_version(&tx, account, 2)?;
-            super::sync::sqlite::initialize(&tx, &legacy)?;
-            tx.execute(
-                "UPDATE agenda_meta SET schema_version=?1 WHERE id=1",
-                [SCHEMA],
-            )?;
-            tx.pragma_update(None, "user_version", SCHEMA)?;
-            Some(load(&tx, account)?)
-        } else if version == 3 {
-            let mut legacy = load_version(&tx, account, 3)?;
-            super::sync::sqlite::upgrade(&tx, &mut legacy)?;
+        let data = if (2..=4).contains(&version) {
+            let mut legacy = load_version(&tx, account, version)?;
+            match version {
+                2 => super::sync::sqlite::initialize(&tx, &legacy)?,
+                3 => super::sync::sqlite::upgrade(&tx, &mut legacy)?,
+                _ => super::sync::sqlite::load_v4(&tx, &mut legacy)?,
+            }
+            super::sync::sqlite::migrate(&tx)?;
             tx.execute(
                 "UPDATE agenda_meta SET schema_version=?1 WHERE id=1",
                 [SCHEMA],
@@ -154,6 +147,10 @@ fn load_existing(tx: &Transaction<'_>, account: &str) -> CacheResult<AgendaData>
     } else if version == 3 {
         let mut data = load_version(tx, account, 3)?;
         super::sync::sqlite::load_legacy(tx, &mut data)?;
+        Ok(data)
+    } else if version == 4 {
+        let mut data = load_version(tx, account, 4)?;
+        super::sync::sqlite::load_v4(tx, &mut data)?;
         Ok(data)
     } else {
         load(tx, account)
@@ -308,79 +305,5 @@ fn read_error(error: &rusqlite::Error) -> CacheError {
             CacheError::Busy
         }
         _ => CacheError::Corrupt,
-    }
-}
-// 日程独立管理首次创建标记，缓存路径工具会预建文件，无法区分已有空库。
-fn database_path(root: &Path, account: &str) -> CacheResult<(PathBuf, bool)> {
-    if !root.is_absolute() || account.len() != 32 || !account.bytes().all(|b| b.is_ascii_hexdigit())
-    {
-        return Err(CacheError::InvalidInput);
-    }
-    directory(root, false)?;
-    let dir = root
-        .canonicalize()
-        .map_err(|_| CacheError::Unavailable)?
-        .join("agenda");
-    let builder = fs::DirBuilder::new();
-    #[cfg(unix)]
-    let mut builder = builder;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    match builder.create(&dir) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(_) => return Err(CacheError::Unavailable),
-    }
-    directory(&dir, true)?;
-    let path = dir.join(format!("{account}.sqlite"));
-    for suffix in ["", "-journal", "-wal", "-shm"] {
-        match fs::symlink_metadata(dir.join(format!("{account}.sqlite{suffix}"))) {
-            Ok(meta) if !meta.is_file() || meta.file_type().is_symlink() || !private(&meta) => {
-                return Err(CacheError::Unavailable);
-            }
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                return Err(CacheError::Unavailable);
-            }
-            _ => {}
-        }
-    }
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let created = match options.open(&path) {
-        Ok(file) => {
-            file.sync_all().map_err(|_| CacheError::Unavailable)?;
-            true
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
-        Err(_) => return Err(CacheError::Unavailable),
-    };
-    Ok((path, created))
-}
-fn directory(path: &Path, require_private: bool) -> CacheResult<()> {
-    let meta = fs::symlink_metadata(path).map_err(|_| CacheError::Unavailable)?;
-    if !meta.is_dir() || meta.file_type().is_symlink() || (require_private && !private(&meta)) {
-        return Err(CacheError::Unavailable);
-    }
-    Ok(())
-}
-fn private(meta: &fs::Metadata) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        // 最低六位对应组和其他用户权限，必须全部为零。
-        meta.permissions().mode().trailing_zeros() >= 6
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = meta;
-        true
     }
 }

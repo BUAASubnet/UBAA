@@ -7,6 +7,7 @@ final class ErrorDiagnostic {
 
   final Map<String, Object?> _fields;
   Map<String, Object?> toJson() => _fields;
+  String? get source => _fields['source'] as String?;
   String? get stage => _fields['stage'] as String?;
   String? get reason => _fields['reason'] as String?;
   bool get isCacheBusy => stage == 'cache' && reason == 'cache_busy';

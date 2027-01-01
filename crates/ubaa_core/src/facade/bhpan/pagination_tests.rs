@@ -21,6 +21,7 @@ async fn 完整分页逐字复用标记并接受短页后续及一致重复条�
     let items = client.bhpan_list_complete(&parent.handle).await.unwrap();
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].name, "one.json");
+    assert_eq!(items[0].rev.as_deref(), Some("r"));
     assert_eq!(items[0].modified_at, Some(1_793_844_000));
     script.done();
     drop(client);

@@ -1,7 +1,7 @@
-//! 旧版 iHome 白名单投影。
+//! iHome 业务响应解析。
 use crate::domain::{
     IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry, IhomeEvaluation, IhomeHistory,
-    IhomeNotice, IhomePage, IhomeReply, IhomeScope,
+    IhomeNotice, IhomePage, IhomePendingEvaluationDepartment, IhomeReply, IhomeScope,
 };
 use crate::error::{Result, UbaaError};
 use serde_json::Value;
@@ -10,9 +10,51 @@ pub(super) fn invalid() -> UbaaError {
     UbaaError::upstream_changed("iHome 返回的内容不符合已知结构")
         .with_diagnostic("parse", "response_shape_invalid")
 }
+fn parse_json(body: &str) -> Result<Value> {
+    serde_json::from_str(body)
+        .map_err(|error| UbaaError::json_error(&error, "iHome 响应无法解析", body.as_bytes()))
+}
+
+pub(super) fn wait_evaluation_department(
+    body: &str,
+) -> Result<Option<IhomePendingEvaluationDepartment>> {
+    let value = parse_json(body)?;
+    let data = value.get("data");
+    let result = match (
+        number(&value, "code"),
+        value.get("success").and_then(Value::as_bool),
+    ) {
+        (Some(40001), _)
+            if data.is_none_or(|v| v.is_null() || v.as_array().is_some_and(Vec::is_empty)) =>
+        {
+            Ok(None)
+        }
+        (Some(20000), Some(true)) => match data {
+            Some(Value::Null) => Ok(None),
+            Some(Value::Array(items)) if items.is_empty() => Ok(None),
+            Some(dept @ Value::Object(_)) => {
+                let code = text(dept, "code");
+                let name = dept["name"].as_str().unwrap_or_default();
+                if dept["code"].is_f64() || code.trim().is_empty() || name.trim().is_empty() {
+                    Err(invalid())
+                } else {
+                    Ok(Some(IhomePendingEvaluationDepartment {
+                        code,
+                        name: name.to_owned(),
+                    }))
+                }
+            }
+            _ => Err(invalid()),
+        },
+        (_, Some(false)) => Err(UbaaError::business_rejected("iHome 拒绝了该请求")),
+        (Some(code), _) if code != 20000 => Err(UbaaError::business_rejected("iHome 拒绝了该请求")),
+        _ => Err(invalid()),
+    };
+    result.map_err(|error| error.with_business_response(body.as_bytes(), None, "code"))
+}
+
 pub(crate) fn envelope(body: &str) -> Result<Value> {
-    let value: Value = serde_json::from_str(body)
-        .map_err(|error| UbaaError::json_error(&error, "iHome 响应无法解析", body.as_bytes()))?;
+    let value = parse_json(body)?;
     let result = match (
         number(&value, "code"),
         value.get("success").and_then(Value::as_bool),
@@ -22,6 +64,20 @@ pub(crate) fn envelope(body: &str) -> Result<Value> {
             .cloned()
             .ok_or_else(|| invalid().with_diagnostic("parse", "data_missing")),
         (Some(_), Some(_)) => Err(UbaaError::business_rejected("iHome 拒绝了该请求")),
+        _ => Err(invalid().with_diagnostic("parse", "envelope_fields_invalid")),
+    };
+    result.map_err(|error| error.with_business_response(body.as_bytes(), None, "code"))
+}
+pub(crate) fn expect_success(body: &str) -> Result<()> {
+    let value = parse_json(body)?;
+    let result = match (
+        number(&value, "code"),
+        value.get("success").and_then(Value::as_bool),
+    ) {
+        (None | Some(20000), Some(true)) => Ok(()),
+        (Some(40001), _) | (_, Some(false)) | (Some(_), Some(true)) => {
+            Err(UbaaError::business_rejected("iHome 拒绝了该请求"))
+        }
         _ => Err(invalid().with_diagnostic("parse", "envelope_fields_invalid")),
     };
     result.map_err(|error| error.with_business_response(body.as_bytes(), None, "code"))
@@ -67,6 +123,11 @@ fn evaluation(v: &Value) -> Result<IhomeEvaluation> {
 pub(crate) fn appeal(v: &Value) -> Result<IhomeAppeal> {
     let published = text(v, "publish_date");
     let restart = integer(v, "is_restart").unwrap_or(0);
+    let departments = objects(v, "departments")?;
+    let can_evaluate = integer(v, "reply") == Some(1)
+        && !departments.is_empty()
+        && integer(v, "appraise_count")
+            .is_some_and(|count| usize::try_from(count).is_ok_and(|n| n < departments.len()));
     Ok(IhomeAppeal {
         id: id(v)?,
         content: plain(v, "content"),
@@ -77,10 +138,8 @@ pub(crate) fn appeal(v: &Value) -> Result<IhomeAppeal> {
         } else {
             published
         },
-        departments: objects(v, "departments")?
-            .iter()
-            .map(|v| text(v, "name"))
-            .collect(),
+        can_evaluate,
+        departments: departments.iter().map(|v| text(v, "name")).collect(),
         is_mine: integer(v, "is_user") == Some(1),
         is_followed: integer(v, "is_follow").map(|n| n == 1),
         is_supported: integer(v, "is_praise").map(|n| n == 1),
@@ -143,26 +202,33 @@ pub(crate) fn page(v: &Value, scope: IhomeScope) -> Result<IhomePage> {
 }
 pub(super) fn config(settings: &Value, types: &Value) -> Result<IhomeConfig> {
     let values = settings.as_array().ok_or_else(|| invalid())?;
-    let find = |key| {
-        values
-            .iter()
-            .find(|v| text(v, "key") == key)
-            .map_or_default(|v| text(v, "value"))
+    let setting = |key: &str| values.iter().find(|v| v["key"] == key);
+    let find = |key| setting(key).map_or_default(|v| text(v, "value"));
+    let label = |key, fallback: &str| {
+        let value = find(key);
+        if value.trim().is_empty() {
+            fallback.to_owned()
+        } else {
+            value
+        }
     };
-    let label = find("fabulous_show");
+    let distribution = find("distribution");
     Ok(IhomeConfig {
         support_enabled: find("fabulous") == "1",
-        support_label: if label.trim().is_empty() {
-            "支持".into()
-        } else {
-            label
-        },
+        support_label: label("fabulous_show", "支持"),
+        appeal_title: label("appeal_title", "我要提诉求"),
+        appeal_prompt: label("prompt_content", "请输入内容..."),
+        open_to_users_enabled: find("open_to_users") == "1",
+        anonymous_enabled: setting("anonymous").is_some_and(|v| text(v, "value") != "1"),
+        distribution_department: (!distribution.trim().is_empty())
+            .then(|| distribution.trim().to_owned()),
         categories: objects(types, "SQLB")?
             .iter()
             .map(|v| {
                 Ok(IhomeCategory {
                     id: id(v)?,
                     name: text(v, "type_name"),
+                    desc: text(v, "desc"),
                 })
             })
             .collect::<Result<_>>()?,

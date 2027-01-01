@@ -5,10 +5,10 @@ class BackendException implements Exception {
   const BackendException(
     this.code, {
     this.detail,
-    this.libraryLoanRejectionReason,
     this.kind,
     this.retryable,
     this.resolvedRoute,
+    this.routeDecision,
     this.issueId,
     this.authStage,
     this.authReason,
@@ -24,6 +24,7 @@ class BackendException implements Exception {
     kind: error.kind,
     retryable: error.retryable,
     resolvedRoute: error.resolvedRoute,
+    routeDecision: error.routeDecision,
     issueId: error.issueId,
     authStage: error.authStage,
     authReason: error.authReason,
@@ -33,10 +34,10 @@ class BackendException implements Exception {
   BackendException withIssueId(String? id) => BackendException(
     code,
     detail: detail,
-    libraryLoanRejectionReason: libraryLoanRejectionReason,
     kind: kind,
     retryable: retryable,
     resolvedRoute: resolvedRoute,
+    routeDecision: routeDecision,
     issueId: id,
     authStage: authStage,
     authReason: authReason,
@@ -49,12 +50,10 @@ class BackendException implements Exception {
 
   final UbaaErrorCode code;
   final String? detail;
-
-  /// 只在本次续借反馈里显示，通用错误和诊断沿用安全提示。
-  final String? libraryLoanRejectionReason;
   final UbaaErrorKind? kind;
   final bool? retryable;
   final ConnectionMode? resolvedRoute;
+  final BridgeRouteDecision? routeDecision;
   final String? issueId;
   final AuthFailureStage? authStage;
   final AuthFailureReason? authReason;

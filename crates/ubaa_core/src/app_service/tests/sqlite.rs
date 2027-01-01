@@ -283,19 +283,13 @@ fn 校园午夜后原会话再次登记同一用户和年级() {
 
 #[test]
 fn 既有安装数据库迁移保留同意开关和交付时间() {
-    for version in [1, 2, 3, 4, 5] {
+    for version in 1..=6 {
         check_migration(version);
     }
 }
 
-fn check_migration(version: u32) {
-    use super::{
-        AppService, AppServiceConfig, BatchDisposition, Consent, Surface, bootstrap, queue, state,
-    };
-
-    let root = ubaa_test_support::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
-    std::fs::create_dir_all(&root).unwrap();
-    let installation = Connection::open(root.join(DATABASE_NAME)).unwrap();
+fn create_old_schema(installation: &Connection, version: u32) {
+    use super::{bootstrap, queue, state};
     installation.execute_batch(state::SCHEMA).unwrap();
     installation.execute_batch(queue::SCHEMA).unwrap();
     if version >= 2 {
@@ -310,6 +304,11 @@ fn check_migration(version: u32) {
         (3, bootstrap::SCHEMA),
         (4, queue::MINUTE_SCHEMA),
         (5, queue::DIAGNOSTIC_SCHEMA),
+        (
+            6,
+            "ALTER TABLE app_service_bootstrap ADD COLUMN first_seen_version TEXT;
+             ALTER TABLE app_service_bootstrap ADD COLUMN first_seen_at INTEGER;",
+        ),
     ] {
         if version >= since {
             installation.execute_batch(schema).unwrap();
@@ -318,6 +317,15 @@ fn check_migration(version: u32) {
     installation
         .pragma_update(None, "user_version", version)
         .unwrap();
+}
+
+fn check_migration(version: u32) {
+    use super::{AppService, AppServiceConfig, BatchDisposition, Consent, Surface};
+
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
+    std::fs::create_dir_all(&root).unwrap();
+    let installation = Connection::open(root.join(DATABASE_NAME)).unwrap();
+    create_old_schema(&installation, version);
     let previous = uuid::Uuid::new_v4();
     installation.execute(
         "UPDATE app_service_state SET accepted_policy = 1, telemetry_enabled = 0, install_id = ?1 WHERE id = 1",
@@ -336,7 +344,7 @@ fn check_migration(version: u32) {
         }]
     }))
     .unwrap();
-    if version == 3 {
+    if matches!(version, 3 | 6) {
         installation.execute(
             "INSERT INTO app_service_batches(id,install_id,last_day,body) VALUES(?1,?2,'2026-11-11',?3)",
             rusqlite::params![batch_id.to_string(), previous.to_string(), old_body],
@@ -364,8 +372,16 @@ fn check_migration(version: u32) {
         installation
             .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
             .unwrap(),
-        6
+        7
     );
+    let retry: (i64, Option<i64>) = installation
+        .query_row(
+            "SELECT consecutive_failures, next_retry_at FROM app_service_state WHERE id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(retry, (0, None));
     let attempt: Option<i64> = installation
         .query_row(
             "SELECT last_delivery_attempt FROM app_service_state WHERE id = 1",
@@ -375,7 +391,7 @@ fn check_migration(version: u32) {
         .unwrap();
     assert_eq!(attempt, (version >= 2).then_some(7));
     assert!(service.set_telemetry(true).unwrap());
-    if version == 3 {
+    if matches!(version, 3 | 6) {
         let batch = service.freeze_next().unwrap().unwrap();
         assert_eq!(batch.id(), batch_id);
         assert!(batch.body() == old_body);

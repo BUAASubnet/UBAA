@@ -37,6 +37,7 @@ pub enum BhpanScope {
 /// 读取返回的对象，不以裸 docid 作为宿主操作权限。
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BhpanItem {
+    pub rev: Option<String>,
     pub handle: String,
     pub name: String,
     pub kind: BhpanItemKind,
@@ -68,6 +69,7 @@ pub struct BhpanPage {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BhpanSize {
+    pub recycle_bytes: Option<i64>,
     pub folders: i64,
     pub files: i64,
     pub bytes: i64,
@@ -104,6 +106,9 @@ impl BhpanShareSettings {
 /// 分享的安全投影。链接与提取码只由显式交付方法取得。
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BhpanShare {
+    pub path: Option<String>,
+    pub accessed_times: Option<i64>,
+    pub created_at: Option<String>,
     pub handle: String,
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -121,6 +126,92 @@ pub struct BhpanShareDelivery {
     pub link: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extract_code: Option<String>,
+}
+
+/// 上传时的同名处理方式。回收站恢复仅支持失败或改名。
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[repr(u8)]
+pub enum BhpanDupPolicy {
+    #[default]
+    Fail = 1,
+    Rename = 2,
+    Overwrite = 3,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct BhpanQuota {
+    pub allocated: i64,
+    pub used: i64,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct BhpanRecycleRetention {
+    pub admincontrol: bool,
+    /// -1 表示永久保留。
+    pub days: i64,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct BhpanRecyclePage {
+    pub items: Vec<BhpanItem>,
+    pub server_time: Option<i64>,
+    pub start: usize,
+    pub limit: usize,
+    pub has_more: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct BhpanSearchHit {
+    pub item: BhpanItem,
+    pub parent_path: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct BhpanSearchResult {
+    pub items: Vec<BhpanSearchHit>,
+    pub hits: u64,
+    /// 保留服务端分页值，不从命中数推算。
+    pub next: serde_json::Value,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct BhpanDirAttribute {
+    pub id: String,
+    pub name: String,
+    pub rev: String,
+    pub modified: i64,
+    pub modified_at: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct BhpanPathInfo {
+    pub docid: String,
+    pub name: String,
+    pub rev: String,
+    pub size: i64,
+    pub modified: i64,
+    pub client_mtime: i64,
+}
+
+impl BhpanPathInfo {
+    #[must_use]
+    pub const fn kind(&self) -> BhpanItemKind {
+        if self.size == -1 {
+            BhpanItemKind::Folder
+        } else {
+            BhpanItemKind::File
+        }
+    }
+}
+
+#[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
+pub struct BhpanFileRevision {
+    pub rev: String,
+    pub name: String,
+    pub size: u64,
+    pub modified: i64,
+    pub client_mtime: i64,
+    pub editor: serde_json::Value,
 }
 
 /// 一次性写入意图，输入只引用 Core 签发的对象句柄。
@@ -147,6 +238,14 @@ pub enum BhpanWriteIntent {
     },
     Restore {
         item: String,
+    },
+    RestoreWithPolicy {
+        item: String,
+        policy: BhpanDupPolicy,
+    },
+    RestoreRevision {
+        item: String,
+        rev: String,
     },
     DeleteForever {
         item: String,

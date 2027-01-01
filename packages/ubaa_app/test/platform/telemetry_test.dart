@@ -2,7 +2,7 @@ import 'package:test/test.dart';
 import 'package:ubaa_app/platform.dart';
 
 void main() {
-  test('健康云仅计打开，忽略本地操作和已停用的提示事件', () async {
+  test('健康云仅计打开，忽略本地操作；支持 ui_error_shown 与新增事件指标结果', () async {
     final client = MockTelemetryClient();
     for (final event in [
       ...TelemetryEvents.allowed,
@@ -10,9 +10,77 @@ void main() {
     ]) {
       await client.track(event, properties: {'feature': 'health_cloud'});
     }
-    await client.track('ui_error_shown');
     await client.track('feature_failed', properties: {'feature': 'cache'});
     expect(client.records.map((r) => r.name), ['feature_opened']);
+
+    client.reset();
+    await client.track(
+      TelemetryEvents.uiErrorShown,
+      properties: const {
+        'feature': 'assistant',
+        'route': 'none',
+        'error_code': 'upstream_unavailable',
+        'error_kind': 'upstream',
+        'retryable': true,
+        'message': 'PRIVATE',
+      },
+    );
+    await client.track(
+      TelemetryEvents.routeFallback,
+      properties: const {
+        'feature': 'grades',
+        'route': 'webvpn',
+        'result': 'success',
+      },
+    );
+    await client.track(
+      TelemetryEvents.authRecovered,
+      properties: const {
+        'feature': 'schedule',
+        'route': 'direct',
+        'result': 'success',
+      },
+    );
+    await client.track(
+      TelemetryEvents.cacheRead,
+      properties: const {
+        'feature': 'exam',
+        'route': 'none',
+        'result': 'partial',
+      },
+    );
+    await client.track(
+      TelemetryMetrics.writeCommit,
+      properties: const {
+        'feature': 'agenda',
+        'route': 'none',
+        'bucket': 'lt_500',
+      },
+    );
+    await client.track(
+      TelemetryMetrics.assistantTurn,
+      properties: const {
+        'feature': 'assistant',
+        'route': 'none',
+        'bucket': 'lt_2000',
+      },
+    );
+    expect(client.records.map((r) => r.name), [
+      'ui_error_shown',
+      'route_fallback',
+      'auth_recovered',
+      'cache_read',
+      'write_commit',
+      'assistant_turn',
+    ]);
+    expect(client.records.first.properties, {
+      'feature': 'assistant',
+      'route': 'none',
+      'error_code': 'upstream_unavailable',
+      'error_kind': 'upstream',
+      'retryable': true,
+    });
+    expect(client.records[3].properties['result'], 'partial');
   });
 
   test('诊断只保留合法字段，未知字段不会透传', () async {
@@ -34,7 +102,16 @@ void main() {
   group('TelemetryClient', () {
     test('功能打开只接受业务功能和固定维度', () async {
       final client = MockTelemetryClient();
-      for (final feature in ['cloud_print', 'portal', 'network', 'agenda']) {
+      for (final feature in [
+        'cloud_print',
+        'portal',
+        'network',
+        'assistant',
+        'agenda',
+        'course_hub',
+        'app_update',
+        'widget',
+      ]) {
         await client.track(
           'feature_opened',
           properties: {
@@ -46,7 +123,15 @@ void main() {
           },
         );
       }
-      expect(client.records.single.properties, {
+      expect(client.records.map((r) => r.properties['feature']), [
+        'cloud_print',
+        'assistant',
+        'agenda',
+        'course_hub',
+        'app_update',
+        'widget',
+      ]);
+      expect(client.records.first.properties, {
         'feature': 'cloud_print',
         'route': 'none',
         'result': 'success',

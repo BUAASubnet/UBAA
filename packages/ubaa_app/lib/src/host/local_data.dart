@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:ubaa_app/ubaa_app.dart';
@@ -56,6 +57,80 @@ class HostLocalDataStores {
                 !identical(store, campusPreferenceStore),
           )
           .whereType<AccountPreferenceMigration>();
+
+  /// 收集现有本地偏好用于一次幂等迁入 `BridgeSyncStore`（键名严格对齐 `kv_sync.rs`）。
+  Future<Map<String, String>> collectLegacyPreferencesForSync(
+    String accountKey, {
+    ThemePreferenceStore? themeStore,
+  }) async {
+    final entries = <String, String>{};
+    if (accountKey.isEmpty) return entries;
+    try {
+      final campus = await campusPreferenceStore.read(accountKey);
+      if (campus != CampusPreference.auto) {
+        entries['campus_preference'] = jsonEncode(campus.wireName);
+      }
+    } on Object {}
+    try {
+      final places = await placeStore.read(accountKey);
+      final shortcuts = places['home.shortcuts'];
+      if (shortcuts != null && shortcuts.isNotEmpty) {
+        entries['home_shortcuts'] = jsonEncode(shortcuts);
+      }
+      if (places['classroom'] case final v? when v.isNotEmpty) {
+        entries['places.classroom'] = jsonEncode(v);
+      }
+      if (places['libbook'] case final v? when v.isNotEmpty) {
+        entries['places.libbook'] = jsonEncode(v);
+      }
+    } on Object {}
+    try {
+      final filters = await bykcFilterStore.read(accountKey);
+      if (filters != null && !filters.isDefault) {
+        entries['bykc.statuses'] = jsonEncode([
+          for (final s in BykcCourseStatus.values)
+            if (filters.statuses.contains(s)) s.name,
+        ]);
+        entries['bykc.categories'] = jsonEncode(
+          filters.categories.toList()..sort(),
+        );
+        entries['bykc.campuses'] = jsonEncode(
+          filters.campuses.toList()..sort(),
+        );
+        entries['bykc.hide_agenda_conflicts'] = jsonEncode(
+          filters.hideAgendaConflicts,
+        );
+      }
+    } on Object {}
+    try {
+      final reminder = await reminderStore.read(accountKey);
+      entries['reminders.enabled'] = jsonEncode(reminder.enabled);
+      if (reminder.manualEnabled != null) {
+        entries['reminders.manual_enabled'] = jsonEncode(
+          reminder.manualEnabled,
+        );
+      }
+      if (reminder.weekDoneKey != null) {
+        entries['reminders.week_done_key'] = jsonEncode(reminder.weekDoneKey);
+      }
+      if (reminder.termDoneKey != null) {
+        entries['reminders.term_done_key'] = jsonEncode(reminder.termDoneKey);
+      }
+    } on Object {}
+    if (themeStore != null) {
+      try {
+        final accent = await themeStore.readAccent(accountId: accountKey);
+        if (accent != null && accent.isNotEmpty) {
+          entries['accent'] = jsonEncode(accent);
+        }
+        final midnight = await themeStore.readAdjustMidnightDeadline(
+          accountId: accountKey,
+        );
+        entries['adjust_midnight_deadline'] = jsonEncode(midnight);
+      } on Object {}
+    }
+    return entries;
+  }
 
   Future<void> clearPlatformState() async {
     await Future.wait([
@@ -183,6 +258,12 @@ class HostLocalData {
       owner.checkCurrent();
       if (revision == _campusPreferenceRevision && !_session.isDisposed) {
         await _session.setCampusPreference(value);
+        unawaited(
+          owner.cloudSync
+                  ?.setPreference('campus_preference', value.wireName)
+                  .catchError((Object _) {}) ??
+              Future<void>.value(),
+        );
       }
     } on BackendException catch (error) {
       throw UbaaErrorMapper.fromException(error);
@@ -280,9 +361,24 @@ class HostLocalData {
     }
     if (value.isDefault) {
       await _stores.bykcFilterStore.clearAccount(owner.accountKey);
+      unawaited(
+        owner.cloudSync
+                ?.setPreference('bykc.statuses', null)
+                .catchError((Object _) {}) ??
+            Future<void>.value(),
+      );
     } else {
       await owner.trackWrite(
         _stores.bykcFilterStore.write(owner.accountKey, value),
+      );
+      unawaited(
+        owner.cloudSync
+                ?.setPreference(
+                  'bykc.hide_agenda_conflicts',
+                  value.hideAgendaConflicts,
+                )
+                .catchError((Object _) {}) ??
+            Future<void>.value(),
       );
     }
     try {

@@ -307,6 +307,35 @@ final class ClassroomsKey extends DynamicResourceKey {
   int get hashCode => Object.hash(ClassroomsKey, campus, date);
 }
 
+final class ClassroomDetailKey extends DynamicResourceKey {
+  const ClassroomDetailKey({
+    required this.campus,
+    required this.floorId,
+    required this.roomId,
+    required this.date,
+  });
+
+  final int campus;
+  final String floorId;
+  final String roomId;
+  final String date;
+
+  @override
+  bool get autoRefreshOnEvent => false;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ClassroomDetailKey &&
+      other.campus == campus &&
+      other.floorId == floorId &&
+      other.roomId == roomId &&
+      other.date == date;
+
+  @override
+  int get hashCode =>
+      Object.hash(ClassroomDetailKey, campus, floorId, roomId, date);
+}
+
 final class ScheduleWeekKey extends DynamicResourceKey {
   @override
   bool get revalidatePersistedOnOpen => false;

@@ -1220,3 +1220,23 @@ async fn 终端登录支持刷新并在首条路线完成后登记() {
         assert!(!Path::new(path).exists());
     }
 }
+
+#[tokio::test]
+async fn 保留数据登出停用同步库且同号重登沿用原库() {
+    let app = Sandbox::new();
+    app.login("a").await;
+    let session = app.session("a").await;
+    let sync = session.sync_store().unwrap();
+    sync.set_master_enabled(true).unwrap();
+    let id = sync.device_id().unwrap();
+    assert_eq!(app.run("a", &["auth", "logout"], b"").await.0, 0);
+    assert!(matches!(
+        sync.master_enabled(),
+        Err(core::CacheError::Inactive)
+    ));
+    assert_eq!(app.run("a", &["sync", "status"], b"").await.0, 3);
+    app.login("a").await;
+    let restored = app.session("a").await.sync_store().unwrap();
+    assert_eq!(restored.device_id().unwrap(), id);
+    assert!(restored.master_enabled().unwrap());
+}

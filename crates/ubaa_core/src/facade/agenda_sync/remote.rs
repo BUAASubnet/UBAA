@@ -2,21 +2,25 @@ use super::{
     Binding,
     scratch::{self, Scratch},
 };
+use crate::sync::{FolderCursor, RemoteCursor};
 use crate::{
     agenda::sync::{
         coordinator::{BeforeCommit, RemoteCommit, RemoteError, RemoteLocation, SyncRemote},
         publication::Publication,
     },
     domain::bhpan::{
-        BhpanFileVersion, BhpanItem, BhpanItemKind, BhpanPathLookup, BhpanVersionUploadOutcome,
-        BhpanWriteIntent,
+        BhpanDupPolicy, BhpanFileVersion, BhpanItem, BhpanItemKind, BhpanPathLookup,
+        BhpanVersionUploadOutcome, BhpanWriteIntent,
     },
     error::{ErrorCode, ErrorKind, UbaaError},
-    facade::{UbaaClient, bhpan::BhpanTransfer},
+    facade::{
+        UbaaClient,
+        bhpan::{BhpanTransfer, MAX_SYNC_MEMORY_BYTES},
+    },
 };
 use async_trait::async_trait;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -38,42 +42,39 @@ const COMPONENTS: [&str; 2] = ["UBAA", "agenda_snapshots"];
 pub(super) struct BhpanRemote<'a> {
     client: &'a UbaaClient,
     binding: Binding,
-    components: [&'static str; 2],
-    names_only: bool,
+    stray_count: u32,
     scratch_root: &'a Path,
     creation: Option<(String, Vec<String>)>,
     folder: Option<String>,
-    known_versions: HashMap<(String, Option<i64>), BhpanFileVersion>,
+    cursor: Option<FolderCursor>,
     last_listed_files: Vec<(Publication, String)>,
-    last_published_name: Option<String>,
 }
 impl<'a> BhpanRemote<'a> {
     pub(super) fn new(client: &'a UbaaClient, binding: Binding, scratch_root: &'a Path) -> Self {
         Self {
             client,
             binding,
-            components: COMPONENTS,
-            names_only: false,
+            stray_count: 0,
             scratch_root,
             creation: None,
             folder: None,
-            known_versions: HashMap::new(),
+            cursor: None,
             last_listed_files: Vec::new(),
-            last_published_name: None,
         }
     }
-    async fn resolve_listed_files(
+    fn resolve_listed_files(
         &mut self,
-        folder_handle: String,
         files: Vec<BhpanItem>,
     ) -> Result<RemoteLocation<Vec<BhpanFileVersion>>, RemoteError> {
         let mut publications = BTreeMap::new();
+        self.stray_count = 0;
         for file in files {
-            if file.kind != BhpanItemKind::File {
-                return Err(RemoteError::Failed);
-            }
-            let identity =
-                Publication::parse_file_name(&file.name).map_err(|_| RemoteError::Failed)?;
+            let (BhpanItemKind::File, Ok(identity)) =
+                (file.kind, Publication::parse_file_name(&file.name))
+            else {
+                self.stray_count = self.stray_count.saturating_add(1);
+                continue;
+            };
             if publications.insert(identity, file).is_some() {
                 return Err(RemoteError::Failed);
             }
@@ -82,48 +83,49 @@ impl<'a> BhpanRemote<'a> {
             .iter()
             .map(|(identity, file)| (*identity, file.handle.clone()))
             .collect();
-        if self.names_only {
-            self.folder = Some(folder_handle);
-            return Ok(RemoteLocation::Found(Vec::new()));
-        }
         let mut publishers = BTreeSet::new();
         let mut versions = Vec::new();
         for (identity, file) in publications.into_iter().rev() {
-            if !publishers.insert(identity.publisher) {
-                continue;
+            if publishers.insert(identity.publisher) {
+                versions.push(
+                    self.client
+                        .bhpan_listed_version(&file)
+                        .map_err(core_error)?,
+                );
             }
-            let is_just_published = self
-                .last_published_name
-                .as_ref()
-                .is_some_and(|name| name == &file.name);
-            let cache_key = (file.name.clone(), file.bytes);
-            let version =
-                if !is_just_published && let Some(cached) = self.known_versions.get(&cache_key) {
-                    cached.clone()
-                } else {
-                    let version = self
-                        .client
-                        .bhpan_file_version(&file.handle, None)
-                        .await
-                        .map_err(core_error)?;
-                    self.check_current()?;
-                    if version.name != file.name {
-                        return Err(RemoteError::Failed);
-                    }
-                    self.known_versions.insert(cache_key, version.clone());
-                    version
-                };
-            versions.push(version);
         }
-        self.folder = Some(folder_handle);
         Ok(RemoteLocation::Found(versions))
+    }
+
+    async fn list(
+        &mut self,
+        folder: String,
+        cursor: FolderCursor,
+    ) -> Result<RemoteLocation<Vec<BhpanFileVersion>>, RemoteError> {
+        let files = self
+            .client
+            .bhpan_list_complete(&folder)
+            .await
+            .map_err(core_error)?;
+        self.check_current()?;
+        self.folder = Some(folder);
+        self.cursor = Some(cursor);
+        self.resolve_listed_files(files)
+    }
+    fn created(&mut self, item: BhpanItem, remaining: Vec<String>) {
+        if remaining.is_empty() {
+            self.creation = None;
+            self.folder = Some(item.handle);
+        } else {
+            self.creation = Some((item.handle, remaining));
+        }
     }
     async fn upload(
         &mut self,
         identity: Publication,
         path: PathBuf,
         before_commit: BeforeCommit<'_>,
-    ) -> Result<RemoteCommit<BhpanFileVersion>, RemoteError> {
+    ) -> Result<RemoteCommit, RemoteError> {
         let folder = self.folder.as_ref().ok_or(RemoteError::Failed)?;
         let transfer = BhpanTransfer::new();
         let prepared = self
@@ -149,9 +151,11 @@ impl<'a> BhpanRemote<'a> {
             }
         };
         Ok(match outcome {
-            BhpanVersionUploadOutcome::Committed { version } => RemoteCommit::Committed(version),
+            BhpanVersionUploadOutcome::Committed { version } => {
+                RemoteCommit::Committed(self.object_key(&version))
+            }
             BhpanVersionUploadOutcome::OutcomeUnknown { version } => {
-                RemoteCommit::OutcomeUnknown(version)
+                RemoteCommit::OutcomeUnknown(version.as_ref().map(|v| self.object_key(v)))
             }
         })
     }
@@ -181,23 +185,73 @@ impl SyncRemote for BhpanRemote<'_> {
         serde_json::to_string(&(&version.docid, &version.rev, &version.name, version.bytes))
             .expect("字符串与字节数可序列化")
     }
-    async fn locate(&mut self) -> Result<RemoteLocation<Vec<Self::Version>>, RemoteError> {
-        let cached_folder = self.folder.take();
+    fn folder_cursor(&self) -> Option<FolderCursor> {
+        self.cursor.clone()
+    }
+    fn cursor(&self, version: &Self::Version) -> Option<RemoteCursor> {
+        let publication = self.publication(version);
+        Some(RemoteCursor {
+            device_id: publication.publisher,
+            publication: publication.sequence,
+            docid: version.docid.clone(),
+            rev: version.rev.clone(),
+            sha256: None,
+        })
+    }
+    fn stray_count(&self) -> u32 {
+        self.stray_count
+    }
+    async fn locate(
+        &mut self,
+        cached: Option<&FolderCursor>,
+    ) -> Result<RemoteLocation<Vec<Self::Version>>, RemoteError> {
         self.creation = None;
         self.last_listed_files.clear();
-        if let Some(folder_handle) = cached_folder {
-            match self.client.bhpan_list_complete(&folder_handle).await {
-                Ok(files) => {
-                    self.check_current()?;
-                    return self.resolve_listed_files(folder_handle, files).await;
+        self.stray_count = 0;
+        self.cursor = None;
+        if let Some(cached) = cached {
+            let attr = self.client.bhpan_dir_attribute_docid(&cached.docid).await;
+            self.check_current()?;
+            if let Ok(attr) = attr
+                && attr.name == COMPONENTS[1]
+            {
+                let unchanged = attr.rev == cached.dir_rev;
+                let cursor = FolderCursor {
+                    docid: attr.id.clone(),
+                    dir_rev: attr.rev.clone(),
+                };
+                if unchanged {
+                    self.cursor = Some(cursor);
+                    return Ok(RemoteLocation::Found(Vec::new()));
                 }
-                Err(error) if error.code == ErrorCode::InvalidInput => {}
-                Err(error) => return Err(core_error(error)),
+                let item = self
+                    .client
+                    .bhpan_sync_folder(attr)
+                    .await
+                    .map_err(core_error)?;
+                return self.list(item.handle, cursor).await;
             }
+        }
+        if let Some(handle) = self.folder.take() {
+            let attr = self
+                .client
+                .bhpan_dir_attribute(&handle)
+                .await
+                .map_err(core_error)?;
+            self.check_current()?;
+            return self
+                .list(
+                    handle,
+                    FolderCursor {
+                        docid: attr.id,
+                        dir_rev: attr.rev,
+                    },
+                )
+                .await;
         }
         let result = self
             .client
-            .bhpan_lookup_personal_path_complete(&self.components.map(str::to_owned))
+            .bhpan_lookup_personal_path_complete(&COMPONENTS.map(str::to_owned))
             .await
             .map_err(core_error)?;
         self.check_current()?;
@@ -206,13 +260,13 @@ impl SyncRemote for BhpanRemote<'_> {
                 if item.kind != BhpanItemKind::Folder {
                     return Err(RemoteError::Failed);
                 }
-                let files = self
+                let docid = self
                     .client
-                    .bhpan_list_complete(&item.handle)
-                    .await
+                    .bhpan_item_locator(&item.handle)
                     .map_err(core_error)?;
-                self.check_current()?;
-                self.resolve_listed_files(item.handle, files).await
+                let dir_rev = item.rev.ok_or(RemoteError::Failed)?;
+                self.list(item.handle, FolderCursor { docid, dir_rev })
+                    .await
             }
             BhpanPathLookup::Missing { parent, remaining } => {
                 self.creation = Some((parent.handle, remaining));
@@ -226,8 +280,8 @@ impl SyncRemote for BhpanRemote<'_> {
         if remaining.is_empty() {
             return None;
         }
-        let length = self.components.len().checked_sub(remaining.len())? + 1;
-        serde_json::to_string(&self.components[..length]).ok()
+        let length = COMPONENTS.len().checked_sub(remaining.len())? + 1;
+        serde_json::to_string(&COMPONENTS[..length]).ok()
     }
     fn needs_locate_after_directory_create(&self) -> bool {
         self.creation.is_none()
@@ -251,39 +305,39 @@ impl SyncRemote for BhpanRemote<'_> {
         before_commit()?;
         let receipt = self.client.bhpan_commit_write(&prepared.handle).await;
         self.check_current()?;
-        match receipt {
-            Ok(receipt) => {
-                if let Some(item) = receipt.item {
-                    if next_remaining.is_empty() {
-                        self.creation = None;
-                        self.folder = Some(item.handle);
-                    } else {
-                        self.creation = Some((item.handle, next_remaining));
-                    }
-                    Ok(true)
-                } else {
-                    Ok(false)
-                }
-            }
+        let item = match receipt {
+            Ok(receipt) => receipt.item,
             Err(error)
                 if matches!(
                     error.code,
-                    ErrorCode::OutcomeUnknown | ErrorCode::Timeout | ErrorCode::NetworkError
+                    ErrorCode::OutcomeUnknown
+                        | ErrorCode::Timeout
+                        | ErrorCode::NetworkError
+                        | ErrorCode::InvalidInput
                 ) =>
             {
-                Ok(false)
+                None
             }
-            Err(error) => Err(core_error(error)),
-        }
+            Err(error) => return Err(core_error(error)),
+        };
+        let Some(item) = item else {
+            let target = self.directory_target().ok_or(RemoteError::Failed)?;
+            return match self.directory_exists(&target).await {
+                Err(RemoteError::Core(_)) => Ok(false),
+                result => result,
+            };
+        };
+        self.created(item, next_remaining);
+        Ok(true)
     }
     async fn directory_exists(&mut self, target: &str) -> Result<bool, RemoteError> {
         let components: Vec<String> =
             serde_json::from_str(target).map_err(|_| RemoteError::Failed)?;
         if components.is_empty()
-            || components.len() > self.components.len()
+            || components.len() > COMPONENTS.len()
             || !components
                 .iter()
-                .zip(self.components)
+                .zip(COMPONENTS)
                 .all(|(actual, expected)| actual == expected)
         {
             return Err(RemoteError::Failed);
@@ -293,14 +347,46 @@ impl SyncRemote for BhpanRemote<'_> {
             .bhpan_lookup_personal_path_complete(&components)
             .await;
         self.check_current()?;
-        Ok(matches!(result.map_err(core_error)?,
-            BhpanPathLookup::Found(item) if item.kind == BhpanItemKind::Folder))
+        if let BhpanPathLookup::Found(item) = result.map_err(core_error)?
+            && item.kind == BhpanItemKind::Folder
+        {
+            let remaining = COMPONENTS[components.len()..]
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect();
+            self.created(item, remaining);
+            return Ok(true);
+        }
+        Ok(false)
     }
     async fn read_version(&mut self, version: &Self::Version) -> Result<Vec<u8>, RemoteError> {
         if version.bytes > i64::from(scratch::LIMIT) {
             return Err(RemoteError::Core(UbaaError::invalid_input(
                 "日程同步正文超过容量上限",
             )));
+        }
+        let size = usize::try_from(version.bytes).map_err(|_| RemoteError::Failed)?;
+        if size <= MAX_SYNC_MEMORY_BYTES {
+            let bytes = tokio::time::timeout(
+                DOWNLOAD_TIMEOUT,
+                self.client
+                    .bhpan_download_bytes_sync(&version.docid, &version.rev, size),
+            )
+            .await
+            .map_err(|_| {
+                RemoteError::Core(UbaaError::new(
+                    ErrorCode::Timeout,
+                    ErrorKind::Network,
+                    true,
+                    "云盘同步下载超时",
+                ))
+            })?
+            .map_err(core_error)?;
+            self.check_current()?;
+            if bytes.len() != size {
+                return Err(RemoteError::Failed);
+            }
+            return Ok(bytes);
         }
         let root = self.scratch_root.to_path_buf();
         let scratch = tokio::task::spawn_blocking(move || Scratch::new(&root))
@@ -351,8 +437,59 @@ impl SyncRemote for BhpanRemote<'_> {
         identity: Publication,
         body: &[u8],
         before_commit: BeforeCommit<'_>,
-    ) -> Result<RemoteCommit<Self::Version>, RemoteError> {
-        self.last_published_name = Some(identity.file_name());
+    ) -> Result<RemoteCommit, RemoteError> {
+        let cursor = self.cursor.as_ref().ok_or(RemoteError::Failed)?;
+        if body.len() <= MAX_SYNC_MEMORY_BYTES {
+            let name = identity.file_name();
+            self.check_current()?;
+            before_commit()?;
+            let result = tokio::time::timeout(
+                UPLOAD_TIMEOUT,
+                self.client.bhpan_upload_bytes_sync(
+                    &cursor.docid,
+                    &name,
+                    body,
+                    BhpanDupPolicy::Fail,
+                    None,
+                ),
+            )
+            .await;
+            self.check_current()?;
+            return match result {
+                Ok(Ok((docid, rev))) => Ok(RemoteCommit::Committed(
+                    serde_json::to_string(&(docid, rev, name, body.len()))
+                        .expect("快照标识可序列化"),
+                )),
+                Ok(Err(error))
+                    if !matches!(
+                        error.code,
+                        ErrorCode::OutcomeUnknown | ErrorCode::Timeout | ErrorCode::NetworkError
+                    ) =>
+                {
+                    Err(core_error(error))
+                }
+                _ => Ok(RemoteCommit::OutcomeUnknown(None)),
+            };
+        }
+        if self.folder.is_none() {
+            let BhpanPathLookup::Found(item) = self
+                .client
+                .bhpan_lookup_personal_path_complete(&COMPONENTS.map(str::to_owned))
+                .await
+                .map_err(core_error)?
+            else {
+                return Err(RemoteError::Failed);
+            };
+            if self
+                .client
+                .bhpan_item_locator(&item.handle)
+                .map_err(core_error)?
+                != cursor.docid
+            {
+                return Err(RemoteError::Failed);
+            }
+            self.folder = Some(item.handle);
+        }
         let root = self.scratch_root.to_path_buf();
         let owned_body = body.to_vec();
         let scratch = tokio::task::spawn_blocking(move || {
@@ -450,8 +587,8 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn 同步目录里的非快照杂散文件和子目录不会误报本机损坏() {
+    #[test]
+    fn 同步目录里的非快照杂散文件和子目录不会误报本机损坏() {
         use crate::facade::testing::PanicTransport;
         use crate::facade::testing::TestProbe;
         let root = ubaa_test_support::test_temp_dir("ubaa_remote_stray_files").unwrap();
@@ -471,6 +608,7 @@ mod tests {
         let mut remote = BhpanRemote::new(&client, binding, &scratch);
         let items = [
             BhpanItem {
+                rev: None,
                 handle: "dir-1".into(),
                 name: "恢复副本".into(),
                 kind: BhpanItemKind::Folder,
@@ -480,6 +618,7 @@ mod tests {
                 modified_at: None,
             },
             BhpanItem {
+                rev: None,
                 handle: "file-stray".into(),
                 name: "00000000-0000-0000-0000-000000000000-1(1).json".into(),
                 kind: BhpanItemKind::File,
@@ -489,14 +628,10 @@ mod tests {
                 modified_at: None,
             },
         ];
-        let folder_result = remote
-            .resolve_listed_files("folder-1".into(), vec![items[0].clone()])
-            .await;
-        assert!(matches!(folder_result, Err(RemoteError::Failed)));
-        let stray_result = remote
-            .resolve_listed_files("folder-1".into(), vec![items[1].clone()])
-            .await;
-        assert!(matches!(stray_result, Err(RemoteError::Failed)));
+        assert!(
+            matches!(remote.resolve_listed_files(Vec::from(items)),Ok(RemoteLocation::Found(files)) if files.is_empty())
+        );
+        assert_eq!(remote.stray_count, 2);
         drop(remote);
         drop(client);
         std::fs::remove_dir_all(root).unwrap();

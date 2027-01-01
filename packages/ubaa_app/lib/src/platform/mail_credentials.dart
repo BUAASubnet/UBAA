@@ -183,6 +183,57 @@ final class MailCredentialStore {
     await _materials().write(_key, jsonEncode(updated._encode()));
   });
 
+  /// 读取已保存凭据中的发件别名（与密码解耦供同步层读取）。
+  Future<List<String>> readAliases() async =>
+      (await read())?.aliases ?? const [];
+
+  /// 以加密恢复信封形式导出/导入（供 E2EE SecretsVault 使用，不含日志泄漏）。
+  Future<String?> encodeForSync() async {
+    final existing = await read();
+    if (existing == null) return null;
+    return jsonEncode({'email': existing.email, 'password': existing.password});
+  }
+
+  /// 从 E2EE 恢复的邮箱凭据写入本机安全存储，优先保留已有别名或传入的独立同步别名。
+  Future<MailCredential> restoreFromSync(
+    String payloadJson, {
+    List<String>? aliases,
+  }) => _access((_) async {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(payloadJson);
+    } on FormatException {
+      throw const SecureMaterialException();
+    }
+    if (decoded is! Map<String, Object?>) {
+      throw const SecureMaterialException();
+    }
+    final email = decoded['email'];
+    final password = decoded['password'];
+    if (email is! String || password is! String) {
+      throw const SecureMaterialException();
+    }
+    List<String> effectiveAliases = aliases ?? const [];
+    if (aliases == null) {
+      final raw = await _materials().read(_key);
+      if (raw != null) {
+        try {
+          effectiveAliases = MailCredential._decode(jsonDecode(raw)).aliases;
+        } on Object {
+          effectiveAliases = const [];
+        }
+      }
+    }
+    final normalizedEmail = email.trim();
+    final credential = MailCredential(
+      email: normalizedEmail,
+      password: password,
+      aliases: _normalizeAliases(effectiveAliases, normalizedEmail),
+    ).._validate();
+    await _materials().write(_key, jsonEncode(credential._encode()));
+    return credential;
+  });
+
   Future<void> clear() => _access((_) async {
     await _materials().delete(_key);
   });

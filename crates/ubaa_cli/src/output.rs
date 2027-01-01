@@ -137,6 +137,7 @@ pub(super) fn render(
     }
     if let Some(meta) = &envelope.meta
         && meta.used_fallback
+        && meta.initial_route != meta.resolved_route
     {
         writeln!(
             err,

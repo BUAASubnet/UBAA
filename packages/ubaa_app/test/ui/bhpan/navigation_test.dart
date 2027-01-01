@@ -205,6 +205,24 @@ class _RecycleFiles extends Files {
       ),
     ]);
   }
+
+  @override
+  Future<BhpanRecycleListPage> recycleListPage(int start, int limit) async =>
+      BhpanRecycleListPage(
+        items: start == 0
+            ? const [
+                BhpanItem(
+                  handle: 'deleted-file',
+                  name: '报告.txt',
+                  kind: BhpanItemKind.file,
+                  scope: BhpanScope.recycle,
+                ),
+              ]
+            : const [],
+        start: start,
+        limit: limit,
+        hasMore: false,
+      );
 }
 
 class _ReboundFiles extends Files {

@@ -105,6 +105,9 @@ class BridgeReadMeta {
   final bool complete;
   final List<String> failedSubscopes;
 
+  /// 本轮读取是否实际刷新了认证会话。
+  final bool authRecovered;
+
   const BridgeReadMeta({
     required this.origin,
     required this.route,
@@ -112,6 +115,7 @@ class BridgeReadMeta {
     this.fetchedAt,
     required this.complete,
     required this.failedSubscopes,
+    required this.authRecovered,
   });
 
   @override
@@ -121,7 +125,8 @@ class BridgeReadMeta {
       decision.hashCode ^
       fetchedAt.hashCode ^
       complete.hashCode ^
-      failedSubscopes.hashCode;
+      failedSubscopes.hashCode ^
+      authRecovered.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -133,7 +138,8 @@ class BridgeReadMeta {
           decision == other.decision &&
           fetchedAt == other.fetchedAt &&
           complete == other.complete &&
-          failedSubscopes == other.failedSubscopes;
+          failedSubscopes == other.failedSubscopes &&
+          authRecovered == other.authRecovered;
 }
 
 enum BridgeReadMode { auto, cached, direct, webVpn }

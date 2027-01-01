@@ -33,6 +33,8 @@ import '../../write_callbacks.dart' show SigninCallbacks, emptySigninCallbacks;
 import '../coursework/signin_qr_button.dart';
 import '../coursework/signin_qr_sheet.dart' show showSigninQrSheet;
 import '../course_hub/entries.dart';
+import '../cloud_sync/format.dart' show CloudSyncWeakBanner, summarizeCloudSync;
+import '../cloud_sync/scope.dart' show CloudSyncScope;
 import '../../app/account/account_scope.dart' show AccountScopeScope;
 import '../../theme.dart';
 part 'details.dart';
@@ -410,10 +412,15 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        widget.visible &&
-        _needsTimeRefresh(now)) {
-      unawaited(load(silent: true));
+    if (state == AppLifecycleState.resumed) {
+      unawaited(CloudSyncScope.maybeOf(context)?.onAppResumed());
+      if (widget.visible) {
+        _lastSyncKey = null;
+        _pullSync();
+        if (_needsTimeRefresh(now)) {
+          unawaited(load(silent: true));
+        }
+      }
     }
   }
 

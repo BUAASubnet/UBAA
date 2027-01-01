@@ -28,6 +28,22 @@
 - **门控只限制学校请求。** 门控仅在已同意、同渠道且当前版本低于最低版本时生效。本地日程、缓存和导出继续可用。只有有效启动配置可以设置或解除门控；未知状态或请求失败保留原记录。门控防止已知不兼容的学校请求，不用于强制升级。
 - **兼容与发布。** 删除或重释响应字段须同步升级客户端、Schema 和服务端校验；兼容扩展只加可选字段或枚举值。先使服务端理解新增白名单维度，再发布会上报该维度的客户端；汇总先计算再清理过期明细。来源取舍见[应用服务对照](../protocol/parity/app-service.md)。
 
+## 遥测与删除端点
+
+服务端对以下接口均校验证书来源与请求头：若携带 `Origin` 且与 `https://<Host>` 不匹配返回 `403`；若携带 `Cookie` 或 `Authorization` 返回 `400`（`"invalid_payload"`）。客户端 IP 按 `X-Real-IP` 提取，缺失时回退到连接地址（仅用于进程内内存限流，不记录日志也不落库）。
+
+| 端点 | 请求体与大小上限 | 限流（每分钟） | 响应状态与语义 |
+|---|---|---|---|
+| `POST /v1/telemetry` | `application/json`，UTF-8 正文 ≤ 128 KiB，符合 `telemetryRequest`（`schema: 1`） | IP 300 次；`install_id` 5 次 | `204` 接收成功（含重复 `batch_id` 幂等回执）；`400` `"invalid_payload"`（字段/唯一性/校园年份校验失败或携带凭据头）；`410` `"install_erased"`（已擦除安装，事务内再次核对）；`413` 正文超限（关闭连接）；`415` 非 JSON；`429` 超限；`500` 内部错误（事务整体回滚） |
+| `POST /v1/telemetry/erase` | `application/json`，UTF-8 正文 ≤ 128 KiB，符合 `eraseRequest`（`schema: 1`） | IP 60 次；`install_id` 3 次 | `204` 擦除成功（完全幂等，不存在或已擦除的安装亦返回 `204`）；`400` `"invalid_payload"`；`413` 正文超限（关闭连接）；`415` 非 JSON；`429` 超限；`500` 内部错误（事务整体回滚） |
+
+**幂等与擦除语义**：
+
+- 上报与删除按 `install_id` 获取事务级 PostgreSQL advisory lock 串行执行；批次以 `batch_id` + 随机 `nonce` 门控去重，重放同一批次只累加一次且返回 `204`。
+- `POST /v1/telemetry/erase` 在同一事务中写入/更新 `erased_installs` 墓碑并删除该 `install_id` 关联的 `active_days`、`counter_days`、`error_days`、`error_samples` 与 `timing_days` 明细。近 30 天匿名分钟计数（`minute_counts`）不含安装或用户标识，为不可逆聚合，无法按设备删除。
+- `error_samples` 写入带有 `updated_at` 单调时间守卫：累加 `sample_count`，按服务端接收时间顺序保留较新样本（仅当 `EXCLUDED.updated_at >= error_samples.updated_at` 时刷新诊断样本与元数据）。
+- `schema: 1` 维度保持向后兼容：`feature` 现含 31 项（新增 `assistant`、`agenda`、`course_hub`、`app_update`、`widget`），`result` 含 4 项（新增 `partial`），`counter.event` 含 11 项（新增 `route_fallback`、`auth_recovered`、`cache_read`），`timing.metric` 含 6 项（新增 `write_commit`、`assistant_turn`）；`error.event` 与 `minute.event` 均维持 5 项。`openedDimensions` 继续禁止 `feature_opened` 使用 `app`/`auth`/`portal`/`network`，并限制 `health_cloud` 仅允许 `feature_opened`。
+
 ## 直装更新清单
 
 `GET /v1/update/manifest` 只读本机发布清单，与启动配置共用按 `X-Real-IP` 限流的额度。携带 Cookie 或 Authorization 返回 400，超限返回 429。未发布时返回 404，清单损坏或读取失败返回 500，两个错误响应均禁止缓存。

@@ -82,6 +82,7 @@ fn unpack(record: CacheRecord) -> (CachePayload, BridgeReadMeta) {
             origin: super::BridgeReadOrigin::Cached,
             route: record.scope.route,
             decision: None,
+            auth_recovered: false,
             fetched_at: Some(record.fetched_at),
             complete: record.completeness == core::CacheCompleteness::Complete
                 && record.last_attempt_succeeded,

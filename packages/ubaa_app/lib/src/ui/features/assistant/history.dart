@@ -3,12 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../../services/assistant.dart' show AccountAssistant;
 import '../../common/search_field.dart';
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/layout/sub_page_scaffold.dart';
 import '../../shared/loading.dart';
 import '../../theme.dart';
+import '../cloud_sync/format.dart' show CloudSyncWeakBanner;
+import '../cloud_sync/scope.dart' show CloudSyncScope;
 
 /// 返回空结果表示取消。
 typedef AiHistorySelection = ({AiConversation conversation, AiPreview preview});
@@ -114,6 +117,8 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
   bool _writing = false;
   AiConversation? _restoring;
   String? _error;
+  String? _chunkNotice;
+  bool _loadingChunks = false;
 
   @override
   void initState() {
@@ -155,7 +160,46 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
   });
 
   void _open(AiConversation item) => _run(() async {
-    final messages = await widget.service.messages(item.id);
+    final service = widget.service;
+    final cloudSync = CloudSyncScope.maybeOf(context);
+    var lockedNotice = false;
+    if (service is AccountAssistant) {
+      var hasMissing = false;
+      try {
+        hasMissing = await service.hasUndownloadedChunks(item.id);
+      } on Object {
+        hasMissing = false;
+      }
+      if (!mounted) return;
+      if (hasMissing) {
+        final snapshot = cloudSync?.value;
+        final needsUnlock =
+            cloudSync != null &&
+            snapshot != null &&
+            snapshot.masterEnabled &&
+            !snapshot.vaultUnlocked &&
+            (snapshot.vaultIdentity != null ||
+                (snapshot.domains[SyncDomain.aiHistory]?.enabled ?? false));
+        if (needsUnlock) {
+          lockedNotice = true;
+          setState(() => _chunkNotice = '输入同步口令以加载跨端历史');
+        } else if (cloudSync != null && snapshot?.vaultUnlocked == true) {
+          setState(() {
+            _loadingChunks = true;
+            _chunkNotice = null;
+          });
+          try {
+            await cloudSync.fetchConversationChunks(item.id);
+          } finally {
+            if (mounted) setState(() => _loadingChunks = false);
+          }
+        }
+      }
+    }
+    if (!lockedNotice && mounted && _chunkNotice != null) {
+      setState(() => _chunkNotice = null);
+    }
+    final messages = await service.messages(item.id);
     if (mounted && ModalRoute.of(context)?.isCurrent == true) {
       Navigator.pop<AiHistorySelection>(context, (
         conversation: item,
@@ -304,6 +348,33 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
+                ),
+              ),
+            if (_loadingChunks)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                child: Row(
+                  children: [
+                    LoadingGlyph(dimension: 14),
+                    SizedBox(width: 8),
+                    Text('正在从云端加载跨端历史…'),
+                  ],
+                ),
+              ),
+            if (_chunkNotice case final note?)
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width),
+                  4,
+                  UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width),
+                  4,
+                ),
+                child: CloudSyncWeakBanner(
+                  icon: Icons.lock_outline,
+                  warning: true,
+                  message: note,
+                  actionLabel: '去解锁',
+                  onTap: () => CloudSyncScope.openPage(context),
                 ),
               ),
             if (_error case final message?) _failure(message),

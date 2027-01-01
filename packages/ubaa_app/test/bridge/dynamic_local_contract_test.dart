@@ -18,6 +18,7 @@ void main() {
           route: ConnectionMode.webVpn,
           fetchedAt: _time,
           complete: false,
+          authRecovered: false,
         ),
       )),
     );
@@ -54,11 +55,14 @@ void main() {
           route: _route,
           complete: true,
           failedSubscopes: [],
+          authRecovered: true,
           decision: BridgeRouteDecision(
             initialRoute: _route,
             resolvedRoute: _route,
             network: NetworkState.campus,
             usedFallback: false,
+            switchedFallback: true,
+            authRecovered: false,
           ),
         ),
       )),
@@ -73,6 +77,8 @@ void main() {
     final session = LiveBridgeSessionClient(client, configDir: 'fixture');
     final result =
         await session.fetchDynamicSlot(key) as ReadResult<List<LibBookSeat>>;
+    expect(result.switchedFallback, isTrue);
+    expect(result.authRecovered, isTrue);
     final seat = result.data.single;
     final action = seat.reserveAction(
       areaId: key.areaId,

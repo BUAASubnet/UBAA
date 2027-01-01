@@ -311,7 +311,7 @@ fn empty_v0_recovers_and_incompatible_history_is_backed_up() {
     assert_eq!(
         conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
             .unwrap(),
-        3
+        4
     );
     conn.execute_batch("ALTER TABLE turns DROP COLUMN local_meta;")
         .unwrap();
@@ -564,3 +564,4 @@ fn reopening_reads_only_committed_turns() {
     db.delete(&id).unwrap();
     assert!(db.snapshot(&id, "A").is_err());
 }
+mod sync;

@@ -182,6 +182,7 @@ class UiShellUtilityBody extends StatelessWidget {
     required this.connecting,
     required this.bhpanBack,
     required this.bhpanAccess,
+    this.bhpanInitialPath = const [],
     required this.cloudPrintAccess,
     required this.ihomeService,
     this.mailAccess,
@@ -204,6 +205,7 @@ class UiShellUtilityBody extends StatelessWidget {
   final ResourceStore? store;
   final BhpanBackHandle bhpanBack;
   final BhpanAccess bhpanAccess;
+  final List<String> bhpanInitialPath;
   final CloudPrintAccess? cloudPrintAccess;
   final IhomeService? ihomeService;
   final MailAccess? mailAccess;
@@ -231,6 +233,7 @@ class UiShellUtilityBody extends StatelessWidget {
       connecting: connecting,
       backHandle: bhpanBack,
       access: bhpanAccess,
+      initialPath: bhpanInitialPath,
     ),
     ShellUtility.ihome => IhomeView(
       key: ValueKey(scopeKey),

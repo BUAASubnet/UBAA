@@ -406,7 +406,7 @@ async fn boya_checkin_status_evaluation_eligible_and_clear_wrong_ref_errors() {
     );
 }
 fn row(id: i64, content: &str) -> IhomeAppeal {
-    from_value(json!({"id":id,"content":content,"status":"已回复","category":"服务","published_at":"今天","departments":["后勤"],"is_mine":false,"is_followed":false,"is_supported":false,"replies":[{"content":"已经修好","department":"后勤","created_at":"今天"}],"evaluations":[],"history":[{"content":"转交后勤","created_at":"昨天"}]})).unwrap()
+    from_value(json!({"id":id,"content":content,"status":"已回复","category":"服务","published_at":"今天","departments":["后勤"],"is_mine":false,"can_evaluate":false,"is_followed":false,"is_supported":false,"replies":[{"content":"已经修好","department":"后勤","created_at":"今天"}],"evaluations":[],"history":[{"content":"转交后勤","created_at":"昨天"}]})).unwrap()
 }
 #[tokio::test]
 async fn 诉求保留联系方式并沿引用查询回复和确认附议() {

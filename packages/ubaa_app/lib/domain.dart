@@ -4,6 +4,7 @@ library;
 export 'src/domain/bhpan/models.dart';
 export 'src/domain/bhpan/service.dart';
 export 'src/domain/cloud_print/service.dart';
+export 'src/domain/cloud_sync/models.dart';
 
 export 'src/domain/models.dart';
 

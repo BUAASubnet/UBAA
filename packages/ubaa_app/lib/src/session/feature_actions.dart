@@ -52,19 +52,40 @@ extension FeatureActions on AuthenticatedSession {
     if (!isActive)
       throw UbaaErrorMapper.fromCode(UbaaErrorCode.operationConflict);
     final watch = Stopwatch()..start();
+    final observeServiceRead =
+        operation == DiagnosticOperation.signinQr ||
+        operation == DiagnosticOperation.cgyyLock;
     try {
-      return await run();
+      final result = await run();
+      if (isActive && observeServiceRead) {
+        store.telemetry?.serviceRead(
+          operation,
+          watch.elapsed,
+          data: result ?? true,
+        );
+      }
+      return result;
     } on Object catch (error, stack) {
       if (!isActive) {
         throw UbaaErrorMapper.fromCode(UbaaErrorCode.operationConflict);
       }
+      final elapsed = watch.elapsed;
       final issue = diagnostics.capture(
         operation,
         error,
         stack,
-        elapsed: watch.elapsed,
+        elapsed: elapsed,
         background: background,
       );
+      if (observeServiceRead) {
+        store.telemetry?.serviceRead(
+          operation,
+          elapsed,
+          error: issue,
+          cause: error,
+          stack: stack,
+        );
+      }
       reportSchoolError(issue);
       Error.throwWithStackTrace(issue, stack);
     }

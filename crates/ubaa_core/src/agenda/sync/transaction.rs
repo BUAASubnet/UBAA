@@ -3,12 +3,19 @@ use super::{
     pending::{PendingOperation, PublicationReceipt, StoredPending, SyncAttempt},
     state::{Stamp, SyncState},
 };
+use crate::sync::{FolderCursor, RemoteCursor};
 use crate::{
     agenda::{AgendaStore, operations::overlay_key, store::AgendaData},
     cache::{CacheError, CacheResult},
     domain::agenda::AgendaTime,
 };
 use uuid::Uuid;
+
+#[derive(Default, Clone)]
+pub(super) struct PullProgress {
+    pub folder: Option<FolderCursor>,
+    pub cursors: std::collections::BTreeMap<Uuid, RemoteCursor>,
+}
 
 /// 绑定本机账号、设备和生命周期的待核对快照，不能反序列化或跨账号使用。
 #[derive(Clone, Debug)]
@@ -94,20 +101,78 @@ impl AgendaStore {
             Ok(())
         })
     }
-    pub(super) fn restore_sync_attempt(&self) -> CacheResult<Option<RestoredAttempt>> {
+    /// 停止自动同步，保留本机数据与待核对的发布身份。
+    /// # Errors
+    /// 账号失效或数据库不可写时失败。
+    pub fn disable_sync(&self) -> CacheResult<()> {
+        self.access(true, true, |data| {
+            data.sync.enabled = false;
+            Ok(())
+        })
+    }
+
+    /// 最近一次完整拉取的时间，单位为 Unix 毫秒。
+    /// # Errors
+    /// 账号失效或数据库不可读时失败。
+    pub fn last_synced_at(&self) -> CacheResult<Option<i64>> {
+        self.access(true, false, |data| Ok(data.sync.last_synced_at))
+    }
+
+    // 在同一读取视图中确定待核对身份和游标。没有待核对发布时无需构造完整正文。
+    pub(super) fn sync_start(
+        &self,
+    ) -> CacheResult<(AgendaSyncSnapshot, Option<RestoredAttempt>, PullProgress)> {
         self.access(true, false, |data| {
-            Ok(data.sync.pending.as_ref().map(|pending| RestoredAttempt {
-                snapshot: AgendaSyncSnapshot {
-                    account_alias: self.account_alias().into(),
-                    device_id: data.sync.device_id,
-                    epoch: data.sync.epoch,
-                    document: pending.document().cloned().unwrap_or_default(),
-                    attempt: Some(pending.id()),
-                    publication: pending.operation().publication(),
-                },
-                operation: pending.operation().clone(),
-                body_retained: pending.document().is_some(),
-            }))
+            let pending = self.restored_attempt(data);
+            let scope = pending
+                .as_ref()
+                .map_or_else(|| self.scope(data), |p| p.snapshot.clone());
+            let progress = PullProgress {
+                folder: data.sync.folder.clone(),
+                cursors: data.sync.remote_cursors.clone(),
+            };
+            Ok((scope, pending, progress))
+        })
+    }
+
+    fn scope(&self, data: &AgendaData) -> AgendaSyncSnapshot {
+        AgendaSyncSnapshot {
+            account_alias: self.account_alias().into(),
+            device_id: data.sync.device_id,
+            epoch: data.sync.epoch,
+            document: AgendaSyncDocument::default(),
+            attempt: None,
+            publication: None,
+        }
+    }
+
+    pub(super) fn discard_cleared_pending(&self, scope: &AgendaSyncSnapshot) -> CacheResult<()> {
+        self.access(true, true, |data| {
+            self.check_sync_scope(scope, data)?;
+            let pending = data.sync.pending.as_ref().ok_or(CacheError::Superseded)?;
+            if Some(pending.id()) != scope.attempt
+                || pending.document().is_some()
+                || pending.operation().publication().is_none()
+            {
+                return Err(CacheError::Superseded);
+            }
+            data.sync.pending = None;
+            Ok(())
+        })
+    }
+    pub(super) fn restore_sync_attempt(&self) -> CacheResult<Option<RestoredAttempt>> {
+        self.access(true, false, |data| Ok(self.restored_attempt(data)))
+    }
+    fn restored_attempt(&self, data: &AgendaData) -> Option<RestoredAttempt> {
+        data.sync.pending.as_ref().map(|pending| RestoredAttempt {
+            snapshot: AgendaSyncSnapshot {
+                document: pending.document().cloned().unwrap_or_default(),
+                attempt: Some(pending.id()),
+                publication: pending.operation().publication(),
+                ..self.scope(data)
+            },
+            operation: pending.operation().clone(),
+            body_retained: pending.document().is_some(),
         })
     }
     pub(super) fn begin_sync_attempt(
@@ -118,7 +183,13 @@ impl AgendaStore {
         let id = Uuid::new_v4();
         let (publication, document) = self.access(true, true, |data| {
             self.check_sync_scope(sent, data)?;
-            if data.sync.pending.is_some() {
+            if let SyncAttempt::Republish(highest) = operation {
+                Self::require_sync_attempt(sent, data)?;
+                data.sync.next_publication = data
+                    .sync
+                    .next_publication
+                    .max(highest.checked_add(1).ok_or(CacheError::Capacity)?);
+            } else if data.sync.pending.is_some() {
                 return Err(CacheError::Superseded);
             }
             // 正文与发布序号在同一 IMMEDIATE 事务中确定，包含其他进程已提交的修改。
@@ -129,7 +200,7 @@ impl AgendaStore {
                         target: Some(target),
                     },
                 ),
-                SyncAttempt::Publication => {
+                SyncAttempt::Publication | SyncAttempt::Republish(_) => {
                     let document = document(data)?;
                     let sequence = data.sync.next_publication;
                     data.sync.next_publication = sequence
@@ -242,12 +313,8 @@ impl AgendaStore {
     pub fn sync_snapshot(&self) -> CacheResult<AgendaSyncSnapshot> {
         self.access(true, false, |data| {
             Ok(AgendaSyncSnapshot {
-                account_alias: self.account_alias().into(),
-                device_id: data.sync.device_id,
-                epoch: data.sync.epoch,
                 document: document(data)?,
-                attempt: None,
-                publication: None,
+                ..self.scope(data)
             })
         })
     }
@@ -261,115 +328,42 @@ impl AgendaStore {
         scope: &AgendaSyncSnapshot,
         remote: &AgendaSyncDocument,
     ) -> CacheResult<usize> {
-        self.merge_sync_inner(scope, remote, None)
+        self.merge_sync_inner(scope, remote, None, None)
     }
     pub(super) fn merge_sync_at(
         &self,
         scope: &AgendaSyncSnapshot,
         remote: &AgendaSyncDocument,
         now: AgendaTime,
+        progress: Option<PullProgress>,
     ) -> CacheResult<usize> {
-        self.merge_sync_inner(scope, remote, Some(tombstone_cutoff(now)?))
+        self.merge_sync_inner(
+            scope,
+            remote,
+            Some(tombstone_cutoff(now)?),
+            progress.map(|p| (p, now.datetime.timestamp_millis())),
+        )
     }
     fn merge_sync_inner(
         &self,
         scope: &AgendaSyncSnapshot,
         remote: &AgendaSyncDocument,
         cutoff: Option<chrono::DateTime<chrono::FixedOffset>>,
+        progress: Option<(PullProgress, i64)>,
     ) -> CacheResult<usize> {
-        let retired = |dirty: bool, deleted: Option<AgendaTime>| {
-            !dirty
-                && cutoff
-                    .zip(deleted)
-                    .is_some_and(|(cutoff, deleted)| deleted.datetime < cutoff)
-        };
-        let remote = remote.normalized()?;
         self.access(true, true, |data| {
             self.check_sync_scope(scope, data)?;
-            let merged = document(data)?.merge(&remote)?;
-            let remote_items: std::collections::BTreeMap<_, _> =
-                remote.items.iter().map(|v| (v.item.id, v)).collect();
-            let remote_overlays: std::collections::BTreeMap<_, _> = remote
-                .overlays
-                .iter()
-                .map(|v| Ok((overlay_key(&v.overlay.key)?, v)))
-                .collect::<CacheResult<_>>()?;
-            let mut changed = super::deletions::merge_into(data, &merged, &remote)?;
-            for record in merged.items {
-                let key = record.item.id;
-                if data.sync.item_deletions.get(&key).is_some_and(|deleted| {
-                    let version = (record.item.updated_at, record.device_id, record.sequence);
-                    deleted.version() > version
-                        || deleted.version() == version && record.item.deleted_at.is_none()
-                }) {
-                    continue;
+            let mut changed = merge_records(data, remote)?;
+            if let Some((progress, time)) = progress {
+                if let Some(own) = progress.cursors.get(&data.sync.device_id) {
+                    data.sync.next_publication = data
+                        .sync
+                        .next_publication
+                        .max(own.publication.checked_add(1).ok_or(CacheError::Capacity)?);
                 }
-                let remote = remote_items.get(&key).copied();
-                let known = remote == Some(&record)
-                    || remote.is_none()
-                        && data
-                            .items
-                            .get(&key)
-                            .is_some_and(|old| retired(old.locally_modified, old.deleted_at));
-                let stamp = Stamp {
-                    device_id: record.device_id,
-                    sequence: record.sequence,
-                };
-                imported_sequence(&mut data.sync, stamp)?;
-                let mut item = record.item;
-                item.locally_modified = !known
-                    || data.sync.pending.is_some()
-                        && data.sync.items.get(&key) == Some(&stamp)
-                        && data.items.get(&key).is_some_and(|old| {
-                            old.locally_modified && super::state::same_item(old, &item)
-                        });
-                changed += usize::from(
-                    data.items.get(&key) != Some(&item)
-                        || data.sync.items.get(&key) != Some(&stamp),
-                );
-                data.items.insert(key, item);
-                data.sync.items.insert(key, stamp);
-            }
-            for record in merged.overlays {
-                let key = overlay_key(&record.overlay.key)?;
-                if data
-                    .sync
-                    .overlay_deletions
-                    .get(&key)
-                    .is_some_and(|deleted| {
-                        let version =
-                            (record.overlay.updated_at, record.device_id, record.sequence);
-                        deleted.version() > version
-                            || deleted.version() == version && record.overlay.deleted_at.is_none()
-                    })
-                {
-                    continue;
-                }
-                let remote = remote_overlays.get(&key).copied();
-                let known = remote == Some(&record)
-                    || remote.is_none()
-                        && data
-                            .overlays
-                            .get(&key)
-                            .is_some_and(|old| retired(old.locally_modified, old.deleted_at));
-                let stamp = Stamp {
-                    device_id: record.device_id,
-                    sequence: record.sequence,
-                };
-                imported_sequence(&mut data.sync, stamp)?;
-                let mut overlay = record.overlay;
-                overlay.locally_modified = !known
-                    || data.sync.pending.is_some()
-                        && data.sync.overlays.get(&key) == Some(&stamp)
-                        && data.overlays.get(&key).is_some_and(|old| {
-                            old.locally_modified && super::state::same_overlay(old, &overlay)
-                        });
-                changed += usize::from(
-                    data.overlays.get(&key) != Some(&overlay)
-                        || data.sync.overlays.get(&key) != Some(&stamp),
-                );
-                data.overlays.insert(key.clone(), overlay);
-                data.sync.overlays.insert(key, stamp);
+                data.sync.remote_cursors = progress.cursors;
+                data.sync.folder = progress.folder;
+                data.sync.last_synced_at = Some(time);
             }
             if let Some(cutoff) = cutoff {
                 changed += crate::agenda::operations::purge_before(data, cutoff);
@@ -450,6 +444,56 @@ impl AgendaStore {
         Ok(())
     }
 }
+fn merge_records(data: &mut AgendaData, remote: &AgendaSyncDocument) -> CacheResult<usize> {
+    if remote == &AgendaSyncDocument::default() {
+        return Ok(0);
+    }
+    // 同一版本沿用原标记。只有本机编辑置脏，发布读回另行确认。
+    let merged = document(data)?.merge(remote)?;
+    let mut changed = super::deletions::merge_into(data, &merged)?;
+    for record in merged.items {
+        let key = record.item.id;
+        let stamp = Stamp {
+            device_id: record.device_id,
+            sequence: record.sequence,
+        };
+        imported_sequence(&mut data.sync, stamp)?;
+        let item = record.item;
+        if data.sync.items.get(&key) == Some(&stamp)
+            && data
+                .items
+                .get(&key)
+                .is_some_and(|old| super::state::same_item(old, &item))
+        {
+            continue;
+        }
+        changed += 1;
+        data.items.insert(key, item);
+        data.sync.items.insert(key, stamp);
+    }
+    for record in merged.overlays {
+        let key = overlay_key(&record.overlay.key)?;
+        let stamp = Stamp {
+            device_id: record.device_id,
+            sequence: record.sequence,
+        };
+        imported_sequence(&mut data.sync, stamp)?;
+        let overlay = record.overlay;
+        if data.sync.overlays.get(&key) == Some(&stamp)
+            && data
+                .overlays
+                .get(&key)
+                .is_some_and(|old| super::state::same_overlay(old, &overlay))
+        {
+            continue;
+        }
+        changed += 1;
+        data.overlays.insert(key.clone(), overlay);
+        data.sync.overlays.insert(key, stamp);
+    }
+    Ok(changed)
+}
+
 fn tombstone_cutoff(now: AgendaTime) -> CacheResult<chrono::DateTime<chrono::FixedOffset>> {
     if !now.valid() {
         return Err(CacheError::InvalidInput);

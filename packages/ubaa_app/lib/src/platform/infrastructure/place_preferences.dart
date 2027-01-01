@@ -132,7 +132,10 @@ final class PlacePreferenceStore
   }
 }
 
-/// 外观属于设备，不随账号退出或清除而删除。
+/// 外观设置与冷启动投影存储。
+///
+/// `theme` 属于设备级设置（默认不随账号同步，可在同步中心显式开启）；
+/// `accent` 与 `adjust_midnight_deadline` 支持账号级存储并回写冷启动投影（未登录回退默认）。
 final class ThemePreferenceStore {
   ThemePreferenceStore({PreferenceValues? values})
     : _values = values ?? PluginPreferenceValues();
@@ -141,6 +144,10 @@ final class ThemePreferenceStore {
   static const _accentKey = 'flutter.ubaa.preferences.accent';
   static const _adjustMidnightDeadlineKey =
       'flutter.ubaa.preferences.adjust_midnight_deadline';
+  static String _accountAccentKey(String accountId) =>
+      'flutter.ubaa.preferences.v2.accent.$accountId';
+  static String _accountMidnightKey(String accountId) =>
+      'flutter.ubaa.preferences.v2.adjust_midnight_deadline.$accountId';
   static const _modes = {'system', 'light', 'dark'};
   // 平台层不认识具体预设，只校验标识形状；未知预设由界面回落默认。
   static final _accentName = RegExp(r'^[a-z]{1,32}$');
@@ -161,8 +168,12 @@ final class ThemePreferenceStore {
   }
 
   /// 保存的主题色标识；缺失、损坏或读取失败时为 null。
-  Future<String?> readAccent() async {
+  Future<String?> readAccent({String? accountId}) async {
     try {
+      if (accountId != null && accountId.isNotEmpty) {
+        final scoped = await _values.read(_accountAccentKey(accountId));
+        if (scoped != null && _accentName.hasMatch(scoped)) return scoped;
+      }
       final value = await _values.read(_accentKey);
       return value != null && _accentName.hasMatch(value) ? value : null;
     } on Exception catch (error) {
@@ -171,16 +182,23 @@ final class ThemePreferenceStore {
     }
   }
 
-  Future<void> writeAccent(String name) {
+  Future<void> writeAccent(String name, {String? accountId}) async {
     if (!_accentName.hasMatch(name)) {
       return Future.error(ArgumentError('未知主题色'));
+    }
+    if (accountId != null && accountId.isNotEmpty) {
+      await _enqueue(_accountAccentKey(accountId), name);
     }
     return _enqueue(_accentKey, name);
   }
 
   /// 是否将 00:00 截止时间按前一天 23:59 显示；缺失或异常时默认关闭。
-  Future<bool> readAdjustMidnightDeadline() async {
+  Future<bool> readAdjustMidnightDeadline({String? accountId}) async {
     try {
+      if (accountId != null && accountId.isNotEmpty) {
+        final scoped = await _values.read(_accountMidnightKey(accountId));
+        if (scoped == 'true' || scoped == 'false') return scoped == 'true';
+      }
       return await _values.read(_adjustMidnightDeadlineKey) == 'true';
     } on Exception catch (error) {
       debugPrint('adjustMidnightDeadline read failed: ${error.runtimeType}');
@@ -188,8 +206,31 @@ final class ThemePreferenceStore {
     }
   }
 
-  Future<void> writeAdjustMidnightDeadline(bool value) =>
-      _enqueue(_adjustMidnightDeadlineKey, value ? 'true' : 'false');
+  Future<void> writeAdjustMidnightDeadline(
+    bool value, {
+    String? accountId,
+  }) async {
+    final encoded = value ? 'true' : 'false';
+    if (accountId != null && accountId.isNotEmpty) {
+      await _enqueue(_accountMidnightKey(accountId), encoded);
+    }
+    return _enqueue(_adjustMidnightDeadlineKey, encoded);
+  }
+
+  Future<void> _clearKey(String key) {
+    final next = _tail.then((_) => _values.remove(key));
+    _tail = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
+
+  /// 账号退出或切换时移除账号级外观覆盖，并将冷启动镜像回退为默认值。
+  Future<void> clearAccount(String accountId) async {
+    if (accountId.isEmpty) return;
+    await _clearKey(_accountAccentKey(accountId));
+    await _clearKey(_accountMidnightKey(accountId));
+    await _clearKey(_accentKey);
+    await _clearKey(_adjustMidnightDeadlineKey);
+  }
 
   Future<void> _enqueue(String key, String value) {
     final next = _tail.then((_) => _values.write(key, value));

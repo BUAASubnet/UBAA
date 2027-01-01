@@ -302,6 +302,12 @@ async fn scope(ctx: Context, _: Empty) -> Output<Scope> {
 }
 async fn set_campus(ctx: Context, input: SetCampus) -> Output<Scope> {
     let bound = ctx.bind_online(Binding::Read).await?;
+    bound.session.sync_store()?.set_kv(
+        ubaa_core::facade::SyncDomain::Preferences,
+        "campus_preference",
+        Some(serde_json::json!(input.campus).to_string()),
+        chrono::Utc::now().timestamp_millis(),
+    )?;
     bound.session.save_campus(input.campus).await?;
     Ok(OpSuccess::new(Scope(
         bound.client.set_campus_preference(input.campus),

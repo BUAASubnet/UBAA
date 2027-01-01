@@ -16,8 +16,10 @@ enum BhpanAction {
   copy('复制到', Icons.file_copy_outlined),
   saveToMine('保存到我的网盘', Icons.save_alt),
   details('详细信息', Icons.info_outline),
+  revisions('历史版本', Icons.history_toggle_off),
   shareRecords('分享记录', Icons.history),
   restore('恢复', Icons.restore),
+  restoreRename('自动重命名并还原', Icons.drive_file_move_rtl_outlined),
   recycle('移入回收站', Icons.delete_outline, danger: true),
   deleteForever('永久删除', Icons.delete_forever_outlined, danger: true);
 
@@ -156,14 +158,24 @@ class _DetailsSheetState extends State<_DetailsSheet> {
         if (_size case final size?)
           FutureBuilder<BhpanSize>(
             future: size,
-            builder: (context, snap) => UiInfoRow(
-              icon: Icons.folder_copy_outlined,
-              text: snap.hasData
-                  ? '${snap.data!.folders} 个文件夹、${snap.data!.files} 个文件，共 ${formatByteSize(snap.data!.bytes)}'
-                  : snap.hasError
-                  ? '暂时无法统计'
-                  : '正在统计内容…',
-            ),
+            builder: (context, snap) {
+              if (!snap.hasData) {
+                return UiInfoRow(
+                  icon: Icons.folder_copy_outlined,
+                  text: snap.hasError ? '暂时无法统计' : '正在统计内容…',
+                );
+              }
+              final data = snap.data!;
+              final recycle = data.recycleBytes;
+              final recycleText = recycle != null && recycle > 0
+                  ? '（含回收站 ${formatByteSize(recycle)}）'
+                  : '';
+              return UiInfoRow(
+                icon: Icons.folder_copy_outlined,
+                text:
+                    '${data.folders} 个文件夹、${data.files} 个文件，共 ${formatByteSize(data.bytes)}$recycleText',
+              );
+            },
           ),
         if (item.modifiedAtTime != null)
           UiInfoRow(

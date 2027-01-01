@@ -26,9 +26,11 @@ pub(crate) mod command_executor;
 #[path = "client/operation_control.rs"]
 pub(crate) mod operation_control;
 pub use crate::domain::bhpan::{
-    BhpanCapabilities, BhpanCapability, BhpanDownloadPreparation, BhpanDownloadReceipt,
-    BhpanFileVersion, BhpanItem, BhpanItemKind, BhpanListRange, BhpanPage, BhpanPathLookup,
-    BhpanPermission, BhpanPreparedWrite, BhpanRootKind, BhpanScope, BhpanShare, BhpanShareDelivery,
+    BhpanCapabilities, BhpanCapability, BhpanDirAttribute, BhpanDownloadPreparation,
+    BhpanDownloadReceipt, BhpanDupPolicy, BhpanFileRevision, BhpanFileVersion, BhpanItem,
+    BhpanItemKind, BhpanListRange, BhpanPage, BhpanPathInfo, BhpanPathLookup, BhpanPermission,
+    BhpanPreparedWrite, BhpanQuota, BhpanRecyclePage, BhpanRecycleRetention, BhpanRootKind,
+    BhpanScope, BhpanSearchHit, BhpanSearchResult, BhpanShare, BhpanShareDelivery,
     BhpanShareSettings, BhpanSize, BhpanTransferPhase, BhpanTransferProgress,
     BhpanVersionDownloadReceipt, BhpanVersionUploadOutcome, BhpanWriteIntent, BhpanWriteReceipt,
 };
@@ -62,8 +64,9 @@ mod interactive_auth;
 mod read;
 mod repair;
 pub use crate::domain::{
-    IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry, IhomeEvaluation, IhomeFilter,
-    IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction, IhomeReply, IhomeScope,
+    IhomeAppeal, IhomeCategory, IhomeConfig, IhomeCreateAppealRequest, IhomeEntry, IhomeEvaluation,
+    IhomeFilter, IhomeHistory, IhomeNotice, IhomePage, IhomePendingEvaluationDepartment,
+    IhomeQuery, IhomeReaction, IhomeReply, IhomeScope, IhomeSubmitEvaluationRequest,
 };
 pub use crate::domain::{
     RepairAppointmentForm, RepairChoice, RepairCreateInput, RepairCreated, RepairDetail,
@@ -119,28 +122,29 @@ pub use crate::domain::{
     CgyyLockCode, CgyyOrder, CgyyOrdersPage, CgyyPurposeSource, CgyyPurposeType, CgyyPurposeTypes,
     CgyyReservationPreflight, CgyyReservationReceipt, CgyyReservationResult,
     CgyyReservationSelection, CgyyReservationSubmitRequest, CgyyReservationTarget, CgyySlotStatus,
-    CgyySpaceAvailability, CgyyTimeSlot, CgyyVenueSite, ClassroomInfo, ClassroomQuery,
-    ConnectionMode, Course, CourseClass, DualLoginInput, EvaluationBatchResult, EvaluationCourse,
-    EvaluationCourseOutcome, EvaluationCourseResult, EvaluationCoursesResponse, EvaluationProgress,
-    EvaluationSubmitCoursesRequest, EvaluationSubmitPreflight, EvaluationSubmitTarget, Exam,
-    ExamArrangement, FeatureResult, Grade, GradeData, GradeOverview, GradeStatistics,
-    GradeTermStatistics, HangzhouCgyyCancelPreflight, HangzhouCgyyCancelRequest,
-    HangzhouCgyyCancelResult, HangzhouCgyyCaptchaChallenge, HangzhouCgyyReservationReceipt,
-    HangzhouCgyyReservationRequest, HangzhouCgyyUserInput, JudgeAssignmentDetail,
-    JudgeAssignmentKey, JudgeAssignmentSummary, JudgeAssignmentsDiagnostics, JudgeProblem,
-    JudgeSubmissionStatus, LibBookArea, LibBookAreaDetail, LibBookAreaSchedule, LibBookBooking,
-    LibBookBookingsPage, LibBookCancelPreflight, LibBookCancelRequest, LibBookCancelResult,
-    LibBookDaySchedule, LibBookLibrary, LibBookReservePreflight, LibBookReserveRequest,
-    LibBookReserveResult, LibBookSeat, LibBookStorey, LibBookTimeSlot, LoginInput, LoginOutcome,
-    LoginReadiness, ReadonlyFeature, RouteLoginResult, RouteLoginState, RoutePolicy, SafeError,
-    ScannedSigninQr, SecretValue, SectionTime, SigninActionResult, SigninAttendanceCourses,
-    SigninAttendanceRecord, SigninClass, SigninCourse, SigninCourseAttendance, SigninQr,
-    SigninTerm, SpocAssignmentDetail, SpocAssignmentSummary, SpocAssignments,
-    SpocAssignmentsDiagnostics, SpocAttachment, SpocCourse, SpocCourseFile, SpocDownloadReceipt,
-    SpocDownloadTarget, SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt,
-    SpocSubmittedFile, Term, TodayClass, UserInfoResponse, UserProfile, Week, WeeklySchedule,
-    YgdkClockinSubmitRequest, YgdkClockinSubmitResult, YgdkItem, YgdkOverview, YgdkPhotoUpload,
-    YgdkRecord, YgdkRecordsPage, YgdkSubmitPreflight, YgdkSubmitTarget, YgdkTermSummary,
+    CgyySpaceAvailability, CgyyTimeSlot, CgyyVenueSite, ClassroomCourseSession, ClassroomDetail,
+    ClassroomInfo, ClassroomQuery, ConnectionMode, Course, CourseClass, DualLoginInput,
+    EvaluationBatchResult, EvaluationCourse, EvaluationCourseOutcome, EvaluationCourseResult,
+    EvaluationCoursesResponse, EvaluationProgress, EvaluationSubmitCoursesRequest,
+    EvaluationSubmitPreflight, EvaluationSubmitTarget, Exam, ExamArrangement, FeatureResult, Grade,
+    GradeData, GradeOverview, GradeStatistics, GradeTermStatistics, HangzhouCgyyCancelPreflight,
+    HangzhouCgyyCancelRequest, HangzhouCgyyCancelResult, HangzhouCgyyCaptchaChallenge,
+    HangzhouCgyyReservationReceipt, HangzhouCgyyReservationRequest, HangzhouCgyyUserInput,
+    JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary, JudgeAssignmentsDiagnostics,
+    JudgeProblem, JudgeSubmissionStatus, LibBookArea, LibBookAreaDetail, LibBookAreaSchedule,
+    LibBookBooking, LibBookBookingsPage, LibBookCancelPreflight, LibBookCancelRequest,
+    LibBookCancelResult, LibBookDaySchedule, LibBookLibrary, LibBookReservePreflight,
+    LibBookReserveRequest, LibBookReserveResult, LibBookSeat, LibBookStorey, LibBookTimeSlot,
+    LoginInput, LoginOutcome, LoginReadiness, ReadonlyFeature, RouteLoginResult, RouteLoginState,
+    RoutePolicy, SafeError, ScannedSigninQr, SecretValue, SectionTime, SigninActionResult,
+    SigninAttendanceCourses, SigninAttendanceRecord, SigninClass, SigninCourse,
+    SigninCourseAttendance, SigninQr, SigninTerm, SpocAssignmentDetail, SpocAssignmentSummary,
+    SpocAssignments, SpocAssignmentsDiagnostics, SpocAttachment, SpocCourse, SpocCourseFile,
+    SpocDownloadReceipt, SpocDownloadTarget, SpocSubmissionStatus, SpocSubmitAction,
+    SpocSubmitReceipt, SpocSubmittedFile, Term, TodayClass, UserInfoResponse, UserProfile, Week,
+    WeeklySchedule, YgdkClockinSubmitRequest, YgdkClockinSubmitResult, YgdkItem, YgdkOverview,
+    YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage, YgdkSubmitPreflight, YgdkSubmitTarget,
+    YgdkTermSummary,
 };
 pub use crate::error::{
     ErrorCode, ErrorDiagnostic, ErrorKind, InitializationFailure, Result, UbaaError,
@@ -194,6 +198,17 @@ pub use crate::agenda::{
 };
 pub use crate::agenda::{AgendaSyncItemDeletion, AgendaSyncOverlayDeletion};
 
-pub use crate::agenda::{AgendaSyncAction, AgendaSyncReport, AgendaSyncStatus};
+pub use crate::agenda::{AgendaSyncReport, AgendaSyncStatus};
+pub use agenda_sync::AgendaSyncAction;
 
 pub use write::PreparedSigninScan;
+
+pub use crate::sync::{
+    FolderCursor, RemoteCursor, SyncDomain, SyncDomainSummary, SyncEvent, SyncPhase, SyncStatus,
+    SyncVersion,
+};
+pub mod cloud_sync;
+pub use crate::sync::{
+    KvSyncDocument, KvSyncValue, MergeOutcome, PreparedKvPublish, SyncKvEntry, SyncStore,
+};
+pub use cloud_sync::{CloudSyncError, CloudSyncPresence};

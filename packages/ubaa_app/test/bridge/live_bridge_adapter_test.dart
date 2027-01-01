@@ -2,10 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/bridge/bridge_exceptions.dart'
     show BackendException;
 import 'package:ubaa_app/src/bridge/home/agenda_projection.dart';
+import 'package:ubaa_app/src/bridge/live_bridge_dynamic_reads.dart';
 import 'package:ubaa_app/src/bridge/live_bridge_mappers.dart';
+import 'package:ubaa_app/src/bridge/live_bridge_reads.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_app/domain.dart' hide SchoolAgendaKey;
-import 'package:ubaa_app/ubaa_app.dart' show LiveBridgeSessionClient;
+import 'package:ubaa_app/ubaa_app.dart'
+    show BykcChosenDetailKey, CoreSlotId, LiveBridgeSessionClient;
 
 final class _FinanceClient extends Fake implements BridgeClient {
   @override
@@ -18,6 +21,7 @@ final class _FinanceClient extends Fake implements BridgeClient {
         route: ConnectionMode.direct,
         complete: true,
         failedSubscopes: [],
+        authRecovered: false,
       ),
       savedForOffline: false,
       saveError: CacheError.capacity,
@@ -53,6 +57,7 @@ final class _FilesClient extends Fake implements BridgeClient {
       route: ConnectionMode.webVpn,
       complete: true,
       failedSubscopes: [],
+      authRecovered: false,
     ),
   );
 }
@@ -80,6 +85,7 @@ final class _DormitoryClient extends Fake implements BridgeClient {
         route: ConnectionMode.direct,
         complete: false,
         failedSubscopes: [],
+        authRecovered: false,
       ),
       meterError: BridgeError(
         code: BridgeErrorCode.upstreamChanged,
@@ -208,6 +214,155 @@ void main() {
     expect(view.homeTodos, isEmpty);
     expect(view.homeOverlayFailure, AgendaFailure.unavailable);
   });
+
+  test(
+    'signinQr、spocCourses、portal/network 与 bykcChosenDetail 保留 BridgeReadMeta',
+    () async {
+      const recoveredMeta = BridgeReadMeta(
+        origin: BridgeReadOrigin.online,
+        route: ConnectionMode.webVpn,
+        complete: true,
+        failedSubscopes: [],
+        authRecovered: true,
+        decision: BridgeRouteDecision(
+          initialRoute: ConnectionMode.direct,
+          resolvedRoute: ConnectionMode.webVpn,
+          network: NetworkState.unknown,
+          usedFallback: true,
+          switchedFallback: true,
+          authRecovered: true,
+        ),
+      );
+      const plainMeta = BridgeReadMeta(
+        origin: BridgeReadOrigin.online,
+        route: ConnectionMode.direct,
+        complete: true,
+        failedSubscopes: [],
+        authRecovered: false,
+      );
+      final metaClient = _MetaClient(recoveredMeta, plainMeta);
+      final session = LiveBridgeSessionClient(metaClient, configDir: 'fixture');
+
+      final qr = await session.signinQr('c-1');
+      expect(qr.data, 'qr-content');
+      expect(qr.resolvedRoute, ConnectionMode.webVpn);
+      expect(qr.switchedFallback, isTrue);
+      expect(qr.authRecovered, isTrue);
+
+      for (final slot in [
+        CoreSlotId.spocCourses,
+        CoreSlotId.portalIdentity,
+        CoreSlotId.campusMetrics,
+        CoreSlotId.networkUsage,
+      ]) {
+        final result =
+            await fetchLiveCoreSlot(metaClient, slot) as ReadMetadata;
+        expect(result.resolvedRoute, ConnectionMode.webVpn, reason: '$slot');
+        expect(result.switchedFallback, isTrue, reason: '$slot');
+        expect(result.authRecovered, isTrue, reason: '$slot');
+      }
+
+      final detail =
+          await fetchLiveDynamicSlot(
+                metaClient,
+                const BykcChosenDetailKey(1),
+                accountId: 'fixture',
+              )
+              as ReadMetadata;
+      expect(detail.switchedFallback, isTrue);
+      expect(detail.authRecovered, isTrue);
+    },
+  );
+}
+
+final class _MetaClient extends Fake implements BridgeClient {
+  _MetaClient(this.recovered, this.plain);
+  final BridgeReadMeta recovered;
+  final BridgeReadMeta plain;
+
+  @override
+  Future<(SigninQr, BridgeReadMeta)> signinQr({
+    required String courseId,
+    required int offsetMs,
+  }) async => (const SigninQr(content: 'qr-content', timestamp: 0), recovered);
+
+  @override
+  Future<(List<SpocCourse>, BridgeReadMeta)> spocCourses() async =>
+      (const <SpocCourse>[], recovered);
+
+  @override
+  Future<(PortalProfile, BridgeReadMeta)?> portalProfile({
+    required BridgeReadMode mode,
+  }) async => (
+    const PortalProfile(identity: '本科生', department: '计算机', fetchedAt: 0),
+    recovered,
+  );
+
+  @override
+  Future<(BridgeCampusMetrics, BridgeReadMeta)?> campusMetrics({
+    required BridgeReadMode mode,
+  }) async => (
+    const BridgeCampusMetrics(
+      networkBalance: BridgeCampusAmountMetric(fetchedAt: 0),
+      cardBalance: BridgeCampusAmountMetric(fetchedAt: 0),
+      unreadMail: BridgeCampusCountMetric(fetchedAt: 0),
+      borrowedBooks: BridgeCampusCountMetric(fetchedAt: 0),
+      cloudStorageRemaining: BridgeCampusAmountMetric(fetchedAt: 0),
+    ),
+    recovered,
+  );
+
+  @override
+  Future<(NetworkUsage, BridgeReadMeta)?> networkUsage({
+    required BridgeReadMode mode,
+  }) async => (
+    const NetworkUsage(
+      products: [],
+      remainingExcludesPackages: false,
+      fetchedAt: 0,
+    ),
+    recovered,
+  );
+
+  @override
+  Future<(List<BykcChosenCourse>, BridgeReadMeta)?> bykcChosenCourses({
+    required BridgeReadMode mode,
+  }) async => (
+    const [
+      BykcChosenCourse(
+        id: 1,
+        courseId: 1,
+        courseName: '博雅课程',
+        signEligibility: ActionEligibility.denied,
+        signOutEligibility: ActionEligibility.denied,
+        deselectEligibility: ActionEligibility.denied,
+      ),
+    ],
+    plain,
+  );
+
+  @override
+  Future<(BykcCourseFullDetail, BridgeReadMeta)> bykcCourseFullDetail({
+    required int id,
+  }) async => (
+    const BykcCourseFullDetail(
+      course: BykcCourseCatalogItem(
+        course: BykcCourse(
+          id: 1,
+          courseName: '博雅课程',
+          status: BykcCourseStatus.available,
+          selectEligibility: ActionEligibility.allowed,
+          deselectEligibility: ActionEligibility.denied,
+        ),
+        audienceCampuses: [],
+        hasSignPoints: false,
+      ),
+      audienceColleges: [],
+      audienceTerms: [],
+      audienceGroups: [],
+    ),
+    recovered,
+  );
 }
 
 BridgeAgendaEntry schoolTodo(

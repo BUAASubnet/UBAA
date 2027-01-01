@@ -406,3 +406,28 @@ pub use invalidation::{CacheInvalidation, CacheInvalidationReport};
 
 #[cfg(test)]
 pub(super) use invalidation::invalidate_entry_decrypt_calls;
+
+impl OfflineRepository {
+    /// 旧库按加密索引保存学期，首次接入同步时从用户状态恢复全部已取消的关联。
+    pub(crate) fn judge_unlinked(&mut self) -> CacheResult<Vec<(String, String)>> {
+        self.begin_fence()?;
+        let mut statement = self.db.prepare("SELECT key,body FROM user_state")?;
+        let mut rows = statement.query([])?;
+        let mut result = Vec::new();
+        while let Some(row) = rows.next()? {
+            let key: Vec<u8> = row.get(0)?;
+            let body: Vec<u8> = row.get(1)?;
+            let record: CacheRecord = self.crypto.open(&body, &key)?;
+            if let super::CachePayload::JudgeLinkOverrides { term, unlinked } = &record.payload {
+                record.scope.validate()?;
+                if !record.payload.matches(&record.scope.query)
+                    || self.crypto.index(&(&self.account, &record.scope.query))? != key
+                {
+                    return Err(CacheError::Corrupt);
+                }
+                result.extend(unlinked.iter().map(|id| (term.clone(), id.clone())));
+            }
+        }
+        Ok(result)
+    }
+}

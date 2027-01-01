@@ -28,7 +28,8 @@ final class LiveAgendaBackend
         AgendaExportBackend,
         AgendaDraftBackend,
         AgendaSyncBackend,
-        AgendaSyncProgressBackend {
+        AgendaSyncProgressBackend,
+        AgendaSyncControlBackend {
   LiveAgendaBackend({
     required String configDir,
     required BridgeClient Function() client,
@@ -40,10 +41,18 @@ final class LiveAgendaBackend
         })
         openAgendaStore =
         BridgeAgendaStore.open,
+    @visibleForTesting
+    Future<BridgeAgendaSyncService> Function({
+          required BridgeAgendaStore agenda,
+          required String configDir,
+        })
+        openSyncService =
+        BridgeAgendaSyncService.open,
   }) : _configDir = configDir,
        _client = client,
        _boundClient = boundClient,
-       _openAgendaStore = openAgendaStore;
+       _openAgendaStore = openAgendaStore,
+       _openSyncService = openSyncService;
 
   final String _configDir;
   final BridgeClient Function() _client;
@@ -53,9 +62,15 @@ final class LiveAgendaBackend
     required String accountId,
   })
   _openAgendaStore;
+  final Future<BridgeAgendaSyncService> Function({
+    required BridgeAgendaStore agenda,
+    required String configDir,
+  })
+  _openSyncService;
   BridgeAgendaStore? _handle;
   BridgeAgendaStore? _unscopedHandle;
   BridgeAgendaSyncService? _syncHandle;
+  final Set<StreamSubscription<rust.AgendaSyncPhase>> _phaseSubscriptions = {};
   Future<void>? _pendingOpen;
   String? _account;
   bool _opened = false;
@@ -86,6 +101,13 @@ final class LiveAgendaBackend
 
   @override
   Future<bool> syncEnabled() => _call(() => _store.syncEnabled());
+
+  @override
+  Future<void> disableSync() => _call(() => _store.disableSync());
+
+  @override
+  Future<int?> lastSyncedAt() =>
+      _call(() async => (await _store.lastSyncedAt())?.toInt());
 
   @override
   Future<void> openAccount(String accountId) {
@@ -139,6 +161,15 @@ final class LiveAgendaBackend
     }
   });
 
+  void _cancelPhaseSubscriptions() {
+    if (_phaseSubscriptions.isEmpty) return;
+    final active = List.of(_phaseSubscriptions);
+    _phaseSubscriptions.clear();
+    for (final subscription in active) {
+      unawaited(subscription.cancel());
+    }
+  }
+
   void bindClient(BridgeClient client) {
     _opening++;
     final previous = _handle;
@@ -146,6 +177,7 @@ final class LiveAgendaBackend
     if (previous == null || unscoped == null) return;
     final rebound = unscoped.bindClient(client: client);
     _handle = rebound;
+    _cancelPhaseSubscriptions();
     _syncHandle?.dispose();
     _syncHandle = null;
     if (!identical(previous, unscoped) && !identical(previous, rebound)) {
@@ -166,6 +198,7 @@ final class LiveAgendaBackend
       }
     }
     _opened = false;
+    _cancelPhaseSubscriptions();
     _syncHandle?.dispose();
     _syncHandle = null;
     final handle = _handle;
@@ -191,6 +224,7 @@ final class LiveAgendaBackend
   void close() {
     _opening++;
     _opened = false;
+    _cancelPhaseSubscriptions();
     _syncHandle?.dispose();
     _syncHandle = null;
     final handle = _handle;
@@ -223,63 +257,116 @@ final class LiveAgendaBackend
       final store = _store;
       final handle = await _openSyncHandle(store);
       BridgeAgendaSyncScope? scope;
-      var polling = true;
-      Timer? pollTimer;
       try {
         scope = confirmed ? _client().captureAgendaSyncScope() : null;
-        if (onPhase != null) {
-          onPhase(AgendaSyncPhase.connecting);
-          pollTimer = Timer.periodic(const Duration(milliseconds: 80), (_) {
-            if (!polling || !identical(store, _handle)) return;
-            try {
-              final current = handle.phase();
-              if (current != rust.AgendaSyncPhase.idle) {
-                onPhase(_mapSyncPhase(current));
-              }
-            } on Object {
-              polling = false;
-            }
-          });
-        }
-        final report = confirmed
-            ? await _client().createAgendaSyncConfirmed(
-                service: handle,
-                now: toAgendaTime(now),
-                scope: scope!,
-              )
-            : await _client().syncAgenda(
-                service: handle,
-                action: switch (action) {
-                  AgendaSyncAction.pull => rust.AgendaSyncAction.pull,
-                  AgendaSyncAction.push => rust.AgendaSyncAction.push,
-                  AgendaSyncAction.createConfirmed =>
-                    rust.AgendaSyncAction.createConfirmed,
-                },
-                now: toAgendaTime(now),
-              );
-        return AgendaSyncReport(
-          status: _mapSyncStatus(report.status),
-          pendingCount: report.pendingCount,
-          changedCount: report.changedCount,
+        return await _runWithPhaseStream(
+          store: store,
+          handle: handle,
+          onPhase: onPhase,
+          invoke: () => confirmed
+              ? _client().createAgendaSyncConfirmed(
+                  service: handle,
+                  now: toAgendaTime(now),
+                  scope: scope!,
+                )
+              : _client().syncAgenda(
+                  service: handle,
+                  action: switch (action) {
+                    AgendaSyncAction.pull => rust.AgendaSyncAction.pull,
+                    AgendaSyncAction.push => rust.AgendaSyncAction.push,
+                    AgendaSyncAction.createConfirmed =>
+                      rust.AgendaSyncAction.createConfirmed,
+                  },
+                  now: toAgendaTime(now),
+                ),
         );
-      } on BridgeAgendaSyncError catch (error) {
-        _throwSyncError(error);
       } finally {
-        polling = false;
-        pollTimer?.cancel();
         scope?.dispose();
       }
     });
+  }
+
+  @override
+  AgendaSyncJob prepareForceRepublish(
+    AgendaTime now, {
+    void Function(AgendaSyncPhase phase)? onPhase,
+  }) =>
+      () => _call(() async {
+        final store = _store;
+        final handle = await _openSyncHandle(store);
+        return _runWithPhaseStream(
+          store: store,
+          handle: handle,
+          onPhase: onPhase,
+          invoke: () => _client().agendaSyncForceRepublish(
+            service: handle,
+            now: toAgendaTime(now),
+          ),
+        );
+      });
+
+  @override
+  AgendaSyncJob prepareDiscardClearedPending(
+    AgendaTime now, {
+    void Function(AgendaSyncPhase phase)? onPhase,
+  }) =>
+      () => _call(() async {
+        final store = _store;
+        final handle = await _openSyncHandle(store);
+        return _runWithPhaseStream(
+          store: store,
+          handle: handle,
+          onPhase: onPhase,
+          invoke: () => _client().agendaSyncDiscardClearedPending(
+            service: handle,
+            now: toAgendaTime(now),
+          ),
+        );
+      });
+
+  Future<AgendaSyncReport> _runWithPhaseStream({
+    required BridgeAgendaStore store,
+    required BridgeAgendaSyncService handle,
+    required void Function(AgendaSyncPhase phase)? onPhase,
+    required Future<BridgeAgendaSyncReport> Function() invoke,
+  }) async {
+    StreamSubscription<rust.AgendaSyncPhase>? subscription;
+    var active = true;
+    try {
+      if (onPhase != null) {
+        onPhase(AgendaSyncPhase.connecting);
+        subscription = handle.subscribePhase().listen(
+          (current) {
+            if (!active || !identical(store, _handle)) return;
+            if (current != rust.AgendaSyncPhase.idle) {
+              onPhase(_mapSyncPhase(current));
+            }
+          },
+          onError: (Object _) {
+            active = false;
+          },
+          cancelOnError: true,
+        );
+        _phaseSubscriptions.add(subscription);
+      }
+      final report = await invoke();
+      return _mapSyncReport(report);
+    } on BridgeAgendaSyncError catch (error) {
+      _throwSyncError(error);
+    } finally {
+      active = false;
+      if (subscription != null) {
+        _phaseSubscriptions.remove(subscription);
+        await subscription.cancel();
+      }
+    }
   }
 
   Future<BridgeAgendaSyncService> _openSyncHandle(
     BridgeAgendaStore store,
   ) async {
     if (_syncHandle case final handle?) return handle;
-    final opened = await BridgeAgendaSyncService.open(
-      agenda: store,
-      configDir: _configDir,
-    );
+    final opened = await _openSyncService(agenda: store, configDir: _configDir);
     if (!identical(store, _handle)) {
       opened.dispose();
       throw const AgendaException(AgendaFailure.superseded);
@@ -478,6 +565,15 @@ AgendaSyncPhase _mapSyncPhase(rust.AgendaSyncPhase p) => switch (p) {
   rust.AgendaSyncPhase.uploading => AgendaSyncPhase.uploading,
   rust.AgendaSyncPhase.verifying => AgendaSyncPhase.verifying,
 };
+
+AgendaSyncReport _mapSyncReport(BridgeAgendaSyncReport report) =>
+    AgendaSyncReport(
+      status: _mapSyncStatus(report.status),
+      pendingCount: report.pendingCount,
+      changedCount: report.changedCount,
+      lastSyncedAt: report.lastSyncedAt?.toInt(),
+      strayCount: report.strayCount,
+    );
 
 AgendaSyncStatus _mapSyncStatus(rust.AgendaSyncStatus s) => switch (s) {
   rust.AgendaSyncStatus.upToDate => AgendaSyncStatus.upToDate,

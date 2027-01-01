@@ -110,6 +110,8 @@ async fn 云盘删除发送时异常只发送一次且不透传异常正文() {
                 name: None,
                 destination: None,
                 settings: None,
+                policy: None,
+                rev: None,
             })
             .await;
     });
@@ -250,6 +252,8 @@ async fn setup_write_fixture(
         target: item.handle,
         name: None,
         destination: None,
+        policy: None,
+        rev: None,
         settings: matches!(kind, BridgeBhpanMutationKind::CreateShare).then(|| {
             models::BridgeBhpanShareSettings {
                 title: "合成分享".into(),
@@ -345,7 +349,7 @@ async fn 云盘直接写入在外部退出与换号后均不得发送() {
 
 #[tokio::test]
 async fn 普通上传与下载预先取消立即结束() {
-    for kind in 0..2 {
+    for kind in 0..3 {
         let root = ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_bhpan").unwrap();
         let bridge = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
         let transfer = BridgeBhpanTransfer::new();
@@ -356,6 +360,16 @@ async fn 普通上传与下载预先取消立即结束() {
                     "parent".into(),
                     "unused".into(),
                     "notes.txt".into(),
+                    &transfer,
+                )
+                .await
+                .map(|_| ()),
+            1 => bridge
+                .bhpan_download_revision(
+                    "file".into(),
+                    "r".into(),
+                    "unused".into(),
+                    false,
                     &transfer,
                 )
                 .await
@@ -448,4 +462,37 @@ async fn inflight_bhpan_upload_does_not_block_reads_or_getters() {
     bridge.dispose().await.unwrap();
     drop(bridge);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn 还原不得猜测重名策略或版本() {
+    for kind in [
+        BridgeBhpanMutationKind::RestoreWithPolicy,
+        BridgeBhpanMutationKind::RestoreRevision,
+    ] {
+        let write = BridgeBhpanWrite {
+            kind,
+            target: "item".into(),
+            name: None,
+            destination: None,
+            settings: None,
+            policy: None,
+            rev: None,
+        };
+        assert!(c::BhpanWriteIntent::try_from(write).is_err());
+    }
+}
+
+#[test]
+fn 搜索保留分页标记并拒绝溢出() {
+    let result = |hits, next| {
+        models::BridgeBhpanSearchResult::try_from(c::BhpanSearchResult {
+            items: vec![],
+            hits,
+            next,
+        })
+    };
+    assert_eq!(result(3, false.into()).unwrap().next, 0);
+    assert_eq!(result(3, 42.into()).unwrap().next, 42);
+    assert!(result(u64::MAX, 1.into()).is_err());
 }

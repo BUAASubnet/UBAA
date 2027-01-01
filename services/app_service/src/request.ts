@@ -22,6 +22,12 @@ export function headerValue(
   return Array.isArray(value) ? value.join(", ") : value;
 }
 
+/** 仅用于进程内内存限流，禁止写入日志或落库。 */
+export function clientIp(req: IncomingMessage): string {
+  const realIp = headerValue(req.headers, "x-real-ip")?.trim();
+  return realIp || req.socket?.remoteAddress || "unknown";
+}
+
 export type JsonResult =
   { ok: true; value: unknown } | { ok: false; response: HttpResponse };
 

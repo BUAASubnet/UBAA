@@ -157,6 +157,19 @@ pub(super) fn arguments(mut cmd: Command, spec: &OpSpec) -> Command {
     let Some(props) = schema["properties"].as_object().filter(|p| !p.is_empty()) else {
         return cmd;
     };
+    if props.contains_key("passphrase_stdin") {
+        cmd = cmd.arg(
+            Arg::new("passphrase_stdin")
+                .long("passphrase-stdin")
+                .required(true)
+                .action(ArgAction::SetTrue)
+                .help("从标准输入读取一行同步口令"),
+        );
+        if let Some(id) = props.get("vault_id") {
+            cmd = cmd.arg(argument(&schema, "vault_id", id));
+        }
+        return cmd;
+    }
     cmd = cmd
         .arg(
             Arg::new("input")
@@ -174,6 +187,24 @@ pub(super) fn arguments(mut cmd: Command, spec: &OpSpec) -> Command {
         );
     for (name, value) in props {
         let mut arg = argument(&schema, name, value);
+        if matches!(
+            (spec.id, name.as_str()),
+            ("bhpan.search", "keyword") | ("bhpan.revisions" | "bhpan.restore_revision", "path")
+        ) {
+            cmd = cmd.arg(
+                Arg::new(format!("positional_{name}"))
+                    .index(1)
+                    .value_name(name.to_uppercase())
+                    .conflicts_with(name.clone())
+                    .value_parser(StringValueParser::new().map(Value::String)),
+            );
+            arg = arg.hide(true);
+        }
+        if spec.id == "sync.pref.set" && name == "value" {
+            arg = arg.value_parser(|s: &str| -> Result<Value, &'static str> {
+                serde_json::from_str(s).or_else(|_| Ok(Value::String(s.into())))
+            });
+        }
         let required = schema["required"]
             .as_array()
             .is_some_and(|names| names.iter().any(|n| n == name));

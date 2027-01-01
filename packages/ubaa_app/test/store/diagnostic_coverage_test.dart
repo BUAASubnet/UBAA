@@ -105,4 +105,29 @@ void main() {
     ]);
     expect(store.diagnostics.records.single.count, 1);
   });
+  test('教室详情动态槽位归类到classroom且诊断不泄露房间和日期参数', () async {
+    final client = FakeBridgeSessionClient()
+      ..onFetchDynamicSlot = (_, _, _) async => throw const BackendException(
+        UbaaErrorCode.networkError,
+        resolvedRoute: ConnectionMode.direct,
+      );
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
+    const key = ClassroomDetailKey(
+      campus: 1,
+      floorId: 'PRIVATE-FLOOR',
+      roomId: 'PRIVATE-ROOM',
+      date: '2026-12-28',
+    );
+    await store.refreshDynamicSlot<ReadResult<ClassroomDetail>>(
+      key,
+      forceRefresh: true,
+    );
+    final record = store.diagnostics.records.single;
+    expect(record.feature, FeatureId.classroom);
+    final text = store.diagnostics.exportText(issueId: record.issueId);
+    expect(text, isNot(contains('PRIVATE-FLOOR')));
+    expect(text, isNot(contains('PRIVATE-ROOM')));
+    expect(text, isNot(contains('2026-12-28')));
+  });
 }

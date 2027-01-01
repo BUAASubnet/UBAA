@@ -206,6 +206,9 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       _selectedIndex = index;
       _visitedTabs.add(targetTab);
     });
+    if (index == UiDestination.agenda.index && !reselectingActiveTab) {
+      _host.onFeatureOpened?.call('agenda');
+    }
     if (ensureMeLoaded && index == UiDestination.me.index) {
       _ensureCampusAccountLoaded();
     }
@@ -220,7 +223,15 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     return date;
   }
 
-  void _openUtility(ShellUtility page) {
+  void _openBhpanFolder([List<String> path = const ['UBAA']]) {
+    if (_writeBusy) return;
+    _openUtility(ShellUtility.bhpan, bhpanInitialPath: path);
+  }
+
+  void _openUtility(
+    ShellUtility page, {
+    List<String> bhpanInitialPath = const [],
+  }) {
     if (_writeBusy) return;
     final wide = MediaQuery.sizeOf(context).width >= 600;
     final wideTab = _wideTabForUtility(page);
@@ -258,6 +269,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           route: route,
           syncScopeKey: routeScopeKey,
           bhpanBack: bhpanBack,
+          bhpanInitialPath: bhpanInitialPath,
         ),
       );
       _utilitySyncKeys[route] = routeScopeKey;
@@ -406,6 +418,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     required Route<dynamic> route,
     required Object syncScopeKey,
     required BhpanBackHandle? bhpanBack,
+    List<String> bhpanInitialPath = const [],
   }) {
     final wide = MediaQuery.sizeOf(context).width >= 600;
     final touchRefresh = uiIsTouchPlatform(context);
@@ -441,7 +454,11 @@ extension UbaaShellNavigation on _UbaaMainShellState {
                 rootTitle: page.title,
                 refreshAction: null,
               ),
-          body: _buildUtilityBody(page, bhpanBack: bhpanBack ?? _bhpanBack),
+          body: _buildUtilityBody(
+            page,
+            bhpanBack: bhpanBack ?? _bhpanBack,
+            bhpanInitialPath: bhpanInitialPath,
+          ),
         ),
       ),
     );
@@ -482,6 +499,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   Widget _buildUtilityBody(
     ShellUtility page, {
     required BhpanBackHandle bhpanBack,
+    List<String> bhpanInitialPath = const [],
   }) => page.isProfileSubpage
       ? _buildProfile(
           dataOnly: page == ShellUtility.dataPrivacy,
@@ -493,6 +511,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           connecting: _host.connecting,
           store: _host.store,
           bhpanBack: bhpanBack,
+          bhpanInitialPath: bhpanInitialPath,
           bhpanAccess: BhpanAccess(
             service: _host.bhpanService,
             pickFile: _host.pickBhpanFile,
@@ -701,6 +720,19 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       key: _homeKey,
       onPullRefresh: _pull,
       homeClock: _host.homeClock,
+      cloudSync: _host.cloudSync,
+      onOpenCloudSync: _host.cloudSync == null
+          ? null
+          : () => unawaited(
+              CloudSyncScope.openPage(
+                context,
+                service: _host.cloudSync,
+                bhpanService: _host.bhpanService,
+                onOpenBhpanFolder: _host.bhpanService == null
+                    ? null
+                    : () => _openBhpanFolder(),
+              ),
+            ),
       recentFeatures: _recentFeatures,
       ygdkReminderEnabled: _effectiveReminder?.enabled ?? true,
       state: state,
@@ -780,6 +812,11 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     onReadDiagnostics: _host.readDiagnostics,
     onResetNetworkRouting: _host.resetNetworkRouting,
     appearance: _host.appearance,
+    cloudSync: _host.cloudSync,
+    bhpanService: _host.bhpanService,
+    onOpenBhpanFolder: _host.bhpanService == null
+        ? null
+        : () => _openBhpanFolder(),
   );
 
   Widget _buildRailContent(BuildContext context) => _withUpdateBadge(

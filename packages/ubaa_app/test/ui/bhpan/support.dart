@@ -73,6 +73,8 @@ class Files implements BhpanService {
   @override
   Future<void> login() async {}
   @override
+  Future<void> recoverAuth() async {}
+  @override
   Future<BhpanSize> size(String item) async =>
       const BhpanSize(folders: 1, files: 1, bytes: 120);
   @override
@@ -86,6 +88,57 @@ class Files implements BhpanService {
       );
   @override
   Future<BhpanReceipt> execute(BhpanMutation request) async =>
+      throw UnimplementedError();
+  @override
+  Future<BhpanQuota> quota() async =>
+      const BhpanQuota(allocatedBytes: 1024, usedBytes: 120);
+  @override
+  Future<BhpanQuota> docLibQuota(String rootHandle) async =>
+      const BhpanQuota(allocatedBytes: 1024, usedBytes: 120);
+  @override
+  Future<BhpanRecycleRetention> recycleRetention() async =>
+      const BhpanRecycleRetention(adminControl: false, days: -1);
+  @override
+  Future<BhpanRecycleListPage> recycleListPage(int start, int limit) async =>
+      BhpanRecycleListPage(
+        items: const [],
+        start: start,
+        limit: limit,
+        hasMore: false,
+      );
+  @override
+  Future<BhpanSearchResult> search(
+    String keyword, {
+    String? scopeFolder,
+    int start = 0,
+    int rows = 50,
+  }) async => const BhpanSearchResult(hits: [], totalHits: 0, next: 0);
+  @override
+  Future<List<BhpanFileRevision>> fileRevisions(String fileHandle) async =>
+      const [];
+  @override
+  Future<BhpanDownloadReceipt> downloadRevision({
+    required String fileHandle,
+    required String rev,
+    required String destPath,
+    required bool overwrite,
+    required BhpanTransferTask transfer,
+  }) async => throw UnimplementedError();
+  @override
+  Future<BhpanReceipt> uploadWithPolicy({
+    required String parent,
+    required String path,
+    required String name,
+    required BhpanDupPolicy policy,
+    BhpanTransferTask? transfer,
+  }) async => throw UnimplementedError();
+  @override
+  Future<BhpanReceipt> restoreWithPolicy(
+    String item,
+    BhpanDupPolicy policy,
+  ) async => throw UnimplementedError();
+  @override
+  Future<BhpanReceipt> restoreRevision(String item, String rev) async =>
       throw UnimplementedError();
 }
 

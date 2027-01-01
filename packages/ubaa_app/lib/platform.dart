@@ -28,6 +28,7 @@ export 'src/platform/infrastructure/appearance.dart';
 export 'src/platform/secure_material.dart';
 export 'src/platform/account_state.dart';
 export 'src/platform/mail_credentials.dart';
+export 'src/platform/sync_vault_key.dart';
 export 'src/platform/schedule_widgets.dart';
 export 'src/platform/system_calendar.dart';
 export 'src/platform/system_calendar_store.dart';

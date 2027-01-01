@@ -95,7 +95,15 @@ final class HostAppServiceSync {
     if (_isDisposed() || _busy || service == null) return;
     _busy = true;
     try {
-      await service.uploadAppService(force: force);
+      final erase = await service.uploadAppService(force: force);
+      if (!_isDisposed() && erase != AppServiceEraseOutcome.unavailable) {
+        try {
+          final state = await service.appServiceState();
+          if (!_isDisposed()) _onViewUpdated?.call(state);
+        } on Object catch (error, stack) {
+          _recordFailure(error, stack);
+        }
+      }
     } on Object catch (error, stack) {
       if (!_isDisposed()) {
         diagnostics?.capture(

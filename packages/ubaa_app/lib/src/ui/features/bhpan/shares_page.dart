@@ -35,7 +35,16 @@ import '../../theme.dart';
 String bhpanShareRules(BhpanShare s) => [
   s.passwordRequired ? '需要提取码' : '无需提取码',
   s.limitedTimes == -1 ? '不限次数' : '限 ${s.limitedTimes} 次',
+  if (s.accessedTimes != null) '访问 ${s.accessedTimes} 次',
 ].join(' · ');
+
+String? bhpanShareCreatedText(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  final parsed = DateTime.tryParse(raw.trim());
+  if (parsed == null) return raw.trim();
+  final local = homeCampusTime(parsed);
+  return '${uiFullDay(local)} ${uiClock(local)}';
+}
 
 String bhpanShareCopyText(BhpanShareDelivery delivery) {
   final code = delivery.extractCode?.trim();
@@ -230,8 +239,15 @@ class _BhpanSharesPageState extends State<BhpanSharesPage> {
                 ),
               ),
               subtitle: Text(
-                '${bhpanShareRules(s)} · $expiry',
-                maxLines: 2,
+                [
+                  if (s.path != null && s.path!.trim().isNotEmpty)
+                    s.path!.trim(),
+                  '${bhpanShareRules(s)} · $expiry',
+                  if (bhpanShareCreatedText(s.createdAt) case final created?)
+                    '创建于 $created',
+                ].join('\n'),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: expired ? colors.error : colors.onSurfaceVariant,
                 ),
@@ -285,6 +301,10 @@ class _ShareSheetState extends State<_ShareSheet> {
       title: s.title,
       subtitle: bhpanShareRules(s),
       children: [
+        if (s.path != null && s.path!.trim().isNotEmpty)
+          UiInfoRow(icon: Icons.folder_outlined, text: s.path!.trim()),
+        if (bhpanShareCreatedText(s.createdAt) case final created?)
+          UiInfoRow(icon: Icons.schedule_outlined, text: '创建于 $created'),
         UiInfoRow(
           icon: Icons.event_outlined,
           text: expiry,

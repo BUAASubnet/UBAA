@@ -461,6 +461,7 @@ class _HealthCloudViewState extends State<HealthCloudView> {
                               FriendlyErrorCard(
                                 key: const ValueKey('health-error'),
                                 error: issue,
+                                feature: 'health_cloud',
                                 allowManualRetry: true,
                                 onRetry: () => _load(forceRefresh: true),
                               ),

@@ -9,6 +9,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         child: UiDiagnosticsScope(
           openAppLink: _openAppLink,
           onLogin: _login?.showInPlaceLogin,
+          onErrorShown: _recorder.uiErrorShown,
           issues: _readySession == null ? _startupIssues : _sessionIssues,
           exportReport: widget.diagnosticReportExporter.export,
           exportLabel: _readySession == null

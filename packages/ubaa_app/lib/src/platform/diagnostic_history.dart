@@ -45,6 +45,27 @@ extension DiagnosticHistory on LocalDiagnostics {
     return null;
   }
 
+  /// 通过已记录的 `issueId` 反查业务功能域，供遥测归属与隔离使用（不触发持久化剪裁）。
+  String? featureForIssue(String issueId) {
+    for (final row in _records.reversed) {
+      if (row.issueId == issueId && _visible(row._scope.tag)) {
+        return row._featureName ?? _operationFallbackFeature(row.operation);
+      }
+    }
+    for (final row in _visibleHistory.toList().reversed) {
+      if (row['issue_id'] == issueId) {
+        if (row['feature'] case final String feature when feature.isNotEmpty) {
+          return feature;
+        }
+        final op = DiagnosticOperation.values
+            .where((v) => v.name == row['operation'])
+            .firstOrNull;
+        return op == null ? null : _operationFallbackFeature(op);
+      }
+    }
+    return null;
+  }
+
   /// 核对用的是普通读入口。只有发起核对的调用方能把实际返回的读错误与写入关联。
   void markReadback(WriteOperation write, UiError read, UiError? original) {
     final index = _records.indexWhere(
@@ -241,6 +262,15 @@ extension DiagnosticHistory on LocalDiagnostics {
     }
   }
 }
+
+String? _operationFallbackFeature(DiagnosticOperation op) => switch (op) {
+  DiagnosticOperation.assistant => 'assistant',
+  DiagnosticOperation.appUpdate => 'app_update',
+  DiagnosticOperation.login ||
+  DiagnosticOperation.reauthentication ||
+  DiagnosticOperation.logout => 'auth',
+  _ => op.serviceFeature,
+};
 
 Map<String, Object?> _restoreContext(Map item) => {
   for (final key in ['issue_id', 'related_issue_id'])

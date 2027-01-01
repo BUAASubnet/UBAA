@@ -26,7 +26,12 @@ import { BootstrapCache, RateLimit, type RateLimiter } from "./environment";
 import { eraseTelemetry } from "./erase";
 import { logError } from "./log";
 import { migrateSchema } from "./migrations";
-import { INVALID_PAYLOAD, headerValue, type HttpResponse } from "./request";
+import {
+  clientIp,
+  INVALID_PAYLOAD,
+  headerValue,
+  type HttpResponse,
+} from "./request";
 import { reportTelemetry } from "./telemetry";
 
 export type AppServerDeps = {
@@ -145,12 +150,7 @@ async function handleApiRequest(
       }
     }
     if (method === "GET" && pathname === "/v1/update/manifest") {
-      if (
-        !deps.limits.bootstrap.allow(
-          headerValue(req.headers, "x-real-ip") ?? "unknown",
-        )
-      )
-        return { status: 429 };
+      if (!deps.limits.bootstrap.allow(clientIp(req))) return { status: 429 };
       if (
         req.headers.cookie !== undefined ||
         req.headers.authorization !== undefined
@@ -176,11 +176,16 @@ async function handleApiRequest(
       }
     }
     if (method === "GET" && pathname === "/v1/bootstrap") {
-      return await handleBootstrap(url.searchParams, req.headers, {
-        rateLimit: deps.limits.bootstrap,
-        cache: bootstrapCache,
-        loadContent: deps.loadContent,
-      });
+      return await handleBootstrap(
+        url.searchParams,
+        req.headers,
+        {
+          rateLimit: deps.limits.bootstrap,
+          cache: bootstrapCache,
+          loadContent: deps.loadContent,
+        },
+        req.socket?.remoteAddress,
+      );
     }
     return { status: 404 };
   } catch (error) {

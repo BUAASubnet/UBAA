@@ -72,12 +72,15 @@ final class LiveBhpanService implements BhpanService {
   Future<void> login() => _run(_client.bhpanLogin);
 
   @override
+  Future<void> recoverAuth() => _run(_client.bhpanRecoverAuth);
+
+  @override
   Future<ReadResult<BhpanPage>> read(BhpanRead query) => _run(() async {
     final q = BridgeBhpanQuery(
       view: switch (query.view) {
         BhpanReadView.personalRoot => BridgeBhpanReadView.personalRoot,
         BhpanReadView.roots => BridgeBhpanReadView.roots,
-        BhpanReadView.directory => BridgeBhpanReadView.list,
+        BhpanReadView.directory => BridgeBhpanReadView.completeList,
         BhpanReadView.recycle => BridgeBhpanReadView.recycle,
         BhpanReadView.receivedShare => BridgeBhpanReadView.openShare,
       },
@@ -144,6 +147,121 @@ final class LiveBhpanService implements BhpanService {
     final receipt = await _client.bhpanWrite(request: mapBhpanWrite(request));
     return mapBhpanReceipt(receipt);
   });
+
+  @override
+  Future<BhpanQuota> quota() => _run(_client.bhpanQuota);
+
+  @override
+  Future<BhpanQuota> docLibQuota(String rootHandle) =>
+      _run(() => _client.bhpanDocLibQuota(rootHandle: rootHandle));
+
+  @override
+  Future<BhpanRecycleRetention> recycleRetention() =>
+      _run(_client.bhpanRecycleRetention);
+
+  @override
+  Future<BhpanRecycleListPage> recycleListPage(int start, int limit) =>
+      _run(() => _client.bhpanRecycleListPage(start: start, limit: limit));
+
+  @override
+  Future<BhpanSearchResult> search(
+    String keyword, {
+    String? scopeFolder,
+    int start = 0,
+    int rows = 50,
+  }) => _run(
+    () => _client.bhpanSearch(
+      keyword: keyword,
+      scopeFolder: scopeFolder,
+      start: start,
+      rows: rows,
+    ),
+  );
+
+  @override
+  Future<List<BhpanFileRevision>> fileRevisions(String fileHandle) => _run(
+    () async => List.unmodifiable(
+      await _client.bhpanFileRevisions(fileHandle: fileHandle),
+    ),
+  );
+
+  @override
+  Future<BhpanDownloadReceipt> downloadRevision({
+    required String fileHandle,
+    required String rev,
+    required String destPath,
+    required bool overwrite,
+    required BhpanTransferTask transfer,
+  }) => _run(() async {
+    if (transfer is! LiveBhpanTransferTask ||
+        !identical(transfer.client, _client)) {
+      throw const BackendException(UbaaErrorCode.invalidInput);
+    }
+    return _client.bhpanDownloadRevision(
+      fileHandle: fileHandle,
+      rev: rev,
+      destPath: destPath,
+      overwrite: overwrite,
+      transfer: transfer.control,
+    );
+  });
+
+  @override
+  Future<BhpanReceipt> uploadWithPolicy({
+    required String parent,
+    required String path,
+    required String name,
+    required BhpanDupPolicy policy,
+    BhpanTransferTask? transfer,
+  }) => _run(() async {
+    final owned =
+        transfer is LiveBhpanTransferTask && identical(transfer.client, _client)
+        ? transfer.control
+        : BridgeBhpanTransfer();
+    try {
+      final receipt = await _client.bhpanUploadWithPolicy(
+        parent: parent,
+        path: path,
+        name: name,
+        policy: policy,
+        transfer: owned,
+      );
+      return mapBhpanReceipt(receipt);
+    } finally {
+      if (!identical(
+        transfer is LiveBhpanTransferTask ? transfer.control : null,
+        owned,
+      )) {
+        owned.dispose();
+      }
+    }
+  });
+
+  @override
+  Future<BhpanReceipt> restoreWithPolicy(String item, BhpanDupPolicy policy) =>
+      _run(() async {
+        final receipt = await _client.bhpanWrite(
+          request: BridgeBhpanWrite(
+            kind: BridgeBhpanMutationKind.restoreWithPolicy,
+            target: item,
+            policy: policy,
+          ),
+        );
+        return mapBhpanReceipt(receipt);
+      });
+
+  @override
+  Future<BhpanReceipt> restoreRevision(String item, String rev) =>
+      _run(() async {
+        final receipt = await _client.bhpanWrite(
+          request: BridgeBhpanWrite(
+            kind: BridgeBhpanMutationKind.restoreRevision,
+            target: item,
+            rev: rev,
+          ),
+        );
+        return mapBhpanReceipt(receipt);
+      });
 }
 
 BridgeBhpanWrite mapBhpanWrite(BhpanMutation request) => BridgeBhpanWrite(

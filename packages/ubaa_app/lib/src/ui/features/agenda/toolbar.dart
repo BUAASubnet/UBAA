@@ -302,6 +302,36 @@ extension _AgendaToolbar on AgendaViewState {
             ),
           ),
         if (available) statusLine(),
+        if (CloudSyncScope.maybeOf(context) case final cloudSync?)
+          ValueListenableBuilder<CloudSyncSnapshot>(
+            valueListenable: cloudSync,
+            builder: (context, snapshot, _) {
+              if (!snapshot.masterEnabled) return const SizedBox.shrink();
+              final health = summarizeCloudSync(snapshot);
+              if (!health.needsAttention) return const SizedBox.shrink();
+              final msg = health.hasUnverified
+                  ? '当前处于强制 WebVPN 模式，暂无法直连云盘同步'
+                  : health.strayCount > 0 &&
+                        !health.hasOutcomeUnknown &&
+                        !health.hasFailed &&
+                        !health.hasConflict &&
+                        !health.needsVaultUnlock
+                  ? '同步目录中发现 ${health.strayCount} 个无关文件，点击查看'
+                  : '${health.title}，点击前往云端同步处理';
+              return Padding(
+                padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 0),
+                child: CloudSyncWeakBanner(
+                  key: const ValueKey('agenda-cloud-sync-banner'),
+                  icon: health.icon,
+                  warning: true,
+                  message: msg,
+                  onTap: () => unawaited(
+                    CloudSyncScope.openPage(context, service: cloudSync),
+                  ),
+                ),
+              );
+            },
+          ),
         ...notices(),
         const SizedBox(height: 8),
       ],

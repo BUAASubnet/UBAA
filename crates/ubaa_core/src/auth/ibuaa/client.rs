@@ -1,6 +1,9 @@
 //! 直连 i 北航企业配置、原生登录和票据交换。
 
-use std::sync::{Arc, atomic::AtomicU64};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU8, AtomicU64, Ordering},
+};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rand::RngExt as _;
@@ -10,6 +13,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
+    app_service::Surface,
     domain::LoginInput,
     ports::{HttpRequest, HttpResponse, HttpTransport},
     runtime::ClientRuntime,
@@ -29,9 +33,13 @@ const ORIGIN: &str = "https://qywx.buaa.edu.cn";
 const VERSION: &str = "3.5.0.4370";
 const CONFIG_URL: &str = "https://qywx.buaa.edu.cn/wework_admin/client_corp_conf?version=2&platform=windows&app_version=3.5.0.4370&agency=beihang&is_pad=0";
 
+const SURFACE_GUI: u8 = 0;
+const SURFACE_COMMAND: u8 = 1;
+
 pub(super) struct IbuaaNativeClient {
     transport: Arc<dyn HttpTransport>,
     config: OnceCell<Config>,
+    surface: AtomicU8,
 }
 
 struct Config {
@@ -70,7 +78,24 @@ impl IbuaaNativeClient {
         Self {
             transport,
             config: OnceCell::new(),
+            surface: AtomicU8::new(SURFACE_GUI),
         }
+    }
+
+    pub(super) fn set_surface(&self, surface: Surface) {
+        let value = match surface {
+            Surface::Gui => SURFACE_GUI,
+            Surface::Command => SURFACE_COMMAND,
+        };
+        self.surface.store(value, Ordering::Relaxed);
+    }
+
+    pub(super) fn device_name(&self) -> &'static str {
+        let surface = match self.surface.load(Ordering::Relaxed) {
+            SURFACE_COMMAND => Surface::Command,
+            _ => Surface::Gui,
+        };
+        device::default_device_name(surface)
     }
 
     async fn load_config(&self, runtime: &ClientRuntime) -> NativeResult<&Config> {
@@ -86,19 +111,23 @@ impl IbuaaNativeClient {
         &self,
         runtime: &ClientRuntime,
         input: &LoginInput,
+        device_id: Uuid,
     ) -> NativeResult<IbuaaSession> {
+        if device_id.is_nil() {
+            return Err(Invalid);
+        }
         let config = self.load_config(runtime).await?;
         let mut device = Device {
             user_id: 0,
             corp_id: config.corp_id,
-            id: Uuid::new_v4(),
+            id: device_id,
         };
         let response_key = Key::random_nonzero();
         let mut plain = Zeroizing::new(uint(1, device.corp_id));
         append_blob(&mut plain, 2, input.username.trim().as_bytes());
         append_blob(&mut plain, 3, input.password.expose_secret().as_bytes());
         append_blob(&mut plain, 4, response_key.as_bytes());
-        plain.extend(blob(6, device.cli_info()));
+        plain.extend(blob(6, device.cli_info(self.device_name())));
         plain.extend(uint(7, unix_seconds(runtime)?));
         let body = blob(1, rsa_encrypt_chunked(&config.public_key, &plain)?);
         drop(plain);
@@ -155,7 +184,7 @@ impl IbuaaNativeClient {
     ) -> NativeResult<Zeroizing<Vec<u8>>> {
         let device = &ticket.device;
         let plain = [
-            blob(1, device.cli_info()),
+            blob(1, device.cli_info(self.device_name())),
             blob(2, blob(1, "wework")),
             uint(3, unix_seconds(runtime)?),
         ]
@@ -182,7 +211,12 @@ impl IbuaaNativeClient {
         }
         let challenge = rand::rng().random_range(0..32768);
         let id = device.id.to_string();
-        let plain = [blob(1, device.cli_info()), uint(2, challenge), blob(4, &id)].concat();
+        let plain = [
+            blob(1, device.cli_info(self.device_name())),
+            uint(2, challenge),
+            blob(4, &id),
+        ]
+        .concat();
         let mut body = Zeroizing::new(uint(1, device.user_id));
         body.extend(blob(2, aes_encrypt(session_key.as_bytes(), &plain)?));
         append_blob(&mut body, 3, st);

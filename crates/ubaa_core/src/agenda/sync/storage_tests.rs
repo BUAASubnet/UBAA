@@ -30,6 +30,18 @@ fn schema4_pending_rows_keep_receipts_and_identity_when_local_content_is_cleared
         let publication = (step == 2).then_some(1_i64);
         drop(store);
         let db = Connection::open(root.join("agenda").join(format!("{ACCOUNT}.sqlite"))).unwrap();
+        db.execute_batch(
+            "DROP TABLE agenda_sync_cursors;
+            UPDATE agenda_meta SET schema_version=4; PRAGMA user_version=4;",
+        )
+        .unwrap();
+
+        db.execute_batch(
+            "ALTER TABLE agenda_sync_meta DROP COLUMN last_synced_at;
+                ALTER TABLE agenda_sync_meta DROP COLUMN folder_docid;
+                ALTER TABLE agenda_sync_meta DROP COLUMN last_dir_rev;",
+        )
+        .unwrap();
         db.execute("UPDATE agenda_sync_meta SET next_publication=2", [])
             .unwrap();
         db.execute(
@@ -39,6 +51,11 @@ fn schema4_pending_rows_keep_receipts_and_identity_when_local_content_is_cleared
         .unwrap();
 
         let reopened = AgendaStore::open(&root, ACCOUNT).unwrap();
+        assert_eq!(
+            db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            5
+        );
         let pending = reopened.restore_sync_attempt().unwrap().unwrap();
         assert_eq!(pending.snapshot.attempt, Some(attempt));
         assert_eq!(
@@ -150,7 +167,7 @@ fn valid_schema2_upgrade_preserves_actual_rows_and_shared_same_second_sequence()
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 4);
+    assert_eq!(version, 5);
     let sent = first.sync_snapshot().unwrap();
     let second = AgendaStore::open(&root, ACCOUNT).unwrap();
     let mut value = item.content.clone();
@@ -406,4 +423,49 @@ fn purged_item_uuid_cannot_be_recreated_while_its_deletion_summary_exists() {
         Err(crate::cache::CacheError::InvalidInput)
     ));
     assert!(store.get(id).unwrap().is_none());
+}
+
+#[test]
+fn 游标写入失败时日程正文目录和同步时间一同回滚() {
+    use super::transaction::PullProgress;
+    use crate::sync::{FolderCursor, RemoteCursor};
+    let root = root();
+    let store = AgendaStore::open(&root, ACCOUNT).unwrap();
+    let db = Connection::open(root.join("agenda").join(format!("{ACCOUNT}.sqlite"))).unwrap();
+    db.execute_batch("CREATE TRIGGER fail_cursor BEFORE INSERT ON agenda_sync_cursors BEGIN SELECT RAISE(ABORT,'合成写入失败'); END;").unwrap();
+    let peer = super::tests::open();
+    let item = event();
+    let id = item.id;
+    peer.create(item).unwrap();
+    let sent = peer.sync_snapshot().unwrap();
+    let cursor = RemoteCursor {
+        device_id: sent.device_id,
+        publication: 1,
+        docid: "file".into(),
+        rev: "r".into(),
+        sha256: None,
+    };
+    let progress = PullProgress {
+        folder: Some(FolderCursor {
+            docid: "folder".into(),
+            dir_rev: "v".into(),
+        }),
+        cursors: [(sent.device_id, cursor)].into(),
+    };
+    let scope = store.sync_snapshot().unwrap();
+    assert!(
+        store
+            .merge_sync_at(
+                &scope,
+                sent.document(),
+                t("2026-03-01T00:00:00+08:00"),
+                Some(progress)
+            )
+            .is_err()
+    );
+    let reopened = AgendaStore::open(&root, ACCOUNT).unwrap();
+    assert!(reopened.get(id).unwrap().is_none());
+    assert!(reopened.last_synced_at().unwrap().is_none());
+    let (_, _, progress) = reopened.sync_start().unwrap();
+    assert!(progress.folder.is_none() && progress.cursors.is_empty());
 }

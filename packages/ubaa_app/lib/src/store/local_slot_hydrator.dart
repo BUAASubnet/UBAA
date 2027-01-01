@@ -2,10 +2,13 @@ import 'dart:async';
 
 import 'package:ubaa_app/domain.dart'
     show LibBookBookingsPage, ReadMetadata, ReadResult;
+import 'package:ubaa_app/telemetry.dart' show TelemetryOutcome;
 
 import '../bridge/bridge_adapter.dart';
+import '../host/coordinators/telemetry_recorder.dart';
 import 'dynamic_slot_registry.dart';
 import 'home_todo_coordinator.dart';
+import 'resource_diagnostics.dart';
 import 'resource_keys.dart';
 import 'resource_slot.dart';
 import 'resource_store_helpers.dart';
@@ -45,6 +48,7 @@ final class LocalSlotHydrator {
       bool supersedeInFlight,
     })
     loadDynamicSlot,
+    this.telemetry,
   }) : _session = session,
        _now = now,
        _onCoreDataUpdated = onCoreDataUpdated,
@@ -75,6 +79,26 @@ final class LocalSlotHydrator {
     bool supersedeInFlight,
   })
   _loadDynamicSlot;
+  final HostTelemetryRecorder? telemetry;
+
+  void _recordCacheRead(Object key, ResourceSlot<dynamic> slot, Object? data) {
+    final recorder = telemetry;
+    if (recorder == null) return;
+    final stale =
+        data != null &&
+        slot.isCandidateStale(data, _now(), cachedCoreSlotTimestamp(data));
+    recorder.cacheRead(
+      resourceFeature(key),
+      result: HostTelemetryRecorder.classifyCacheRead(data, stale: stale),
+    );
+  }
+
+  void _recordCacheFailure(Object key) {
+    telemetry?.cacheRead(
+      resourceFeature(key),
+      result: TelemetryOutcome.failure,
+    );
+  }
 
   int _lastSeenCacheMutationSeq = 0;
   String? _scheduleImportScope;
@@ -218,8 +242,14 @@ final class LocalSlotHydrator {
         id,
         scopeKey: isImport ? scopeKey ?? selectedScope : null,
       );
+      if (_isCurrent(epoch) && !slot.isDisposed) {
+        _recordCacheRead(id, slot, data);
+      }
       return (id: id, data: data, selectedScope: selectedScope, skipped: false);
     } on Object {
+      if (_isCurrent(epoch) && !slot.isDisposed) {
+        _recordCacheFailure(id);
+      }
       // 本地重读异常不覆盖既有有效视图。
       return (id: id, data: null, selectedScope: selectedScope, skipped: true);
     }
@@ -309,6 +339,7 @@ final class LocalSlotHydrator {
       if (!_isCurrent(epoch) || slot.isDisposed) {
         return false;
       }
+      _recordCacheRead(key, slot, local);
       if (local == null) {
         if (markStaleOnMissing && slot.value.hasData) {
           slot.markStale();
@@ -324,6 +355,9 @@ final class LocalSlotHydrator {
       );
       return true;
     } on Object {
+      if (_isCurrent(epoch) && !slot.isDisposed) {
+        _recordCacheFailure(key);
+      }
       return false;
     }
   }
@@ -413,6 +447,7 @@ final class LocalSlotHydrator {
     try {
       final local = await client.readLocalDynamicSlot(key);
       if (!_isCurrent(epoch) || slot.isDisposed) return;
+      _recordCacheRead(key, slot, local);
       if (local != null && !slot.value.hasData) {
         slot.seedUntyped(
           local,
@@ -421,6 +456,9 @@ final class LocalSlotHydrator {
         );
       }
     } on Object {
+      if (_isCurrent(epoch) && !slot.isDisposed) {
+        _recordCacheFailure(key);
+      }
       // 本地回填失败时继续在线拉取。
     }
   }

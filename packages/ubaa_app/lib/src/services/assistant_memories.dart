@@ -9,9 +9,10 @@ Future<BridgeAiMemories> openAccountMemories({
 
 final class AccountMemories extends ChangeNotifier implements AiMemoryService {
   void notifyChanged() => notifyListeners();
-  AccountMemories(this._withMemories);
+  AccountMemories(this._withMemories, {this.onChanged});
   final Future<T> Function<T>(Future<T> Function(BridgeAiMemories) action)
   _withMemories;
+  final void Function()? onChanged;
 
   @override
   Future<List<AiMemory>> read() => _withMemories(
@@ -28,13 +29,20 @@ final class AccountMemories extends ChangeNotifier implements AiMemoryService {
   );
 
   @override
-  Future<void> save({String? id, required String content}) =>
-      _withMemories((handle) => handle.save(id: id, content: content));
+  Future<void> save({String? id, required String content}) async {
+    await _withMemories((handle) => handle.save(id: id, content: content));
+    onChanged?.call();
+  }
 
   @override
-  Future<void> delete(String id) =>
-      _withMemories((handle) => handle.delete(id: id));
+  Future<void> delete(String id) async {
+    await _withMemories((handle) => handle.delete(id: id));
+    onChanged?.call();
+  }
 
   @override
-  Future<void> clear() => _withMemories((handle) => handle.clear());
+  Future<void> clear() async {
+    await _withMemories((handle) => handle.clear());
+    onChanged?.call();
+  }
 }

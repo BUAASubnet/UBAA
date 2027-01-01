@@ -12,8 +12,33 @@ struct Entry {
     created_at: String,
     modified_at: String,
 }
+/// 同步目录中的每项都有可直接下载或比较的版本。
+pub(crate) struct ListedItem {
+    pub docid: String,
+    pub rev: String,
+    pub name: String,
+    pub kind: BhpanItemKind,
+    pub bytes: Option<i64>,
+    pub modified_at: i64,
+    created_at: i64,
+}
+
+impl From<ListedItem> for parse::Item {
+    fn from(item: ListedItem) -> Self {
+        Self {
+            id: item.docid,
+            rev: Some(item.rev),
+            name: item.name,
+            kind: item.kind,
+            bytes: item.bytes,
+            created: Some(item.created_at),
+            modified: Some(item.modified_at),
+        }
+    }
+}
+
 impl Entry {
-    fn item(&self, kind: BhpanItemKind) -> Result<parse::Item> {
+    fn item(&self, kind: BhpanItemKind) -> Result<ListedItem> {
         if self.id.is_empty() || self.name.is_empty() || self.rev.is_empty() {
             return Err(parse::invalid());
         }
@@ -27,13 +52,14 @@ impl Entry {
                 .map(|time| time.timestamp())
                 .map_err(|_| parse::invalid())
         };
-        Ok(parse::Item {
-            id: self.id.clone(),
+        Ok(ListedItem {
+            docid: self.id.clone(),
+            rev: self.rev.clone(),
             name: self.name.clone(),
             kind,
             bytes,
-            created: Some(timestamp(&self.created_at)?),
-            modified: Some(timestamp(&self.modified_at)?),
+            created_at: timestamp(&self.created_at)?,
+            modified_at: timestamp(&self.modified_at)?,
         })
     }
 }
@@ -87,9 +113,29 @@ impl UbaaClient {
         let authority = self.lock_bhpan().item(parent)?;
         authority.personal()?;
         authority.folder()?;
+        let binding = self.bhpan_binding();
+        let items = self.bhpan_list_complete_docid(&authority.item.id).await?;
+        Ok(self
+            .bhpan_page(
+                (items.into_iter().map(Into::into).collect(), binding),
+                authority.scope,
+                authority.root_kind,
+                Some(&authority.root_id),
+                None,
+                "",
+            )?
+            .items)
+    }
+
+    /// 完整读取同步目录，保留每个对象的非空版本，不签发句柄。
+    pub(crate) async fn bhpan_list_complete_docid(&self, docid: &str) -> Result<Vec<ListedItem>> {
+        self.bhpan_scope()?;
+        if docid.is_empty() {
+            return Err(UbaaError::invalid_input("云盘目录标识不能为空"));
+        }
         let path = format!(
             "{EFAST}/folders/{}/sub_objects?limit=1000",
-            wire::segment(&authority.item.id)
+            wire::segment(docid)
         );
         let binding = self.bhpan_binding();
         let mut marker = None;
@@ -108,21 +154,20 @@ impl UbaaClient {
                     wire::api(&mut rt, &token, HttpMethod::Get, path, None, None, false).await
                 })
                 .await?;
-            self.guard_latest_session_ownership()?;
+            self.guard_bhpan_read_binding(&binding)?;
             let page: Page = parse::json(&bytes)?;
             for (entries, kind) in [
                 (page.dirs, BhpanItemKind::Folder),
                 (page.files, BhpanItemKind::File),
             ] {
                 for entry in entries {
-                    let item = entry.item(kind)?;
                     if let Some(previous) = known.get(&entry.id) {
                         if previous != &(entry, kind) {
                             return Err(parse::invalid());
                         }
                     } else {
+                        items.push(entry.item(kind)?);
                         known.insert(entry.id.clone(), (entry, kind));
-                        items.push(item);
                     }
                 }
             }
@@ -134,15 +179,49 @@ impl UbaaClient {
             }
             marker = Some(page.next_marker);
         }
-        Ok(self
-            .bhpan_page(
-                (items, binding),
-                authority.scope,
-                authority.root_kind,
-                Some(&authority.root_id),
-                None,
-                "",
-            )?
-            .items)
+        Ok(items)
+    }
+}
+
+impl UbaaClient {
+    /// 仅在个人同步目录已按缓存标识重新核对后恢复大文件传输和清理所需的句柄。
+    pub(in crate::facade) async fn bhpan_sync_folder(
+        &self,
+        attr: crate::domain::bhpan::BhpanDirAttribute,
+    ) -> Result<BhpanItem> {
+        let (root, binding) = self.bhpan_personal_bound().await?;
+        let item = parse::Item {
+            id: attr.id,
+            name: attr.name,
+            rev: Some(attr.rev),
+            kind: BhpanItemKind::Folder,
+            bytes: None,
+            created: None,
+            modified: None,
+        };
+        self.bhpan_page(
+            (vec![item], binding),
+            super::BhpanScope::Personal,
+            super::BhpanRootKind::Personal,
+            Some(&root.id),
+            None,
+            "",
+        )?
+        .items
+        .into_iter()
+        .next()
+        .ok_or_else(parse::invalid)
+    }
+
+    pub(in crate::facade) fn bhpan_listed_version(
+        &self,
+        file: &BhpanItem,
+    ) -> Result<crate::domain::bhpan::BhpanFileVersion> {
+        self.bhpan_scope()?;
+        let authority = self.lock_bhpan().item(&file.handle)?;
+        authority.personal()?;
+        let rev = file.rev.clone().ok_or_else(parse::invalid)?;
+        let bytes = file.bytes.ok_or_else(parse::invalid)?;
+        Ok(self.publish_bhpan_version(authority, rev, bytes, file.name.clone()))
     }
 }

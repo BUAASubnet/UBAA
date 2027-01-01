@@ -200,6 +200,7 @@ class BhpanItem {
   final String name;
   final BhpanItemKind kind;
   final BhpanScope scope;
+  final String? rev;
   final PlatformInt64? bytes;
   final PlatformInt64? createdAt;
   final PlatformInt64? modifiedAt;
@@ -209,6 +210,7 @@ class BhpanItem {
     required this.name,
     required this.kind,
     required this.scope,
+    this.rev,
     this.bytes,
     this.createdAt,
     this.modifiedAt,
@@ -220,6 +222,7 @@ class BhpanItem {
       name.hashCode ^
       kind.hashCode ^
       scope.hashCode ^
+      rev.hashCode ^
       bytes.hashCode ^
       createdAt.hashCode ^
       modifiedAt.hashCode;
@@ -233,6 +236,7 @@ class BhpanItem {
           name == other.name &&
           kind == other.kind &&
           scope == other.scope &&
+          rev == other.rev &&
           bytes == other.bytes &&
           createdAt == other.createdAt &&
           modifiedAt == other.modifiedAt;
@@ -280,9 +284,12 @@ class BhpanShare {
   final String handle;
   final String title;
   final BhpanItemKind? itemKind;
+  final String? path;
   final String expiresAt;
+  final String? createdAt;
   final bool passwordRequired;
   final PlatformInt64 limitedTimes;
+  final PlatformInt64? accessedTimes;
   final List<BhpanPermission> permissions;
   final bool canUpdate;
 
@@ -290,9 +297,12 @@ class BhpanShare {
     required this.handle,
     required this.title,
     this.itemKind,
+    this.path,
     required this.expiresAt,
+    this.createdAt,
     required this.passwordRequired,
     required this.limitedTimes,
+    this.accessedTimes,
     required this.permissions,
     required this.canUpdate,
   });
@@ -302,9 +312,12 @@ class BhpanShare {
       handle.hashCode ^
       title.hashCode ^
       itemKind.hashCode ^
+      path.hashCode ^
       expiresAt.hashCode ^
+      createdAt.hashCode ^
       passwordRequired.hashCode ^
       limitedTimes.hashCode ^
+      accessedTimes.hashCode ^
       permissions.hashCode ^
       canUpdate.hashCode;
 
@@ -316,9 +329,12 @@ class BhpanShare {
           handle == other.handle &&
           title == other.title &&
           itemKind == other.itemKind &&
+          path == other.path &&
           expiresAt == other.expiresAt &&
+          createdAt == other.createdAt &&
           passwordRequired == other.passwordRequired &&
           limitedTimes == other.limitedTimes &&
+          accessedTimes == other.accessedTimes &&
           permissions == other.permissions &&
           canUpdate == other.canUpdate;
 }
@@ -345,15 +361,21 @@ class BhpanSize {
   final PlatformInt64 folders;
   final PlatformInt64 files;
   final PlatformInt64 bytes;
+  final PlatformInt64? recycleBytes;
 
   const BhpanSize({
     required this.folders,
     required this.files,
     required this.bytes,
+    this.recycleBytes,
   });
 
   @override
-  int get hashCode => folders.hashCode ^ files.hashCode ^ bytes.hashCode;
+  int get hashCode =>
+      folders.hashCode ^
+      files.hashCode ^
+      bytes.hashCode ^
+      recycleBytes.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -362,7 +384,8 @@ class BhpanSize {
           runtimeType == other.runtimeType &&
           folders == other.folders &&
           files == other.files &&
-          bytes == other.bytes;
+          bytes == other.bytes &&
+          recycleBytes == other.recycleBytes;
 }
 
 enum BhpanTransferPhase {
@@ -1817,6 +1840,92 @@ class ClassSummary {
           chapters == other.chapters;
 }
 
+class ClassroomCourseSession {
+  final int weekday;
+  final int startSection;
+  final int sectionCount;
+  final String name;
+
+  const ClassroomCourseSession({
+    required this.weekday,
+    required this.startSection,
+    required this.sectionCount,
+    required this.name,
+  });
+
+  @override
+  int get hashCode =>
+      weekday.hashCode ^
+      startSection.hashCode ^
+      sectionCount.hashCode ^
+      name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClassroomCourseSession &&
+          runtimeType == other.runtimeType &&
+          weekday == other.weekday &&
+          startSection == other.startSection &&
+          sectionCount == other.sectionCount &&
+          name == other.name;
+}
+
+class ClassroomDetail {
+  final int code;
+  final String message;
+  final String campusName;
+  final String buildingName;
+  final String roomName;
+  final int? capacity;
+  final String weekLabel;
+  final String anchorDate;
+  final List<String> weekdays;
+  final List<ClassroomCourseSession> sessions;
+
+  const ClassroomDetail({
+    required this.code,
+    required this.message,
+    required this.campusName,
+    required this.buildingName,
+    required this.roomName,
+    this.capacity,
+    required this.weekLabel,
+    required this.anchorDate,
+    required this.weekdays,
+    required this.sessions,
+  });
+
+  @override
+  int get hashCode =>
+      code.hashCode ^
+      message.hashCode ^
+      campusName.hashCode ^
+      buildingName.hashCode ^
+      roomName.hashCode ^
+      capacity.hashCode ^
+      weekLabel.hashCode ^
+      anchorDate.hashCode ^
+      weekdays.hashCode ^
+      sessions.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClassroomDetail &&
+          runtimeType == other.runtimeType &&
+          code == other.code &&
+          message == other.message &&
+          campusName == other.campusName &&
+          buildingName == other.buildingName &&
+          roomName == other.roomName &&
+          capacity == other.capacity &&
+          weekLabel == other.weekLabel &&
+          anchorDate == other.anchorDate &&
+          weekdays == other.weekdays &&
+          sessions == other.sessions;
+}
+
 class ClassroomInfo {
   final String id;
   final String floorId;
@@ -2137,9 +2246,12 @@ enum CounterEvent {
   featureLoaded,
   writeCompleted,
   featureOpened,
+  routeFallback,
+  authRecovered,
+  cacheRead,
 }
 
-enum CounterResult { success, empty, failure }
+enum CounterResult { success, empty, failure, partial }
 
 class CourseClass {
   final String courseCode;
@@ -2627,6 +2739,11 @@ enum Feature {
   dormitory,
   repair,
   mail,
+  assistant,
+  agenda,
+  courseHub,
+  appUpdate,
+  widget,
 }
 
 enum FileWriteKind { uploadBhpan, submitSpoc, cloudPrint }
@@ -3212,6 +3329,7 @@ class IhomeAppeal {
   final String publishedAt;
   final List<String> departments;
   final bool isMine;
+  final bool canEvaluate;
   final bool? isFollowed;
   final bool? isSupported;
   final int? followCount;
@@ -3228,6 +3346,7 @@ class IhomeAppeal {
     required this.publishedAt,
     required this.departments,
     required this.isMine,
+    required this.canEvaluate,
     this.isFollowed,
     this.isSupported,
     this.followCount,
@@ -3246,6 +3365,7 @@ class IhomeAppeal {
       publishedAt.hashCode ^
       departments.hashCode ^
       isMine.hashCode ^
+      canEvaluate.hashCode ^
       isFollowed.hashCode ^
       isSupported.hashCode ^
       followCount.hashCode ^
@@ -3266,6 +3386,7 @@ class IhomeAppeal {
           publishedAt == other.publishedAt &&
           departments == other.departments &&
           isMine == other.isMine &&
+          canEvaluate == other.canEvaluate &&
           isFollowed == other.isFollowed &&
           isSupported == other.isSupported &&
           followCount == other.followCount &&
@@ -3278,11 +3399,16 @@ class IhomeAppeal {
 class IhomeCategory {
   final PlatformInt64 id;
   final String name;
+  final String desc;
 
-  const IhomeCategory({required this.id, required this.name});
+  const IhomeCategory({
+    required this.id,
+    required this.name,
+    required this.desc,
+  });
 
   @override
-  int get hashCode => id.hashCode ^ name.hashCode;
+  int get hashCode => id.hashCode ^ name.hashCode ^ desc.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3290,23 +3416,41 @@ class IhomeCategory {
       other is IhomeCategory &&
           runtimeType == other.runtimeType &&
           id == other.id &&
-          name == other.name;
+          name == other.name &&
+          desc == other.desc;
 }
 
 class IhomeConfig {
   final bool supportEnabled;
   final String supportLabel;
+  final String appealTitle;
+  final String appealPrompt;
+  final bool openToUsersEnabled;
+  final bool anonymousEnabled;
+  final String? distributionDepartment;
   final List<IhomeCategory> categories;
 
   const IhomeConfig({
     required this.supportEnabled,
     required this.supportLabel,
+    required this.appealTitle,
+    required this.appealPrompt,
+    required this.openToUsersEnabled,
+    required this.anonymousEnabled,
+    this.distributionDepartment,
     required this.categories,
   });
 
   @override
   int get hashCode =>
-      supportEnabled.hashCode ^ supportLabel.hashCode ^ categories.hashCode;
+      supportEnabled.hashCode ^
+      supportLabel.hashCode ^
+      appealTitle.hashCode ^
+      appealPrompt.hashCode ^
+      openToUsersEnabled.hashCode ^
+      anonymousEnabled.hashCode ^
+      distributionDepartment.hashCode ^
+      categories.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3315,7 +3459,43 @@ class IhomeConfig {
           runtimeType == other.runtimeType &&
           supportEnabled == other.supportEnabled &&
           supportLabel == other.supportLabel &&
+          appealTitle == other.appealTitle &&
+          appealPrompt == other.appealPrompt &&
+          openToUsersEnabled == other.openToUsersEnabled &&
+          anonymousEnabled == other.anonymousEnabled &&
+          distributionDepartment == other.distributionDepartment &&
           categories == other.categories;
+}
+
+class IhomeCreateAppealRequest {
+  final PlatformInt64 categoryId;
+  final String content;
+  final bool publicVisible;
+  final bool anonymous;
+
+  const IhomeCreateAppealRequest({
+    required this.categoryId,
+    required this.content,
+    required this.publicVisible,
+    required this.anonymous,
+  });
+
+  @override
+  int get hashCode =>
+      categoryId.hashCode ^
+      content.hashCode ^
+      publicVisible.hashCode ^
+      anonymous.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is IhomeCreateAppealRequest &&
+          runtimeType == other.runtimeType &&
+          categoryId == other.categoryId &&
+          content == other.content &&
+          publicVisible == other.publicVisible &&
+          anonymous == other.anonymous;
 }
 
 class IhomeEntry {
@@ -3455,6 +3635,27 @@ class IhomePage {
           total == other.total;
 }
 
+class IhomePendingEvaluationDepartment {
+  final String code;
+  final String name;
+
+  const IhomePendingEvaluationDepartment({
+    required this.code,
+    required this.name,
+  });
+
+  @override
+  int get hashCode => code.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is IhomePendingEvaluationDepartment &&
+          runtimeType == other.runtimeType &&
+          code == other.code &&
+          name == other.name;
+}
+
 class IhomeQuery {
   final IhomeScope scope;
   final int page;
@@ -3522,6 +3723,45 @@ class IhomeReply {
 }
 
 enum IhomeScope { public, mine, followed, appraised }
+
+class IhomeSubmitEvaluationRequest {
+  final PlatformInt64 appealId;
+  final String departmentCode;
+  final int speed;
+  final int satisfaction;
+  final int degree;
+  final String content;
+
+  const IhomeSubmitEvaluationRequest({
+    required this.appealId,
+    required this.departmentCode,
+    required this.speed,
+    required this.satisfaction,
+    required this.degree,
+    required this.content,
+  });
+
+  @override
+  int get hashCode =>
+      appealId.hashCode ^
+      departmentCode.hashCode ^
+      speed.hashCode ^
+      satisfaction.hashCode ^
+      degree.hashCode ^
+      content.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is IhomeSubmitEvaluationRequest &&
+          runtimeType == other.runtimeType &&
+          appealId == other.appealId &&
+          departmentCode == other.departmentCode &&
+          speed == other.speed &&
+          satisfaction == other.satisfaction &&
+          degree == other.degree &&
+          content == other.content;
+}
 
 enum InitializationFailure {
   configuration,
@@ -6413,7 +6653,14 @@ class Term {
 
 enum TimingBucket { lt250, lt500, lt1000, lt2000, lt5000, lt10000, ge10000 }
 
-enum TimingMetric { coldStart, firstContent, auth, featureLoad }
+enum TimingMetric {
+  coldStart,
+  firstContent,
+  auth,
+  featureLoad,
+  writeCommit,
+  assistantTurn,
+}
 
 class TodayClass {
   final String bizName;

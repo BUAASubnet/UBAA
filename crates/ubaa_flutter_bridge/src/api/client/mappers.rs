@@ -24,17 +24,6 @@ impl fmt::Debug for BridgeError {
 
 impl fmt::Display for BridgeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.code == BridgeErrorCode::BusinessRejected
-            && self
-                .diagnostic_json
-                .as_deref()
-                .and_then(ubaa_core::facade::ErrorDiagnostic::from_json)
-                .is_some_and(|diagnostic| {
-                    diagnostic.reason.as_deref() == Some("library_renew_rejected_with_message")
-                })
-        {
-            return formatter.write_str("学校未接受本次续借，请刷新后查看借阅记录");
-        }
         self.message.fmt(formatter)
     }
 }
@@ -238,6 +227,8 @@ pub(crate) fn map_route(resolution: RouteResolution) -> BridgeRouteDecision {
         network: resolution.diagnostic.network,
         initial_route: resolution.diagnostic.initial_route,
         used_fallback: resolution.diagnostic.used_fallback,
+        switched_fallback: resolution.switched_fallback,
+        auth_recovered: resolution.auth_recovered,
     }
 }
 pub(crate) fn masked_profile(value: &ubaa_core::facade::CachedMaskedProfile) -> UserProfile {

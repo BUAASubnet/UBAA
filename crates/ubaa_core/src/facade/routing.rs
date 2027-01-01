@@ -39,13 +39,18 @@ macro_rules! read_with_fallback {
         let selection = $resolution;
         let mut $resolution = selection.resolution;
         let initial_resolution = $resolution;
+        let mut auth_recovered = false;
         let allow_fallback = $allow_fallback && selection.allow_webvpn_fallback;
         let fast_connect = allow_fallback && selection.use_fast_connect;
 
         let network = $client.network_control();
-        let (result, obs) =
-            Box::pin($client.read_with_reauth($resolution.mode, fast_connect, || async { $read }))
-                .await;
+        let (result, obs) = Box::pin($client.read_with_reauth(
+            $resolution.mode,
+            fast_connect,
+            &mut auth_recovered,
+            || async { $read },
+        ))
+        .await;
 
         if $resolution.mode == crate::domain::ConnectionMode::WebVpn {
             $client.observe_webvpn_read_obs(
@@ -67,7 +72,7 @@ macro_rules! read_with_fallback {
             error
         };
 
-        let (resolution, result) = if !allow_fallback {
+        let (mut resolution, result) = if !allow_fallback {
             ($resolution, result)
         } else {
             match Box::pin(network.run_read(initial_resolution.mode, false, async {
@@ -78,14 +83,13 @@ macro_rules! read_with_fallback {
             .await
             {
                 Ok(Some(fallback_domain)) => {
-                    $resolution.mode = crate::domain::ConnectionMode::WebVpn;
-                    $resolution.diagnostic.mode = $resolution.mode;
-                    $resolution.diagnostic.used_fallback = true;
-                    let (fallback_result, vpn_obs) =
-                        Box::pin(
-                            $client.read_with_reauth($resolution.mode, false, || async { $read }),
-                        )
-                        .await;
+                    let (fallback_result, vpn_obs) = Box::pin($client.read_with_reauth(
+                        $resolution.mode,
+                        false,
+                        &mut auth_recovered,
+                        || async { $read },
+                    ))
+                    .await;
                     $client.observe_webvpn_read_obs(
                         selection.target,
                         Some(fallback_domain.as_str()),
@@ -104,14 +108,12 @@ macro_rules! read_with_fallback {
                     if result.is_ok() {
                         (initial_resolution, result)
                     } else {
-                        $resolution.mode = crate::domain::ConnectionMode::WebVpn;
-                        $resolution.diagnostic.mode = $resolution.mode;
-                        $resolution.diagnostic.used_fallback = true;
                         ($resolution, Err(finish_fallback_error(error)))
                     }
                 }
             }
         };
+        resolution.auth_recovered |= auth_recovered;
         (
             resolution,
             result.map_err(crate::error::UbaaError::for_facade),
@@ -127,6 +129,7 @@ impl UbaaClient {
         &self,
         mode: ConnectionMode,
         fast_connect: bool,
+        auth_recovered: &mut bool,
         read: impl Fn() -> F,
     ) -> (Result<T>, crate::transport::context::TaskNetworkObservation) {
         let network = self.network_control();
@@ -163,7 +166,10 @@ impl UbaaClient {
             Ok(_) if first_error.is_replaced_session() && !state.expired(generation) => {
                 (Err(first_error), obs)
             }
-            Ok(_) => attempt().await,
+            Ok(outcome) => {
+                *auth_recovered |= matches!(outcome, ReauthOutcome::Refreshed { .. });
+                attempt().await
+            }
             Err(error) if error.permits_primary_reauth() => {
                 (Err(first_error.with_primary_reauth_exhausted()), obs)
             }
@@ -220,11 +226,17 @@ impl UbaaClient {
                 return Ok(None);
             }
         }
-        self.prepare_webvpn_fallback(Some(domain)).await?;
+        self.prepare_webvpn_fallback(resolution, Some(domain))
+            .await?;
         Ok(Some(domain.to_owned()))
     }
 
-    pub(super) async fn prepare_webvpn_fallback(&self, domain: Option<&str>) -> Result<()> {
+    pub(super) async fn prepare_webvpn_fallback(
+        &self,
+        resolution: &mut RouteResolution,
+        domain: Option<&str>,
+    ) -> Result<()> {
+        resolution.switch_to_webvpn();
         self.guard_latest_session_ownership()?;
         let mode = ConnectionMode::WebVpn;
         let observed = self.auth_tree.l1_gate(mode).current_gen();
@@ -236,6 +248,7 @@ impl UbaaClient {
             }
         }
         let recovery = self.try_l1_reauth_for_read(mode, observed).await;
+        resolution.auth_recovered |= matches!(recovery, Ok(ReauthOutcome::Refreshed { .. }));
         self.guard_latest_session_ownership()?;
         let verified = if self.webvpn_state.has_local_session() {
             Box::pin(self.ensure_route_owner(mode)).await

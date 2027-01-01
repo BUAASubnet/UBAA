@@ -182,6 +182,7 @@ async function setupLeastPrivilegeRoles(): Promise<void> {
     REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ubaa_grafana;
     GRANT USAGE ON SCHEMA public TO ubaa_grafana;
     GRANT SELECT ON active_days, counter_days, timing_days, error_days,
+                    active_daily, active_monthly, counter_daily, error_daily, timing_daily,
                     minute_counts, batches, erased_installs, job_state
       TO ubaa_grafana;
 
@@ -228,8 +229,15 @@ async function seedDashboardData(): Promise<void> {
     VALUES
       ('2026-11-01', 'dev-01', '2.0.0+2010', 'app_started', 'app', 'none', 'success', 'android', 'github', 3),
       ('2026-11-01', 'dev-01', '2.0.0+2010', 'auth_succeeded', 'auth', 'direct', 'success', 'android', 'github', 2),
+      ('2026-11-01', 'dev-01', '2.0.0+2010', 'auth_recovered', 'auth', 'direct', 'success', 'android', 'github', 2),
+      ('2026-11-01', 'dev-01', '2.0.0+2010', 'auth_recovered', 'auth', 'webvpn', 'failure', 'android', 'github', 1),
       ('2026-11-01', 'dev-01', '2.0.0+2010', 'feature_opened', 'repair', 'none', 'success', 'android', 'github', 5),
       ('2026-11-01', 'dev-01', '2.0.0+2010', 'feature_loaded', 'repair', 'webvpn', 'success', 'android', 'github', 4),
+      ('2026-11-01', 'dev-01', '2.0.0+2010', 'feature_loaded', 'course_hub', 'direct', 'partial', 'android', 'github', 3),
+      ('2026-11-01', 'dev-01', '2.0.0+2010', 'route_fallback', 'schedule', 'webvpn', 'success', 'android', 'github', 3),
+      ('2026-11-01', 'dev-01', '2.0.0+2010', 'route_fallback', 'schedule', 'webvpn', 'failure', 'android', 'github', 1),
+      ('2026-11-01', 'dev-01', '2.0.0+2010', 'cache_read', 'agenda', 'none', 'success', 'android', 'github', 5),
+      ('2026-11-01', 'dev-01', '2.0.0+2010', 'cache_read', 'agenda', 'none', 'partial', 'android', 'github', 2),
       ('2026-11-01', 'dev-01', '2.0.0+2010', 'route_resolved', 'repair', 'webvpn', 'success', 'android', 'github', 3),
       ('2026-11-01', 'dev-01', '2.0.0+2010', 'route_resolved', 'repair', 'direct', 'success', 'android', 'github', 1),
       ('2026-11-01', 'dev-01', '2.0.0+2010', 'route_resolved', 'repair', 'none', 'success', 'android', 'github', 4),
@@ -244,9 +252,31 @@ async function seedDashboardData(): Promise<void> {
       ('2026-11-01', 'dev-01', '2.0.0+2010', 'cold_start', 'app', 'none', 'lt_500', 'android', 'github', 2),
       ('2026-11-01', 'dev-01', '2.0.0+2010', 'first_content', 'app', 'none', 'lt_1000', 'android', 'github', 3),
       ('2026-11-01', 'dev-01', '2.0.0+2010', 'auth', 'auth', 'direct', 'lt_2000', 'android', 'github', 2),
+      ('2026-11-01', 'dev-01', '2.0.0+2010', 'write_commit', 'cgyy', 'webvpn', 'lt_1000', 'android', 'github', 2),
+      ('2026-11-01', 'dev-01', '2.0.0+2010', 'assistant_turn', 'assistant', 'none', 'lt_2000', 'android', 'github', 4),
       ('2026-11-01', 'dev-01', '2.0.0+2010', 'feature_load', 'repair', 'webvpn', 'lt_500', 'android', 'github', 2),
       ('2026-11-01', 'dev-01', '2.0.0+2010', 'feature_load', 'repair', 'webvpn', 'lt_1000', 'android', 'github', 2),
       ('2026-11-01', 'dev-02', '2.0.0+2010', 'feature_load', 'repair', 'direct', 'ge_10000', 'ios', 'app_store', 1);
+
+    INSERT INTO active_daily (day, dimension, value, users, devices) VALUES
+      ('2026-11-01', 'all', '', 11, 16),
+      ('2026-11-02', 'all', '', 1, 1);
+    INSERT INTO active_monthly (month, dimension, value, users, devices) VALUES
+      ('2026-11', 'all', '', 12, 17);
+    INSERT INTO counter_daily (day, app_version, event, feature, route, result, count, devices) VALUES
+      ('2026-11-01', '2.0.0+2010', 'feature_loaded', 'course_hub', 'direct', 'partial', 3, 1),
+      ('2026-11-01', '2.0.0+2010', 'route_fallback', 'schedule', 'webvpn', 'success', 3, 1),
+      ('2026-11-01', '2.0.0+2010', 'auth_recovered', 'auth', 'direct', 'success', 2, 1),
+      ('2026-11-01', '2.0.0+2010', 'cache_read', 'agenda', 'none', 'partial', 2, 1);
+    INSERT INTO error_daily
+      (day, app_version, event, feature, route, error_code, error_kind, retryable, source, count, devices)
+    VALUES
+      ('2026-11-01', '2.0.0+2010', 'feature_failed', 'course_hub', 'direct', 'timeout', 'network', 1, '', 2, 1),
+      ('2026-11-01', '2.0.0+2010', 'crash', 'app', 'none', 'StateError', 'internal', 0, '', 1, 1);
+    INSERT INTO timing_daily (day, app_version, metric, feature, route, bucket, count, devices) VALUES
+      ('2026-11-01', '2.0.0+2010', 'feature_load', 'repair', 'webvpn', 'lt_500', 2, 1),
+      ('2026-11-01', '2.0.0+2010', 'write_commit', 'cgyy', 'webvpn', 'lt_1000', 2, 1),
+      ('2026-11-01', '2.0.0+2010', 'assistant_turn', 'assistant', 'none', 'lt_2000', 4, 1);
 
     INSERT INTO error_days
       (day, install_id, app_version, event, feature, route, error_code, error_kind, retryable, source, platform, channel, count)
@@ -340,6 +370,11 @@ it("ubaa_diagnostics 最小权限角色可执行诊断看板全部查询且拒�
       "minute_counts",
       "timing_days",
       "job_state",
+      "active_daily",
+      "active_monthly",
+      "counter_daily",
+      "error_daily",
+      "timing_daily",
     ]) {
       await expect(
         client.query(`SELECT * FROM ${table} LIMIT 1`),
@@ -426,6 +461,85 @@ it("公开看板正确执行 SemVer 排序、中文年级、repair 映射与查�
 
   const publicSqlText = publicSqlEntries.map((item) => item.rawSql).join(" ");
   expect(publicSqlText).not.toContain("error_samples");
+});
+
+it("公开看板正确读取预聚合表、可靠性指标、partial 与新耗时分布", async () => {
+  const fbRate = await pool.query<{ 回退成功率: number }>(
+    panelSql(publicPanels, "回退成功率"),
+  );
+  expect(fbRate.rows[0]["回退成功率"]).toBeCloseTo(0.75);
+
+  const authRecovered = await pool.query<{ 恢复次数: string }>(
+    panelSql(publicPanels, "静默认证恢复次数"),
+  );
+  expect(Number(authRecovered.rows[0]["恢复次数"])).toBe(2);
+
+  const cachePie = await pool.query<{ 结果: string; 次数: number }>(
+    panelSql(publicPanels, "缓存命中与过期降级分布"),
+  );
+  expect(cachePie.rows).toEqual([
+    { 结果: "缓存命中", 次数: 5 },
+    { 结果: "过期降级", 次数: 2 },
+  ]);
+
+  const startupPerf = await pool.query<Record<string, unknown>>(
+    panelSql(publicPanels, "启动、首屏与登录耗时分布"),
+  );
+  expect(
+    startupPerf.rows.find((r) => r["耗时"] === "0.25–0.5s")?.["冷启动"],
+  ).toBe(1);
+  expect(
+    startupPerf.rows.find((r) => r["耗时"] === "0.5–1s")?.["首屏内容"],
+  ).toBe(1);
+  expect(startupPerf.rows.find((r) => r["耗时"] === "1–2s")?.["登录"]).toBe(1);
+
+  const bizPerf = await pool.query<Record<string, unknown>>(
+    panelSql(publicPanels, "业务写入与助手耗时分布"),
+  );
+  expect(bizPerf.rows.find((r) => r["耗时"] === "0.5–1s")?.["写入提交"]).toBe(
+    1,
+  );
+  expect(bizPerf.rows.find((r) => r["耗时"] === "1–2s")?.["校园助手响应"]).toBe(
+    1,
+  );
+
+  const longMonthly = await pool.query<{
+    月份: string;
+    月活用户: number;
+    月活设备: number;
+  }>(panelSql(publicPanels, "月度活跃趋势（预聚合）"));
+  expect(longMonthly.rows).toEqual([
+    { 月份: "2026-11", 月活用户: 12, 月活设备: 17 },
+  ]);
+
+  const longCounters = await pool.query<Record<string, unknown>>(
+    panelSql(publicPanels, "长期事件汇总（预聚合）"),
+  );
+  expect(Number(longCounters.rows[0]["部分成功"])).toBe(3);
+  expect(Number(longCounters.rows[0]["线路回退"])).toBe(3);
+  expect(Number(longCounters.rows[0]["认证恢复"])).toBe(2);
+  expect(Number(longCounters.rows[0]["缓存读取"])).toBe(2);
+
+  const longErrTiming = await pool.query<Record<string, unknown>>(
+    panelSql(publicPanels, "长期错误与耗时汇总（预聚合）"),
+  );
+  expect(Number(longErrTiming.rows[0]["错误"])).toBe(3);
+  expect(Number(longErrTiming.rows[0]["崩溃"])).toBe(1);
+  expect(Number(longErrTiming.rows[0]["写入样本"])).toBe(2);
+  expect(Number(longErrTiming.rows[0]["助手样本"])).toBe(4);
+});
+
+it("维护看板用户可见报错面板不受事件 All 默认排除影响", async () => {
+  const uiShown = await pool.query<{ 用户可见报错: string }>(
+    panelSql(diagnosticsPanels, "用户可见报错"),
+  );
+  expect(Number(uiShown.rows[0]["用户可见报错"])).toBe(7);
+
+  const uiTop = await pool.query<{ 功能: string; 曝光次数: number }>(
+    panelSql(diagnosticsPanels, "用户可见报错高频排行"),
+  );
+  expect(uiTop.rows).toHaveLength(1);
+  expect(uiTop.rows[0]).toMatchObject({ 功能: "场馆预约", 曝光次数: 7 });
 });
 
 it("维护看板支持 $__all/单值/多值筛选、文件归并及全部 11 项安全诊断样本字段", async () => {
@@ -604,6 +718,7 @@ it("功能综合明细仅取主动打开计热度、排除健康云加载率与 
     ('2025-03-03','a','2.0.1','feature_opened','schedule','none','success','linux','github',1),
     ('2025-03-03','b','2.0.0','feature_loaded','schedule','direct','failure','linux','github',6),
     ('2025-03-03','b','2.0.0','feature_loaded','schedule','direct','empty','linux','github',2),
+    ('2025-03-03','b','2.0.0','feature_loaded','schedule','direct','partial','linux','github',2),
     ('2025-03-03','c','2.0.0','feature_opened','repair','none','success','android','github',5),
     ('2025-03-03','c','2.0.0','feature_loaded','repair','webvpn','success','android','github',4),
     ('2025-03-03','c','2.0.0','route_resolved','repair','webvpn','success','android','github',3),
@@ -629,7 +744,8 @@ it("功能综合明细仅取主动打开计热度、排除健康云加载率与 
     功能: "课表",
     使用设备: 1,
     打开次数: 4,
-    加载成功率: 0.25,
+    加载成功率: 0.4,
+    部分成功: 2,
     失败次数: 6,
   });
   expect(rows[2]).toMatchObject({
@@ -637,6 +753,7 @@ it("功能综合明细仅取主动打开计热度、排除健康云加载率与 
     使用设备: 1,
     打开次数: 2,
     加载成功率: null,
+    部分成功: null,
     失败次数: null,
   });
 });
@@ -737,4 +854,122 @@ it("一周使用热力按各星期实际出现天数计算无偏日均", async (
   expect(rows[0]["14"]).toBe(2);
   expect(rows[1]["09"]).toBe(10);
   expect(rows[2]["09"]).toBe(0);
+});
+
+it("全失败场景下所有比率返回 0% 且不隐藏失败次数", async () => {
+  const day = "2025-04-01";
+  const start = Date.parse(`${day}T00:00:00+08:00`);
+  const end = start + 86399999;
+  await pool.query(
+    `INSERT INTO counter_days
+       (day, install_id, app_version, event, feature, route, result, platform, channel, count)
+     VALUES
+       ($1, 'fail-dev', '2.0.0', 'feature_loaded', 'schedule', 'direct', 'failure', 'android', 'github', 5),
+       ($1, 'fail-dev', '2.0.0', 'route_fallback', 'schedule', 'webvpn', 'failure', 'android', 'github', 3),
+       ($1, 'fail-dev', '2.0.0', 'write_completed', 'cgyy', 'webvpn', 'failure', 'android', 'github', 4)`,
+    [day],
+  );
+  await pool.query(
+    `INSERT INTO error_days
+       (day, install_id, app_version, event, feature, route, error_code, error_kind, retryable, source, platform, channel, count)
+     VALUES
+       ($1, 'fail-dev', '2.0.0', 'auth_failed', 'auth', 'direct', 'auth_denied', 'authentication', 0, '', 'android', 'github', 2)`,
+    [day],
+  );
+
+  const loadRate = await pool.query<{ 成功率: number | null }>(
+    panelSql(publicPanels, "加载成功率", "all", start, end),
+  );
+  expect(loadRate.rows[0]["成功率"]).toBe(0);
+
+  const loginRate = await pool.query<{ 登录成功率: number | null }>(
+    panelSql(publicPanels, "登录成功率", "all", start, end),
+  );
+  expect(loginRate.rows[0]["登录成功率"]).toBe(0);
+
+  const fbRate = await pool.query<{ 回退成功率: number | null }>(
+    panelSql(publicPanels, "回退成功率", "all", start, end),
+  );
+  expect(fbRate.rows[0]["回退成功率"]).toBe(0);
+
+  const featDetail = await pool.query<Record<string, unknown>>(
+    panelSql(publicPanels, "功能综合明细", "all", start, end),
+  );
+  expect(featDetail.rows.find((r) => r["功能"] === "课表")).toMatchObject({
+    加载成功率: 0,
+    部分成功: 0,
+    失败次数: 5,
+  });
+
+  const writeRate = await pool.query<{ 写入成功率: number | null }>(
+    panelSql(diagnosticsPanels, "写入成功率", "all", start, end),
+  );
+  expect(writeRate.rows[0]["写入成功率"]).toBe(0);
+
+  const writeTable = await pool.query<Record<string, unknown>>(
+    panelSql(diagnosticsPanels, "功能写入结果与成功率", "all", start, end),
+  );
+  expect(writeTable.rows.find((r) => r["功能"] === "场馆预约")).toMatchObject({
+    成功: 0,
+    失败: 4,
+    成功率: 0,
+  });
+});
+
+it("全直连场景下 WebVPN 占比返回 0% 而非 NULL", async () => {
+  const day = "2025-04-02";
+  const start = Date.parse(`${day}T00:00:00+08:00`);
+  const end = start + 86399999;
+  await pool.query(
+    `INSERT INTO counter_days
+       (day, install_id, app_version, event, feature, route, result, platform, channel, count)
+     VALUES
+       ($1, 'direct-dev', '2.0.0', 'route_resolved', 'grades', 'direct', 'success', 'android', 'github', 6)`,
+    [day],
+  );
+
+  const featDetail = await pool.query<Record<string, unknown>>(
+    panelSql(publicPanels, "功能综合明细", "all", start, end),
+  );
+  expect(featDetail.rows.find((r) => r["功能"] === "成绩")).toMatchObject({
+    "经 WebVPN": 0,
+  });
+
+  const routeBar = await pool.query<{ 线路: string; 占比: number }>(
+    panelSql(publicPanels, "访问线路", "all", start, end),
+  );
+  expect(routeBar.rows).toEqual([{ 线路: "直连", 占比: 1 }]);
+});
+
+it("零登录样本场景下登录成功率返回 NULL 而非 100%", async () => {
+  const day = "2025-04-03";
+  const start = Date.parse(`${day}T00:00:00+08:00`);
+  const end = start + 86399999;
+  await pool.query(
+    `INSERT INTO counter_days
+       (day, install_id, app_version, event, feature, route, result, platform, channel, count)
+     VALUES
+       ($1, 'noauth-dev', '2.0.0', 'app_started', 'app', 'none', 'success', 'android', 'github', 1)`,
+    [day],
+  );
+
+  const loginRate = await pool.query<{ 登录成功率: number | null }>(
+    panelSql(publicPanels, "登录成功率", "all", start, end),
+  );
+  expect(loginRate.rows[0]["登录成功率"]).toBeNull();
+
+  const loadRate = await pool.query<{ 成功率: number | null }>(
+    panelSql(publicPanels, "加载成功率", "all", start, end),
+  );
+  expect(loadRate.rows[0]["成功率"]).toBeNull();
+
+  const fbRate = await pool.query<{ 回退成功率: number | null }>(
+    panelSql(publicPanels, "回退成功率", "all", start, end),
+  );
+  expect(fbRate.rows[0]["回退成功率"]).toBeNull();
+
+  const writeRate = await pool.query<{ 写入成功率: number | null }>(
+    panelSql(diagnosticsPanels, "写入成功率", "all", start, end),
+  );
+  expect(writeRate.rows[0]["写入成功率"]).toBeNull();
 });

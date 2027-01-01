@@ -11,7 +11,7 @@ fn 文件管理与回收站使用逐操作来源字段() {
     1=>(BhpanWriteIntent::Rename {item:target.handle,name:"new".into()},"/api/efast/v1/dir/rename",json!({"docid":"gns://fixture/target","name":"new","ondup":1}),b"".as_slice()),
     2=>(BhpanWriteIntent::Move {item:target.handle,destination:destination.handle},"/api/efast/v1/dir/move",json!({"docid":"gns://fixture/target","destparent":"gns://fixture/destination","ondup":1}),br#"{"docid":"gns://fixture/moved"}"#),
     3=>(BhpanWriteIntent::Copy {item:target.handle,destination:destination.handle},"/api/efast/v1/dir/copy",json!({"docid":"gns://fixture/target","destparent":"gns://fixture/destination","ondup":1}),br#"{"docid":"gns://fixture/copied"}"#),
-    4=>(BhpanWriteIntent::Recycle {item:target.handle},"/api/efast/v1/file/delete",json!({"docid":"gns://fixture/target"}),b""),
+    4=>(BhpanWriteIntent::Recycle {item:target.handle},"/api/efast/v1/dir/delete",json!({"docid":"gns://fixture/target"}),b""),
     5=>(BhpanWriteIntent::Restore {item:target.handle},"/api/efast/v1/recycle/restore",json!({"docid":"gns://fixture/target","ondup":1}),br#"{"docid":"gns://fixture/restored"}"#),
     _=>(BhpanWriteIntent::DeleteForever {item:target.handle},"/api/efast/v1/recycle/delete",json!({"docid":"gns://fixture/target"}),b""),
    };

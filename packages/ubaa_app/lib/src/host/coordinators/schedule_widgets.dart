@@ -106,6 +106,7 @@ final class ScheduleWidgetCoordinator {
             ? parseWidgetLaunch(raw, owner: legacyOwner)
             : null);
     if (target == null) return;
+    _auth.store.telemetry?.opened('widget');
     bool current() => _active;
     await shell.openWidget(
       target,
@@ -164,9 +165,22 @@ final class ScheduleWidgetCoordinator {
         do {
           _pendingPublish = false;
           if (!_active) return;
+          final watch = Stopwatch()..start();
           try {
-            await _publishOnce(gateway, _auth.account.id);
-          } on Object {
+            final published = await _publishOnce(gateway, _auth.account.id);
+            if (_active && published) {
+              _auth.store.telemetry?.read('widget', watch.elapsed, data: true);
+            }
+          } on Object catch (error, stack) {
+            if (_active) {
+              _auth.store.telemetry?.read(
+                'widget',
+                watch.elapsed,
+                error: UbaaErrorMapper.fromObject(error),
+                cause: error,
+                stack: stack,
+              );
+            }
             // 单次读取或发布失败后继续处理已经到达的变更。
           }
         } while (_pendingPublish && !_isDisposed());
@@ -176,10 +190,10 @@ final class ScheduleWidgetCoordinator {
     }());
   }
 
-  Future<void> _publishOnce(ScheduleWidgetGateway gateway, String owner) async {
+  Future<bool> _publishOnce(ScheduleWidgetGateway gateway, String owner) async {
     bool current() => _active;
     final scope = await gateway.begin(owner);
-    if (!current()) return;
+    if (!current()) return false;
     final client = _auth.client;
     final agendaTerm = _auth.store.activeTermCode ?? '';
     final agenda = _auth.agendaBackend;
@@ -246,8 +260,9 @@ final class ScheduleWidgetCoordinator {
       owner: owner,
       isCurrent: current,
     );
-    if (!current()) return;
+    if (!current()) return false;
     await gateway.publish(scope, snapshot);
+    return current();
   }
 
   ReadResult<T>? _withOwner<T>(ReadResult<T>? res, String owner) {

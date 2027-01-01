@@ -3,8 +3,8 @@ use crate::api::client::{BridgeClient, BridgeError};
 use crate::api::mirrors::{
     BykcChosenCourse, BykcCourse, BykcCourseCatalogPage, BykcCourseFullDetail, BykcCourseImage,
     BykcStatistics, BykcUserProfile, CampusArea, CgyyDayInfo, CgyyOrder, CgyyOrdersPage,
-    CgyyPurposeTypes, CgyyVenueSite, ConnectionMode, ExamArrangement, GradeData, GradeOverview,
-    JudgeAssignmentDetail, JudgeAssignmentKey, LibBookArea, LibBookAreaSchedule,
+    CgyyPurposeTypes, CgyyVenueSite, ClassroomDetail, ConnectionMode, ExamArrangement, GradeData,
+    GradeOverview, JudgeAssignmentDetail, JudgeAssignmentKey, LibBookArea, LibBookAreaSchedule,
     LibBookBookingsPage, LibBookLibrary, LibBookSeat, LibraryLoans, SigninAttendanceCourses,
     SigninClass, SigninCourseAttendance, SigninQr, SpocAssignmentDetail, Term, UserProfile, Week,
     WeeklySchedule, YgdkOverview, YgdkRecordsPage,
@@ -264,6 +264,21 @@ impl BridgeClient {
                     meta,
                 )
             })
+    }
+
+    pub async fn classroom_detail(
+        &self,
+        campus: i32,
+        floor_id: String,
+        room_id: String,
+        date: String,
+    ) -> Result<(ClassroomDetail, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::Classroom), || {
+                client.classroom_detail(campus, &floor_id, &room_id, &date)
+            })
+            .await
     }
 
     pub async fn signin_today(

@@ -7,7 +7,7 @@ abstract interface class AppServiceBackend {
   Future<AppServiceView> agreeAppService();
   Future<AppServiceView> setAppServiceTelemetry(bool enabled);
   Future<AppServiceEraseOutcome> eraseAppService();
-  Future<void> uploadAppService({required bool force});
+  Future<AppServiceEraseOutcome> uploadAppService({required bool force});
   Future<void> recordAppService(TelemetryRecord record);
 }
 

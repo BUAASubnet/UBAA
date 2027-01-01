@@ -18,7 +18,7 @@ use std::{
     io::{self, BufRead, Write},
     path::PathBuf,
     sync::{Arc, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use ubaa_core::facade::app_service::ConfirmedAccount;
 
@@ -160,7 +160,7 @@ pub(super) async fn run_once<F: Future<Output = Init>>(
     control: CommandControl,
     streams: Streams,
     open: impl FnOnce(Option<PathBuf>) -> F,
-    confirmed: &mut Option<ConfirmedAccount>,
+    telemetry: Option<&mut app_service::CommandTelemetry>,
 ) -> Result<(i32, Option<PathBuf>), ()> {
     let Parsed { json, root, action } = parsed;
     let Streams {
@@ -195,9 +195,12 @@ pub(super) async fn run_once<F: Future<Output = Init>>(
         }
         Action::Invalid(op, error) => (op, Err(error)),
         Action::Operation(spec, args) => {
+            let started = Instant::now();
             let prepare = async {
-                let (data, reader) = input::prepare(spec, args, input, terminal, &stderr).await?;
+                let (data, reader, passphrase) =
+                    input::prepare(spec, args, input, terminal, &stderr).await?;
                 let mut ctx = open(root.clone()).await?;
+                ctx.passphrase = passphrase.map(Arc::new);
                 if interactive && spec.id == "auth.login" {
                     ctx.login_prompt =
                         Some(Arc::new(std::sync::Mutex::new(Some(input::LoginPrompt {
@@ -217,15 +220,18 @@ pub(super) async fn run_once<F: Future<Output = Init>>(
                 Ok(Err(e)) => Err(e),
                 Err(reason) => Err(reason.into()),
             };
-            if result.as_ref().is_ok_and(|r| r.partial_error.is_none())
-                && matches!(spec.kind, OpKind::Auth | OpKind::SchoolWrite)
-                && let Some(session) = delivery.get()
-                && let (Some(guard), Some(owner)) = (session.guard(), session.username())
-            {
-                *confirmed = Some(ConfirmedAccount::from_bound_account(
-                    guard,
-                    owner.to_owned(),
-                ));
+            if let Some(telemetry) = telemetry {
+                telemetry.events = app_service::operation_events(spec, &result, started.elapsed());
+                if result.as_ref().is_ok_and(|r| r.partial_error.is_none())
+                    && matches!(spec.kind, OpKind::Auth | OpKind::SchoolWrite)
+                    && let Some(session) = delivery.get()
+                    && let (Some(guard), Some(owner)) = (session.guard(), session.username())
+                {
+                    telemetry.account = Some(ConfirmedAccount::from_bound_account(
+                        guard,
+                        owner.to_owned(),
+                    ));
+                }
             }
             (spec.id, result)
         }
@@ -253,7 +259,7 @@ pub async fn run_with<F: Future<Output = Init>>(
     streams: Streams,
     open: impl FnOnce(Option<PathBuf>) -> F,
 ) -> i32 {
-    run_once(parse(words), control, streams, open, &mut None)
+    run_once(parse(words), control, streams, open, None)
         .await
         .map_or(7, |(code, _)| code)
 }
@@ -262,20 +268,15 @@ pub async fn run_with<F: Future<Output = Init>>(
 pub async fn run_desktop(words: Vec<OsString>, control: CommandControl, streams: Streams) -> i32 {
     let parsed = parse(words);
     let Action::Operation(spec, _) = &parsed.action else {
-        return run_once(
-            parsed,
-            control,
-            streams,
-            |_| async { unreachable!() },
-            &mut None,
-        )
-        .await
-        .map_or(7, |(code, _)| code);
+        return run_once(parsed, control, streams, |_| async { unreachable!() }, None)
+            .await
+            .map_or(7, |(code, _)| code);
     };
     let local = !spec.kind.is_open_world();
+    let offline_status = spec.id == "sync.status";
     let execution = control.clone();
     let mut command = tokio::spawn(async move {
-        let mut confirmed = None;
+        let mut telemetry = app_service::CommandTelemetry::default();
         let gate = execution.clone();
         let result = run_once(
             parsed,
@@ -286,11 +287,14 @@ pub async fn run_desktop(words: Vec<OsString>, control: CommandControl, streams:
                     .await
                     .map(OperationContext::new)
             },
-            &mut confirmed,
+            Some(&mut telemetry),
         )
         .await;
+        if offline_status {
+            return result.map_or(7, |(code, _)| code);
+        }
         app_service::after_output(&execution, result, |root, deadline| {
-            app_service::upload(root, confirmed, execution.clone(), deadline)
+            app_service::upload(root, telemetry, execution.clone(), deadline)
         })
         .await
     });

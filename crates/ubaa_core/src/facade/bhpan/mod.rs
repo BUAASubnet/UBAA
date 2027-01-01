@@ -1,8 +1,11 @@
 //! 独立北航云盘入口，句柄、授权和单次写入状态由客户端拥有。
 mod download;
 mod download_file;
+mod metadata;
 mod object_upload;
 mod pagination;
+mod sync;
+pub use sync::MAX_SYNC_MEMORY_BYTES;
 mod upload;
 mod versions;
 pub use crate::domain::bhpan::transfer::BhpanTransfer;
@@ -98,11 +101,11 @@ impl UbaaClient {
             fast_upload: BhpanCapability::Available,
             webvpn: BhpanCapability::Unverified,
             object_transfer: BhpanCapability::Available,
-            conditional_replace: BhpanCapability::Unverified,
+            conditional_replace: BhpanCapability::Available,
             limitations: vec![
                 "WebVPN 云盘链路尚缺证据".into(),
-                "同名条件覆盖尚缺协议证据".into(),
-                "列表完整性未知，回收站仅首批 100 项".into(),
+                "条件更新需指定文件基版，回收站恢复仅支持同名失败或改名".into(),
+                "普通目录列表范围未知，完整列举请使用个人目录分页接口".into(),
                 "分享记录缺少目标关联时，需从分享历史管理更新".into(),
             ],
         }
@@ -436,8 +439,7 @@ impl UbaaClient {
             self.bhpan_route_ready().map_err(UbaaError::for_facade)?;
             *self.lock_bhpan() = state::BhpanState::default();
             self.bhpan_token.clear();
-            let _ =
-                auth::clear_all_oauth_token_cookies(&mut self.runtime_for(ConnectionMode::Direct));
+            auth::clear_all_oauth_token_cookies(&mut self.runtime_for(ConnectionMode::Direct))?;
         }
         self.bhpan_ready().await.map(|_| ())
     }
@@ -521,7 +523,7 @@ impl UbaaClient {
         let a = &a;
         let items = self
             .bhpan_call_bound_read(a.token.as_ref(), |mut rt, token, _| async move {
-                read::list(&mut rt, &token, &a.item.id, false).await
+                read::list(&mut rt, &token, &a.item.id).await
             })
             .await?;
         self.bhpan_page(
@@ -593,23 +595,7 @@ impl UbaaClient {
     /// # Errors
     /// 个人文档库或回收站响应无效时失败。
     pub async fn bhpan_recycle(&self) -> Result<BhpanPage> {
-        let items = self
-            .bhpan_call_bound_read(None, |mut rt, token, binding| {
-                let binding = binding.clone();
-                async move {
-                    let root = self.bhpan_personal_item(&mut rt, &token, &binding).await?;
-                    read::list(&mut rt, &token, &root.id, true).await
-                }
-            })
-            .await?;
-        self.bhpan_page(
-            items,
-            BhpanScope::Recycle,
-            BhpanRootKind::Personal,
-            None,
-            None,
-            "",
-        )
+        self.recycle_page(0, 100).await.map(|(page, _)| page)
     }
     /// 查看当前账号的分享历史，密码不进入公开模型。
     /// # Errors
@@ -718,4 +704,19 @@ fn bhpan_session_changed() -> UbaaError {
 fn is_bhpan_token_rejected(error: &UbaaError) -> bool {
     error.code == crate::error::ErrorCode::PermissionDenied
         && error.kind == crate::error::ErrorKind::Authentication
+}
+
+#[cfg(any(test, feature = "test-support"))]
+/// 为跨包测试绑定合成会话，所有请求仍走注入的测试传输。
+/// # Errors
+/// 测试会话初始化失败。
+pub fn bind_sync_fixture(client: &UbaaClient, guard: crate::facade::AccountFence) -> Result<()> {
+    client
+        .runtime_for(crate::facade::ConnectionMode::Direct)
+        .refresh_authentication(&mut || {})?;
+    client.bind_account_fence(Some(guard));
+    let mut pan = client.lock_bhpan();
+    pan.binding = Some(client.bhpan_binding());
+    pan.token = Some(SecretValue::new("personal-fixture"));
+    Ok(())
 }

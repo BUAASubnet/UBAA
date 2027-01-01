@@ -374,14 +374,34 @@ final class SystemCalendarSyncCoordinator {
       if (!_active || token != _generation) return;
 
       final settings = _state.value.settings;
-      final report = await SystemCalendarSyncEngine(gateway).sync(
-        data: data,
-        settings: settings,
-        windowStart: window.from,
-        windowEnd: window.to,
-        isCurrent: () => _active && token == _generation,
-      );
+      final syncWatch = Stopwatch()..start();
+      final SystemCalendarSyncReport report;
+      try {
+        report = await SystemCalendarSyncEngine(gateway).sync(
+          data: data,
+          settings: settings,
+          windowStart: window.from,
+          windowEnd: window.to,
+          isCurrent: () => _active && token == _generation,
+        );
+      } on Object catch (error, stack) {
+        if (_active && token == _generation) {
+          _auth.store.telemetry?.write(
+            'agenda',
+            elapsed: syncWatch.elapsed,
+            error: UbaaErrorMapper.fromObject(error),
+            cause: error,
+            stack: stack,
+          );
+        }
+        rethrow;
+      }
       if (!_active || token != _generation) return;
+      if (report.createdCount > 0 ||
+          report.updatedCount > 0 ||
+          report.deletedCount > 0) {
+        _auth.store.telemetry?.write('agenda', elapsed: syncWatch.elapsed);
+      }
 
       var updatedSettings = settings;
       if (settings.calendarId != report.calendarId) {

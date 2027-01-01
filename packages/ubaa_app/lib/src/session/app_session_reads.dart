@@ -18,10 +18,11 @@ mixin AppSessionReads {
   @protected
   Future<T> runService<T>(
     DiagnosticOperation operation,
-    Future<T> Function(BridgeSessionClient client) call,
-  ) {
+    Future<T> Function(BridgeSessionClient client) call, {
+    bool cacheOnly = false,
+  }) {
     final client = requireActiveWriteClient();
-    return services.run(operation, () => call(client));
+    return services.run(operation, () => call(client), cacheOnly: cacheOnly);
   }
 
   Future<List<String>> readJudgeOverrides({required String term}) => runService(
@@ -50,11 +51,13 @@ mixin AppSessionReads {
   Future<CampusAccountSnapshot> readCachedCampusAccount() => runService(
     DiagnosticOperation.portalMetrics,
     (client) => client.readCachedCampusAccount(),
+    cacheOnly: true,
   );
 
   Future<ReadResult<FinanceIncomes>?> readCachedFinance() => runService(
     DiagnosticOperation.financeCache,
     (client) => client.readCachedFinance(),
+    cacheOnly: true,
   );
 
   Future<ReadResult<FinanceIncomes>> fetchFinanceIncomes() => runService(
@@ -66,6 +69,7 @@ mixin AppSessionReads {
   readCachedFinancePrivateReimbursements() => runService(
     DiagnosticOperation.financeCache,
     (client) => client.readCachedFinancePrivateReimbursements(),
+    cacheOnly: true,
   );
 
   Future<ReadResult<FinancePrivateReimbursements>>

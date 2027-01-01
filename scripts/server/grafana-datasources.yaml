@@ -3,7 +3,8 @@
 # 严禁在仓库中提交真实密码；部署时在服务器替换为真实密码或改用 $__file{/etc/ubaa/...}。
 #
 # 数据库角色权限隔离要求（见 docs/runbooks/app-service.md）：
-# - ubaa_grafana：只读聚合查询，禁止授予 error_samples 权限。
+# - ubaa_grafana：只读汇总与长期预聚合查询（含 active_daily、active_monthly、counter_daily、
+#   error_daily、timing_daily），禁止授予 error_samples 权限。
 # - ubaa_diagnostics：仅授予 active_days、counter_days、error_days、error_samples 的 SELECT 权限，
 #   严禁授予 batches 或 erased_installs 权限；在 Grafana 中限制仅维护者/管理员可查询此数据源。
 apiVersion: 1

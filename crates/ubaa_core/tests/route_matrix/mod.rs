@@ -16,6 +16,8 @@ use ubaa_core::facade::{
 };
 
 const DIRECT_RESOLUTION: RouteResolution = RouteResolution {
+    switched_fallback: false,
+    auth_recovered: false,
     mode: ConnectionMode::Direct,
     policy: RoutePolicy::Direct,
     diagnostic: RouteDiagnostic {
@@ -27,6 +29,8 @@ const DIRECT_RESOLUTION: RouteResolution = RouteResolution {
 };
 
 const WEBVPN_RESOLUTION: RouteResolution = RouteResolution {
+    switched_fallback: false,
+    auth_recovered: false,
     mode: ConnectionMode::WebVpn,
     policy: RoutePolicy::WebVpn,
     diagnostic: RouteDiagnostic {
@@ -38,6 +42,8 @@ const WEBVPN_RESOLUTION: RouteResolution = RouteResolution {
 };
 
 const AUTO_OFF_CAMPUS_RESOLUTION: RouteResolution = RouteResolution {
+    switched_fallback: false,
+    auth_recovered: false,
     mode: ConnectionMode::Direct,
     policy: RoutePolicy::Auto,
     diagnostic: RouteDiagnostic {
@@ -49,6 +55,8 @@ const AUTO_OFF_CAMPUS_RESOLUTION: RouteResolution = RouteResolution {
 };
 
 const AUTO_CAMPUS_RESOLUTION: RouteResolution = RouteResolution {
+    switched_fallback: false,
+    auth_recovered: false,
     mode: ConnectionMode::Direct,
     policy: RoutePolicy::Auto,
     diagnostic: RouteDiagnostic {
@@ -60,6 +68,8 @@ const AUTO_CAMPUS_RESOLUTION: RouteResolution = RouteResolution {
 };
 
 const AUTO_UNKNOWN_RESOLUTION: RouteResolution = RouteResolution {
+    switched_fallback: false,
+    auth_recovered: false,
     mode: ConnectionMode::Direct,
     policy: RoutePolicy::Auto,
     diagnostic: RouteDiagnostic {

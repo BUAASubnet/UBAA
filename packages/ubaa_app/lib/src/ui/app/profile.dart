@@ -4,8 +4,11 @@ import '../shared/loading.dart' show LoadingGlyph;
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/services/cloud_sync.dart';
 import 'package:ubaa_app/src/ui/theme.dart';
 import '../common/section.dart';
+import '../features/cloud_sync/format.dart' show CloudSyncSettingsTile;
+import '../features/cloud_sync/scope.dart' show CloudSyncScope;
 import 'app_service/settings.dart' show AppServiceControls, AppServiceSettings;
 import 'account/account_scope.dart' show AccountScopeScope;
 import 'cache_settings.dart' show CacheSettings;
@@ -28,6 +31,9 @@ class ProfileView extends StatelessWidget {
     this.onReadCacheUsage,
     this.onClearBusinessCache,
     this.appearance = const UiAppearanceSettings(),
+    this.cloudSync,
+    this.bhpanService,
+    this.onOpenBhpanFolder,
   });
 
   final bool settingsOnly, dataOnly;
@@ -37,6 +43,9 @@ class ProfileView extends StatelessWidget {
   final Future<CacheClearOutcome> Function(String)? onClearBusinessCache;
   final UiAppearanceSettings appearance;
   final UserSummary? user;
+  final CloudSyncService? cloudSync;
+  final BhpanService? bhpanService;
+  final VoidCallback? onOpenBhpanFolder;
 
   /// 构建接入应用服务时由宿主提供；为 null 时不显示隐私与统计条目。
   final AppServiceControls? appService;
@@ -139,6 +148,24 @@ class ProfileView extends StatelessWidget {
         if (AccountScopeScope.maybeOf(context) case final controls?) ...[
           const UiSectionTitle('校区设置'),
           CampusSettings(controls: controls),
+          const SizedBox(height: 16),
+        ],
+        if ((cloudSync ?? CloudSyncScope.maybeOf(context))
+            case final sync?) ...[
+          const UiSectionTitle('云端同步'),
+          Card(
+            child: CloudSyncSettingsTile(
+              service: sync,
+              onTap: () => unawaited(
+                CloudSyncScope.openPage(
+                  context,
+                  service: sync,
+                  bhpanService: bhpanService,
+                  onOpenBhpanFolder: onOpenBhpanFolder,
+                ),
+              ),
+            ),
+          ),
           const SizedBox(height: 16),
         ],
       ],

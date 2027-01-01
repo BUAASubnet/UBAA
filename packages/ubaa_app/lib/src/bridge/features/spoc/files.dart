@@ -12,7 +12,7 @@ import 'package:ubaa_app/domain.dart';
 
 import '../../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../../bridge_exceptions.dart';
-import '../../support/mapping.dart' show bridgeMapError;
+import '../../support/mapping.dart' show bridgeMapError, bridgeReadResult;
 import '../bhpan_cloud_print.dart' show LiveBhpanTransferTask;
 
 final class BridgeSpocFilesService implements SpocFilesService {
@@ -24,7 +24,7 @@ final class BridgeSpocFilesService implements SpocFilesService {
   ) async {
     try {
       final (data, meta) = await call();
-      return ReadResult(data: data, resolvedRoute: meta.route);
+      return bridgeReadResult(data, meta);
     } on rust.BridgeError catch (error, stack) {
       Error.throwWithStackTrace(
         UbaaErrorMapper.fromObject(bridgeMapError(error)),

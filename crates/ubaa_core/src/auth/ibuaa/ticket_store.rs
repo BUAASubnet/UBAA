@@ -23,6 +23,8 @@ use super::{
 };
 
 const FILE: &str = "ibuaa_ticket.enc";
+const DEVICE_ID_FILE: &str = "ibuaa_device_id";
+const MAX_DEVICE_ID_BYTES: usize = 64;
 const DOMAIN: &[u8] = b"ubaa.ibuaa.ticket.v1\0";
 
 pub(super) struct Binding {
@@ -92,6 +94,35 @@ impl TicketStore {
         replace_private_file(&self.directory, FILE, &sealed)
     }
 
+    pub(super) fn load_device_id(&self) -> Result<Option<Uuid>> {
+        validate_directory(&self.directory)?;
+        let Some(file) = open_existing_session_file(&self.directory.join(DEVICE_ID_FILE))? else {
+            return Ok(None);
+        };
+        restrict_open_file(&file, "无法限制 i 北航设备标识文件权限")?;
+        let mut raw = Vec::new();
+        file.take(MAX_DEVICE_ID_BYTES as u64 + 1)
+            .read_to_end(&mut raw)
+            .map_err(|_| invalid_device_id())?;
+        if raw.len() > MAX_DEVICE_ID_BYTES {
+            return Err(invalid_device_id());
+        }
+        let text = std::str::from_utf8(&raw).map_err(|_| invalid_device_id())?;
+        let id = Uuid::parse_str(text.trim()).map_err(|_| invalid_device_id())?;
+        if id.is_nil() {
+            return Err(invalid_device_id());
+        }
+        Ok(Some(id))
+    }
+
+    pub(super) fn save_device_id(&self, id: Uuid) -> Result<()> {
+        if id.is_nil() {
+            return Err(invalid_device_id());
+        }
+        validate_directory(&self.directory)?;
+        replace_private_file(&self.directory, DEVICE_ID_FILE, id.to_string().as_bytes())
+    }
+
     pub(super) fn delete(&self) -> Result<()> {
         validate_directory(&self.directory)?;
         let path = self.directory.join(FILE);
@@ -118,6 +149,10 @@ fn decode(bytes: &[u8]) -> super::NativeResult<Ticket> {
 
 fn invalid() -> UbaaError {
     session_error("无法读取或加密 i 北航票据")
+}
+
+fn invalid_device_id() -> UbaaError {
+    session_error("无法读取或保存 i 北航设备标识")
 }
 
 #[cfg(test)]

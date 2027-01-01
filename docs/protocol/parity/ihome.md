@@ -102,4 +102,15 @@ macOS Debug 构建与实际签名权限检查通过；Computer Use 已检查完�
 
 再次核对两个冻结来源的公开模块、DTO 和实现目录；对[逐操作协议](#逐操作协议)中的认证、四种列表、两种详情、配置、分类、公告列表、公告详情和两种反应操作，两个来源的九列仍均不适用。继续沿该表和共有规则使用已记录的补充来源：业务请求保持原终点、Bearer、方法、参数与路由，认证只按有证据的登录标记恢复。
 
-读取要求 HTTP 2xx。非成功响应保留状态，并按认证、拒绝、限流和服务不可用分类；其中维护者确认并经线上遥测观察到的 HTTP 414（`json_scalar`）表示账号尚未激活 iHome，保持 `business_rejected` 与非重试语义，记录 `stage="response"`、`reason="ihome_not_activated"` 与 `status=414`，向用户提示「请先使用浏览器访问i.buaa.edu.cn激活」。业务信封同时读取数值 `code` 和布尔 `success`；已有失败状态归为业务拒绝，不推断未知业务码含义。JSON 无法解码归为解析失败，信封字段缺失或类型不符以及成功信封缺少 `data` 归为结构错误。反应提交仍只发送一次并按详情核对；不能核实结果时保留结果未知，不自动重放。
+读取要求 HTTP 2xx。非成功响应保留状态，并按认证、拒绝、限流和服务不可用分类；其中经线上完整诊断（2027-01-01）与前端静态包 `/web/js/chunk-f0ac7e1a.e0841e9f.js` 实证，HTTP 414（`Content-Type: application/json`，正文 `"协议检测未通过"`，23 字节 `json_scalar`）表示当前账号尚未同意 iHome《用户须知》（同会话 `/api/general_set_more` 仍返回 200，`/api/appeal` 与 `/api/mobile/types` 返回 414；前端 Axios 拦截器对 414 跳转 `/#/agreement` 展示北航《用户须知》）。Core 保持 `business_rejected` 与非重试语义，记录 `stage="response"`、`reason="ihome_not_activated"` 与 `status=414`，向用户提示阅读并同意 iHome《用户须知》。用户显式确认同意后，通过 `POST https://i.buaa.edu.cn/api/user_agree`（带 `Authorization: Bearer <token>`，无请求体，经 `CommandExecutor` 单次提交且发后不重试）完成同意，响应要求 HTTP 2xx 且 JSON `success == true`（若含 `code` 则须为 `20000`）。业务信封读取同时检查数值 `code` 和布尔 `success`；已有失败状态归为业务拒绝，不推断未知业务码含义。JSON 无法解码归为解析失败，信封字段缺失或类型不符以及成功信封缺少 `data` 归为结构错误。反应提交仍只发送一次并按详情核对；不能核实结果时保留结果未知，不自动重放。
+
+### 新建诉求与部门评价
+
+2027-01-01 补充依据为维护者提供的北航 iHome 前端 `bjhkhtindex`（模块 `9e01`）、评价模块 `d55a` 和脱敏线上观察。三个接口沿用同一路线的 Bearer 认证、最终地址检查、网关失效判定和 HTTP 414 用户须知提示。两项写入均按用户确认的路线串行提交 JSON，发出后不自动重试。
+
+- `GET /api/general_set_more` 依次请求七个 `key[]` 值 `fabulous`、`fabulous_show`、`open_to_users`、`distribution`、`appeal_title`、`prompt_content`、`anonymous`。前端匿名选项初始隐藏，只有明确返回该键且值不为 `1` 时才显示。分类仍取自 `GET /api/mobile/types?type_mark=SQLB`，分类说明 `desc` 为 null 时显示为空。
+- `POST /api/appeal` 提交前重新读取配置和分类。将默认受理部门放入单元素数组 `department`，缺少部门、分类无效，或用户选择仅自己可见/匿名但平台未开放对应开关时，在发送前拒绝提交（不静默降级为公开）。`sqlb_id` 为分类编号，`content_text` 去除首尾空白后为 1 至 300 字，`annex` 为空数组。`user_is_show` 与 `anonymous` 均取 1 或 0。
+- 本人诉求已回复（`reply=1`）且 `appraise_count` 非负并小于部门数时可评价。公共诉求缺少该计数，不显示评价入口。`GET /api/appraise/wait_department/{id}` 成功时取 `data.code` 和 `data.name`，null 或空数组表示没有待评价部门。已全部评价时实测 HTTP 200、业务码 40001、`success` 为空字符串且 `data` 为空数组。仅此查询将 40001 且数据缺失、为 null 或空数组视为无待评价部门。
+- `POST /api/appeal/{id}/appraise` 提交部门编码 `department`、三项 1 至 5 分的评分 `speed`、`satisfaction`、`degree` 和最多 500 字的 `content_text`。40001 表示业务拒绝。两项写入均要求 HTTP 2xx、`success=true` 且业务码缺失或为 20000；若发后遇 5xx 或 2xx 畸形响应则归为结果未知（`outcome_unknown`）且不重试。评价成功后读取下一个部门，回读失败保留提交成功，后续可重新查询。
+
+本轮已完成北航线上只读配置与待评价部门结构核对（Direct 路线）；真实账号写入提交（新建诉求、提交评价）未执行，仍需逐次明确操作、目标、路线和时间后单独验证。

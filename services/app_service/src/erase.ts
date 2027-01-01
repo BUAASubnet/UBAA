@@ -3,7 +3,7 @@ import type pg from "pg";
 import { withTransaction } from "./database";
 import type { RateLimiter } from "./environment";
 import {
-  headerValue,
+  clientIp,
   type HttpResponse,
   INVALID_PAYLOAD,
   readJson,
@@ -29,8 +29,7 @@ export async function eraseTelemetry(
   deps: EraseDeps,
 ): Promise<HttpResponse> {
   if (deps.ipRateLimit) {
-    const ip = headerValue(req.headers, "x-real-ip") ?? "unknown";
-    if (!deps.ipRateLimit.allow(ip)) {
+    if (!deps.ipRateLimit.allow(clientIp(req))) {
       return { status: 429 };
     }
   }

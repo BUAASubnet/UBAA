@@ -36,12 +36,12 @@ fn fixture() -> (ubaa_test_support::TestTempDir, AgendaStore, UbaaClient) {
     (root, store, client)
 }
 #[test]
-fn 独立快照使用本身作用域而旧共享条件覆盖能力保持关闭() {
+fn 独立快照和条件更新均支持直连() {
     let (root, store, client) = fixture();
     let scratch = root.join("scratch");
     assert_eq!(
         client.bhpan_capabilities().conditional_replace,
-        crate::domain::bhpan::BhpanCapability::Unverified
+        crate::domain::bhpan::BhpanCapability::Available
     );
     let binding = Binding::capture(&client);
     let remote = remote::BhpanRemote::new(&client, binding, &scratch);
@@ -81,7 +81,10 @@ impl SyncRemote for ErrorRemote {
     fn object_key(&self, (): &()) -> String {
         "fixture".into()
     }
-    async fn locate(&mut self) -> std::result::Result<RemoteLocation<Vec<()>>, RemoteError> {
+    async fn locate(
+        &mut self,
+        _: Option<&crate::sync::FolderCursor>,
+    ) -> std::result::Result<RemoteLocation<Vec<()>>, RemoteError> {
         unreachable!()
     }
     async fn read_version(&mut self, (): &()) -> std::result::Result<Vec<u8>, RemoteError> {
@@ -92,7 +95,7 @@ impl SyncRemote for ErrorRemote {
         _: crate::agenda::sync::publication::Publication,
         _: &[u8],
         _: BeforeCommit<'_>,
-    ) -> std::result::Result<RemoteCommit<()>, RemoteError> {
+    ) -> std::result::Result<RemoteCommit, RemoteError> {
         unreachable!()
     }
 }
@@ -113,7 +116,7 @@ async fn 同步保留云盘原始类型错误供命令映射退出码() {
     ] {
         let store = AgendaStore::open(&root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
         let result = SyncCoordinator::new(store, ErrorRemote(error.clone()))
-            .run(AgendaSyncAction::Pull, now())
+            .run(Action::Pull, now())
             .await;
         assert!(matches!(result, Err(AgendaSyncError::Remote(actual)) if actual == error));
     }
@@ -356,7 +359,7 @@ async fn 显式转为webvpn后读取旧直连版本返回未验证能力() {
         "版本读取须按本次实际路线归约未验证能力：{result:?}"
     );
     assert_eq!(network.calls.load(SeqCst), 0);
-    assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 0);
+    assert!(!scratch.exists());
     drop(remote);
     drop(client);
     std::fs::remove_dir_all(root).unwrap();

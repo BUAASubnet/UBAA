@@ -200,14 +200,14 @@ impl History {
         }
         let tx = db.conn.transaction()?;
         let rev = tx.query_row(
-            "SELECT revision FROM conversations WHERE id=?1",
+            "SELECT revision FROM conversations WHERE id=?1 AND deleted_at IS NULL",
             [id],
             |r| r.get(0),
         )?;
         let mut entries = Vec::new();
         {
             let mut stmt = tx.prepare(
-                "SELECT prompt,answer,local_meta FROM turns WHERE conversation=?1 ORDER BY seq",
+                "SELECT prompt,answer,local_meta FROM turns WHERE conversation=?1 AND deleted_at IS NULL ORDER BY created_at,sort_order,turn_id",
             )?;
             let mut rows = stmt.query([id])?;
             while let Some(row) = rows.next()? {

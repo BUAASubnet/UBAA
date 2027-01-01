@@ -279,6 +279,9 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
   AgendaBackend? get agendaBackend => inner.agendaBackend;
 
   @override
+  CloudSyncBackend? get cloudSyncBackend => inner.cloudSyncBackend;
+
+  @override
   Future<BridgeCacheUsage> cacheUsage() => inner.cacheUsage();
 
   @override
@@ -336,7 +339,7 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
   }) => inner.projectHomeTodos(request: request);
 
   @override
-  Future<String> signinQr(String courseId, {int offsetMs = 0}) =>
+  Future<ReadResult<String>> signinQr(String courseId, {int offsetMs = 0}) =>
       inner.signinQr(courseId, offsetMs: offsetMs);
 
   @override

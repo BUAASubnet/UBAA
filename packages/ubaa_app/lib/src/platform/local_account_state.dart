@@ -15,6 +15,8 @@ final class LocalAccountStateStore extends AccountStateStore {
   static String mailCredentialKey(String accountId) =>
       'mail-credential.v1.$accountId';
 
+  static String syncRvkKey(String accountId) => 'sync-rvk.v1.$accountId';
+
   Future<MaterialTransactionRecovery?> reconcileForStartup() =>
       materials.coordinate(() async {
         final raw = await materials.read(_stateKey);
@@ -112,6 +114,10 @@ final class LocalAccountStateStore extends AccountStateStore {
           final mailKey = mailCredentialKey(owner.id);
           if (await materials.read(mailKey) != null) {
             await materials.delete(mailKey);
+          }
+          final rvkKey = syncRvkKey(owner.id);
+          if (await materials.read(rvkKey) != null) {
+            await materials.delete(rvkKey);
           }
         }
         state.advance();
@@ -258,6 +264,7 @@ final class LocalAccountStateStore extends AccountStateStore {
         aiProfilesKey(id),
         aiEnabledKey(id),
         mailCredentialKey(id),
+        syncRvkKey(id),
         'credentials.com.buaa.ubaa.credentials.v1',
       ]) {
         await materials.delete(key);

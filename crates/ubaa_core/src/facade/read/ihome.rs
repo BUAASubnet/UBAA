@@ -5,7 +5,8 @@ use super::types::Operation;
 use super::{RoutedResult, UbaaClient};
 use crate::auth::tree::SubsystemKind;
 use crate::domain::{
-    ConnectionMode, IhomeAppeal, IhomeConfig, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction,
+    ConnectionMode, IhomeAppeal, IhomeConfig, IhomeCreateAppealRequest, IhomeNotice, IhomePage,
+    IhomePendingEvaluationDepartment, IhomeQuery, IhomeReaction, IhomeSubmitEvaluationRequest,
     ReadonlyFeature,
 };
 use crate::error::{Result, UbaaError};
@@ -24,6 +25,17 @@ const DOMAIN: &str = "ihome";
 struct IhomeReadScope {
     memory: MemoryReadGeneration,
     routing: u64,
+}
+
+fn write_spec() -> WriteCommandSpec<'static> {
+    WriteCommandSpec {
+        target: RouteTarget::Feature(ReadonlyFeature::Ihome),
+        subsystem: Some(SubsystemKind::Ihome),
+        impacts: Vec::new(),
+        extra_queries: Vec::new(),
+        singleflight_domains: &[DOMAIN],
+        resource_name: DOMAIN,
+    }
 }
 
 impl UbaaClient {
@@ -99,7 +111,7 @@ impl UbaaClient {
         read: impl Fn(Arc<Repository>, ClientRuntime, IhomeReadScope) -> F + Send + Sync + 'static,
     ) -> RoutedResult<T>
     where
-        T: serde::Serialize + serde::de::DeserializeOwned + Send + Sync + 'static,
+        T: Clone + Send + Sync + 'static,
         F: std::future::Future<Output = Result<T>> + Send + 'static,
     {
         let scope = self.ihome_read_scope();
@@ -116,10 +128,12 @@ impl UbaaClient {
                 route.resolution.mode
             ),
         );
-        let result = self
+        let mut started = false;
+        let (mut resolved_route, result) = self
             .repository
             .singleflight()
-            .run(key, move |_cancel| {
+            .run(key, |_cancel| {
+                started = true;
                 let client = self.clone_shared_handle();
                 async move {
                     let (next_route, outcome) = crate::facade::routing::read_with_fallback!(
@@ -136,19 +150,24 @@ impl UbaaClient {
                         }
                         .await
                     );
-                    outcome.map(|(data, auth)| (data, next_route.mode, auth))
+                    Ok((next_route, outcome))
                 }
             })
-            .await;
-        let result = result.and_then(|(data, mode, auth)| {
+            .await
+            .unwrap_or_else(|error| (route.resolution, Err(error)));
+        resolved_route.auth_recovered &= started;
+        resolved_route.switched_fallback &= started;
+        let result = result.and_then(|(data, auth)| {
             if self.ihome_read_scope() != scope
-                || self.state_for(mode).authentication_generation() != auth
+                || self
+                    .state_for(resolved_route.mode)
+                    .authentication_generation()
+                    != auth
             {
                 return Err(UbaaError::replaced_session());
             }
-            Ok((data, mode))
+            Ok(data)
         });
-        let (resolved_route, result) = singleflight_route(route.resolution, result);
         self.finish_routed(resolved_route, result)
     }
     pub async fn ihome_notice(&self, id: i64) -> RoutedResult<IhomeNotice> {
@@ -162,6 +181,62 @@ impl UbaaClient {
         );
         self.finish_routed(route, result)
     }
+    /// 在确认的路线提交一次新诉求。
+    pub async fn ihome_create_appeal(
+        &self,
+        request: IhomeCreateAppealRequest,
+        expected_route: ConnectionMode,
+    ) -> RoutedResult<()> {
+        self.execute_command_write_if_route_matches(write_spec(), expected_route, move |rt| {
+            let request = request.clone();
+            Box::pin(async move {
+                rt.begin_non_idempotent_operation();
+                ihome::create_appeal(rt, &request).await
+            })
+        })
+        .await
+    }
+
+    /// 查询这条诉求的下一个待评价部门。
+    pub async fn ihome_wait_evaluation_department(
+        &self,
+        appeal_id: i64,
+    ) -> RoutedResult<Option<IhomePendingEvaluationDepartment>> {
+        self.ihome_shared_read(
+            &format!("wait_department:{appeal_id}"),
+            move |_, mut runtime, _| async move {
+                ihome::get_wait_evaluation_department(&mut runtime, appeal_id).await
+            },
+        )
+        .await
+    }
+
+    /// 提交一次评价，成功后尝试获取下一个待评价部门。
+    pub async fn ihome_submit_evaluation(
+        &self,
+        request: IhomeSubmitEvaluationRequest,
+        expected_route: ConnectionMode,
+    ) -> RoutedResult<Option<IhomePendingEvaluationDepartment>> {
+        self.execute_command_write_if_route_matches(write_spec(), expected_route, move |rt| {
+            let request = request.clone();
+            Box::pin(async move {
+                rt.begin_non_idempotent_operation();
+                ihome::submit_evaluation(rt, &request).await
+            })
+        })
+        .await
+    }
+
+    /// 用户在阅读《用户须知》并显式点击同意后提交一次 `POST /api/user_agree`，发后不自动重试。
+    pub async fn ihome_accept_agreement(&self) -> RoutedResult<()> {
+        self.execute_command_write(write_spec(), move |rt| {
+            Box::pin(async move {
+                rt.begin_non_idempotent_operation();
+                ihome::accept_agreement(rt).await
+            })
+        })
+        .await
+    }
     /// 用户确认后通过 `CommandExecutor` 提交一次并回读目标状态（`&self`）；结果未知语义已移除，POST 后不重试。
     pub async fn ihome_set_reaction(
         &self,
@@ -170,40 +245,14 @@ impl UbaaClient {
         enabled: bool,
         expected_route: ConnectionMode,
     ) -> RoutedResult<IhomeAppeal> {
-        self.execute_command_write_if_route_matches(
-            WriteCommandSpec {
-                target: RouteTarget::Feature(ReadonlyFeature::Ihome),
-                subsystem: Some(SubsystemKind::Ihome),
-                impacts: Vec::new(),
-                extra_queries: Vec::new(),
-                singleflight_domains: &["ihome"],
-                resource_name: "ihome",
-            },
-            expected_route,
-            move |rt| {
-                Box::pin(async move {
-                    rt.begin_non_idempotent_operation();
-                    ihome::set_reaction(rt, id, reaction, enabled).await
-                })
-            },
-        )
+        self.execute_command_write_if_route_matches(write_spec(), expected_route, move |rt| {
+            Box::pin(async move {
+                rt.begin_non_idempotent_operation();
+                ihome::set_reaction(rt, id, reaction, enabled).await
+            })
+        })
         .await
     }
-}
-
-fn singleflight_route<T>(
-    mut route: crate::connection::RouteResolution,
-    result: crate::error::Result<(T, ConnectionMode)>,
-) -> (crate::connection::RouteResolution, crate::error::Result<T>) {
-    let result = result.map(|(data, mode)| {
-        if route.mode != mode {
-            route.mode = mode;
-            route.diagnostic.mode = mode;
-            route.diagnostic.used_fallback = true;
-        }
-        data
-    });
-    (route, result)
 }
 
 #[cfg(all(test, feature = "test-support"))]
@@ -294,6 +343,7 @@ mod tests {
 
     struct Notices {
         direct: bool,
+        fail_vpn: bool,
         entered: Arc<Notify>,
         release: Arc<Notify>,
     }
@@ -305,6 +355,9 @@ mod tests {
                 self.release.notified().await;
                 return Err(zero_byte_connect_error("合成 iHome 直连失败"));
             }
+            if self.fail_vpn {
+                return Err(zero_byte_connect_error("合成 iHome 网关失败"));
+            }
             Ok(HttpResponse::new(
                 200,
                 request.url,
@@ -315,11 +368,18 @@ mod tests {
 
     #[tokio::test]
     async fn notices_follower_uses_leaders_webvpn_route() {
+        for fail_vpn in [false, true] {
+            shared_notices(fail_vpn).await;
+        }
+    }
+
+    async fn shared_notices(fail_vpn: bool) {
         let root = ubaa_test_support::test_temp_dir("ubaa_ihome_follower").unwrap();
         let entered = Arc::new(Notify::new());
         let release = Arc::new(Notify::new());
         let transport = |direct| Notices {
             direct,
+            fail_vpn,
             entered: Arc::clone(&entered),
             release: Arc::clone(&release),
         };
@@ -363,10 +423,15 @@ mod tests {
         })
         .await
         .unwrap();
-        for result in [leader, follower] {
-            let routed = result.unwrap();
-            assert_eq!(routed.resolution.mode, ConnectionMode::WebVpn);
-            assert!(routed.resolution.diagnostic.used_fallback);
+        for (result, started) in [(leader, true), (follower, false)] {
+            let route = if fail_vpn {
+                result.unwrap_err().resolution.unwrap()
+            } else {
+                result.unwrap().resolution
+            };
+            assert_eq!(route.mode, ConnectionMode::WebVpn);
+            assert!(route.diagnostic.used_fallback);
+            assert_eq!(route.switched_fallback, started);
         }
     }
 }

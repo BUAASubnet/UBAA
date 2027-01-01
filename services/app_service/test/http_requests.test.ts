@@ -223,3 +223,68 @@ it("遥测上报与擦除在配置 IP 限流时先按 X-Real-IP 限流", async (
     await server.close();
   }
 });
+
+it("缺失 X-Real-IP 时回退 socket remoteAddress 进行内存限流", async () => {
+  const seenKeys: string[] = [];
+  const server = await startServer({
+    limits: {
+      telemetry: new RateLimit(5),
+      telemetryIp: {
+        allow(key: string) {
+          seenKeys.push(key);
+          return true;
+        },
+      },
+      erase: new RateLimit(3),
+      eraseIp: {
+        allow(key: string) {
+          seenKeys.push(key);
+          return true;
+        },
+      },
+      bootstrap: {
+        allow(key: string) {
+          seenKeys.push(key);
+          return true;
+        },
+      },
+    },
+  });
+  try {
+    expect(
+      (
+        await fetch(`${server.url}/v1/telemetry`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(createBatch()),
+        })
+      ).status,
+    ).toBe(204);
+    expect(
+      (
+        await fetch(`${server.url}/v1/telemetry/erase`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            schema: APP_SERVICE_SCHEMA_VERSION,
+            install_id: crypto.randomUUID(),
+          }),
+        })
+      ).status,
+    ).toBe(204);
+    expect(
+      (
+        await fetch(
+          `${server.url}/v1/bootstrap?schema=${APP_SERVICE_SCHEMA_VERSION}&platform=android&channel=github&version=2.0.0`,
+        )
+      ).status,
+    ).toBe(200);
+    expect(seenKeys).toHaveLength(3);
+    for (const key of seenKeys) {
+      expect(key).not.toBe("unknown");
+      expect(key).toMatch(/127\.0\.0\.1|::1/);
+    }
+  } finally {
+    await server.close();
+  }
+});

@@ -22,7 +22,7 @@ impl IbuaaNativeClient {
         session: &IbuaaSession,
     ) -> NativeResult<()> {
         let body = [
-            blob(1, session.ticket.device.cli_info()),
+            blob(1, session.ticket.device.cli_info(self.device_name())),
             uint(2, 0),
             uint(3, 1),
         ]

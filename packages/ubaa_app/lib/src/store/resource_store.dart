@@ -113,6 +113,7 @@ final class ResourceStore with CoreResourceSlots {
     rebuildCourseHubSnapshot: rebuildCourseHubSnapshot,
     refreshCoreSlot: refreshCoreSlot,
     loadDynamicSlot: _loadDynamicEntry,
+    telemetry: telemetry,
   );
 
   int _accountEpoch = 0;

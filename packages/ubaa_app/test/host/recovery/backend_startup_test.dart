@@ -135,7 +135,10 @@ final class _CountingAppService implements AppBootstrapBackend {
   final VoidCallback _onUpload;
 
   @override
-  Future<void> uploadAppService({required bool force}) async => _onUpload();
+  Future<AppServiceEraseOutcome> uploadAppService({required bool force}) async {
+    _onUpload();
+    return AppServiceEraseOutcome.unavailable;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;

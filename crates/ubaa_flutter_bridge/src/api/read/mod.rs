@@ -62,6 +62,8 @@ pub struct BridgeReadMeta {
     pub fetched_at: Option<i64>,
     pub complete: bool,
     pub failed_subscopes: Vec<String>,
+    /// 本轮读取是否实际刷新了认证会话。
+    pub auth_recovered: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -111,6 +113,7 @@ impl BridgeReadMeta {
     pub(crate) fn online(resolution: core::RouteResolution) -> Self {
         Self {
             decision: Some(map_route(resolution)),
+            auth_recovered: resolution.auth_recovered,
             ..Self::pinned(resolution.mode)
         }
     }
@@ -120,6 +123,7 @@ impl BridgeReadMeta {
             origin: BridgeReadOrigin::Online,
             route,
             decision: None,
+            auth_recovered: false,
             fetched_at: None,
             complete: true,
             failed_subscopes: Vec::new(),

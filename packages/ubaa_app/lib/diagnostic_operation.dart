@@ -60,7 +60,11 @@ enum DiagnosticOperation {
   ihomeConfig('ihome'),
   ihomeNotices('ihome'),
   ihomeNotice('ihome'),
+  ihomeAgree('ihome'),
   ihomeReaction('ihome'),
+  ihomeCreate('ihome'),
+  ihomeWaitEvaluation('ihome'),
+  ihomeEvaluate('ihome'),
   mailBind('mail'),
   mailFolders('mail'),
   mailList('mail'),
@@ -132,7 +136,11 @@ enum DiagnosticOperation {
     DiagnosticOperation.ihomeList ||
     DiagnosticOperation.ihomeNotice ||
     DiagnosticOperation.ihomeNotices ||
-    DiagnosticOperation.ihomeReaction => 'iHome',
+    DiagnosticOperation.ihomeAgree ||
+    DiagnosticOperation.ihomeReaction ||
+    DiagnosticOperation.ihomeCreate ||
+    DiagnosticOperation.ihomeWaitEvaluation ||
+    DiagnosticOperation.ihomeEvaluate => 'iHome',
     DiagnosticOperation.mailAction ||
     DiagnosticOperation.mailAttachment ||
     DiagnosticOperation.mailBind ||

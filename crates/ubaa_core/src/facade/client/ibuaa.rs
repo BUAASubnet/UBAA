@@ -26,6 +26,11 @@ impl UbaaClient {
         Ok(())
     }
 
+    /// 声明当前客户端的交互入口（GUI 或 CLI），用于 i 北航设备名区分。
+    pub fn set_ibuaa_surface(&self, surface: crate::app_service::Surface) {
+        self.auth_tree.ibuaa.set_surface(surface);
+    }
+
     /// 仅使用账号密码重建当前已核实账号的 i 北航原生会话，不修改已有 CAS 会话。
     ///
     /// # Errors

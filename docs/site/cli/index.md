@@ -1,5 +1,5 @@
 ---
-description: 在终端、脚本与自动化任务中使用 UBAA 桌面版附带的 ubaa-cli：安装与 PATH 配置、独立登录与资料目录、200 项命令速查、JSON 调用规范与退出码。
+description: 在终端、脚本与自动化任务中使用 UBAA 桌面版附带的 ubaa-cli：安装与 PATH 配置、独立登录与资料目录、222 项命令速查、JSON 调用规范与退出码。
 ---
 
 # 命令行工具（`ubaa-cli`）
@@ -120,7 +120,7 @@ ubaa-cli cgyy orders
 
 ### 全功能命令模块速查表
 
-`ubaa-cli` 共注册 **11 个模块、200 项操作**：
+`ubaa-cli` 共注册 **12 个模块、222 项操作**。
 
 | 模块（操作数） | 子命令路径与用途 |
 | --- | --- |
@@ -132,9 +132,10 @@ ubaa-cli cgyy orders
 | 门户、网络、宿舍与财务（10） | `portal {profile, metrics}`、`network usage`、`dormitory {info, electricity, snapshot}`、`finance {incomes, reimbursements}`、`health-cloud page`、`webpage fetch` |
 | 诉求与报修（16） | `ihome {list, detail, config, notices, notice, react}`、`repair {list, detail, photo, campuses, communities, buildings, form, create, review}` |
 | 校园邮箱（16） | `mail {auth, alias, folders, list, search, read, reply-template, attachment, mark-seen, mark-flagged, trash, draft, send}` |
-| 北航云盘（29） | `bhpan {login, capabilities, roots, list, stat, suggest-name, mkdir, rename, move, copy, delete, upload, upload-version, upload-fast, download, download-prepare}`、`bhpan recycle`、`bhpan share`、`bhpan version` |
+| 北航云盘（34） | `bhpan {login, capabilities, roots, quota, list, stat, search, suggest-name, mkdir, rename, move, copy, delete, upload, upload-version, upload-fast, download, download-prepare, revisions, restore-revision}`、`bhpan recycle`、`bhpan share`、`bhpan version` |
 | 图书馆云打印（9） | `cloud-print {documents, scans, preview, scan, upload, delete, stations, records}` |
-| 本机日程与同步（17） | `agenda {list, show, unsynced, free-slots, create, edit, delete, complete, reopen, clear, export}`、`agenda overlay`、`agenda sync {pull, push, create}` |
+| 本机日程与同步（20） | `agenda {list, show, unsynced, free-slots, create, edit, delete, complete, reopen, clear, export}`、`agenda overlay`、`agenda sync {pull, push, create, disable, force-republish, discard-pending}` |
+| 跨设备同步（14） | `sync {status, detect, enable, disable, init-vault, unlock, lock, change-passphrase, reset-vault, pull, push}`、`sync pref {get, set, list}` |
 
 不确定具体子命令或参数时，运行 `ubaa-cli --help`、`ubaa-cli <模块> <子命令> --help`，或直接用 `ubaa-cli schema` 离线查询完整定义。
 

@@ -31,8 +31,8 @@ pub use ubaa_core::facade::{
     CgyyOrder, CgyyOrderState, CgyyOrdersPage, CgyyPurposeSource, CgyyPurposeType,
     CgyyPurposeTypes, CgyyReservationPreflight, CgyyReservationReceipt, CgyyReservationSelection,
     CgyyReservationTarget, CgyySlotStatus, CgyySpaceAvailability, CgyyTimeSlot, CgyyVenueSite,
-    ClassChapter, ClassQuestion, ClassSlide, ClassSummary, ClassroomInfo,
-    ClassroomNotesExportOptions, ClassroomNotesFormat, ClassroomNotesMetadata,
+    ClassChapter, ClassQuestion, ClassSlide, ClassSummary, ClassroomCourseSession, ClassroomDetail,
+    ClassroomInfo, ClassroomNotesExportOptions, ClassroomNotesFormat, ClassroomNotesMetadata,
     ClassroomSlideExportItem, ClassroomSlideExportPhase, ClassroomSlideExportPlan,
     ClassroomSlideExportProgress, ClassroomSlidePdfReceipt, ConnectionMode, CourseClass,
     DormitoryInfo, DormitorySnapshot, ElectricityMeter, ErrorKind, EvaluationCourse,
@@ -42,27 +42,29 @@ pub use ubaa_core::facade::{
     FinanceReimbursementStatus, FormattedClassroomNotes, Grade, GradeBaselineDegree, GradeData,
     GradeOverview, GradeStatistics, GradeTermStatistics, HangzhouCgyyCancelRequest,
     HangzhouCgyyReservationReceipt, HealthCloudEvent, HealthCloudPage, HealthCloudReport,
-    HealthCloudYear, IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry, IhomeEvaluation,
-    IhomeFilter, IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction, IhomeReply,
-    IhomeScope, InitializationFailure, InteractiveRouteState, JudgeAssignmentDetail,
-    JudgeAssignmentKey, JudgeAssignmentSummary, JudgeProblem, JudgeSubmissionStatus, LibBookArea,
-    LibBookAreaSchedule, LibBookBooking, LibBookBookingsPage, LibBookCancelRequest,
-    LibBookDaySchedule, LibBookLibrary, LibBookReserveRequest, LibBookSeat, LibBookStorey,
-    LibBookTimeSlot, LibraryLoan, LibraryLoanRenewRequest, LibraryLoanStatus, LibraryLoans,
-    LoginReadiness, MeterKind, NetworkProductUsage, NetworkState, NetworkUsage, PlaybackKind,
-    PlaybackSource, PortalProfile, PrintDocument, PrintRecord, PrintRecords, PrintStation,
-    RepairAppointmentForm, RepairChoice, RepairCreateInput, RepairCreated, RepairDetail,
-    RepairField, RepairImage, RepairKind, RepairListQuery, RepairOption, RepairPage, RepairPhoto,
-    RepairPhotoUpload, RepairProgress, RepairRecord, RepairRequestForm, RepairReviewInput,
-    RepairReviewState, RepairReviewTarget, RepairReviewView, RepairScores, RouteLoginState,
-    ScannedSigninQr, SchoolAgendaKey, SectionTime, SigninActionResult, SigninAttendanceCourses,
-    SigninAttendanceRecord, SigninClass, SigninCourse, SigninCourseAttendance, SigninQr,
-    SigninTerm, SlideTimeline, SpocAssignmentDetail, SpocAssignmentSummary, SpocAssignments,
-    SpocAttachment, SpocCourse, SpocCourseFile, SpocDownloadReceipt, SpocSubmissionStatus,
-    SpocSubmitAction, SpocSubmitReceipt, SpocSubmittedFile, StudentKind, TeachingWeekPattern, Term,
-    TodayClass, Transcript, TranscriptSegment, UndergraduateGradeStatistics, UserProfile, Week,
-    WeeklySchedule, YgdkClockinSubmitRequest, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord,
-    YgdkRecordsPage, YgdkSubmitTarget, YgdkTermSummary,
+    HealthCloudYear, IhomeAppeal, IhomeCategory, IhomeConfig, IhomeCreateAppealRequest, IhomeEntry,
+    IhomeEvaluation, IhomeFilter, IhomeHistory, IhomeNotice, IhomePage,
+    IhomePendingEvaluationDepartment, IhomeQuery, IhomeReaction, IhomeReply, IhomeScope,
+    IhomeSubmitEvaluationRequest, InitializationFailure, InteractiveRouteState,
+    JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary, JudgeProblem,
+    JudgeSubmissionStatus, LibBookArea, LibBookAreaSchedule, LibBookBooking, LibBookBookingsPage,
+    LibBookCancelRequest, LibBookDaySchedule, LibBookLibrary, LibBookReserveRequest, LibBookSeat,
+    LibBookStorey, LibBookTimeSlot, LibraryLoan, LibraryLoanRenewRequest, LibraryLoanStatus,
+    LibraryLoans, LoginReadiness, MeterKind, NetworkProductUsage, NetworkState, NetworkUsage,
+    PlaybackKind, PlaybackSource, PortalProfile, PrintDocument, PrintRecord, PrintRecords,
+    PrintStation, RepairAppointmentForm, RepairChoice, RepairCreateInput, RepairCreated,
+    RepairDetail, RepairField, RepairImage, RepairKind, RepairListQuery, RepairOption, RepairPage,
+    RepairPhoto, RepairPhotoUpload, RepairProgress, RepairRecord, RepairRequestForm,
+    RepairReviewInput, RepairReviewState, RepairReviewTarget, RepairReviewView, RepairScores,
+    RouteLoginState, ScannedSigninQr, SchoolAgendaKey, SectionTime, SigninActionResult,
+    SigninAttendanceCourses, SigninAttendanceRecord, SigninClass, SigninCourse,
+    SigninCourseAttendance, SigninQr, SigninTerm, SlideTimeline, SpocAssignmentDetail,
+    SpocAssignmentSummary, SpocAssignments, SpocAttachment, SpocCourse, SpocCourseFile,
+    SpocDownloadReceipt, SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt,
+    SpocSubmittedFile, StudentKind, TeachingWeekPattern, Term, TodayClass, Transcript,
+    TranscriptSegment, UndergraduateGradeStatistics, UserProfile, Week, WeeklySchedule,
+    YgdkClockinSubmitRequest, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage,
+    YgdkSubmitTarget, YgdkTermSummary,
 };
 pub use ubaa_core::facade::{
     MailAddress, MailAttachmentMeta, MailBindingStatus, MailComposeAttachment, MailComposeRequest,
@@ -409,6 +411,9 @@ pub enum _CounterEvent {
     FeatureLoaded,
     WriteCompleted,
     FeatureOpened,
+    RouteFallback,
+    AuthRecovered,
+    CacheRead,
 }
 
 #[frb(mirror(Feature))]
@@ -439,6 +444,11 @@ pub enum _Feature {
     Dormitory,
     Repair,
     Mail,
+    Assistant,
+    Agenda,
+    CourseHub,
+    AppUpdate,
+    Widget,
 }
 
 #[frb(mirror(Route))]
@@ -453,6 +463,7 @@ pub enum _CounterResult {
     Success,
     Empty,
     Failure,
+    Partial,
 }
 
 #[frb(mirror(ErrorEvent))]
@@ -470,6 +481,8 @@ pub enum _TimingMetric {
     FirstContent,
     Auth,
     FeatureLoad,
+    WriteCommit,
+    AssistantTurn,
 }
 
 #[frb(mirror(TimingBucket))]
@@ -739,6 +752,28 @@ pub struct _ClassroomInfo {
     pub floor_id: String,
     pub name: String,
     pub available_sections: String,
+}
+
+#[frb(mirror(ClassroomDetail))]
+pub struct _ClassroomDetail {
+    pub code: i32,
+    pub message: String,
+    pub campus_name: String,
+    pub building_name: String,
+    pub room_name: String,
+    pub capacity: Option<i32>,
+    pub week_label: String,
+    pub anchor_date: String,
+    pub weekdays: Vec<String>,
+    pub sessions: Vec<ClassroomCourseSession>,
+}
+
+#[frb(mirror(ClassroomCourseSession))]
+pub struct _ClassroomCourseSession {
+    pub weekday: i32,
+    pub start_section: i32,
+    pub section_count: i32,
+    pub name: String,
 }
 
 #[frb(mirror(SigninClass))]
@@ -1844,6 +1879,7 @@ pub struct _IhomeAppeal {
     pub published_at: String,
     pub departments: Vec<String>,
     pub is_mine: bool,
+    pub can_evaluate: bool,
     pub is_followed: Option<bool>,
     pub is_supported: Option<bool>,
     pub follow_count: Option<i32>,
@@ -1881,13 +1917,43 @@ pub struct _IhomeEvaluation {
 pub struct _IhomeCategory {
     pub id: i64,
     pub name: String,
+    pub desc: String,
 }
 
 #[frb(mirror(IhomeConfig))]
 pub struct _IhomeConfig {
     pub support_enabled: bool,
     pub support_label: String,
+    pub appeal_title: String,
+    pub appeal_prompt: String,
+    pub open_to_users_enabled: bool,
+    pub anonymous_enabled: bool,
+    pub distribution_department: Option<String>,
     pub categories: Vec<IhomeCategory>,
+}
+
+#[frb(mirror(IhomeCreateAppealRequest))]
+pub struct _IhomeCreateAppealRequest {
+    pub category_id: i64,
+    pub content: String,
+    pub public_visible: bool,
+    pub anonymous: bool,
+}
+
+#[frb(mirror(IhomePendingEvaluationDepartment))]
+pub struct _IhomePendingEvaluationDepartment {
+    pub code: String,
+    pub name: String,
+}
+
+#[frb(mirror(IhomeSubmitEvaluationRequest))]
+pub struct _IhomeSubmitEvaluationRequest {
+    pub appeal_id: i64,
+    pub department_code: String,
+    pub speed: i32,
+    pub satisfaction: i32,
+    pub degree: i32,
+    pub content: String,
 }
 
 #[frb(mirror(IhomeNotice))]
@@ -2134,6 +2200,7 @@ pub struct _BhpanItem {
     pub name: String,
     pub kind: BhpanItemKind,
     pub scope: BhpanScope,
+    pub rev: Option<String>,
     pub bytes: Option<i64>,
     pub created_at: Option<i64>,
     pub modified_at: Option<i64>,
@@ -2152,6 +2219,7 @@ pub struct _BhpanSize {
     pub folders: i64,
     pub files: i64,
     pub bytes: i64,
+    pub recycle_bytes: Option<i64>,
 }
 
 #[frb(mirror(BhpanShare))]
@@ -2159,9 +2227,12 @@ pub struct _BhpanShare {
     pub handle: String,
     pub title: String,
     pub item_kind: Option<BhpanItemKind>,
+    pub path: Option<String>,
     pub expires_at: String,
+    pub created_at: Option<String>,
     pub password_required: bool,
     pub limited_times: i64,
+    pub accessed_times: Option<i64>,
     pub permissions: Vec<BhpanPermission>,
     pub can_update: bool,
 }

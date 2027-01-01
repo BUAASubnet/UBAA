@@ -23,8 +23,115 @@ extension _BhpanTransfers on _BhpanViewState {
   void _finishTrack(BhpanTransferTask? task) =>
       _transfer.finish(task, autoHideAfter: const Duration(seconds: 3));
 
+  bool _isUploadNameConflict(Object error) {
+    if (error is UiError && error.code == UbaaErrorCode.operationConflict) {
+      return true;
+    }
+    final text = error is UiError ? error.message : error.toString();
+    return text.contains('同名') ||
+        text.contains('已存在') ||
+        text.toLowerCase().contains('conflict');
+  }
+
+  Future<void> _uploadWithPolicy(
+    BhpanService service,
+    BhpanItem parent,
+    BhpanLocalFile source,
+    BhpanDupPolicy policy,
+    int generation,
+  ) async {
+    final transfer = service.createTransfer();
+    final refresh = _track(transfer, label: source.name, upload: true);
+    _update(() => _working = true);
+    try {
+      await service.uploadWithPolicy(
+        parent: parent.handle,
+        path: source.path,
+        name: source.name,
+        policy: policy,
+        transfer: transfer,
+      );
+      BhpanMemoryCache.of(service).clearPages();
+      await refresh();
+      _transfer.complete(
+        const BhpanTransferProgress(
+          phase: BhpanTransferPhase.completed,
+          bytes: 0,
+          total: 0,
+        ),
+        expected: transfer,
+      );
+      if (_current(generation)) {
+        _notify('上传成功', UbaaFeedbackKind.success);
+        await _load(keep: true);
+      }
+    } finally {
+      transfer.cancel();
+      _finishTrack(transfer);
+      transfer.dispose();
+      if (mounted) _update(() => _working = false);
+    }
+  }
+
+  Future<void> _uploadSelectingPolicy() async {
+    final service = _service, pick = widget.access.pickFile;
+    if (service == null ||
+        pick == null ||
+        _trail.isEmpty ||
+        !_trail.last.isFolder ||
+        _trail.last.scope == BhpanScope.recycle) {
+      return;
+    }
+    final generation = _generation, parent = _trail.last;
+    BhpanLocalFile? selected;
+    try {
+      final source = await pick();
+      selected = source;
+      if (!_current(generation) || source == null) return;
+      final policy = await bhpanUploadPolicyDialog(
+        context,
+        scope: _scope,
+        fileName: source.name,
+      );
+      if (policy == null || !_current(generation)) return;
+      await _uploadWithPolicy(service, parent, source, policy, generation);
+    } on Object catch (error) {
+      if (_current(generation) &&
+          _isUploadNameConflict(error) &&
+          selected != null) {
+        final retryPolicy = await bhpanUploadPolicyDialog(
+          context,
+          scope: _scope,
+          fileName: selected.name,
+          isConflictRetry: true,
+        );
+        if (retryPolicy != null && _current(generation)) {
+          try {
+            await _uploadWithPolicy(
+              service,
+              parent,
+              selected,
+              retryPolicy,
+              generation,
+            );
+          } on Object catch (retryError) {
+            if (_current(generation)) _notifyError(retryError);
+          }
+        }
+      } else if (mounted && identical(service, _service)) {
+        _notifyError(error);
+      }
+    } finally {
+      try {
+        await selected?.release();
+      } on Object catch (error) {
+        if (_current(generation)) _notifyError(error);
+      }
+    }
+  }
+
   /// 上传文件：个人文档库先试秒传；云端没有相同文件时再准备普通上传，
-  /// 普通上传的确认框就是「要不要完整上传」的询问。
+  /// 普通上传支持同名冲突策略选择与冲突后一键「自动重命名重试」或「覆盖上传」。
   Future<void> _upload() async {
     final service = _service, pick = widget.access.pickFile;
     if (service == null ||
@@ -81,7 +188,7 @@ extension _BhpanTransfers on _BhpanViewState {
       final transfer = service.createTransfer();
       task = transfer;
       // 同一个控制柄贯穿准备、确认和提交；仅在用户确认后才展示进度卡片与轮询。
-      await _mutate(
+      final result = await _mutate(
         BhpanMutation(
           BhpanMutationKind.upload,
           target: parent.handle,
@@ -93,10 +200,49 @@ extension _BhpanTransfers on _BhpanViewState {
           onConfirmed: () =>
               refresh = _track(transfer, label: source.name, upload: true),
         ),
+        true,
       );
       await refresh?.call();
+      if (result != null &&
+          !result.success &&
+          _isUploadNameConflict(result.message) &&
+          _current(generation)) {
+        final policy = await bhpanUploadPolicyDialog(
+          context,
+          scope: _scope,
+          fileName: source.name,
+          isConflictRetry: true,
+        );
+        if (policy != null && _current(generation)) {
+          await _uploadWithPolicy(service, parent, source, policy, generation);
+        }
+      }
     } on Object catch (error) {
-      if (mounted && identical(service, _service)) _notifyError(error);
+      if (_current(generation) &&
+          _isUploadNameConflict(error) &&
+          selected != null) {
+        final policy = await bhpanUploadPolicyDialog(
+          context,
+          scope: _scope,
+          fileName: selected.name,
+          isConflictRetry: true,
+        );
+        if (policy != null && _current(generation)) {
+          try {
+            await _uploadWithPolicy(
+              service,
+              parent,
+              selected,
+              policy,
+              generation,
+            );
+          } on Object catch (retryError) {
+            if (_current(generation)) _notifyError(retryError);
+          }
+        }
+      } else if (mounted && identical(service, _service)) {
+        _notifyError(error);
+      }
     } finally {
       try {
         await selected?.release();

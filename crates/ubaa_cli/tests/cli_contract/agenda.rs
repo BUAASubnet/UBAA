@@ -117,3 +117,17 @@ async fn 缓存精确查询和失效及日程来源限定均离线执行() {
     assert_eq!(sources[0]["observations"], json!([]));
     assert!(sources[0]["missing_scopes"].is_array());
 }
+
+#[tokio::test]
+async fn 无待核对记录时拒绝强制重发和丢弃() {
+    let drive = Drive::default();
+    let cli = Cli::new(drive.clone()).await;
+    cli.run(&["agenda", "sync", "force-republish"], 2).await;
+    cli.run(&["agenda", "sync", "discard-pending"], 3).await;
+    assert_eq!(
+        drive
+            .folders_created
+            .load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+}

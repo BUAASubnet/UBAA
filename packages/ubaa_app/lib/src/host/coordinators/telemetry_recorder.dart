@@ -14,12 +14,16 @@ final class HostTelemetryRecorder {
   HostTelemetryRecorder(this.diagnostics, {Stopwatch? startup})
     : _startup = startup ?? (Stopwatch()..start());
 
+  static const _maxShownIssueIds = 64;
+  static const _nonTelemetryFeatures = {'home_todos', 'cache', 'app_service'};
+
   final LocalDiagnostics diagnostics;
   final Stopwatch _startup;
   Duration? _cold, _content;
   bool _installed = false;
   bool _started = false;
   final _crashes = <(String, String?)>{};
+  final _shownIssueIds = <String>{};
   final _pending = <(String, String?)>[];
   TelemetryClient? _client;
 
@@ -157,34 +161,68 @@ final class HostTelemetryRecorder {
       DiagnosticOperation.mailFolders ||
       DiagnosticOperation.mailList ||
       DiagnosticOperation.mailDetail ||
+      DiagnosticOperation.mailAttachment ||
       DiagnosticOperation.repairList ||
       DiagnosticOperation.repairDetail ||
       DiagnosticOperation.cloudPrintDocuments ||
+      DiagnosticOperation.cloudPrintPreview ||
+      DiagnosticOperation.cloudPrintScan ||
       DiagnosticOperation.cloudPrintRecords ||
       DiagnosticOperation.cloudPrintStations ||
       DiagnosticOperation.bhpanList ||
+      DiagnosticOperation.bhpanDownload ||
+      DiagnosticOperation.bhpanLogin ||
       DiagnosticOperation.bhpanShares ||
+      DiagnosticOperation.bhpanShareLink ||
       DiagnosticOperation.spocCourses ||
       DiagnosticOperation.spocFiles ||
+      DiagnosticOperation.spocDownload ||
       DiagnosticOperation.classroomCatalog ||
       DiagnosticOperation.classroomPlayback ||
       DiagnosticOperation.classroomSlides ||
       DiagnosticOperation.classroomSummary ||
       DiagnosticOperation.classroomTranscript ||
+      DiagnosticOperation.signinQr ||
+      DiagnosticOperation.cgyyLock ||
       DiagnosticOperation.financeRefresh ||
       DiagnosticOperation.dormitoryRead => true,
       _ => false,
     };
-    if (primaryRead) {
-      read(
-        op.serviceFeature,
-        elapsed,
-        data: data,
-        error: error,
-        stack: stack,
-        cause: cause,
-      );
+    if (!primaryRead) return;
+    final voidOp = switch (op) {
+      DiagnosticOperation.bhpanLogin ||
+      DiagnosticOperation.mailAttachment ||
+      DiagnosticOperation.cloudPrintScan => true,
+      _ => false,
+    };
+    read(
+      op.serviceFeature,
+      elapsed,
+      data: error == null && data == null && voidOp ? true : data,
+      error: error,
+      stack: stack,
+      cause: cause,
+    );
+  }
+
+  void cacheRead(String? feature, {required TelemetryOutcome result}) {
+    if (feature == null || feature == 'health_cloud') return;
+    _send(TelemetryEvents.cacheRead, feature, result: result.wireName);
+  }
+
+  static TelemetryOutcome classifyCacheRead(
+    Object? data, {
+    bool stale = false,
+  }) {
+    if (data == null || (data is CampusAccountSnapshot && data.isEmpty)) {
+      return TelemetryOutcome.empty;
     }
+    if (stale) return TelemetryOutcome.partial;
+    if (data is ReadMetadata &&
+        (data.partialError != null || data.evidence?.complete == false)) {
+      return TelemetryOutcome.partial;
+    }
+    return TelemetryOutcome.success;
   }
 
   void read(
@@ -199,22 +237,68 @@ final class HostTelemetryRecorder {
         feature == 'health_cloud' ||
         _cancelled(error, cause) ||
         error?.code == UbaaErrorCode.authenticationRequired ||
-        error?.code == UbaaErrorCode.unsupported ||
-        cause is BackendException && cause.cacheFailure != null) {
+        error?.code == UbaaErrorCode.unsupported) {
       return;
     }
+    final hasCacheFailure =
+        (cause is BackendException && cause.cacheFailure != null) ||
+        error?.cacheFailure != null;
     final meta = data is ReadMetadata ? data : null;
     final origin =
         meta?.evidence?.origin ??
         (data is UserSummary ? data.profileEvidence?.origin : null);
-    if (error == null &&
-        (data == null || (origin ?? DataOrigin.online) != DataOrigin.online)) {
-      return;
-    }
     final route =
         error?.resolvedRoute ??
+        error?.routeDecision?.resolvedRoute ??
+        (cause is BackendException
+            ? cause.resolvedRoute ?? cause.routeDecision?.resolvedRoute
+            : null) ??
         meta?.resolvedRoute ??
         (data is UserSummary ? data.profileRoute : null);
+    if (hasCacheFailure &&
+        route == null &&
+        origin != DataOrigin.online &&
+        origin != DataOrigin.mixed) {
+      _send(TelemetryEvents.cacheRead, feature, result: 'failure');
+      return;
+    }
+    final switchedFallback =
+        meta?.switchedFallback == true ||
+        error?.routeDecision?.switchedFallback == true ||
+        (cause is BackendException &&
+            cause.routeDecision?.switchedFallback == true);
+    final authRecovered = error != null
+        ? (error.routeDecision?.authRecovered == true ||
+              (cause is BackendException &&
+                  cause.routeDecision?.authRecovered == true))
+        : meta?.authRecovered == true;
+    if (error == null && data == null) return;
+    if (error == null && origin == DataOrigin.persisted) {
+      final degraded =
+          meta?.partialError != null || meta?.evidence?.complete == false;
+      _send(
+        TelemetryEvents.cacheRead,
+        feature,
+        result: degraded ? 'partial' : 'success',
+      );
+      if (authRecovered) {
+        _send(
+          TelemetryEvents.authRecovered,
+          feature,
+          route: route,
+          result: 'success',
+        );
+      }
+      if (switchedFallback) {
+        _send(
+          TelemetryEvents.routeFallback,
+          feature,
+          route: route,
+          result: 'success',
+        );
+      }
+      return;
+    }
     final value = data is ReadResult ? data.data : data;
     final empty = switch (value) {
       Iterable items => items.isEmpty,
@@ -235,12 +319,15 @@ final class HostTelemetryRecorder {
       PrintRecords(:final items) => items.isEmpty,
       _ => meta?.pagination?.total == 0,
     };
+    final partial = origin == DataOrigin.mixed || meta?.partialError != null;
     _send(
       TelemetryEvents.featureLoaded,
       feature,
       route: route,
       result: error != null
           ? 'failure'
+          : partial
+          ? 'partial'
           : empty
           ? 'empty'
           : 'success',
@@ -259,37 +346,107 @@ final class HostTelemetryRecorder {
         result: error == null ? 'success' : 'failure',
       );
     }
+    if (switchedFallback) {
+      _send(
+        TelemetryEvents.routeFallback,
+        feature,
+        route: route,
+        result: error == null ? 'success' : 'failure',
+      );
+    }
+    if (authRecovered) {
+      _send(
+        TelemetryEvents.authRecovered,
+        feature,
+        route: route,
+        result: 'success',
+      );
+    }
   }
 
   void write(
     String? feature, {
     ConnectionMode? route,
+    Duration? elapsed,
     UiError? error,
     Object? cause,
     StackTrace? stack,
   }) {
     if (feature == null ||
+        feature == 'health_cloud' ||
         _cancelled(error, cause) ||
         error?.code == UbaaErrorCode.invalidInput ||
         error?.code == UbaaErrorCode.authenticationRequired) {
       return;
     }
-    if (error == null) {
-      _send(
-        TelemetryEvents.writeCompleted,
-        feature,
-        route: route,
-        result: 'success',
-      );
-    } else {
+    final effectiveRoute = route ?? error?.resolvedRoute;
+    _send(
+      TelemetryEvents.writeCompleted,
+      feature,
+      route: effectiveRoute,
+      result: error == null ? 'success' : 'failure',
+    );
+    if (error != null) {
       _failure(
         TelemetryEvents.writeFailed,
         feature,
         error,
         stack,
-        route: route,
+        route: effectiveRoute,
       );
     }
+    if (elapsed != null &&
+        (error == null || effectiveRoute != null || feature == 'agenda')) {
+      _timing(TelemetryMetrics.writeCommit, feature, effectiveRoute, elapsed);
+    }
+  }
+
+  void assistantTurn(Duration elapsed, {required bool empty, UiError? error}) {
+    if (error?.code == UbaaErrorCode.operationConflict) return;
+    _send(
+      TelemetryEvents.featureLoaded,
+      'assistant',
+      result: error != null
+          ? 'failure'
+          : empty
+          ? 'empty'
+          : 'success',
+    );
+    if (error != null) {
+      _failure(TelemetryEvents.featureFailed, 'assistant', error, null);
+    }
+    _timing(TelemetryMetrics.assistantTurn, 'assistant', null, elapsed);
+  }
+
+  void uiErrorShown(UiError error, {String? feature}) {
+    if (error.code == UbaaErrorCode.operationConflict) {
+      return;
+    }
+    final diagnosticSource = error.diagnostic?.source;
+    final issueId = error.issueId;
+    final issueFeature = issueId == null
+        ? null
+        : diagnostics.featureForIssue(issueId);
+    if (feature == 'health_cloud' ||
+        issueFeature == 'health_cloud' ||
+        (diagnosticSource != null &&
+            diagnosticSource.contains('health_cloud'))) {
+      return;
+    }
+    final resolvedFeature =
+        feature ??
+        (issueFeature != null && !_nonTelemetryFeatures.contains(issueFeature)
+            ? issueFeature
+            : null) ??
+        'app';
+    if (_client == null) return;
+    if (issueId != null && issueId.isNotEmpty) {
+      if (!_shownIssueIds.add(issueId)) return;
+      if (_shownIssueIds.length > _maxShownIssueIds) {
+        _shownIssueIds.remove(_shownIssueIds.first);
+      }
+    }
+    _failure(TelemetryEvents.uiErrorShown, resolvedFeature, error, null);
   }
 
   Future<void> crash(Object error, StackTrace? stack) async {

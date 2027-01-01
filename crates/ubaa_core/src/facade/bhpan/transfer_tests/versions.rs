@@ -74,6 +74,7 @@ async fn 条件更新开始和最终登记始终比较_r而使用新_u登记并�
                 path.into(),
                 &version.name,
                 transfer,
+                crate::facade::BhpanDupPolicy::Fail,
                 Some(version.clone()),
             )
             .await
@@ -97,7 +98,7 @@ async fn 条件更新开始和最终登记始终比较_r而使用新_u登记并�
         assert_eq!(uploaded.rev, "new-u");
         assert_eq!(
             f.client.bhpan_capabilities().conditional_replace,
-            BhpanCapability::Unverified
+            BhpanCapability::Available
         );
         assert!(
             f.client

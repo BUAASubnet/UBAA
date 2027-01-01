@@ -21,6 +21,7 @@ class UbaaErrorMapper {
           kind: error.kind,
           retryable: error.retryable,
           resolvedRoute: error.resolvedRoute,
+          routeDecision: error.routeDecision,
           issueId: error.issueId,
           authStage: error.authStage,
           authReason: error.authReason,

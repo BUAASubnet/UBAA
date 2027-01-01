@@ -279,6 +279,8 @@ abstract interface class BridgeSessionClient {
 
   AgendaBackend? get agendaBackend;
 
+  CloudSyncBackend? get cloudSyncBackend;
+
   Future<BridgeCacheUsage> cacheUsage();
 
   Future<CacheClearOutcome> clearBusinessCache();
@@ -421,7 +423,7 @@ abstract interface class BridgeSessionClient {
     required bool linked,
   });
 
-  Future<String> signinQr(String courseId, {int offsetMs = 0});
+  Future<ReadResult<String>> signinQr(String courseId, {int offsetMs = 0});
 
   Future<BykcCourseImage> bykcCourseImage(String src);
 

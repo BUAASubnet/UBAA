@@ -71,9 +71,9 @@ fn counter_and_timing_reject_unknown_dimensions() {
     assert!(serde_json::from_value::<CounterDimensions>(counter.clone()).is_ok());
     for (key, value) in [
         ("event", "feature_failed"),
-        ("feature", "agenda"),
+        ("feature", "unknown"),
         ("route", "internet"),
-        ("result", "partial"),
+        ("result", "unknown"),
         ("message", "不能进入遥测的错误原文"),
     ] {
         let mut invalid = counter.clone();
@@ -176,4 +176,59 @@ fn version_accepts_only_the_wire_format() {
     }
     assert!(valid_app_version(&format!("2.0.0-{}", "a".repeat(42))));
     assert!(!valid_app_version(&format!("2.0.0-{}", "a".repeat(43))));
+}
+
+#[test]
+fn 功能打开和普通遥测各自遵守功能限制() {
+    for &feature in Feature::ALL {
+        let counter = |event, result| {
+            TelemetryEvent::Counter(CounterDimensions {
+                event,
+                feature,
+                route: Route::None,
+                result,
+            })
+            .is_valid()
+        };
+        assert_eq!(
+            counter(CounterEvent::FeatureOpened, CounterResult::Success),
+            !matches!(
+                feature,
+                Feature::App | Feature::Auth | Feature::Portal | Feature::Network
+            )
+        );
+        assert!(!counter(
+            CounterEvent::FeatureOpened,
+            CounterResult::Partial
+        ));
+        let allowed = feature != Feature::HealthCloud;
+        assert_eq!(
+            counter(CounterEvent::FeatureLoaded, CounterResult::Partial),
+            allowed
+        );
+        assert_eq!(
+            TelemetryEvent::Timing(TimingDimensions {
+                metric: TimingMetric::FeatureLoad,
+                feature,
+                route: Route::None,
+                bucket: TimingBucket::Lt500,
+            })
+            .is_valid(),
+            allowed
+        );
+        assert_eq!(
+            TelemetryEvent::Error(ErrorDimensions {
+                event: ErrorEvent::UiErrorShown,
+                feature,
+                route: Route::None,
+                error_code: "timeout".into(),
+                error_kind: ErrorKind::Network,
+                retryable: true,
+                source: None,
+                diagnostic: None,
+            })
+            .is_valid(),
+            allowed
+        );
+    }
 }

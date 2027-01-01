@@ -190,16 +190,61 @@ void main() {
     expect(result.status, isNot(AppServiceOpenStatus.timedOut));
     expect(versionReads, 0);
   });
+
+  test('后台同步自动擦除完成时刷新视图状态避免残留 pending', () async {
+    final backend = _FakeAppBootstrapBackend(
+      const AppServiceView(
+        available: true,
+        telemetryAllowed: false,
+        consent: AppServiceConsent.agreed,
+        policyVersion: 1,
+        agreedPolicyVersion: 1,
+        telemetryEnabled: true,
+        canErase: false,
+        erase: AppServiceEraseStatus.pending,
+      ),
+    );
+    final updated = <AppServiceView>[];
+    final sync = HostAppServiceSync(
+      preferences: MemoryPreferenceValues(),
+      navigatorKey: GlobalKey<NavigatorState>(),
+      isDisposed: () => false,
+      isBackgrounded: () => false,
+      onChanged: () {},
+      onViewUpdated: updated.add,
+      appService: backend,
+    );
+    addTearDown(sync.dispose);
+
+    backend.uploadEraseOutcome = AppServiceEraseOutcome.succeeded;
+    backend.stateView = const AppServiceView(
+      available: true,
+      telemetryAllowed: true,
+      consent: AppServiceConsent.agreed,
+      policyVersion: 1,
+      agreedPolicyVersion: 1,
+      telemetryEnabled: true,
+      canErase: false,
+      erase: AppServiceEraseStatus.idle,
+    );
+    await sync.attempt(force: true);
+    expect(updated, hasLength(1));
+    expect(updated.single.erase, AppServiceEraseStatus.idle);
+    expect(updated.single.telemetryAllowed, isTrue);
+  });
 }
 
 final class _FakeAppBootstrapBackend implements AppBootstrapBackend {
-  _FakeAppBootstrapBackend(this._view);
+  _FakeAppBootstrapBackend(this._view) : stateView = _view;
 
   final AppServiceView _view;
+  AppServiceView stateView;
+  AppServiceEraseOutcome uploadEraseOutcome =
+      AppServiceEraseOutcome.unavailable;
   int refreshCalls = 0;
 
   @override
-  Future<AppServiceView> appServiceState() async => _view;
+  Future<AppServiceView> appServiceState() async => stateView;
 
   @override
   Future<AppServiceView> agreeAppService() async => _view;
@@ -212,8 +257,9 @@ final class _FakeAppBootstrapBackend implements AppBootstrapBackend {
       AppServiceEraseOutcome.unavailable;
 
   @override
-  Future<void> uploadAppService({required bool force}) async {
+  Future<AppServiceEraseOutcome> uploadAppService({required bool force}) async {
     uploads++;
+    return uploadEraseOutcome;
   }
 
   int uploads = 0;

@@ -2,22 +2,22 @@
 use super::{BridgeAgendaStore, models::BridgeAgendaTime};
 use crate::api::client::{BridgeClient, BridgeError, disposed_error};
 use crate::api::mirrors::{AgendaSyncAction, AgendaSyncPhase, AgendaSyncStatus, CacheError};
-use std::{
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicU8, Ordering},
-    },
-};
+use crate::frb_generated::StreamSink;
+use std::{path::PathBuf, sync::atomic::Ordering};
 use ubaa_core::facade as core;
+use ubaa_core::sync::AgendaSyncAction as Action;
 #[cfg(test)]
 mod tests;
 
+#[flutter_rust_bridge::frb]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaSyncReport {
     pub status: AgendaSyncStatus,
     pub pending_count: u32,
     pub changed_count: u32,
+    pub last_synced_at: Option<i64>,
+    #[frb(default = 0)]
+    pub stray_count: u32,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaSyncError {
@@ -54,6 +54,8 @@ impl TryFrom<core::AgendaSyncReport> for BridgeAgendaSyncReport {
     fn try_from(value: core::AgendaSyncReport) -> Result<Self, Self::Error> {
         Ok(Self {
             status: value.status,
+            last_synced_at: value.last_synced_at,
+            stray_count: value.stray_count,
             pending_count: u32::try_from(value.pending_count)
                 .map_err(|_| core::AgendaSyncError::Local(CacheError::Capacity))?,
             changed_count: u32::try_from(value.changed_count)
@@ -63,7 +65,7 @@ impl TryFrom<core::AgendaSyncReport> for BridgeAgendaSyncReport {
 }
 pub struct BridgeAgendaSyncService {
     pub(crate) inner: tokio::sync::Mutex<core::AgendaSyncService>,
-    phase: Arc<AtomicU8>,
+    phase: tokio::sync::watch::Receiver<AgendaSyncPhase>,
 }
 impl BridgeAgendaSyncService {
     #[must_use]
@@ -72,7 +74,7 @@ impl BridgeAgendaSyncService {
             agenda.store.clone(),
             PathBuf::from(config_dir).join("agenda_sync"),
         );
-        let phase = core_service.phase_handle();
+        let phase = core_service.subscribe_phase();
         Self {
             inner: tokio::sync::Mutex::new(core_service),
             phase,
@@ -81,13 +83,21 @@ impl BridgeAgendaSyncService {
     #[flutter_rust_bridge::frb(sync)]
     #[must_use]
     pub fn phase(&self) -> AgendaSyncPhase {
-        AgendaSyncPhase::from_u8(self.phase.load(Ordering::Relaxed))
+        *self.phase.borrow()
     }
-}
-struct PhaseReset(Arc<AtomicU8>);
-impl Drop for PhaseReset {
-    fn drop(&mut self) {
-        self.0.store(AgendaSyncPhase::Idle as u8, Ordering::Relaxed);
+
+    /// 立即发送当前阶段，之后只在阶段变化时推送。
+    #[expect(clippy::unused_async, reason = "在 FRB 异步运行时启动阶段订阅")]
+    pub async fn subscribe_phase(&self, sink: StreamSink<AgendaSyncPhase>) {
+        let mut phase = self.phase.clone();
+        tokio::spawn(async move {
+            loop {
+                let current = *phase.borrow_and_update();
+                if sink.add(current).is_err() || phase.changed().await.is_err() {
+                    break;
+                }
+            }
+        });
     }
 }
 /// 确认发起时持有的 Core 同步作用域，不能由宿主构造或改写。
@@ -119,7 +129,8 @@ impl BridgeClient {
         action: AgendaSyncAction,
         now: BridgeAgendaTime,
     ) -> Result<BridgeAgendaSyncReport, BridgeAgendaSyncError> {
-        self.sync_agenda_scoped(service, action, now, None).await
+        self.sync_agenda_scoped(service, action.into(), now, None)
+            .await
     }
 
     /// 在实际执行客户端锁内校验原确认作用域后，尝试首次创建。
@@ -131,14 +142,36 @@ impl BridgeClient {
         now: BridgeAgendaTime,
         scope: &BridgeAgendaSyncScope,
     ) -> Result<BridgeAgendaSyncReport, BridgeAgendaSyncError> {
-        self.sync_agenda_scoped(service, AgendaSyncAction::CreateConfirmed, now, Some(scope))
+        self.sync_agenda_scoped(service, Action::CreateConfirmed, now, Some(scope))
+            .await
+    }
+
+    /// # Errors
+    /// 账号失效或云盘重发失败。
+    pub async fn agenda_sync_force_republish(
+        &self,
+        service: &BridgeAgendaSyncService,
+        now: BridgeAgendaTime,
+    ) -> Result<BridgeAgendaSyncReport, BridgeAgendaSyncError> {
+        self.sync_agenda_scoped(service, Action::ForceRepublish, now, None)
+            .await
+    }
+
+    /// # Errors
+    /// 账号失效或无法丢弃已清除数据的待核对记录。
+    pub async fn agenda_sync_discard_cleared_pending(
+        &self,
+        service: &BridgeAgendaSyncService,
+        now: BridgeAgendaTime,
+    ) -> Result<BridgeAgendaSyncReport, BridgeAgendaSyncError> {
+        self.sync_agenda_scoped(service, Action::DiscardClearedPending, now, None)
             .await
     }
 
     async fn sync_agenda_scoped(
         &self,
         service: &BridgeAgendaSyncService,
-        action: AgendaSyncAction,
+        action: Action,
         now: BridgeAgendaTime,
         scope: Option<&BridgeAgendaSyncScope>,
     ) -> Result<BridgeAgendaSyncReport, BridgeAgendaSyncError> {
@@ -150,12 +183,8 @@ impl BridgeClient {
                         remote: None,
                     },
                 )?;
-        service
-            .phase
-            .store(AgendaSyncPhase::Connecting as u8, Ordering::Relaxed);
-        let _phase_reset = PhaseReset(Arc::clone(&service.phase));
         let client = self.current_client()?;
-        if action == AgendaSyncAction::CreateConfirmed && scope.is_none() {
+        if action == Action::CreateConfirmed && scope.is_none() {
             return Err(core::AgendaSyncError::Local(CacheError::Superseded).into());
         }
         let mut service = service.inner.lock().await;

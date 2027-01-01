@@ -367,6 +367,14 @@ final class AppSession {
               business: business,
               campus: campus,
               configDir: _configDir,
+              onMemoriesChanged: () =>
+                  scope.cloudSync?.scheduleAiMemoriesPush(),
+              onHistoryChanged: () => scope.cloudSync?.scheduleAiHistoryPush(),
+              onFlushHistory: () =>
+                  scope.cloudSync?.flushAiHistoryPush() ?? Future.value(),
+              onFetchConversationChunks: (id) =>
+                  scope.cloudSync?.fetchConversationChunks(id) ??
+                  Future.value(0),
             );
       },
       offline: _offline,
@@ -397,8 +405,23 @@ final class AppSession {
       scope.restoreAssistant(),
       scope.restoreMailCredential(),
     ]);
+    unawaited(_startCloudSync(scope));
     if (triggerStartupRevalidation && scope.isActive) {
       unawaited(resources.revalidateHomeOnStartup());
+    }
+  }
+
+  Future<void> _startCloudSync(AuthenticatedSession scope) async {
+    final sync = scope.cloudSync;
+    if (sync == null || _disposed || !scope.isActive) return;
+    try {
+      await sync.openAccount(scope.account.id);
+      if (_disposed || !scope.isActive) return;
+      await sync.importLegacyAccountData();
+      if (_disposed || !scope.isActive) return;
+      await sync.onSessionReady();
+    } on Object {
+      // 同步服务初始化或后台探测失败绝不阻断登录与主页使用。
     }
   }
 
@@ -817,6 +840,7 @@ final class AppSession {
     }
     scope.client.onNetworkChanged(online: true);
     unawaited(store.revalidateStaleVisible(supersedeInFlight: true));
+    unawaited(scope.cloudSync?.onNetworkRestored() ?? Future<void>.value());
   }
 
   /// 前台恢复：先通知 Core 重建连接池/路由并同步开启可见超期槽位重验，再切换在线态，
@@ -852,6 +876,7 @@ final class AppSession {
     if (online == true) {
       _offline.value = false;
     }
+    unawaited(scope.cloudSync?.onAppResumed() ?? Future<void>.value());
     await revalidation;
   }
 
@@ -903,15 +928,11 @@ final class AppSession {
   Future<bool> recoverAuthForAgendaSync() async {
     final scope = _activeScope;
     if (_disposed || scope == null || !scope.isActive) return false;
+    final bhpan = scope.client.bhpan;
+    if (bhpan == null) return false;
     try {
-      await store.refreshCoreSlot(
-        CoreSlotId.campusProfile,
-        userInitiated: false,
-        forceRefresh: true,
-      );
-      return !_disposed &&
-          scope.isActive &&
-          store.campusProfile.value.issue == null;
+      await bhpan.recoverAuth();
+      return !_disposed && scope.isActive;
     } on Object {
       return false;
     }

@@ -14,5 +14,7 @@ mod output;
 mod recovery;
 #[path = "cli_contract/spoc.rs"]
 mod spoc;
+#[path = "cli_contract/sync.rs"]
+mod sync;
 #[path = "cli_contract/venues.rs"]
 mod venues;

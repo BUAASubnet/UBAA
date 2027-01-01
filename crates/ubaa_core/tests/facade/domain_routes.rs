@@ -216,7 +216,11 @@ async fn 校外先直连且只在网络错误后回退并复用同域名记录()
                 *visits.lock().unwrap(),
                 [ConnectionMode::Direct, ConnectionMode::WebVpn]
             );
-            client.portal_profile().await.unwrap();
+            assert!(read.resolution.switched_fallback);
+            let remembered = client.portal_profile().await.unwrap().resolution;
+            assert!(remembered.diagnostic.used_fallback);
+            assert!(!remembered.switched_fallback);
+            assert!(!remembered.auth_recovered);
             assert_eq!(
                 *visits.lock().unwrap(),
                 [
@@ -342,7 +346,10 @@ async fn 内存域名记录不写盘且重开重新直连_两路失败不记录(
         let client = open();
         if vpn_error == Some(ErrorCode::AuthenticationRequired) {
             let failure = client.portal_profile().await.unwrap_err();
-            assert!(failure.resolution.unwrap().diagnostic.used_fallback);
+            let decision = failure.resolution.unwrap();
+            assert!(decision.diagnostic.used_fallback);
+            assert!(decision.switched_fallback);
+            assert_eq!(decision.mode, ConnectionMode::WebVpn);
             assert_eq!(
                 client
                     .resolve_route_for_feature(ReadonlyFeature::Portal)
