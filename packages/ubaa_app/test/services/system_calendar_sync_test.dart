@@ -569,7 +569,7 @@ void main() {
   });
 
   test('截止事件在 5/15/30/45/60 分钟提醒下实际触发时刻精确等于 due - configured', () {
-    final due = DateTime(2026, 11, 3, 23, 0);
+    final due = DateTime.parse('2026-11-03T23:00:00+08:00').toLocal();
     final data = AgendaQueryResult(
       entries: [
         _schoolEntry(
