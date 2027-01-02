@@ -1,6 +1,7 @@
 package cn.edu.ubaa.ubaa_flutter.notifications
 
 import android.app.NotificationManager
+import androidx.core.app.NotificationCompat
 import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -11,15 +12,14 @@ import org.junit.rules.TemporaryFolder
 class NotificationPresenterTest {
     @get:Rule val folder = TemporaryFolder()
 
-    @Test fun 原子替换保留毫秒时间和隐私设置且清理后不再读取() {
+    @Test fun 原子替换保留毫秒时间且清理后不再读取() {
         val file = File(folder.root, "UBAA/pending-reminders.json")
         val store = PendingReminderStore(file)
         assertNull(store.read())
-        val data = JSONObject("""{"accountId":"甲","hideDetailsOnLockScreen":true,"items":[{"id":"一","fireAtMs":1893456000123}]}""")
+        val data = JSONObject("""{"accountId":"甲","items":[{"id":"一","fireAtMs":1893456000123}]}""")
         store.write(data)
         File(file.path + ".new").writeText("{")
         val saved = requireNotNull(PendingReminderStore(file).read())
-        assertTrue(saved.getBoolean("hideDetailsOnLockScreen"))
         assertEquals(1893456000123L, saved.getJSONArray("items").getJSONObject(0).getLong("fireAtMs"))
         store.write(JSONObject("""{"accountId":"乙","items":[]}"""))
         assertEquals("乙", store.read()!!.getString("accountId"))
@@ -28,15 +28,41 @@ class NotificationPresenterTest {
         assertNull(store.read())
     }
 
-    @Test fun 请求码和链接区分不同提醒且可重复生成() {
+    @Test fun 请求码稳定确定且链接区分不同提醒() {
         val ids = listOf("Aa", "BB", "aA", "课表/1", "课表/2", "a?b", "a#b")
-        val codes = NotificationPresenter.requestCodes(ids, emptyMap())
-        assertEquals(ids.size, codes.values.toSet().size)
-        assertEquals(codes, NotificationPresenter.requestCodes(ids.reversed(), emptyMap()))
-        val remaining = ids - "Aa"
-        assertEquals(codes - "Aa", NotificationPresenter.requestCodes(remaining, codes))
+        for (id in ids) {
+            assertEquals(id.hashCode(), NotificationPresenter.requestCode(id))
+            assertEquals(NotificationPresenter.requestCode(id), NotificationPresenter.requestCode(id))
+        }
         assertEquals(ids.size, ids.map(NotificationPresenter::dataUri).toSet().size)
         assertEquals("ubaa://notify/Aa", NotificationPresenter.dataUri("Aa"))
+    }
+
+    @Test fun 锁屏通知强制私有可见性并使用不含隐私的通用公开文案() {
+        val piiTitle = "机密邮件：期末成绩"
+        val piiBody = "高等数学 95 分（发件人：教务处）"
+        val deepLink = "ubaa://open?target=utility&utility=mail&id=secret-1"
+        val item = JSONObject()
+            .put("id", "mail-1")
+            .put("channel", "mail")
+            .put("title", piiTitle)
+            .put("body", piiBody)
+            .put("deepLink", deepLink)
+            // 即使旧载荷携带历史字段，也不得覆盖私有可见性或公开文案。
+            .put("hideDetailsOnLockScreen", false)
+            .put("redactedTitle", "旧脱敏标题")
+            .put("redactedBody", "旧脱敏正文")
+
+        val content = NotificationPresenter.buildNotificationContent(item)
+        assertEquals(NotificationCompat.VISIBILITY_PRIVATE, content.visibility)
+        assertEquals("UBAA", content.publicTitle)
+        assertEquals("有新通知，解锁后查看详情", content.publicBody)
+        assertFalse(content.publicTitle.contains(piiTitle))
+        assertFalse(content.publicBody.contains(piiBody))
+        assertFalse(content.publicBody.contains(deepLink))
+        assertEquals(piiTitle, content.title)
+        assertEquals(piiBody, content.body)
+        assertEquals(NotificationPresenter.requestCode("mail-1"), content.code)
     }
 
     @Test fun 只对课程和截止时间使用高重要性() {
@@ -67,7 +93,7 @@ class NotificationPresenterTest {
     @Test fun 提前触发在阈值内直接展示超出阈值则重新布防() {
         val file = File(folder.root, "UBAA/pending-fire.json")
         val store = PendingReminderStore(file)
-        val payload = JSONObject("""{"accountId":"甲","hideDetailsOnLockScreen":true,"items":[{"id":"r1","fireAtMs":100000}]}""")
+        val payload = JSONObject("""{"accountId":"甲","items":[{"id":"r1","fireAtMs":100000}]}""")
 
         store.write(payload)
         var rearmed = mutableListOf<String>()
@@ -95,11 +121,11 @@ class NotificationPresenterTest {
         assertTrue(rearmed.isEmpty())
         assertEquals(1, shown.size)
         assertEquals("r1", shown[0].getString("id"))
-        assertTrue(shown[0].getBoolean("hideDetailsOnLockScreen"))
+        assertFalse(shown[0].has("hideDetailsOnLockScreen"))
         assertEquals(0, store.read()!!.getJSONArray("items").length())
 
         // 子毫秒/轻微回拨同样展示而非丢弃。
-        store.write(JSONObject("""{"accountId":"甲","hideDetailsOnLockScreen":false,"items":[{"id":"r2","fireAtMs":100000}]}"""))
+        store.write(JSONObject("""{"accountId":"甲","items":[{"id":"r2","fireAtMs":100000}]}"""))
         shown = mutableListOf()
         NotificationPresenter.fire(
             store = store,
@@ -109,7 +135,8 @@ class NotificationPresenterTest {
             show = { shown.add(it) },
         )
         assertEquals(1, shown.size)
-        assertFalse(shown[0].getBoolean("hideDetailsOnLockScreen"))
+        assertEquals("r2", shown[0].getString("id"))
+        assertFalse(shown[0].has("hideDetailsOnLockScreen"))
         assertEquals(0, store.read()!!.getJSONArray("items").length())
     }
 

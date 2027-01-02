@@ -11,7 +11,8 @@ import {
 import { NotificationPresenter } from './NotificationPresenter';
 
 const WORK_ID = 1;
-const WORK_MISSING_CODE = 9700004;
+// 9700004: workScheduler Check on workInfo failed（包含任务不存在等情况），停止任务时按幂等处理。
+const WORK_INFO_CHECK_FAILED_CODE = 9700004;
 const grants = new NotificationGrantStore();
 
 interface ActivePoll {
@@ -80,16 +81,27 @@ function readPointer(path: string): ActivePoll | null {
   }
 }
 
-function workInfo(context: common.Context, minutes: number): workScheduler.WorkInfo {
+function buildWorkInfo(
+  context: common.Context,
+  workId: number,
+  repeatCycleTime: number,
+  networkType: workScheduler.NetworkType = workScheduler.NetworkType.NETWORK_TYPE_ANY,
+  isRepeat: boolean = true,
+  isPersisted: boolean = true,
+): workScheduler.WorkInfo {
   return {
-    workId: WORK_ID,
+    workId: workId,
     bundleName: context.applicationInfo.name,
     abilityName: 'BackgroundPollWorkAbility',
-    networkType: workScheduler.NetworkType.NETWORK_TYPE_ANY,
-    isRepeat: true,
-    repeatCycleTime: Math.max(minutes, 120) * 60 * 1000,
-    isPersisted: true,
+    networkType: networkType,
+    isRepeat: isRepeat,
+    repeatCycleTime: repeatCycleTime,
+    isPersisted: isPersisted,
   };
+}
+
+function workInfo(context: common.Context, minutes: number): workScheduler.WorkInfo {
+  return buildWorkInfo(context, WORK_ID, Math.max(minutes, 120) * 60 * 1000);
 }
 
 async function revokeArtifacts(active: ActivePoll): Promise<void> {
@@ -107,7 +119,7 @@ function stopWorkQuietly(work: workScheduler.WorkInfo, ignoreAll: boolean = fals
     workScheduler.stopWork(work, true);
   } catch (error) {
     const err = error as BusinessError;
-    if (!ignoreAll && err?.code !== WORK_MISSING_CODE) {
+    if (!ignoreAll && err?.code !== WORK_INFO_CHECK_FAILED_CODE) {
       throw new Error('停止后台任务失败');
     }
   }
@@ -132,6 +144,26 @@ async function deactivate(
 }
 
 export class BackgroundPollScheduler {
+  static withPollLock<T>(context: common.Context, operation: () => Promise<T>): Promise<T> {
+    return withNotificationLock<T>(pointerPath(context) + '.lock', operation);
+  }
+
+  static stopWorkAfterPoll(context: common.Context, work: workScheduler.WorkInfo): void {
+    const cleanWork = buildWorkInfo(
+      context,
+      work.workId,
+      work.repeatCycleTime ?? 120 * 60 * 1000,
+      work.networkType ?? workScheduler.NetworkType.NETWORK_TYPE_ANY,
+      work.isRepeat ?? true,
+      work.isPersisted ?? true,
+    );
+    try {
+      workScheduler.stopWork(cleanWork, false);
+    } catch (_) {
+      // 忽略系统已停止或移除任务时的错误。
+    }
+  }
+
   static async syncBackgroundGrant(context: common.Context, args: Map<string, Object>): Promise<boolean> {
     const json = args.get('grantJson');
     if (args.get('enabled') !== true || typeof json !== 'string' || json.length === 0) {
@@ -190,6 +222,7 @@ export class BackgroundPollScheduler {
   }
 
   static async executeWorkPoll(context: common.Context, isCancelled: () => boolean): Promise<void> {
+    if (isCancelled() || !(await notificationManager.isNotificationEnabled())) return;
     const path = pointerPath(context);
     const active = await withNotificationLock<ActivePoll | null>(path + '.lock',
       async (): Promise<ActivePoll | null> => readPointer(path));
@@ -205,35 +238,45 @@ export class BackgroundPollScheduler {
       const result = JSON.parse(raw) as PollResult;
       if (isCancelled() || !result.deliveries.length || !(await notificationManager.isNotificationEnabled())) return;
 
-      // Rust 已提交待投递事件。展示前逐条复查，网络请求期间不持有文件锁。
-      const canPublish = async (): Promise<boolean> => {
-        try {
-          if (isCancelled()) return false;
-          return await withNotificationLock<boolean>(path + '.lock', async (): Promise<boolean> => {
-            const current = readPointer(path);
-            return current?.accountId === active.accountId && current.configDir === active.configDir &&
-              (await grants.readSealedSha256Hex(file)) === sha && !isCancelled();
-          });
-        } catch (_) {
-          return false;
-        }
+      // Rust 已提交待投递事件。仅将最终授权复查与短暂系统通知提交串行在锁内，网络请求与 WantAgent 构造继续在锁外。
+      let authorized = true;
+      const checkAuthorizedLocked = async (): Promise<boolean> => {
+        if (isCancelled()) return false;
+        const current = readPointer(path);
+        return current?.accountId === active.accountId && current.configDir === active.configDir &&
+          (await grants.readSealedSha256Hex(file)) === sha && !isCancelled();
       };
       const presenter = new NotificationPresenter(context);
       const presented: string[] = [];
       for (const delivery of result.deliveries) {
         const id = delivery['id'];
         if (typeof id !== 'string' || id.length === 0) continue;
+        if (isCancelled() || !authorized) break;
         const item = new Map<string, Object>();
         for (const key of Object.keys(delivery)) item.set(key, delivery[key]);
-        if (!(await canPublish())) break;
         try {
-          await presenter.showImmediate(item, canPublish);
+          await presenter.showImmediate(item, async (publish: () => Promise<void>): Promise<void> => {
+            await withNotificationLock<void>(path + '.lock', async (): Promise<void> => {
+              let allowed = false;
+              try {
+                allowed = await checkAuthorizedLocked();
+              } catch (_) {
+                allowed = false;
+              }
+              if (!allowed) {
+                authorized = false;
+                throw new Error('后台通知已取消');
+              }
+              await publish();
+            });
+          });
           presented.push(id);
         } catch (_) {
+          if (!authorized) break;
           // 发布失败的事件留待下次投递。
         }
       }
-      if (presented.length > 0) {
+      if (presented.length > 0 && !isCancelled()) {
         await bgNapi.ackDeliveries(active.configDir, bytes, sha, JSON.stringify(presented));
       }
     } finally {

@@ -13,6 +13,34 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+internal object LocalSealedGrantFileIo : SealedGrantFileIo {
+    private fun grantFile(configDir: String, accountId: String): File =
+        BackgroundPollScheduler.grantFile(configDir, accountId)
+
+    override fun read(configDir: String, accountId: String): ByteArray? {
+        val file = grantFile(configDir, accountId)
+        return if (file.isFile) file.readBytes() else null
+    }
+
+    override fun write(configDir: String, accountId: String, sealed: ByteArray): Boolean {
+        val file = grantFile(configDir, accountId)
+        val parent = file.parentFile ?: return false
+        if (!parent.isDirectory && !parent.mkdirs()) return false
+        val tmp = File(parent, "${file.name}.tmp")
+        tmp.writeBytes(sealed)
+        if (!tmp.renameTo(file)) {
+            file.writeBytes(sealed)
+            tmp.delete()
+        }
+        return true
+    }
+
+    override fun delete(configDir: String, accountId: String): Boolean {
+        val file = grantFile(configDir, accountId)
+        return !file.exists() || file.delete()
+    }
+}
+
 class NotificationGrantStoreTest {
     @get:Rule val folder = TemporaryFolder()
 
@@ -74,7 +102,7 @@ class NotificationGrantStoreTest {
 
     @Test
     fun readSealedSha256HexMatchesExactSealedBytesAndHandlesMissingFile() {
-        val store = NotificationGrantStore()
+        val store = NotificationGrantStore(LocalSealedGrantFileIo)
         val file = File(folder.root, "accounts/0123abcd/notification-grant.enc")
         assertNull(store.readSealedSha256Hex(file))
 

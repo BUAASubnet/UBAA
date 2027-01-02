@@ -86,8 +86,8 @@ class BackgroundPollSchedulerTest {
                 capturedBudget = budget
                 capturedOcr = ocr
                 """{"status":"ok","deliveries":[
-                    {"id":"d-1","channel":"mail","title":"t1","body":"b1","redactedTitle":"rt1","redactedBody":"rb1","hideDetailsOnLockScreen":false,"deepLink":"ubaa://open?target=utility&utility=mail"},
-                    {"id":"d-2","channel":"campus_updates","title":"t2","body":"b2","redactedTitle":"rt2","redactedBody":"rb2","hideDetailsOnLockScreen":true,"deepLink":"ubaa://open?target=utility&utility=dormitory"}
+                    {"id":"d-1","channel":"mail","title":"t1","body":"b1","deepLink":"ubaa://open?target=utility&utility=mail"},
+                    {"id":"d-2","channel":"campus_updates","title":"t2","body":"b2","deepLink":"ubaa://open?target=utility&utility=dormitory"}
                 ]}"""
             },
             present = { item ->
@@ -142,7 +142,7 @@ class BackgroundPollSchedulerTest {
             nowMs = 1_800_000_000_000L,
             ensureTls = {},
             runPoll = { _, _, _, _, _, _ ->
-                """{"status":"ok","deliveries":[{"id":"d-3","channel":"mail","title":"t","body":"b","redactedTitle":"rt","redactedBody":"rb","hideDetailsOnLockScreen":false,"deepLink":"ubaa://open"}]}"""
+                """{"status":"ok","deliveries":[{"id":"d-3","channel":"mail","title":"t","body":"b","deepLink":"ubaa://open"}]}"""
             },
             present = { false }, // 通知权限关闭导致展示返回 false。
             ack = { _, _, _, _ -> ackCalled = true; true },
@@ -155,7 +155,7 @@ class BackgroundPollSchedulerTest {
     @Test fun 展示前核验在撤销或授权替换后拒绝展示且等待调度结果正确映射() {
         val pointerFile = File(folder.root, "UBAA/guard-pointer.json")
         val pointerStore = ActivePollPointerStore(pointerFile)
-        val grantStore = NotificationGrantStore()
+        val grantStore = NotificationGrantStore(LocalSealedGrantFileIo)
         val accountId = "0123456789abcdef0123456789abcdef"
         val pointer = ActivePollPointer(accountId = accountId, configDir = folder.root.absolutePath)
         val grantFile = BackgroundPollScheduler.grantFile(pointer.configDir, pointer.accountId)

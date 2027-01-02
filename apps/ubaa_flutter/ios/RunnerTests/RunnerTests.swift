@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Flutter
 import UIKit
 import UserNotifications
@@ -335,6 +336,65 @@ final class ScheduleWidgetStoreTests: XCTestCase {
         _ = try store.begin(owner: nil)
         XCTAssertNil(store.readState().weekChoice)
     }
+
+    func test独立存储实例跨进程文件锁阻止翻周恢复已撤销或换号快照() throws {
+        let directory = try fixtureDirectory()
+        let today = try LocalDate.parse("2026-11-16")
+        let runnerStore = ScheduleWidgetStore(directory: directory)
+        let widgetStore = ScheduleWidgetStore(directory: directory)
+
+        let scopeA = try runnerStore.begin(owner: "合成甲")
+        XCTAssertTrue(try runnerStore.publish(scope: scopeA, snapshotJSON: threeWeekSnapshot(owner: "合成甲")))
+
+        // 模拟 Runner 持有 App Group 跨进程文件锁执行退登删除时，Widget 扩展发起 bumpWeek 必须等待。
+        let lockURL = directory.appendingPathComponent(".schedule-widgets.lock")
+        let lockFd = Darwin.open(lockURL.path, O_RDWR | O_CREAT | O_NOFOLLOW | O_EXLOCK, 0o600)
+        XCTAssertGreaterThanOrEqual(lockFd, 0)
+
+        let bumpDone = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            widgetStore.bumpWeek(delta: 1, today: today)
+            bumpDone.signal()
+        }
+        // 锁被占用期间，独立实例的 bumpWeek 不得越过锁写入文件。
+        XCTAssertEqual(bumpDone.wait(timeout: .now() + .milliseconds(80)), .timedOut)
+
+        // 模拟 Runner 删除账号快照后释放文件锁；等待后的 bumpWeek 不得恢复已撤销快照。
+        try FileManager.default.removeItem(at: directory.appendingPathComponent("schedule-widgets.json"))
+        _ = Darwin.close(lockFd)
+
+        XCTAssertEqual(bumpDone.wait(timeout: .now() + 2), .success)
+        XCTAssertNil(runnerStore.readState().owner)
+        XCTAssertFalse(
+            FileManager.default.fileExists(
+                atPath: directory.appendingPathComponent("schedule-widgets.json").path
+            )
+        )
+
+        // 两独立实例并发翻周与换号/退登，最终结果不损坏且退登后不复活旧账号。
+        let scopeA2 = try runnerStore.begin(owner: "合成甲")
+        XCTAssertTrue(try runnerStore.publish(scope: scopeA2, snapshotJSON: threeWeekSnapshot(owner: "合成甲")))
+        let group = DispatchGroup()
+        for step in [1, -1, 0, 1, -1] {
+            group.enter()
+            DispatchQueue.global().async {
+                widgetStore.bumpWeek(delta: step, today: today)
+                group.leave()
+            }
+        }
+        group.enter()
+        DispatchQueue.global().async {
+            if let scopeB = try? runnerStore.begin(owner: "合成乙") {
+                _ = try? runnerStore.publish(scope: scopeB, snapshotJSON: self.threeWeekSnapshot(owner: "合成乙"))
+            }
+            group.leave()
+        }
+        XCTAssertEqual(group.wait(timeout: .now() + 5), .success)
+        XCTAssertEqual(runnerStore.readState().owner, "合成乙")
+        _ = try runnerStore.begin(owner: nil)
+        widgetStore.bumpWeek(delta: 1, today: today)
+        XCTAssertNil(runnerStore.readState().owner)
+    }
 }
 
 private extension Array {
@@ -501,23 +561,23 @@ final class ScheduleWeekLaneTests: XCTestCase {
 }
 
 final class NotificationPresenterTests: XCTestCase {
-    private func item(_ index: Int) -> [String: Any] {
-        ["id": "test-\(index)", "channel": "agenda_ddl", "fireAtMs": 1000000 + index * 60000,
-         "title": "合成标题", "body": "合成内容", "redactedTitle": "提醒", "redactedBody": "请打开应用",
+    private func item(_ index: Int, fireAtMs: Int? = nil) -> [String: Any] {
+        ["id": "test-\(index)", "channel": "agenda_ddl", "fireAtMs": fireAtMs ?? (1000000 + index * 60000),
+         "title": "合成标题", "body": "合成内容",
          "deepLink": "ubaa://open?target=mail&index=\(index)"]
     }
 
-    func testNearest64FutureRequestsHaveStableIdentifiers() throws {
+    func testNearest64FutureRequestsHaveStableIdentifiersAndPrivacyCategory() throws {
         let payload: [String: Any] = [
-            "items": (-1...68).reversed().map(item),
-            "hideDetailsOnLockScreen": true,
+            "items": (-1...68).reversed().map { item($0) },
         ]
         let requests = try NotificationPresenter.localRequests(payload, now: Date(timeIntervalSince1970: 1000))
         XCTAssertEqual(requests.map(\.identifier), (1...64).map { "ubaa.local.test-\($0)" })
         let first = try XCTUnwrap(requests.first)
         XCTAssertEqual(first.content.threadIdentifier, "agenda_ddl")
-        XCTAssertEqual(first.content.title, "提醒")
-        XCTAssertEqual(first.content.body, "请打开应用")
+        XCTAssertEqual(first.content.categoryIdentifier, NotificationPresenter.categoryIdentifier)
+        XCTAssertEqual(first.content.title, "合成标题")
+        XCTAssertEqual(first.content.body, "合成内容")
         XCTAssertNotNil(first.trigger)
     }
 
@@ -525,12 +585,13 @@ final class NotificationPresenterTests: XCTestCase {
         XCTAssertEqual(AppLaunchInbox.channelName, "cn.edu.buaa.ubaa/app-launch")
         let inbox = AppLaunchInbox()
         let presenter = NotificationPresenter(inbox: inbox)
-        var args = item(1)
-        args["hideDetailsOnLockScreen"] = false
+        let args = item(1)
         let request = try NotificationPresenter.immediateRequest(args)
         XCTAssertEqual(request.identifier, "ubaa.push.test-1")
+        XCTAssertEqual(request.content.categoryIdentifier, NotificationPresenter.categoryIdentifier)
         XCTAssertNil(request.trigger)
         XCTAssertEqual(request.content.title, "合成标题")
+        XCTAssertEqual(request.content.body, "合成内容")
         let done = expectation(description: "点击通知后完成回调")
         presenter.didReceive(request) {
             XCTAssertEqual(inbox.take(), args["deepLink"] as? String)
@@ -558,14 +619,76 @@ final class NotificationPresenterTests: XCTestCase {
     }
 
     func testSubSecondFutureLocalRequestClampsTriggerToOneSecond() throws {
-        var soon = item(1)
-        soon["fireAtMs"] = 1_000_050
+        let soon = item(1, fireAtMs: 1_000_050)
         let requests = try NotificationPresenter.localRequests(
-            ["items": [soon], "hideDetailsOnLockScreen": false],
+            ["items": [soon]],
             now: Date(timeIntervalSince1970: 1000)
         )
         let trigger = try XCTUnwrap(requests.first?.trigger as? UNTimeIntervalNotificationTrigger)
         XCTAssertEqual(trigger.timeInterval, 1.0)
+    }
+
+    func testSyncLocalRemindersReplacesBeforeRemovingStaleAndSurvivesSingleFailure() async throws {
+        var events: [String] = []
+        var pending = [
+            "ubaa.local.test-1",
+            "ubaa.local.test-2",
+            "ubaa.local.stale",
+            "ubaa.push.keep",
+        ]
+        let adapter = NotificationPresenter.CenterAdapter(
+            pendingIdentifiers: { pending },
+            deliveredIdentifiers: { [] },
+            add: { request in
+                events.append("add:\(request.identifier)")
+                if request.identifier == "ubaa.local.test-2" {
+                    throw NSError(domain: "test", code: 2)
+                }
+                if !pending.contains(request.identifier) {
+                    pending.append(request.identifier)
+                }
+            },
+            removePending: { ids in
+                events.append("remove:\(ids.sorted().joined(separator: ","))")
+                pending.removeAll { ids.contains($0) }
+            },
+            removeDelivered: { _ in }
+        )
+        let presenter = NotificationPresenter(inbox: AppLaunchInbox(), centerAdapter: adapter)
+        let futureBase = Int(Date().timeIntervalSince1970 * 1000) + 600_000
+        let payload: [String: Any] = [
+            "items": [
+                item(1, fireAtMs: futureBase + 60_000),
+                item(2, fireAtMs: futureBase + 120_000),
+                item(3, fireAtMs: futureBase + 180_000),
+            ],
+        ]
+        do {
+            try await presenter.syncLocalReminders(payload)
+            XCTFail("单条添加失败应向调用方抛出错误")
+        } catch {
+            // 预期抛出失败项错误。
+        }
+        XCTAssertEqual(events, [
+            "add:ubaa.local.test-1",
+            "add:ubaa.local.test-2",
+            "add:ubaa.local.test-3",
+            "remove:ubaa.local.stale",
+        ])
+        XCTAssertEqual(
+            Set(pending),
+            Set(["ubaa.local.test-1", "ubaa.local.test-2", "ubaa.local.test-3", "ubaa.push.keep"])
+        )
+    }
+
+    func testNotificationsPluginRejectsRemovedShowImmediateMethod() {
+        let plugin = NotificationsPlugin()
+        let reply = expectation(description: "showImmediate 已移除")
+        plugin.handle(FlutterMethodCall(methodName: "showImmediate", arguments: item(1))) { value in
+            XCTAssertTrue(value as AnyObject === FlutterMethodNotImplemented)
+            reply.fulfill()
+        }
+        wait(for: [reply], timeout: 3)
     }
 }
 
@@ -632,8 +755,8 @@ final class BackgroundPollManagerTests: XCTestCase {
                 XCTAssertTrue(allowOcr)
                 return """
                 {"status":"ok","deliveries":[
-                  {"id":"m1","channel":"mail","title":"t1","body":"b1","redactedTitle":"rt1","redactedBody":"rb1","hideDetailsOnLockScreen":false,"deepLink":"ubaa://open?target=utility&utility=mail"},
-                  {"id":"m2","channel":"campus_updates","title":"t2","body":"b2","redactedTitle":"rt2","redactedBody":"rb2","hideDetailsOnLockScreen":true,"deepLink":"ubaa://open?target=utility&utility=dormitory"}
+                  {"id":"m1","channel":"mail","title":"t1","body":"b1","deepLink":"ubaa://open?target=utility&utility=mail"},
+                  {"id":"m2","channel":"campus_updates","title":"t2","body":"b2","deepLink":"ubaa://open?target=utility&utility=dormitory"}
                 ]}
                 """
             },
@@ -708,7 +831,7 @@ final class BackgroundPollManagerTests: XCTestCase {
                 try? managerRef?.revokeBackgroundGrant(accountId: accountId, configDir: dir.path)
                 return """
                 {"status":"ok","deliveries":[
-                  {"id":"stale-1","channel":"mail","title":"t1","body":"b1","redactedTitle":"rt1","redactedBody":"rb1","hideDetailsOnLockScreen":false,"deepLink":"ubaa://open?target=utility&utility=mail"}
+                  {"id":"stale-1","channel":"mail","title":"t1","body":"b1","deepLink":"ubaa://open?target=utility&utility=mail"}
                 ]}
                 """
             },
@@ -739,6 +862,69 @@ final class BackgroundPollManagerTests: XCTestCase {
         let outcome = await manager.runPollCycle(nowMs: 1_800_000_000_000)
         XCTAssertTrue(outcome.presentedIds.isEmpty)
         XCTAssertFalse(outcome.acked)
+        XCTAssertEqual(presentCalls, 0)
+        XCTAssertEqual(ackCalls, 0)
+    }
+
+    func testPollCycleSkipsGrantReadAndRunPollWhenCannotPresent() async throws {
+        let dir = try fixtureDirectory()
+        let pointerURL = dir.appendingPathComponent("UBAA/background-poll-active.json")
+        let accountId = "synthetic-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16))"
+        let grantStore = NotificationGrantStore()
+        var pointerReads = 0
+        var runPollCalls = 0
+        var presentCalls = 0
+        var ackCalls = 0
+
+        let manager = BackgroundPollManager(
+            grantStore: grantStore,
+            pointerURLProvider: {
+                pointerReads += 1
+                return pointerURL
+            },
+            runPoll: { _, _, _, _, _, _ in
+                runPollCalls += 1
+                return """
+                {"status":"ok","deliveries":[
+                  {"id":"d1","channel":"mail","title":"t","body":"b","deepLink":"ubaa://open"}
+                ]}
+                """
+            },
+            ackDeliveries: { _, _, _, _ in
+                ackCalls += 1
+                return true
+            },
+            revokeAccount: { _, _ in true },
+            scheduleTask: { _ in true },
+            cancelTask: {},
+            canPresent: { false },
+            presentDelivery: { _ in presentCalls += 1 }
+        )
+        addTeardownBlock {
+            try? manager.revokeBackgroundGrant(accountId: accountId, configDir: dir.path)
+        }
+
+        _ = try manager.syncBackgroundGrant(
+            accountId: accountId,
+            configDir: dir.path,
+            grantJson: "{\"version\":1}",
+            enabled: true,
+            intervalMinutes: 30
+        )
+        let pointerReadsAfterSync = pointerReads
+
+        let outcome = await manager.runPollCycle(nowMs: 1_800_000_000_000)
+        XCTAssertEqual(
+            outcome,
+            BackgroundPollManager.PollOutcome(
+                status: "permission_denied",
+                presentedIds: [],
+                acked: false,
+                succeeded: true
+            )
+        )
+        XCTAssertEqual(pointerReads, pointerReadsAfterSync)
+        XCTAssertEqual(runPollCalls, 0)
         XCTAssertEqual(presentCalls, 0)
         XCTAssertEqual(ackCalls, 0)
     }
@@ -775,10 +961,6 @@ final class BackgroundPollManagerTests: XCTestCase {
           "account_id": "\(accountId)",
           "grant_generation": 9,
           "notifications_db_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-          "hide_details_on_lock_screen": false,
-          "dnd_enabled": false,
-          "dnd_start_minutes": 1380,
-          "dnd_end_minutes": 450,
           "mail": null,
           "dormitory": {
             "enabled": true,
@@ -841,5 +1023,209 @@ final class BackgroundPollManagerTests: XCTestCase {
                 atPath: accountDir.appendingPathComponent("notification-grant.enc").path
             )
         )
+    }
+
+    func testDynamicConfigDirOverridesStalePersistedPathAfterContainerMove() async throws {
+        let oldContainer = try fixtureDirectory()
+        let newContainer = try fixtureDirectory()
+        let oldConfigDir = oldContainer.appendingPathComponent("Library/Application Support/UBAA", isDirectory: true)
+        let newConfigDir = newContainer.appendingPathComponent("Library/Application Support/UBAA", isDirectory: true)
+        let accountId = "synthetic-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16))"
+        let grantStore = NotificationGrantStore()
+        var pollDirs: [String] = []
+        var ackDirs: [String] = []
+        var revokedDirs: [String] = []
+
+        // 模拟应用更新前旧容器路径被持久化到指针文件，但容器已迁移到 newConfigDir。
+        let newGrantFile = try BackgroundPollManager.grantFileURL(configDir: newConfigDir.path, accountId: accountId)
+        try grantStore.write(accountId: accountId, fileURL: newGrantFile, plaintext: Data("{\"version\":1}".utf8))
+        let pointerURL = newConfigDir.appendingPathComponent("background-poll-active.json")
+        try JSONEncoder().encode(
+            ActivePollPointer(accountId: accountId, configDir: oldConfigDir.path, intervalSeconds: 1800)
+        ).write(to: pointerURL)
+
+        let manager = BackgroundPollManager(
+            grantStore: grantStore,
+            configDirProvider: { newConfigDir },
+            runPoll: { dir, _, _, _, _, _ in
+                pollDirs.append(dir)
+                return """
+                {"status":"ok","deliveries":[
+                  {"id":"moved-1","channel":"mail","title":"t","body":"b","deepLink":"ubaa://open"}
+                ]}
+                """
+            },
+            ackDeliveries: { dir, _, _, _ in
+                ackDirs.append(dir)
+                return true
+            },
+            revokeAccount: { dir, _ in
+                revokedDirs.append(dir)
+                return true
+            },
+            scheduleTask: { _ in true },
+            cancelTask: {},
+            canPresent: { true },
+            presentDelivery: { _ in }
+        )
+        addTeardownBlock {
+            try? manager.revokeBackgroundGrant(accountId: accountId, configDir: newConfigDir.path)
+        }
+
+        XCTAssertEqual(manager.readPointer()?.configDir, newConfigDir.path)
+        let outcome = await manager.runPollCycle(nowMs: 1_800_000_000_000)
+        XCTAssertEqual(outcome.presentedIds, ["moved-1"])
+        XCTAssertTrue(outcome.acked)
+        XCTAssertEqual(pollDirs, [newConfigDir.path])
+        XCTAssertEqual(ackDirs, [newConfigDir.path])
+
+        try manager.revokeBackgroundGrant(accountId: "", configDir: "")
+        XCTAssertEqual(revokedDirs, [newConfigDir.path])
+        XCTAssertNil(manager.readPointer())
+    }
+
+    func testCustomConfigDirPreservedVerbatimInsteadOfReanchoringToSandbox() async throws {
+        let sandboxContainer = try fixtureDirectory()
+        let customRoot = try fixtureDirectory()
+        let sandboxConfigDir = sandboxContainer.appendingPathComponent(
+            "Library/Application Support/UBAA",
+            isDirectory: true
+        )
+        let customConfigDir = customRoot.appendingPathComponent("custom-ubaa", isDirectory: true)
+        let accountId = "synthetic-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16))"
+        let grantStore = NotificationGrantStore()
+        var pollDirs: [String] = []
+        var ackDirs: [String] = []
+        var revokedDirs: [String] = []
+
+        let manager = BackgroundPollManager(
+            grantStore: grantStore,
+            configDirProvider: { sandboxConfigDir },
+            runPoll: { dir, _, _, _, _, _ in
+                pollDirs.append(dir)
+                return """
+                {"status":"ok","deliveries":[
+                  {"id":"custom-1","channel":"mail","title":"t","body":"b","deepLink":"ubaa://open"}
+                ]}
+                """
+            },
+            ackDeliveries: { dir, _, _, _ in
+                ackDirs.append(dir)
+                return true
+            },
+            revokeAccount: { dir, _ in
+                revokedDirs.append(dir)
+                return true
+            },
+            scheduleTask: { _ in true },
+            cancelTask: {},
+            canPresent: { true },
+            presentDelivery: { _ in }
+        )
+        addTeardownBlock {
+            try? manager.revokeBackgroundGrant(accountId: accountId, configDir: customConfigDir.path)
+        }
+
+        // 显式 UBAA_CONFIG_DIR 不应被默认 Application Support 目录覆盖。
+        let scheduled = try manager.syncBackgroundGrant(
+            accountId: accountId,
+            configDir: customConfigDir.path,
+            grantJson: "{\"version\":1}",
+            enabled: true,
+            intervalMinutes: 30
+        )
+        XCTAssertTrue(scheduled)
+        XCTAssertEqual(manager.readPointer()?.configDir, customConfigDir.path)
+        let customGrantFile = try BackgroundPollManager.grantFileURL(
+            configDir: customConfigDir.path,
+            accountId: accountId
+        )
+        XCTAssertTrue(FileManager.default.fileExists(atPath: customGrantFile.path))
+
+        let outcome = await manager.runPollCycle(nowMs: 1_800_000_000_000)
+        XCTAssertEqual(outcome.presentedIds, ["custom-1"])
+        XCTAssertTrue(outcome.acked)
+        XCTAssertEqual(pollDirs, [customConfigDir.path])
+        XCTAssertEqual(ackDirs, [customConfigDir.path])
+
+        try manager.revokeBackgroundGrant(accountId: accountId, configDir: customConfigDir.path)
+        XCTAssertEqual(revokedDirs, [customConfigDir.path])
+        XCTAssertNil(manager.readPointer())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: customGrantFile.path))
+    }
+
+    func testRevokeWaitsForInFlightPresentationBeforeReturning() async throws {
+        let dir = try fixtureDirectory()
+        let pointerURL = dir.appendingPathComponent("UBAA/background-poll-active.json")
+        let accountId = "synthetic-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16))"
+        let grantStore = NotificationGrantStore()
+        var presented: [String] = []
+        var ackCalls = 0
+        let enteredPresent = DispatchSemaphore(value: 0)
+        var releasePresent: CheckedContinuation<Void, Never>?
+
+        let manager = BackgroundPollManager(
+            grantStore: grantStore,
+            pointerURLProvider: { pointerURL },
+            runPoll: { _, _, _, _, _, _ in
+                return """
+                {"status":"ok","deliveries":[
+                  {"id":"m1","channel":"mail","title":"t1","body":"b1","deepLink":"ubaa://open"},
+                  {"id":"m2","channel":"mail","title":"t2","body":"b2","deepLink":"ubaa://open"}
+                ]}
+                """
+            },
+            ackDeliveries: { _, _, _, _ in
+                ackCalls += 1
+                return true
+            },
+            revokeAccount: { _, _ in true },
+            scheduleTask: { _ in true },
+            cancelTask: {},
+            canPresent: { true },
+            presentDelivery: { item in
+                let id = item["id"] as? String ?? ""
+                presented.append(id)
+                if id == "m1" {
+                    await withCheckedContinuation { continuation in
+                        releasePresent = continuation
+                        enteredPresent.signal()
+                    }
+                }
+            }
+        )
+        addTeardownBlock {
+            try? manager.revokeBackgroundGrant(accountId: accountId, configDir: dir.path)
+        }
+
+        _ = try manager.syncBackgroundGrant(
+            accountId: accountId,
+            configDir: dir.path,
+            grantJson: "{\"version\":1}",
+            enabled: true,
+            intervalMinutes: 30
+        )
+
+        let pollTask = Task {
+            await manager.runPollCycle(nowMs: 1_800_000_000_000)
+        }
+        XCTAssertEqual(enteredPresent.wait(timeout: .now() + 2), .success)
+
+        let revokeDone = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            try? manager.revokeBackgroundGrant(accountId: accountId, configDir: dir.path)
+            revokeDone.signal()
+        }
+        // 在已进入的展示结束前，撤销不得提前返回（防止 cancelAll 抢跑后旧通知才落入通知中心）。
+        XCTAssertEqual(revokeDone.wait(timeout: .now() + .milliseconds(80)), .timedOut)
+
+        releasePresent?.resume()
+        XCTAssertEqual(revokeDone.wait(timeout: .now() + 2), .success)
+
+        let outcome = await pollTask.value
+        XCTAssertEqual(presented, ["m1"])
+        XCTAssertEqual(outcome.presentedIds, ["m1"])
+        XCTAssertFalse(outcome.acked)
+        XCTAssertEqual(ackCalls, 0)
     }
 }

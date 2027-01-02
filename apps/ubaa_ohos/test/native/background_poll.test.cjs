@@ -12,8 +12,7 @@ const args = (id, extra = {}) => new Map(Object.entries({
   intervalMinutes: 30, ...extra,
 }));
 const deliveries = ['one', 'two'].map(id => ({
-  id, channel: 'mail', title: '标题', body: '内容', redactedTitle: '提醒', redactedBody: '请打开应用',
-  hideDetailsOnLockScreen: true, deepLink: 'ubaa://open?target=mail',
+  id, channel: 'mail', title: '标题', body: '内容', deepLink: 'ubaa://open?target=mail',
 }));
 
 function fixture() {
@@ -54,6 +53,7 @@ function fixture() {
   const manager = {
     ContentType: {}, SlotType: {}, isNotificationEnabled: async () => true,
     publish: async request => published.push(request),
+    cancelAll: async () => { published.length = 0; },
   };
   const h = harness({
     '@kit.AbilityKit': {wantAgent},
@@ -171,7 +171,8 @@ test('无头轮询不持锁，只确认已发布项，确认后清零明文', as
   assert.ok(now >= before && now <= Date.now());
   assert.equal(budget, 90000);
   assert.equal(data, args('a').get('grantJson'));
-  assert.equal(h.published[0].content.normal.text, '请打开应用');
+  assert.equal(h.published[0].content.normal.title, '标题');
+  assert.equal(h.published[0].content.normal.text, '内容');
   assert.deepEqual(h.acks, [[dir, data, sha, ['two']]]);
   assert.deepEqual(h.finished, [h.started[0].workId]);
   assert.equal(h.registered.has(h.started[0].workId), true);
@@ -355,4 +356,86 @@ test('BackgroundPollWorkAbility 重入取消旧执行时不误停新任务', asy
   await drain();
   assert.deepEqual(h.stopCalls.filter(([, clear]) => clear === false), [[work.workId, false]]);
   assert.equal(h.finished.length, 1);
+});
+
+test('BackgroundPollWorkAbility 回调 work 含脏 parameters 时 stopWork 仅传递纯净 WorkInfo 且 needCancel=false', async () => {
+  const h = fixture();
+  await h.sync(args('a'));
+  const registeredWork = h.started[0];
+  const received = [];
+  const originalStopWork = h.workScheduler.stopWork;
+  h.workScheduler.stopWork = (work, clear) => {
+    received.push({work: {...work}, clear});
+    assert.equal('parameters' in work, false);
+    originalStopWork(work, clear);
+  };
+  h.bg.runPoll = async () => JSON.stringify({status: 'ok', deliveries: []});
+  const dirtyWork = {
+    ...registeredWork,
+    parameters: {nested: {bad: true}},
+    extraSystemField: 'ignored',
+  };
+  h.ability.onWorkStart(dirtyWork);
+  await drain();
+  assert.equal(received.length, 1);
+  assert.equal(received[0].clear, false);
+  assert.deepEqual(received[0].work, {
+    workId: registeredWork.workId,
+    bundleName: 'cn.edu.ubaa',
+    abilityName: 'BackgroundPollWorkAbility',
+    networkType: 0,
+    isRepeat: true,
+    repeatCycleTime: 7200000,
+    isPersisted: true,
+  });
+});
+
+test('系统通知权限关闭时 executeWorkPoll 直接返回，不读取授权包也不调用 runPoll', async () => {
+  const h = fixture();
+  await h.sync(args('a'));
+  const lockCountAfterSync = h.lockPaths.length;
+  h.manager.isNotificationEnabled = async () => false;
+
+  h.ability.onWorkStart(h.started[0]);
+  await drain();
+
+  assert.equal(h.polls.length, 0);
+  assert.equal(h.published.length, 0);
+  assert.equal(h.acks.length, 0);
+  assert.equal(h.lockPaths.length, lockCountAfterSync);
+});
+
+test('退出撤销与 cancelAll 等待已进入的 publish 完成，不残留旧通知', async () => {
+  const h = fixture();
+  await h.sync(args('a'));
+  let enteredPublish;
+  const publishStarted = new Promise(resolve => { enteredPublish = resolve; });
+  let releasePublish;
+  const publishedLabels = [];
+  h.manager.publish = async request => {
+    publishedLabels.push(request.label);
+    if (request.label === 'one') {
+      enteredPublish();
+      await new Promise(resolve => { releasePublish = resolve; });
+    }
+    h.published.push(request);
+  };
+
+  h.ability.onWorkStart(h.started[0]);
+  await publishStarted;
+
+  let logoutFinished = false;
+  const logout = (async () => {
+    await h.revoke(args('a'));
+    await h.invoke('cancelAll');
+    logoutFinished = true;
+  })();
+  await drain();
+  assert.equal(logoutFinished, false, 'publish 仍在执行时退出撤销不得提前返回');
+
+  releasePublish();
+  await logout;
+  await drain();
+  assert.equal(h.published.length, 0, 'cancelAll 返回后通知中心不得残留旧通知');
+  assert.deepEqual(publishedLabels, ['one'], '第二条投递必须因撤销而终止');
 });

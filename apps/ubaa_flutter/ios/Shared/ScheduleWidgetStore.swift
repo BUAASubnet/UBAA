@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// 与 Android `WidgetStore.kt` 同合同的组件存储。
@@ -48,10 +49,35 @@ final class ScheduleWidgetStore {
         }
     }
 
-    // MARK: - 容器路径与遗留清理
+    // MARK: - 容器路径、跨进程锁与遗留清理
+
+    private static let lockFileName = ".schedule-widgets.lock"
 
     private var fileURL: URL? {
         directory?.appendingPathComponent("schedule-widgets.json")
+    }
+
+    private var lockURL: URL? {
+        directory?.appendingPathComponent(Self.lockFileName)
+    }
+
+    private func withFileLock<T>(_ body: () throws -> T) throws -> T {
+        guard let directory, let lockURL else { throw StoreError.unavailable }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var fd: Int32 = -1
+        while true {
+            fd = Darwin.open(lockURL.path, O_RDWR | O_CREAT | O_NOFOLLOW | O_EXLOCK, 0o600)
+            if fd >= 0 { break }
+            if errno != EINTR {
+                throw StoreError.unavailable
+            }
+        }
+        defer { _ = Darwin.close(fd) }
+        var target = lockURL
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? target.setResourceValues(values)
+        return try body()
     }
 
     private static let legacyFiles = [
@@ -131,13 +157,15 @@ final class ScheduleWidgetStore {
     /// 代次只在发布进程内有效。换账号或退出时先清理旧文件；同账号刷新保留既有选择。
     func begin(owner: String?) throws -> String {
         try queue.sync {
-            if let owner, owner.isEmpty || owner.count > 128 { throw StoreError.corrupt }
-            let previousOwner = publication?.owner ?? ((try? readLocked())?["owner"] as? String)
-            publication = nil
-            if owner == nil || previousOwner != owner { try revokeLocked() }
-            let scope = UUID().uuidString.lowercased()
-            if let owner { publication = (owner, scope) }
-            return scope
+            try withFileLock {
+                if let owner, owner.isEmpty || owner.count > 128 { throw StoreError.corrupt }
+                let previousOwner = publication?.owner ?? ((try? readLocked())?["owner"] as? String)
+                publication = nil
+                if owner == nil || previousOwner != owner { try revokeLocked() }
+                let scope = UUID().uuidString.lowercased()
+                if let owner { publication = (owner, scope) }
+                return scope
+            }
         }
     }
 
@@ -145,17 +173,19 @@ final class ScheduleWidgetStore {
     @discardableResult
     func publish(scope: String, snapshotJSON: [String: Any]) throws -> Bool {
         try queue.sync {
-            let parsed = try ScheduleWidgetParser.parseSnapshot(snapshotJSON)
-            guard let publication, publication.scope == scope, publication.owner == parsed.owner
-            else { return false }
-            var payload: [String: Any] = ["owner": parsed.owner, "snapshot": snapshotJSON]
-            if let existing = try? readLocked(),
-               existing["owner"] as? String == parsed.owner,
-               let choices = existing["choices"] as? [String: Any] {
-                payload["choices"] = choices
+            try withFileLock {
+                let parsed = try ScheduleWidgetParser.parseSnapshot(snapshotJSON)
+                guard let publication, publication.scope == scope, publication.owner == parsed.owner
+                else { return false }
+                var payload: [String: Any] = ["owner": parsed.owner, "snapshot": snapshotJSON]
+                if let existing = try? readLocked(),
+                   existing["owner"] as? String == parsed.owner,
+                   let choices = existing["choices"] as? [String: Any] {
+                    payload["choices"] = choices
+                }
+                try writeLocked(payload)
+                return true
             }
-            try writeLocked(payload)
-            return true
         }
     }
 
@@ -182,27 +212,29 @@ final class ScheduleWidgetStore {
     func bumpWeek(delta: Int, today: LocalDate) {
         guard (-1...1).contains(delta) else { return }
         queue.sync {
-            guard var state = try? readLocked(),
-                  let raw = state["snapshot"] as? [String: Any],
-                  let snapshot = try? ScheduleWidgetParser.parseSnapshot(raw),
-                  state["owner"] as? String == snapshot.owner,
-                  let base = ScheduleWidgetParser.selectWeek(semesters: snapshot.semesters, today: today),
-                  let baseIndex = base.index
-            else { return }
-            let weeks = base.semester.weeks
-            let choice = Self.parseWeekChoice(from: state)
-            let monday = today.adding(days: -(today.isoWeekday - 1)).formatted()
-            let currentOffset = choice?.anchor == monday ? (choice?.offset ?? 0) : 0
-            let index = baseIndex + max(-baseIndex, min(weeks.count - 1 - baseIndex, currentOffset))
-            let next = delta == 0 ? baseIndex : index + delta
-            guard weeks.indices.contains(next) else { return }
-            var choices = (state["choices"] as? [String: Any]) ?? [:]
-            choices["week"] = [
-                "anchor": monday,
-                "offset": next - baseIndex,
-            ]
-            state["choices"] = choices
-            try? writeLocked(state)
+            try? withFileLock {
+                guard var state = try? readLocked(),
+                      let raw = state["snapshot"] as? [String: Any],
+                      let snapshot = try? ScheduleWidgetParser.parseSnapshot(raw),
+                      state["owner"] as? String == snapshot.owner,
+                      let base = ScheduleWidgetParser.selectWeek(semesters: snapshot.semesters, today: today),
+                      let baseIndex = base.index
+                else { return }
+                let weeks = base.semester.weeks
+                let choice = Self.parseWeekChoice(from: state)
+                let monday = today.adding(days: -(today.isoWeekday - 1)).formatted()
+                let currentOffset = choice?.anchor == monday ? (choice?.offset ?? 0) : 0
+                let index = baseIndex + max(-baseIndex, min(weeks.count - 1 - baseIndex, currentOffset))
+                let next = delta == 0 ? baseIndex : index + delta
+                guard weeks.indices.contains(next) else { return }
+                var choices = (state["choices"] as? [String: Any]) ?? [:]
+                choices["week"] = [
+                    "anchor": monday,
+                    "offset": next - baseIndex,
+                ]
+                state["choices"] = choices
+                try? writeLocked(state)
+            }
         }
     }
 

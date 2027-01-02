@@ -39,7 +39,7 @@ final class NotificationGrantStore {
             let parent = fileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
             try withGrantFileLock(for: fileURL, createIfMissing: true) {
-                let key = try loadKey(accountId: accountId, create: true)
+                let key = try loadKey(accountId: accountId)
                 let sealed = try Self.seal(key: key, accountId: accountId, plaintext: plaintext)
                 try sealed.write(
                     to: fileURL,
@@ -222,16 +222,19 @@ final class NotificationGrantStore {
         }
     }
 
-    private func loadKey(accountId: String, create: Bool) throws -> SymmetricKey {
+    private func loadKey(accountId: String) throws -> SymmetricKey {
         if let existing = try loadExistingKey(accountId: accountId) {
             return existing
         }
-        guard create else { throw StoreError.corrupt }
-        var bytes = [UInt8](repeating: 0, count: 32)
-        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+        var keyData = Data(count: 32)
+        defer { keyData.resetBytes(in: 0..<keyData.count) }
+        let randomStatus = keyData.withUnsafeMutableBytes { buffer -> OSStatus in
+            guard let base = buffer.baseAddress else { return errSecParam }
+            return SecRandomCopyBytes(kSecRandomDefault, buffer.count, base)
+        }
+        guard randomStatus == errSecSuccess else {
             throw StoreError.unavailable
         }
-        let keyData = Data(bytes)
         var add = try Self.keychainQuery(accountId: accountId)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         add[kSecValueData as String] = keyData

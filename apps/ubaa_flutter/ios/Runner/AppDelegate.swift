@@ -10,6 +10,14 @@ import UserNotifications
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
+    let category = UNNotificationCategory(
+      identifier: NotificationPresenter.categoryIdentifier,
+      actions: [],
+      intentIdentifiers: [],
+      hiddenPreviewsBodyPlaceholder: "有新通知，解锁后查看详情",
+      options: []
+    )
+    UNUserNotificationCenter.current().setNotificationCategories([category])
     BackgroundPollManager.shared.register()
     ensurePrivateConfigDirectory()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)

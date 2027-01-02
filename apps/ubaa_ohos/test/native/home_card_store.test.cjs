@@ -19,7 +19,7 @@ const lockFilePath = '/application/UBAA/schedule-widgets.lock';
 const legacyEncPath = '/application/schedule-widgets.enc';
 const legacyFormsPrefsPath = '/preferences/ubaa_home_card_forms';
 
-function harness({subarrayEncode = false} = {}) {
+function harness({subarrayEncode = false, runningForms = undefined} = {}) {
   const dirs = new Set(['/application']);
   const files = new Map();
   const handles = new Map();
@@ -138,6 +138,9 @@ function harness({subarrayEncode = false} = {}) {
             formBindingData: {createFormBindingData: value => value},
             formProvider: {
               async getPublishedFormInfoById(id) { return {name: id === 'week' ? 'home_card_week' : 'home_card_up_next'}; },
+              ...(runningForms !== undefined ? {
+                async getPublishedRunningFormInfos() { return runningForms; },
+              } : {}),
               async updateForm(id, value) { calls.push(['updateForm', id, value]); },
               async setFormNextRefreshTime(id, minutes) { calls.push(['refreshTime', id, minutes]); },
             },
@@ -195,7 +198,10 @@ test('stores pure JSON under filesDir/UBAA with exact ArrayBuffer slicing and ze
   assert.equal(h.files.has(`${legacyFormsPrefsPath}.lock`), false);
   assert.equal(h.legacyKeys.has('ubaa.schedule.widgets.v1'), false);
 
-  assert.equal(await store.publish(context, scope, JSON.stringify(fixture)), true);
+  const twoWeekSnapshot = structuredClone(fixture);
+  const firstWeek = twoWeekSnapshot.semesters[0].weeks[0];
+  twoWeekSnapshot.semesters[0].weeks.push({...firstWeek, number: firstWeek.number + 1, start: '2026-11-23', end: '2026-11-29'});
+  assert.equal(await store.publish(context, scope, JSON.stringify(twoWeekSnapshot)), true);
   assert.equal(h.files.has(snapshotFilePath), true);
   const parsed = JSON.parse(h.files.get(snapshotFilePath).toString('utf8'));
   assert.equal(parsed.owner, fixture.owner);
@@ -203,13 +209,14 @@ test('stores pure JSON under filesDir/UBAA with exact ArrayBuffer slicing and ze
   assert.equal(parsed.snapshot.owner, fixture.owner);
 
   await formStore.rememberForm(context, 'week');
-  await formStore.saveWeekChoice(context, 'week', {anchor: '2026-11-16', week: 2, term: fixture.semesters[0].term});
+  await formStore.changeWeek(context, 'week', 1, fixture.dayStart);
   const formsParsed = JSON.parse(h.files.get(formsFilePath).toString('utf8'));
   assert.deepEqual(formsParsed.ids, ['week']);
-  assert.equal(formsParsed.weeks[0].week, 2);
+  assert.equal(formsParsed.weeks[0].week, firstWeek.number + 1);
 
   const view = await formStore.readViewData(context, 'week', fixture.dayStart);
   assert.equal(view.week.hasCourses, true);
+  assert.equal(view.week.index, 1);
 });
 
 test('independent process modules serialize begin/publish/revoke under the same flock and reject old scopes', async () => {
@@ -231,14 +238,21 @@ test('cross-process form state file never resurrects cleared choices or loses fo
   const h = harness();
   const a = h.processStore();
   const b = h.processStore();
+  const snapshot = structuredClone(fixture);
+  const first = snapshot.semesters[0].weeks[0];
+  snapshot.semesters[0].weeks.push({...first, number: first.number + 1, start: '2026-11-23', end: '2026-11-29'});
+  const scope = await a.begin(context, fixture.owner);
+  await a.publish(context, scope, JSON.stringify(snapshot));
   await a.rememberForm(context, 'a');
   await b.rememberForm(context, 'b');
   assert.deepEqual(Array.from(await a.formIds(context)), ['a', 'b']);
-  await a.saveWeekChoice(context, 'a', {anchor: '2026-11-16', week: 2, term: 'synthetic'});
-  assert.equal((await b.readWeekChoice(context, 'a')).week, 2);
+  await a.changeWeek(context, 'a', 1, 1794758400);
+  assert.equal((await b.readViewData(context, 'a', 1794758400)).week.index, 1);
   await a.begin(context, null);
-  await b.saveWeekChoice(context, 'b', {anchor: '2026-11-16', week: 3});
-  assert.equal(await a.readWeekChoice(context, 'a'), undefined);
+  // 退出后快照已删除，翻周不得复活周次选择，且已登记卡片 ID 保留。
+  await b.changeWeek(context, 'b', 1, 1794758400);
+  const forms = JSON.parse(h.files.get(formsFilePath).toString('utf8'));
+  assert.deepEqual(forms.weeks, []);
   assert.deepEqual(Array.from(await a.formIds(context)), ['a', 'b']);
 });
 
@@ -266,23 +280,29 @@ test('atomic week changes cannot restore choices after concurrent logout', async
   const scope = await a.begin(context, fixture.owner);
   await a.publish(context, scope, JSON.stringify(snapshot));
   await a.changeWeek(context, 'a', 1, 1794758400);
-  assert.equal((await b.readWeekChoice(context, 'a')).week, first.number + 1);
-  await Promise.all([a.revoke(context), b.changeWeek(context, 'a', 1, 1794758400)]);
-  assert.equal(await a.readWeekChoice(context, 'a'), undefined);
+  assert.equal((await b.readViewData(context, 'a', 1794758400)).week.index, 1);
+  await Promise.all([a.begin(context, null), b.changeWeek(context, 'a', 1, 1794758400)]);
+  const forms = JSON.parse(h.files.get(formsFilePath).toString('utf8'));
+  assert.deepEqual(forms.weeks, []);
 });
 
 test('same owner begin preserves snapshot but invalidates old scope; owner switch clears choices', async () => {
   const h = harness();
   const store = h.processStore();
+  const snapshot = structuredClone(fixture);
+  const first = snapshot.semesters[0].weeks[0];
+  snapshot.semesters[0].weeks.push({...first, number: first.number + 1, start: '2026-11-23', end: '2026-11-29'});
   const old = await store.begin(context, fixture.owner);
-  await store.publish(context, old, JSON.stringify(fixture));
+  await store.publish(context, old, JSON.stringify(snapshot));
   const fresh = await store.begin(context, fixture.owner);
   assert.notEqual(old, fresh);
-  assert.equal(await store.publish(context, old, JSON.stringify(fixture)), false);
+  assert.equal(await store.publish(context, old, JSON.stringify(snapshot)), false);
   assert.equal((await store.readViewData(context, undefined, 1794758400)).week.hasCourses, true);
-  await store.saveWeekChoice(context, 'a', {anchor: '2026-11-16', week: 2});
+  await store.changeWeek(context, 'a', 1, 1794758400);
+  assert.equal((await store.readViewData(context, 'a', 1794758400)).week.index, 1);
   await store.begin(context, 'other-synthetic');
-  assert.equal(await store.readWeekChoice(context, 'a'), undefined);
+  const forms = JSON.parse(h.files.get(formsFilePath).toString('utf8'));
+  assert.deepEqual(forms.weeks, []);
   assert.equal((await store.readViewData(context, undefined, 1794758400)).week.hasCourses, false);
 });
 
@@ -300,17 +320,21 @@ test('oversized multibyte snapshots leave prior JSON state untouched', async () 
 test('real FormAbility awaits real Store registration, atomic week changes and removal', async () => {
   const h = harness();
   const store = h.processStore();
+  const snapshot = structuredClone(fixture);
+  const first = snapshot.semesters[0].weeks[0];
+  snapshot.semesters[0].weeks.push({...first, number: first.number + 1, start: '2026-11-23', end: '2026-11-29'});
   const scope = await store.begin(context, fixture.owner);
-  await store.publish(context, scope, JSON.stringify(fixture));
+  await store.publish(context, scope, JSON.stringify(snapshot));
   const ability = store.createAbility();
   ability.onAddForm({parameters: {id: 'form-a'}});
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(Array.from(await store.formIds(context)), ['form-a']);
   assert.ok(h.calls.some(call => call[0] === 'updateForm' && call[1] === 'form-a'));
-  await store.saveWeekChoice(context, 'form-a', {anchor: '2026-11-16', week: 2});
+  await store.changeWeek(context, 'form-a', 1, 1794758400);
+  assert.equal(JSON.parse(h.files.get(formsFilePath).toString('utf8')).weeks.length, 1);
   ability.onFormEvent('form-a', 'week:0');
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(await store.readWeekChoice(context, 'form-a'), undefined);
+  assert.deepEqual(JSON.parse(h.files.get(formsFilePath).toString('utf8')).weeks, []);
   ability.onConfigurationUpdate({});
   await new Promise(resolve => setImmediate(resolve));
   ability.onRemoveForm('form-a');
@@ -335,7 +359,7 @@ test('failed system lock never falls back to unprotected storage', async () => {
   await store.begin(context, fixture.owner);
 });
 
-test('revoke is idempotent for missing files, cleans legacy artifacts, and propagates unlink failures', async () => {
+test('begin(null) is idempotent for missing files, cleans legacy artifacts, and propagates unlink failures', async () => {
   const h = harness();
   const store = h.processStore();
   h.legacyKeys.add('ubaa.schedule.widgets.v1');
@@ -343,19 +367,19 @@ test('revoke is idempotent for missing files, cleans legacy artifacts, and propa
   h.files.set(legacyFormsPrefsPath, Buffer.from('legacy-prefs'));
   h.files.set(`${legacyFormsPrefsPath}.bak`, Buffer.from('legacy-prefs-bak'));
   h.files.set(`${legacyFormsPrefsPath}.lock`, Buffer.from('legacy-prefs-lock'));
-  await store.revoke(context);
+  await store.begin(context, null);
   assert.equal(h.legacyKeys.has('ubaa.schedule.widgets.v1'), false);
   assert.equal(h.files.has(legacyEncPath), false);
   assert.equal(h.files.has(legacyFormsPrefsPath), false);
   assert.equal(h.files.has(`${legacyFormsPrefsPath}.bak`), false);
   assert.equal(h.files.has(`${legacyFormsPrefsPath}.lock`), false);
-  await store.revoke(context);
+  await store.begin(context, null);
 
   await store.begin(context, fixture.owner);
   h.failures.add('unlink');
-  await assert.rejects(store.revoke(context), /snapshot revoke failed/);
+  await assert.rejects(store.begin(context, null), /snapshot revoke failed/);
   h.failures.delete('unlink');
-  await store.revoke(context);
+  await store.begin(context, null);
   assert.equal(h.files.has(snapshotFilePath), false);
 });
 
@@ -385,6 +409,9 @@ test('real Plugin and Store publish to registered forms, clear choices on logout
   const h = harness();
   const main = h.processStore();
   const form = h.processStore();
+  const snapshot = structuredClone(fixture);
+  const first = snapshot.semesters[0].weeks[0];
+  snapshot.semesters[0].weeks.push({...first, number: first.number + 1, start: '2026-11-23', end: '2026-11-29'});
   await form.rememberForm(context, 'small');
   await form.rememberForm(context, 'week');
   const plugin = main.createPlugin();
@@ -393,24 +420,58 @@ test('real Plugin and Store publish to registered forms, clear choices on logout
   assert.equal(typeof opened.success, 'string');
   h.calls.length = 0;
   assert.deepEqual(await plugin.invoke(channel, 'publish', {
-    scope: opened.success, snapshot: fixture,
+    scope: opened.success, snapshot,
   }), {success: null});
   const updates = h.calls.filter(call => call[0] === 'updateForm');
   assert.deepEqual(updates.map(call => call[1]), ['small', 'week']);
   assert.equal(updates[0][2].week, undefined);
   assert.ok(updates[1][2].week.hasCourses);
 
-  await form.saveWeekChoice(context, 'week', {anchor: '2026-11-16', term: fixture.semesters[0].term, week: 2});
+  await form.changeWeek(context, 'week', 1, fixture.dayStart);
+  assert.equal(JSON.parse(h.files.get(formsFilePath).toString('utf8')).weeks.length, 1);
   h.files.set(`${snapshotFilePath}.tmp`, Buffer.from('interrupted'));
   assert.equal(typeof (await plugin.invoke(channel, 'begin', {owner: null})).success, 'string');
   assert.equal(h.files.has(snapshotFilePath), false);
   assert.equal(h.files.has(`${snapshotFilePath}.tmp`), false);
-  assert.equal(await form.readWeekChoice(context, 'week'), undefined);
+  assert.deepEqual(JSON.parse(h.files.get(formsFilePath).toString('utf8')).weeks, []);
   assert.deepEqual(Array.from(await main.formIds(context)), ['small', 'week']);
   const view = await form.readViewData(context, 'week', fixture.dayStart);
   assert.deepEqual([view.upNext.state, view.today.state, view.todo.state, view.week.state],
     ['missing', 'missing', 'missing', 'missing']);
   assert.deepEqual(await plugin.invoke(channel, 'publish', {
-    scope: opened.success, snapshot: fixture,
+    scope: opened.success, snapshot,
   }), {error: 'widget_storage_failure'});
+});
+
+test('Plugin discovers upgraded pinned forms via getPublishedRunningFormInfos even with empty local registry', async () => {
+  const h = harness({
+    runningForms: [
+      {formId: 'upgraded-week', formName: 'home_card_week'},
+      {formId: 'upgraded-today', formName: 'home_card_today'},
+    ],
+  });
+  const main = h.processStore();
+  const plugin = main.createPlugin();
+  const channel = 'cn.edu.buaa.ubaa/schedule-widgets';
+  const opened = await plugin.invoke(channel, 'begin', {owner: fixture.owner});
+  assert.equal(typeof opened.success, 'string');
+  h.calls.length = 0;
+
+  assert.deepEqual(await plugin.invoke(channel, 'publish', {
+    scope: opened.success, snapshot: fixture,
+  }), {success: null});
+  const updates = h.calls.filter(call => call[0] === 'updateForm');
+  assert.deepEqual(updates.map(call => call[1]), ['upgraded-week', 'upgraded-today']);
+  assert.ok(updates[0][2].week?.hasCourses);
+  assert.equal(updates[0][2].today, undefined);
+  assert.ok(updates[1][2].today !== undefined);
+  assert.equal(updates[1][2].week, undefined);
+
+  // 退出登录也能主动刷新升级前已固定的卡片。
+  h.calls.length = 0;
+  assert.equal(typeof (await plugin.invoke(channel, 'begin', {owner: null})).success, 'string');
+  const logoutUpdates = h.calls.filter(call => call[0] === 'updateForm');
+  assert.deepEqual(logoutUpdates.map(call => call[1]), ['upgraded-week', 'upgraded-today']);
+  assert.equal(logoutUpdates[0][2].week.state, 'missing');
+  assert.equal(logoutUpdates[1][2].today.state, 'missing');
 });

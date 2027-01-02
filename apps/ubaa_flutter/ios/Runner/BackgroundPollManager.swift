@@ -43,6 +43,7 @@ final class BackgroundPollManager {
 
   private let grantStore: NotificationGrantStore
   private let pointerURLProvider: () -> URL?
+  private let configDirProvider: (() -> URL?)?
   private let runPoll: RunPollFn
   private let ackDeliveries: AckDeliveriesFn
   private let revokeAccount: RevokeAccountFn
@@ -55,10 +56,14 @@ final class BackgroundPollManager {
   private var registered = false
   private var revocationEpoch: UInt64 = 0
   private var activePollTasks: [UUID: Task<Void, Never>] = [:]
+  private var activePresentations = 0
+  private var presentationWaiters: [CheckedContinuation<Void, Never>] = []
+  private let presentationGroup = DispatchGroup()
 
   init(
     grantStore: NotificationGrantStore = .shared,
-    pointerURLProvider: @escaping () -> URL? = BackgroundPollManager.defaultPointerURL,
+    pointerURLProvider: (() -> URL?)? = nil,
+    configDirProvider: (() -> URL?)? = nil,
     runPoll: @escaping RunPollFn = BackgroundPollManager.defaultRunPoll,
     ackDeliveries: @escaping AckDeliveriesFn = BackgroundPollManager.defaultAckDeliveries,
     revokeAccount: @escaping RevokeAccountFn = BackgroundPollManager.defaultRevokeAccount,
@@ -68,7 +73,21 @@ final class BackgroundPollManager {
     presentDelivery: @escaping PresentDeliveryFn = { try await NotificationPresenter.shared.showImmediate($0) }
   ) {
     self.grantStore = grantStore
-    self.pointerURLProvider = pointerURLProvider
+    let resolvedConfigDirProvider: (() -> URL?)?
+    if let configDirProvider {
+      resolvedConfigDirProvider = configDirProvider
+    } else if pointerURLProvider == nil {
+      resolvedConfigDirProvider = BackgroundPollManager.defaultConfigDirURL
+    } else {
+      resolvedConfigDirProvider = nil
+    }
+    self.configDirProvider = resolvedConfigDirProvider
+    self.pointerURLProvider = pointerURLProvider ?? {
+      resolvedConfigDirProvider?()?.appendingPathComponent(
+        "background-poll-active.json",
+        isDirectory: false
+      )
+    }
     self.runPoll = runPoll
     self.ackDeliveries = ackDeliveries
     self.revokeAccount = revokeAccount
@@ -76,6 +95,26 @@ final class BackgroundPollManager {
     self.cancelTask = cancelTask
     self.canPresent = canPresent
     self.presentDelivery = presentDelivery
+  }
+
+  static func isSandboxApplicationSupportConfigDir(_ path: String) -> Bool {
+    var trimmed = path
+    while trimmed.count > 1 && trimmed.hasSuffix("/") {
+      trimmed.removeLast()
+    }
+    return trimmed.hasSuffix("/Library/Application Support/UBAA")
+  }
+
+  private func resolveConfigDir(_ fallback: String) -> String {
+    guard let resolved = configDirProvider?()?.path, !resolved.isEmpty else {
+      return fallback
+    }
+    // 仅在路径为空或属于 iOS 沙盒 Application Support 目录时重锚到当前容器路径，
+    // 避免覆盖显式 UBAA_CONFIG_DIR 隔离目录。
+    if fallback.isEmpty || Self.isSandboxApplicationSupportConfigDir(fallback) {
+      return resolved
+    }
+    return fallback
   }
 
   // MARK: - Registration & Scheduling
@@ -121,7 +160,8 @@ final class BackgroundPollManager {
       try revokeBackgroundGrant(accountId: accountId, configDir: configDir)
       return true
     }
-    let grantFile = try Self.grantFileURL(configDir: configDir, accountId: accountId)
+    let effectiveConfigDir = resolveConfigDir(configDir)
+    let grantFile = try Self.grantFileURL(configDir: effectiveConfigDir, accountId: accountId)
     var plaintext = Data(grantJson.utf8)
     defer { plaintext.resetBytes(in: 0..<plaintext.count) }
 
@@ -139,6 +179,7 @@ final class BackgroundPollManager {
     }
 
     if let displaced = displacedAccount {
+      presentationGroup.wait()
       revokeAccountArtifactsQuietly(accountId: displaced.accountId, configDir: displaced.configDir)
     }
 
@@ -149,7 +190,7 @@ final class BackgroundPollManager {
       try writePointerUnlocked(
         ActivePollPointer(
           accountId: accountId,
-          configDir: configDir,
+          configDir: effectiveConfigDir,
           intervalSeconds: clampedSeconds
         )
       )
@@ -174,6 +215,8 @@ final class BackgroundPollManager {
     for task in inFlight {
       task.cancel()
     }
+    // 等待已进入短暂通知提交阶段的投递结束，再清理授权并交由调用方清空通知中心。
+    presentationGroup.wait()
 
     let effectiveAccountId: String
     let effectiveConfigDir: String
@@ -186,7 +229,7 @@ final class BackgroundPollManager {
       effectiveConfigDir = activePointer.configDir
     } else {
       effectiveAccountId = accountId
-      effectiveConfigDir = configDir
+      effectiveConfigDir = resolveConfigDir(configDir)
     }
 
     let foreignActive =
@@ -299,7 +342,7 @@ final class BackgroundPollManager {
     stateLock.unlock()
   }
 
-  private func isPresentationStillAuthorized(
+  private func beginAuthorizedPresentation(
     accountId: String,
     configDir: String,
     grantFile: URL,
@@ -319,7 +362,45 @@ final class BackgroundPollManager {
           currentSha == expectedSha256Hex else {
       return false
     }
+    activePresentations += 1
+    presentationGroup.enter()
     return true
+  }
+
+  private func endAuthorizedPresentation() {
+    stateLock.lock()
+    activePresentations -= 1
+    let waiters: [CheckedContinuation<Void, Never>]
+    if activePresentations == 0 {
+      waiters = presentationWaiters
+      presentationWaiters.removeAll()
+    } else {
+      waiters = []
+    }
+    stateLock.unlock()
+    presentationGroup.leave()
+    for waiter in waiters {
+      waiter.resume()
+    }
+  }
+
+  func waitForPendingPresentations() async {
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      stateLock.lock()
+      if activePresentations == 0 {
+        stateLock.unlock()
+        continuation.resume()
+      } else {
+        presentationWaiters.append(continuation)
+        stateLock.unlock()
+      }
+    }
+  }
+
+  private func isEpochCurrent(_ startEpoch: UInt64) -> Bool {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    return revocationEpoch == startEpoch
   }
 
   func runPollCycle(
@@ -327,33 +408,27 @@ final class BackgroundPollManager {
     budgetMs: UInt64 = pollBudgetMs,
     allowOcr: Bool = true
   ) async -> PollOutcome {
+    guard await canPresent() else {
+      return PollOutcome(status: "permission_denied", presentedIds: [], acked: false, succeeded: true)
+    }
     stateLock.lock()
     let startEpoch = revocationEpoch
     let pointer = readPointerUnlocked()
-    let initialGrant: (URL, Data, String)?
-    if let pointer,
-       let grantFile = try? Self.grantFileURL(
-         configDir: pointer.configDir,
-         accountId: pointer.accountId
-       ),
-       let read = try? grantStore.readWithSha256(
-         accountId: pointer.accountId,
-         fileURL: grantFile
-       ) {
-      initialGrant = (grantFile, read.plaintext, read.sealedSha256Hex)
-    } else {
-      initialGrant = nil
-    }
     stateLock.unlock()
 
-    guard let pointer else {
+    guard let pointer,
+          let grantFile = try? Self.grantFileURL(
+            configDir: pointer.configDir,
+            accountId: pointer.accountId
+          ),
+          var read = try? grantStore.readWithSha256(
+            accountId: pointer.accountId,
+            fileURL: grantFile
+          ) else {
       return PollOutcome(status: "idle", presentedIds: [], acked: false, succeeded: true)
     }
-    guard let (grantFile, loadedGrantData, sealedSha256Hex) = initialGrant else {
-      return PollOutcome(status: "idle", presentedIds: [], acked: false, succeeded: true)
-    }
-    var grantData = loadedGrantData
-    defer { grantData.resetBytes(in: 0..<grantData.count) }
+    defer { read.plaintext.resetBytes(in: 0..<read.plaintext.count) }
+    let sealedSha256Hex = read.sealedSha256Hex
 
     guard !Task.isCancelled else {
       return PollOutcome(status: "cancelled", presentedIds: [], acked: false, succeeded: false)
@@ -361,7 +436,7 @@ final class BackgroundPollManager {
 
     guard let raw = runPoll(
       pointer.configDir,
-      grantData,
+      read.plaintext,
       sealedSha256Hex,
       nowMs,
       budgetMs,
@@ -380,8 +455,9 @@ final class BackgroundPollManager {
       let allowed = await canPresent()
       if allowed {
         for item in deliveries {
-          // 展示前必须在锁内再次核对活跃账号、磁盘密文摘要与取消状态，防止 Rust commit 后撤销/换绑竞态。
-          guard isPresentationStillAuthorized(
+          guard let id = item["id"] as? String, !id.isEmpty else { continue }
+          // 展示前必须在锁内再次核对活跃账号、磁盘密文摘要与取消状态，并在提交结束前阻塞撤销返回。
+          guard beginAuthorizedPresentation(
             accountId: pointer.accountId,
             configDir: pointer.configDir,
             grantFile: grantFile,
@@ -390,11 +466,12 @@ final class BackgroundPollManager {
           ) else {
             break
           }
-          guard let id = item["id"] as? String, !id.isEmpty else { continue }
           do {
             try await presentDelivery(item)
+            endAuthorizedPresentation()
             presentedIds.append(id)
           } catch {
+            endAuthorizedPresentation()
             // 仅确认系统已成功接收的通知标识。
           }
         }
@@ -403,9 +480,10 @@ final class BackgroundPollManager {
 
     var acked = false
     if !presentedIds.isEmpty,
+       isEpochCurrent(startEpoch),
        let idsData = try? JSONSerialization.data(withJSONObject: presentedIds),
        let idsJson = String(data: idsData, encoding: .utf8) {
-      acked = ackDeliveries(pointer.configDir, grantData, sealedSha256Hex, idsJson)
+      acked = ackDeliveries(pointer.configDir, read.plaintext, sealedSha256Hex, idsJson)
     }
 
     return PollOutcome(
@@ -432,11 +510,20 @@ final class BackgroundPollManager {
     do {
       let data = try Data(contentsOf: url)
       let pointer = try JSONDecoder().decode(ActivePollPointer.self, from: data)
-      guard !pointer.accountId.isEmpty, !pointer.configDir.isEmpty else {
+      guard !pointer.accountId.isEmpty else {
         try? FileManager.default.removeItem(at: url)
         return nil
       }
-      return pointer
+      let resolvedConfigDir = resolveConfigDir(pointer.configDir)
+      guard !resolvedConfigDir.isEmpty else {
+        try? FileManager.default.removeItem(at: url)
+        return nil
+      }
+      return ActivePollPointer(
+        accountId: pointer.accountId,
+        configDir: resolvedConfigDir,
+        intervalSeconds: pointer.intervalSeconds
+      )
     } catch {
       try? FileManager.default.removeItem(at: url)
       return nil
@@ -502,18 +589,18 @@ final class BackgroundPollManager {
       .appendingPathComponent("notification-grant.enc", isDirectory: false)
   }
 
-  static func defaultPointerURL() -> URL? {
-    guard let support = try? FileManager.default.url(
+  static func defaultConfigDirURL() -> URL? {
+    guard let support = FileManager.default.urls(
       for: .applicationSupportDirectory,
-      in: .userDomainMask,
-      appropriateFor: nil,
-      create: true
-    ) else {
+      in: .userDomainMask
+    ).first else {
       return nil
     }
-    return support
-      .appendingPathComponent("UBAA", isDirectory: true)
-      .appendingPathComponent("background-poll-active.json", isDirectory: false)
+    return support.appendingPathComponent("UBAA", isDirectory: true)
+  }
+
+  static func defaultPointerURL() -> URL? {
+    defaultConfigDirURL()?.appendingPathComponent("background-poll-active.json", isDirectory: false)
   }
 
   static func defaultRunPoll(

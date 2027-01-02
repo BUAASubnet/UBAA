@@ -40,17 +40,24 @@ agent_reminder_manifest=""
 agent_reminder_backup=""
 restore_agent_reminder_manifest() {
   if [[ -n "$agent_reminder_backup" && -f "$agent_reminder_backup" ]]; then
-    cp -- "$agent_reminder_backup" "$agent_reminder_manifest" || true
+    if ! cp -- "$agent_reminder_backup" "$agent_reminder_manifest"; then
+      printf 'error: 恢复 OHOS 清单失败，已保留备份：%s\n' "$agent_reminder_backup" >&2
+      return 1
+    fi
     rm -f -- "$agent_reminder_backup"
     agent_reminder_backup=""
   fi
 }
 cleanup() {
+  local status=$?
   local file
-  restore_agent_reminder_manifest
+  if ! restore_agent_reminder_manifest; then
+    status=1
+  fi
   for file in "${temp_files[@]+"${temp_files[@]}"}"; do
     rm -f -- "$file"
   done
+  return "$status"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -116,7 +123,6 @@ fi
 if [[ "${UBAA_OHOS_ENABLE_AGENT_REMINDER:-}" == true ]]; then
   agent_reminder_manifest="$app_root/ohos/entry/src/main/module.json5"
   backup=$(mktemp)
-  temp_files+=("$backup")
   cp -- "$agent_reminder_manifest" "$backup"
   agent_reminder_backup=$backup
   python3 - "$agent_reminder_manifest" <<'PY'

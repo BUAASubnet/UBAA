@@ -116,9 +116,9 @@ void execute(napi_env, void *data) {
     } else if (!bridge.poll || !bridge.ack || !bridge.revoke || !bridge.release) {
         job.error = "BRIDGE_SYMBOL_MISSING";
     } else if (job.operation == Operation::Poll) {
-        // 扩展进程禁用 OCR。
+        // 扩展进程已实测支持离线 OCR（tract-onnx）。
         job.output = {bridge.poll(job.dir.get(), job.grant.get(), job.length, job.digest.get(),
-                                  job.now, job.budget, false), bridge.release};
+                                  job.now, job.budget, true), bridge.release};
         if (!job.output || strnlen(job.output.get(), MaxBytes + 1) > MaxBytes) job.error = "INVALID_RESULT";
     } else if (job.operation == Operation::Ack) {
         job.success = bridge.ack(job.dir.get(), job.grant.get(), job.length, job.digest.get(), job.argument.get());

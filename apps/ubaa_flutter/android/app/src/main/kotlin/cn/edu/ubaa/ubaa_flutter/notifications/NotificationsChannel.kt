@@ -53,7 +53,7 @@ internal class NotificationsChannel(private val activity: Activity, messenger: B
                     ),
                 )
                 "requestPermission" -> requestPermission(result)
-                "syncLocalReminders", "showImmediate", "cancelAll",
+                "syncLocalReminders", "cancelAll",
                 "syncBackgroundGrant", "revokeBackgroundGrant" -> {
                     val method = call.method
                     val arguments = call.arguments as? Map<*, *>
@@ -64,10 +64,6 @@ internal class NotificationsChannel(private val activity: Activity, messenger: B
                                 "syncLocalReminders" -> {
                                     val payload = JSONObject(arguments ?: error("缺少通知参数"))
                                     NotificationPresenter.syncLocalReminders(context, payload)
-                                }
-                                "showImmediate" -> {
-                                    val payload = JSONObject(arguments ?: error("缺少通知参数"))
-                                    NotificationPresenter.showImmediate(context, payload)
                                 }
                                 "syncBackgroundGrant" -> {
                                     val args = arguments ?: error("缺少后台授权参数")

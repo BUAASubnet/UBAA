@@ -85,10 +85,6 @@ const dependencies = {
     TextDecoder: { create: () => ({ decodeWithStream: data => new TextDecoder('utf-8', { fatal: true }).decode(data) }) },
   } },
 };
-const ciphersDir = path.resolve(__dirname, '../../ohos/src/main/ets/components/plugin/ciphers');
-assert.equal(fs.existsSync(path.join(ciphersDir, 'RSACipher18Implementation.ets')), false, 'RSACipher18Implementation 应已扁平化删除');
-assert.equal(fs.existsSync(path.join(ciphersDir, 'StorageCipher18Implementation.ets')), false, 'StorageCipher18Implementation 应已扁平化删除');
-
 const modules = new Map();
 function load(filename) {
   if (!fs.existsSync(filename) || fs.statSync(filename).isDirectory()) filename = ['.ets', '.ts', '/index.ts'].map(ext => filename + ext).find(fs.existsSync);

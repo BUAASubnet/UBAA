@@ -2,7 +2,6 @@ import { abilityAccessCtrl, common, wantAgent } from '@kit.AbilityKit';
 import { reminderAgentManager } from '@kit.BackgroundTasksKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { notificationManager } from '@kit.NotificationKit';
-import { PendingReminderStore } from './PendingReminderStore';
 
 function supportsAgentReminder(context: common.Context): boolean {
   try {
@@ -47,16 +46,16 @@ function requestCodeForId(id: string): number {
   return hash & 0x7fffffff;
 }
 
-async function cancelStored(store: PendingReminderStore): Promise<void> {
-  for (const id of store.read()) {
-    try {
-      await reminderAgentManager.cancelReminder(id);
-    } catch (error) {
-      // 已触发的一次性提醒可能已由系统移除。
-      if ((error as BusinessError).code !== 1700003) throw new Error('撤销代理提醒失败');
+async function cancelAllAgentReminders(): Promise<void> {
+  try {
+    await reminderAgentManager.cancelAllReminders();
+  } catch (error) {
+    // 无有效代理提醒或包名尚未在代理提醒服务登记时按幂等成功处理。
+    const code = (error as BusinessError)?.code;
+    if (code !== 1700003 && code !== 1700004) {
+      throw new Error('撤销代理提醒失败');
     }
   }
-  store.write([]);
 }
 
 export class NotificationPresenter {
@@ -90,10 +89,12 @@ export class NotificationPresenter {
     return !this.denied;
   }
 
-  async showImmediate(item: Map<string, Object>, canPublish?: () => Promise<boolean>): Promise<void> {
+  async showImmediate(
+    item: Map<string, Object>,
+    publishWithLock?: (publish: () => Promise<void>) => Promise<void>,
+  ): Promise<void> {
     const id = text(item, 'id');
     const slotType = slotTypeForChannel(item);
-    const hide = item.get('hideDetailsOnLockScreen') === true;
     const deepLink = text(item, 'deepLink');
     const agent = await wantAgent.getWantAgent({
       wants: [{
@@ -114,18 +115,25 @@ export class NotificationPresenter {
       content: {
         notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
         normal: {
-          title: text(item, hide ? 'redactedTitle' : 'title'),
-          text: text(item, hide ? 'redactedBody' : 'body'),
+          title: text(item, 'title'),
+          text: text(item, 'body'),
         },
       },
     };
-    // 创建 WantAgent 时系统可能已停止任务，或前台已撤销授权。
-    if (canPublish && !(await canPublish())) throw new Error('后台通知已取消');
-    await notificationManager.publish(request);
+    const publish = async (): Promise<void> => {
+      await notificationManager.publish(request);
+    };
+    if (publishWithLock) {
+      await publishWithLock(publish);
+    } else {
+      await publish();
+    }
   }
 
-  private calendarRequest(item: Map<string, Object>, hide: boolean,
-    notificationId: number): reminderAgentManager.ReminderRequestCalendar {
+  private calendarRequest(
+    item: Map<string, Object>,
+    notificationId: number,
+  ): reminderAgentManager.ReminderRequestCalendar {
     const date = new Date(fireAt(item));
     const deepLink = text(item, 'deepLink');
     const slotType = slotTypeForChannel(item);
@@ -135,8 +143,8 @@ export class NotificationPresenter {
         year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate(),
         hour: date.getHours(), minute: date.getMinutes(), second: date.getSeconds(),
       },
-      title: text(item, hide ? 'redactedTitle' : 'title'),
-      content: text(item, hide ? 'redactedBody' : 'body'),
+      title: text(item, 'title'),
+      content: text(item, 'body'),
       notificationId: notificationId,
       slotType: slotType,
       tapDismissed: true,
@@ -150,41 +158,36 @@ export class NotificationPresenter {
     return request;
   }
 
-  async syncLocalReminders(payload: Map<string, Object>): Promise<void> {
+  async syncLocalReminders(payload: Map<string, Object>): Promise<number> {
     if (!(payload instanceof Map)) throw new Error('通知参数无效');
     const items = payload.get('items');
     if (!Array.isArray(items)) throw new Error('通知列表无效');
     const validItems = items as Array<Map<string, Object>>;
     for (const item of validItems) fireAt(item);
-    if (!supportsAgentReminder(this.context)) return;
-    const store = new PendingReminderStore(this.context);
-    const hide = payload.get('hideDetailsOnLockScreen') === true;
-    await store.withLock(async (): Promise<void> => {
-      const now = Date.now();
-      const requests = validItems.filter((item: Map<string, Object>) => fireAt(item) > now)
-        .sort((a: Map<string, Object>, b: Map<string, Object>) => fireAt(a) - fireAt(b))
-        .slice(0, 30)
-        .map((item: Map<string, Object>, index: number) => this.calendarRequest(item, hide, index + 1));
-      await cancelStored(store);
-      const ids: number[] = [];
-      for (const request of requests) {
-        const id = await reminderAgentManager.publishReminder(request);
-        ids.push(id);
-        try {
-          store.write(ids);
-        } catch (_) {
-          await reminderAgentManager.cancelReminder(id);
-          throw new Error('保存代理提醒编号失败');
-        }
+    // 无代理提醒 ACL 时直接跳过，不触发 notificationManager.cancelAll()，保留已有后台通知。
+    if (!supportsAgentReminder(this.context)) return 0;
+    const now = Date.now();
+    const requests = validItems.filter((item: Map<string, Object>) => fireAt(item) > now)
+      .sort((a: Map<string, Object>, b: Map<string, Object>) => fireAt(a) - fireAt(b))
+      .slice(0, 30)
+      .map((item: Map<string, Object>, index: number) => this.calendarRequest(item, index + 1));
+    await cancelAllAgentReminders();
+    let published = 0;
+    for (const request of requests) {
+      try {
+        await reminderAgentManager.publishReminder(request);
+        published += 1;
+      } catch (_) {
+        // 隔离单条发布错误，避免中断后续有效提醒。
       }
-    });
+    }
+    return published;
   }
 
   async cancelAll(): Promise<void> {
     try {
       if (supportsAgentReminder(this.context)) {
-        const store = new PendingReminderStore(this.context);
-        await store.withLock(() => cancelStored(store));
+        await cancelAllAgentReminders();
       }
     } finally {
       await notificationManager.cancelAll();

@@ -14,11 +14,7 @@ export default class BackgroundPollWorkAbility extends WorkSchedulerExtensionAbi
       })
       .finally(() => {
         if (!cancelled) {
-          try {
-            workScheduler.stopWork(work, false);
-          } catch (_) {
-            // 忽略系统已停止或移除任务时的错误。
-          }
+          BackgroundPollScheduler.stopWorkAfterPoll(this.context, work);
         }
       });
   }

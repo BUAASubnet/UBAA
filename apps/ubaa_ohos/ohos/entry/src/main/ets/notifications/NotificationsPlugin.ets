@@ -39,7 +39,6 @@ export default class NotificationsPlugin implements FlutterPlugin, MethodCallHan
     if (call.method !== 'getCapabilities' &&
       call.method !== 'requestPermission' &&
       call.method !== 'syncLocalReminders' &&
-      call.method !== 'showImmediate' &&
       call.method !== 'syncBackgroundGrant' &&
       call.method !== 'revokeBackgroundGrant' &&
       call.method !== 'cancelAll') {
@@ -70,13 +69,7 @@ export default class NotificationsPlugin implements FlutterPlugin, MethodCallHan
         return;
       case 'syncLocalReminders':
         if (!(args instanceof Map)) throw new Error('通知参数无效');
-        await this.presenter.syncLocalReminders(args as Map<string, Object>);
-        result.success(null);
-        return;
-      case 'showImmediate':
-        if (!(args instanceof Map)) throw new Error('通知参数无效');
-        await this.presenter.showImmediate(args as Map<string, Object>);
-        result.success(null);
+        result.success(await this.presenter.syncLocalReminders(args as Map<string, Object>));
         return;
       case 'syncBackgroundGrant':
         if (!(args instanceof Map)) throw new Error('通知参数无效');
@@ -88,7 +81,9 @@ export default class NotificationsPlugin implements FlutterPlugin, MethodCallHan
         result.success(null);
         return;
       case 'cancelAll':
-        await this.presenter.cancelAll();
+        await BackgroundPollScheduler.withPollLock(this.context, async (): Promise<void> => {
+          await this.presenter.cancelAll();
+        });
         result.success(null);
         return;
       default:

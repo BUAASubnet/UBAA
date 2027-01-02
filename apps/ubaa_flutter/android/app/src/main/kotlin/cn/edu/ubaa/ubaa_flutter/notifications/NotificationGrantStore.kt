@@ -2,10 +2,8 @@ package cn.edu.ubaa.ubaa_flutter.notifications
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import androidx.core.util.AtomicFile
-import java.io.ByteArrayOutputStream
+import cn.edu.ubaa.ubaa_flutter.BridgeRuntime
 import java.io.File
-import java.io.RandomAccessFile
 import java.security.KeyStore
 import java.security.MessageDigest
 import javax.crypto.Cipher
@@ -18,11 +16,32 @@ internal data class SealedGrantRead(
     val sealedSha256Hex: String,
 )
 
+internal interface SealedGrantFileIo {
+    fun read(configDir: String, accountId: String): ByteArray?
+    fun write(configDir: String, accountId: String, sealed: ByteArray): Boolean
+    fun delete(configDir: String, accountId: String): Boolean
+}
+
+private object NativeSealedGrantFileIo : SealedGrantFileIo {
+    override fun read(configDir: String, accountId: String): ByteArray? =
+        BridgeRuntime.readSealedGrant(configDir, accountId)
+
+    override fun write(configDir: String, accountId: String, sealed: ByteArray): Boolean =
+        BridgeRuntime.writeSealedGrant(configDir, accountId, sealed)
+
+    override fun delete(configDir: String, accountId: String): Boolean =
+        BridgeRuntime.deleteSealedGrant(configDir, accountId)
+}
+
 /**
- * 后台通知授权包硬件密封存储（专供 `<config_dir>/accounts/<id>/notification-grant.enc`，与小组件完全解耦）。
- * 使用 AndroidKeyStore AES-256-GCM + AtomicFile 原子落盘，AAD 绑定版本与账号 ID。
+ * 后台通知授权包密封存储（专供 `<config_dir>/accounts/<id>/notification-grant.enc`，与小组件完全解耦）。
+ * 使用 AndroidKeyStore AES-256-GCM 密封，并通过 Rust JNI 共享 `.notification-grant.lock` 的 `flock(2)` 文件锁。
  */
-class NotificationGrantStore {
+class NotificationGrantStore internal constructor(
+    private val fileIo: SealedGrantFileIo,
+) {
+    constructor() : this(NativeSealedGrantFileIo)
+
     private fun keyStore(): KeyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
 
     private fun getOrCreateKey(alias: String): SecretKey {
@@ -44,24 +63,20 @@ class NotificationGrantStore {
             .generateKey()
     }
 
+    private fun grantLocation(file: File): Pair<String, String>? {
+        val accountDir = file.parentFile ?: return null
+        val accountsDir = accountDir.parentFile ?: return null
+        val configDir = accountsDir.parentFile ?: return null
+        if (accountsDir.name != "accounts" || accountDir.name.isBlank()) return null
+        return configDir.absolutePath to accountDir.name
+    }
+
     fun write(accountId: String, file: File, plaintext: ByteArray) = synchronized(BackgroundPollScheduler.LOCK) {
         val alias = keyAlias(accountId)
         check(plaintext.size <= LIMIT) { "通知授权包超过大小限制" }
-        val parent = file.parentFile
-        check(parent != null && (parent.isDirectory || parent.mkdirs())) { "通知授权目录不可用" }
-        withGrantFileLock(parent, createIfMissing = true) {
-            val sealed = seal(getOrCreateKey(alias), accountId, plaintext)
-            val target = AtomicFile(file)
-            val output = target.startWrite()
-            try {
-                output.write(sealed)
-                target.finishWrite(output)
-            } catch (e: Exception) {
-                target.failWrite(output)
-                throw e
-            }
-            applyPrivatePermissions(file)
-        }
+        val (configDir, fileAccountId) = grantLocation(file) ?: error("通知授权文件路径无效")
+        val sealed = seal(getOrCreateKey(alias), accountId, plaintext)
+        check(fileIo.write(configDir, fileAccountId, sealed)) { "通知授权文件写入失败" }
     }
 
     fun read(accountId: String, file: File): ByteArray? = readWithSha256(accountId, file)?.plaintext
@@ -69,26 +84,22 @@ class NotificationGrantStore {
     internal fun readWithSha256(accountId: String, file: File): SealedGrantRead? =
         synchronized(BackgroundPollScheduler.LOCK) {
             val alias = keyAlias(accountId)
-            val parent = file.parentFile ?: return@synchronized null
-            if (!parent.isDirectory) return@synchronized null
-            withGrantFileLock(parent, createIfMissing = false) {
-                val bytes = readSealedBytesLocked(file) ?: return@withGrantFileLock null
-                val digest = sha256Hex(bytes)
-                val key = keyStore().getKey(alias, null) as? SecretKey
-                    ?: return@withGrantFileLock null
-                val plaintext = open(key, accountId, bytes)
-                SealedGrantRead(plaintext = plaintext, sealedSha256Hex = digest)
-            }
+            val (configDir, fileAccountId) = grantLocation(file) ?: return@synchronized null
+            val bytes = fileIo.read(configDir, fileAccountId) ?: return@synchronized null
+            check(bytes.size <= LIMIT + ENVELOPE_OVERHEAD) { "通知授权密文超限" }
+            val digest = sha256Hex(bytes)
+            val key = keyStore().getKey(alias, null) as? SecretKey
+                ?: return@synchronized null
+            val plaintext = open(key, accountId, bytes)
+            SealedGrantRead(plaintext = plaintext, sealedSha256Hex = digest)
         }
 
     internal fun readSealedSha256Hex(file: File): String? =
         synchronized(BackgroundPollScheduler.LOCK) {
-            val parent = file.parentFile ?: return@synchronized null
-            if (!parent.isDirectory) return@synchronized null
-            withGrantFileLock(parent, createIfMissing = false) {
-                val bytes = readSealedBytesLocked(file) ?: return@withGrantFileLock null
-                sha256Hex(bytes)
-            }
+            val (configDir, fileAccountId) = grantLocation(file) ?: return@synchronized null
+            val bytes = fileIo.read(configDir, fileAccountId) ?: return@synchronized null
+            check(bytes.size <= LIMIT + ENVELOPE_OVERHEAD) { "通知授权密文超限" }
+            sha256Hex(bytes)
         }
 
     fun delete(accountId: String, file: File) = synchronized(BackgroundPollScheduler.LOCK) {
@@ -103,15 +114,11 @@ class NotificationGrantStore {
             failure = e
         }
         try {
-            val parent = file.parentFile
-            if (parent != null && parent.isDirectory) {
-                withGrantFileLock(parent, createIfMissing = false) {
-                    AtomicFile(file).delete()
-                    check(!file.exists()) { "通知授权文件未清理" }
-                }
-            } else {
-                AtomicFile(file).delete()
-                check(!file.exists()) { "通知授权文件未清理" }
+            val location = grantLocation(file)
+            if (location != null) {
+                check(fileIo.delete(location.first, location.second)) { "通知授权文件未清理" }
+            } else if (file.exists()) {
+                check(file.delete()) { "通知授权文件未清理" }
             }
         } catch (e: Throwable) {
             if (failure == null) failure = e else failure.addSuppressed(e)
@@ -119,41 +126,7 @@ class NotificationGrantStore {
         if (failure != null) throw failure
     }
 
-    private fun readSealedBytesLocked(file: File): ByteArray? {
-        val target = AtomicFile(file)
-        if (!target.baseFile.exists()) return null
-        return target.openRead().use { stream ->
-            val out = ByteArrayOutputStream()
-            val buffer = ByteArray(8192)
-            while (true) {
-                val n = stream.read(buffer)
-                if (n < 0) break
-                check(out.size() + n <= LIMIT + ENVELOPE_OVERHEAD) { "通知授权密文超限" }
-                out.write(buffer, 0, n)
-            }
-            out.toByteArray()
-        }
-    }
-
-    private fun <T> withGrantFileLock(
-        parent: File,
-        createIfMissing: Boolean,
-        block: () -> T,
-    ): T {
-        val lockFile = File(parent, GRANT_LOCK_FILE_NAME)
-        if (!createIfMissing && !lockFile.exists() && !parent.isDirectory) {
-            return block()
-        }
-        return RandomAccessFile(lockFile, "rw").use { raf ->
-            applyPrivatePermissions(lockFile)
-            raf.channel.lock().use {
-                block()
-            }
-        }
-    }
-
     companion object {
-        private const val GRANT_LOCK_FILE_NAME = ".notification-grant.lock"
         private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
         private const val ALIAS_PREFIX = "ubaa.notification.grant.v1."
         private const val AAD_PREFIX = "ubaa.notification.grant.v1:"
@@ -228,14 +201,6 @@ class NotificationGrantStore {
             )
             cipher.updateAAD(associated)
             return cipher.doFinal(bytes, 1 + IV_SIZE, bytes.size - 1 - IV_SIZE)
-        }
-
-        private fun applyPrivatePermissions(file: File) {
-            file.setReadable(false, false)
-            file.setReadable(true, true)
-            file.setWritable(false, false)
-            file.setWritable(true, true)
-            file.setExecutable(false, false)
         }
     }
 }

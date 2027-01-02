@@ -2,11 +2,37 @@ import Foundation
 import UserNotifications
 
 final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
+  static let categoryIdentifier = "ubaa.notification"
   static let shared = NotificationPresenter(inbox: .shared)
-  private let inbox: AppLaunchInbox
 
-  init(inbox: AppLaunchInbox) {
+  struct CenterAdapter {
+    let pendingIdentifiers: () async -> [String]
+    let deliveredIdentifiers: () async -> [String]
+    let add: (UNNotificationRequest) async throws -> Void
+    let removePending: ([String]) -> Void
+    let removeDelivered: ([String]) -> Void
+
+    static func live(_ center: UNUserNotificationCenter = .current()) -> CenterAdapter {
+      CenterAdapter(
+        pendingIdentifiers: { await center.pendingNotificationRequests().map(\.identifier) },
+        deliveredIdentifiers: { await center.deliveredNotifications().map(\.request.identifier) },
+        add: { try await center.add($0) },
+        removePending: { center.removePendingNotificationRequests(withIdentifiers: $0) },
+        removeDelivered: { center.removeDeliveredNotifications(withIdentifiers: $0) }
+      )
+    }
+  }
+
+  private let inbox: AppLaunchInbox
+  private let centerAdapter: CenterAdapter?
+
+  init(inbox: AppLaunchInbox, centerAdapter: CenterAdapter? = nil) {
     self.inbox = inbox
+    self.centerAdapter = centerAdapter
+  }
+
+  private var resolvedCenter: CenterAdapter {
+    centerAdapter ?? .live()
   }
 
   func userNotificationCenter(
@@ -39,17 +65,18 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
   private enum NotificationError: Error { case invalidArguments }
 
   private static func request(
-    _ item: [String: Any], hide: Bool, trigger: UNNotificationTrigger?
+    _ item: [String: Any], trigger: UNNotificationTrigger?
   ) throws -> UNNotificationRequest {
     guard let id = item["id"] as? String, let channel = item["channel"] as? String,
           let deepLink = item["deepLink"] as? String,
-          let title = item[hide ? "redactedTitle" : "title"] as? String,
-          let body = item[hide ? "redactedBody" : "body"] as? String else {
+          let title = item["title"] as? String,
+          let body = item["body"] as? String else {
       throw NotificationError.invalidArguments
     }
     let content = UNMutableNotificationContent()
     content.title = title
     content.body = body
+    content.categoryIdentifier = Self.categoryIdentifier
     content.sound = .default
     content.threadIdentifier = channel
     content.userInfo = ["deepLink": deepLink]
@@ -60,8 +87,7 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
   static func localRequests(
     _ payload: [String: Any], now: Date = Date()
   ) throws -> [UNNotificationRequest] {
-    guard let items = payload["items"] as? [[String: Any]],
-          let hide = payload["hideDetailsOnLockScreen"] as? Bool else {
+    guard let items = payload["items"] as? [[String: Any]] else {
       throw NotificationError.invalidArguments
     }
     var future: [(Date, [String: Any])] = []
@@ -73,38 +99,48 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
     return try future.sorted { $0.0 < $1.0 }.prefix(64).map { date, item in
       let trigger = UNTimeIntervalNotificationTrigger(
         timeInterval: max(1.0, date.timeIntervalSince(now)), repeats: false)
-      return try request(item, hide: hide, trigger: trigger)
+      return try request(item, trigger: trigger)
     }
   }
 
   static func immediateRequest(_ item: [String: Any]) throws -> UNNotificationRequest {
-    guard let hide = item["hideDetailsOnLockScreen"] as? Bool else {
-      throw NotificationError.invalidArguments
-    }
-    return try request(item, hide: hide, trigger: nil)
+    try request(item, trigger: nil)
   }
 
   private var center: UNUserNotificationCenter { .current() }
 
   func syncLocalReminders(_ payload: [String: Any]) async throws {
     let requests = try Self.localRequests(payload)
-    let previous = await center.pendingNotificationRequests()
-    center.removePendingNotificationRequests(
-      withIdentifiers: previous.map(\.identifier).filter { $0.hasPrefix("ubaa.local.") })
-    for request in requests { try await center.add(request) }
+    let adapter = resolvedCenter
+    let previousIds = await adapter.pendingIdentifiers().filter { $0.hasPrefix("ubaa.local.") }
+    let desiredIds = Set(requests.map(\.identifier))
+    var firstError: Error?
+    for request in requests {
+      do {
+        try await adapter.add(request)
+      } catch {
+        if firstError == nil { firstError = error }
+      }
+    }
+    let stale = previousIds.filter { !desiredIds.contains($0) }
+    if !stale.isEmpty {
+      adapter.removePending(stale)
+    }
+    if let firstError {
+      throw firstError
+    }
   }
 
   func showImmediate(_ item: [String: Any]) async throws {
-    try await center.add(Self.immediateRequest(item))
+    try await resolvedCenter.add(Self.immediateRequest(item))
   }
 
   func cancelAll() async {
-    let pending = await center.pendingNotificationRequests()
-    center.removePendingNotificationRequests(
-      withIdentifiers: pending.map(\.identifier).filter { $0.hasPrefix("ubaa.") })
-    let delivered = await center.deliveredNotifications()
-    center.removeDeliveredNotifications(
-      withIdentifiers: delivered.map(\.request.identifier).filter { $0.hasPrefix("ubaa.") })
+    let adapter = resolvedCenter
+    let pending = await adapter.pendingIdentifiers().filter { $0.hasPrefix("ubaa.") }
+    if !pending.isEmpty { adapter.removePending(pending) }
+    let delivered = await adapter.deliveredIdentifiers().filter { $0.hasPrefix("ubaa.") }
+    if !delivered.isEmpty { adapter.removeDelivered(delivered) }
   }
 
   static func capabilities(for authorizationStatus: UNAuthorizationStatus) -> [String: Any] {

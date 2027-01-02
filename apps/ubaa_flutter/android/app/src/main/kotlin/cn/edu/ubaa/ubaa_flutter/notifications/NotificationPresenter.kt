@@ -19,29 +19,47 @@ internal object NotificationPresenter {
     internal val executor = Executors.newSingleThreadExecutor()
     internal const val MAX_LOCAL_REMINDERS = 64
     internal const val EARLY_FIRE_TOLERANCE_MS = 5_000L
+    internal const val PUBLIC_TITLE = "UBAA"
+    internal const val PUBLIC_BODY = "有新通知，解锁后查看详情"
     private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
-    // 已在使用的请求码保持不变，新提醒遇到同码时顺延。完整 id 同时用作 URI 和通知标签。
-    fun requestCodes(ids: Collection<String>, previous: Map<String, Int>): Map<String, Int> {
-        val current = ids.toSortedSet()
-        val codes = previous.filterKeys { it in current }.toMutableMap()
-        val used = codes.values.toMutableSet()
-        for (id in current) {
-            if (id in codes) continue
-            var code = id.hashCode()
-            while (!used.add(code)) code++
-            codes[id] = code
-        }
-        return codes
-    }
+    internal data class NotificationContent(
+        val id: String,
+        val code: Int,
+        val channel: String,
+        val title: String,
+        val body: String,
+        val deepLink: String,
+        val visibility: Int,
+        val publicTitle: String,
+        val publicBody: String,
+    )
+
+    // 完整 id 同时用作 PendingIntent data URI 与通知标签，请求码只需稳定确定。
+    fun requestCode(id: String): Int = id.hashCode()
 
     fun dataUri(id: String) = "ubaa://notify/" + URLEncoder.encode(id, "UTF-8").replace("+", "%20")
+
+    internal fun buildNotificationContent(item: JSONObject): NotificationContent {
+        val id = item.getString("id")
+        return NotificationContent(
+            id = id,
+            code = requestCode(id),
+            channel = item.getString("channel"),
+            title = item.getString("title"),
+            body = item.getString("body"),
+            deepLink = item.getString("deepLink"),
+            visibility = NotificationCompat.VISIBILITY_PRIVATE,
+            publicTitle = PUBLIC_TITLE,
+            publicBody = PUBLIC_BODY,
+        )
+    }
 
     private fun alarm(context: Context, item: JSONObject): PendingIntent {
         val id = item.getString("id")
         val intent = Intent(context, ReminderAlarmReceiver::class.java)
             .setData(Uri.parse(dataUri(id))).putExtra("id", id)
-        return PendingIntent.getBroadcast(context, item.getInt("requestCode"), intent, FLAGS)
+        return PendingIntent.getBroadcast(context, requestCode(id), intent, FLAGS)
     }
 
     internal fun canShowInChannel(
@@ -58,10 +76,9 @@ internal object NotificationPresenter {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (!manager.areNotificationsEnabled()) return@synchronized false
         ChannelRegistry.register(manager)
-        val id = item.getString("id")
-        val channel = item.getString("channel")
+        val content = buildNotificationContent(item)
         val channelImportance = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.getNotificationChannel(channel)?.importance
+            manager.getNotificationChannel(content.channel)?.importance
         } else {
             null
         }
@@ -73,28 +90,24 @@ internal object NotificationPresenter {
         ) {
             return@synchronized false
         }
-        val active = manager.activeNotifications.mapNotNull { entry ->
-            entry.tag?.let { it to entry.id }
-        }.toMap()
-        val code = requestCodes(active.keys + id, active).getValue(id)
         val intent = Intent(context, MainActivity::class.java)
-            .setData(Uri.parse(dataUri(id)))
-            .putExtra(APP_LAUNCH_LINK, item.getString("deepLink"))
+            .setData(Uri.parse(dataUri(content.id)))
+            .putExtra(APP_LAUNCH_LINK, content.deepLink)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        fun builder(title: String, body: String) = NotificationCompat.Builder(context, channel)
+        val publicVersion = NotificationCompat.Builder(context, content.channel)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(item.getString(title))
-            .setContentText(item.getString(body))
-        val notification = builder("title", "body")
+            .setContentTitle(content.publicTitle)
+            .setContentText(content.publicBody)
+            .build()
+        val notification = NotificationCompat.Builder(context, content.channel)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(content.title)
+            .setContentText(content.body)
             .setAutoCancel(true)
-            .setContentIntent(PendingIntent.getActivity(context, code, intent, FLAGS))
-        if (item.getBoolean("hideDetailsOnLockScreen")) {
-            notification.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setPublicVersion(builder("redactedTitle", "redactedBody").build())
-        } else {
-            notification.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-        }
-        manager.notify(id, code, notification.build())
+            .setContentIntent(PendingIntent.getActivity(context, content.code, intent, FLAGS))
+            .setVisibility(content.visibility)
+            .setPublicVersion(publicVersion)
+        manager.notify(content.id, content.code, notification.build())
         true
     }
 
@@ -132,13 +145,11 @@ internal object NotificationPresenter {
         val now = System.currentTimeMillis()
         val next = selectLocalReminders(payload, now)
         val old = items(store.read())
-        val codes = requestCodes(
-            next.map { it.getString("id") },
-            old.associate { it.getString("id") to it.getInt("requestCode") },
-        )
-        for (item in next) item.put("requestCode", codes.getValue(item.getString("id")))
-        cancel(context, old, codes.keys)
-        store.write(payload.put("items", JSONArray(next)))
+        val keep = next.mapTo(mutableSetOf()) { it.getString("id") }
+        cancel(context, old, keep)
+        val sanitized = JSONObject().put("items", JSONArray(next))
+        if (payload.has("accountId")) sanitized.put("accountId", payload.get("accountId"))
+        store.write(sanitized)
         arm(context, next)
     }
 
@@ -163,7 +174,7 @@ internal object NotificationPresenter {
             return@synchronized
         }
         store.write(payload.put("items", JSONArray(reminders - item)))
-        show(item.put("hideDetailsOnLockScreen", payload.getBoolean("hideDetailsOnLockScreen")))
+        show(item)
     }
 
     fun fire(context: Context, id: String) = fire(

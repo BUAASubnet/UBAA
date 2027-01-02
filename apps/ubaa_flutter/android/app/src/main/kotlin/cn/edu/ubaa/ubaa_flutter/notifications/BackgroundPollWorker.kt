@@ -1,6 +1,7 @@
 package cn.edu.ubaa.ubaa_flutter.notifications
 
 import android.content.Context
+import androidx.core.app.NotificationManagerCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import cn.edu.ubaa.ubaa_flutter.BridgeRuntime
@@ -18,6 +19,9 @@ class BackgroundPollWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (!NotificationManagerCompat.from(applicationContext).areNotificationsEnabled()) {
+            return@withContext Result.success()
+        }
         val grantStore = NotificationGrantStore()
         val pointerStore = ActivePollPointerStore(applicationContext)
         val initial = synchronized(BackgroundPollScheduler.LOCK) {
@@ -44,6 +48,9 @@ class BackgroundPollWorker(
                 nowMs = System.currentTimeMillis(),
                 budgetMs = POLL_BUDGET_MS,
                 allowOcr = true,
+                canPresent = {
+                    NotificationManagerCompat.from(applicationContext).areNotificationsEnabled()
+                },
                 ensureTls = { BridgeRuntime.ensureTls(applicationContext) },
                 runPoll = { dir, bytes, sha256, now, budget, ocr ->
                     BridgeRuntime.runBackgroundPoll(dir, bytes, sha256, now, budget, ocr)
@@ -112,12 +119,16 @@ class BackgroundPollWorker(
             nowMs: Long,
             budgetMs: Long = POLL_BUDGET_MS,
             allowOcr: Boolean = true,
+            canPresent: () -> Boolean = { true },
             ensureTls: () -> Unit,
             runPoll: (String, ByteArray, String?, Long, Long, Boolean) -> String?,
             present: (JSONObject) -> Boolean,
             ack: (String, ByteArray, String?, String) -> Boolean,
         ): PollOutcome {
             try {
+                if (!canPresent()) {
+                    return PollOutcome("permission_denied", emptyList(), false)
+                }
                 ensureTls()
                 val raw = runPoll(
                     configDir,

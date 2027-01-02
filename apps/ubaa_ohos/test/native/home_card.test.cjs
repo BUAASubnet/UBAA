@@ -495,7 +495,6 @@ test('系统定时回调和翻周事件会重新读取并推送卡片', async ()
         formIds: () => ['form-1'],
         readViewData: async () => view,
         changeWeek(context, formId, step) { choices.push([formId, step]); },
-        clearWeekChoice(context, formId) { cleared.push(formId); },
       };
     }
     throw new Error(`未声明的平台依赖: ${name}`);

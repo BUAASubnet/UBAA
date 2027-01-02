@@ -8,6 +8,9 @@ import android.content.Context
  */
 object BridgeRuntime {
     @Volatile
+    private var libraryLoaded = false
+
+    @Volatile
     private var tlsInitialized = false
 
     private external fun initializeTls(context: Context): Boolean
@@ -33,12 +36,50 @@ object BridgeRuntime {
         accountId: String,
     ): Boolean
 
+    external fun nativeWriteSealedGrant(
+        configDir: String,
+        accountId: String,
+        sealed: ByteArray,
+    ): Boolean
+
+    external fun nativeReadSealedGrant(
+        configDir: String,
+        accountId: String,
+    ): ByteArray?
+
+    external fun nativeDeleteSealedGrant(
+        configDir: String,
+        accountId: String,
+    ): Boolean
+
+    @Synchronized
+    fun ensureLoaded() {
+        if (libraryLoaded) return
+        System.loadLibrary("ubaa_flutter_bridge")
+        libraryLoaded = true
+    }
+
     @Synchronized
     fun ensureTls(appContext: Context) {
         if (tlsInitialized) return
-        System.loadLibrary("ubaa_flutter_bridge")
+        ensureLoaded()
         val target = appContext.applicationContext ?: appContext
         check(initializeTls(target)) { "系统证书验证初始化失败" }
         tlsInitialized = true
+    }
+
+    fun writeSealedGrant(configDir: String, accountId: String, sealed: ByteArray): Boolean {
+        ensureLoaded()
+        return nativeWriteSealedGrant(configDir, accountId, sealed)
+    }
+
+    fun readSealedGrant(configDir: String, accountId: String): ByteArray? {
+        ensureLoaded()
+        return nativeReadSealedGrant(configDir, accountId)
+    }
+
+    fun deleteSealedGrant(configDir: String, accountId: String): Boolean {
+        ensureLoaded()
+        return nativeDeleteSealedGrant(configDir, accountId)
     }
 }

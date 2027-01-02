@@ -318,12 +318,6 @@ async function revokeState(context: common.Context): Promise<void> {
   if (failed) throw new Error('snapshot revoke failed');
 }
 
-export function revoke(context: common.Context): Promise<void> {
-  return serial<void>(context, async (): Promise<void> => {
-    await revokeState(context);
-  });
-}
-
 async function readState(context: common.Context): Promise<StoredState | undefined> {
   const bytes = await readBytes(snapshotPath(context), limit);
   if (bytes === undefined) return undefined;
@@ -535,47 +529,6 @@ export function forgetForm(context: common.Context, formId: string): Promise<voi
 export function formIds(context: common.Context): Promise<Array<string>> {
   return serial<Array<string>>(context, async (): Promise<Array<string>> => {
     return (await readFormState(context)).ids ?? [];
-  });
-}
-
-export function readWeekChoice(
-  context: common.Context,
-  formId: string,
-): Promise<WeekChoice | undefined> {
-  return serial<WeekChoice | undefined>(context, async (): Promise<WeekChoice | undefined> => {
-    return choicesMapFromState(await readFormState(context)).get(formId);
-  });
-}
-
-export function saveWeekChoice(
-  context: common.Context,
-  formId: string,
-  choice: WeekChoice,
-): Promise<void> {
-  return serial<void>(context, async (): Promise<void> => {
-    if (typeof choice.anchor !== 'string' ||
-        choice.anchor.length !== 10 ||
-        typeof choice.week !== 'number' ||
-        choice.week < 1) {
-      return;
-    }
-    const forms = await readFormState(context);
-    const choices = choicesMapFromState(forms);
-    choices.set(formId, {
-      anchor: choice.anchor,
-      week: choice.week,
-      term: choice.term,
-    });
-    await writeFormState(context, forms.ids ?? [], choicesEntriesFromMap(choices));
-  });
-}
-
-export function clearWeekChoice(context: common.Context, formId: string): Promise<void> {
-  return serial<void>(context, async (): Promise<void> => {
-    const forms = await readFormState(context);
-    const choices = choicesMapFromState(forms);
-    choices.delete(formId);
-    await writeFormState(context, forms.ids ?? [], choicesEntriesFromMap(choices));
   });
 }
 
