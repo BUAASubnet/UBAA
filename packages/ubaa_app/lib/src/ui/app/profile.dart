@@ -7,8 +7,13 @@ import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/services/cloud_sync.dart';
 import 'package:ubaa_app/src/ui/theme.dart';
 import '../common/section.dart';
+import '../features/agenda/format.dart' show SystemCalendarSyncAccess;
+import '../features/agenda/page/system_calendar_card.dart'
+    show AgendaSystemCalendarCard;
 import '../features/cloud_sync/format.dart' show CloudSyncSettingsTile;
 import '../features/cloud_sync/scope.dart' show CloudSyncScope;
+import '../settings/notifications_page.dart' show NotificationsSettingsPage;
+import '../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import 'app_service/settings.dart' show AppServiceControls, AppServiceSettings;
 import 'account/account_scope.dart' show AccountScopeScope;
 import 'cache_settings.dart' show CacheSettings;
@@ -34,6 +39,8 @@ class ProfileView extends StatelessWidget {
     this.cloudSync,
     this.bhpanService,
     this.onOpenBhpanFolder,
+    this.notifications,
+    this.systemCalendar,
   });
 
   final bool settingsOnly, dataOnly;
@@ -46,6 +53,8 @@ class ProfileView extends StatelessWidget {
   final CloudSyncService? cloudSync;
   final BhpanService? bhpanService;
   final VoidCallback? onOpenBhpanFolder;
+  final NotificationAccess? notifications;
+  final SystemCalendarSyncAccess? systemCalendar;
 
   /// 构建接入应用服务时由宿主提供；为 null 时不显示隐私与统计条目。
   final AppServiceControls? appService;
@@ -112,11 +121,181 @@ class ProfileView extends StatelessWidget {
     },
   );
 
+  void _openSystemCalendarSheet(
+    BuildContext context,
+    SystemCalendarSyncAccess cal, {
+    required bool allowOpenNotifications,
+  }) {
+    final notify = notifications;
+    unawaited(
+      showUiSheet<void>(
+        context,
+        builder: (sheetContext) => UiSheetBody(
+          title: '系统日历同步',
+          children: [
+            AgendaSystemCalendarCard(
+              access: cal,
+              notificationsState: notify?.state,
+              onOpenNotifications: allowOpenNotifications && notify != null
+                  ? () {
+                      Navigator.of(sheetContext).pop();
+                      _openNotificationsPage(context, notify);
+                    }
+                  : null,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openNotificationsPage(BuildContext context, NotificationAccess notify) {
+    final cal = systemCalendar;
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (pageContext) => NotificationsSettingsPage(
+            access: notify,
+            systemCalendar: cal,
+            onOpenSystemCalendar: cal == null
+                ? null
+                : () => _openSystemCalendarSheet(
+                    pageContext,
+                    cal,
+                    allowOpenNotifications: false,
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static String _notificationSubtitle(
+    NotificationState state,
+    SystemCalendarSyncState? calendarState,
+  ) {
+    if (state.ephemeralDisabled) return '临时模式下不可用';
+    if (state.capabilityProbeFailed || state.settingsLoadFailed) {
+      return '无法读取通知状态';
+    }
+    if (!state.enabled) return '已关闭';
+    if (state.syncing) return '正在同步提醒…';
+    if (state.calendarFallbackActive) {
+      final calDenied =
+          calendarState?.phase == SystemCalendarSyncPhase.permissionDenied;
+      final calReady = calendarState == null
+          ? state.calendarSyncEnabled
+          : calendarState.settings.enabled &&
+                !calDenied &&
+                calendarState.phase != SystemCalendarSyncPhase.error &&
+                calendarState.errorMessage == null;
+      if (calReady) return '已开启 · 系统日历提醒';
+      return calDenied ? '日历权限未开启' : '需开启系统日历同步';
+    }
+    if (!state.capabilities.permissionGranted) return '未开启系统通知权限';
+    if (state.scheduledCount > 0) return '已开启 · 已排期 ${state.scheduledCount} 条';
+    return '已开启';
+  }
+
+  static String _systemCalendarSubtitle(SystemCalendarSyncState state) {
+    if (state.phase == SystemCalendarSyncPhase.syncing) {
+      return '正在写入「UBAA 日程」…';
+    }
+    if (state.phase == SystemCalendarSyncPhase.permissionDenied) {
+      return '未获得日历权限';
+    }
+    if (state.phase == SystemCalendarSyncPhase.error) {
+      return '同步失败，点此重试';
+    }
+    if (!state.settings.enabled) {
+      return '已关闭 · 单向写入「UBAA 日程」';
+    }
+    if (state.phase == SystemCalendarSyncPhase.synced) {
+      return state.skippedCount > 0
+          ? '已同步 ${state.syncedCount} 项，${state.skippedCount} 项跳过'
+          : '已同步 ${state.syncedCount} 项';
+    }
+    return '已开启 · 等待首次同步';
+  }
+
+  Widget _buildRemindersAndSyncSection(BuildContext context) {
+    final notify = notifications;
+    final cal = systemCalendar;
+    final sync = cloudSync ?? CloudSyncScope.maybeOf(context);
+    final listenables = <Listenable>[?notify?.state, ?cal?.state];
+    Widget buildContent() {
+      final rows = <Widget>[
+        if (notify != null && notify.state.value.supportedOnPlatform)
+          ListTile(
+            key: const ValueKey('settings-notifications'),
+            leading: const Icon(Icons.notifications_outlined),
+            title: const Text('通知与提醒'),
+            subtitle: Text(
+              _notificationSubtitle(notify.state.value, cal?.state.value),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _openNotificationsPage(context, notify),
+          ),
+        if (cal != null)
+          ListTile(
+            key: const ValueKey('settings-system-calendar'),
+            leading: const Icon(Icons.event_note_outlined),
+            title: const Text('系统日历同步'),
+            subtitle: Text(_systemCalendarSubtitle(cal.state.value)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _openSystemCalendarSheet(
+              context,
+              cal,
+              allowOpenNotifications: true,
+            ),
+          ),
+        if (sync != null)
+          CloudSyncSettingsTile(
+            service: sync,
+            title: '北航云盘同步',
+            onTap: () => unawaited(
+              CloudSyncScope.openPage(
+                context,
+                service: sync,
+                bhpanService: bhpanService,
+                onOpenBhpanFolder: onOpenBhpanFolder,
+              ),
+            ),
+          ),
+      ];
+      if (rows.isEmpty) return const SizedBox.shrink();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const UiSectionTitle('提醒与同步'),
+          Card(
+            child: Column(
+              children: [
+                for (var i = 0; i < rows.length; i++) ...[
+                  if (i > 0) const Divider(height: 1, indent: 16),
+                  rows[i],
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+      );
+    }
+
+    if (listenables.isEmpty) return buildContent();
+    return ListenableBuilder(
+      listenable: Listenable.merge(listenables),
+      builder: (_, _) => buildContent(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => ListView(
     padding: UbaaTheme.pageInsets(context, top: 8),
     children: [
       if (settingsOnly) ...[
+        _buildRemindersAndSyncSection(context),
         if (AssistantControls.maybeOf(context) != null) ...[
           const UiSectionTitle('校园助手'),
           const AssistantSettingsCard(),
@@ -148,24 +327,6 @@ class ProfileView extends StatelessWidget {
         if (AccountScopeScope.maybeOf(context) case final controls?) ...[
           const UiSectionTitle('校区设置'),
           CampusSettings(controls: controls),
-          const SizedBox(height: 16),
-        ],
-        if ((cloudSync ?? CloudSyncScope.maybeOf(context))
-            case final sync?) ...[
-          const UiSectionTitle('云端同步'),
-          Card(
-            child: CloudSyncSettingsTile(
-              service: sync,
-              onTap: () => unawaited(
-                CloudSyncScope.openPage(
-                  context,
-                  service: sync,
-                  bhpanService: bhpanService,
-                  onOpenBhpanFolder: onOpenBhpanFolder,
-                ),
-              ),
-            ),
-          ),
           const SizedBox(height: 16),
         ],
       ],

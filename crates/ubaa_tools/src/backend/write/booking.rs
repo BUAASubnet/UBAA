@@ -46,7 +46,13 @@ impl BookingChange {
     fn request(&self) -> ReadResult<Request> {
         let row = &self.space;
         let day = row.start.get(..10).ok_or(ReadError::Stale)?;
-        let order_id = || row.id.parse().map_err(|_| ReadError::Stale);
+        let order_id = || {
+            row.id
+                .strip_prefix(&format!("{}:", row.provider))
+                .ok_or(ReadError::Stale)?
+                .parse()
+                .map_err(|_| ReadError::Stale)
+        };
         let matches = |site: i32, date: &str, selections: &[CgyyReservationSelection]| {
             let [item] = selections else { return false };
             let group = item
@@ -238,14 +244,17 @@ impl CampusClient {
                 .map(|result| {
                     (
                         result.data.success,
-                        result.data.receipt.map(|item| item.order_id.to_string()),
+                        result
+                            .data
+                            .receipt
+                            .map(|item| format!("beijing:{}", item.order_id)),
                     )
                 }),
             Request::Hangzhou(form) => self
                 .client
                 .hangzhou_cgyy_submit_reservation_if_route_matches(form, mode)
                 .await
-                .map(|result| (true, Some(result.data.order_id.to_string()))),
+                .map(|result| (true, Some(format!("hangzhou:{}", result.data.order_id)))),
             Request::CancelSeat(form) => self
                 .client
                 .libbook_cancel_booking_if_route_matches(form, mode)

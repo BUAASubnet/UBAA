@@ -27,49 +27,6 @@ void main() {
     expect(explicit.hasMore, isTrue);
   });
 
-  test('博雅选退课映射写操作且资格保持三态', () {
-    const action = BykcSelectAction(
-      courseId: 42,
-      eligibility: ActionEligibility.allowed,
-    );
-
-    expect(action.operation, WriteOperation.bykcSelectCourse);
-    const deselect = BykcDeselectAction(
-      courseId: 9527,
-      eligibility: ActionEligibility.allowed,
-    );
-    expect(deselect.operation, WriteOperation.bykcDeselectCourse);
-    expect(ActionEligibility.values, <ActionEligibility>[
-      ActionEligibility.allowed,
-      ActionEligibility.denied,
-      ActionEligibility.unknown,
-    ]);
-  });
-
-  test('博雅上课下课映射固定协议类型与写操作', () {
-    const signIn = BykcSignAction(
-      courseId: 9527,
-      kind: BykcSignKind.signIn,
-      eligibility: ActionEligibility.allowed,
-      requiresCoordinates: false,
-    );
-    const signOut = BykcSignAction(
-      courseId: 9527,
-      kind: BykcSignKind.signOut,
-      eligibility: ActionEligibility.unknown,
-      requiresCoordinates: true,
-    );
-
-    expect(signIn.signType, 1);
-    expect(signIn.operation, WriteOperation.bykcSignCourse);
-    expect(signOut.signType, 2);
-    expect(signOut.operation, WriteOperation.bykcSignCourse);
-    expect(BykcSignKind.values, <BykcSignKind>[
-      BykcSignKind.signIn,
-      BykcSignKind.signOut,
-    ]);
-  });
-
   test('博雅上课和下课保留时间资格，仅允许有效课程和完整签到点办理', () {
     for (final kind in BykcSignKind.values) {
       BykcSignAction action({
@@ -91,42 +48,6 @@ void main() {
       expect(action(id: -1).canSubmit, isFalse);
       expect(action(eligibility: ActionEligibility.denied).canSubmit, isFalse);
       expect(action(eligibility: ActionEligibility.unknown).canSubmit, isFalse);
-    }
-  });
-
-  test('基本写动作映射到正确操作', () {
-    const cases = <FeatureAction, WriteOperation>{
-      SigninPerformAction(
-        scheduleId: 'schedule-safe',
-        eligibility: ActionEligibility.allowed,
-      ): WriteOperation.signinPerform,
-      LibbookReserveAction(
-        areaId: 'area-safe',
-        seatId: 'seat-safe',
-        day: '2026-09-04',
-        segment: 'segment-safe',
-        startTime: '08:00',
-        endTime: '10:00',
-        eligibility: ActionEligibility.allowed,
-      ): WriteOperation.libbookReserve,
-      LibbookCancelAction(
-        bookingId: 'booking-safe',
-        page: 2,
-        limit: 20,
-        eligibility: ActionEligibility.allowed,
-      ): WriteOperation.libbookCancelBooking,
-      CgyyReserveAction(
-        venueSiteId: 3,
-        reservationDate: '2026-09-04',
-        spaceId: 4,
-        timeId: 900,
-        venueSpaceGroupId: 9,
-        timeOrdinal: 0,
-        eligibility: ActionEligibility.allowed,
-      ): WriteOperation.cgyySubmitReservation,
-    };
-    for (final entry in cases.entries) {
-      expect(entry.key.operation, entry.value);
     }
   });
 

@@ -1,11 +1,8 @@
-import 'dart:async';
-import 'dart:typed_data';
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/platform.dart';
 
-import 'materials.dart';
+import 'memory_stores.dart';
 
 /// 在 tester.runAsync 中等待真实文件 I/O 引起的界面状态变化。
 /// pumpAndSettle 只等待帧，后台文件请求尚未结束时可能提前返回。
@@ -29,94 +26,24 @@ Future<void> pumpRecoveryUntil(
 }
 
 Future<LocalAccountStore> savedAccounts() async {
-  final materials = syntheticMaterials(MemoryMaterials());
-  await materials.probe();
-  final accounts = LocalAccountStateStore(materials);
-  await accounts.retain('fixture-user', retainSession: true);
+  final accounts = MemoryLocalAccountStore();
+  final account = await accounts.activate('fixture-user', 'fixture-password');
+  await accounts.attach(account, initialPrefs: {});
   return accounts;
 }
 
-class MemoryMaterials implements SecureMaterialTransport {
-  final values = <String, String>{};
-  @override
-  Future<String?> read(String key) async => values[key];
-  @override
-  Future<void> write(String key, String value) async {
-    values[key] = value;
-  }
-
-  @override
-  Future<void> delete(String key) async {
-    values.remove(key);
-  }
-}
-
-/// 在真实 Zone 创建账号操作，保留 Widget 测试的虚拟业务时钟。
-/// 每次调用仍委托 LocalAccountStateStore，覆盖真实账号索引。
 Future<WidgetAccounts> widgetAccounts(
   WidgetTester tester, {
   String username = 'fixture-user',
 }) async {
-  final accounts = (await tester.runAsync(() async {
-    final materials = syntheticMaterials(MemoryMaterials());
-    await materials.probe();
-    final delegate = LocalAccountStateStore(materials);
-    await delegate.retain(username, retainSession: true);
-    return WidgetAccounts._(delegate, Zone.current);
-  }))!;
-  addTearDown(() async {
-    await tester.pumpWidget(const SizedBox());
-    await accounts.settle(tester);
-  });
+  final accounts = WidgetAccounts();
+  await accounts.activate(username, 'fixture-password');
+  addTearDown(() => tester.pumpWidget(const SizedBox()));
   return accounts;
 }
 
-class WidgetAccounts implements LocalAccountStore {
-  WidgetAccounts._(this._delegate, this._ioZone);
-  final LocalAccountStateStore _delegate;
-  final Zone _ioZone;
-  final _pending = <Future<void>>{};
-
-  Future<T> _run<T>(Future<T> Function() action) => _ioZone.run(() {
-    final operation = Future<T>.sync(action);
-    late final Future<void> tracked;
-    tracked = operation.then<void>(
-      (_) => _pending.remove(tracked),
-      onError: (Object error, StackTrace stack) {
-        _pending.remove(tracked);
-      },
-    );
-    _pending.add(tracked);
-    return operation;
-  });
-
-  /// 仅排空已发起的账号 I/O 与其界面续接，不推进虚拟业务时间。
-  Future<void> settle(WidgetTester tester) async {
-    do {
-      await tester.runAsync(() => Future.wait(_pending.toList()));
-      await tester.pump();
-    } while (_pending.isNotEmpty);
-  }
-
-  @override
-  Future<LocalAccountState?> read() => _run(_delegate.read);
-  @override
-  Future<LocalAccountState> retain(
-    String username, {
-    required bool retainSession,
-  }) => _run(() async {
-    final owner = (await _delegate.read())?.owner;
-    if (owner != null && owner.username != username)
-      await _delegate.removeAccount(owner.id);
-    return _delegate.retain(username, retainSession: retainSession);
-  });
-  @override
-  Future<Uint8List> cacheKey(LocalAccount account) =>
-      _run(() => _delegate.cacheKey(account));
-  @override
-  Future<void> signOut() => _run(_delegate.signOut);
-
-  @override
-  Future<void> removeAccount(String accountId) =>
-      _run(() => _delegate.removeAccount(accountId));
+class WidgetAccounts extends LocalAccountStore {
+  WidgetAccounts()
+    : super(SecureStorage(transport: MemorySecureStorageTransport()));
+  Future<void> settle(WidgetTester tester) => tester.pump();
 }

@@ -12,7 +12,7 @@ use ubaa_cli::{
 use ubaa_core::facade::{
     ConnectionMode, UbaaClient,
     testing::{
-        DualSessionSnapshot, FileSessionStore, HttpTransport, RouteSessionSnapshot, TestProbe,
+        EncryptedFileSessionStore, HttpTransport, RouteSessionSnapshot, RouteSessions, TestProbe,
     },
 };
 use ubaa_test_support::{TestTempDir, test_temp_dir};
@@ -64,24 +64,30 @@ impl Cli {
                 authenticated_at: now,
                 last_activity: now,
             };
-            FileSessionStore::new(&root)
-                .unwrap()
-                .save_dual(&DualSessionSnapshot::new(
-                    Some(snapshot.clone()),
-                    Some(snapshot),
-                ))
-                .unwrap();
+            EncryptedFileSessionStore::new(
+                &ubaa_core::account::AccountPaths::new(
+                    &root,
+                    ubaa_core::account::AccountId::parse(&account).unwrap(),
+                ),
+                &ubaa_core::crypto::AccountKey::from_bytes([0; 32]),
+            )
+            .unwrap()
+            .save_routes(&RouteSessions::new(Some(snapshot.clone()), Some(snapshot)))
+            .unwrap();
         }
         let session = Session::open(root.to_path_buf(), vault.clone(), || true)
             .await
             .unwrap();
-        let ctx = OperationContext::with_factory(session, move |path| {
-            Ok(UbaaClient::with_routing(
+        let ctx = OperationContext::with_factory(session, move |mut options| {
+            Ok(UbaaClient::with_test_options(
                 transport.clone(),
                 transport.clone(),
-                FileSessionStore::new(path)?,
-                Some(route.unwrap_or(ConnectionMode::Direct)),
                 TestProbe::Never,
+                {
+                    options.route_pin = Some(route.unwrap_or(ConnectionMode::Direct));
+                    options.enable_ibuaa = false;
+                    options
+                },
             )?)
         });
         Self {

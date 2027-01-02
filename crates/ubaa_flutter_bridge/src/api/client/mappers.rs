@@ -200,6 +200,11 @@ pub(crate) fn map_bootstrap_snapshot(snapshot: BootstrapSnapshot) -> BridgeBoots
         .display_profile
         .map(ubaa_core::facade::CachedDisplayProfile::into_profile);
     BridgeBootstrapSnapshot {
+        initial_prefs: snapshot
+            .initial_prefs
+            .into_iter()
+            .map(|(k, v)| (k, v.to_string()))
+            .collect(),
         today_schedule: snapshot.today_schedule,
         week_schedule: snapshot.week_schedule,
         current_week: snapshot.current_week,

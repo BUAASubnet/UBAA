@@ -91,6 +91,9 @@ final class DeviceCalendarPlusGateway implements SystemCalendarGateway {
             isAllDay: e.isAllDay,
             location: e.location,
             description: e.description,
+            reminderMinutes: (e.reminders != null && e.reminders!.isNotEmpty)
+                ? e.reminders!.first.inMinutes
+                : null,
           ),
         )
         .toList();
@@ -109,6 +112,9 @@ final class DeviceCalendarPlusGateway implements SystemCalendarGateway {
     location: event.location,
     description: event.description,
     timeZone: event.isAllDay ? null : _campusTimeZone,
+    reminders: event.reminderMinutes == null
+        ? null
+        : [Duration(minutes: event.reminderMinutes!)],
   );
 
   @override
@@ -129,6 +135,9 @@ final class DeviceCalendarPlusGateway implements SystemCalendarGateway {
         ? const dcp.Patch.clear()
         : dcp.Patch.set(event.description!),
     timeZone: event.isAllDay ? null : _campusTimeZone,
+    reminders: event.reminderMinutes == null
+        ? const dcp.Patch.clear()
+        : dcp.Patch.set([Duration(minutes: event.reminderMinutes!)]),
   );
 
   @override
@@ -169,6 +178,7 @@ final class OhosSystemCalendarGateway implements SystemCalendarGateway {
     'location': event.location,
     'description': event.description,
     'timeZone': event.isAllDay ? null : _campusTimeZone,
+    'reminderMinutes': event.reminderMinutes,
   };
 
   @override
@@ -277,6 +287,8 @@ final class OhosSystemCalendarGateway implements SystemCalendarGateway {
       final isAllDay = item['isAllDay'] == true;
       final startDate = DateTime.fromMillisecondsSinceEpoch(startMs);
       final endDate = DateTime.fromMillisecondsSinceEpoch(endMs);
+      final rawReminder = item['reminderMinutes'];
+      final reminderMinutes = rawReminder is int ? rawReminder : null;
       events.add(
         SystemCalendarExistingEvent(
           eventId: id,
@@ -290,6 +302,7 @@ final class OhosSystemCalendarGateway implements SystemCalendarGateway {
           isAllDay: isAllDay,
           location: item['location']?.toString(),
           description: item['description']?.toString(),
+          reminderMinutes: reminderMinutes,
         ),
       );
     }

@@ -128,7 +128,7 @@ void main() {
   test('后台连续同因失败合并，换号和重启隔离，清空后不再可导出', () async {
     final storage = MemoryPreferenceValues();
     final log = LocalDiagnostics(storage: storage);
-    log.bindAccount('PRIVATE-A');
+    log.bindAccount('PRIVATE-A', persistedTag: 'local-a');
     await log.flushed;
     UiError fail() => log.record(
       operation: DiagnosticOperation.read,
@@ -145,7 +145,7 @@ void main() {
     await log.flushed;
     expect(log.exportText(issueId: id), isNot(contains(id!)));
     final restored = LocalDiagnostics(storage: storage)
-      ..bindAccount('PRIVATE-A');
+      ..bindAccount('PRIVATE-A', persistedTag: 'local-a');
     await restored.flushed;
     expect(restored.recent.single.issueId, id);
     expect(restored.recent.single.count, 2);

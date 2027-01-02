@@ -116,7 +116,7 @@ where
             runtime.reject_business_material(
                 stamp,
                 BusinessScope::Spoc,
-                BusinessMaterial::Spoc(credential.clone()),
+                &BusinessMaterial::Spoc(credential.clone()),
             );
             runtime
                 .feature_state()
@@ -131,7 +131,7 @@ where
                 runtime.reject_business_material(
                     stamp,
                     BusinessScope::Spoc,
-                    BusinessMaterial::Spoc(credential.clone()),
+                    &BusinessMaterial::Spoc(credential.clone()),
                 );
                 runtime
                     .feature_state()

@@ -12,7 +12,7 @@ use crate::error::ErrorCode;
 use crate::facade::testing::PanicTransport;
 use crate::ports::{HttpMethod, HttpResponse};
 use crate::runtime::ClientRuntime;
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 
 #[test]
 fn 签名排除冻结审计字段() {
@@ -203,7 +203,7 @@ fn web_vpn模式下场馆签名请求使用_webvpn地址() {
     let runtime = ClientRuntime::new(
         ConnectionMode::WebVpn,
         PanicTransport,
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
     )
     .unwrap();
     let request = signed_request(

@@ -22,13 +22,11 @@ final class HostAppearance {
   HostAppearance({
     required ThemeMode initialThemeMode,
     required UbaaAccent initialAccent,
-    bool initialAdjustMidnightDeadline = false,
     required NativeThemeSync nativeTheme,
     required bool Function() isDisposed,
     required VoidCallback onChanged,
   }) : _themeMode = initialThemeMode,
        _accent = initialAccent,
-       _adjustMidnightDeadline = initialAdjustMidnightDeadline,
        _nativeTheme = nativeTheme,
        _isDisposed = isDisposed,
        _onChanged = onChanged;
@@ -37,51 +35,56 @@ final class HostAppearance {
   final bool Function() _isDisposed;
   final VoidCallback _onChanged;
 
-  late ThemePreferenceStore _themeStore;
-  String? _accountId;
+  late DevicePreferences _themeStore;
+  LocalAccountStore? _accounts;
   CloudSyncService? _cloudSync;
   int _themeRevision = 0;
   ThemeMode _themeMode;
   int _accentRevision = 0;
   UbaaAccent _accent;
-  int _midnightRevision = 0;
-  bool _adjustMidnightDeadline;
+  bool _adjustMidnightDeadline = false;
 
   ThemeMode get themeMode => _themeMode;
   UbaaAccent get accent => _accent;
   bool get adjustMidnightDeadline => _adjustMidnightDeadline;
 
-  void attach(ThemePreferenceStore store, {required bool startupResolved}) {
+  void attach(DevicePreferences store, {required bool startupResolved}) {
     _themeStore = store;
     if (!startupResolved) {
       unawaited(_restoreTheme());
       unawaited(_restoreAccent());
-      unawaited(_restoreAdjustMidnightDeadline());
     } else {
       unawaited(_nativeTheme.apply(_themeMode.name));
     }
   }
 
+  bool get _canWriteAccountMirror => _accounts?.ephemeral != true;
+
   /// 绑定或解绑当前登录账号的外观偏好（退出登录后 `accent`/`adjust_midnight_deadline` 回退默认）。
-  void attachAccount(String? accountId, {CloudSyncService? cloudSync}) {
-    if (_accountId == accountId && identical(_cloudSync, cloudSync)) return;
-    _accountId = accountId;
+  void attachAccount(
+    LocalAccountStore? accounts, {
+    CloudSyncService? cloudSync,
+  }) {
+    _accounts = accounts;
     _cloudSync = cloudSync;
-    if (accountId == null) {
-      _accentRevision++;
-      _midnightRevision++;
-      final changed = _accent != UbaaAccent.blue || _adjustMidnightDeadline;
-      _accent = UbaaAccent.blue;
-      _adjustMidnightDeadline = false;
-      if (changed && !_isDisposed()) _onChanged();
-      return;
+    _accentRevision++;
+    final prefs = accounts?.initialPrefs;
+    final syncTheme = prefs?['sync_theme_mode'] == 'true';
+    applySyncedPreferences({
+      'accent': prefs?['accent'],
+      'adjust_midnight_deadline': prefs?['adjust_midnight_deadline'],
+      if (syncTheme && prefs!.containsKey('theme')) 'theme': prefs['theme'],
+    }, forceSyncTheme: syncTheme);
+    if (accounts == null) {
+      unawaited(_themeStore.clearMirror().catchError((Object _) {}));
     }
-    unawaited(_restoreAccent());
-    unawaited(_restoreAdjustMidnightDeadline());
   }
 
   /// 合入来自云端同步的外观偏好并回写冷启动投影。
-  void applySyncedPreferences(Map<String, String?> applied) {
+  void applySyncedPreferences(
+    Map<String, String?> applied, {
+    bool forceSyncTheme = false,
+  }) {
     if (_isDisposed()) return;
     var changed = false;
     if (applied.containsKey('accent')) {
@@ -94,27 +97,21 @@ final class HostAppearance {
         _accent = parsed;
         changed = true;
       }
-      unawaited(
-        _themeStore
-            .writeAccent(parsed.name, accountId: _accountId)
-            .catchError((Object _) {}),
-      );
+      if (_canWriteAccountMirror) {
+        unawaited(
+          _themeStore.writeAccent(parsed.name).catchError((Object _) {}),
+        );
+      }
     }
     if (applied.containsKey('adjust_midnight_deadline')) {
       final raw = applied['adjust_midnight_deadline'];
       final value = raw != null && _decodeJsonBool(raw) == true;
       if (value != _adjustMidnightDeadline) {
-        _midnightRevision++;
         _adjustMidnightDeadline = value;
         changed = true;
       }
-      unawaited(
-        _themeStore
-            .writeAdjustMidnightDeadline(value, accountId: _accountId)
-            .catchError((Object _) {}),
-      );
     }
-    if (_cloudSync?.value.syncThemeMode == true &&
+    if ((forceSyncTheme || _cloudSync?.value.syncThemeMode == true) &&
         applied.containsKey('theme')) {
       final raw = applied['theme'];
       final modeName = raw == null ? 'system' : _decodeJsonString(raw);
@@ -126,7 +123,9 @@ final class HostAppearance {
         _themeMode = mode;
         changed = true;
       }
-      unawaited(_themeStore.write(mode.name).catchError((Object _) {}));
+      if (_canWriteAccountMirror) {
+        unawaited(_themeStore.write(mode.name).catchError((Object _) {}));
+      }
       unawaited(_nativeTheme.apply(mode.name));
     }
     if (changed) _onChanged();
@@ -170,55 +169,30 @@ final class HostAppearance {
     _accentRevision++;
     _accent = value;
     _onChanged();
+    if (_canWriteAccountMirror) {
+      unawaited(_themeStore.writeAccent(value.name).catchError((Object _) {}));
+    }
     unawaited(
-      _themeStore
-          .writeAccent(value.name, accountId: _accountId)
-          .catchError((Object _) {}),
-    );
-    unawaited(
-      _cloudSync
-              ?.setPreference('accent', value.name)
-              .catchError((Object _) {}) ??
+      _accounts?.writeValue('accent', value.name).catchError((Object _) {}) ??
           Future<void>.value(),
     );
   }
 
   void setAdjustMidnightDeadline(bool value) {
     if (value == _adjustMidnightDeadline) return;
-    _midnightRevision++;
     _adjustMidnightDeadline = value;
     _onChanged();
     unawaited(
-      _themeStore
-          .writeAdjustMidnightDeadline(value, accountId: _accountId)
-          .catchError((Object _) {}),
-    );
-    unawaited(
-      _cloudSync
-              ?.setPreference('adjust_midnight_deadline', value)
+      _accounts
+              ?.writeValue('adjust_midnight_deadline', value)
               .catchError((Object _) {}) ??
           Future<void>.value(),
     );
   }
 
-  Future<void> _restoreAdjustMidnightDeadline() async {
-    final revision = _midnightRevision;
-    final value = await _themeStore.readAdjustMidnightDeadline(
-      accountId: _accountId,
-    );
-    if (!_isDisposed() &&
-        revision == _midnightRevision &&
-        value != _adjustMidnightDeadline) {
-      _adjustMidnightDeadline = value;
-      _onChanged();
-    }
-  }
-
   Future<void> _restoreAccent() async {
     final revision = _accentRevision;
-    final value = UbaaAccent.parse(
-      await _themeStore.readAccent(accountId: _accountId),
-    );
+    final value = UbaaAccent.parse(await _themeStore.readAccent());
     // 本次打开后用户已选择的主题色优先于迟到的读取结果。
     if (!_isDisposed() && revision == _accentRevision && value != _accent) {
       _accent = value;
@@ -240,13 +214,13 @@ final class HostAppearance {
   }
 }
 
-Future<(ThemeMode, UbaaAccent, bool, bool)> readStartupAppearance(
+Future<(ThemeMode, UbaaAccent, bool)> readStartupAppearance(
   PreferenceValues preferences,
   Future<ThemeMode> Function()? readThemeMode,
   Future<UbaaAccent> Function()? readAccent,
 ) async {
-  final themeStore = ThemePreferenceStore(values: preferences);
-  final (theme, accent, midnight) = await (
+  final themeStore = DevicePreferences(values: preferences);
+  final (theme, accent) = await (
     _readStartupPreference(
       readThemeMode ??
           () async => ThemeMode.values.byName(await themeStore.read()),
@@ -256,14 +230,8 @@ Future<(ThemeMode, UbaaAccent, bool, bool)> readStartupAppearance(
       readAccent ?? () async => UbaaAccent.parse(await themeStore.readAccent()),
       UbaaAccent.blue,
     ),
-    _readStartupPreference(themeStore.readAdjustMidnightDeadline, false),
   ).wait;
-  return (
-    theme.value,
-    accent.value,
-    midnight.value,
-    theme.resolved && accent.resolved && midnight.resolved,
-  );
+  return (theme.value, accent.value, theme.resolved && accent.resolved);
 }
 
 Future<({T value, bool resolved})> _readStartupPreference<T>(

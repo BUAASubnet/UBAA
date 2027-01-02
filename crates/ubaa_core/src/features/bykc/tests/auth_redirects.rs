@@ -5,7 +5,7 @@ use crate::connection::{from_webvpn_url, to_webvpn_url};
 use crate::domain::ConnectionMode;
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 
 #[test]
 fn 包装跳转沿固定路线继续且回调令牌不再发请求() {
@@ -18,7 +18,7 @@ fn 包装跳转沿固定路线继续且回调令牌不再发请求() {
         let root =
             std::env::temp_dir().join(format!("ubaa-bykc-redirect-{case}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         let snapshot = {
             let slot = crate::session::RouteSessionSnapshot {
                 cookies: vec![],
@@ -26,20 +26,13 @@ fn 包装跳转沿固定路线继续且回调令牌不再发请求() {
                 last_activity: 1_001,
             };
             match mode {
-                ConnectionMode::Direct => {
-                    crate::session::DualSessionSnapshot::new(Some(slot), None)
-                }
-                ConnectionMode::WebVpn => {
-                    crate::session::DualSessionSnapshot::new(None, Some(slot))
-                }
+                ConnectionMode::Direct => crate::session::RouteSessions::new(Some(slot), None),
+                ConnectionMode::WebVpn => crate::session::RouteSessions::new(None, Some(slot)),
             }
         };
         assert!(matches!(
             store
-                .compare_exchange_dual(
-                    store.load_dual_versioned().unwrap().revision,
-                    Some(&snapshot)
-                )
+                .replace_routes(store.versioned_routes().unwrap().revision, Some(&snapshot))
                 .unwrap(),
             crate::session::DualSessionMutation::Applied { .. }
         ));

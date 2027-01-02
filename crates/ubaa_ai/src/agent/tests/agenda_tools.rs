@@ -247,7 +247,12 @@ struct Seen {
 fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>) -> AgentTurn {
     let reads = seen.clone();
     let root = ubaa_test_support::test_temp_dir("agent_recall").unwrap();
-    let db = crate::History::open(&root, "0123456789abcdef0123456789abcdef").unwrap();
+    let db = crate::History::open(
+        &root,
+        "0123456789abcdef0123456789abcdef",
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let memories = crate::PersonalMemories::open(&db).unwrap();
     memories.add_memory("偏好上午").unwrap();
     let read = move |query| match query {

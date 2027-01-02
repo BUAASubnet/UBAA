@@ -3,8 +3,9 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:ubaa_app/domain.dart';
 
-final class WidgetLaunchChannel {
-  static const _channel = MethodChannel('cn.edu.buaa.ubaa/widget-launch');
+/// 统一应用启动深链通道（`cn.edu.buaa.ubaa/app-launch`），同时承载桌面小组件与通知点击跳转。
+final class AppLaunchChannel {
+  static const _channel = MethodChannel('cn.edu.buaa.ubaa/app-launch');
   void listen(Future<void> Function(String) launch) {
     _channel.setMethodCallHandler((call) async {
       if (call.method != 'launch') throw MissingPluginException();
@@ -70,8 +71,8 @@ ScheduleWidgetGateway? platformScheduleWidgetGateway([String? os]) =>
       _ => null,
     };
 
-/// 当前平台的桌面卡片启动通道；不支持桌面卡片的平台返回 null。
-WidgetLaunchChannel? platformWidgetLaunchChannel([String? os]) =>
+/// 当前平台的统一深链启动通道；不支持移动深链启动的平台返回 null。
+AppLaunchChannel? platformAppLaunchChannel([String? os]) =>
     const {'ios', 'android', 'ohos'}.contains(os ?? Platform.operatingSystem)
-    ? WidgetLaunchChannel()
+    ? AppLaunchChannel()
     : null;

@@ -47,9 +47,14 @@ final class OpenBykcCourseTarget extends FeatureNavigationTarget {
 }
 
 final class OpenCgyyOrdersTarget extends FeatureNavigationTarget {
-  const OpenCgyyOrdersTarget() : super(FeatureId.cgyy);
+  const OpenCgyyOrdersTarget({FeatureId feature = FeatureId.cgyy})
+    : super(feature);
 }
 
 final class OpenCgyyLockCodeTarget extends FeatureNavigationTarget {
   const OpenCgyyLockCodeTarget() : super(FeatureId.cgyy);
+}
+
+final class OpenLibbookBookingsTarget extends FeatureNavigationTarget {
+  const OpenLibbookBookingsTarget() : super(FeatureId.libbook);
 }

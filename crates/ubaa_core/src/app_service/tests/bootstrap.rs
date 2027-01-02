@@ -543,10 +543,10 @@ async fn update_gate_active_avoids_redundant_selects_and_obeys_external_writes_a
     gui.agree(2).unwrap();
     assert!(command.update_gate_active().unwrap());
 
-    // 外部连接持有 EXCLUSIVE 锁时必须返回错误（供上层 fail-open）。
+    // WAL 写事务不阻塞读取已提交的门控。
     let lock = rusqlite::Connection::open(dir.0.join("app_service.sqlite3")).unwrap();
     lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
-    assert!(command.update_gate_active().is_err());
+    assert!(command.update_gate_active().unwrap());
     lock.execute_batch("ROLLBACK").unwrap();
     assert!(command.update_gate_active().unwrap());
 }

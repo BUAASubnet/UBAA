@@ -52,7 +52,6 @@ struct Snapshot {
     owner: Option<Owner>,
     revision: u64,
     mail_revision: u64,
-    campus_preference: Option<ubaa_core::facade::CampusPreference>,
     guard: AccountFence,
 }
 impl Snapshot {
@@ -61,7 +60,6 @@ impl Snapshot {
             owner: index.owner.clone(),
             revision: index.revision,
             mail_revision: index.mail_revision,
-            campus_preference: index.campus_preference,
             guard: AccountFence::new(index.revision).with_session_retention(index.can_restore),
         }
     }
@@ -139,22 +137,10 @@ impl Session {
                     && a.owner == b.owner
                     && a.guard.retains_session() == b.guard.retains_session()
                     && a.mail_revision == b.mail_revision
-                    && a.campus_preference == b.campus_preference
             }
             (None, None) => true,
             _ => false,
         }
-    }
-
-    pub(crate) async fn save_campus(
-        &self,
-        preference: ubaa_core::facade::CampusPreference,
-    ) -> Result<()> {
-        self.transaction(move |tx, state| {
-            state.campus_preference = Some(preference);
-            materials::save(tx, state)
-        })
-        .await
     }
 
     pub(crate) async fn reopen(&self) -> Result<Self> {
@@ -209,13 +195,12 @@ impl Session {
     }
 
     /// 只向本机认证流程提供与当前已登录账号和代次匹配的材料。
-    pub(crate) async fn saved_login(&self) -> Result<Option<SecretValue>> {
+    pub(crate) async fn saved_login(&self) -> Result<Option<zeroize::Zeroizing<String>>> {
         self.transaction(|tx, state| {
             let Some(owner) = state.active().filter(|_| state.can_restore) else {
                 return Ok(None);
             };
-            Ok(materials::restore(tx, &owner.username)?
-                .map(|value| SecretValue::new(value.as_str())))
+            materials::restore(tx, &owner.username)
         })
         .await
     }
@@ -322,12 +307,12 @@ impl Session {
                                 .is_some_and(|value| value.permits(&username))
                     }
                 };
-                materials::begin_activation(tx, index, &username)?;
+                let key = materials::begin_activation(tx, index, &username)?;
                 let snapshot = Snapshot::new(index);
                 candidate.snapshot = Some(snapshot.clone());
                 // 持有同一个跨进程锁完成本机激活。失败时磁盘仍是 Activating，重开只做清理。
                 let activated = (|| -> Result<()> {
-                    candidate.activate(&client, tx, index)?;
+                    candidate.activate(&client, &key, mail::read_mail(tx, index)?)?;
                     if !current() {
                         return Err(Error::Conflict);
                     }
@@ -371,26 +356,27 @@ impl Session {
     /// # Errors
     /// 快照已变更或撤销无法持久化时禁止继续清理。
     pub async fn revoke(&mut self) -> Result<Logout> {
-        let (revoked, owner) = self
-            .transaction(|tx, index| {
+        let root = self.root.clone();
+        let (revoked, owner, routes) = self
+            .transaction(move |tx, index| {
                 let owner = index.owner.clone();
-                if let Some(owner) = &owner {
-                    tx.delete(&format!("sync-rvk.{}", owner.data_id))?;
-                    tx.delete(&format!("sync-ai-keys.{}", owner.data_id))?;
-                    tx.delete(&format!("mail-credential.{}", owner.data_id))?;
-                }
-                tx.delete(materials::CREDENTIAL)?;
-                index.revoke()?;
-                index.campus_preference = None;
-
-                materials::save(tx, index)?;
-                Ok((Snapshot::new(index), owner))
+                // 远端注销只需要两条路线的 Cookie。缺钥或密文损坏仍执行本机撤销。
+                let routes = if index.can_restore {
+                    owner
+                        .as_ref()
+                        .and_then(|owner| materials::logout_routes(tx, &root, &owner.data_id))
+                } else {
+                    None
+                };
+                materials::revoke(tx, &root, index)?;
+                Ok((Snapshot::new(index), owner, routes))
             })
             .await?;
         self.replace_snapshot(revoked.clone());
         Ok(Logout {
             session: self.clone(),
             cleanup: Snapshot { owner, ..revoked },
+            routes,
         })
     }
 }
@@ -399,6 +385,7 @@ impl Session {
 pub struct Logout {
     session: Session,
     cleanup: Snapshot,
+    pub(crate) routes: Option<ubaa_core::session::MemorySessionStore>,
 }
 
 pub use cache::Binding;

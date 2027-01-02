@@ -12,10 +12,7 @@ use rmcp::{
     service::{QuitReason, RequestContext},
 };
 use serde_json::Value;
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{path::PathBuf, sync::Arc};
 use tokio::sync::OnceCell;
 use ubaa_core::facade::UbaaClient;
 
@@ -135,7 +132,7 @@ impl ServerHandler for Server {
 
 pub async fn serve(
     session: Session,
-    open: impl Fn(&Path) -> Result<UbaaClient, Error> + Send + Sync + 'static,
+    open: impl Fn(ubaa_core::facade::ClientOptions) -> Result<UbaaClient, Error> + Send + Sync + 'static,
 ) -> i32 {
     run(Server {
         root: None,

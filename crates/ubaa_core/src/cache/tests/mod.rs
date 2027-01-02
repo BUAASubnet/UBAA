@@ -32,7 +32,7 @@ fn open(root: &std::path::Path) -> OfflineRepository {
     OfflineRepository::open(
         root,
         ACCOUNT,
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits::default(),
     )
     .unwrap()
@@ -68,15 +68,21 @@ fn encrypted_content_survives_reopen_without_network_or_plaintext() {
             .windows("合成离线课程".len())
             .any(|w| w == "合成离线课程".as_bytes())
     );
-    assert!(!bytes.windows(10).any(|w| w == b"2026-09-17"));
-    assert!(
-        OfflineRepository::open(
-            &root,
-            ACCOUNT,
-            CacheKey::new([8; 32]),
-            CacheLimits::default()
-        )
-        .is_err()
+    let (key, tag): (String, String) = reopened
+        .db
+        .query_row("SELECT query_key,scope FROM entries", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert_eq!(tag, "ScheduleToday");
+    assert!(!key.contains("route"));
+    assert_eq!(key, scope().query.key().unwrap());
+    assert_eq!(
+        reopened
+            .db
+            .pragma_query_value::<String, _>(None, "journal_mode", |r| r.get(0))
+            .unwrap(),
+        "wal"
     );
     drop(reopened);
     std::fs::remove_dir_all(root).unwrap();
@@ -113,7 +119,7 @@ fn 日期账号查询保持隔离且两条路线共用数据() {
     let mut account = OfflineRepository::open(
         &root,
         "abcdef0123456789abcdef0123456789",
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -230,7 +236,7 @@ fn capacity_failure_preserves_the_previous_record() {
     let mut repo = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits {
             soft_bytes: 1_024,
             hard_bytes: 2_048,
@@ -342,7 +348,7 @@ fn damaged_record_is_isolated_and_another_date_remains_readable() {
         )
         .unwrap();
     let db = rusqlite::Connection::open(repo.path()).unwrap();
-    db.execute("UPDATE entries SET body=zeroblob(length(body)) WHERE key=(SELECT key FROM entries ORDER BY rowid LIMIT 1)", []).unwrap();
+    db.execute("UPDATE entries SET payload=zeroblob(length(payload)) WHERE query_key=(SELECT query_key FROM entries ORDER BY rowid LIMIT 1)", []).unwrap();
     assert_eq!(repo.read(&scope(), 101), Err(CacheError::Corrupt));
     assert!(repo.read(&scope(), 101).unwrap().is_none());
     assert_eq!(
@@ -382,7 +388,7 @@ fn incompatible_version_and_scope_mismatch_never_overwrite_data() {
         OfflineRepository::open(
             &root,
             ACCOUNT,
-            CacheKey::new([7; 32]),
+            &AccountKey::from_bytes([7; 32]),
             CacheLimits::default()
         ),
         Err(CacheError::UnsupportedVersion)
@@ -410,7 +416,7 @@ fn cache_database_and_journal_symlinks_are_rejected() {
             OfflineRepository::open(
                 &root,
                 ACCOUNT,
-                CacheKey::new([7; 32]),
+                &AccountKey::from_bytes([7; 32]),
                 CacheLimits::default()
             ),
             Err(CacheError::Unavailable)
@@ -474,7 +480,7 @@ fn another_account_fence_is_rejected() {
     let mut other = OfflineRepository::open(
         &root,
         "abcdef0123456789abcdef0123456789",
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -529,7 +535,7 @@ fn encrypted_rows_cannot_be_swapped_between_queries() {
             crate::cache::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
-    repo.db.execute("UPDATE entries SET body=(SELECT body FROM entries ORDER BY rowid LIMIT 1) WHERE rowid=(SELECT MAX(rowid) FROM entries)", []).unwrap();
+    repo.db.execute("UPDATE entries SET payload=(SELECT payload FROM entries ORDER BY rowid LIMIT 1) WHERE rowid=(SELECT MAX(rowid) FROM entries)", []).unwrap();
     assert_eq!(repo.read(&next, 101), Err(CacheError::Corrupt));
     assert_eq!(
         repo.read(&scope(), 101).unwrap().unwrap().payload,
@@ -545,7 +551,7 @@ fn soft_limit_evicts_old_detail_before_a_saved_schedule() {
     let mut repo = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits {
             soft_bytes: 1_500,
             hard_bytes: 4_000,
@@ -616,3 +622,52 @@ fn soft_limit_evicts_old_detail_before_a_saved_schedule() {
 
 mod retention;
 mod ygdk;
+
+#[test]
+fn 零字节双库并发首开只初始化一次() {
+    let root = root();
+    let paths = crate::internal::sqlite::paths(&root, ACCOUNT).unwrap();
+    for path in [paths.user_db(), paths.cache_db()] {
+        crate::internal::sqlite::private_file(&paths, &path).unwrap();
+    }
+    let barrier = std::sync::Barrier::new(6);
+    std::thread::scope(|s| {
+        let threads = (0..6)
+            .map(|_| {
+                s.spawn(|| {
+                    barrier.wait();
+                    let mut repo = open(&root);
+                    repo.begin_fence().unwrap();
+                    repo.user.device_id().unwrap()
+                })
+            })
+            .collect::<Vec<_>>();
+        let ids = threads
+            .into_iter()
+            .map(|t| t.join().unwrap())
+            .collect::<Vec<_>>();
+        assert!(ids.iter().all(|id| id == &ids[0]));
+    });
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn 日程写入失败时回滚账号双库状态和栅栏() {
+    let root = root();
+    let mut repo = open(&root);
+    let fence = repo.begin_fence().unwrap();
+    repo.user
+        .access(true, true, |tx| {
+            tx.execute_batch(
+                "CREATE TRIGGER fail_agenda BEFORE UPDATE ON agenda_meta
+             BEGIN SELECT RAISE(ABORT,'fixture'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(repo.deactivate().is_err());
+    repo.user.device_id().unwrap();
+    repo.revision_with_fence(&fence).unwrap();
+    drop(repo);
+    std::fs::remove_dir_all(root).unwrap();
+}

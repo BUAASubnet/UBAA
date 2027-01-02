@@ -145,7 +145,7 @@ fn seed_cache(root: &std::path::Path) -> (OfflineRepository, CacheObservation) {
     let mut repo = OfflineRepository::open(
         root,
         CACHE_ACCOUNT,
-        CacheKey::new([4; 32]),
+        &AccountKey::from_bytes([4; 32]),
         CacheLimits::default(),
     )
     .unwrap();

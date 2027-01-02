@@ -304,7 +304,7 @@ async fn classroom_query_does_not_follow_sso_redirect_and_clears_the_route_sessi
         "query is sent once"
     );
     observed.assert_exhausted().unwrap();
-    assert!(store.load_dual().unwrap().is_none());
+    assert!(store.routes().unwrap().is_none());
 }
 
 #[tokio::test]
@@ -342,7 +342,7 @@ async fn classroom_unauthorized_login_html_and_10013_clear_the_route_session() {
             .expect_err("explicit classroom expiry must invalidate the selected route");
 
         assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
-        assert!(store.load_dual().unwrap().is_none());
+        assert!(store.routes().unwrap().is_none());
     }
 }
 
@@ -372,7 +372,7 @@ async fn 教室详情遇到失效码或认证跳转时清除当前路线会话()
             .unwrap_err();
         assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
         http.assert_exhausted().unwrap();
-        assert!(store.load_dual().unwrap().is_none());
+        assert!(store.routes().unwrap().is_none());
     }
 }
 
@@ -394,7 +394,7 @@ async fn 同一客户端双路线详情同步隔离且单路线失效不影响�
         expected_get(&webvpn_detail, readonly_fixture!("classroom-detail.json")),
     ]);
     let root = ubaa_test_support::test_temp_dir("sessions").unwrap();
-    let store = ubaa_core::facade::testing::FileSessionStore::new(&root).unwrap();
+    let store = ubaa_core::facade::testing::EncryptedFileSessionStore::fixture(&root).unwrap();
     let direct_slot = ubaa_core::facade::testing::RouteSessionSnapshot {
         cookies: vec![ubaa_core::facade::testing::StoredCookie::fixture(
             "SID", "direct",
@@ -410,7 +410,7 @@ async fn 同一客户端双路线详情同步隔离且单路线失效不影响�
         last_activity: 2,
     };
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(direct_slot),
             Some(webvpn_slot),
         ))

@@ -65,7 +65,6 @@ Future<List<YgdkRecordsKey>> _mount(
           username: 'synthetic',
         ),
       ),
-      credentialVault: MemoryCredentialVault(),
       media: UbaaHostMedia(
         photoPicker: MemoryPhotoPicker(),
         permissionGateway: MemoryPermissionGateway(),

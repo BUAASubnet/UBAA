@@ -1,11 +1,10 @@
 //! 门面测试使用固定的假账号和离线传输。
 
-use std::path::PathBuf;
 use ubaa_core::facade::testing::TestProbe;
 
-use ubaa_core::facade::testing::{FileSessionStore, HttpTransport};
+use ubaa_core::facade::testing::{EncryptedFileSessionStore, HttpTransport};
 use ubaa_core::facade::{
-    CacheKey, DualLoginInput, LoginInput, NetworkState, RoutePolicy, SecretValue, UbaaClient,
+    DualLoginInput, LoginInput, NetworkState, RoutePolicy, SecretValue, UbaaClient,
 };
 
 mod native;
@@ -48,19 +47,14 @@ impl Fixture {
         }
     }
 
-    pub(super) fn ticket(&self) -> PathBuf {
-        self.root.join("ibuaa_ticket.enc")
-    }
-
-    pub(super) fn bind(client: &mut UbaaClient) {
-        client
-            .bind_ibuaa_ticket_key(
-                Some(ACCOUNT.to_ascii_uppercase()),
-                Some(CacheKey::new([17; 32])),
-            )
+    pub(super) fn ticket(&self) -> Option<serde_json::Value> {
+        use ubaa_core::session::SessionStore;
+        let saved = EncryptedFileSessionStore::fixture(&self.root)
+            .unwrap()
+            .load()
             .unwrap();
+        saved.ibuaa.map(|slot| serde_json::to_value(slot).unwrap())
     }
-
     pub(super) fn client(&self) -> UbaaClient {
         self.client_for(RoutePolicy::Direct)
     }
@@ -86,7 +80,7 @@ impl Fixture {
         UbaaClient::with_routing(
             transport.clone(),
             transport,
-            FileSessionStore::new(&self.root).unwrap(),
+            EncryptedFileSessionStore::fixture(&self.root).unwrap(),
             config,
             TestProbe::Fixed(NetworkState::OffCampus),
         )

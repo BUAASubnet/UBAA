@@ -189,12 +189,13 @@ export default class SystemCalendarPlugin implements FlutterPlugin, MethodCallHa
       };
       const calendar = await this.getManager().createCalendar(account);
       const parsedColor = typeof colorHex === 'string' ? this.parseColorHex(colorHex) : null;
-      if (parsedColor !== null) {
-        try {
-          await calendar.setConfig({ enableReminder: true, color: parsedColor });
-        } catch (_) {
-          // 配色设置失败不阻断日历创建。
-        }
+      const config: calendarManager.CalendarConfig = parsedColor !== null
+        ? { enableReminder: true, color: parsedColor }
+        : { enableReminder: true };
+      try {
+        await calendar.setConfig(config);
+      } catch (_) {
+        // 提醒与配色设置失败不阻断日历创建。
       }
       result.success(String(calendar.id));
     } catch (_) {
@@ -248,6 +249,13 @@ export default class SystemCalendarPlugin implements FlutterPlugin, MethodCallHa
         entry.set('isAllDay', event.isAllDay === true);
         entry.set('location', event.location?.location ?? null);
         entry.set('description', event.description ?? null);
+        const reminderMinutes =
+          Array.isArray(event.reminderTime) &&
+          event.reminderTime.length > 0 &&
+          typeof event.reminderTime[0] === 'number'
+            ? event.reminderTime[0]
+            : null;
+        entry.set('reminderMinutes', reminderMinutes);
         items.push(entry);
       }
       result.success(items);
@@ -268,7 +276,13 @@ export default class SystemCalendarPlugin implements FlutterPlugin, MethodCallHa
       typeof startMs !== 'number' || typeof endMs !== 'number') {
       return null;
     }
+    const minutes = args.get('reminderMinutes');
+    if (minutes !== null && minutes !== undefined &&
+      (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 0)) {
+      return null;
+    }
     const event: calendarManager.Event = {
+      reminderTime: typeof minutes === 'number' ? [minutes] : [],
       type: calendarManager.EventType.NORMAL,
       title: title,
       startTime: startMs,

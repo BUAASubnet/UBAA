@@ -7,13 +7,13 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:ubaa_app/platform.dart';
 
 /// 原生合成测试的数据与协调目录共用私有域，Linux仅接受专用隔离入口。
-Future<SecureMaterialStore> createNativeTestMaterials({
+Future<SecureStorage> createNativeTestMaterials({
   required Directory domain,
   String? operatingSystem,
-  SecureMaterialTransport Function()? nativeTransport,
+  SecureStorageTransport Function()? nativeTransport,
 }) async {
   final os = operatingSystem ?? Platform.operatingSystem;
-  late SecureMaterialTransport transport;
+  late SecureStorageTransport transport;
   if (os == 'linux') {
     const isolated = bool.fromEnvironment('UBAA_SYNTHETIC_SECRET_SERVICE');
     final root = Platform.environment['UBAA_SYNTHETIC_SECRET_SERVICE_ROOT'];
@@ -52,7 +52,7 @@ Future<SecureMaterialStore> createNativeTestMaterials({
         ),
         aOptions: AndroidOptions(
           storageNamespace: name,
-          resetOnError: true,
+          resetOnError: false,
           migrateOnAlgorithmChange: true,
         ),
       ),
@@ -60,14 +60,13 @@ Future<SecureMaterialStore> createNativeTestMaterials({
   } else {
     throw StateError('此平台尚无隔离原生材料测试适配');
   }
-  return SecureMaterialStore(
-    configDirectory: domain.path,
-    transport: _NativeDiagnostics(transport),
-  );
+  return SecureStorage(transport: _NativeDiagnostics(transport));
 }
 
-class _PluginTransport implements SecureMaterialTransport {
+class _PluginTransport implements SecureStorageTransport {
   _PluginTransport(this.storage);
+  @override
+  Future<Map<String, String>> readAll() => storage.readAll();
   final FlutterSecureStorage storage;
   @override
   Future<String?> read(String key) => storage.read(key: key);
@@ -79,9 +78,11 @@ class _PluginTransport implements SecureMaterialTransport {
 }
 
 // 仅输出操作与整数状态，不输出路径、平台异常正文或材料键值。
-class _NativeDiagnostics implements SecureMaterialTransport {
+class _NativeDiagnostics implements SecureStorageTransport {
   _NativeDiagnostics(this.native);
-  final SecureMaterialTransport native;
+  @override
+  Future<Map<String, String>> readAll() => call("readAll", native.readAll);
+  final SecureStorageTransport native;
   Future<T> call<T>(String operation, Future<T> Function() action) async {
     try {
       return await action();

@@ -3,7 +3,7 @@ use crate::domain::ConnectionMode;
 use crate::error::Result;
 use crate::facade::testing::{FnTransport, PanicTransport};
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 use async_trait::async_trait;
 use std::sync::{
     Arc,
@@ -36,7 +36,7 @@ async fn 共享身份在发送后撤销保留结果未知且旧资格不可再�
             fence: fence.clone(),
             calls: calls.clone(),
         },
-        FileSessionStore::new(root.join("session")).unwrap(),
+        EncryptedFileSessionStore::fixture(root.join("session")).unwrap(),
     )
     .unwrap();
     runtime.account_fence = Some(fence);
@@ -73,7 +73,7 @@ async fn 普通关闭只撤销本进程发送资格并区分发送前后终态()
     let root = std::env::temp_dir().join(format!("ubaa-close-write-{}", uuid::Uuid::new_v4()));
     let calls = Arc::new(AtomicU64::new(0));
     let closed = crate::transport::CancellationToken::new();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         closing_transport(closed.clone(), calls.clone()),
@@ -149,7 +149,7 @@ async fn 写连接池等待期间账号失效时保持零发送() {
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         transport,
-        crate::session::FileSessionStore::new(root.join("session")).unwrap(),
+        crate::session::EncryptedFileSessionStore::fixture(root.join("session")).unwrap(),
     )
     .unwrap();
     let shared = runtime.shared.clone();
@@ -182,7 +182,7 @@ async fn 同批后续请求取消只影响本次发送状态() {
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         counting_transport(requests.clone()),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
     )
     .unwrap();
     let request = || HttpRequest::post("https://synthetic.invalid/write", vec![]);

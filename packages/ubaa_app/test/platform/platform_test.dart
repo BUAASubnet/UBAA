@@ -92,55 +92,6 @@ void main() {
     );
   });
 
-  test('不可用位置实现安全返回空值且不伪造坐标', () async {
-    const provider = UnavailableLocationProvider();
-
-    expect(provider.isAvailable, isFalse);
-    expect(await provider.currentLocation(), isNull);
-  });
-
-  test('无原生权限实现安全拒绝，不伪造授权', () async {
-    const gateway = UnavailablePermissionGateway();
-    expect(
-      await gateway.request(PlatformPermission.photos),
-      PlatformPermissionStatus.unavailable,
-    );
-  });
-
-  test('内存权限实现记录申请并允许测试切换结果', () async {
-    final gateway = MemoryPermissionGateway(
-      initial: <PlatformPermission, PlatformPermissionStatus>{
-        PlatformPermission.photos: PlatformPermissionStatus.denied,
-      },
-    );
-    expect(
-      await gateway.request(PlatformPermission.photos),
-      PlatformPermissionStatus.denied,
-    );
-    gateway.setStatus(
-      PlatformPermission.photos,
-      PlatformPermissionStatus.granted,
-    );
-    expect(
-      await gateway.request(PlatformPermission.photos),
-      PlatformPermissionStatus.granted,
-    );
-    expect(gateway.requests, <PlatformPermission>[
-      PlatformPermission.photos,
-      PlatformPermission.photos,
-    ]);
-  });
-
-  test('回调权限适配器隐藏异常并返回稳定不可用状态', () async {
-    final gateway = CallbackPermissionGateway(
-      request: (_) async => throw StateError('platform secret: token'),
-    );
-    expect(
-      await gateway.request(PlatformPermission.photos),
-      PlatformPermissionStatus.unavailable,
-    );
-  });
-
   test('照片选择器只返回 typed 内存输入，不持久化原始路径', () async {
     final picker = MemoryPhotoPicker(
       photo: const YgdkPhotoInput(
@@ -231,17 +182,6 @@ void main() {
         ),
       ),
     );
-  });
-
-  test('内存凭据保险箱支持单账号覆盖和清除', () async {
-    final vault = MemoryCredentialVault();
-    expect(await vault.read(), isNull);
-    await vault.write(const Credential(username: 'u1', password: 'p1'));
-    expect((await vault.read())?.username, 'u1');
-    await vault.write(const Credential(username: 'u2', password: 'p2'));
-    expect((await vault.read())?.username, 'u2');
-    await vault.clear();
-    expect(await vault.read(), isNull);
   });
 
   test('遥测关闭时不缓存事件，开启后仅缓存白名单字段', () async {

@@ -89,9 +89,7 @@ async fn session_conflict_error() -> UbaaError {
         TestProbe::Never,
     )
     .unwrap();
-    store
-        .save_dual(&DualSessionSnapshot::new(None, None))
-        .unwrap();
+    store.save_routes(&RouteSessions::new(None, None)).unwrap();
     let error = core.bykc_courses(1, 10, false).await.unwrap_err().error;
     let _ = std::fs::remove_dir_all(root);
     error

@@ -35,7 +35,7 @@ struct ScheduleTimelineProvider: TimelineProvider {
     }
 
     func timeline(now: Date, theme: ScheduleTheme, snapshot: WidgetSnapshot?) -> Timeline<ScheduleEntry> {
-        timeline(now: now, theme: theme, state: snapshot.map { .available($0) } ?? .missing)
+        timeline(now: now, theme: theme, state: snapshot.map { .available($0, weekChoice: nil) } ?? .missing)
     }
 
     private func timeline(now: Date, theme: ScheduleTheme, state: ScheduleWidgetStore.ReadState) -> Timeline<ScheduleEntry> {
@@ -70,7 +70,7 @@ struct ScheduleTimelineProvider: TimelineProvider {
     }
 
     func entry(now: Date, theme: ScheduleTheme, snapshot: WidgetSnapshot?) -> ScheduleEntry {
-        entry(now: now, theme: theme, state: snapshot.map { .available($0) } ?? .missing)
+        entry(now: now, theme: theme, state: snapshot.map { .available($0, weekChoice: nil) } ?? .missing)
     }
 
     private func entry(now: Date, theme: ScheduleTheme, state: ScheduleWidgetStore.ReadState) -> ScheduleEntry {
@@ -85,7 +85,7 @@ struct ScheduleTimelineProvider: TimelineProvider {
         let selected = snapshot.flatMap {
             ScheduleWidgetParser.selectWeek(semesters: $0.semesters, today: today)
         }.map {
-            WeekOffsetStore.shared.selectedWeek(from: $0, today: today)
+            ScheduleWidgetStore.selectedWeek(from: $0, choice: state.weekChoice, today: today)
         }
         let withinHorizon = snapshot?.horizonEnd.map { now < $0 } ?? false
         return ScheduleEntry(

@@ -5,6 +5,7 @@
 
 import '../../frb_generated.dart';
 import '../client.dart';
+import '../mirrors.dart';
 import 'models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -19,13 +20,21 @@ abstract class BridgeSyncStore implements RustOpaqueInterface {
   /// 返回绑定当前账号代次的新句柄，订阅和确认令牌归该句柄所有。
   BridgeSyncStore bindClient({required BridgeClient client});
 
-  Future<void> clearLocalData();
-
   Future<void> clearPending({required BridgeSyncDomain domain});
+
+  Future<void> close();
 
   Future<void> confirmSecretsApplied({required String tokenId});
 
   Future<void> deactivate();
+
+  Future<void> deleteValue({
+    required ValueDomain domain,
+    required String key,
+    required PlatformInt64 nowMs,
+  });
+
+  Future<void> disableSync();
 
   Future<bool> domainEnabled({required BridgeSyncDomain domain});
 
@@ -33,33 +42,46 @@ abstract class BridgeSyncStore implements RustOpaqueInterface {
     required BridgeSyncDomain domain,
   });
 
+  /// 复用已绑定账号的 `BridgeClient` 内部 `UserDb` 句柄。
+  static BridgeSyncStore fromClient({required BridgeClient client}) => RustLib
+      .instance
+      .api
+      .crateApiCloudSyncStoreBridgeSyncStoreFromClient(client: client);
+
   Future<BridgeSyncKvEntry?> getKv({
     required BridgeSyncDomain domain,
     required String key,
   });
 
-  Future<void> importLegacyPreferences({
-    required Map<String, String> entries,
-    required PlatformInt64 nowMs,
-  });
+  Future<PlatformInt64> incrementMailBindingEpoch();
 
   Future<List<BridgeSyncKvEntry>> listKv({required BridgeSyncDomain domain});
+
+  Future<Map<String, String>> listValues({required ValueDomain domain});
+
+  Future<PlatformInt64> mailBindingEpoch();
 
   Future<bool> masterEnabled();
 
   static Future<BridgeSyncStore> open({
     required String configDir,
     required String accountId,
+    required List<int> accountKey,
   }) => RustLib.instance.api.crateApiCloudSyncStoreBridgeSyncStoreOpen(
     configDir: configDir,
     accountId: accountId,
+    accountKey: accountKey,
   );
+
+  Future<String?> readValue({required ValueDomain domain, required String key});
 
   Future<void> recordSecretChanged({
     required String key,
     required bool present,
     required PlatformInt64 nowMs,
   });
+
+  Future<void> resetSyncMetadata();
 
   Future<void> setDomainEnabled({
     required BridgeSyncDomain domain,
@@ -78,4 +100,11 @@ abstract class BridgeSyncStore implements RustOpaqueInterface {
   Stream<BridgeSyncEvent> subscribeEvents();
 
   Future<BridgeVaultIdentity?> vaultIdentity();
+
+  Future<void> writeValue({
+    required ValueDomain domain,
+    required String key,
+    required String valueJson,
+    required PlatformInt64 nowMs,
+  });
 }

@@ -29,7 +29,7 @@ use zeroize::Zeroizing;
 #[derive(Default)]
 pub(super) struct MailState {
     credential: Option<MailCredential>,
-    mail_binding_epoch: u64,
+    pub(super) mail_binding_epoch: u64,
     pub(super) bodies: VecDeque<Arc<Stored>>,
 }
 
@@ -96,6 +96,13 @@ impl MailAccess<'_> {
         self.current().map(drop)
     }
 
+    pub(crate) async fn cancelled(&self) -> UbaaError {
+        tokio::select! {
+            ()=self.client.consumer_closed.cancelled()=>UbaaError::client_closed(),
+            ()=self.fence.revoked()=>UbaaError::shared_account_conflict(),
+        }
+    }
+
     pub(crate) async fn gate(&self) -> Result<()> {
         self.check_current()?;
         self.client
@@ -106,7 +113,7 @@ impl MailAccess<'_> {
         Ok(())
     }
 
-    async fn imap(&self) -> Result<Imap<'_, TlsStream<TcpStream>>> {
+    pub(crate) async fn imap(&self) -> Result<Imap<'_, TlsStream<TcpStream>>> {
         Imap::login(connect_mail_tls("imap.buaa.edu.cn", 993), self).await
     }
 
@@ -117,7 +124,9 @@ impl MailAccess<'_> {
                 .as_ref()
                 .is_some_and(|c| Arc::ptr_eq(&c.password, &self.credential.password))
         {
-            state.reset();
+            if self.client.reset_binding(&mut state).is_err() {
+                tracing::warn!("邮箱认证失效后无法保存绑定代次");
+            }
             if self.client.invalidate_mail(None, false).is_err() {
                 tracing::warn!("邮箱认证失效后无法清理缓存");
             }
@@ -310,12 +319,26 @@ impl UbaaClient {
             .map_err(|e| UbaaError::cache_busy().with_cache_error(e))
     }
 
+    fn reset_binding(&self, state: &mut MailState) -> Result<()> {
+        state.reset();
+        let next = self
+            .repository
+            .with_sqlite_slot(|slot| {
+                slot.map(|repo| repo.user.advance_mail_binding_epoch())
+                    .transpose()
+            })
+            .map_err(|e| UbaaError::cache_busy().with_cache_error(e))?;
+        if let Some(next) = next {
+            state.mail_binding_epoch = next;
+        }
+        Ok(())
+    }
     fn replace_mail(
         &self,
         state: &mut MailState,
         next: Option<MailCredential>,
     ) -> Result<MailBindingStatus> {
-        state.reset();
+        self.reset_binding(state)?;
         self.invalidate_mail(None, false)?;
         state.credential = next;
         Ok(state.status())
@@ -333,15 +356,23 @@ impl UbaaClient {
         let mut state = self.mail_state();
         self.mail_fence()?;
         let next = credential(email, password, aliases)?;
-        if state
-            .credential
-            .as_ref()
-            .is_some_and(|old| !old.email.eq_ignore_ascii_case(&next.email))
-        {
+        if state.credential.as_ref().is_some_and(|old| {
+            !old.email.eq_ignore_ascii_case(&next.email) || old.password != next.password
+        }) {
             return self.replace_mail(&mut state, Some(next));
         }
-        state.reset();
-        state.credential = Some(next);
+        if let Some(epoch) = self
+            .repository
+            .with_sqlite_slot(|slot| slot.map(|repo| repo.user.mail_binding_epoch()).transpose())
+            .map_err(|e| UbaaError::cache_busy().with_cache_error(e))?
+        {
+            state.mail_binding_epoch = epoch;
+        }
+        if let Some(old) = state.credential.as_mut() {
+            old.aliases = next.aliases;
+        } else {
+            state.credential = Some(next);
+        }
         Ok(state.status())
     }
 
@@ -635,16 +666,16 @@ impl UbaaClient {
 mod tests {
     use super::*;
     use crate::facade::{
-        CacheKey, CacheLimits, NetworkState, OfflineRepository,
+        AccountKey, CacheLimits, NetworkState, OfflineRepository,
         testing::{PanicTransport, TestProbe},
     };
-    use crate::session::FileSessionStore;
+    use crate::session::EncryptedFileSessionStore;
 
     fn sqlite_client(dir: &std::path::Path) -> UbaaClient {
         let client = UbaaClient::with_routing(
             PanicTransport,
             PanicTransport,
-            FileSessionStore::new(dir).unwrap(),
+            EncryptedFileSessionStore::fixture(dir).unwrap(),
             None,
             TestProbe::Fixed(NetworkState::Unknown),
         )
@@ -657,12 +688,70 @@ mod tests {
             OfflineRepository::open(
                 dir,
                 "0123456789abcdef0123456789abcdef",
-                CacheKey::new([9; 32]),
+                &AccountKey::from_bytes([9; 32]),
                 CacheLimits::default(),
             )
             .unwrap(),
         );
         client
+    }
+
+    #[test]
+    fn 恢复邮箱与编辑别名保留正文且仅真实换绑解绑和认证失败推进代次() {
+        use crate::facade::{OfflineCache, ValueDomain};
+        let dir = ubaa_test_support::test_temp_dir("mail_epoch").unwrap();
+        let cache = OfflineCache::open(
+            &dir,
+            "0123456789abcdef0123456789abcdef",
+            "fixture",
+            &AccountKey::from_bytes([9; 32]),
+            CacheLimits::default(),
+        )
+        .unwrap();
+        let user = cache.user_db().unwrap();
+        user.advance_mail_binding_epoch().unwrap();
+        let client = sqlite_client(&dir);
+        client.bind_offline_cache(&cache).unwrap();
+        let check = |epoch: i64| {
+            assert_eq!(client.mail_binding_status().binding_epoch, epoch);
+            assert_eq!(user.mail_binding_epoch().unwrap().cast_signed(), epoch);
+        };
+        let restore = |password: &str, aliases| {
+            client
+                .set_mail_credential("me@buaa.edu.cn".into(), password.to_owned().into(), aliases)
+                .unwrap()
+        };
+        check(1);
+        restore("fixture", vec![]);
+        check(1);
+        let access = client.mail_access(1).unwrap();
+        client.mail_state().insert(Arc::new(Stored {
+            detail: MailDetail::default(),
+            files: vec![],
+        }));
+        user.write_value(
+            ValueDomain::PrivatePreferences,
+            "mail_aliases",
+            &serde_json::json!(["alias@buaa.edu.cn"]),
+            1,
+        )
+        .unwrap();
+        let status = restore("fixture", vec!["alias@buaa.edu.cn".into()]);
+        assert_eq!(status.aliases, ["alias@buaa.edu.cn"]);
+        check(1);
+        assert_eq!(client.mail_state().bodies.len(), 1);
+        let _ = access.auth_failed();
+        check(2);
+        assert!(!client.has_mail_credential());
+        restore("fixture", vec![]);
+        restore("replacement", vec![]);
+        check(3);
+        client.clear_mail_credential().unwrap();
+        check(4);
+        user.record_secret_changed("mail_password", true, 10)
+            .unwrap();
+        restore("synced", vec![]);
+        check(5);
     }
 
     fn save_inbox(client: &UbaaClient) {

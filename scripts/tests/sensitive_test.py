@@ -80,6 +80,21 @@ class SensitiveTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("synthetic-secret", result.stderr)
 
+    def test_会话和通知授权文件按完整文件名或点分后缀拒绝(self):
+        folder = self.root / "accounts" / ("a" * 32)
+        folder.mkdir(parents=True)
+        for name in ("session.json", "session.enc", "notification-grant.enc"):
+            for sample in (self.root / name, folder / name, folder / f"backup.{name}"):
+                with self.subTest(path=sample):
+                    sample.touch()
+                    result = self.scan()
+                    sample.unlink()
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("禁止提交的敏感路径", result.stderr)
+        (folder / "mysession.enc").touch()
+        (folder / "notification-grant.enc.md").touch()
+        self.assertEqual(self.scan().returncode, 0)
+
     def test_根配置即使没有凭据也不得暂存(self):
         (self.root / ".env").write_text("UBAA_DISTRIBUTION_CHANNEL=test\n")
         self.git("add", ".env")

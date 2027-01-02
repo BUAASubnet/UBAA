@@ -4,12 +4,39 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'client.dart';
+import 'mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `activate_account_impl`, `cache_error`, `local_task`, `map_cache_usage`, `open_account_impl`, `profile_matches_identity`, `verify_profile_identity`
+// These functions are ignored because they are not marked as `pub`: `activate_account_impl`, `activate_ephemeral_account_impl`, `cache_error`, `decode_account_key`, `detach_cache`, `local_task`, `map_cache_usage`, `open_account_impl`, `profile_matches_identity`, `unbind_and_close`, `verify_profile_identity`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
-/// 当前账号 SQLite v9 用量（仅数值，不含业务正文或文件路径）。
+/// 关闭指定账号的 AI 历史池句柄并彻底删除 `accounts/<account_id>/` 目录。
+///
+/// 调用方应先停用并关闭当前客户端、日程与用户库句柄，避免文件锁阻止删除。
+///
+/// # Errors
+/// 账号标识非法、目录路径不安全或文件系统删除失败时返回稳定错误。
+Future<void> clearAccountData({
+  required String configDir,
+  required String accountId,
+}) => RustLib.instance.api.crateApiCacheClearAccountData(
+  configDir: configDir,
+  accountId: accountId,
+);
+
+/// 加锁撤销后台通知授权并删除账号的通知库。
+/// # Errors
+/// 账号标识无效、锁超时或本地删除失败。
+Future<void> revokeNotificationStorage({
+  required String configDir,
+  required String accountId,
+}) => RustLib.instance.api.crateApiCacheRevokeNotificationStorage(
+  configDir: configDir,
+  accountId: accountId,
+);
+
+/// 当前账号缓存用量（仅数值，不含业务正文或文件路径）。
 class BridgeCacheUsage {
   final PlatformInt64 entryCount;
   final PlatformInt64 contentBytes;

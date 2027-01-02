@@ -67,14 +67,15 @@ impl IbuaaCoordinator {
         } else {
             Some(username.to_ascii_uppercase())
         };
-        state.account = Some(Account {
+        let account = Account {
             id: current_account.to_ascii_uppercase(),
             ticket: session.ticket.clone(),
             session: Some(Arc::new(session)),
             verified: true,
             alias,
-        });
-        self.save_bound(&mut state);
+        };
+        self.save_verified(&account)?;
+        state.account = Some(account);
         Ok(())
     }
 
@@ -102,12 +103,8 @@ impl IbuaaCoordinator {
         let previous_device = owned
             .map(|account| (account.ticket.device.user_id, account.ticket.device.id))
             .or_else(|| {
-                self.store
-                    .as_ref()
-                    .zip(state.binding.as_ref())
-                    .filter(|(_, binding)| binding.account.eq_ignore_ascii_case(current_account))
-                    .and_then(|(store, binding)| store.load(binding).ok().flatten())
-                    .map(|ticket| (ticket.device.user_id, ticket.device.id))
+                self.stored(current_account)
+                    .map(|s| (s.user_id, s.device_id))
             });
         let (previous_user_id, previous_device_id) = match previous_device {
             Some((user_id, device_id)) => (Some(user_id), Some(device_id)),

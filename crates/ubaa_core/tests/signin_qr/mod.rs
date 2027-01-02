@@ -1,5 +1,5 @@
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, MockTransport, RouteSessionSnapshot, StoredCookie,
+    EncryptedFileSessionStore, MockTransport, RouteSessionSnapshot, RouteSessions, StoredCookie,
     TestProbe, to_webvpn_url,
 };
 use ubaa_core::facade::{ConnectionMode, ErrorCode, UbaaClient};
@@ -18,7 +18,7 @@ async fn signin_qr_两条路线单独取时且均生成直连二维码() {
     let vpn = MockTransport::new([expected_get(&vpn_url, r#"{"timestamp":"1700000001000"}"#)]);
     let root = ubaa_test_support::test_temp_dir("ubaa_test_support_readonly_signin_qr").unwrap();
     std::fs::create_dir_all(root.parent().unwrap()).unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let config = Some(ubaa_core::facade::ConnectionMode::Direct);
     let client = UbaaClient::with_routing(
         direct.clone(),
@@ -44,7 +44,7 @@ async fn signin_qr_两条路线单独取时且均生成直连二维码() {
         last_activity: 2,
     };
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(slot(ConnectionMode::Direct)),
             Some(slot(ConnectionMode::WebVpn)),
         ))

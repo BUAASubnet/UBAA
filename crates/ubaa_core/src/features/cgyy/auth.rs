@@ -394,7 +394,7 @@ pub(super) async fn business_request_at(
                     runtime.reject_business_material(
                         stamp,
                         BusinessScope::HzCgyy,
-                        BusinessMaterial::HzCgyy(HzCgyyToken(access_token.clone())),
+                        &BusinessMaterial::HzCgyy(HzCgyyToken(access_token.clone())),
                     );
                 }
                 if attempt != 0 {

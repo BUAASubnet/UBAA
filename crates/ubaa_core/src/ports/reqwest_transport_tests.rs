@@ -546,7 +546,7 @@ async fn ibuaa换池前后按需构建短超时客户端() {
 #[test]
 fn 前台恢复仅在换网或后台满十秒时重置连接池() {
     use crate::facade::{NetworkState, UbaaClient, testing::TestProbe};
-    use crate::session::FileSessionStore;
+    use crate::session::EncryptedFileSessionStore;
 
     let directory = ubaa_test_support::test_temp_dir("foreground_resume").unwrap();
     let direct = ReqwestTransport::new();
@@ -554,7 +554,7 @@ fn 前台恢复仅在换网或后台满十秒时重置连接池() {
     let client = UbaaClient::with_routing(
         direct.clone(),
         vpn.clone(),
-        FileSessionStore::new(&directory).unwrap(),
+        EncryptedFileSessionStore::fixture(&directory).unwrap(),
         None,
         TestProbe::Fixed(NetworkState::Campus),
     )

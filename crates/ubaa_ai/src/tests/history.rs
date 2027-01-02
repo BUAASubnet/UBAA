@@ -32,7 +32,12 @@ fn mock(count: usize) -> (Assistant, SequencedHttpClient) {
 #[tokio::test]
 async fn image_history_retains_only_text_and_count_in_sqlite() {
     let root = test_temp_dir("ubaa_ai").unwrap();
-    let history = History::open(&root, ALIAS).unwrap();
+    let history = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let id = history.create("one", "图片").unwrap();
     let guard = ubaa_core::facade::AccountFence::new(1);
     let input = crate::agent::runtime::AgentTurnInput::UserMessage {
@@ -66,7 +71,7 @@ async fn image_history_retains_only_text_and_count_in_sqlite() {
     );
     drop(saved);
     drop(history);
-    let bytes = std::fs::read(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
+    let bytes = std::fs::read(root.join(format!("accounts/{ALIAS}/ai.sqlite"))).unwrap();
     for forbidden in [b"\x89PNG\r\n\x1a\n".as_slice(), b"iVBORw0KGgo="] {
         assert!(!bytes.windows(forbidden.len()).any(|part| part == forbidden));
     }
@@ -75,7 +80,12 @@ async fn image_history_retains_only_text_and_count_in_sqlite() {
 #[tokio::test]
 async fn provider_errors_and_answers_without_visible_text_do_not_add_history() {
     let root = test_temp_dir("ubaa_ai").unwrap();
-    let history = History::open(&root, ALIAS).unwrap();
+    let history = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let id = history.create("one", "失败").unwrap();
     let blank = answer_sse().replace("明天", " ").replace("有课", " ");
     let client = SequencedHttpClient::new([
@@ -108,7 +118,12 @@ async fn provider_errors_and_answers_without_visible_text_do_not_add_history() {
 #[tokio::test]
 async fn first_answer_is_required_before_persisting_any_conversation() {
     let root = test_temp_dir("ubaa_ai").unwrap();
-    let history = History::open(&root, ALIAS).unwrap();
+    let history = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let id = history.create("one", "不该出现的标题").unwrap();
     let (ai, client) = mock(2);
     let guard = ubaa_core::facade::AccountFence::new(1);
@@ -122,7 +137,7 @@ async fn first_answer_is_required_before_persisting_any_conversation() {
     assert_eq!(result, Err(AiError::Cancelled));
     drop(pending);
     assert!(history.list().unwrap().is_empty());
-    let db = rusqlite::Connection::open(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
+    let db = rusqlite::Connection::open(root.join(format!("accounts/{ALIAS}/ai.sqlite"))).unwrap();
     assert_eq!(
         db.query_row("SELECT COUNT(*) FROM conversations", [], |r| r
             .get::<_, i64>(0))
@@ -143,8 +158,18 @@ async fn first_answer_is_required_before_persisting_any_conversation() {
 #[tokio::test]
 async fn switching_service_keeps_account_and_conversation_isolated() {
     let root = test_temp_dir("ubaa_ai").unwrap();
-    let history = History::open(&root, ALIAS).unwrap();
-    let other = History::open(&root, OTHER).unwrap();
+    let history = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
+    let other = History::open(
+        &root,
+        OTHER,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let id = history.create("A", "标题甲").unwrap();
     let second = history.create("A", "标题乙").unwrap();
     let (ai, client) = mock(4);
@@ -159,7 +184,12 @@ async fn switching_service_keeps_account_and_conversation_isolated() {
     assert_eq!(client.requests().len(), 2);
     saved(&ai, &history, "B", &id, "换服务继续").await.unwrap();
     drop(history);
-    let history = History::open(&root, ALIAS).unwrap();
+    let history = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let summaries = history.list().unwrap();
     assert_eq!(summaries.len(), 2);
     assert_eq!(summaries.iter().find(|s| s.id == id).unwrap().service, "B");
@@ -188,7 +218,12 @@ async fn switching_service_keeps_account_and_conversation_isolated() {
 #[tokio::test]
 async fn appends_only_new_visible_turn_and_never_stores_the_rig_transcript() {
     let root = test_temp_dir("ubaa_ai").unwrap();
-    let history = History::open(&root, &ALIAS.to_uppercase()).unwrap();
+    let history = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let id = history.create("profile", "普通标题").unwrap();
     let client = SequencedHttpClient::new((0..2).map(|_| {
         MockHttpResponse::success_typed(
@@ -206,7 +241,7 @@ async fn appends_only_new_visible_turn_and_never_stores_the_rig_transcript() {
     saved(&ai, &history, "profile", &id, "可见问题一")
         .await
         .unwrap();
-    let path = root.join(format!("ai/{ALIAS}.sqlite"));
+    let path = root.join(format!("accounts/{ALIAS}/ai.sqlite"));
     let db = Connection::open(&path).unwrap();
     db.execute_batch(
         "CREATE TRIGGER prevent_update BEFORE UPDATE ON turns
@@ -232,7 +267,7 @@ async fn appends_only_new_visible_turn_and_never_stores_the_rig_transcript() {
     let bytes = std::fs::read(path).unwrap();
     let contains = |s: &str| bytes.windows(s.len()).any(|part| part == s.as_bytes());
     for text in ["普通标题", "可见问题一", "明天有课", "可见问题二"] {
-        assert!(contains(text));
+        assert!(!contains(text));
     }
     for text in [
         "隐藏推理不应写入",
@@ -244,7 +279,12 @@ async fn appends_only_new_visible_turn_and_never_stores_the_rig_transcript() {
     ] {
         assert!(!contains(text));
     }
-    let history = History::open(&root, ALIAS).unwrap();
+    let history = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     assert_eq!(
         history.messages(&id).unwrap(),
         [
@@ -259,8 +299,18 @@ async fn appends_only_new_visible_turn_and_never_stores_the_rig_transcript() {
 #[tokio::test]
 async fn deletion_clear_and_recipient_changes_reject_late_streams() {
     let root = test_temp_dir("ubaa_ai").unwrap();
-    let db = History::open(&root, ALIAS).unwrap();
-    let peer = History::open(&root, ALIAS).unwrap();
+    let db = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
+    let peer = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let (ai, _) = mock(8);
     for existing in [false, true] {
         for clear in [false, true] {
@@ -302,22 +352,34 @@ async fn deletion_clear_and_recipient_changes_reject_late_streams() {
 #[test]
 fn empty_v0_recovers_and_incompatible_history_is_backed_up() {
     let root = test_temp_dir("history_recovery").unwrap();
-    let dir = root.join("ai");
-    std::fs::create_dir(&dir).unwrap();
-    let path = dir.join(format!("{ALIAS}.sqlite"));
+    let dir = root.join("accounts").join(ALIAS);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("ai.sqlite");
     std::fs::File::create(&path).unwrap();
-    drop(History::open(&root, ALIAS).unwrap());
+    drop(
+        History::open(
+            &root,
+            ALIAS,
+            &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+        )
+        .unwrap(),
+    );
     let conn = Connection::open(&path).unwrap();
     assert_eq!(
         conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
             .unwrap(),
-        4
+        5
     );
     conn.execute_batch("ALTER TABLE turns DROP COLUMN local_meta;")
         .unwrap();
     drop(conn);
     let original = std::fs::read(&path).unwrap();
-    let history = History::open(&root, ALIAS).unwrap();
+    let history = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     assert!(history.list().unwrap().is_empty());
     let backup = std::fs::read_dir(&dir)
         .unwrap()
@@ -326,7 +388,8 @@ fn empty_v0_recovers_and_incompatible_history_is_backed_up() {
             entry
                 .file_name()
                 .to_string_lossy()
-                .starts_with(&format!("{ALIAS}.sqlite.corrupt."))
+                .strip_prefix("ai.sqlite.corrupt.")
+                .is_some_and(|stamp| stamp.parse::<i64>().is_ok())
         })
         .unwrap()
         .path();
@@ -355,10 +418,17 @@ fn symlink_sidecar_is_rejected_without_touching_target() {
     let target = root.join("outside.txt");
     std::fs::write(&target, b"keep").unwrap();
     std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).unwrap();
-    let dir = root.join("ai");
-    std::fs::create_dir(&dir).unwrap();
-    symlink(&target, dir.join(format!("{ALIAS}.sqlite-journal"))).unwrap();
-    assert!(matches!(History::open(&root, ALIAS), Err(AiError::History)));
+    let dir = root.join("accounts").join(ALIAS);
+    std::fs::create_dir_all(&dir).unwrap();
+    symlink(&target, dir.join("ai.sqlite-journal")).unwrap();
+    assert!(matches!(
+        History::open(
+            &root,
+            ALIAS,
+            &ubaa_core::crypto::AccountKey::from_bytes([7; 32])
+        ),
+        Err(AiError::History)
+    ));
     assert_eq!(
         std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
         0o644
@@ -368,8 +438,15 @@ fn symlink_sidecar_is_rejected_without_touching_target() {
 #[test]
 fn damaged_history_keeps_original_before_rebuild() {
     let root = test_temp_dir("history_corrupt").unwrap();
-    drop(History::open(&root, ALIAS).unwrap());
-    let path = root.join(format!("ai/{ALIAS}.sqlite"));
+    drop(
+        History::open(
+            &root,
+            ALIAS,
+            &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+        )
+        .unwrap(),
+    );
+    let path = root.join(format!("accounts/{ALIAS}/ai.sqlite"));
     let conn = Connection::open(&path).unwrap();
     conn.execute_batch(
         "PRAGMA writable_schema=ON; DELETE FROM sqlite_schema WHERE name='conversation_turns';",
@@ -384,7 +461,14 @@ fn damaged_history_keeps_original_before_rebuild() {
             .unwrap(),
         "ok"
     );
-    drop(History::open(&root, ALIAS).unwrap());
+    drop(
+        History::open(
+            &root,
+            ALIAS,
+            &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+        )
+        .unwrap(),
+    );
     assert_eq!(
         Connection::open(&path)
             .unwrap()
@@ -393,7 +477,7 @@ fn damaged_history_keeps_original_before_rebuild() {
         "ok"
     );
     assert!(
-        std::fs::read_dir(root.join("ai"))
+        std::fs::read_dir(root.join("accounts").join(ALIAS))
             .unwrap()
             .flatten()
             .any(|entry| entry.path() != path && std::fs::read(entry.path()).unwrap() == before)
@@ -405,14 +489,33 @@ fn unknown_databases_and_foreign_account_files_are_rejected_without_writing() {
     let root = test_temp_dir("ubaa_ai").unwrap();
     for alias in ["", "../bad", "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"] {
         assert!(matches!(
-            History::open(&root, alias),
+            History::open(
+                &root,
+                alias,
+                &ubaa_core::crypto::AccountKey::from_bytes([7; 32])
+            ),
             Err(AiError::Configuration)
         ));
     }
-    drop(History::open(&root, ALIAS).unwrap());
-    let path = root.join(format!("ai/{OTHER}.sqlite"));
-    std::fs::copy(root.join(format!("ai/{ALIAS}.sqlite")), &path).unwrap();
-    assert!(History::open(&root, OTHER).is_err());
+    drop(
+        History::open(
+            &root,
+            ALIAS,
+            &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+        )
+        .unwrap(),
+    );
+    let path = root.join(format!("accounts/{OTHER}/ai.sqlite"));
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::copy(root.join(format!("accounts/{ALIAS}/ai.sqlite")), &path).unwrap();
+    assert!(
+        History::open(
+            &root,
+            OTHER,
+            &ubaa_core::crypto::AccountKey::from_bytes([7; 32])
+        )
+        .is_err()
+    );
     for sql in [
         "CREATE TABLE owner(id INTEGER PRIMARY KEY,proof BLOB); CREATE TABLE conversations(id TEXT PRIMARY KEY,state BLOB);",
         "CREATE TABLE unrelated(value TEXT); PRAGMA user_version=1;",
@@ -421,7 +524,14 @@ fn unknown_databases_and_foreign_account_files_are_rejected_without_writing() {
         std::fs::remove_file(&path).unwrap();
         Connection::open(&path).unwrap().execute_batch(sql).unwrap();
         let before = std::fs::read(&path).unwrap();
-        assert!(History::open(&root, OTHER).is_err());
+        assert!(
+            History::open(
+                &root,
+                OTHER,
+                &ubaa_core::crypto::AccountKey::from_bytes([7; 32])
+            )
+            .is_err()
+        );
         assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 }
@@ -470,7 +580,12 @@ fn assert_recent(body: &[u8], current: usize) {
 #[tokio::test]
 async fn authorized_service_receives_only_ten_recent_turns_but_ui_keeps_every_turn() {
     let root = test_temp_dir("ubaa_ai").unwrap();
-    let db = History::open(&root, ALIAS).unwrap();
+    let db = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let id = db.create("A", "长会话").unwrap();
     let (ai, client) = numbered_mock(13);
     for n in 1..=12 {
@@ -505,7 +620,12 @@ async fn temporary_page_sends_only_ten_recent_turns() {
 #[test]
 fn search_returns_only_current_account_matching_conversation_ids() {
     let root = test_temp_dir("ubaa_ai_search").unwrap();
-    let history = History::open(&root, ALIAS).unwrap();
+    let history = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let id = history.create("one", "合成标题").unwrap();
     history
         .append(&id, "one", 0, "Dart École 进度 50%_", "课程安排", 1)
@@ -527,7 +647,12 @@ fn search_returns_only_current_account_matching_conversation_ids() {
     for query in [" ", "合成标题", "' OR 1=1"] {
         assert_eq!(history.search_messages(query).unwrap(), empty);
     }
-    let second = History::open(&root, OTHER).unwrap();
+    let second = History::open(
+        &root,
+        OTHER,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     assert_eq!(second.search_messages("进度").unwrap(), empty);
     history.delete(&id).unwrap();
     assert_eq!(history.search_messages("进度").unwrap(), empty);
@@ -536,9 +661,14 @@ fn search_returns_only_current_account_matching_conversation_ids() {
 #[test]
 fn reopening_reads_only_committed_turns() {
     let root = test_temp_dir("ubaa_rig_window").unwrap();
-    let db = History::open(&root, ALIAS).unwrap();
+    let db = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let id = db.create("A", "学习").unwrap();
-    let sql = Connection::open(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
+    let sql = Connection::open(root.join(format!("accounts/{ALIAS}/ai.sqlite"))).unwrap();
     for n in 0..25 {
         db.append(&id, "A", n, &format!("问题{n}"), &format!("回答{n}"), 1)
             .unwrap();
@@ -551,7 +681,12 @@ fn reopening_reads_only_committed_turns() {
     assert_eq!(db.preview(&id).unwrap().0, 25);
     sql.execute_batch("DROP TRIGGER fail_turn;").unwrap();
     drop(db);
-    let db = History::open(&root, ALIAS).unwrap();
+    let db = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let window = db.snapshot(&id, "A").unwrap();
     let revision = window.revision;
     assert_eq!(revision, 25);
@@ -565,3 +700,136 @@ fn reopening_reads_only_committed_turns() {
     assert!(db.snapshot(&id, "A").is_err());
 }
 mod sync;
+
+#[test]
+fn 账号清除关闭共享历史句柄且缓存清理保留偏好和加密正文() {
+    use ubaa_core::{
+        account::{AccountId, AccountPaths, clear_account_directory},
+        crypto::AccountKey,
+        facade::{AgendaStore, OfflineCache, ValueDomain},
+        session::{EncryptedFileSessionStore, SessionCoordinator},
+    };
+    let root = test_temp_dir("account_erase").unwrap();
+    let paths = AccountPaths::new(&root, AccountId::parse(ALIAS).unwrap());
+    let key = AccountKey::from_bytes([7; 32]);
+    let cache = OfflineCache::open(
+        &root,
+        ALIAS,
+        "fixture",
+        &key,
+        ubaa_core::facade::CacheLimits::default(),
+    )
+    .unwrap();
+    let user = cache.user_db().unwrap();
+    let agenda = AgendaStore::open(&root, ALIAS).unwrap();
+    let session = SessionCoordinator::new(std::sync::Arc::new(
+        EncryptedFileSessionStore::new(&paths, &key).unwrap(),
+    ))
+    .unwrap();
+    user.write_value(
+        ValueDomain::Preferences,
+        "accent",
+        &serde_json::json!(4),
+        123,
+    )
+    .unwrap();
+    assert!(!paths.ai_db().exists());
+    let h = History::from_paths(&paths, &key).unwrap();
+    let peer = History::from_paths(&paths, &key).unwrap();
+    let id = h.create("service", "加密标题测试").unwrap();
+    for n in 0..130 {
+        h.append(
+            &id,
+            "service",
+            n,
+            "加密问题测试",
+            &format!("加密回答测试{n}"),
+            1,
+        )
+        .unwrap();
+    }
+    let memories = crate::PersonalMemories::open(&h).unwrap();
+    memories.add_memory("加密记忆测试").unwrap();
+    assert!(
+        memories
+            .insert_memory(" 加密记忆测试 ", true)
+            .unwrap()
+            .is_none()
+    );
+    cache.clear().unwrap();
+    assert_eq!(user.read_initial_prefs().unwrap()["accent"], 4);
+    assert_eq!(
+        peer.search_messages("回答测试129").unwrap(),
+        std::slice::from_ref(&id)
+    );
+    assert_eq!(memories.list_memories().unwrap().len(), 1);
+    assert_encrypted_columns(&paths, &h, &id);
+    std::fs::create_dir(paths.agenda_sync_dir()).unwrap();
+    std::fs::write(paths.agenda_sync_dir().join("stage"), b"fixture").unwrap();
+    session.deactivate().unwrap();
+    agenda.close().unwrap();
+    user.close().unwrap();
+    cache.close().unwrap();
+    History::close_account(&paths).unwrap();
+    assert!(peer.list().is_err());
+    assert!(peer.account_fence().check().is_err());
+    assert!(h.account_fence().check().is_err());
+    for name in ["ai", "user", "cache"] {
+        for suffix in ["wal", "shm"] {
+            assert!(
+                !paths
+                    .account_dir()
+                    .join(format!("{name}.sqlite-{suffix}"))
+                    .exists()
+            );
+        }
+    }
+    clear_account_directory(&paths).unwrap();
+    assert!(!paths.account_dir().exists());
+    assert_eq!(std::fs::read_dir(root.join("accounts")).unwrap().count(), 0);
+}
+
+fn assert_encrypted_columns(paths: &ubaa_core::account::AccountPaths, h: &History, id: &str) {
+    let db = Connection::open(paths.ai_db()).unwrap();
+    assert_eq!(
+        db.pragma_query_value::<String, _>(None, "journal_mode", |r| r.get(0))
+            .unwrap(),
+        "wal"
+    );
+    db.execute_batch("PRAGMA wal_checkpoint(FULL)").unwrap();
+    for path in [paths.ai_db(), paths.account_dir().join("ai.sqlite-wal")] {
+        let bytes = std::fs::read(path).unwrap();
+        for text in [
+            "加密标题测试",
+            "加密问题测试",
+            "加密回答测试",
+            "加密记忆测试",
+        ] {
+            assert!(!bytes.windows(text.len()).any(|b| b == text.as_bytes()));
+        }
+    }
+    db.execute("UPDATE turns SET answer=prompt WHERE seq=1", [])
+        .unwrap();
+    assert!(h.messages(id).is_err());
+    drop(db);
+}
+
+#[cfg(unix)]
+#[test]
+fn 账号目录删除后仍通过链接路径撤销历史句柄() {
+    use ubaa_core::account::{AccountId, AccountPaths};
+    use ubaa_core::crypto::AccountKey;
+    let root = ubaa_test_support::test_temp_dir("history_link").unwrap();
+    let real = root.join("real");
+    let link = root.join("link");
+    std::fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let paths = AccountPaths::new(
+        link.join("config"),
+        AccountId::parse(&"a".repeat(32)).unwrap(),
+    );
+    let history = History::from_paths(&paths, &AccountKey::from_bytes([4; 32])).unwrap();
+    std::fs::remove_dir_all(paths.account_dir()).unwrap();
+    History::close_account(&paths).unwrap();
+    assert!(history.account_fence().check().is_err());
+}

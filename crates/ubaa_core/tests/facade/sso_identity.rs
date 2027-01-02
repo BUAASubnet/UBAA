@@ -93,7 +93,7 @@ async fn uc不可达时两路线仍能登录并通过独立sso身份检查() {
         let client = UbaaClient::with_transports(
             transport.clone(),
             transport,
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
         )
         .unwrap();
         let result = client
@@ -139,7 +139,7 @@ async fn 票据校验失败不能保存已认证会话() {
     let client = UbaaClient::with_transports(
         transport.clone(),
         transport,
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
     )
     .unwrap();
     assert!(

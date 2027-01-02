@@ -20,6 +20,9 @@ class ShellFixture {
     this.onLoadYgdkReminder,
     this.onSaveYgdkReminder,
     this.onPublishYgdkReminder,
+    this.ygdkReminderListenable,
+    this.notificationAccess,
+    this.mailAccess,
     this.onYgdkSubmit,
     this.onYgdkPickPhoto,
     this.onYgdkCapturePhoto,
@@ -122,6 +125,10 @@ class ShellFixture {
   final Future<YgdkReminderSettings> Function()? onLoadYgdkReminder;
   final Future<void> Function(YgdkReminderSettings)? onSaveYgdkReminder;
   final ValueChanged<YgdkReminderSettings?>? onPublishYgdkReminder;
+  final ValueListenable<({String? owner, YgdkReminderSettings settings})>?
+  ygdkReminderListenable;
+  final NotificationAccess? notificationAccess;
+  final MailAccess? mailAccess;
   final YgdkSubmitExecutor? onYgdkSubmit;
   final YgdkPhotoPicker? onYgdkPickPhoto;
   final YgdkPhotoPicker? onYgdkCapturePhoto;
@@ -373,7 +380,7 @@ final class _FixtureShellHost implements UbaaShellHost {
   @override
   IhomeService? get ihomeService => _f.ihomeService;
   @override
-  MailAccess? get mailAccess => null;
+  MailAccess? get mailAccess => _f.mailAccess;
   @override
   RepairAccess? get repairAccess => _f.repairAccess;
   @override
@@ -452,6 +459,11 @@ final class _FixtureShellHost implements UbaaShellHost {
   @override
   ValueChanged<YgdkReminderSettings?>? get publishYgdkReminder =>
       _f.onPublishYgdkReminder;
+  @override
+  ValueListenable<({String? owner, YgdkReminderSettings settings})>?
+  get ygdkReminderListenable => _f.ygdkReminderListenable;
+  @override
+  NotificationAccess? get notificationAccess => _f.notificationAccess;
   @override
   YgdkSubmitExecutor? get ygdkSubmit => _f.onYgdkSubmit;
   @override

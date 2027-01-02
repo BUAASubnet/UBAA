@@ -98,6 +98,8 @@ AgendaCacheKind fromAgendaCacheKind(BridgeAgendaCacheKind v) => switch (v) {
   BridgeAgendaCacheKind.spocSelection => AgendaCacheKind.spocSelection,
   BridgeAgendaCacheKind.spocTerm => AgendaCacheKind.spocTerm,
   BridgeAgendaCacheKind.judgeSummaries => AgendaCacheKind.judgeSummaries,
+  BridgeAgendaCacheKind.hangzhouCgyyOrders =>
+    AgendaCacheKind.hangzhouCgyyOrders,
   BridgeAgendaCacheKind.cgyyOrders => AgendaCacheKind.cgyyOrders,
   BridgeAgendaCacheKind.signinToday => AgendaCacheKind.signinToday,
   BridgeAgendaCacheKind.exams => AgendaCacheKind.exams,

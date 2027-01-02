@@ -114,7 +114,8 @@ async fn uc资料按需激活保留嵌套编码和独立cookie并升级sso到htt
                 let client = ubaa_core::facade::UbaaClient::with_transports(
                     http.clone(),
                     http,
-                    ubaa_core::facade::testing::FileSessionStore::new(&session_dir1).unwrap(),
+                    ubaa_core::facade::testing::EncryptedFileSessionStore::fixture(&session_dir1)
+                        .unwrap(),
                 )
                 .unwrap();
                 ubaa_core::facade::testing::set_route_pin(&client, Some(mode));
@@ -178,7 +179,8 @@ async fn uc激活循环只使资料读取失败且保留sso会话() {
         let transport = MockTransport::with_sso_checks(steps);
         let observer = transport.clone();
         let session_dir2 = ubaa_test_support::test_temp_dir("sessions").unwrap();
-        let store = ubaa_core::facade::testing::FileSessionStore::new(&session_dir2).unwrap();
+        let store =
+            ubaa_core::facade::testing::EncryptedFileSessionStore::fixture(&session_dir2).unwrap();
         let client = {
             let http = transport;
             let client =
@@ -195,7 +197,7 @@ async fn uc激活循环只使资料读取失败且保留sso会话() {
             client.get_user_info().await.unwrap_err().error.code,
             ErrorCode::UpstreamChanged
         );
-        assert!(store.load_dual().unwrap().is_some());
+        assert!(store.routes().unwrap().is_some());
         observer.assert_exhausted().unwrap();
     }
 }

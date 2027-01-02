@@ -91,11 +91,11 @@ impl HttpTransport for PagingTransport {
 #[tokio::test]
 async fn 五项共享分页样本验证_core_校验与实际发送() {
     let root = ubaa_test_support::test_temp_dir("ubaa_core_business_paging").unwrap();
-    let store = FileSessionStore::new(root.path()).unwrap();
+    let store = EncryptedFileSessionStore::fixture(root.path()).unwrap();
     store
-        .compare_exchange_dual(
-            store.load_dual_versioned().unwrap().revision,
-            Some(&crate::session::DualSessionSnapshot::new(
+        .replace_routes(
+            store.versioned_routes().unwrap().revision,
+            Some(&crate::session::RouteSessions::new(
                 Some(crate::session::RouteSessionSnapshot {
                     cookies: vec![],
                     authenticated_at: 1000,

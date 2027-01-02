@@ -1,31 +1,11 @@
-//! i 北航票据的宿主绑定与测试传输注入。
+//! i 北航原生重认证与测试传输注入。
 
 use std::sync::Arc;
 
 use super::UbaaClient;
-use crate::{cache::CacheKey, error::Result, facade::AccountFence};
+use crate::error::Result;
 
 impl UbaaClient {
-    /// 将原生票据绑定到宿主提供的账号和数据密钥。两者齐备时保存当前同账号票据。
-    ///
-    /// # Errors
-    /// 客户端已关闭、当前操作已取消或本机账号归属失效时拒绝绑定。
-    pub fn bind_ibuaa_ticket_key(
-        &self,
-        account_id: Option<String>,
-        key: Option<CacheKey>,
-    ) -> Result<()> {
-        let rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
-        rt.check_authentication_scope()?;
-        let shared = self.account_fence();
-        AccountFence::check_delivery(shared.as_ref())?;
-        let retain = shared.as_ref().is_none_or(AccountFence::retains_session);
-        self.auth_tree
-            .ibuaa
-            .bind_ticket_key(account_id, key.filter(|_| retain));
-        Ok(())
-    }
-
     /// 声明当前客户端的交互入口（GUI 或 CLI），用于 i 北航设备名区分。
     pub fn set_ibuaa_surface(&self, surface: crate::app_service::Surface) {
         self.auth_tree.ibuaa.set_surface(surface);
@@ -79,7 +59,7 @@ impl UbaaClient {
             .map_err(crate::error::UbaaError::for_facade)
     }
 
-    /// 为确定性测试启用 i 北航，沿用会话存储的配置目录。
+    /// 为确定性测试启用 i 北航，共享当前会话协调器。
     #[cfg(feature = "test-support")]
     #[doc(hidden)]
     #[must_use]
@@ -89,7 +69,7 @@ impl UbaaClient {
     ) -> Self {
         let ibuaa = Arc::new(crate::auth::ibuaa::IbuaaCoordinator::new(
             Arc::new(transport),
-            &self.sessions.config_directory(),
+            self.sessions.clone(),
         ));
         self.auth_tree = Arc::new(crate::auth::tree::AuthTree::new(
             Arc::clone(&self.events),

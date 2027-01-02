@@ -78,21 +78,17 @@ fn client(
 ) -> (ClientRuntime, Arc<Mutex<Vec<HttpRequest>>>) {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let root = ubaa_test_support::test_temp_dir("session").unwrap();
-    let store = crate::session::FileSessionStore::new(&root).unwrap();
+    let store = crate::session::EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&{
+        .save_routes(&{
             let slot = crate::session::RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: 1000,
                 last_activity: 1001,
             };
             match mode {
-                ConnectionMode::Direct => {
-                    crate::session::DualSessionSnapshot::new(Some(slot), None)
-                }
-                ConnectionMode::WebVpn => {
-                    crate::session::DualSessionSnapshot::new(None, Some(slot))
-                }
+                ConnectionMode::Direct => crate::session::RouteSessions::new(Some(slot), None),
+                ConnectionMode::WebVpn => crate::session::RouteSessions::new(None, Some(slot)),
             }
         })
         .unwrap();

@@ -248,7 +248,7 @@ mod tests {
     use crate::domain::ConnectionMode;
     use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
     use crate::runtime::ClientRuntime;
-    use crate::session::FileSessionStore;
+    use crate::session::EncryptedFileSessionStore;
 
     use crate::facade::testing::FnTransport;
     fn duplicate_spoc_transport(page_calls: Arc<AtomicUsize>) -> impl HttpTransport + Clone {
@@ -296,12 +296,12 @@ mod tests {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&root).unwrap();
-        let store = FileSessionStore::new(&root).unwrap();
-        let current = store.load_dual_versioned().unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
+        let current = store.versioned_routes().unwrap();
         let _ = store
-            .compare_exchange_dual(
+            .replace_routes(
                 current.revision,
-                Some(&crate::session::DualSessionSnapshot::new(
+                Some(&crate::session::RouteSessions::new(
                     Some(crate::session::RouteSessionSnapshot {
                         cookies: Vec::new(),
                         authenticated_at: 1000,

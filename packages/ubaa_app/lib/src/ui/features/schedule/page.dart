@@ -24,6 +24,7 @@ class SchedulePage extends StatefulWidget {
     this.visible = true,
     this.initialTerm,
     this.initialWeek,
+    this.initialForceRefresh = false,
     this.loadTerms,
     this.loadWeeks,
     this.imports = const <String, ScheduleImportState>{},
@@ -39,6 +40,7 @@ class SchedulePage extends StatefulWidget {
   final bool visible;
   final String? initialTerm;
   final int? initialWeek;
+  final bool initialForceRefresh;
   final Future<ReadResult<List<Term>>> Function(bool forceRefresh)? loadTerms;
   final Future<ReadResult<List<Week>>> Function(String term, bool forceRefresh)?
   loadWeeks;
@@ -67,6 +69,13 @@ class _SchedulePageState extends State<SchedulePage> {
   UiError? _resolveError;
   int _resolveSerial = 0;
   int _termCheck = 0;
+  late bool _pendingInitialForceRefresh = widget.initialForceRefresh;
+
+  bool _consumeInitialForceRefresh() {
+    if (!_pendingInitialForceRefresh) return false;
+    _pendingInitialForceRefresh = false;
+    return true;
+  }
 
   @override
   void initState() {
@@ -272,7 +281,13 @@ class _SchedulePageState extends State<SchedulePage> {
       final term = _term!;
       final week = _week!;
       _bindWeekSlot(term, week);
-      unawaited(_ensureWeekLoaded(term, week, forceRefresh: false));
+      unawaited(
+        _ensureWeekLoaded(
+          term,
+          week,
+          forceRefresh: _consumeInitialForceRefresh(),
+        ),
+      );
       unawaited(_loadWeeksMetadata(term, serial));
       unawaited(_hydrateTermTitles());
       return;
@@ -455,7 +470,11 @@ class _SchedulePageState extends State<SchedulePage> {
         });
         _bindWeekSlot(term, current.serialNumber);
         unawaited(
-          _ensureWeekLoaded(term, current.serialNumber, forceRefresh: false),
+          _ensureWeekLoaded(
+            term,
+            current.serialNumber,
+            forceRefresh: _consumeInitialForceRefresh(),
+          ),
         );
         return;
       }
@@ -489,7 +508,11 @@ class _SchedulePageState extends State<SchedulePage> {
       });
       _bindWeekSlot(term, current.serialNumber);
       unawaited(
-        _ensureWeekLoaded(term, current.serialNumber, forceRefresh: false),
+        _ensureWeekLoaded(
+          term,
+          current.serialNumber,
+          forceRefresh: _consumeInitialForceRefresh(),
+        ),
       );
     } on Object catch (error) {
       if (!mounted || serial != _resolveSerial) return;
@@ -525,6 +548,7 @@ class _SchedulePageState extends State<SchedulePage> {
         CoreSlotId.scheduleWeek,
         userInitiated: forceRefresh,
         forceRefresh: forceRefresh,
+        supersedeInFlight: forceRefresh,
       );
       return;
     }
@@ -538,6 +562,7 @@ class _SchedulePageState extends State<SchedulePage> {
       key,
       userInitiated: forceRefresh,
       forceRefresh: forceRefresh,
+      supersedeInFlight: forceRefresh,
     );
   }
 

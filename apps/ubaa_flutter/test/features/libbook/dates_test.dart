@@ -377,7 +377,6 @@ Future<_SeatSchedule> _open(
         trace: backend.trace,
         transform: backend.transform,
       ),
-      credentialVault: MemoryCredentialVault(),
       localAccountStore: MemoryLocalAccountStore(
         initialAccount: const LocalAccount(
           id: 'synthetic',

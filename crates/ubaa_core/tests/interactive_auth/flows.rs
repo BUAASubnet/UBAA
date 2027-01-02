@@ -523,8 +523,8 @@ fn captcha_failure_never_claims_invalid_credentials_or_leaks_material() {
             "synthetic-password",
         ] {
             assert!(!formatted.contains(value));
-            if let Ok(session) = std::fs::read_to_string(fixture.root.join("session.json")) {
-                assert!(!session.contains(value));
+            if let Ok(session) = std::fs::read(fixture.root.join("session.enc")) {
+                assert!(!String::from_utf8_lossy(&session).contains(value));
             }
         }
         assert_eq!(

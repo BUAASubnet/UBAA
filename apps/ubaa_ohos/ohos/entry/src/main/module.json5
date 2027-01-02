@@ -37,6 +37,12 @@
     ],
     "extensionAbilities": [
       {
+        "name": "BackgroundPollWorkAbility",
+        "srcEntry": "./ets/notifications/BackgroundPollWorkAbility.ets",
+        "type": "workScheduler",
+        "exported": false
+      },
+      {
         "name": "HomeCardFormAbility",
         "srcEntry": "./ets/homecard/HomeCardFormAbility.ets",
         "description": "$string:home_card_desc",

@@ -250,9 +250,19 @@ async fn merged_query_keeps_raw_status_overlay_route_and_cache_failure_separate(
             .len(),
         3
     );
-    cache.local_cache().unwrap().unwrap().deactivate().unwrap();
-    let fallback = h.query(q(), Some(bound.clone()), direct).await.unwrap();
-    assert_eq!(fallback.school_cache_failure, Some(CacheError::Inactive));
+    let local = cache.local_cache().unwrap().unwrap();
+    local.deactivate().unwrap();
+    assert_eq!(
+        h.query(q(), Some(bound.clone()), direct)
+            .await
+            .unwrap_err()
+            .failure,
+        CacheError::Inactive
+    );
+    local.activate().unwrap();
+    local.close().unwrap();
+    let fallback = h.query(q(), Some(bound), direct).await.unwrap();
+    assert_eq!(fallback.school_cache_failure, Some(CacheError::Superseded));
     assert_eq!(fallback.entries.len(), 3);
     cache.dispose().await.unwrap();
     drop(h);
@@ -365,7 +375,7 @@ fn school_client(root: &std::path::Path) -> crate::api::client::BridgeClient {
     let mut repository = core::OfflineRepository::open(
         root,
         ACCOUNT,
-        core::CacheKey::new([3; 32]),
+        &core::AccountKey::from_bytes([3; 32]),
         core::CacheLimits::default(),
     )
     .unwrap();
@@ -562,5 +572,169 @@ async fn export_deadlines_as_events_emits_vevent_instead_of_vtodo() {
 
     cache.dispose().await.unwrap();
     drop(h);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+fn seed_reminder_cache(root: &std::path::Path) {
+    let mut repository = core::OfflineRepository::open(
+        root,
+        ACCOUNT,
+        &core::AccountKey::from_bytes([3; 32]),
+        core::CacheLimits::default(),
+    )
+    .unwrap();
+    for (query, payload) in [
+        (
+            core::CacheQuery::HangzhouCgyyOrders,
+            core::CachePayload::HangzhouCgyyOrders(vec![core::CachedCgyyOrder {
+                id: 701,
+                venue_site_id: Some(12),
+                reservation_date: Some("2026-03-25".into()),
+                reservation_date_detail: None,
+                venue_space_name: Some("研讨室 201".into()),
+                campus_name: Some("杭州国际校园".into()),
+                venue_name: Some("书院".into()),
+                site_name: Some("主楼".into()),
+                reservation_start_date: Some("2026-03-25 14:00:00".into()),
+                reservation_end_date: Some("2026-03-25 15:00:00".into()),
+                order_status: Some(1),
+                check_status: Some(0),
+                theme: Some("项目讨论".into()),
+                purpose_type_name: None,
+                joiner_num: None,
+            }]),
+        ),
+        (
+            core::CacheQuery::LibBookBookings { page: 1, limit: 20 },
+            core::CachePayload::LibBookBookings(core::LibBookBookingsPage {
+                complete: true,
+                bookings: vec![core::LibBookBooking {
+                    id: "seat-88".into(),
+                    name_merge: "图书馆三层".into(),
+                    area_name: "南区".into(),
+                    seat_no: "A01".into(),
+                    day: "2026-03-25".into(),
+                    begin_time: "16:00".into(),
+                    end_time: "18:00".into(),
+                    status: Some(1),
+                    status_name: "已预约".into(),
+                    ..Default::default()
+                }],
+                page: 1,
+                limit: 20,
+                total: 1,
+            }),
+        ),
+        (
+            core::CacheQuery::LibraryLoans,
+            core::CachePayload::LibraryLoans(core::LibraryLoans {
+                entries: vec![core::LibraryLoan {
+                    id: "loan-99".into(),
+                    title: "操作系统导论".into(),
+                    author: None,
+                    location: Some("沙河馆".into()),
+                    loan_date: None,
+                    due_date: Some("2026-03-25".into()),
+                    renew_times: None,
+                    can_renew_times: None,
+                    status: core::LibraryLoanStatus::Normal,
+                }],
+                total: 1,
+            }),
+        ),
+    ] {
+        let fence = repository.begin_fence().unwrap();
+        let _ = repository
+            .commit_with_fence(
+                &fence,
+                &core::CacheScope {
+                    route: core::ConnectionMode::Direct,
+                    query,
+                },
+                payload,
+                ubaa_core::facade::CacheObservation {
+                    source_at: 1_774_324_800,
+                    attempted_at: 1_774_324_800,
+                },
+                ubaa_core::facade::CacheWriteMode::ReplaceComplete,
+            )
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn project_local_reminders_projects_local_seat_loan_and_hangzhou_cgyy() {
+    use crate::api::agenda::school::BridgeReminderTargetKind;
+    use crate::api::mirrors::{CampusArea, ReminderChannel, ReminderSource};
+
+    let (root, h) = open().await;
+    h.create(draft(), now()).await.unwrap();
+    seed_reminder_cache(&root);
+
+    let (client, _) = crate::api::client::BridgeClient::open_account(
+        root.to_string_lossy().into_owned(),
+        ACCOUNT.into(),
+        "synthetic".into(),
+        vec![3; 32],
+    )
+    .unwrap();
+    let reminders = client
+        .project_local_reminders(&h, q(), Some(ConnectionMode::Direct))
+        .await
+        .unwrap();
+    assert!(reminders.iter().any(|r| {
+        r.source == ReminderSource::Custom
+            && r.channel == ReminderChannel::AgendaDdl
+            && r.target_kind == BridgeReminderTargetKind::Local
+            && r.local_item_id.is_some()
+    }));
+    assert!(reminders.iter().any(|r| {
+        r.source == ReminderSource::HangzhouCgyy
+            && r.target_kind == BridgeReminderTargetKind::School
+            && r.school_navigation
+                .as_ref()
+                .is_some_and(|n| n.order_id == Some(701) && n.campus == Some(CampusArea::Hangzhou))
+    }));
+    assert!(reminders.iter().any(|r| {
+        r.source == ReminderSource::LibBookBookings
+            && r.target_kind == BridgeReminderTargetKind::Seat
+            && r.seat_booking_id.as_deref() == Some("seat-88")
+    }));
+    assert!(reminders.iter().any(|r| {
+        r.source == ReminderSource::LibraryLoans
+            && r.target_kind == BridgeReminderTargetKind::Loan
+            && r.loan_id.as_deref() == Some("loan-99")
+    }));
+
+    // Verify cached reads for hangzhou_cgyy_orders, libbook_bookings, and library_loans.
+    let hz = client
+        .cgyy_orders(
+            CampusArea::Hangzhou,
+            0,
+            20,
+            crate::api::read::BridgeReadMode::Cached,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(hz.0.content.len(), 1);
+    assert_eq!(hz.0.content[0].id, 701);
+    let bookings = client
+        .libbook_bookings(1, 20, crate::api::read::BridgeReadMode::Cached)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(bookings.0.bookings.len(), 1);
+    assert_eq!(bookings.0.bookings[0].id, "seat-88");
+    let loans = client
+        .library_loans(crate::api::read::BridgeReadMode::Cached)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(loans.0.entries.len(), 1);
+    assert_eq!(loans.0.entries[0].id, "loan-99");
+
+    client.dispose().await.unwrap();
+    h.close().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }

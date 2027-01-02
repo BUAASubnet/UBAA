@@ -11,7 +11,6 @@ use crate::error::{Result, UbaaError};
 use crate::internal::route_state::{CredentialState, RouteFeatureState};
 use crate::ports::HttpTransport;
 use crate::ports::diagnostics::{ConfirmedOwner, RawDiagnostics};
-use crate::session::business_cache::BusinessSessionCache;
 use crate::session::{CoordinatedRouteSessionStore, RouteSessionSnapshot};
 use crate::transport::{CancellationToken, TransportHub};
 
@@ -46,7 +45,8 @@ pub(crate) struct RouteSessionState {
     pub(crate) transport_hub: Arc<TransportHub>,
     pub(crate) diagnostics: RawDiagnostics,
     pub(crate) diagnostic_owner: RwLock<Option<ConfirmedOwner>>,
-    pub(crate) app_service: RwLock<Option<Arc<crate::app_service::AppService>>>,
+    pub(crate) runtime_mode: crate::facade::RuntimeMode,
+    pub(crate) app_service: RwLock<Option<crate::facade::app_service::ClientAppService>>,
     pub(crate) store: CoordinatedRouteSessionStore,
     pub(crate) meta: RwLock<SessionMeta>,
     pub(crate) session_revision: AtomicU64,
@@ -55,12 +55,9 @@ pub(crate) struct RouteSessionState {
     pub(crate) campus_preference: Arc<Mutex<CampusPreference>>,
     pub(crate) msa: RwLock<Arc<CredentialState<Arc<crate::domain::SecretValue>>>>,
     pub(crate) judge_selected_course: RwLock<Option<(u64, String)>>,
-    pub(crate) business_sessions: RwLock<Option<Arc<BusinessSessionCache>>>,
     pub(crate) account_fence: Arc<RwLock<Option<crate::facade::AccountFence>>>,
     pub(crate) consumer_closed: RwLock<CancellationToken>,
     pub(crate) clock: RwLock<Arc<dyn Fn() -> SystemTime + Send + Sync>>,
-    #[cfg(test)]
-    pub(crate) before_login_revocation: Mutex<Option<Box<dyn FnOnce() + Send + Sync>>>,
     pub(crate) campus_network_write_observer: RwLock<Option<Arc<std::sync::atomic::AtomicU16>>>,
 }
 
@@ -94,6 +91,7 @@ impl RouteSessionState {
             diagnostics: RawDiagnostics::default(),
             diagnostic_owner: RwLock::new(None),
             app_service: RwLock::new(None),
+            runtime_mode: crate::facade::RuntimeMode::Foreground,
             store,
             meta: RwLock::new(SessionMeta {
                 authenticated_at,
@@ -111,12 +109,9 @@ impl RouteSessionState {
             campus_preference: Arc::default(),
             msa: RwLock::new(Arc::default()),
             judge_selected_course: RwLock::new(None),
-            business_sessions: RwLock::new(None),
             account_fence: Arc::default(),
             consumer_closed: RwLock::new(CancellationToken::new()),
             clock: RwLock::new(clock),
-            #[cfg(test)]
-            before_login_revocation: Mutex::new(None),
             campus_network_write_observer: RwLock::new(None),
         })
     }
@@ -183,14 +178,7 @@ impl RouteSessionState {
         if trimmed.is_empty() || !self.has_local_session() {
             return;
         }
-        let cache = self
-            .business_sessions
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let Some(cache) = cache else {
-            return;
-        };
+        let cache = &self.store.coordinator;
         let Ok(now) = super::now_seconds_at(self.now()) else {
             return;
         };
@@ -279,6 +267,28 @@ impl RouteSessionState {
 
     pub(crate) fn clear_memory(&self) {
         self.clear_session(false);
+    }
+
+    pub(crate) fn rehydrate_from_store(&self) -> Result<()> {
+        let (session_revision, snapshot) = self.store.load_versioned()?;
+        if let Some(snapshot) = snapshot {
+            let loaded_cookies: Vec<_> = snapshot
+                .cookies
+                .iter()
+                .filter(|cookie| !super::main_session::is_non_persistable_business_cookie(cookie))
+                .cloned()
+                .collect();
+            self.transport_hub.replace_jar(self.mode, loaded_cookies);
+            let mut meta = self
+                .meta
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            meta.authenticated_at = Some(snapshot.authenticated_at);
+            meta.last_activity = Some(snapshot.last_activity);
+            meta.persisted_authentication = Some(Arc::new(snapshot));
+        }
+        self.set_session_revision(session_revision);
+        Ok(())
     }
 
     pub(super) fn clear_session(&self, expired: bool) {

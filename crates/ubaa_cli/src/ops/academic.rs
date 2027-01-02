@@ -5,10 +5,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 use ubaa_core::facade::{
-    CachedGradeScoreBaseline, CachedGradeScoreEntry, ClassroomQuery, ConnectionMode,
-    ExamArrangement, GradeBaselineDegree, GradeData, GradeOverview, GradeStatistics,
-    RecoveryTarget, Term, TodayClass, UndergraduateGradeStatistics, Week, WeeklySchedule,
-    combine_graduate_statistics, combine_undergraduate_statistics, summarize_undergraduate_grades,
+    ClassroomQuery, ConnectionMode, ExamArrangement, GradeBaselineDegree, GradeData, GradeOverview,
+    GradeScoreBaseline, GradeScoreEntry, GradeStatistics, RecoveryTarget, Term, TodayClass,
+    UndergraduateGradeStatistics, Week, WeeklySchedule, combine_graduate_statistics,
+    combine_undergraduate_statistics, summarize_undergraduate_grades,
 };
 
 type Context = Arc<OperationContext>;
@@ -274,8 +274,8 @@ struct Baseline {
     scores: Vec<ScoreEntry>,
 }
 
-impl From<CachedGradeScoreBaseline> for Baseline {
-    fn from(value: CachedGradeScoreBaseline) -> Self {
+impl From<GradeScoreBaseline> for Baseline {
+    fn from(value: GradeScoreBaseline) -> Self {
         Self {
             term_code: value.term_code,
             term_name: value.term_name,
@@ -293,7 +293,7 @@ impl From<CachedGradeScoreBaseline> for Baseline {
     }
 }
 
-impl From<Baseline> for CachedGradeScoreBaseline {
+impl From<Baseline> for GradeScoreBaseline {
     fn from(value: Baseline) -> Self {
         Self {
             term_code: value.term_code,
@@ -301,7 +301,7 @@ impl From<Baseline> for CachedGradeScoreBaseline {
             scores: value
                 .scores
                 .into_iter()
-                .map(|row| CachedGradeScoreEntry {
+                .map(|row| GradeScoreEntry {
                     key: row.key,
                     course_name: row.course_name,
                     course_code: row.course_code,
@@ -334,10 +334,10 @@ async fn baseline_get(ctx: Context, input: BaselineGet) -> Output<Option<Baselin
 
 async fn baseline_update(ctx: Context, input: BaselineUpdate) -> Output<Option<Baseline>> {
     let bound = ctx.bind_online(Binding::Write).await?;
-    let previous =
-        bound
-            .client
-            .update_grade_score_baseline(input.route, input.latest.into(), input.degree)?;
+    let latest: GradeScoreBaseline = input.latest.into();
+    let previous = bound
+        .client
+        .update_grade_score_baseline(input.route, &latest, input.degree)?;
     Ok(OpSuccess::new(previous.map(Into::into)))
 }
 

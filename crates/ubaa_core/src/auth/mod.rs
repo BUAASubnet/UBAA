@@ -104,6 +104,7 @@ impl LoginState {
 #[derive(Default)]
 pub(crate) struct AuthWorkflow {
     state: LoginState,
+    skip_ocr: bool,
     pub(crate) manual_captcha: Option<automatic::PendingManualCaptcha>,
     #[cfg(feature = "test-support")]
     pub(crate) captcha_recognizer: Option<std::sync::Arc<CaptchaRecognizer>>,
@@ -187,6 +188,7 @@ impl AuthWorkflow {
         runtime.check_authentication_scope()?;
         let result = self.login_once_outcome(runtime, input.clone()).await;
         if runtime.mode() == ConnectionMode::WebVpn
+            && runtime.shared.runtime_mode != crate::facade::RuntimeMode::BackgroundIsolated
             && result.as_ref().is_err_and(should_retry_webvpn_login)
         {
             runtime.check_authentication_scope()?;

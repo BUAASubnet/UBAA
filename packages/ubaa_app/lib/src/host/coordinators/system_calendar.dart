@@ -10,23 +10,26 @@ final class SystemCalendarSyncCoordinator {
   SystemCalendarSyncCoordinator({
     required AppSession session,
     required SystemCalendarGateway? gateway,
-    required SystemCalendarSyncStore store,
     required ValueListenable<AgendaLiveState> agendaLiveState,
     required ValueListenable<({String? owner, YgdkReminderSettings settings})>
     reminder,
+    ValueListenable<SystemCalendarReminderPolicy>? reminderPolicy,
+    DevicePreferences? preferences,
     required bool Function() isDisposed,
     Duration debounce = const Duration(seconds: 2),
   }) : _session = session,
        _auth = session.current,
        _gateway = gateway,
-       _store = store,
        _agendaLiveState = agendaLiveState,
        _reminder = reminder,
+       _reminderPolicy = reminderPolicy,
+       _preferences = preferences,
        _isDisposed = isDisposed,
        _debounce = debounce,
        _sources = Listenable.merge([
          agendaLiveState,
          reminder,
+         ?reminderPolicy,
          session.accountScope,
          session.store.scheduleTerms,
          session.store.scheduleWeeks,
@@ -44,10 +47,11 @@ final class SystemCalendarSyncCoordinator {
   final AppSession _session;
   final AuthenticatedSession _auth;
   final SystemCalendarGateway? _gateway;
-  final SystemCalendarSyncStore _store;
   final ValueListenable<AgendaLiveState> _agendaLiveState;
   final ValueListenable<({String? owner, YgdkReminderSettings settings})>
   _reminder;
+  final ValueListenable<SystemCalendarReminderPolicy>? _reminderPolicy;
+  final DevicePreferences? _preferences;
   final bool Function() _isDisposed;
   final Duration _debounce;
   final Listenable _sources;
@@ -64,6 +68,8 @@ final class SystemCalendarSyncCoordinator {
   int _generation = 0;
 
   bool get _active => !_disposed && !_isDisposed() && _auth.isActive;
+
+  ValueListenable<SystemCalendarSyncState> get stateListenable => _state;
 
   SystemCalendarSyncAccess? get access => _gateway == null
       ? null
@@ -94,7 +100,7 @@ final class SystemCalendarSyncCoordinator {
     final token = _generation;
     SystemCalendarSyncSettings settings;
     try {
-      settings = await _store.read(_auth.accountKey);
+      settings = await _auth.accounts.readCalendar();
     } on Object {
       settings = const SystemCalendarSyncSettings();
     }
@@ -163,9 +169,13 @@ final class SystemCalendarSyncCoordinator {
         clearError: true,
       );
       try {
-        await SystemCalendarSyncEngine(
-          gateway,
-        ).clearManagedCalendars(preferredId: previous.calendarId);
+        final owner = await _preferences?.readCalendarOwnerAccountId();
+        if (owner == null || owner == _auth.account.id) {
+          await SystemCalendarSyncEngine(
+            gateway,
+            preferences: _preferences,
+          ).clearManagedCalendars(preferredId: previous.calendarId);
+        }
       } on Object catch (error, stack) {
         if (_active) {
           _auth.diagnostics.capture(
@@ -297,7 +307,7 @@ final class SystemCalendarSyncCoordinator {
   Future<void> _persistSettings(SystemCalendarSyncSettings settings) async {
     if (_auth.accountKey.isEmpty) return;
     try {
-      await _store.write(_auth.accountKey, settings);
+      await _auth.accounts.writeCalendar(settings);
     } on Object catch (error, stack) {
       if (_active) {
         _auth.diagnostics.capture(
@@ -377,13 +387,20 @@ final class SystemCalendarSyncCoordinator {
       final syncWatch = Stopwatch()..start();
       final SystemCalendarSyncReport report;
       try {
-        report = await SystemCalendarSyncEngine(gateway).sync(
-          data: data,
-          settings: settings,
-          windowStart: window.from,
-          windowEnd: window.to,
-          isCurrent: () => _active && token == _generation,
-        );
+        report =
+            await SystemCalendarSyncEngine(
+              gateway,
+              preferences: _preferences,
+            ).sync(
+              data: data,
+              settings: settings,
+              windowStart: window.from,
+              windowEnd: window.to,
+              isCurrent: () => _active && token == _generation,
+              accountId: _auth.account.id,
+              reminderPolicy:
+                  _reminderPolicy?.value ?? SystemCalendarReminderPolicy.none,
+            );
       } on Object catch (error, stack) {
         if (_active && token == _generation) {
           _auth.store.telemetry?.write(

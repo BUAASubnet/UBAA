@@ -19,11 +19,7 @@ void main() {
     );
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
-    final watch = HostGradeScoreWatch(
-      session: session,
-      store: MemoryGradeScoreStore(),
-      onChanged: () {},
-    );
+    final watch = HostGradeScoreWatch(session: session, onChanged: () {});
     addTearDown(watch.dispose);
     client.remoteCoreData[CoreSlotId.scheduleTerms] =
         const ReadResult<List<Term>>(data: <Term>[]);
@@ -71,11 +67,17 @@ void main() {
     client.remoteDynamicData[key] = scores('80');
     await watch.check(forceRefresh: true);
     expect(client.fetchedDynamicSlots, [key]);
-    expect(client.gradeScoreBaselines, isNotEmpty);
-    expect(client.baselineDegrees, [
-      StudentKind.graduate,
-      StudentKind.graduate,
-    ]);
+    expect(client.gradeChecks, ['term', 'other']);
+    for (final term in ['term', 'other']) {
+      client.gradeNotices[term] = GradeScoreNotice(
+        termCode: term,
+        termName: term,
+        route: ConnectionMode.direct,
+        changes: const [
+          ChangedGradeScore(courseName: '合成课程', oldScore: '80', newScore: '90'),
+        ],
+      );
+    }
     client.remoteDynamicData[key] = scores('90');
     await watch.check();
     expect(client.fetchedDynamicSlots, [key]);
@@ -146,7 +148,6 @@ void main() {
     );
     final watch = HostGradeScoreWatch(
       session: session,
-      store: MemoryGradeScoreStore(),
       autoCheckAllowed: () => true,
       onChanged: () {},
     );
@@ -194,20 +195,130 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(client.fetchedDynamicSlots, [key, key, key]);
   });
+
+  test('启动、前台恢复与打开成绩前消费后台成绩事件并入前台基线，零双通知零丢红点', () async {
+    final client = _GraduateClient();
+    final accounts = MemoryLocalAccountStore(
+      initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+    );
+    final session = AppSession(
+      configDir: '/tmp/ubaa-bg-grade-merge',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+
+    // 1. 无 notif_key.<id> 时不调用 consumeBackgroundGradeEvents。
+    var changedCount = 0;
+    final watchNoKey = HostGradeScoreWatch(
+      session: session,
+      onChanged: () => changedCount++,
+    );
+    addTearDown(watchNoKey.dispose);
+    await Future<void>.delayed(Duration.zero);
+    expect(client.consumedBackgroundGradeEventCalls, isEmpty);
+    expect(watchNoKey.notice, isNull);
+
+    // 2. 存在 notif_key.<id> 且后台已发现新成绩 -> 启动即消费并呈现红点，后续在线检查不重复提醒。
+    await accounts.secrets.readOrCreateNotificationKeyBase64();
+    const bgNotice = GradeScoreNotice(
+      termCode: '2026-2027-1',
+      termName: '2026秋',
+      route: ConnectionMode.direct,
+      changes: [
+        ChangedGradeScore(courseName: '分布式系统', oldScore: null, newScore: '96'),
+      ],
+    );
+    client.pendingBackgroundGradeEvents.add(bgNotice);
+    final grantRevBefore = session.current.backgroundGrantRevision.value;
+
+    final watch = HostGradeScoreWatch(
+      session: session,
+      onChanged: () => changedCount++,
+    );
+    addTearDown(watch.dispose);
+    await watch.consumeBackgroundEvents();
+    expect(client.consumedBackgroundGradeEventCalls, hasLength(1));
+    expect(
+      client.consumedBackgroundGradeEventCalls.single.configDir,
+      '/tmp/ubaa-bg-grade-merge',
+    );
+    expect(client.consumedBackgroundGradeEventCalls.single.accountId, 'id');
+    expect(client.consumedBackgroundGradeEventCalls.single.keyLength, 32);
+    expect(watch.notice?.termCode, '2026-2027-1');
+    expect(watch.notice?.changes.single.newScore, '96');
+    expect(changedCount, greaterThan(0));
+    expect(
+      session.current.backgroundGrantRevision.value,
+      greaterThan(grantRevBefore),
+    );
+
+    // 再次在线 check()：因后台事件已合并入前台基线（gradeNotices 为空），不产生双通知。
+    const stats = GradeStatistics(gpaCredits: 1, averageCredits: 1);
+    client.remoteDynamicData[const GradesOverviewKey()] =
+        ReadResult<GradeOverview>(
+          evidence: DataEvidence(
+            accountId: 'id',
+            origin: DataOrigin.online,
+            fetchedAt: DateTime.utc(2026, 12, 8),
+            complete: true,
+            savedForOffline: true,
+          ),
+          resolvedRoute: ConnectionMode.direct,
+          data: const GradeOverview(
+            graduate: true,
+            grades: [
+              Grade(
+                termCode: '2026-2027-1',
+                courseName: '分布式系统',
+                courseCode: 'CS501',
+                score: '96',
+              ),
+            ],
+            terms: [
+              GradeTermStatistics(
+                termCode: '2026-2027-1',
+                termName: '2026秋',
+                statistics: stats,
+              ),
+            ],
+            statistics: stats,
+          ),
+        );
+    final grantRevBeforeOnline = session.current.backgroundGrantRevision.value;
+    await watch.check(forceRefresh: true);
+    // 前台基线写入后递增 backgroundGrantRevision 触发 seed_grade_baselines 同步。
+    expect(
+      session.current.backgroundGrantRevision.value,
+      greaterThan(grantRevBeforeOnline),
+    );
+    // 消费唯一一次红点后为空，无双通知。
+    watch.consumeNotice();
+    expect(watch.notice, isNull);
+
+    // 3. 恢复前台时再次消费新到达的后台事件。
+    client.pendingBackgroundGradeEvents.add(
+      const GradeScoreNotice(
+        termCode: '2026-2027-1',
+        termName: '2026秋',
+        route: ConnectionMode.webVpn,
+        changes: [
+          ChangedGradeScore(
+            courseName: '计算机体系结构',
+            oldScore: null,
+            newScore: '92',
+          ),
+        ],
+      ),
+    );
+    watch.onForegroundResumed();
+    await watch.consumeBackgroundEvents();
+    expect(watch.notice?.changes.single.courseName, '计算机体系结构');
+  });
 }
 
 class _GraduateClient extends FakeBridgeSessionClient {
-  final baselineDegrees = <StudentKind?>[];
-
-  @override
-  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
-    required GradeScoreBaseline latest,
-    StudentKind? degree,
-  }) {
-    baselineDegrees.add(degree);
-    return super.updateGradeScoreBaseline(latest: latest, degree: degree);
-  }
-
   @override
   Future<AccountScope> accountScope() async => const AccountScope(
     academic: StudentKind.graduate,

@@ -78,7 +78,12 @@ pub(crate) fn project_with_diagnostics(
                 }
                 ("cgyy", CacheQuery::CgyyOrders { .. }, CachePayload::CgyyOrders(v)) => {
                     for v in &v.content {
-                        add(super::school::cgyy(v, now));
+                        add(super::school::cgyy(v, now, false));
+                    }
+                }
+                ("cgyy", _, CachePayload::HangzhouCgyyOrders(orders)) => {
+                    for order in orders {
+                        add(super::school::cgyy(order, now, true));
                     }
                 }
                 ("signin", CacheQuery::SigninToday { date }, CachePayload::SigninToday(v)) => {
@@ -218,7 +223,7 @@ pub(crate) fn parse_date(raw: &str) -> Option<NaiveDate> {
     let date = NaiveDate::parse_from_str(raw, "%Y-%m-%d").ok()?;
     (date.format("%Y-%m-%d").to_string() == raw).then_some(date)
 }
-pub(super) fn parse_time(raw: Option<&str>, today: Option<NaiveDate>) -> Option<AgendaTime> {
+pub(crate) fn parse_time(raw: Option<&str>, today: Option<NaiveDate>) -> Option<AgendaTime> {
     static FULL: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r"^[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,9})?)?$",

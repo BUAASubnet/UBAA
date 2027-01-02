@@ -1,6 +1,5 @@
 use super::{
-    CacheError, CacheResult, FolderCursor, SyncDomain, SyncStore, Uuid, device, entries, params,
-    vault,
+    CacheError, CacheResult, FolderCursor, SyncDomain, UserDb, Uuid, device, entries, params, vault,
 };
 use crate::sync::{RemoteCursor, SyncKvEntry, SyncVersion};
 use SyncDomain::SecretsVault as SECRETS;
@@ -17,12 +16,12 @@ pub struct SecretsApplyToken {
     pub(crate) strays: u32,
     pub(crate) now: i64,
 }
-impl SyncStore {
+impl UserDb {
     /// # Errors
     /// 本机秘密版本、设备或保险库发生变化时拒绝过期确认。
     pub fn confirm_secrets_applied(&self, token: SecretsApplyToken) -> CacheResult<()> {
         self.access(true, true, |tx| {
-            let current = entries::list(tx, SECRETS)?;
+            let current = entries::list(self, tx, SECRETS)?;
             let versions_match = current
                 .iter()
                 .map(|e| (&e.key, e.version))
@@ -35,7 +34,7 @@ impl SyncStore {
             }
             for (key, present, version) in token.changes {
                 let marker = present.then_some(&serde_json::Value::Bool(true));
-                entries::put(tx, SECRETS, &key, marker, version, false)?;
+                entries::put(self, tx, SECRETS, &key, marker, version, false)?;
             }
             let name = SECRETS.slug();
             if !token.retain_own {

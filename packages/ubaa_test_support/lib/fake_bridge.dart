@@ -9,6 +9,7 @@ import 'demo_classroom.dart';
 
 BootstrapData sampleBootstrapData({
   String accountId = 'fixture-user',
+  Map<String, String> initialPrefs = const {},
   String? displayName = '测试同学',
   int mutationSeq = 1,
   int accountEpoch = 1,
@@ -30,6 +31,7 @@ BootstrapData sampleBootstrapData({
     scopeDate: scopeDate,
   );
   return BootstrapData(
+    initialPrefs: initialPrefs,
     todaySchedule: ReadResult<BridgeTodaySchedule>(
       data: BridgeTodaySchedule(classes: todayClasses, date: scopeDate),
       evidence: evidence,
@@ -47,72 +49,6 @@ BootstrapData sampleBootstrapData({
     accountEpoch: accountEpoch,
     fetchedAt: ts,
   );
-}
-
-final class MemoryLocalAccountStore implements LocalAccountStore {
-  MemoryLocalAccountStore({
-    LocalAccount? initialAccount,
-    bool canRestore = true,
-    int generation = 1,
-  }) : _account = initialAccount,
-       _canRestore = initialAccount != null && canRestore,
-       _generation = generation;
-
-  LocalAccount? _account;
-  bool _canRestore;
-  int _generation;
-  Object? readError;
-  Object? cacheKeyError;
-
-  final List<String> removedAccountIds = <String>[];
-
-  @override
-  Future<LocalAccountState?> read() async {
-    if (readError != null) throw readError!;
-    return LocalAccountState(
-      account: _account,
-      canRestore: _canRestore,
-      generation: _generation,
-    );
-  }
-
-  @override
-  Future<LocalAccountState> retain(
-    String username, {
-    required bool retainSession,
-  }) async {
-    final trimmed = username.trim();
-    _account = LocalAccount(id: 'id-$trimmed', username: trimmed);
-    _canRestore = retainSession;
-    _generation++;
-    return LocalAccountState(
-      account: _account,
-      canRestore: _canRestore,
-      generation: _generation,
-    );
-  }
-
-  @override
-  Future<Uint8List> cacheKey(LocalAccount account) async {
-    if (cacheKeyError != null) throw cacheKeyError!;
-    return Uint8List.fromList(List<int>.filled(32, account.username.length));
-  }
-
-  @override
-  Future<void> signOut() async {
-    _canRestore = false;
-    _generation++;
-  }
-
-  @override
-  Future<void> removeAccount(String accountId) async {
-    removedAccountIds.add(accountId);
-    if (_account?.id == accountId) {
-      _account = null;
-      _canRestore = false;
-      _generation++;
-    }
-  }
 }
 
 final class FakeSigninScanHandle implements SigninScanHandle {
@@ -166,6 +102,45 @@ final class FakeBridgeAdapter implements BridgeAdapter {
       <String, FakeBridgeSessionClient>{};
 
   @override
+  Future<BridgeSessionClient> openEphemeral({
+    required String configDir,
+    BridgeAppService? appService,
+  }) async {
+    final client =
+        await open(configDir: configDir, appService: appService)
+            as FakeBridgeSessionClient;
+    client.ephemeral = true;
+    return client;
+  }
+
+  @override
+  Future<void> clearAccountData({
+    required String configDir,
+    required String accountId,
+  }) async {
+    await onClearAccount?.call(accountId);
+    clearedAccounts.add(accountId);
+  }
+
+  @override
+  Future<void> revokeNotificationStorage({
+    required String configDir,
+    required String accountId,
+  }) async {
+    await onRevokeNotificationStorage?.call(configDir, accountId);
+    revokedNotificationAccounts.add((
+      configDir: configDir,
+      accountId: accountId,
+    ));
+  }
+
+  Future<void> Function(String id)? onClearAccount;
+  Future<void> Function(String configDir, String accountId)?
+  onRevokeNotificationStorage;
+  final clearedAccounts = <String>[];
+  final revokedNotificationAccounts =
+      <({String configDir, String accountId})>[];
+  @override
   Future<BridgeSessionClient> open({
     required String configDir,
     BridgeAppService? appService,
@@ -183,7 +158,7 @@ final class FakeBridgeAdapter implements BridgeAdapter {
     BridgeAppService? appService,
     required String accountId,
     required String expectedIdentity,
-    required List<int> cacheKey,
+    required List<int> accountKey,
   }) {
     if (openAccountError != null) throw openAccountError!;
     final client =
@@ -341,8 +316,9 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   Future<List<HomeTodo>?> Function(HomeTodoRequest request)? onProjectHomeTodos;
   final Map<String, List<String>> judgeOverridesByTerm =
       <String, List<String>>{};
-  final Map<String, GradeScoreBaseline> gradeScoreBaselines =
-      <String, GradeScoreBaseline>{};
+  bool ephemeral = false;
+  final gradeChecks = <String>[];
+  final gradeNotices = <String, GradeScoreNotice>{};
   BridgeCacheUsage? fakeCacheUsage;
   CampusAccountSnapshot cachedCampusAccount = const CampusAccountSnapshot();
   ReadResult<FinanceIncomes>? cachedFinance;
@@ -395,8 +371,15 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   Future<BootstrapData> activateAccount({
     required String accountId,
     required String expectedIdentity,
-    required List<int> cacheKey,
+    required List<int> accountKey,
   }) async {
+    return _activate(accountId, expectedIdentity);
+  }
+
+  Future<BootstrapData> _activate(
+    String accountId,
+    String expectedIdentity,
+  ) async {
     await activatePause?.pause();
     final snapshot =
         activateSnapshot ??
@@ -459,13 +442,8 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   }
 
   @override
-  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) async {}
-
-  @override
   Future<void> reauthenticateIbuaa(String username, String password) async {}
-
   bool _rawDiagnosticsEnabled = true;
-
   @override
   Future<String> exportRawDiagnostics() async => '{}';
 
@@ -1193,19 +1171,113 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       List<String>.unmodifiable(judgeOverridesByTerm[term] ?? const <String>[]);
 
   @override
-  Future<GradeScoreBaseline?> readGradeScoreBaseline({
-    required String term,
-    StudentKind? degree,
-  }) async => gradeScoreBaselines[term];
+  Future<GradeComparison> compareAndUpdateUndergraduateGradeBaseline({
+    required ConnectionMode route,
+    required String termCode,
+    required String termName,
+    required GradeData data,
+  }) async {
+    gradeChecks.add(termCode);
+    return GradeComparison(
+      baseline: GradeScoreBaseline(
+        termCode: termCode,
+        termName: termName,
+        scores: const [],
+      ),
+      notice: gradeNotices[termCode],
+    );
+  }
 
   @override
-  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
-    required GradeScoreBaseline latest,
-    StudentKind? degree,
+  Future<List<GradeComparison>> compareAndUpdateGraduateGradeBaselines({
+    required ConnectionMode route,
+    required GradeOverview data,
   }) async {
-    final prev = gradeScoreBaselines[latest.termCode];
-    gradeScoreBaselines[latest.termCode] = latest;
-    return prev;
+    gradeChecks.addAll(data.terms.map((t) => t.termCode));
+    return [
+      for (final term in data.terms)
+        GradeComparison(
+          baseline: GradeScoreBaseline(
+            termCode: term.termCode,
+            termName: term.termName,
+            scores: const [],
+          ),
+          notice: gradeNotices[term.termCode],
+        ),
+    ];
+  }
+
+  @override
+  Future<GradeComparison> compareAndUpdateGradeBaseline({
+    required ConnectionMode route,
+    required GradeScoreBaseline baseline,
+    required GradeBaselineDegree degree,
+  }) async => GradeComparison(
+    baseline: baseline,
+    notice: gradeNotices[baseline.termCode],
+  );
+
+  List<SeededGradeBaseline> gradeScoreBaselines = const [];
+  Object? gradeScoreBaselinesError;
+  List<GradeScoreNotice> pendingBackgroundGradeEvents = [];
+  Object? consumeBackgroundGradeEventsError;
+  final List<({String configDir, String accountId, int keyLength})>
+  consumedBackgroundGradeEventCalls = [];
+
+  @override
+  Future<List<SeededGradeBaseline>> listGradeScoreBaselines() async {
+    if (gradeScoreBaselinesError case final error?) {
+      throw error;
+    }
+    return List<SeededGradeBaseline>.of(gradeScoreBaselines);
+  }
+
+  @override
+  Future<List<GradeScoreNotice>> consumeBackgroundGradeEvents({
+    required String configDir,
+    required String accountId,
+    required List<int> notificationsDbKey,
+  }) async {
+    if (consumeBackgroundGradeEventsError case final error?) {
+      throw error;
+    }
+    consumedBackgroundGradeEventCalls.add((
+      configDir: configDir,
+      accountId: accountId,
+      keyLength: notificationsDbKey.length,
+    ));
+    final items = List<GradeScoreNotice>.of(pendingBackgroundGradeEvents);
+    pendingBackgroundGradeEvents.clear();
+    return items;
+  }
+
+  List<BridgeLocalReminderItem> localReminders = const [];
+  Future<List<BridgeLocalReminderItem>> Function(
+    AgendaQuery query,
+    ConnectionMode? route,
+  )?
+  onProjectLocalReminders;
+
+  @override
+  Future<List<BridgeLocalReminderItem>> projectLocalReminders({
+    required BridgeAgendaStore agenda,
+    required BridgeAgendaQuery query,
+    ConnectionMode? route,
+  }) async => localReminders;
+  @override
+  Future<List<BridgeLocalReminderItem>> projectAccountLocalReminders({
+    required AgendaQuery query,
+    ConnectionMode? route,
+  }) async => onProjectLocalReminders != null
+      ? onProjectLocalReminders!(query, route)
+      : localReminders;
+  @override
+  Future<BootstrapData> activateEphemeralAccount({
+    required String accountId,
+    required String expectedIdentity,
+  }) async {
+    ephemeral = true;
+    return _activate(accountId, expectedIdentity);
   }
 
   @override
@@ -1318,6 +1390,17 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     ),
     resolvedRoute: ConnectionMode.direct,
   );
+
+  List<BridgeCachedDormitoryMeter> cachedDormitoryMeters = const [];
+  Object? cachedDormitoryMetersError;
+
+  @override
+  Future<List<BridgeCachedDormitoryMeter>> readCachedDormitoryMeters() async {
+    if (cachedDormitoryMetersError case final error?) {
+      throw error;
+    }
+    return List<BridgeCachedDormitoryMeter>.of(cachedDormitoryMeters);
+  }
 
   @override
   Future<CgyyLockDisplaySession> openCgyyLockDisplay() async =>

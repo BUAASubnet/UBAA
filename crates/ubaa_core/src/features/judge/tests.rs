@@ -6,7 +6,7 @@ use super::{Course, parse_courses, parse_detail};
 use crate::domain::{ConnectionMode, JudgeSubmissionStatus};
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -53,7 +53,7 @@ async fn 旧希冀读取晚于新代次完成时不能覆盖课程缓存() {
     let mut parent = ClientRuntime::new(
         ConnectionMode::Direct,
         Arc::clone(&transport),
-        FileSessionStore::new(&path).unwrap(),
+        EncryptedFileSessionStore::fixture(&path).unwrap(),
     )
     .unwrap();
     parent.refresh_authentication(&mut || {}).unwrap();

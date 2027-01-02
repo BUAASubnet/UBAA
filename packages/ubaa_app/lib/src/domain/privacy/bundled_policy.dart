@@ -2,18 +2,18 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 29,
+  version: 31,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '本政策说明 UBAA 如何处理学校账号、会话、业务数据、模型服务请求、更新与公告请求和产品改进统计。',
+      text: '本政策说明 UBAA 如何处理学校账号、会话、业务数据、通知与提醒、模型服务请求、更新与公告请求和产品改进统计。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '生效日期：2026 年 12 月 31 日。',
+      text: '生效日期：2027 年 1 月 2 日。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -62,34 +62,95 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.bullet,
       level: 0,
-      text: '勾选记住密码后，应用通过设备安全存储保存相应凭据，供后续登录使用。',
-    ),
-    PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.bullet,
-      level: 0,
-      text: '应用保留本地会话与配置，以恢复登录和连接状态。',
-    ),
-    PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.bullet,
-      level: 0,
-      text: '业务数据可能保存在加密缓存中，用于再次打开或离线查看。',
+      text:
+          '应用在系统安全存储中保存已登录账号索引、各账号独立主密钥以及对应的学校登录凭据、校园邮箱客户端专用密码、模型 API 密钥、云端同步恢复密钥和通知数据库密钥。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.bullet,
       level: 0,
       text:
-          '绑定校园邮箱后，客户端专用密码仅保存在本机系统安全存储中，不会上传到 UBAA 服务器，并随退出登录或切换账号清除；内嵌引导页产生的 Webmail 会话 Cookie 与网页存储会在绑定完成、取消或退出时立即清理。加密缓存仅保存文件夹列表与收件箱首屏快照，不落盘单封邮件正文。',
+          '支持多账号本机保存与切换：登录成功后默认保存凭据并在登录页展示已保存账号列表，点击账号即可内部认证登录（密码不回填到可见输入框）；同规范化学号重新登录会复用既有账号目录。不再提供单独的“记住密码”或“自动登录”复选框。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.bullet,
       level: 0,
       text:
-          '页面偏好和本地账号信息用于恢复使用状态。外观主题是独立的设备偏好，保存在普通本地偏好存储中，不包含账号凭据，也不随退出或清除账号删除。',
+          '每个已保存账号拥有独立的随机目录，其中分别保存加密会话、统一认证加密的学校业务查询缓存、账号偏好与本地日程（含加密的私有偏好及成绩基线），以及对对话标题、问答正文与个人记忆实行列级认证加密的助手对话与个人记忆数据库。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text:
+          '绑定校园邮箱后，客户端专用密码保存在本机系统安全存储中；启用校园邮箱新邮件后台提醒时，会密封写入本机后台通知授权包；若您主动开启北航云盘加密同步，还会经您的同步口令端到端加密后同步至个人北航云盘，始终不会上传到 UBAA 服务器。内嵌引导页产生的 Webmail 会话 Cookie 与网页存储会在绑定完成、取消或退出时立即清理。加密缓存仅保存文件夹列表与收件箱首屏快照，不落盘单封邮件正文。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text:
+          '若系统安全存储不可用，应用会降级为纯内存临时模式：不在磁盘创建账号数据库，不保存凭据与会话，也不启用桌面小组件或本地/后台通知，退出或关闭应用后临时状态即被丢弃。',
+      bold: <(int, int)>[(17, 24)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text: '移动端课表小组件仅在应用沙盒（iOS 为排除备份的 App Group 目录）内保存不含账号凭据的课表展示快照，不使用共享钥匙串。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text:
+          '外观主题模式（浅色/深色/跟随系统）保存在设备级普通本地偏好存储中，不包含账号凭据，退出登录后保留在本机；用于冷启动渲染的主题色副本会在退出登录或移除账号时清除。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '设置页提供缓存清理、退出登录及清除已保存账号等操作，作用范围以操作提示为准。',
+      text: '设置页与登录页提供缓存清理、退出登录及移除账号（清除本机数据）等操作，作用范围以操作提示和下文“联系维护者”中的清理边界为准。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.heading,
+      level: 2,
+      text: '本地定时提醒与可选后台通知',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '移动端（Android、iOS、HarmonyOS）默认开启本地定时提醒与后台动态推送（仅在设备授予系统通知权限后生效；若拒绝系统通知权限，不生成后台授权包也不执行后台轮询），用户可随时在「通知与提醒」设置中逐项或一键关闭；桌面端和纯内存临时模式不启用通知功能。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text:
+          '本地定时提醒：应用根据本机课表、考试、自建日程、作业截止时间、博雅、场地与图书馆预约/借阅及阳光打卡状态，在设备本地排期系统定时提醒（支持自定义提前提醒时间；鸿蒙设备未授予后台代理提醒权限时，可自动降级为同步系统日历事件提醒）。本地提醒不向 UBAA 服务器发送任何数据。',
+      bold: <(int, int)>[(0, 6)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text:
+          '独立加密的后台通知授权与状态库：设备授予系统通知权限且任一后台动态推送处于开启状态时，应用会使用平台安全存储保护的独立密钥（与桌面小组件彻底隔离）将最小后台轮询授权密封保存至本机后台通知授权与状态库，并仅使用独立通知数据库密钥访问隔离的加密通知状态库。后台轮询进程不打开前台用户库，也不读取应用安全存储。',
+      bold: <(int, int)>[(0, 15)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text:
+          '零 SSO 后台源（默认开启）：“校园邮箱新邮件”与“宿舍低电量提醒”默认开启（可随时单独关闭），设备在后台分别直连北航官方邮箱 IMAP 服务器或公开宿舍电表接口执行增量检查，不触发学校统一身份认证（SSO）。校园邮箱支持按发件人静音提醒（本机加密偏好，可随北航云盘同步）。',
+      bold: <(int, int)>[(0, 15)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text:
+          '普通 SSO 后台源（默认开启，仅在持有有效本机凭据时生效）：当当前账号持有有效本机凭据且设备已授予系统通知权限时，“新出成绩与作业动态”默认开启（可随时单独关闭），应用会在后台授权包中写入学校账号凭据，在独立内存中以普通 SSO 静默检查成绩与 SPOC/希冀作业动态。Android、iOS 与 HarmonyOS 后台遇图形验证码时均可能使用内置本地模型离线识别；遇认证异常时暂停后台重试，避免反复尝试登录（不删除前台凭据）；若前台确认密码失效、关闭该开关、关闭总开关、退出登录、切换账号或移除账号，应用会立即剥离或吊销后台 SSO 授权。',
+      bold: <(int, int)>[(0, 30)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text:
+          '锁屏隐私、免打扰与立即吊销：通知的锁屏内容预览控制与免打扰时段交由操作系统原生通知设置管理。关闭全部后台开关、退出登录、切换账号或移除账号时，应用会立即吊销并删除后台通知授权与状态库以及通知数据库密钥（仅关闭全部后台开关时保留已排期本地提醒；关闭通知总开关、退出登录、切换账号或移除账号时同时取消全部已排期本地提醒）。',
+      bold: <(int, int)>[(0, 13)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -120,7 +181,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '点击“获取模型列表”会向所填地址请求可用模型。点击“测试连接”会发送示例问题、算术工具说明和一张 1×1 像素的合成图片，一次测试最多发起 4 次请求，可能产生费用。两项操作都会使用您为该服务提供的密钥，不发送对话、记忆或校园资料。保存的连接检测结果用于选择回答方式。',
+          '点击“获取模型列表”会向所填地址请求可用模型。点击“测试连接”会发送极简合成测试图像与示例问题（不发送对话、记忆或校园资料），并附带算术工具说明，可能产生费用。两项操作都会使用您为该服务提供的密钥。保存的连接检测结果用于选择回答方式。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -137,15 +198,15 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '在对话中，模型服务会收到您发送的问题原文和本次对话最近最多 10 轮问答的内容。 较长的历史可能只发送部分轮次或折叠较早的工具正文。提问中写明的姓名、课程、文件名等也会随原文发送。工具按需使用当前北京时间。同一问题可能因工具调用和后续分析而多次发给该服务，每次请求都可能产生费用。',
-      bold: <(int, int)>[(0, 40)],
+          '在对话中，模型服务会收到您发送的问题原文和本次对话近期的相关问答上下文。 较长的历史可能只发送部分轮次或折叠较早的工具正文。提问中写明的姓名、课程、文件名等也会随原文发送。工具按需使用当前北京时间。同一问题可能因工具调用和后续分析而多次发给该服务，每次请求都可能产生费用。',
+      bold: <(int, int)>[(0, 36)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '对话的标题、问答和相关记录按账号以明文保存在本机 SQLite 数据库，由应用沙箱或系统文件权限保护，没有单独加密。 其中包括查询校园资料时的问答。设备随问答记录每轮模型调用次数。缩短发送给模型的上下文不会删除原问答。',
-      bold: <(int, int)>[(0, 58)],
+          '对话的标题、问答和相关记录按账号保存在本机加密的助手数据库中，由各账号独立主密钥派生的密钥实行列级认证加密，并受应用沙箱或系统文件权限保护。 其中包括查询校园资料时的问答。设备随问答记录每轮模型调用次数。缩短发送给模型的上下文不会删除原问答。',
+      bold: <(int, int)>[(0, 70)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -218,7 +279,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.bullet,
       level: 0,
       text:
-          '在对话中查询课堂回放时，助手按需读取该课节的摘要、章节、问答、逐字稿与课件时间轴，并可按需将所选 1 至 3 页幻灯片图片发送给当前支持视觉的模型识字（不发送完整课件、课件链接或播放地址）。',
+          '在对话中查询课堂回放时，助手按需读取该课节的摘要、章节、问答、逐字稿与课件时间轴，并可按需将您所选的少量幻灯片图片（不发送完整课件或播放地址）发送给当前支持视觉的模型识字。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.bullet,
@@ -286,8 +347,8 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '个人记忆按账号以明文保存在本机 SQLite 数据库中，由应用沙箱或系统文件权限保护，不设独立开关与分类。 助手在对话中会静默维护您的长期偏好、习惯、目标或背景信息，并在每轮请求中动态注入最近的个人记忆窗口，超出部分由模型按需检索。',
-      bold: <(int, int)>[(0, 53)],
+          '个人记忆按账号保存在本机加密的助手数据库中，由各账号独立主密钥派生的密钥实行列级认证加密，并受应用沙箱或系统文件权限保护，不设独立开关与分类。 助手在对话中会静默维护您的长期偏好、习惯、目标或背景信息，并在每轮请求中动态注入最近的个人记忆窗口，超出部分由模型按需检索。',
+      bold: <(int, int)>[(0, 71)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -462,13 +523,13 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '普通退出登录或清理缓存会保留自建日程、本机待办和账号偏好。使用其他账号登录时，UBAA 先验证新账号的身份，再请你确认是否清除原账号的本机数据。取消或认证失败不会更改原账号的数据和保存的密码。',
+          '普通退出登录会清除当前活跃的加密会话、立即吊销并删除后台通知授权与状态库、通知数据库密钥、全部已排期本地提醒、桌面小组件快照及内嵌网页数据，同时在已保存账号列表中保留该账号的本机凭据、自建日程、偏好、缓存、成绩基线、模型配置、对话历史与个人记忆，以便快速切回。清理缓存仅清除学校业务查询缓存中可重新获取的数据。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '确认切换账号或选择“退出并清除本机数据”后，UBAA 会删除原账号在本机保存的密码、校园邮箱客户端专用密码、会话、学校缓存、模型服务配置、API 密钥、全部本机对话、个人记忆、自建日程、本机待办和账号偏好。学校服务器上的数据和北航云盘备份不受影响。',
+          '在设置中选择“退出并清除本机数据”或在登录页选择“移除该账号”后，UBAA 除执行上述退出清理外，还会永久删除该账号在系统安全存储中的全部凭据与密钥、托管系统日历以及该账号本机目录（含自建日程、本机待办、账号偏好、缓存、成绩基线、模型配置、全部本机对话与个人记忆）。学校服务器上的数据和北航云盘备份不受影响。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -489,6 +550,8 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     ),
   ],
   changes: <String>[
-    '更新桌面命令与 MCP 外部客户端说明：ubaa-cli 使用独立资料目录与系统安全存储，与图形界面互不共享登录态和本机数据；通过 ubaa-cli mcp serve 接入的本机客户端可调用与命令行一致的全部校园读写和本机日程操作，UBAA 不提供分域授权或服务端二次确认。',
+    '升级本机加密存储与多账号管理：支持多账号隔离保存与快速切换，安全存储不可用时降级为纯内存临时模式。',
+    '调整移动端提醒与后台推送策略：授予系统通知权限后默认开启本地定时提醒与后台动态推送（含三端本地离线验证码识别），可随时逐项或一键关闭。',
+    '改用系统原生锁屏隐私与免打扰设置，新增校园邮箱按发件人静音提醒（本机加密偏好，可随北航云盘同步），并精简政策正文中的内部实现细节。',
   ],
 );

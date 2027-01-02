@@ -226,7 +226,7 @@ mod boundary_tests {
 mod tests {
     use super::*;
     use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
-    use crate::session::FileSessionStore;
+    use crate::session::MemorySessionStore;
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -289,7 +289,7 @@ mod tests {
             let mut runtime = ClientRuntime::new(
                 crate::domain::ConnectionMode::Direct,
                 readback(failure, Arc::clone(&calls)),
-                FileSessionStore::new(&root).unwrap(),
+                MemorySessionStore::default(),
             )
             .unwrap();
             runtime.refresh_authentication(&mut || {}).unwrap();

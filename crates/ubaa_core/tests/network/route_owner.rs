@@ -55,15 +55,7 @@ async fn 双路线显式登录只保留与所请求账号一致的成功路线()
         .unwrap();
     assert_eq!(outcome.readiness, LoginReadiness::Partial);
     assert_eq!(client.active_routes(), vec![ConnectionMode::Direct]);
-    assert!(
-        store
-            .load_dual()
-            .unwrap()
-            .unwrap()
-            .sessions
-            .webvpn
-            .is_none()
-    );
+    assert!(store.routes().unwrap().unwrap().webvpn.is_none());
     assert!(client.get_user_info().await.is_ok());
 }
 
@@ -201,7 +193,7 @@ async fn 公开登录切号使旧库失活且新资料不写入旧库() {
         OfflineRepository::open(
             &root,
             CACHE_ACCOUNT,
-            CacheKey::new([5; 32]),
+            &AccountKey::from_bytes([5; 32]),
             CacheLimits::default(),
         )
         .unwrap()
@@ -269,7 +261,7 @@ async fn 交互双路同一别名出现不同规范学工号仅保留一条路�
         .unwrap();
     assert_eq!(outcome.readiness, LoginReadiness::Partial);
     assert_eq!(client.active_routes(), [ConnectionMode::Direct]);
-    assert!(sessions.load_dual().unwrap().unwrap().webvpn().is_none());
+    assert!(sessions.routes().unwrap().unwrap().webvpn().is_none());
 }
 
 #[tokio::test]
@@ -290,7 +282,7 @@ async fn 已绑sqlite的归属不会被恢复用户名或异号回退覆盖() {
         OfflineRepository::open(
             &root,
             CACHE_ACCOUNT,
-            CacheKey::new([7; 32]),
+            &AccountKey::from_bytes([7; 32]),
             CacheLimits::default(),
         )
         .unwrap(),
@@ -335,7 +327,7 @@ async fn 门锁固定网关发现异号时拒绝读取() {
     );
     assert!(
         sessions
-            .load_dual()
+            .routes()
             .unwrap()
             .is_none_or(|snapshot| snapshot.webvpn().is_none())
     );

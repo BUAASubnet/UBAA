@@ -84,7 +84,7 @@ async fn run(
     let mut client = UbaaClient::with_transports(
         transport.clone(),
         transport,
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
     )
     .unwrap();
     set_captcha_recognizer(&mut client, |_| Some("a2b3c4".into()));
@@ -193,7 +193,7 @@ async fn 每次读取都会轮换的真实页面形态仍能提交当前图片�
     let mut client = UbaaClient::with_transports(
         transport.clone(),
         transport,
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
     )
     .unwrap();
     set_captcha_recognizer(&mut client, |_| Some("a2b3c4".into()));
@@ -255,7 +255,7 @@ async fn 登录响应丢失时停止且不重放已发送答案() {
     let mut client = UbaaClient::with_transports(
         transport.clone(),
         transport,
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
     )
     .unwrap();
     set_captcha_recognizer(&mut client, |_| Some("a2b3c4".into()));
@@ -345,7 +345,7 @@ async fn run_post_login_sequence(
     let mut client = UbaaClient::with_transports(
         transport.clone(),
         transport,
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
     )
     .unwrap();
     set_captcha_recognizer(&mut client, |_| Some("a2b3c4".into()));
@@ -393,6 +393,7 @@ async fn 无验证码登录提交后返回图像挑战时转入静默验证码�
             (401, page(1, true)),
             (401, page(2, true)),
             (401, page(3, true)),
+            (401, page(4, true)),
         ],
     )
     .await;
@@ -407,8 +408,8 @@ async fn 无验证码登录提交后返回图像挑战时转入静默验证码�
             .iter()
             .filter(|request| request.method == HttpMethod::Post)
             .count(),
-        3,
-        "无验证码转图像挑战应共享总计 3 次提交预算"
+        4,
+        "首次无验证码提交后应保留全部 3 次图像验证码自动识别机会（1 次普通提交 + 3 次验证码提交）"
     );
 }
 
@@ -443,4 +444,229 @@ async fn 无错误文案的重置登录页与未支持二次校验不误判为�
         portal_result.is_ok(),
         "普通成功登录后页带退出表单和按钮时不应误判为未支持校验步骤: {portal_result:?}"
     );
+}
+
+struct IsolatedStore {
+    inner: ubaa_core::session::MemorySessionStore,
+    loads: std::sync::atomic::AtomicUsize,
+    writes: std::sync::atomic::AtomicUsize,
+}
+
+impl ubaa_core::session::SessionStore for IsolatedStore {
+    fn load(&self) -> ubaa_core::facade::Result<ubaa_core::session::SessionSnapshot> {
+        self.loads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.load()
+    }
+    fn compare_exchange(
+        &self,
+        expected: u64,
+        next: Option<&ubaa_core::session::SessionSnapshot>,
+    ) -> ubaa_core::facade::Result<bool> {
+        self.writes
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.compare_exchange(expected, next)
+    }
+}
+
+#[tokio::test]
+async fn 后台识别耗尽只取三张图且拒绝前台存储并保留隔离存储() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use ubaa_core::{
+        account::{AccountId, AccountPaths},
+        crypto::AccountKey,
+        facade::{ClientOptions, RuntimeMode, testing::TestProbe},
+        session::MemorySessionStore,
+    };
+
+    let root = ubaa_test_support::test_temp_dir("background").unwrap();
+    let paths = AccountPaths::new(&root, AccountId::parse(&"1".repeat(32)).unwrap());
+    let store = EncryptedFileSessionStore::new(&paths, &AccountKey::generate().unwrap()).unwrap();
+    for file in [
+        paths.session_file(),
+        paths.cache_db(),
+        paths.user_db(),
+        root.join("session.json"),
+    ] {
+        std::fs::write(file, b"foreground").unwrap();
+    }
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let transport = AutomaticTransport {
+        requests: requests.clone(),
+        posts: Arc::default(),
+        refusals: 10,
+        failure_status: 401,
+    };
+    // 后台隔离模式必须明确拒绝前台 EncryptedFileSessionStore。
+    let rejected = UbaaClient::with_test_options(
+        transport.clone(),
+        transport.clone(),
+        TestProbe::Never,
+        ClientOptions {
+            mode: RuntimeMode::BackgroundIsolated,
+            sessions: Arc::new(store),
+            ..Default::default()
+        },
+    )
+    .err()
+    .expect("后台隔离模式不能接受前台文件存储");
+    assert_eq!(rejected.code, ErrorCode::InvalidInput);
+
+    // 传入自定义隔离 SessionStore 时必须保留并使用，而非悄悄覆盖为默认内存存储。
+    let isolated = Arc::new(IsolatedStore {
+        inner: MemorySessionStore::default(),
+        loads: AtomicUsize::new(0),
+        writes: AtomicUsize::new(0),
+    });
+    let mut client = UbaaClient::with_test_options(
+        transport.clone(),
+        transport,
+        TestProbe::Never,
+        ClientOptions {
+            mode: RuntimeMode::BackgroundIsolated,
+            sessions: isolated.clone(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(isolated.loads.load(Ordering::SeqCst) >= 1);
+    set_captcha_recognizer(&mut client, |_| Some("a2b3c4".into()));
+    let error = client
+        .login_required_route(
+            ConnectionMode::Direct,
+            LoginInput {
+                username: SYNTHETIC_USERNAME.into(),
+                password: SecretValue::new("synthetic-password"),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(error.is_captcha_required());
+    assert_eq!(
+        requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|request| request.url.contains("/captcha?"))
+            .count(),
+        3
+    );
+    client.logout().await.unwrap();
+    assert!(isolated.writes.load(Ordering::SeqCst) >= 1);
+    for file in [
+        paths.session_file(),
+        paths.cache_db(),
+        paths.user_db(),
+        root.join("session.json"),
+    ] {
+        assert_eq!(std::fs::read(file).unwrap(), b"foreground");
+    }
+}
+
+#[tokio::test]
+async fn 校外后台隔离模式_webvpn密码错误同样锁定冷却并立即中止() {
+    use ubaa_core::facade::{
+        ClientOptions, DualLoginInput, RuntimeMode,
+        testing::{FnTransport, TestProbe, zero_byte_connect_error},
+    };
+    let direct = FnTransport(|_| Err(zero_byte_connect_error("off campus")));
+    let webvpn = FnTransport(|request: HttpRequest| {
+        if request.method == HttpMethod::Get {
+            Ok(HttpResponse::new(
+                200,
+                request.url,
+                r#"<form id="loginForm" action="login"><input name="execution" value="synthetic-exec"></form>"#
+                    .into(),
+            ))
+        } else {
+            Ok(HttpResponse::new(
+                401,
+                request.url,
+                r#"<form id="loginForm" action="login"><input name="execution" value="synthetic-exec-2"></form><div id="errorDiv"><p>用户名或密码错误</p></div>"#
+                    .into(),
+            ))
+        }
+    });
+    let client = UbaaClient::with_test_options(
+        direct,
+        webvpn,
+        TestProbe::Never,
+        ClientOptions {
+            mode: RuntimeMode::BackgroundIsolated,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let error = client
+        .login(DualLoginInput {
+            username: SYNTHETIC_USERNAME.into(),
+            password: SecretValue::new("wrong-password"),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidCredentials);
+    assert_eq!(
+        client.l0_cooldown_reason().as_deref(),
+        Some("l0b_invalid_credentials")
+    );
+}
+
+#[tokio::test]
+async fn 普通登录页动态切换验证码后仍保留全部三次识别机会() {
+    use ubaa_core::facade::{
+        ClientOptions, RuntimeMode,
+        testing::{FnTransport, TestProbe},
+    };
+    let captcha_fetches = Arc::new(AtomicUsize::new(0));
+    let posts = Arc::new(AtomicUsize::new(0));
+    let fetches = captcha_fetches.clone();
+    let post_count = posts.clone();
+    let transport = FnTransport(move |request: HttpRequest| {
+        if request.url.contains("/captcha?") {
+            fetches.fetch_add(1, Ordering::SeqCst);
+            return Ok(HttpResponse::new(
+                200,
+                request.url,
+                synthetic_image(ImageFormat::Png),
+            ));
+        }
+        if request.method == HttpMethod::Get {
+            Ok(HttpResponse::new(
+                200,
+                request.url,
+                r#"<form id="loginForm" action="login"><input name="execution" value="plain-exec"><input name="type" value="username_password"><input name="_eventId" value="submit"></form>"#
+                    .into(),
+            ))
+        } else {
+            let generation = post_count.fetch_add(1, Ordering::SeqCst) + 1;
+            Ok(HttpResponse::new(
+                401,
+                request.url,
+                page(generation, true).into_bytes(),
+            ))
+        }
+    });
+    let mut client = UbaaClient::with_test_options(
+        transport.clone(),
+        transport,
+        TestProbe::Never,
+        ClientOptions {
+            mode: RuntimeMode::BackgroundIsolated,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    set_captcha_recognizer(&mut client, |_| Some("1234".into()));
+    let error = client
+        .login_required_route(
+            ConnectionMode::Direct,
+            LoginInput {
+                username: SYNTHETIC_USERNAME.into(),
+                password: SecretValue::new("synthetic-password"),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(error.is_captcha_required());
+    assert_eq!(captcha_fetches.load(Ordering::SeqCst), 3);
+    assert_eq!(posts.load(Ordering::SeqCst), 4);
 }

@@ -9,7 +9,6 @@
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(AppIdentifierPrefix)cn.edu.ubaa</string>
-		<string>$(AppIdentifierPrefix)cn.edu.ubaa.widget</string>
 	</array>
 </dict>
 </plist>

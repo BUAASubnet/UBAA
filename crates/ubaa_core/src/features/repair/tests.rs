@@ -3,7 +3,7 @@ use crate::domain::{RepairKind, RepairPhotoUpload};
 use crate::features::repair::image::normalize_upload_photos;
 use crate::ports::{HttpMethod, HttpRequest};
 use crate::runtime::ClientRuntime;
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 use image::ImageEncoder as _;
 use std::sync::{Arc, Mutex};
 
@@ -11,17 +11,17 @@ fn client_runtime(
     transport: impl crate::ports::HttpTransport + 'static,
 ) -> (ubaa_test_support::TestTempDir, ClientRuntime) {
     let dir = ubaa_test_support::test_temp_dir("repair-fixture").unwrap();
-    let store = FileSessionStore::new(&dir).unwrap();
-    let version = store.load_dual_versioned().unwrap();
+    let store = EncryptedFileSessionStore::fixture(&dir).unwrap();
+    let version = store.versioned_routes().unwrap();
     let slot = crate::session::RouteSessionSnapshot {
         cookies: vec![],
         authenticated_at: 1000,
         last_activity: 1001,
     };
     store
-        .compare_exchange_dual(
+        .replace_routes(
             version.revision,
-            Some(&crate::session::DualSessionSnapshot::new(Some(slot), None)),
+            Some(&crate::session::RouteSessions::new(Some(slot), None)),
         )
         .unwrap();
     let runtime =
@@ -652,14 +652,14 @@ async fn 热会话只请求一次入口() {
             Ok(reply)
         });
         let dir = ubaa_test_support::test_temp_dir("repair-entry").unwrap();
-        let store = FileSessionStore::new(&dir).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&dir).unwrap();
         let slot = crate::session::RouteSessionSnapshot {
             cookies: vec![],
             authenticated_at: 1000,
             last_activity: 1001,
         };
         store
-            .save_dual(&crate::session::DualSessionSnapshot::new(
+            .save_routes(&crate::session::RouteSessions::new(
                 Some(slot.clone()),
                 Some(slot),
             ))

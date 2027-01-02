@@ -12,14 +12,14 @@ void main() {
       configDir: '',
       accountId: 'local',
       expectedIdentity: 'student',
-      cacheKey: [],
+      accountKey: [],
     );
     expect(opened.snapshot.displayProfile?.displayName, 'local');
     final preAuth = await adapter.open(configDir: '');
     final activated = await preAuth.activateAccount(
       accountId: 'login',
       expectedIdentity: 'student',
-      cacheKey: [],
+      accountKey: [],
     );
     expect(activated.displayProfile?.displayName, 'login');
     final client = adapter.accountClients['local']!;

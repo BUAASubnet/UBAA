@@ -7,7 +7,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use ubaa_core::{
     facade::{CacheError, UbaaClient, cloud_sync::RootVaultKey},
-    sync::{SyncDomain::AiMemory, SyncDomainSummary, SyncStore, SyncVersion},
+    sync::{SyncDomain::AiMemory, SyncDomainSummary, SyncVersion, UserDb},
 };
 
 #[derive(Serialize, Deserialize)]
@@ -22,7 +22,7 @@ struct Memory {
 fn snapshot(history: &History) -> Result<Vec<Memory>> {
     sync::transaction(history, |tx| {
         let mut q = tx.prepare(
-            "SELECT id,content,updated,device_id,sequence,deleted_at FROM personal_memories ORDER BY id",
+            "SELECT id,unseal('personal_memories.content',id,content),updated,device_id,sequence,deleted_at FROM personal_memories ORDER BY id",
         )?;
         Ok(q.query_map([], |r| {
             Ok(Memory {
@@ -47,7 +47,7 @@ fn merge(history: &History, entries: &[Memory], own: bool) -> Result<()> {
     sync::transaction(history, |tx| {
         let mut put = tx.prepare(
             "INSERT INTO personal_memories(id,content,updated,device_id,sequence,deleted_at)
-            VALUES(?1,?2,?3,?4,?5,?6)
+            VALUES(?1,seal('personal_memories.content',?1,?2),?3,?4,?5,?6)
             ON CONFLICT(id) DO UPDATE SET content=excluded.content,updated=excluded.updated,
                 device_id=excluded.device_id,sequence=excluded.sequence,deleted_at=excluded.deleted_at,locally_modified=0
             WHERE (updated,device_id,sequence)<(?3,?4,?5)")?;
@@ -79,7 +79,7 @@ fn merge(history: &History, entries: &[Memory], own: bool) -> Result<()> {
 /// 同步未启用、账号或密钥失效、数据无效、版本冲突或传输失败。
 pub async fn sync_ai_memories(
     client: &UbaaClient,
-    sync_store: &SyncStore,
+    sync_store: &UserDb,
     history: &History,
     rvk: &RootVaultKey,
     push: bool,

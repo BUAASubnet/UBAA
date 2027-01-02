@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../../store/resource_keys.dart';
@@ -18,6 +19,32 @@ import '../../features/repair/view.dart';
 import '../../write_callbacks.dart' show LibraryLoanRenewStarter;
 import '../about.dart';
 import '../app_service/update_controls.dart' show AppUpdateControls;
+
+/// 主壳向工具二级页转发的深链刷新与定位信号（一次性消费，防止普通再入重放）。
+final class UtilityLaunchRequest {
+  UtilityLaunchRequest({
+    required this.id,
+    this.forceRefresh = false,
+    this.openUid,
+    VoidCallback? onConsume,
+  }) : _onConsume = onConsume;
+
+  final int id;
+  final bool forceRefresh;
+  final String? openUid;
+  final VoidCallback? _onConsume;
+  bool _consumed = false;
+
+  bool get isConsumed => _consumed;
+
+  /// 消费本次启动请求；仅首次调用返回 `true`，并通知壳层清除滞留值。
+  bool consume() {
+    if (_consumed) return false;
+    _consumed = true;
+    _onConsume?.call();
+    return true;
+  }
+}
 
 /// 校园页与首页快捷入口共享的校园服务展示元数据。
 final class ShellUtilityEntry {
@@ -125,6 +152,22 @@ enum ShellUtility {
 
   bool get isProfileSubpage => this == settings || this == dataPrivacy;
 
+  static ShellUtility fromLaunchUtility(AppLaunchUtility target) =>
+      switch (target) {
+        AppLaunchUtility.settings => ShellUtility.settings,
+        AppLaunchUtility.dataPrivacy => ShellUtility.dataPrivacy,
+        AppLaunchUtility.about => ShellUtility.about,
+        AppLaunchUtility.bhpan => ShellUtility.bhpan,
+        AppLaunchUtility.mail => ShellUtility.mail,
+        AppLaunchUtility.cloudPrint => ShellUtility.cloudPrint,
+        AppLaunchUtility.ihome => ShellUtility.ihome,
+        AppLaunchUtility.repair => ShellUtility.repair,
+        AppLaunchUtility.finance => ShellUtility.finance,
+        AppLaunchUtility.dormitory => ShellUtility.dormitory,
+        AppLaunchUtility.libraryLoans => ShellUtility.libraryLoans,
+        AppLaunchUtility.healthCloud => ShellUtility.healthCloud,
+      };
+
   /// 校园页与首页快捷入口共享的校园服务顺序。
   static const campusServices = <ShellUtility>[
     mail,
@@ -196,6 +239,7 @@ class UiShellUtilityBody extends StatelessWidget {
     required this.onOpenAppLink,
     this.store,
     this.appUpdate,
+    this.launchRequest,
     super.key,
   });
 
@@ -218,6 +262,7 @@ class UiShellUtilityBody extends StatelessWidget {
   final Future<String?> Function()? onLoadAppVersion;
   final Future<bool> Function(AppLink)? onOpenAppLink;
   final AppUpdateControls? appUpdate;
+  final ValueListenable<UtilityLaunchRequest?>? launchRequest;
 
   @override
   Widget build(BuildContext context) => switch (page) {
@@ -247,6 +292,7 @@ class UiShellUtilityBody extends StatelessWidget {
       scopeKey: scopeKey,
       connecting: connecting,
       access: mailAccess,
+      launchRequest: launchRequest,
     ),
     ShellUtility.repair => RepairView(
       key: ValueKey(scopeKey),
@@ -272,6 +318,7 @@ class UiShellUtilityBody extends StatelessWidget {
         const DormitoryKey(),
       ),
       store: store,
+      launchRequest: launchRequest,
     ),
     ShellUtility.finance => FinanceView(
       key: ValueKey(scopeKey),
@@ -285,6 +332,7 @@ class UiShellUtilityBody extends StatelessWidget {
         read: libraryLoans.read!,
         renew: libraryLoans.renew,
         slot: libraryLoans.slot,
+        launchRequest: launchRequest,
       ),
     ShellUtility.about => AboutView(
       loadVersion: onLoadAppVersion,

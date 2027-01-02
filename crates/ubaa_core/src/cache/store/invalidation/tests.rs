@@ -1,6 +1,6 @@
 use super::*;
 use crate::cache::{
-    CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope, CachedCgyyOrder,
+    AccountKey, CacheError, CacheLimits, CachePayload, CacheQuery, CacheScope, CachedCgyyOrder,
     OfflineRepository,
 };
 use crate::domain::ConnectionMode;
@@ -17,7 +17,7 @@ fn fixture() -> (std::path::PathBuf, OfflineRepository) {
     let repo = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([8; 32]),
+        &AccountKey::from_bytes([8; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -99,7 +99,7 @@ fn 写后精确失效阻止两路线迟到结果并保留其他目标和账号()
     let mut other = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([8; 32]),
+        &AccountKey::from_bytes([8; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -159,7 +159,7 @@ fn 写后精确失效阻止两路线迟到结果并保留其他目标和账号()
     let mut separate = OfflineRepository::open(
         &root,
         "abcdef0123456789abcdef0123456789",
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -229,7 +229,7 @@ fn 重开后两条路线均拒绝失效前的读取且不影响其他日期() {
     let mut repo = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([8; 32]),
+        &AccountKey::from_bytes([8; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -312,10 +312,7 @@ fn 无效范围输入不得清除已有条目或推进水位() {
 fn 损坏水位记录不得发布_不靠失效操作才发现() {
     let (root, mut repo) = fixture();
     let fence = repo.begin_fence().unwrap();
-    let key = repo
-        .crypto
-        .index(&(&repo.account, &scope(ConnectionMode::Direct, 1).query))
-        .unwrap();
+    let key = scope(ConnectionMode::Direct, 1).query.key().unwrap();
     repo.db
         .execute(
             "INSERT INTO scope_watermarks(key, invalidated_seq) VALUES(?1, -1)",
@@ -345,13 +342,10 @@ fn 无关损坏条目不阻断可识别目标失效_坏条目仍由原单条读�
     for id in [1, 2] {
         seed(&mut repo, ConnectionMode::Direct, id);
     }
-    let key = repo
-        .crypto
-        .index(&(&repo.account, &scope(ConnectionMode::Direct, 2).query))
-        .unwrap();
+    let key = scope(ConnectionMode::Direct, 2).query.key().unwrap();
     repo.db
         .execute(
-            "UPDATE entries SET body=?1 WHERE key=?2",
+            "UPDATE entries SET payload=?1 WHERE query_key=?2",
             rusqlite::params![vec![1_u8, 2, 3], key],
         )
         .unwrap();
@@ -452,5 +446,39 @@ fn 一次写入的多个缓存范围在失败时全部回滚() {
         })
         .unwrap();
     drop(repository);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn 借阅失效同步移除门户在借数() {
+    let (root, mut repo) = fixture();
+    let scope = CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::CampusMetrics,
+    };
+    let fence = repo.begin_fence().unwrap();
+    let _ = repo
+        .commit_with_fence(
+            &fence,
+            &scope,
+            CachePayload::CampusMetrics(crate::cache::CachedCampusMetrics {
+                borrowed_books: Some(crate::cache::CachedCampusItem {
+                    value: 2,
+                    fetched_at: 100,
+                }),
+                ..Default::default()
+            }),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
+        .unwrap();
+    assert!(repo.read(&scope, 101).unwrap().is_some());
+    repo.invalidate(scope.route, &CacheInvalidation::Library)
+        .unwrap();
+    assert!(repo.read(&scope, 102).unwrap().is_none());
+    drop(repo);
     std::fs::remove_dir_all(root).unwrap();
 }

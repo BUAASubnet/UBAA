@@ -3,15 +3,15 @@ use std::sync::{Arc, Barrier};
 
 use ubaa_core::facade::ConnectionMode;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, RouteSessionSnapshot, StoredCookie,
+    EncryptedFileSessionStore, RouteSessionSnapshot, RouteSessions, StoredCookie,
 };
 
 #[test]
 fn file_session_store_round_trips_mode_cookies_and_timestamps_without_passwords() {
     let root = test_root("round-trip");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
-    let snapshot = ubaa_core::facade::testing::DualSessionSnapshot::new(
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
+    let snapshot = ubaa_core::facade::testing::RouteSessions::new(
         None,
         Some(ubaa_core::facade::testing::RouteSessionSnapshot {
             cookies: vec![StoredCookie::fixture("SESSION", "fixture-cookie")],
@@ -20,17 +20,12 @@ fn file_session_store_round_trips_mode_cookies_and_timestamps_without_passwords(
         }),
     );
 
-    store.save_dual(&snapshot).unwrap();
-    let loaded = store.load_dual().unwrap().expect("session persisted");
+    store.save_routes(&snapshot).unwrap();
+    let loaded = store.routes().unwrap().expect("session persisted");
     assert_eq!(loaded, snapshot);
-    let raw = std::fs::read_to_string(store.path()).unwrap();
-    assert!(!raw.contains("password"));
-    assert!(!raw.contains("username"));
-    assert_eq!(
-        std::fs::read_to_string(root.join(".session.lock")).unwrap(),
-        "0000000000000001\n"
-    );
-
+    let raw = std::fs::read(store.path()).unwrap();
+    assert!(!String::from_utf8_lossy(&raw).contains("fixture-cookie"));
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -42,20 +37,12 @@ fn file_session_store_round_trips_mode_cookies_and_timestamps_without_passwords(
                 & 0o777,
             0o600
         );
-        assert_eq!(
-            std::fs::metadata(root.join(".session.lock"))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o600
-        );
     }
 
     store
-        .compare_exchange_dual(store.load_dual_versioned().unwrap().revision, None)
+        .replace_routes(store.versioned_routes().unwrap().revision, None)
         .unwrap();
-    assert!(store.load_dual().unwrap().is_none());
+    assert!(store.routes().unwrap().is_none());
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -66,14 +53,11 @@ fn loading_an_existing_session_restores_owner_only_permissions() {
 
     let root = test_root("load-permissions");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
-    store.save_dual(&snapshot(1)).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
+    store.save_routes(&snapshot(1)).unwrap();
     std::fs::set_permissions(store.path(), std::fs::Permissions::from_mode(0o644)).unwrap();
 
-    store
-        .load_dual()
-        .unwrap()
-        .expect("session remains readable");
+    store.routes().unwrap().expect("session remains readable");
 
     assert_eq!(
         std::fs::metadata(store.path())
@@ -90,12 +74,12 @@ fn loading_an_existing_session_restores_owner_only_permissions() {
 fn session_store_rejects_non_regular_session_targets() {
     let root = test_root("non-regular-target");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     std::fs::create_dir(store.path()).unwrap();
 
     let error = store
-        .save_dual(&snapshot(1))
-        .expect_err("a directory cannot be used as session.json");
+        .save_routes(&snapshot(1))
+        .expect_err("a directory cannot be used as session.enc");
 
     assert_eq!(error.message, "session path is not a regular file");
     let _ = std::fs::remove_dir_all(root);
@@ -105,8 +89,8 @@ fn session_store_rejects_non_regular_session_targets() {
 fn concurrent_saves_use_unique_temporary_files_and_leave_one_complete_snapshot() {
     let root = test_root("concurrent-save");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
-    std::fs::create_dir(root.join("session.json.tmp")).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
+    std::fs::create_dir(root.join("session.enc.tmp")).unwrap();
     let barrier = Arc::new(Barrier::new(8));
     let shared_root = Arc::new(root.clone());
 
@@ -115,9 +99,9 @@ fn concurrent_saves_use_unique_temporary_files_and_leave_one_complete_snapshot()
             let barrier = Arc::clone(&barrier);
             let root = Arc::clone(&shared_root);
             std::thread::spawn(move || {
-                let store = FileSessionStore::new(root.as_path())?;
+                let store = EncryptedFileSessionStore::fixture(root.as_path())?;
                 barrier.wait();
-                store.save_dual(&snapshot(index)).map(|_| index)
+                store.save_routes(&snapshot(index)).map(|_| index)
             })
         })
         .collect::<Vec<_>>();
@@ -127,7 +111,7 @@ fn concurrent_saves_use_unique_temporary_files_and_leave_one_complete_snapshot()
         .collect::<Result<Vec<_>, _>>()
         .expect("every concurrent save succeeds");
 
-    let loaded = store.load_dual().unwrap().expect("one snapshot remains");
+    let loaded = store.routes().unwrap().expect("one snapshot remains");
     assert!(
         completed.iter().any(|index| snapshot(*index) == loaded),
         "session must equal one complete submitted snapshot"
@@ -137,7 +121,7 @@ fn concurrent_saves_use_unique_temporary_files_and_leave_one_complete_snapshot()
         .filter_map(Result::ok)
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| {
-            name.starts_with(".session.json.")
+            name.starts_with(".session.enc.")
                 && std::path::Path::new(name)
                     .extension()
                     .is_some_and(|extension| extension.eq_ignore_ascii_case("tmp"))
@@ -154,30 +138,30 @@ fn concurrent_saves_use_unique_temporary_files_and_leave_one_complete_snapshot()
 fn stale_revision_cannot_recreate_or_clear_a_replaced_session() {
     let root = test_root("stale-revision");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let original = snapshot(0);
-    store.save_dual(&original).unwrap();
-    let stale = store.load_dual_versioned().unwrap();
+    store.save_routes(&original).unwrap();
+    let stale = store.versioned_routes().unwrap();
 
     store
-        .compare_exchange_dual(store.load_dual_versioned().unwrap().revision, None)
+        .replace_routes(store.versioned_routes().unwrap().revision, None)
         .unwrap();
     let stale_save = store
-        .compare_exchange_dual(stale.revision, Some(&snapshot(1)))
+        .replace_routes(stale.revision, Some(&snapshot(1)))
         .unwrap();
     assert_eq!(
         stale_save,
         ubaa_core::facade::testing::DualSessionMutation::Conflict
     );
-    assert!(store.load_dual().unwrap().is_none());
+    assert!(store.routes().unwrap().is_none());
 
-    store.save_dual(&original).unwrap();
-    let stale_clear = store.compare_exchange_dual(stale.revision, None).unwrap();
+    store.save_routes(&original).unwrap();
+    let stale_clear = store.replace_routes(stale.revision, None).unwrap();
     assert_eq!(
         stale_clear,
         ubaa_core::facade::testing::DualSessionMutation::Conflict
     );
-    assert_eq!(store.load_dual().unwrap(), Some(original));
+    assert_eq!(store.routes().unwrap(), Some(original));
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -185,9 +169,9 @@ fn stale_revision_cannot_recreate_or_clear_a_replaced_session() {
 fn concurrent_compare_exchange_applies_exactly_one_file_session_mutation() {
     let root = test_root("concurrent-cas");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
-    store.save_dual(&snapshot(0)).unwrap();
-    let revision = store.load_dual_versioned().unwrap().revision;
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
+    store.save_routes(&snapshot(0)).unwrap();
+    let revision = store.versioned_routes().unwrap().revision;
     let barrier = Arc::new(Barrier::new(2));
 
     let handles = (1..=2)
@@ -195,12 +179,10 @@ fn concurrent_compare_exchange_applies_exactly_one_file_session_mutation() {
             let root = root.clone();
             let barrier = Arc::clone(&barrier);
             std::thread::spawn(move || {
-                let store = FileSessionStore::new(&root).unwrap();
+                let store = EncryptedFileSessionStore::fixture(&root).unwrap();
                 let candidate = snapshot(index);
                 barrier.wait();
-                let mutation = store
-                    .compare_exchange_dual(revision, Some(&candidate))
-                    .unwrap();
+                let mutation = store.replace_routes(revision, Some(&candidate)).unwrap();
                 (candidate, mutation)
             })
         })
@@ -220,7 +202,7 @@ fn concurrent_compare_exchange_applies_exactly_one_file_session_mutation() {
         })
         .collect::<Vec<_>>();
     assert_eq!(winners.len(), 1);
-    assert_eq!(store.load_dual().unwrap(), Some(winners[0].0.clone()));
+    assert_eq!(store.routes().unwrap(), Some(winners[0].0.clone()));
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -228,14 +210,14 @@ fn concurrent_compare_exchange_applies_exactly_one_file_session_mutation() {
 fn oversized_session_file_is_rejected_before_json_parsing() {
     let root = test_root("oversized");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
-    std::fs::write(store.path(), vec![b' '; 1024 * 1024 + 1]).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
+    std::fs::write(store.path(), vec![b' '; 4 * 1024 * 1024 + 1]).unwrap();
 
     let error = store
-        .load_dual()
+        .routes()
         .expect_err("oversized session must be rejected");
 
-    assert_eq!(error.message, "session file exceeds the allowed size");
+    assert_eq!(error.message, "会话文件过大");
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -257,7 +239,8 @@ fn session_store_rejects_config_and_session_symlinks_without_touching_targets() 
         .permissions()
         .mode();
 
-    let error = FileSessionStore::new(&linked_config)
+    let error = EncryptedFileSessionStore::fixture(&linked_config)
+        .map(|_| ())
         .expect_err("config directory symlink must be rejected");
     assert_eq!(error.message, "config path is not a directory");
     assert_eq!(
@@ -269,18 +252,18 @@ fn session_store_rejects_config_and_session_symlinks_without_touching_targets() 
         "rejecting a symlink must not chmod its target"
     );
 
-    let store = FileSessionStore::new(root.join("safe-config")).unwrap();
+    let store = EncryptedFileSessionStore::fixture(root.join("safe-config")).unwrap();
     let victim = root.join("victim.json");
     std::fs::write(&victim, b"victim-must-not-change").unwrap();
     symlink(&victim, store.path()).unwrap();
 
     for error in [
-        store.load_dual().expect_err("load must reject a symlink"),
+        store.routes().expect_err("load must reject a symlink"),
         store
-            .save_dual(&snapshot(9))
+            .save_routes(&snapshot(9))
             .expect_err("save must reject a symlink"),
         store
-            .compare_exchange_dual(0, None)
+            .replace_routes(0, None)
             .expect_err("clear must reject a symlink"),
     ] {
         assert_eq!(error.message, "session path is not a regular file");
@@ -289,7 +272,7 @@ fn session_store_rejects_config_and_session_symlinks_without_touching_targets() 
     let _ = std::fs::remove_dir_all(root);
 }
 
-fn snapshot(index: i64) -> ubaa_core::facade::testing::DualSessionSnapshot {
+fn snapshot(index: i64) -> ubaa_core::facade::testing::RouteSessions {
     {
         let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
             cookies: vec![StoredCookie::fixture(
@@ -305,10 +288,10 @@ fn snapshot(index: i64) -> ubaa_core::facade::testing::DualSessionSnapshot {
             ConnectionMode::WebVpn
         } {
             ConnectionMode::Direct => {
-                ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+                ubaa_core::facade::testing::RouteSessions::new(Some(slot), None)
             }
             ConnectionMode::WebVpn => {
-                ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+                ubaa_core::facade::testing::RouteSessions::new(None, Some(slot))
             }
         }
     }
@@ -327,8 +310,8 @@ fn test_root(label: &str) -> std::path::PathBuf {
 fn dual_session_store_round_trips_route_slots_without_copying_cookies() {
     let root = test_root("dual-roundtrip");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
-    let snapshot = DualSessionSnapshot::new(
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
+    let snapshot = RouteSessions::new(
         Some(RouteSessionSnapshot {
             cookies: vec![StoredCookie::fixture("D", "direct-cookie")],
             authenticated_at: 10,
@@ -336,12 +319,10 @@ fn dual_session_store_round_trips_route_slots_without_copying_cookies() {
         }),
         None,
     );
-    let loaded = store.save_dual(&snapshot).unwrap();
+    let loaded = store.save_routes(&snapshot).unwrap();
     assert_eq!(loaded.direct.as_ref().unwrap().cookies.len(), 1);
     assert!(loaded.webvpn.is_none());
-    let body = std::fs::read_to_string(root.join("session.json")).unwrap();
-    assert!(body.contains("\"schemaVersion\": 2"));
-    assert!(!body.contains("webvpn-cookie"));
+    assert_eq!(store.routes().unwrap(), Some(snapshot));
     let _ = std::fs::remove_dir_all(root);
 }
 

@@ -11,11 +11,12 @@ final class CloudSyncService extends ChangeNotifier
     implements ValueListenable<CloudSyncSnapshot> {
   CloudSyncService(
     this._backend, {
-    SyncVaultKeyStore? Function()? vaultKeyStore,
+    AccountSecretBox? Function()? secrets,
     AgendaService? Function()? agenda,
     AiProfileStore? Function()? aiProfiles,
-    MailCredentialStore? Function()? mailCredentials,
+
     Future<bool> Function()? recoverAuth,
+    Future<void> Function(MailCredential? credential)? onRemoteMailChanged,
     void Function(Map<String, String?> applied)? onRemotePreferencesApplied,
     void Function(Map<String, String?> applied)?
     onRemotePrivatePreferencesApplied,
@@ -23,11 +24,12 @@ final class CloudSyncService extends ChangeNotifier
     Duration debounceDuration = const Duration(seconds: 5),
     Duration aiHistoryDebounceDuration = const Duration(seconds: 30),
     Duration resumeCooldown = const Duration(minutes: 3),
-  }) : _vaultKeyStore = vaultKeyStore,
+  }) : _secrets = secrets,
        _agenda = agenda,
        _aiProfiles = aiProfiles,
-       _mailCredentials = mailCredentials,
+
        _recoverAuth = recoverAuth,
+       _onRemoteMailChanged = onRemoteMailChanged,
        _onRemotePreferencesApplied = onRemotePreferencesApplied,
        _onRemotePrivatePreferencesApplied = onRemotePrivatePreferencesApplied,
        _nowMs = nowMs ?? (() => clock.now().millisecondsSinceEpoch),
@@ -42,11 +44,12 @@ final class CloudSyncService extends ChangeNotifier
   static const _syncThemeModeKey = 'sync_theme_mode';
 
   final CloudSyncBackend _backend;
-  final SyncVaultKeyStore? Function()? _vaultKeyStore;
+  final AccountSecretBox? Function()? _secrets;
   final AgendaService? Function()? _agenda;
   final AiProfileStore? Function()? _aiProfiles;
-  final MailCredentialStore? Function()? _mailCredentials;
+
   final Future<bool> Function()? _recoverAuth;
+  final Future<void> Function(MailCredential? credential)? _onRemoteMailChanged;
   void Function(Map<String, String?> applied)? _onRemotePreferencesApplied;
   void Function(Map<String, String?> applied)?
   _onRemotePrivatePreferencesApplied;
@@ -102,7 +105,7 @@ final class CloudSyncService extends ChangeNotifier
 
     String? cachedRvk;
     try {
-      cachedRvk = await _vaultKeyStore?.call()?.read();
+      cachedRvk = await _secrets?.call()?.readRvk();
     } on Object {
       cachedRvk = null;
     }
@@ -193,55 +196,8 @@ final class CloudSyncService extends ChangeNotifier
     );
   }
 
-  /// 幂等的一次性旧偏好迁移：由 Core `sync_legacy_imports` 保证只导入一次。
-  Future<void> importLegacyPreferencesOnce(Map<String, String> entries) async {
-    if (!isOpened || entries.isEmpty) return;
-    final generation = _generation;
-    await _backend.importLegacyPreferences(entries, _nowMs());
-    if (_disposed || generation != _generation) return;
-    await _refreshSnapshot(generation);
-  }
-
-  /// 收集现有本地 AI 非密钥模板与邮箱别名并连同外部旧偏好一起一次性导入。
-  Future<void> importLegacyAccountData({
-    Map<String, String> legacyPreferences = const {},
-  }) async {
-    if (!isOpened) return;
-    final entries = Map<String, String>.of(legacyPreferences);
-    try {
-      final profiles = await _aiProfiles?.call()?.load();
-      if (profiles != null) {
-        for (final profile in profiles) {
-          entries['$_aiTemplatePrefix${profile.id}'] = jsonEncode(
-            profile.toSyncTemplate(),
-          );
-        }
-      }
-    } on Object {
-      // 安全存储暂不可读时不阻断普通偏好导入。
-    }
-    if (entries.isNotEmpty) {
-      await importLegacyPreferencesOnce(entries);
-    }
-    try {
-      final aliases = await _mailCredentials?.call()?.readAliases();
-      if (aliases != null && aliases.isNotEmpty) {
-        final existing = await _backend.getKv(
-          SyncDomain.privatePreferences,
-          _mailAliasesKey,
-        );
-        if (existing == null) {
-          await _backend.setKv(
-            SyncDomain.privatePreferences,
-            _mailAliasesKey,
-            jsonEncode(aliases),
-            _nowMs(),
-          );
-        }
-      }
-    } on Object {
-      // 邮箱别名读取失败不阻断其他偏好迁移。
-    }
+  void preferenceChanged(SyncDomain domain) {
+    if (isOpened && _snapshot.masterEnabled) _scheduleDomainPush(domain);
   }
 
   /// 一步开启全量默认同步：
@@ -333,7 +289,7 @@ final class CloudSyncService extends ChangeNotifier
     if (!isOpened) return;
     final generation = _generation;
     _cancelAllTimers();
-    await _backend.setMasterEnabled(false);
+    await _backend.disableSync();
     final agenda = _agenda?.call();
     if (agenda != null && agenda.supportsSync) {
       try {
@@ -353,7 +309,9 @@ final class CloudSyncService extends ChangeNotifier
     if (domain == SyncDomain.agenda && !enabled) {
       try {
         await _agenda?.call()?.disableSync();
-      } on Object {}
+      } on Object {
+        // 日程库暂不可写时不阻断同步域开关落盘。
+      }
     }
     if (_disposed || generation != _generation) return;
     await _refreshSnapshot(generation);
@@ -386,7 +344,7 @@ final class CloudSyncService extends ChangeNotifier
   Future<void> lockLocalVault() async {
     _rvkBase64 = null;
     try {
-      await _vaultKeyStore?.call()?.clear();
+      await _secrets?.call()?.clearRvk();
     } on Object {
       // 删除失败仍确保内存态已锁定。
     }
@@ -420,7 +378,7 @@ final class CloudSyncService extends ChangeNotifier
 
   Future<void> _cacheRvk(String rvk) async {
     _rvkBase64 = rvk;
-    await _vaultKeyStore?.call()?.write(rvk);
+    await _secrets?.call()?.writeRvk(rvk);
     if (!_disposed) {
       _emit(_snapshot.copyWith(vaultUnlocked: true));
     }
@@ -712,9 +670,8 @@ final class CloudSyncService extends ChangeNotifier
             nowMs: now,
           );
           _updateDomainSummary(summary);
-          if (!push) {
-            await _applyRemotePrivatePreferences();
-          }
+          // Core 在推送前同样会先拉取并合并远端私密偏好，两种方向都需刷新已合入的别名。
+          await _applyRemotePrivatePreferences();
         case SyncDomain.importedSchedules:
           final summary = await _backend.syncImportedSchedules(
             rvkBase64: _rvkBase64!,
@@ -813,19 +770,31 @@ final class CloudSyncService extends ChangeNotifier
     if (applied.isNotEmpty) {
       _onRemotePrivatePreferencesApplied?.call(applied);
     }
-    final aliasJson = applied[_mailAliasesKey];
-    if (aliasJson != null) {
-      try {
-        final decoded = jsonDecode(aliasJson);
-        if (decoded is List) {
-          final aliases = decoded.whereType<String>().toList(growable: false);
-          final mailStore = _mailCredentials?.call();
-          if (mailStore != null && await mailStore.read() != null) {
-            await mailStore.updateAliases(aliases);
+    if (applied.containsKey(_mailAliasesKey) && _onRemoteMailChanged != null) {
+      final mailStore = _secrets?.call();
+      if (mailStore != null) {
+        try {
+          final current = await mailStore.readMail();
+          if (current != null) {
+            var aliases = const <String>[];
+            final raw = applied[_mailAliasesKey];
+            if (raw != null) {
+              final decoded = jsonDecode(raw);
+              if (decoded is List) {
+                aliases = decoded.whereType<String>().toList(growable: false);
+              }
+            }
+            await _onRemoteMailChanged(
+              MailCredential(
+                email: current.email,
+                password: current.password,
+                aliases: aliases,
+              ),
+            );
           }
+        } on Object {
+          // 读取或刷新邮箱别名失败时不阻断其他私密偏好合入。
         }
-      } on Object {
-        // 邮箱凭据暂未绑定或安全存储不可写时跳过。
       }
     }
   }
@@ -836,14 +805,16 @@ final class CloudSyncService extends ChangeNotifier
     required int nowMs,
   }) async {
     final localSecrets = <String, String>{};
-    final mailStore = _mailCredentials?.call();
+    final mailStore = _secrets?.call();
     if (mailStore != null) {
       try {
         final encoded = await mailStore.encodeForSync();
         if (encoded != null) {
           localSecrets[_mailPasswordKey] = encoded;
         }
-      } on Object {}
+      } on Object {
+        // 本机邮箱凭据暂不可读时跳过上行，继续完成其余同步。
+      }
     }
     final profileStore = _aiProfiles?.call();
     if (profileStore != null) {
@@ -853,7 +824,9 @@ final class CloudSyncService extends ChangeNotifier
             localSecrets['$_aiApiKeyPrefix${profile.id}'] = profile.apiKey;
           }
         }
-      } on Object {}
+      } on Object {
+        // 本机模型配置暂不可读时跳过上行，继续完成其余同步。
+      }
     }
 
     final outcome = await _backend.syncSecretsVault(
@@ -871,8 +844,11 @@ final class CloudSyncService extends ChangeNotifier
       return;
     }
 
-    // 关键安全闭环：先写入 OS 安全存储全部成功，再调用 confirmSecretsApplied(tokenId)！
+    // 关键安全闭环：先写入 OS 安全存储全部成功，再调用 confirmSecretsApplied(tokenId)，
+    // 确认落盘提交最终 mail_binding_epoch 后再刷新 Core 内存并触发后台授权重同步！
     var appliedAll = true;
+    var mailChanged = false;
+    MailCredential? syncedMail;
     try {
       if (toStore[_mailPasswordKey] case final mailJson?
           when mailStore != null) {
@@ -888,10 +864,19 @@ final class CloudSyncService extends ChangeNotifier
               aliases = decoded.whereType<String>().toList(growable: false);
             }
           }
-        } on Object {}
-        await mailStore.restoreFromSync(mailJson, aliases: aliases);
+        } on Object {
+          // 别名读取失败时保留本机已有别名。
+        }
+        syncedMail = await mailStore.restoreFromSync(
+          mailJson,
+          aliases: aliases,
+          notifyListeners: false,
+        );
+        mailChanged = true;
       } else if (toDelete.contains(_mailPasswordKey) && mailStore != null) {
-        await mailStore.clear();
+        await mailStore.clearMail(notify: false, notifyListeners: false);
+        syncedMail = null;
+        mailChanged = true;
       }
 
       if (profileStore != null) {
@@ -919,7 +904,9 @@ final class CloudSyncService extends ChangeNotifier
                 if (decoded is Map<String, Object?>) {
                   templates[id] = decoded;
                 }
-              } on FormatException {}
+              } on FormatException {
+                // 忽略损坏单条模板。
+              }
             }
           }
           await profileStore.applySyncedProfiles(
@@ -937,6 +924,10 @@ final class CloudSyncService extends ChangeNotifier
     final tokenId = outcome.applyTokenId;
     if (appliedAll && tokenId != null) {
       await _backend.confirmSecretsApplied(tokenId);
+    }
+    if (appliedAll && mailChanged) {
+      await _onRemoteMailChanged?.call(syncedMail);
+      mailStore?.accounts.onMailSecretChanged?.call();
     }
   }
 
@@ -971,23 +962,25 @@ final class CloudSyncService extends ChangeNotifier
     _cancelAllTimers();
     await lockLocalVault();
     if (isOpened) {
-      await _backend.clearLocalData();
+      await _backend.resetSyncMetadata();
       await _refreshSnapshot(_generation);
     }
   }
 
-  /// 登出/切号清理：递增代次、取消全部计时器/订阅、销毁 RVK 缓存。
+  /// 登出/切号清理：递增代次、取消全部计时器/订阅、释放内存中的 RVK。
   Future<void> handleLogout() async {
     _generation++;
     _cancelAllTimers();
     final sub = _eventSub;
     _eventSub = null;
     await sub?.cancel();
-    await lockLocalVault();
+    _rvkBase64 = null;
     _accountId = null;
     try {
       await _backend.deactivate();
-    } on Object {}
+    } on Object {
+      // 登出停用同步后端失败不阻断状态归零。
+    }
     if (!_disposed) {
       _emit(const CloudSyncSnapshot());
     }

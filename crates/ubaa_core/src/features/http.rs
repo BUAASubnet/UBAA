@@ -681,7 +681,7 @@ mod auth_redirect_tests {
     use crate::connection::to_webvpn_url;
     use crate::domain::ConnectionMode::WebVpn;
     use crate::facade::testing::FnTransport;
-    use crate::session::{DualSessionSnapshot, FileSessionStore, RouteSessionSnapshot};
+    use crate::session::{EncryptedFileSessionStore, RouteSessionSnapshot, RouteSessions};
 
     #[test]
     fn 认证跳转拒绝非法外壳且直连解包需要显式允许() {
@@ -732,9 +732,9 @@ mod auth_redirect_tests {
         respond: impl Fn(HttpRequest) -> Result<HttpResponse> + Send + Sync + 'static,
     ) -> (ubaa_test_support::TestTempDir, ClientRuntime) {
         let root = ubaa_test_support::test_temp_dir("primary-auth").unwrap();
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         store
-            .save_dual(&DualSessionSnapshot::new(
+            .save_routes(&RouteSessions::new(
                 None,
                 Some(RouteSessionSnapshot {
                     cookies: vec![],

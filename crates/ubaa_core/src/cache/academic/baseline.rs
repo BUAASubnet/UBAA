@@ -11,7 +11,7 @@ pub enum GradeBaselineDegree {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct CachedGradeScoreEntry {
+pub struct GradeScoreEntry {
     pub key: String,
     pub course_name: Option<String>,
     pub course_code: Option<String>,
@@ -19,10 +19,10 @@ pub struct CachedGradeScoreEntry {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct CachedGradeScoreBaseline {
+pub struct GradeScoreBaseline {
     pub term_code: String,
     pub term_name: String,
-    pub scores: Vec<CachedGradeScoreEntry>,
+    pub scores: Vec<GradeScoreEntry>,
 }
 
 pub(crate) fn valid_grade_baseline_term(term: &str) -> bool {
@@ -30,11 +30,10 @@ pub(crate) fn valid_grade_baseline_term(term: &str) -> bool {
         || crate::features::academic::is_term(term)
 }
 
-impl CachedGradeScoreBaseline {
+impl GradeScoreBaseline {
     pub(crate) fn valid(&self) -> bool {
         valid_grade_baseline_term(&self.term_code)
             && self.term_name.len() <= 1024
-            && !self.scores.is_empty()
             && self.scores.len() <= 4096
             && self.scores.iter().all(|entry| {
                 let bounded =

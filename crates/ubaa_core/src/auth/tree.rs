@@ -332,6 +332,7 @@ impl Drop for PendingL0bGuard<'_> {
 
 /// L0 -> L1 -> L2 三级单飞认证树。
 pub(crate) struct AuthTree {
+    pub(crate) credentials: Option<Arc<dyn crate::facade::CredentialProvider>>,
     events: Arc<CoreEventBus>,
     l0_lock: AsyncMutex<()>,
     recovery_block: Mutex<Option<RecoveryBlock>>,
@@ -354,6 +355,7 @@ impl AuthTree {
             l0_lock: AsyncMutex::new(()),
             recovery_block: Mutex::new(None),
             network_epoch: AtomicU64::new(0),
+            credentials: None,
             interactive_l0b_enabled: AtomicBool::new(false),
             next_l0b_request_id: AtomicU64::new(1),
             pending_l0b: Mutex::new(BTreeMap::new()),
@@ -674,6 +676,27 @@ impl AuthTree {
         }
     }
 
+    pub(crate) fn stop_after_rejection(
+        &self,
+        error: &UbaaError,
+        mode: crate::facade::RuntimeMode,
+    ) -> bool {
+        if mode == crate::facade::RuntimeMode::BackgroundIsolated
+            && error.code == ErrorCode::InvalidCredentials
+        {
+            self.enter_cooldown(
+                self.network_epoch.load(Ordering::Acquire),
+                RecoveryBlock::InvalidCredentials,
+            );
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn configure_ocr(&self, workflow: &mut AuthWorkflow) {
+        workflow.skip_ocr = self.credentials.as_ref().is_some_and(|p| !p.allows_ocr());
+    }
+
     async fn try_l0b_reauth(
         &self,
         runtime: &mut ClientRuntime,
@@ -681,7 +704,7 @@ impl AuthTree {
         preserved_username: Option<String>,
     ) -> Result<()> {
         let start_network_epoch = self.network_epoch.load(Ordering::Acquire);
-        if !self.interactive_l0b_enabled.load(Ordering::Acquire) {
+        if self.credentials.is_none() && !self.interactive_l0b_enabled.load(Ordering::Acquire) {
             return Err(UbaaError::authentication_required("需要交互认证"));
         }
         let Some(username) = preserved_username else {
@@ -692,15 +715,29 @@ impl AuthTree {
             return Err(UbaaError::authentication_required("缺少账号标识，需要登录"));
         };
 
-        let password = self
-            .request_l0b_credential(runtime, start_network_epoch)
-            .await?;
+        // 后台授权保存的是登录名，已核验的路线可能只保留学工号。登录后仍核对原路线身份。
+        let login_name =
+            if runtime.shared.runtime_mode == crate::facade::RuntimeMode::BackgroundIsolated {
+                self.known_username().unwrap_or_else(|| username.clone())
+            } else {
+                username.clone()
+            };
+        let password = if let Some(provider) = &self.credentials {
+            provider
+                .password(&login_name)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| UbaaError::authentication_required("缺少登录凭据"))?
+        } else {
+            self.request_l0b_credential(runtime, start_network_epoch)
+                .await?
+        };
         let input = LoginInput {
-            username: username.clone(),
+            username: login_name,
             password: SecretValue::new(password.as_str()),
         };
         drop(password);
 
+        self.configure_ocr(workflow);
         let result = self
             .ibuaa
             .login(runtime, workflow, input, true, None)
@@ -770,7 +807,7 @@ mod tests {
     use super::*;
     use futures_util::FutureExt;
 
-    use crate::session::FileSessionStore;
+    use crate::session::MemorySessionStore;
 
     use crate::facade::testing::PanicTransport;
 
@@ -1020,10 +1057,9 @@ mod tests {
 
     #[tokio::test]
     async fn 凭据等待结束时操作已撤销则不进入冷却也不提示交互() {
-        let root = ubaa_test_support::test_temp_dir("l0b_revoked").unwrap();
         let events = Arc::new(CoreEventBus::new());
         let tree = AuthTree::new(events.clone(), Arc::new(IbuaaCoordinator::disabled()));
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = MemorySessionStore::default();
         let rt = ClientRuntime::new(ConnectionMode::Direct, PanicTransport, store).unwrap();
         let mut pending = Box::pin(tree.request_l0b_credential(&rt, 0));
         assert!(pending.as_mut().now_or_never().is_none());
@@ -1040,14 +1076,13 @@ mod tests {
 
     #[tokio::test]
     async fn 清空认证树立即取消凭据等待且不冷却() {
-        let root = ubaa_test_support::test_temp_dir("l0b_clear").unwrap();
         let tree = AuthTree::new(
             Arc::new(CoreEventBus::new()),
             Arc::new(IbuaaCoordinator::disabled()),
         );
         tree.enable_interactive_l0b();
         tree.remember_username(Some("fixture-user"));
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = MemorySessionStore::default();
         let mut rt = ClientRuntime::new(ConnectionMode::Direct, PanicTransport, store).unwrap();
         let mut recovery = Box::pin(tree.ensure_l1_reauth(&mut rt, 0));
         assert!(recovery.as_mut().now_or_never().is_none());
@@ -1066,14 +1101,13 @@ mod tests {
 
     #[tokio::test]
     async fn 换网后旧凭据请求的临时拒绝不再冷却但永久拒绝仍生效() {
-        let root = ubaa_test_support::test_temp_dir("l0b_network_change").unwrap();
         let tree = AuthTree::new(
             Arc::new(CoreEventBus::new()),
             Arc::new(IbuaaCoordinator::disabled()),
         );
         tree.enable_interactive_l0b();
         tree.remember_username(Some("fixture-user"));
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = MemorySessionStore::default();
         let mut rt = ClientRuntime::new(ConnectionMode::Direct, PanicTransport, store).unwrap();
         for transient in [true, false] {
             let mut recovery = Box::pin(tree.ensure_l1_reauth(&mut rt, 0));
@@ -1105,7 +1139,6 @@ mod tests {
     #[tokio::test]
     async fn 自动登录传输错误保留原错误且仅在当前路线短暂复用() {
         use crate::facade::testing::FnTransport;
-        let root = ubaa_test_support::test_temp_dir("l0b_transport").unwrap();
         let tree = AuthTree::new(
             Arc::new(CoreEventBus::new()),
             Arc::new(IbuaaCoordinator::disabled()),
@@ -1118,7 +1151,7 @@ mod tests {
             ErrorCode::UpstreamUnavailable,
         ] {
             tree.clear_transient_cooldown();
-            let store = FileSessionStore::new(&root).unwrap();
+            let store = MemorySessionStore::default();
             let transport = FnTransport(move |_| {
                 Err(UbaaError::new(
                     code,
@@ -1143,12 +1176,11 @@ mod tests {
 
     #[tokio::test]
     async fn headless_l0b_does_not_wait_or_publish_a_request() {
-        let root = ubaa_test_support::test_temp_dir("ubaa_auth_tree_headless").unwrap();
         let events = Arc::new(CoreEventBus::new());
         let tree = AuthTree::new(Arc::clone(&events), Arc::new(IbuaaCoordinator::disabled()));
         tree.remember_username(Some("24000001"));
         let mut rx = events.subscribe();
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = MemorySessionStore::default();
         let mut rt = ClientRuntime::new(ConnectionMode::Direct, PanicTransport, store).unwrap();
         let result = tokio::time::timeout(
             Duration::from_millis(200),
@@ -1166,7 +1198,6 @@ mod tests {
 
     #[tokio::test]
     async fn pending_l0b_entry_is_cleaned_up_when_awaiting_future_is_cancelled() {
-        let root = ubaa_test_support::test_temp_dir("ubaa_auth_tree_l0b_cancel").unwrap();
         let events = Arc::new(CoreEventBus::new());
         let ibuaa = Arc::new(IbuaaCoordinator::disabled());
         let tree = Arc::new(AuthTree::new(Arc::clone(&events), ibuaa));
@@ -1174,7 +1205,7 @@ mod tests {
         tree.remember_username(Some("24000001"));
 
         let mut rx = events.subscribe();
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = MemorySessionStore::default();
         let mut rt = ClientRuntime::new(ConnectionMode::Direct, PanicTransport, store).unwrap();
 
         let tree_for_task = Arc::clone(&tree);

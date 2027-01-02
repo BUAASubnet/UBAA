@@ -347,7 +347,7 @@ mod cas {
         let root = ubaa_test_support::test_temp_dir("cloud-print-upload").unwrap();
         let pdf_path = root.path().join("sample.pdf");
         std::fs::write(&pdf_path, b"%PDF-1.4\n%%EOF\n").unwrap();
-        let store = crate::session::FileSessionStore::new(&root).unwrap();
+        let store = crate::session::EncryptedFileSessionStore::fixture(&root).unwrap();
         let mut runtime = ClientRuntime::new(
             ConnectionMode::WebVpn,
             UploadTransport(Arc::clone(&captured)),
@@ -394,25 +394,21 @@ mod cas {
         jar.store_response(&response, &origin, SystemTime::now())
             .unwrap();
         let root = ubaa_test_support::test_temp_dir("cloud-print").unwrap();
-        let store = crate::session::FileSessionStore::new(&root).unwrap();
+        let store = crate::session::EncryptedFileSessionStore::fixture(&root).unwrap();
         store
-            .save_dual(&{
+            .save_routes(&{
                 let slot = crate::session::RouteSessionSnapshot {
                     authenticated_at: 1,
                     last_activity: 1,
                     cookies: jar.cookies().to_vec(),
                 };
                 match mode {
-                    ConnectionMode::Direct => {
-                        crate::session::DualSessionSnapshot::new(Some(slot), None)
-                    }
-                    ConnectionMode::WebVpn => {
-                        crate::session::DualSessionSnapshot::new(None, Some(slot))
-                    }
+                    ConnectionMode::Direct => crate::session::RouteSessions::new(Some(slot), None),
+                    ConnectionMode::WebVpn => crate::session::RouteSessions::new(None, Some(slot)),
                 }
             })
             .unwrap();
-        let before = store.load_dual_versioned().unwrap();
+        let before = store.versioned_routes().unwrap();
         let parent =
             ClientRuntime::new(mode, Transport(AtomicUsize::new(0), mode), store.clone()).unwrap();
         let mut print = parent.fork_with_cookie_filter(|_| webvpn);
@@ -420,7 +416,7 @@ mod cas {
         super::super::cloud_print::auth::login(&mut print, sso.as_mut())
             .await
             .unwrap();
-        assert_eq!(store.load_dual_versioned().unwrap(), before);
+        assert_eq!(store.versioned_routes().unwrap(), before);
     }
 }
 

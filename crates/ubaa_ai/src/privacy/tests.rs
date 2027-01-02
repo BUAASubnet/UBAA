@@ -32,7 +32,12 @@ fn bound_assistant() -> (
 #[tokio::test]
 async fn active_key_stops_before_the_first_request_across_all_entry_points() {
     let (root, ai, client) = bound_assistant();
-    let history = History::open(&root, "0123456789abcdef0123456789abcdef").unwrap();
+    let history = History::open(
+        &root,
+        "0123456789abcdef0123456789abcdef",
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let id = history.create("A", "安全标题").unwrap();
     history
         .append(&id, "A", 0, "无关问题", "正常回答", 1)

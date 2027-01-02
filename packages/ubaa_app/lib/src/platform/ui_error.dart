@@ -3,13 +3,12 @@ import 'dart:async';
 import 'package:meta/meta.dart';
 import 'package:ubaa_app/domain.dart';
 
-import 'credentials.dart';
 import 'media.dart'
     show
         PlatformCapabilityException,
         PlatformPermission,
         PlatformPermissionStatus;
-import 'secure_material.dart';
+import 'secure_storage.dart';
 
 /// Core 错误载荷的安全解析投影。
 ///
@@ -192,27 +191,6 @@ class UiErrorMapper {
             failure == InitializationFailure.componentUnavailable,
         actionLabel: '重新打开',
         initializationFailure: failure,
-      );
-    }
-    if (error is CredentialVaultException) {
-      if (error.code == CredentialVaultErrorCode.invalidCredential) {
-        return fromCore(
-          const CoreErrorPayload(code: UbaaErrorCode.invalidInput),
-        );
-      }
-      return const UiError(
-        code: UbaaErrorCode.internalError,
-        kind: UiErrorKind.internal,
-        title: '本机安全存储不可用',
-        message: '无法读取本机保存的登录信息，请手动登录',
-      );
-    }
-    if (error is MaterialTransactionUnrecoverable) {
-      return UiError(
-        code: UbaaErrorCode.internalError,
-        kind: UiErrorKind.internal,
-        title: '本地安全数据无法恢复',
-        message: error.toString(),
       );
     }
     if (error is SecureMaterialException) {

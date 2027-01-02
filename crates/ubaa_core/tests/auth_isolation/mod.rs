@@ -121,7 +121,7 @@ async fn 注销唤醒在途认证请求和凭据等待且不恢复旧会话() {
         assert_eq!(client.pending_l0b_requests(), [] as [u64; 0]);
         assert!(client.l0_cooldown_reason().is_none());
         assert_eq!(client.active_routes(), []);
-        assert!(store.load_dual().unwrap().is_none());
+        assert!(store.routes().unwrap().is_none());
     }
 }
 
@@ -202,6 +202,6 @@ async fn 在途原生请求响应账号撤销关闭和登录取消() {
         })
         .await
         .unwrap();
-        assert!(store.load_dual().unwrap().is_none());
+        assert!(store.routes().unwrap().is_none());
     }
 }

@@ -7,14 +7,14 @@ class SceneDelegate: FlutterSceneDelegate {
     options connectionOptions: UIScene.ConnectionOptions
   ) {
     for context in connectionOptions.urlContexts {
-      ScheduleWidgetPlugin.receiveLaunch(context.url)
+      AppLaunchInbox.shared.receive(context.url)
     }
     super.scene(scene, willConnectTo: session, options: connectionOptions)
   }
 
   override func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
     for context in URLContexts {
-      ScheduleWidgetPlugin.receiveLaunch(context.url)
+      AppLaunchInbox.shared.receive(context.url)
     }
     super.scene(scene, openURLContexts: URLContexts)
   }

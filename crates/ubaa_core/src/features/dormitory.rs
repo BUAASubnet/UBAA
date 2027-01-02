@@ -2,6 +2,7 @@
 
 mod auth;
 mod parser;
+pub(crate) use parser::meter_kind_label;
 #[cfg(test)]
 mod tests;
 
@@ -277,10 +278,9 @@ async fn fetch_catalog(
     let catalog_url = url::Url::parse(parser::source_catalog_url(source))
         .map_err(|_| parser::failure("meter_catalog", "url_invalid"))?;
     let (response, upgraded_https) = get_meter_resource(
-        runtime,
+        &mut MeterReader::Session(runtime, generation),
         &catalog_url,
         parser::source_host(source),
-        generation,
         "宿舍电表目录",
     )
     .await?;
@@ -414,19 +414,77 @@ async fn read_single_meter(
     https: &HostHttps,
     generation: u64,
 ) -> Result<ElectricityMeter> {
+    read_binding(
+        &mut MeterReader::Session(runtime, generation),
+        target,
+        https.get(target.source),
+    )
+    .await
+}
+
+/// 只使用公开电表绑定，直接访问绑定所属的公开水电主机。
+/// # Errors
+/// 绑定无效、重定向不在允许范围、传输或解析失败。
+pub async fn fetch_public_meter_reading(
+    transport: &dyn crate::ports::HttpTransport,
+    binding: &CachedDormitoryMeter,
+) -> Result<ElectricityMeter> {
+    if binding.id <= 0 {
+        return Err(UbaaError::invalid_input("电表编号无效"));
+    }
+    read_binding(&mut MeterReader::Public(transport), binding, false).await
+}
+enum MeterReader<'a> {
+    Session(&'a mut ClientRuntime, u64),
+    Public(&'a dyn crate::ports::HttpTransport),
+}
+impl MeterReader<'_> {
+    fn mode(&self) -> crate::domain::ConnectionMode {
+        match self {
+            Self::Session(runtime, _) => runtime.mode(),
+            Self::Public(_) => crate::domain::ConnectionMode::Direct,
+        }
+    }
+    async fn get(&mut self, url: &url::Url) -> Result<HttpResponse> {
+        match self {
+            Self::Public(transport) => {
+                let response = transport.execute(HttpRequest::get(url.to_string())).await?;
+                if response.final_url != url.as_str() {
+                    return Err(parser::failure("meter_redirect", "final_url_unexpected")
+                        .with_http_status(response.status));
+                }
+                Ok(response)
+            }
+            Self::Session(runtime, generation) => {
+                let expected = runtime.url(url.as_str())?;
+                let response = runtime
+                    .request_with_pre_send_check(HttpRequest::get(expected.clone()), |rt| {
+                        auth::check(rt, *generation)
+                    })
+                    .await?;
+                auth::check_response(runtime, &response, &expected, *generation)?;
+                Ok(response)
+            }
+        }
+    }
+}
+async fn read_binding(
+    reader: &mut MeterReader<'_>,
+    target: &CachedDormitoryMeter,
+    https: bool,
+) -> Result<ElectricityMeter> {
     let mut url = url::Url::parse(parser::source_detail_url(target.source))
         .map_err(|_| parser::failure("meter_detail", "url_invalid"))?;
-    if https.get(target.source) {
+    if https {
         url.set_scheme("https")
             .map_err(|()| parser::failure("meter_detail", "url_invalid"))?;
     }
     url.query_pairs_mut()
         .append_pair("id", &target.id.to_string());
     let (response, _) = get_meter_resource(
-        runtime,
+        reader,
         &url,
         parser::source_host(target.source),
-        generation,
         "宿舍电表读数",
     )
     .await?;
@@ -634,19 +692,12 @@ fn meter_status_error(response: &HttpResponse, feature: &str) -> UbaaError {
 }
 
 async fn get_meter_resource(
-    runtime: &mut ClientRuntime,
+    reader: &mut MeterReader<'_>,
     direct_url: &url::Url,
     allowed_host: &str,
-    generation: u64,
     feature: &'static str,
 ) -> Result<(HttpResponse, bool)> {
-    let expected = runtime.url(direct_url.as_str())?;
-    let response = runtime
-        .request_with_pre_send_check(HttpRequest::get(expected.clone()), |runtime| {
-            auth::check(runtime, generation)
-        })
-        .await?;
-    auth::check_response(runtime, &response, &expected, generation)?;
+    let response = reader.get(direct_url).await?;
     if response.status == 200 {
         return Ok((response, direct_url.scheme() == "https"));
     }
@@ -656,18 +707,12 @@ async fn get_meter_resource(
         let location = response.header_first("location").ok_or_else(|| {
             parser::failure("meter_redirect", "location_missing").with_http_status(response.status)
         })?;
-        let upgraded = auth::next_target(&response.final_url, location, runtime.mode())?;
+        let upgraded = auth::next_target(&response.final_url, location, reader.mode())?;
         if !is_valid_meter_https_upgrade(direct_url, &upgraded, allowed_host) {
             return Err(parser::failure("meter_redirect", "target_not_allowed")
                 .with_http_status(response.status));
         }
-        let upgraded_expected = runtime.url(upgraded.as_str())?;
-        let upgraded_response = runtime
-            .request_with_pre_send_check(HttpRequest::get(upgraded_expected.clone()), |runtime| {
-                auth::check(runtime, generation)
-            })
-            .await?;
-        auth::check_response(runtime, &upgraded_response, &upgraded_expected, generation)?;
+        let upgraded_response = reader.get(&upgraded).await?;
         if upgraded_response.status == 200 {
             return Ok((upgraded_response, true));
         }

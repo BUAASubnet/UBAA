@@ -1,6 +1,6 @@
 use super::*;
 use crate::api::mirrors::ConnectionMode;
-use ubaa_core::facade::{CacheKey, CacheLimits, OfflineRepository};
+use ubaa_core::facade::{AccountKey, CacheLimits, OfflineRepository};
 
 #[tokio::test]
 async fn 直接领域写入通过单阶段执行并推进sqlite写版本号() {
@@ -11,7 +11,7 @@ async fn 直接领域写入通过单阶段执行并推进sqlite写版本号() {
     let mut repo = OfflineRepository::open(
         &root,
         account_id,
-        CacheKey::new(raw_key),
+        &AccountKey::from_bytes(raw_key),
         CacheLimits::default(),
     )
     .unwrap();
@@ -65,7 +65,7 @@ async fn 直接领域写入通过单阶段执行并推进sqlite写版本号() {
     repo = OfflineRepository::open(
         &root,
         account_id,
-        CacheKey::new(raw_key),
+        &AccountKey::from_bytes(raw_key),
         CacheLimits::default(),
     )
     .unwrap();

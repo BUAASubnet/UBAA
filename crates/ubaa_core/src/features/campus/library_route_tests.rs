@@ -36,20 +36,20 @@ fn 借阅列表仅将_webvpn_跳回图书馆原站识别为路线不支持() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn 借阅核对固定直连且拒绝通过其他路线读取() {
-    use crate::facade::testing::{DualSessionSnapshot, FileSessionStore, RouteSessionSnapshot};
+    use crate::facade::testing::{EncryptedFileSessionStore, RouteSessionSnapshot, RouteSessions};
     use crate::facade::{ErrorCode, LibraryLoanRenewRequest, LibraryRenewStatus, UbaaClient};
 
     use crate::facade::testing::TestProbe;
 
     let root = ubaa_test_support::test_temp_dir("library_readback").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let session = RouteSessionSnapshot {
         cookies: vec![],
         authenticated_at: 1,
         last_activity: 1,
     };
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(session.clone()),
             Some(session.clone()),
         ))
@@ -104,7 +104,7 @@ async fn 借阅核对固定直连且拒绝通过其他路线读取() {
         }
     );
     store
-        .save_dual(&DualSessionSnapshot::new(None, Some(session)))
+        .save_routes(&RouteSessions::new(None, Some(session)))
         .unwrap();
     assert!(
         client

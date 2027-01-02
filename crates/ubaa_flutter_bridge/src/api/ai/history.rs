@@ -1,11 +1,14 @@
 //! 本机历史按账号保存，续聊句柄绑定接收方。
 use super::{BridgeAiError, agent::types::BridgeAgentWriteState};
+use crate::api::cache::decode_account_key;
 use crate::api::mirrors::{ConversationSummary, HistoryCardKind, HistoryCoverage, RecordingPoint};
 use std::path::Path;
 use ubaa_ai::{
     AiError, History, HistoryCard, HistoryCardKey, HistoryCardView, HistoryRow, HistorySession,
     HistoryTurn,
 };
+use ubaa_core::account::{AccountId, AccountPaths};
+use uuid::Uuid;
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAiHistory {
@@ -39,14 +42,42 @@ impl BridgeAiHistory {
     }
 
     /// # Errors
-    /// 本机账号标识无效或历史库不可用。
-    pub async fn open(config_dir: String, account_id: String) -> Result<Self, BridgeAiError> {
+    /// 本机账号标识、主密钥无效或历史库不可用。
+    pub async fn open(
+        config_dir: String,
+        account_id: String,
+        account_key: Vec<u8>,
+    ) -> Result<Self, BridgeAiError> {
+        let key = decode_account_key(account_key).map_err(|_| AiError::Configuration)?;
         task(move || {
             Ok(Self {
-                inner: History::open(Path::new(&config_dir), &account_id)?,
+                inner: History::open(Path::new(&config_dir), &account_id, &key)?,
             })
         })
         .await
+    }
+
+    /// 切换当前历史库关联的云同步保险库，解除旧保险库的分块引用。
+    ///
+    /// # Errors
+    /// 保险库标识无效、账号失效或数据库写入失败。
+    pub async fn select_vault(&self, vault_id: String) -> Result<(), BridgeAiError> {
+        let vault = Uuid::parse_str(&vault_id).map_err(|_| AiError::Configuration)?;
+        let db = self.inner.clone();
+        task(move || db.select_vault(vault).map_err(|_| AiError::History)).await
+    }
+
+    /// 淘汰共享连接池中该账号的打开句柄并使现有克隆失效。
+    ///
+    /// # Errors
+    /// 账号标识非法或历史库池不可用。
+    pub async fn close_account(
+        config_dir: String,
+        account_id: String,
+    ) -> Result<(), BridgeAiError> {
+        let id = AccountId::parse(&account_id).map_err(|_| AiError::Configuration)?;
+        let paths = AccountPaths::new(Path::new(&config_dir), id);
+        task(move || History::close_account(&paths)).await
     }
 
     /// # Errors

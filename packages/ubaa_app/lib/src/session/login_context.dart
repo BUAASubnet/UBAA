@@ -15,7 +15,7 @@ import '../bridge/live_bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
 import '../bridge/support/mapping.dart';
 import '../controller/error_mapper.dart';
-import 'account_lifecycle.dart';
+
 import 'authenticated_session.dart';
 import 'app_session_helpers.dart';
 import 'interactive_login_flow.dart';
@@ -43,15 +43,14 @@ final class LoginContext {
       required BootstrapData snapshot,
       required bool triggerStartupRevalidation,
       UserSummary? initialProfile,
-      LocalAccountSnapshot? sharedSnapshot,
     })
     activateOpenedScope,
-    required AccountLifecycle Function(BridgeSessionClient) lifecycle,
-    required LocalAccountStore? localAccountStore,
+    required LocalAccountStore localAccountStore,
     required this.appService,
     required Future<void> Function() revalidateStaleVisible,
     required Future<void> Function(AuthenticatedSession, String)
     onDeferredInvalidation,
+    Future<void> Function(String previousAccountId)? onPreviousAccountReplaced,
   }) : _phase = signals.phase,
        _error = signals.error,
        _needsInteraction = signals.needsInteraction,
@@ -62,10 +61,13 @@ final class LoginContext {
        _openClient = openClient,
        _teardownActiveScope = teardownActiveScope,
        _activateOpenedScope = activateOpenedScope,
-       _lifecycle = lifecycle,
        _localAccountStore = localAccountStore,
        _revalidateStaleVisible = revalidateStaleVisible,
-       _onDeferredInvalidation = onDeferredInvalidation;
+       _onDeferredInvalidation = onDeferredInvalidation,
+       _onPreviousAccountReplaced = onPreviousAccountReplaced;
+
+  final Future<void> Function(String previousAccountId)?
+  _onPreviousAccountReplaced;
 
   final ValueNotifier<AppPhase> _phase;
   final ValueNotifier<UiError?> _error;
@@ -189,7 +191,6 @@ final class LoginContext {
   }
 
   final Future<BridgeSessionClient> Function() _openClient;
-  bool autoLoginEnabled = true;
   final Future<void> Function() _teardownActiveScope;
   final Future<void> Function({
     required LocalAccount account,
@@ -197,11 +198,9 @@ final class LoginContext {
     required BootstrapData snapshot,
     required bool triggerStartupRevalidation,
     UserSummary? initialProfile,
-    LocalAccountSnapshot? sharedSnapshot,
   })
   _activateOpenedScope;
-  final AccountLifecycle Function(BridgeSessionClient) _lifecycle;
-  final LocalAccountStore? _localAccountStore;
+  final LocalAccountStore _localAccountStore;
   BridgeAppService? appService;
   final Future<void> Function() _revalidateStaleVisible;
   final Future<void> Function(AuthenticatedSession, String)
@@ -209,17 +208,26 @@ final class LoginContext {
 
   late final _interactiveLogin = InteractiveLoginFlow(diagnostics);
   int _interactiveAuthGeneration = 0;
+  String? _inFlightUsername;
   AiTaskAuthentication? _captchaTask;
-  Future<bool> Function()? confirmSwitch;
-  Future<void> Function(LocalAccount)? clearPreferences;
-  LocalAccountSnapshot? _captchaOwner;
 
   ValueListenable<LoginVerificationState?> get verification =>
       _interactiveLogin.verification;
 
   void invalidateAttempt({bool clearPending = true}) {
     _interactiveAuthGeneration++;
+    _inFlightUsername = null;
     if (clearPending) clearPendingVerification();
+  }
+
+  void cancelAttemptForUsername(String username) {
+    final target = normalizedUsername(username);
+    final pending = _interactiveLogin.pendingInput?.username;
+    final inFlight = _inFlightUsername;
+    if ((pending != null && normalizedUsername(pending) == target) ||
+        (inFlight != null && normalizedUsername(inFlight) == target)) {
+      cancelLoginCaptcha();
+    }
   }
 
   void clearPendingVerification() {
@@ -236,15 +244,19 @@ final class LoginContext {
     LoginInput input, {
     bool triggerStartupRevalidation = true,
   }) async {
-    if (_isDisposed() || _phase.value == AppPhase.signingOut) return;
+    if (_isDisposed() ||
+        _phase.value == AppPhase.signingOut ||
+        _phase.value == AppPhase.loggingIn) {
+      return;
+    }
     final generation = ++_interactiveAuthGeneration;
+    _inFlightUsername = input.username;
     bool cancelled() =>
         _isDisposed() || generation != _interactiveAuthGeneration;
     _phase.value = AppPhase.loggingIn;
     _error.value = null;
     _beginAuth();
     _needsInteraction.value = null;
-    autoLoginEnabled = input.autoLogin;
     clearPendingVerification();
 
     try {
@@ -253,9 +265,15 @@ final class LoginContext {
       if (cancelled()) return;
       await _teardownActiveScope();
       final accounts = _localAccountStore;
-      final previous = accounts is AccountStateStore
-          ? await accounts.capture()
-          : null;
+      try {
+        await accounts.load();
+      } on SecureMaterialException catch (error) {
+        if (error.isStorageUnavailable) {
+          accounts.useMemory(error);
+        } else {
+          rethrow;
+        }
+      }
       if (cancelled()) return;
       final client = candidate ?? await _newCandidate();
       candidate = null;
@@ -266,8 +284,7 @@ final class LoginContext {
 
       final BridgeLoginOutcome outcome;
       try {
-        if (client is LiveBridgeSessionClient &&
-            accounts is AccountStateStore) {
+        if (client is LiveBridgeSessionClient) {
           await client.beginLoginCandidate();
         }
         if (client is InteractiveLoginSessionClient) {
@@ -282,7 +299,6 @@ final class LoginContext {
             return;
           }
           if (attempt.needsCaptcha) {
-            _captchaOwner = previous;
             candidate = client;
             _interactiveLogin.attachPending(
               client: interactive,
@@ -312,7 +328,6 @@ final class LoginContext {
         return;
       }
       await _finalizeFreshLogin(
-        previous: previous,
         client: client,
         input: input,
         outcome: outcome,
@@ -322,9 +337,14 @@ final class LoginContext {
       if (!cancelled() &&
           (_phase.value == AppPhase.loggingIn || _error.value != null)) {
         _record(error, stack, false);
+        await _rejectSavedCredentialIfInvalid(input, error);
         _phase.value = AppPhase.login;
       }
       rethrow;
+    } finally {
+      if (generation == _interactiveAuthGeneration) {
+        _inFlightUsername = null;
+      }
     }
   }
 
@@ -353,7 +373,6 @@ final class LoginContext {
   }
 
   Future<void> _finalizeFreshLogin({
-    required LocalAccountSnapshot? previous,
     required BridgeSessionClient client,
     required LoginInput input,
     required BridgeLoginOutcome outcome,
@@ -370,63 +389,67 @@ final class LoginContext {
     final mappedProfile = outcome.profile == null
         ? null
         : bridgeProfileSummary(outcome.profile!, allowSchoolIdIdentity: true);
-    var bindingStarted = false;
     try {
-      await _lifecycle(client).completeLoginAndActivate(
-        input,
-        mappedProfile,
-        (activation) async {
-          final (:account, :key, :binding) = activation;
-          bindingStarted = true;
-          await bindSessionSharedAccountAndIbuaa(
-            client: client,
-            binding: binding,
-            username: account.username,
-            cacheKey: _localAccountStore == null ? null : key,
-            appService: appService,
-          );
-          final snapshot = await client.activateAccount(
+      final username = _matchingLoginUsername(mappedProfile, input.username);
+      if (username == null) _rejectIdentity(mappedProfile);
+      final accounts = _localAccountStore;
+      final previousActiveId = accounts.activeAccountId;
+      final account = await accounts.activate(
+        username,
+        input.password,
+        displayName: mappedProfile?.displayName,
+      );
+      if (!accounts.ephemeral &&
+          previousActiveId != null &&
+          previousActiveId != account.id) {
+        await _onPreviousAccountReplaced?.call(previousActiveId);
+      }
+      client.bindAccountGeneration(
+        generation: accounts.sessionEpoch,
+        retainSession: !accounts.ephemeral,
+        expectedUsername: account.username,
+      );
+      appService?.setAccount(username: account.username);
+      final BootstrapData snapshot;
+      if (accounts.ephemeral) {
+        snapshot = await client.activateEphemeralAccount(
+          accountId: account.id,
+          expectedIdentity: account.username,
+        );
+      } else {
+        final key = await accounts.accountKey(account.id);
+        try {
+          snapshot = await client.activateAccount(
             accountId: account.id,
             expectedIdentity: account.username,
-            cacheKey: key,
+            accountKey: key,
           );
-          if (_isDisposed()) {
-            await client.dispose();
-            return;
-          }
-          await _activateOpenedScope(
-            account: account,
-            client: client,
-            snapshot: snapshot,
-            triggerStartupRevalidation: triggerStartupRevalidation,
-            initialProfile: mappedProfile,
-            sharedSnapshot: binding?.snapshot,
-          );
-        },
-        previous: previous,
-        captured: true,
-        confirmSwitch: () async {
-          final accepted = await confirmSwitch?.call();
-          return accepted == true && !_isDisposed();
-        },
-        clearPreferences: clearPreferences,
+        } finally {
+          key.fillRange(0, key.length, 0);
+        }
+      }
+      if (_isDisposed()) {
+        await client.dispose();
+        return;
+      }
+      await _activateOpenedScope(
+        account: account,
+        client: client,
+        snapshot: snapshot,
+        triggerStartupRevalidation: triggerStartupRevalidation,
+        initialProfile: mappedProfile,
       );
       if (!_isDisposed() && identical(_activeScope()?.client, client)) {
         _success(outcome);
       }
-    } on AccountSwitchCancelled {
-      if (client is LiveBridgeSessionClient) {
-        await client.discardPendingLoginDiagnostics();
+    } on Object catch (error) {
+      if (error is SecureMaterialException &&
+          error.isStorageUnavailable &&
+          _activeScope() == null) {
+        _localAccountStore.useMemory(error);
       }
-      await client.dispose();
-      if (!_isDisposed()) _phase.value = AppPhase.login;
-    } on Object {
       appService?.setAccount();
-      if (bindingStarted) {
-        await client.dispose();
-      } else {
-        await _retainFailedLogin(client);
-      }
+      await client.dispose();
       rethrow;
     }
   }
@@ -456,7 +479,7 @@ final class LoginContext {
       cancelLoginCaptcha();
       return;
     }
-    final snapshot = scope?.sharedSnapshot;
+    final snapshot = scope?.sessionEpoch;
     final triggerStartup = _interactiveLogin.triggerStartupRevalidation;
     if (input == null) return;
     if (!inPlace) _phase.value = AppPhase.loggingIn;
@@ -497,7 +520,6 @@ final class LoginContext {
           return;
         }
         await _finalizeFreshLogin(
-          previous: _captchaOwner,
           client: client,
           input: input,
           outcome: outcome,
@@ -518,7 +540,14 @@ final class LoginContext {
       if (!_isDisposed() && (!inPlace || identical(scope, _activeScope()))) {
         _record(error, stack, inPlace);
         if (inPlace && scope != null) {
-          await _clearRejectedCredential(scope, snapshot, input, error);
+          await _clearRejectedCredential(
+            scope,
+            snapshot,
+            error,
+            attempted: input.password,
+          );
+        } else if (!inPlace) {
+          await _rejectSavedCredentialIfInvalid(input, error);
         }
         if (!inPlace && _phase.value == AppPhase.loggingIn) {
           _phase.value = AppPhase.login;
@@ -542,7 +571,7 @@ final class LoginContext {
         scope.assistant?.waitingForAuthentication(task) != true) {
       throw const AiException('本次登录请求已失效。');
     }
-    final snapshot = scope.sharedSnapshot;
+    final snapshot = scope.sessionEpoch;
     final expected = scope.account.username.trim().toLowerCase();
     final incoming = input.username.trim().toLowerCase();
     if (expected.isNotEmpty && incoming.isNotEmpty && incoming != expected) {
@@ -567,8 +596,6 @@ final class LoginContext {
           ? scope.account.username
           : input.username,
       password: input.password,
-      rememberPassword: input.rememberPassword,
-      autoLogin: input.autoLogin,
     );
     try {
       final outcome = await _interactiveLogin.startInPlace(
@@ -592,25 +619,51 @@ final class LoginContext {
       if (!isCurrent()) return;
       task?.cancel();
       _record(error, stack, true);
-      await _clearRejectedCredential(scope, snapshot, effectiveInput, error);
+      await _clearRejectedCredential(
+        scope,
+        snapshot,
+        error,
+        attempted: effectiveInput.password,
+      );
       rethrow;
+    }
+  }
+
+  Future<void> _rejectSavedCredentialIfInvalid(
+    LoginInput input,
+    Object error,
+  ) async {
+    if (error is! BackendException ||
+        error.code != UbaaErrorCode.invalidCredentials) {
+      return;
+    }
+    final target = normalizedUsername(input.username);
+    final saved = _localAccountStore.savedAccounts
+        .where((a) => normalizedUsername(a.username) == target)
+        .firstOrNull;
+    if (saved == null) return;
+    try {
+      await _localAccountStore.rejectPassword(
+        saved.id,
+        attempted: input.password,
+      );
+    } on Object {
+      // 失效密码清理失败时不覆盖原始认证错误。
     }
   }
 
   Future<void> _clearRejectedCredential(
     AuthenticatedSession scope,
-    LocalAccountSnapshot? snapshot,
-    LoginInput input,
-    Object error,
-  ) async {
-    final removed = await _lifecycle(scope.client)
-        .clearRejectedReauthCredential(
-          input,
-          error,
-          snapshot: snapshot,
-          isCurrent: () => !_isDisposed() && scope.isActive,
-        );
-    if (removed) scope.autoLoginAllowed = false;
+    int? snapshot,
+    Object error, {
+    required String attempted,
+  }) async {
+    if (error is BackendException &&
+        error.code == UbaaErrorCode.invalidCredentials &&
+        scope.isActive &&
+        snapshot == scope.sessionEpoch) {
+      await scope.rejectPassword(attempted: attempted);
+    }
   }
 
   Future<void> _finalizeInPlaceReauth({
@@ -635,52 +688,32 @@ final class LoginContext {
     final mappedProfile = outcome.profile == null
         ? null
         : bridgeProfileSummary(outcome.profile!, allowSchoolIdIdentity: true);
-    final cacheKey = await _localAccountStore?.sessionKey(
-      scope.account,
-      scope.sharedSnapshot,
-    );
+    if (_matchingLoginUsername(mappedProfile, scope.account.username) == null) {
+      _rejectIdentity(mappedProfile);
+    }
     scope.reauthenticatingInPlace = true;
     scope.deferredInvalidationReason = null;
-    var rebound = false;
     try {
       if (!isCurrent()) return;
-      final binding = await _lifecycle(scope.client).completeInPlaceReauth(
-        input,
-        mappedProfile,
-        scope.account,
-        scope.sharedSnapshot,
+      final updated = await _localAccountStore.updateActiveLogin(
+        scope.account.id,
+        input.password,
+        displayName: mappedProfile?.displayName,
       );
       if (!isCurrent()) return;
-      await bindSessionSharedAccountAndIbuaa(
-        client: scope.client,
-        binding: binding,
-        username: scope.account.username,
-        cacheKey: cacheKey,
-        appService: appService,
-      );
-      if (isCurrent() && binding != null) {
-        await binding.commit(() {
-          if (isCurrent()) {
-            scope.rebindAfterReauth(binding, task: task);
-            rebound = true;
-          }
-        });
-        if (isCurrent()) await scope.restoreAssistant();
-      } else {
-        task?.cancel();
-      }
+      scope.account = updated;
+      scope.rebindAfterReauth(task: task);
     } finally {
-      cacheKey?.fillRange(0, cacheKey.length, 0);
       scope.reauthenticatingInPlace = false;
       final deferred = scope.deferredInvalidationReason;
       scope.deferredInvalidationReason = null;
-      if (!rebound && deferred != null && scope.isActive) {
+      if (deferred != null && scope.isActive) {
         unawaited(_onDeferredInvalidation(scope, deferred));
       }
     }
     if (!isCurrent()) return;
-    autoLoginEnabled = input.autoLogin;
-    scope.autoLoginAllowed = input.autoLogin;
+    scope.autoLoginAllowed = true;
+    scope.markBackgroundGrantDirty();
     if (mappedProfile != null) {
       _user.value = mergeSessionUserSummary(
         activeUsername: _activeScope()?.account.username,
@@ -695,3 +728,23 @@ final class LoginContext {
     unawaited(_revalidateStaleVisible());
   }
 }
+
+String? _matchingLoginUsername(UserSummary? profile, String requested) {
+  final expected = normalizedUsername(requested);
+  if (expected.isEmpty) return null;
+  for (final value in [profile?.username, profile?.schoolId]) {
+    if (value != null && normalizedUsername(value) == expected) {
+      final schoolId = profile?.schoolId?.trim();
+      return schoolId != null && schoolId.isNotEmpty ? schoolId : value.trim();
+    }
+  }
+  return null;
+}
+
+Never _rejectIdentity(UserSummary? profile) => throw BackendException(
+  UbaaErrorCode.authenticationRequired,
+  authStage: AuthFailureStage.identityValidation,
+  authReason: profile == null
+      ? AuthFailureReason.identityResponseInvalid
+      : AuthFailureReason.identityMismatch,
+);

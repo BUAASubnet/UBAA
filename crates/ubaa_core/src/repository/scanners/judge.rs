@@ -138,6 +138,57 @@ pub(crate) fn cached_detail_is_fresh(
     record.is_fresh(now_secs, ttl)
 }
 
+/// 通知只使用列表中的作业标识，不发布缺少详情的摘要到前台缓存。
+pub(crate) async fn run_judge_list_only(
+    runtime: &mut ClientRuntime,
+    auth: &AuthTree,
+) -> Result<JudgeScanOutcome> {
+    let mut activated = false;
+    let courses = {
+        let _guard = auth.subsystem_gate(SubsystemKind::Judge).lock().await;
+        judge_scan::courses(runtime, &mut activated, true)
+            .await
+            .result?
+    };
+    let mut summaries = Vec::new();
+    let mut failed_subscopes = Vec::new();
+    for course in courses {
+        let Some(page) = assignment_page(
+            runtime,
+            auth,
+            &course,
+            &mut activated,
+            true,
+            &mut failed_subscopes,
+        )
+        .await?
+        else {
+            continue;
+        };
+        summaries.extend(
+            page.list
+                .assignments
+                .into_iter()
+                .map(|a| JudgeAssignmentSummary {
+                    course_id: a.course_id,
+                    course_name: a.course_name,
+                    assignment_id: a.assignment_id,
+                    title: a.title,
+                    ..Default::default()
+                }),
+        );
+    }
+    Ok(JudgeScanOutcome {
+        summaries,
+        completeness: if failed_subscopes.is_empty() {
+            CacheCompleteness::Complete
+        } else {
+            CacheCompleteness::Partial
+        },
+        failed_subscopes,
+    })
+}
+
 /// 执行自驱希冀扫描，只在访问希冀时持有 L2 `Judge` 锁；单条详情读取调用方可直接传 `force_refresh = true`。
 pub(crate) async fn run_judge_scan(
     runtime: &mut ClientRuntime,
@@ -247,6 +298,32 @@ fn sort_judge_summaries(summaries: &mut [JudgeAssignmentSummary]) {
     });
 }
 
+async fn assignment_page(
+    runtime: &mut ClientRuntime,
+    auth: &AuthTree,
+    course: &crate::domain::Course,
+    activated: &mut bool,
+    force_refresh: bool,
+    failed_subscopes: &mut Vec<SubscopeFailure>,
+) -> Result<Option<service::AssignmentPage>> {
+    let assignments_read = {
+        let _guard = auth.subsystem_gate(SubsystemKind::Judge).lock().await;
+        judge_scan::assignments(runtime, course, activated, force_refresh).await
+    };
+    match assignments_read.result {
+        Ok(page) => Ok(Some(page)),
+        Err(error) if assignments_read.fatal || is_fatal_scan_error(&error) => Err(error),
+        Err(error) => {
+            failed_subscopes.push(SubscopeFailure {
+                scope: course.course_id.clone(),
+                code: format!("{:?}", error.code),
+                message: "课程作业列表读取失败".into(),
+            });
+            Ok(None)
+        }
+    }
+}
+
 async fn collect_course_judge_summaries(
     runtime: &mut ClientRuntime,
     ctx: &JudgeScanContext<'_>,
@@ -257,23 +334,18 @@ async fn collect_course_judge_summaries(
     failed_subscopes: &mut Vec<SubscopeFailure>,
 ) -> Result<()> {
     let route = runtime.mode();
-    let assignments_read = {
-        let _guard = ctx.auth.subsystem_gate(SubsystemKind::Judge).lock().await;
-        judge_scan::assignments(runtime, course, activated, ctx.options.force_refresh).await
+    let Some(mut page) = assignment_page(
+        runtime,
+        ctx.auth,
+        course,
+        activated,
+        ctx.options.force_refresh,
+        failed_subscopes,
+    )
+    .await?
+    else {
+        return Ok(());
     };
-    let mut page = match assignments_read.result {
-        Ok(page) => page,
-        Err(error) if assignments_read.fatal || is_fatal_scan_error(&error) => return Err(error),
-        Err(error) => {
-            failed_subscopes.push(SubscopeFailure {
-                scope: course.course_id.clone(),
-                code: format!("{:?}", error.code),
-                message: "课程作业列表读取失败".into(),
-            });
-            return Ok(());
-        }
-    };
-
     let mut to_fetch = Vec::new();
     let mut batch_results = Vec::new();
     for assignment in &page.list.assignments {

@@ -83,6 +83,18 @@
 
 ## 专项记录
 
+### 2027-01-02 收件箱增量查询（Live Probe #1）
+
+经当前会话明确授权，开启系统证书校验直连校园网 `imap.buaa.edu.cn:993` 执行只读探测（不含任何个人凭据或邮件正文）：
+
+1. `LOGIN` → `OK`；
+2. `EXAMINE "INBOX"` → `OK`，返回有效 `EXISTS` 与 `UIDVALIDITY`（只读打开，不改 `\Seen`）；
+3. `FETCH <exists> (UID)` → `OK`，成功返回当前收件箱最高 `UID`；
+4. `UID SEARCH UID <start>:<highest> UNSEEN` → `OK`，明确上界区间增量搜索被 Coremail XT5/X 正常接受；
+5. `UID FETCH <uid> (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID)])` → `OK`，只读信头拉取与离线夹具契约一致。
+
+离线夹具同步覆盖空箱、首次绑定及 `UIDVALIDITY` 变化静默建基线、最高 UID 未增跳过搜索、无信头空块降级，以及 `muted_senders` / 本人地址大小写不敏感过滤。
+
 ### 2026-12-27：Webmail UA 重定向、`X.wmCall` 解包形态与别名同密码实证
 
 **环境与方法**：针对北航校园邮箱 Webmail 登录页、`#setting.security.altpwd` 页内调用以及公网直连 IMAP/SMTP（均开启系统证书校验）做只读与零发信探测实证。以下仅记录脱敏协议事实，不含任何真实学号、真实别名、专用密码或邮件内容。
@@ -120,6 +132,8 @@
    - `#setting.security.altpwd` 提供 `X.wmCall('!altpwd')` 与 `X.wmCall('user:addAppPwd', { name, logintype: 'default' })`（无需二次验证），**硬上限 6 个**；删除使用 `user:deleteAppPwds`。
 
 ### 未覆盖边界
+
+- **增量查询**：Live Probe #1 未完成，服务端对上述明确上界查询的实际响应仍待核验。重跑需要当次会话的只读授权、可直达 `imap.buaa.edu.cn:993` 的网络，并保持系统 TLS 证书校验开启。HTTP WebVPN 不适用于原始 IMAP。
 
 以下事项在 M0 中未做实证或明确排除，后续如需扩展必须先补证：
 

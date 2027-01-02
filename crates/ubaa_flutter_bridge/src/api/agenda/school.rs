@@ -1,6 +1,9 @@
 //! 学校投影只携带公开读取状态、跳转标识和缓存证据。
 use super::models::{BridgeAgendaOccurrence, BridgeAgendaTime};
-use crate::api::mirrors::{CacheCompleteness, CacheError, ConnectionMode, SchoolAgendaKey};
+use crate::api::mirrors::{
+    CacheCompleteness, CacheError, CampusArea, ConnectionMode, ReminderChannel, ReminderSource,
+    SchoolAgendaKey,
+};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BridgeAgendaFeature {
     Bykc,
@@ -65,6 +68,7 @@ pub struct BridgeAgendaNavigation {
     pub bykc_course_id: Option<i64>,
     pub assignment_id: Option<String>,
     pub order_id: Option<i32>,
+    pub campus: Option<CampusArea>,
     pub task_id: Option<String>,
     pub course_no: Option<String>,
     pub course_name: Option<String>,
@@ -102,6 +106,7 @@ pub enum BridgeAgendaCacheKind {
     SpocTerm,
     JudgeSummaries,
     CgyyOrders,
+    HangzhouCgyyOrders,
     SigninToday,
     Exams,
     YgdkOverviewSelection,
@@ -161,4 +166,29 @@ pub struct BridgeAgendaQueryResult {
     pub sources: Vec<BridgeAgendaSource>,
     /// 学校缓存不可读时仍返回本机事项；日程故障单独通过 `BridgeAgendaError` 返回。
     pub school_cache_failure: Option<CacheError>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BridgeReminderTargetKind {
+    School,
+    Local,
+    Seat,
+    Loan,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BridgeLocalReminderItem {
+    pub id: String,
+    pub source: ReminderSource,
+    pub channel: ReminderChannel,
+    pub title: String,
+    pub body: String,
+    pub location: Option<String>,
+    pub event_at: BridgeAgendaTime,
+    pub target_kind: BridgeReminderTargetKind,
+    pub school_navigation: Option<BridgeAgendaNavigation>,
+    pub local_item_id: Option<String>,
+    pub local_recurrence_id: Option<String>,
+    pub seat_booking_id: Option<String>,
+    pub loan_id: Option<String>,
 }

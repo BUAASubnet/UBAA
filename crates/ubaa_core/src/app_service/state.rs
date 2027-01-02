@@ -119,7 +119,7 @@ impl StoredState {
         })
     }
 
-    fn consent(&self) -> Consent {
+    pub(super) fn consent(&self) -> Consent {
         match self.accepted_policy {
             Some(accepted) if accepted == self.policy_version => Consent::Agreed(accepted),
             Some(_) => Consent::ReconsentRequired(self.policy_version),

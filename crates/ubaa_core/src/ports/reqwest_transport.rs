@@ -257,6 +257,11 @@ pub struct ReqwestTransport {
     now: Option<RealTimestamp>,
 }
 
+impl Default for ReqwestTransport {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl ReqwestTransport {
     /// 使用已验证的浏览器 User-Agent 构造生产客户端。
     #[must_use]

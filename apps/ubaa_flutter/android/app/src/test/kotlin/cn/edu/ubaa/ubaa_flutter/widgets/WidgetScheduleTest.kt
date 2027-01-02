@@ -1,5 +1,6 @@
 package cn.edu.ubaa.ubaa_flutter.widgets
 
+import android.content.Intent
 import java.io.File
 import java.time.LocalDate
 import org.json.JSONObject
@@ -95,15 +96,21 @@ class WidgetScheduleTest {
 
     @Test
     fun 通道首次取走前只保留最近链接() {
-        val inbox = WidgetLaunchInbox()
-        assertNull(inbox.offer("旧链接"))
-        assertNull(inbox.offer("新链接"))
-        assertEquals("新链接", inbox.take())
-        assertNull(inbox.take())
-        assertEquals("热启动链接", inbox.offer("热启动链接"))
+        val inbox = AppLaunchInbox
+        val widget = "ubaa://widget/open?target=schedule"
+        val app = "ubaa://open?target=mail"
         inbox.awaitTake()
-        assertNull(inbox.offer("新引擎链接"))
-        assertEquals("新引擎链接", inbox.take())
+        assertNull(inbox.offer(WIDGET_OPEN, widgetLink = widget))
+        assertNull(inbox.offer(Intent.ACTION_MAIN, data = app))
+        assertNull(inbox.offer(Intent.ACTION_VIEW, data = "https://example.org"))
+        assertEquals(widget, inbox.take())
+        assertNull(inbox.take())
+        assertEquals(app, inbox.offer(Intent.ACTION_VIEW, data = app))
+        inbox.awaitTake()
+        assertNull(inbox.offer(WIDGET_OPEN, widgetLink = widget))
+        assertNull(inbox.offer(null, appLink = app))
+        assertNull(inbox.offer(WIDGET_OPEN, widgetLink = "ubaa://opened?target=mail"))
+        assertEquals(app, inbox.take())
     }
 
     @Test

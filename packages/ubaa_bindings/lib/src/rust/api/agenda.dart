@@ -38,6 +38,12 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
   /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
   Future<int> clearLocalData();
 
+  /// 释放当前日程句柄及其克隆持有的 SQLite 连接。
+  ///
+  /// # Errors
+  /// 本地锁不可用时返回稳定日程错误。
+  Future<void> close();
+
   /// 完成或重新挂起原始发生。
   ///
   /// # Errors

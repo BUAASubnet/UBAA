@@ -7,8 +7,8 @@ fn follow_fixture() -> (
     ubaa_core::facade::testing::MockTransport,
 ) {
     use ubaa_core::facade::testing::{
-        DualSessionSnapshot, ExpectedRequest, FileSessionStore, HttpMethod, HttpResponse,
-        MockTransport, RouteSessionSnapshot,
+        EncryptedFileSessionStore, ExpectedRequest, HttpMethod, HttpResponse, MockTransport,
+        RouteSessionSnapshot, RouteSessions,
     };
     use ubaa_core::facade::{ConnectionMode, UbaaClient};
     use ubaa_test_support::test_temp_dir;
@@ -16,7 +16,7 @@ fn follow_fixture() -> (
 
     use ubaa_core::facade::testing::TestProbe;
     let root = test_temp_dir("confirmed_follow").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let now = chrono::Utc::now().timestamp();
     let slot = RouteSessionSnapshot {
         cookies: vec![],
@@ -24,7 +24,7 @@ fn follow_fixture() -> (
         last_activity: now,
     };
     store
-        .save_dual(&DualSessionSnapshot::new(Some(slot), None))
+        .save_routes(&RouteSessions::new(Some(slot), None))
         .unwrap();
     let redirect = |url: &str, location: &str| {
         let mut response = HttpResponse::new(302, url, vec![]);

@@ -6,7 +6,7 @@ use jni::sys::{JNI_TRUE, jboolean};
 
 // JVM精确查找此符号；ubaa_flutter包中的下划线按JNI规则编码为_1。
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_cn_edu_ubaa_ubaa_1flutter_MainActivity_initializeTls<'caller>(
+pub extern "system" fn Java_cn_edu_ubaa_ubaa_1flutter_BridgeRuntime_initializeTls<'caller>(
     mut env: EnvUnowned<'caller>,
     _this: JObject<'caller>,
     context: JObject<'caller>,

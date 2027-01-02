@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart' show clock;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../../store/resource_slot.dart';
+import '../../app/navigation/shell_utility.dart' show UtilityLaunchRequest;
 import '../../common/slot_visibility_scope.dart';
 import 'package:ubaa_app/src/ui/common/state_panel.dart';
 import '../../common/detail_fields.dart';
@@ -28,12 +30,14 @@ class LibraryLoansView extends StatefulWidget {
     required this.read,
     this.renew,
     this.slot,
+    this.launchRequest,
     super.key,
   });
 
   final LibraryLoansReader read;
   final LibraryLoanRenewStarter? renew;
   final ResourceSlot<ReadResult<LibraryLoans>>? slot;
+  final ValueListenable<UtilityLaunchRequest?>? launchRequest;
 
   @override
   State<LibraryLoansView> createState() => _LibraryLoansViewState();
@@ -46,6 +50,7 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
   bool _loading = false;
   int _loadRevision = 0;
   int _readerRevision = 0;
+  int _handledLaunchId = 0;
   String? _renewing;
   bool _needsRenewalReadback = false;
 
@@ -74,14 +79,38 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
     super.initState();
     widget.slot?.addListener(_onSlotChanged);
     _result = widget.slot?.value.data;
-    if (!_slotHasFreshData()) {
-      unawaited(_load());
+    final initialLaunch = widget.launchRequest?.value;
+    final consumedInitial = initialLaunch != null && initialLaunch.consume();
+    final forceFromLaunch = consumedInitial && initialLaunch.forceRefresh;
+    if (consumedInitial) _handledLaunchId = initialLaunch.id;
+    widget.launchRequest?.addListener(_onLaunchRequest);
+    if (forceFromLaunch || !_slotHasFreshData()) {
+      unawaited(_load(forceRefresh: forceFromLaunch));
+    }
+  }
+
+  void _onLaunchRequest() {
+    if (!mounted) return;
+    final request = widget.launchRequest?.value;
+    if (request == null ||
+        request.id <= _handledLaunchId ||
+        !request.consume()) {
+      return;
+    }
+    _handledLaunchId = request.id;
+    if (request.forceRefresh) {
+      unawaited(_load(forceRefresh: true));
     }
   }
 
   @override
   void didUpdateWidget(covariant LibraryLoansView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.launchRequest, widget.launchRequest)) {
+      oldWidget.launchRequest?.removeListener(_onLaunchRequest);
+      widget.launchRequest?.addListener(_onLaunchRequest);
+      _onLaunchRequest();
+    }
     final slotChanged = !identical(oldWidget.slot, widget.slot);
     if (slotChanged) {
       oldWidget.slot?.removeListener(_onSlotChanged);
@@ -114,6 +143,7 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
 
   @override
   void dispose() {
+    widget.launchRequest?.removeListener(_onLaunchRequest);
     widget.slot?.removeListener(_onSlotChanged);
     super.dispose();
   }

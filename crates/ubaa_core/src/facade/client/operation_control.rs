@@ -2,7 +2,32 @@
 use crate::error::Result;
 use std::{future::Future, sync::Arc};
 
-pub(crate) type OperationCheck = Arc<dyn Fn() -> Result<()> + Send + Sync>;
+/// 将宿主的取消通知和绝对截止时间用于正在等待的网络操作。
+#[async_trait::async_trait]
+pub trait OperationControl: Send + Sync {
+    /// # Errors
+    /// 操作已取消或超时时返回对应的停止原因。
+    fn check(&self) -> Result<()>;
+    async fn stopped(&self) -> crate::error::UbaaError;
+}
+
+#[cfg(any(test, feature = "test-support"))]
+#[async_trait::async_trait]
+impl<F: Fn() -> Result<()> + Send + Sync> OperationControl for F {
+    fn check(&self) -> Result<()> {
+        self()
+    }
+    async fn stopped(&self) -> crate::error::UbaaError {
+        // 仅有同步检查函数的宿主没有唤醒通道，阻塞读写期间也要检查。
+        loop {
+            if let Err(error) = self() {
+                return error;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+}
+pub(crate) type OperationCheck = Arc<dyn OperationControl>;
 tokio::task_local! {
     static OPERATION: OperationCheck;
     static FAST_CONNECT: bool;
@@ -22,7 +47,7 @@ pub(crate) fn fast_connect() -> bool {
 /// 检查随 Future 的轮询作用域生效，Future 完成、被丢弃或 panic 后自动撤销。
 /// 检查函数必须读取原控制柄，不能重新计算期限。字节流保留同一检查函数。
 pub async fn with_operation_control<T>(
-    check: impl Fn() -> Result<()> + Send + Sync + 'static,
+    check: impl OperationControl + 'static,
     work: impl Future<Output = T>,
 ) -> T {
     OPERATION.scope(Arc::new(check), work).await
@@ -32,7 +57,7 @@ pub(crate) fn current() -> Option<OperationCheck> {
     OPERATION.try_with(Arc::clone).ok()
 }
 pub(crate) fn check() -> Result<()> {
-    OPERATION.try_with(|check| check()).unwrap_or(Ok(()))
+    OPERATION.try_with(|check| check.check()).unwrap_or(Ok(()))
 }
 
 /// 将命令宿主已绑定的账号交给实际执行路线核验。

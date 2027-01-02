@@ -16,14 +16,7 @@ void main() {
       UbaaFlutterApp(
         preferenceValues: acceptedPrivacyPreferences(),
         backend: createHomeAdapter(trace: backend),
-        localAccountStore: MemoryLocalAccountStore(
-          initialAccount: const LocalAccount(
-            id: 'coursework-fixture',
-            username: 'coursework-fixture',
-          ),
-        ),
-        credentialVault: MemoryCredentialVault(),
-        reminderStore: await _enabledReminderStore(),
+        localAccountStore: await _withReminder(),
       ),
     );
     await tester.pumpAndSettle();
@@ -89,14 +82,7 @@ void main() {
       UbaaFlutterApp(
         preferenceValues: acceptedPrivacyPreferences(),
         backend: createHomeAdapter(trace: backend),
-        localAccountStore: MemoryLocalAccountStore(
-          initialAccount: const LocalAccount(
-            id: 'coursework-fixture',
-            username: 'coursework-fixture',
-          ),
-        ),
-        credentialVault: MemoryCredentialVault(),
-        reminderStore: await _enabledReminderStore(),
+        localAccountStore: await _withReminder(),
       ),
     );
     await tester.pumpAndSettle();
@@ -120,11 +106,14 @@ void main() {
   });
 }
 
-Future<MemoryYgdkReminderStore> _enabledReminderStore() async {
-  final store = MemoryYgdkReminderStore();
-  await store.write(
-    'coursework-fixture',
-    const YgdkReminderSettings(manualEnabled: true),
+Future<LocalAccountStore> _withReminder() async {
+  final store = MemoryLocalAccountStore(
+    initialAccount: const LocalAccount(
+      id: 'coursework-fixture',
+      username: 'coursework-fixture',
+    ),
   );
+  await store.load();
+  await store.saveReminder(const YgdkReminderSettings(manualEnabled: true));
   return store;
 }

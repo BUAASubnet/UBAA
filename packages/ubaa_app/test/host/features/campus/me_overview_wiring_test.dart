@@ -81,7 +81,6 @@ void main() {
             username: '22379999',
           ),
         ),
-        credentialVault: MemoryCredentialVault(),
         preferenceValues: acceptedPrivacyPreferences(),
         initialDestination: UiDestination.me,
       ),

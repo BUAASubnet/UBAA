@@ -156,7 +156,7 @@ fn 课堂媒体领域类型的调试输出不含地址() {
 
 #[tokio::test]
 async fn 课堂登录期间撤销代次后不保存或发送新令牌() {
-    use crate::{ports::HttpTransport, session::FileSessionStore};
+    use crate::{ports::HttpTransport, session::EncryptedFileSessionStore};
     use std::sync::Arc;
     use tokio::sync::Notify;
     struct Pending(Arc<Notify>, Arc<Notify>);
@@ -175,11 +175,11 @@ async fn 课堂登录期间撤销代次后不保存或发送新令牌() {
         }
     }
     let root = ubaa_test_support::test_temp_dir("msa_revocation").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .compare_exchange_dual(
-            store.load_dual_versioned().unwrap().revision,
-            Some(&crate::session::DualSessionSnapshot::new(
+        .replace_routes(
+            store.versioned_routes().unwrap().revision,
+            Some(&crate::session::RouteSessions::new(
                 Some(crate::session::RouteSessionSnapshot {
                     cookies: vec![],
                     authenticated_at: 1,

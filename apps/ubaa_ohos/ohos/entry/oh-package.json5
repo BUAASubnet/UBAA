@@ -6,5 +6,7 @@
   "main": "",
   "author": "BUAASubnet",
   "license": "MIT",
-  "dependencies": {},
+  "dependencies": {
+    "libubaa_bg_napi.so": "file:./src/main/cpp/types/libubaa_bg_napi"
+  },
 }

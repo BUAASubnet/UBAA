@@ -261,7 +261,14 @@ impl CampusClient {
             if target.provider == "beijing" {
                 let result = self
                     .client
-                    .cgyy_order_detail(target.id.parse().map_err(|_| ReadError::Stale)?)
+                    .cgyy_order_detail(
+                        target
+                            .id
+                            .strip_prefix("beijing:")
+                            .ok_or(ReadError::Stale)?
+                            .parse()
+                            .map_err(|_| ReadError::Stale)?,
+                    )
                     .await?;
                 vec![
                     order(
@@ -316,6 +323,23 @@ impl CampusClient {
         &self,
         provider: &str,
     ) -> ReadResult<Vec<(Space, OrderEvidence)>> {
+        if provider == "hangzhou" {
+            let result = self.client.hangzhou_cgyy_orders(20).await?;
+            return result
+                .data
+                .into_iter()
+                .enumerate()
+                .map(|(i, item)| {
+                    let evidence = OrderEvidence::Hangzhou(item.order_status, item.check_status);
+                    let page = u32::try_from(i / 20 + 1).map_err(|_| ReadError::Unavailable)?;
+                    Ok((
+                        order(item, provider, route(result.resolution.mode), page)
+                            .ok_or(ReadError::Unavailable)?,
+                        evidence,
+                    ))
+                })
+                .collect();
+        }
         let mut rows = vec![];
         let mut page = 1;
         let mut mode = None;
@@ -363,11 +387,7 @@ impl CampusClient {
                     break;
                 }
             } else {
-                let result = if provider == "hangzhou" {
-                    self.client.hangzhou_cgyy_orders(page - 1, 20).await?
-                } else {
-                    self.client.cgyy_orders(page - 1, 20).await?
-                };
+                let result = self.client.cgyy_orders(page - 1, 20).await?;
                 let data = result.data;
                 if data.number != page - 1
                     || !data.complete
@@ -378,9 +398,7 @@ impl CampusClient {
                     return Err(ReadError::Unavailable);
                 }
                 for item in data.content {
-                    let evidence = if provider == "hangzhou" {
-                        OrderEvidence::Hangzhou(item.order_status, item.check_status)
-                    } else {
+                    let evidence = {
                         OrderEvidence::Beijing {
                             state: item.state(),
                             cancelled: item.state() == ubaa_core::facade::CgyyOrderState::Cancelled,

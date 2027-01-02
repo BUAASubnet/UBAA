@@ -44,7 +44,7 @@ async fn 记录页拒绝原样返回错误并清掉当前业务凭据() {
     use crate::features::ygdk::read::{YgdkOverviewContext, get_records_in_context};
     use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
     use crate::runtime::ClientRuntime;
-    use crate::session::FileSessionStore;
+    use crate::session::EncryptedFileSessionStore;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -69,7 +69,7 @@ async fn 记录页拒绝原样返回错误并清掉当前业务凭据() {
         let mut runtime = ClientRuntime::new(
             ConnectionMode::Direct,
             RejectRecords(status, Arc::clone(&calls)),
-            FileSessionStore::new(&path).unwrap(),
+            EncryptedFileSessionStore::fixture(&path).unwrap(),
         )
         .unwrap();
         let state = runtime.feature_state();

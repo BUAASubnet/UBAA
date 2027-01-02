@@ -6,10 +6,10 @@ fn fresh_项目响应期间凭据代次变化时不得上传或最终提交() {
     let root =
         std::env::temp_dir().join(format!("ubaa-ygdk-generation-race-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     save_session(
         &store,
-        &crate::session::DualSessionSnapshot::new(
+        &crate::session::RouteSessions::new(
             Some(crate::session::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -68,10 +68,10 @@ fn 记录读取在项目响应期间代次变化后重新完整读取权威() {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     save_session(
         &store,
-        &crate::session::DualSessionSnapshot::new(
+        &crate::session::RouteSessions::new(
             Some(crate::session::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -140,7 +140,7 @@ fn oauth_响应期间业务代次变化时不得发送业务登录请求() {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     save_session(&store, &authenticated_session()).unwrap();
     let state = Arc::new(Mutex::new(None));
     let requests = Arc::new(Mutex::new(Vec::new()));
@@ -176,7 +176,7 @@ fn oauth_响应期间会话修订变化时不得发送业务登录请求() {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let session = authenticated_session();
     save_session(&store, &session).unwrap();
     let requests = Arc::new(Mutex::new(Vec::new()));
@@ -208,8 +208,8 @@ fn oauth_响应期间会话修订变化时不得发送业务登录请求() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-fn authenticated_session() -> crate::session::DualSessionSnapshot {
-    crate::session::DualSessionSnapshot::new(
+fn authenticated_session() -> crate::session::RouteSessions {
+    crate::session::RouteSessions::new(
         Some(crate::session::RouteSessionSnapshot {
             cookies: Vec::new(),
             authenticated_at: 1_000,
@@ -267,7 +267,7 @@ async fn 业务登录响应在途时失去路线凭据归属或主会话修订�
     let limit = std::time::Duration::from_secs(5);
     for change in ["路线状态撤销", "外部快照换号", "外部快照退出"] {
         let root = ubaa_test_support::test_temp_dir("ygdk_business_login_scope").unwrap();
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         let session = authenticated_session();
         save_session(&store, &session).unwrap();
         let transport = Arc::new(PendingBusinessLogin::default());
@@ -283,13 +283,13 @@ async fn 业务登录响应在途时失去路线凭据归属或主会话修订�
                     sibling.clear_feature_state();
                     drop(release);
                 } else {
-                    let other = FileSessionStore::new(&root).unwrap();
-                    let expected = other.load_dual_versioned().unwrap().revision;
+                    let other = EncryptedFileSessionStore::fixture(&root).unwrap();
+                    let expected = other.versioned_routes().unwrap().revision;
                     let mut replacement = session.clone();
-                    let slot = replacement.sessions.direct.as_mut().unwrap();
+                    let slot = replacement.direct.as_mut().unwrap();
                     slot.authenticated_at += 100;
                     slot.last_activity += 100;
-                    let mutation = other.compare_exchange_dual(
+                    let mutation = other.replace_routes(
                         expected,
                         (change == "外部快照换号").then_some(&replacement),
                     );
@@ -317,7 +317,7 @@ async fn 业务登录响应在途时失去路线凭据归属或主会话修订�
 #[tokio::test]
 async fn 同一路线内存槽的并发获取只建立一次阳光打卡业务会话() {
     let root = ubaa_test_support::test_temp_dir("ygdk_business_login_singleflight").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     save_session(&store, &authenticated_session()).unwrap();
     let transport = Arc::new(PendingBusinessLogin::default());
     let mut first = ClientRuntime::new(ConnectionMode::Direct, transport.clone(), store).unwrap();
@@ -423,7 +423,7 @@ fn 上传回执文件名只接受实际非空_json_字符串() {
         let mut runtime = ClientRuntime::new(
             ConnectionMode::Direct,
             static_response_transport(body, Arc::clone(&calls)),
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
         )
         .unwrap();
         let generation = runtime.feature_state().ygdk.generation();
@@ -459,7 +459,7 @@ fn 最终发送后的传输失败归一为阳光打卡固定未知文案() {
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         failing_response_transport(Arc::clone(&calls)),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
     )
     .unwrap();
     runtime.begin_non_idempotent_operation();
@@ -515,7 +515,7 @@ fn 带业务凭据的每类请求在发送入口发现代次失效时零传输()
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         failing_response_transport(Arc::clone(&calls)),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
     )
     .unwrap();
     let credential = YgdkCredential {
@@ -596,7 +596,7 @@ fn 无效打卡输入在任何网络请求前被拒绝() {
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         PanicTransport,
-        FileSessionStore::new(
+        EncryptedFileSessionStore::fixture(
             std::env::temp_dir().join(format!("ubaa-ygdk-input-{}", std::process::id())),
         )
         .unwrap(),
@@ -645,8 +645,8 @@ struct GenerationMutationTransport {
 enum OauthGuardMutation {
     Generation(Arc<Mutex<Option<Arc<crate::internal::route_state::RouteFeatureState>>>>),
     Session {
-        store: FileSessionStore,
-        replacement: crate::session::DualSessionSnapshot,
+        store: EncryptedFileSessionStore,
+        replacement: crate::session::RouteSessions,
     },
 }
 

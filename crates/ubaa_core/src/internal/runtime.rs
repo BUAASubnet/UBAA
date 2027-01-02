@@ -99,7 +99,7 @@ impl ClientRuntime {
     pub(crate) fn new<T>(
         mode: ConnectionMode,
         transport: T,
-        store: crate::session::FileSessionStore,
+        store: impl crate::session::SessionStore + 'static,
     ) -> Result<Self>
     where
         T: HttpTransport + 'static,
@@ -111,7 +111,7 @@ impl ClientRuntime {
     pub(crate) fn new_with_now<T>(
         mode: ConnectionMode,
         transport: T,
-        store: crate::session::FileSessionStore,
+        store: impl crate::session::SessionStore + 'static,
         clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
     ) -> Result<Self>
     where
@@ -127,7 +127,7 @@ impl ClientRuntime {
                 TransportHub::from_transports(Arc::clone(&fallback_http), transport, fallback_http)
             }
         });
-        let store = crate::session::DualSessionCoordinator::new(store)?.route_store(mode);
+        let store = crate::session::SessionCoordinator::new(Arc::new(store))?.route_store(mode);
         let shared = Arc::new(RouteSessionState::from_versioned(mode, hub, store, clock)?);
         Ok(Self::from_route_state(
             shared,
@@ -139,7 +139,7 @@ impl ClientRuntime {
     pub(crate) fn new_at<T>(
         mode: ConnectionMode,
         transport: T,
-        store: crate::session::FileSessionStore,
+        store: impl crate::session::SessionStore + 'static,
         now: SystemTime,
     ) -> Result<Self>
     where

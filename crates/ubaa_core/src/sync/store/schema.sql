@@ -29,11 +29,11 @@ CREATE TABLE sync_remote_cursors (
     sha256 BLOB,
     PRIMARY KEY (domain,device_id)
 );
-CREATE TABLE sync_kv_entries (
+CREATE TABLE account_values (
     domain TEXT NOT NULL,
     key TEXT NOT NULL,
-    value_json TEXT,
-    updated_at INTEGER NOT NULL,
+    value_json BLOB,
+    observed_at INTEGER NOT NULL,
     device_id TEXT NOT NULL,
     sequence INTEGER NOT NULL,
     locally_modified INTEGER NOT NULL DEFAULT 0,
@@ -48,8 +48,7 @@ CREATE TABLE sync_pending (
     payload_sha256 BLOB NOT NULL,
     created_at INTEGER NOT NULL
 );
-CREATE TABLE sync_legacy_imports (
-    source TEXT PRIMARY KEY,
-    imported_at INTEGER NOT NULL
-);
-PRAGMA user_version=1;
+
+CREATE TABLE account_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+INSERT INTO account_meta VALUES('mail_binding_epoch','0');
+CREATE TABLE grade_baselines(degree TEXT NOT NULL,term TEXT NOT NULL,body BLOB NOT NULL,PRIMARY KEY(degree,term));

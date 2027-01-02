@@ -63,9 +63,12 @@ fn 清理中断保留密钥并在重开时仅清除目标账号() {
     let key = format!("cache-key.{id}");
     let mail = format!("mail-credential.{id}");
     vault.coordinate(|tx| tx.write(&mail, "fixture")).unwrap();
-    let path = root.join("agenda").join(format!("{id}.sqlite"));
-    let other = root.join("agenda/other.sqlite");
-    fs::create_dir_all(&path).unwrap();
+    let account_dir = root.join("accounts").join(id);
+    let user_db = account_dir.join("user.sqlite");
+    let other_dir = root.join("accounts").join("b".repeat(32));
+    let other = other_dir.join("user.sqlite");
+    fs::create_dir_all(&user_db).unwrap();
+    fs::create_dir_all(&other_dir).unwrap();
     fs::write(&other, b"other").unwrap();
     assert!(
         vault
@@ -73,8 +76,12 @@ fn 清理中断保留密钥并在重开时仅清除目标账号() {
             .is_err()
     );
     assert!(vault.coordinate(|tx| tx.read(&key)).unwrap().is_some());
-    fs::remove_dir(&path).unwrap();
-    fs::write(&path, b"fixture").unwrap();
+    fs::remove_dir(&user_db).unwrap();
+    let mut file = fs::OpenOptions::new();
+    file.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
+    std::io::Write::write_all(&mut file.open(&user_db).unwrap(), b"corrupt").unwrap();
     let recovered = vault
         .coordinate(|tx| materials::load(tx, &root))
         .unwrap()
@@ -82,7 +89,7 @@ fn 清理中断保留密钥并在重开时仅清除目标账号() {
     assert!(recovered.owner.is_none() && recovered.pending.is_none());
     assert!(vault.coordinate(|tx| tx.read(&key)).unwrap().is_none());
     assert!(vault.coordinate(|tx| tx.read(&mail)).unwrap().is_none());
-    assert!(!path.exists());
+    assert!(!account_dir.exists());
     assert_eq!(fs::read(other).unwrap(), b"other");
 }
 

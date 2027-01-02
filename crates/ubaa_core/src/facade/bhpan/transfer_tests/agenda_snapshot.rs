@@ -128,8 +128,8 @@ async fn 内存拉取快照并在重开后按目录与设备游标跳过下载()
         length: None,
         bytes: body,
     });
-    let scratch = f.root.join("scratch");
-    let mut service = AgendaSyncService::new(store.clone(), scratch.clone());
+    let scratch = store.paths.agenda_sync_dir();
+    let mut service = AgendaSyncService::new(store.clone());
     let report = service
         .run(
             &f.client,
@@ -160,7 +160,7 @@ async fn check_reopened(f: &Fixture, name: &str, length: usize, last_synced_at: 
         f.client.account_fence().unwrap(),
     )
     .unwrap();
-    let mut service = AgendaSyncService::new(reopened, f.root.join("scratch"));
+    let mut service = AgendaSyncService::new(reopened);
     assert_eq!(service.last_synced_at().unwrap(), last_synced_at);
     attr(f, "r");
     let mut phases = service.subscribe_phase();
@@ -268,7 +268,7 @@ async fn 快照发布只新建独立文件并在最终登记后读取当前版�
         length: None,
         bytes: body,
     });
-    let mut service = AgendaSyncService::new(store.clone(), f.root.join("scratch"));
+    let mut service = AgendaSyncService::new(store.clone());
     let report = service
         .run(
             &f.client,
@@ -305,7 +305,7 @@ async fn 同步目录中的子目录或非法快照名计入杂项并保留本�
             },
             &if folder { vec![invalid] } else { vec![] },
         );
-        let mut service = AgendaSyncService::new(store.clone(), f.root.join("scratch"));
+        let mut service = AgendaSyncService::new(store.clone());
         let report = service
             .run(
                 &f.client,
@@ -378,7 +378,7 @@ async fn 确认创建两级目录后直接复用句柄不再重复从根查找()
         bytes: body,
     });
     let scope = f.client.agenda_sync_scope().unwrap();
-    let mut service = AgendaSyncService::new(store.clone(), f.root.join("scratch"));
+    let mut service = AgendaSyncService::new(store.clone());
     let report = service
         .run_confirmed(&f.client, &scope, t("2026-11-05T03:00:00+08:00"))
         .await
@@ -505,7 +505,7 @@ async fn 上传后核对不重复请求未变化的其它设备元数据与正�
         &own_name,
         own_body,
     );
-    let mut service = AgendaSyncService::new(store.clone(), f.root.join("scratch"));
+    let mut service = AgendaSyncService::new(store.clone());
     let report = service
         .run(
             &f.client,
@@ -538,7 +538,7 @@ async fn 确认上传后只将超出保留上限的本设备旧快照移入回�
         &peer_name,
         i64::try_from(peer_len).unwrap(),
     );
-    let mut service = AgendaSyncService::new(store.clone(), f.root.join("scratch"));
+    let mut service = AgendaSyncService::new(store.clone());
     let mut uploaded_entries: Vec<(u64, serde_json::Value, Vec<u8>)> = Vec::new();
     for seq in 1..=5u64 {
         store.create(event()).unwrap();
@@ -672,7 +672,7 @@ async fn 父目录回执不明后只读确认并在同轮创建子目录() {
     attr(&f, "created");
     script_target_sub_objects(&f, &[]);
     let scope = f.client.agenda_sync_scope().unwrap();
-    let mut service = AgendaSyncService::new(store, f.root.join("scratch"));
+    let mut service = AgendaSyncService::new(store);
     let report = service
         .run_confirmed(&f.client, &scope, t("2026-11-05T03:00:00+08:00"))
         .await
@@ -705,8 +705,8 @@ async fn 大快照按列表版本下载并清理临时正文() {
         &[],
     );
     script_download(&f, "gns://fixture/large", "r", &name, body);
-    let scratch = f.root.join("scratch");
-    let mut service = AgendaSyncService::new(store, scratch.clone());
+    let scratch = store.paths.agenda_sync_dir();
+    let mut service = AgendaSyncService::new(store);
     let report = service
         .run(
             &f.client,
@@ -740,7 +740,7 @@ async fn 同名同大小快照版本改变后重新校验且损坏不推进游�
     );
     locate(&f, std::slice::from_ref(&file), &[]);
     script_download(&f, "gns://fixture/file", "r", &name, body.clone());
-    let mut service = AgendaSyncService::new(store.clone(), f.root.join("scratch"));
+    let mut service = AgendaSyncService::new(store.clone());
     let first = t("2026-11-05T03:00:00+08:00");
     service
         .run(&f.client, AgendaSyncAction::Pull, first)

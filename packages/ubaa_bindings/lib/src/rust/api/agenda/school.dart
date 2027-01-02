@@ -8,7 +8,7 @@ import '../mirrors.dart';
 import 'models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 enum BridgeAgendaCacheKind {
   bykcChosen,
@@ -16,6 +16,7 @@ enum BridgeAgendaCacheKind {
   spocTerm,
   judgeSummaries,
   cgyyOrders,
+  hangzhouCgyyOrders,
   signinToday,
   exams,
   ygdkOverviewSelection,
@@ -155,6 +156,7 @@ class BridgeAgendaNavigation {
   final PlatformInt64? bykcCourseId;
   final String? assignmentId;
   final int? orderId;
+  final CampusArea? campus;
   final String? taskId;
   final String? courseNo;
   final String? courseName;
@@ -173,6 +175,7 @@ class BridgeAgendaNavigation {
     this.bykcCourseId,
     this.assignmentId,
     this.orderId,
+    this.campus,
     this.taskId,
     this.courseNo,
     this.courseName,
@@ -193,6 +196,7 @@ class BridgeAgendaNavigation {
       bykcCourseId.hashCode ^
       assignmentId.hashCode ^
       orderId.hashCode ^
+      campus.hashCode ^
       taskId.hashCode ^
       courseNo.hashCode ^
       courseName.hashCode ^
@@ -215,6 +219,7 @@ class BridgeAgendaNavigation {
           bykcCourseId == other.bykcCourseId &&
           assignmentId == other.assignmentId &&
           orderId == other.orderId &&
+          campus == other.campus &&
           taskId == other.taskId &&
           courseNo == other.courseNo &&
           courseName == other.courseName &&
@@ -484,6 +489,75 @@ class BridgeAgendaUpstreamStatus {
           weekCount == other.weekCount &&
           termCount == other.termCount;
 }
+
+class BridgeLocalReminderItem {
+  final String id;
+  final ReminderSource source;
+  final ReminderChannel channel;
+  final String title;
+  final String body;
+  final String? location;
+  final BridgeAgendaTime eventAt;
+  final BridgeReminderTargetKind targetKind;
+  final BridgeAgendaNavigation? schoolNavigation;
+  final String? localItemId;
+  final String? localRecurrenceId;
+  final String? seatBookingId;
+  final String? loanId;
+
+  const BridgeLocalReminderItem({
+    required this.id,
+    required this.source,
+    required this.channel,
+    required this.title,
+    required this.body,
+    this.location,
+    required this.eventAt,
+    required this.targetKind,
+    this.schoolNavigation,
+    this.localItemId,
+    this.localRecurrenceId,
+    this.seatBookingId,
+    this.loanId,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      source.hashCode ^
+      channel.hashCode ^
+      title.hashCode ^
+      body.hashCode ^
+      location.hashCode ^
+      eventAt.hashCode ^
+      targetKind.hashCode ^
+      schoolNavigation.hashCode ^
+      localItemId.hashCode ^
+      localRecurrenceId.hashCode ^
+      seatBookingId.hashCode ^
+      loanId.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeLocalReminderItem &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          source == other.source &&
+          channel == other.channel &&
+          title == other.title &&
+          body == other.body &&
+          location == other.location &&
+          eventAt == other.eventAt &&
+          targetKind == other.targetKind &&
+          schoolNavigation == other.schoolNavigation &&
+          localItemId == other.localItemId &&
+          localRecurrenceId == other.localRecurrenceId &&
+          seatBookingId == other.seatBookingId &&
+          loanId == other.loanId;
+}
+
+enum BridgeReminderTargetKind { school, local, seat, loan }
 
 class BridgeSchoolAgendaItem {
   final SchoolAgendaKey key;

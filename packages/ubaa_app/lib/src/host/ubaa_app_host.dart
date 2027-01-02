@@ -7,17 +7,16 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/app_service_host.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/platform.dart' as platform show openExternalUrl;
+import 'package:ubaa_bindings/ubaa_bindings.dart' show BridgeAppService;
 
 import 'coordinators/app_service_popups.dart';
 import 'coordinators/app_service_sync.dart';
 import 'coordinators/appearance.dart';
 import 'coordinators/feature_access.dart';
 import 'coordinators/home_feedback.dart';
-import 'coordinators/host_stores.dart';
 import 'coordinators/login_presenter.dart';
 import 'coordinators/telemetry_recorder.dart';
 import 'crash_handlers.dart';
-import 'local_data.dart';
 import 'issue_access.dart';
 import 'phase_home.dart';
 import 'startup_feedback.dart';
@@ -62,8 +61,11 @@ Future<void> bootstrapUbaaHost({
   final recorder = HostTelemetryRecorder(diagnostics, startup: startup);
   final handlers = DartCrashHandlers.install(recorder.crash);
   unawaited(readDiagnosticVersion(diagnostics, information));
-  final (themeMode, accent, adjustMidnightDeadline, resolvedAppearance) =
-      await readStartupAppearance(preferences, readThemeMode, readAccent);
+  final (themeMode, accent, resolvedAppearance) = await readStartupAppearance(
+    preferences,
+    readThemeMode,
+    readAccent,
+  );
   if (resolvedAppearance) markStartupAppearanceResolved(diagnostics);
   final navigatorKey = GlobalKey<NavigatorState>();
   DateTime? splashShownAt;
@@ -72,16 +74,10 @@ Future<void> bootstrapUbaaHost({
     final capabilities = await createCapabilities(navigatorKey);
     runApplication(
       UbaaAppHost(
-        credentialVault: capabilities.credentialVault,
-        localAccountStore:
-            capabilities.accountStore ??
-            (capabilities.secureMaterials?.isAvailable == true
-                ? LocalAccountStateStore(capabilities.secureMaterials!)
-                : null),
+        localAccountStore: capabilities.accountStore,
         media: _platformMedia(capabilities),
         initialThemeMode: themeMode,
         initialAccent: accent,
-        initialAdjustMidnightDeadline: adjustMidnightDeadline,
         preferenceValues: preferences,
         appInformation: information,
         navigatorKey: navigatorKey,
@@ -89,7 +85,6 @@ Future<void> bootstrapUbaaHost({
         startupDiagnostics: diagnostics,
         startupRecorder: recorder,
         startupHandlers: handlers,
-        materialRecovery: capabilities.materialRecovery,
         splashShownAt: splashShownAt,
         minimumSplashDuration: const Duration(milliseconds: 450),
         splashTransitionDuration: const Duration(milliseconds: 240),
@@ -115,12 +110,11 @@ Future<void> bootstrapUbaaHost({
           error: failure,
           stage: stage,
           diagnostics: diagnostics,
-          showRestartHint: error is! MaterialTransactionUnrecoverable,
+          showRestartHint: true,
           retryLabel: '重试启动',
           onRetry:
               stage == DiagnosticInitializationStage.platformCapabilities &&
-                  error is SecureMaterialException &&
-                  error is! MaterialTransactionUnrecoverable
+                  error is SecureMaterialException
               ? () async {
                   showSplash();
                   try {
@@ -166,7 +160,6 @@ class UbaaAppHost extends StatefulWidget {
     this.backendFactory,
     this.networkChanges,
     this.networkMonitor,
-    this.credentialVault,
     this.localAccountStore,
     this.media = const UbaaHostMedia(),
     this.initialDestination = UiDestination.home,
@@ -177,25 +170,18 @@ class UbaaAppHost extends StatefulWidget {
     this.bhpanFilePreviewer = const SystemBhpanFilePreviewer(),
     this.initialThemeMode = ThemeMode.system,
     this.initialAccent = UbaaAccent.blue,
-    this.initialAdjustMidnightDeadline = false,
     this.nativeThemeSync,
     this.telemetry,
-    this.reminderStore,
-    this.systemCalendarStore,
-    this.gradeScoreStore,
-    this.bykcFilterStore,
-    this.cgyyDefaultsStore,
-    this.recentFeatureStore,
     this.preferenceValues,
     this.appInformation,
     this.startupDiagnostics,
     this.startupRecorder,
     this.startupHandlers,
-    this.materialRecovery,
     this.onGradeCheckComplete,
     this.scheduleWidgetGateway,
     this.systemCalendarGateway,
-    this.widgetLaunchChannel,
+    this.notificationGateway,
+    this.appLaunchChannel,
     this.urlOpener,
     this.navigatorKey,
     this.splashShownAt,
@@ -208,7 +194,6 @@ class UbaaAppHost extends StatefulWidget {
   final Stream<bool>? networkChanges;
   final LocalNetworkMonitor? networkMonitor;
   final FutureOr<BridgeAdapter> Function()? backendFactory;
-  final CredentialVault? credentialVault;
   final LocalAccountStore? localAccountStore;
   final UbaaHostMedia media;
   final UiDestination initialDestination;
@@ -219,25 +204,18 @@ class UbaaAppHost extends StatefulWidget {
   final BhpanFilePreviewer bhpanFilePreviewer;
   final ThemeMode initialThemeMode;
   final UbaaAccent initialAccent;
-  final bool initialAdjustMidnightDeadline;
   final NativeThemeSync? nativeThemeSync;
   final TelemetryClient? telemetry;
-  final YgdkReminderStore? reminderStore;
-  final SystemCalendarSyncStore? systemCalendarStore;
-  final GradeScoreStore? gradeScoreStore;
-  final BykcCourseFilterStore? bykcFilterStore;
-  final CgyyReservationDefaultsStore? cgyyDefaultsStore;
-  final RecentFeatureStore? recentFeatureStore;
   final PreferenceValues? preferenceValues;
   final PlatformAppInformation? appInformation;
   final LocalDiagnostics? startupDiagnostics;
   final HostTelemetryRecorder? startupRecorder;
   final DartCrashHandlers? startupHandlers;
-  final MaterialTransactionRecovery? materialRecovery;
   final void Function(bool persisted)? onGradeCheckComplete;
   final ScheduleWidgetGateway? scheduleWidgetGateway;
   final SystemCalendarGateway? systemCalendarGateway;
-  final WidgetLaunchChannel? widgetLaunchChannel;
+  final NotificationGateway? notificationGateway;
+  final AppLaunchChannel? appLaunchChannel;
   final GlobalKey<NavigatorState>? navigatorKey;
   final Future<bool> Function(Uri url)? urlOpener;
   final DateTime? splashShownAt;

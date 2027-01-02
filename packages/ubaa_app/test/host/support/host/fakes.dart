@@ -4,7 +4,7 @@ import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 PlatformCapabilities fixtureCapabilities() => PlatformCapabilities(
-  credentialVault: MemoryCredentialVault(),
+  accountStore: MemoryLocalAccountStore(),
   photoPicker: MemoryPhotoPicker(),
   qrScanner: MemoryQrScanner(),
   permissionGateway: MemoryPermissionGateway(),

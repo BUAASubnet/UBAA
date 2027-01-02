@@ -20,7 +20,12 @@ fn loan() -> HistoryCard {
 fn saved_cards_are_local_and_refresh_requires_current_account_and_revision() {
     let root = test_temp_dir("ai_card").unwrap();
     let account = AccountFence::new(1);
-    let db = History::open(&root, ALIAS).unwrap();
+    let db = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let id = db.create("A", "借阅").unwrap();
     assert!(HistorySession::saved(&db, OTHER, &id, "A", &account).is_err());
     let session = HistorySession::saved(&db, ALIAS, &id, "A", &account).unwrap();
@@ -41,7 +46,7 @@ fn saved_cards_are_local_and_refresh_requires_current_account_and_revision() {
             .unwrap()
             .contains("数据结构")
     );
-    let file = fs::read(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
+    let file = fs::read(root.join(format!("accounts/{ALIAS}/ai.sqlite"))).unwrap();
     let excluded = b"opaque-local-only";
     assert!(!file.windows(excluded.len()).any(|bytes| bytes == excluded));
     let other = HistorySession::saved(&db, ALIAS, &id, "B", &account).unwrap();
@@ -66,7 +71,12 @@ fn saved_cards_are_local_and_refresh_requires_current_account_and_revision() {
 fn completed_todo_reopens_outside_window_and_same_second_edit_breaks_link() {
     let root = test_temp_dir("ai_link").unwrap();
     let account = AccountFence::new(1);
-    let db = History::open(&root, ALIAS).unwrap();
+    let db = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let id = db.create("A", "待办").unwrap();
     let store = AgendaStore::open_shared(&root, ALIAS, account.clone()).unwrap();
     let now = super::super::now();
@@ -77,18 +87,17 @@ fn completed_todo_reopens_outside_window_and_same_second_edit_breaks_link() {
     let meta = serde_json::json!({"cards":[{"kind":"Todo","fetched_at_ms":2,"rows":[],"link":{
         "id":item.id,"updated_at":item.updated_at,"device_id":version.device_id,"sequence":version.sequence,"scope":"All"
     }}]});
-    Connection::open(root.join(format!("ai/{ALIAS}.sqlite")))
-        .unwrap()
-        .execute(
-            "UPDATE turns SET local_meta=?1 WHERE conversation=?2",
-            (meta.to_string(), &id),
-        )
-        .unwrap();
+    db.set_test_meta(&id, &meta.to_string());
     for n in 1..=11 {
         db.append(&id, "A", n, "无关问题", "无关回答", 1).unwrap();
     }
     drop(db);
-    let db = History::open(&root, ALIAS).unwrap();
+    let db = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let task = HistorySession::saved(&db, ALIAS, &id, "B", &account)
         .unwrap()
         .begin()
@@ -99,7 +108,7 @@ fn completed_todo_reopens_outside_window_and_same_second_edit_breaks_link() {
         card: 0,
     };
     assert_eq!(task.recheck(key, &store).unwrap().id, item.id);
-    let bytes = fs::read(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
+    let bytes = fs::read(root.join(format!("accounts/{ALIAS}/ai.sqlite"))).unwrap();
     let note = "仅本机备注".as_bytes();
     assert!(!bytes.windows(note.len()).any(|w| w == note));
 

@@ -1,5 +1,5 @@
 //! 正文保存在独立数据库的同步域。先提交业务数据，再推进游标，允许中断后重复合并。
-use super::{CacheError, Job, Listing, Result, RootVaultKey, SyncDomain, SyncStore, UbaaClient};
+use super::{CacheError, Job, Listing, Result, RootVaultKey, SyncDomain, UbaaClient, UserDb};
 use uuid::Uuid;
 
 pub struct EncryptedStateSync<'a> {
@@ -13,7 +13,7 @@ impl<'a> EncryptedStateSync<'a> {
     /// 账号、保险库或开关失效，或已有同步任务。
     pub fn begin(
         client: &'a UbaaClient,
-        store: &'a SyncStore,
+        store: &'a UserDb,
         domain: SyncDomain,
         rvk: &'a RootVaultKey,
         now: i64,

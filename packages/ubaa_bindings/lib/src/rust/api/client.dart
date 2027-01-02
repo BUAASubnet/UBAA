@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'agenda.dart';
 import 'agenda/models.dart';
 import 'agenda/school.dart';
 import 'agenda/sync.dart';
@@ -55,7 +56,15 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<BridgeBootstrapSnapshot> activateAccount({
     required String accountId,
     required String expectedIdentity,
-    required List<int> cacheKey,
+    required List<int> accountKey,
+  });
+
+  /// 安全存储不可用时，以纯内存临时模式确认当前已登录身份（不在 `accounts/` 下创建文件）。
+  ///
+  /// # Errors
+  /// 身份非法、账号代次已撤销或客户端已销毁时返回稳定错误。
+  Future<BridgeBootstrapSnapshot> activateEphemeralAccount({
+    required String expectedIdentity,
   });
 
   /// # Errors
@@ -182,12 +191,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
     String? expectedDiagnosticsUsername,
   });
 
-  /// 为当前账号绑定平台安全存储提供的密钥。两个参数均为空时解除绑定。
-  ///
-  /// # Errors
-  /// 账号与密钥未成对提供、账号为空、密钥长度非法、账号代次失效或客户端已关闭时拒绝。
-  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key});
-
   Future<(List<BykcChosenCourse>, BridgeReadMeta)?> bykcChosenCourses({
     required BridgeReadMode mode,
   });
@@ -224,7 +227,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   Future<(BykcStatistics, BridgeReadMeta)> bykcStatistics();
 
-  /// 读取当前账号 SQLite v9 用量（通过统一 `UbaaClient` 仓储）。
+  /// 读取当前账号缓存用量（通过统一 `UbaaClient` 仓储）。
   ///
   /// # Errors
   /// 客户端已销毁、未绑定仓储、账号代次撤销或存储损坏时返回稳定缓存错误。
@@ -287,10 +290,10 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required String date,
   });
 
-  /// 清理可淘汰业务缓存（保留 `user_state`：导入课表、成绩基线、希冀覆盖）。
+  /// 清理可淘汰业务缓存（仅清理 `cache.sqlite`，不接触 `user.sqlite` 或 `ai.sqlite`）。
   ///
   /// # Errors
-  /// 客户端已销毁、未绑定仓储、账号代次撤销或存储错误时返回稳定缓存错误。
+  /// 客户端已销毁、账号代次撤销或存储错误时返回稳定缓存错误。
   Future<void> clearCache({required bool includeBusinessSession});
 
   Future<List<BridgeError?>> cloudPrintDelete({
@@ -414,6 +417,45 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<(SigninActionResult, ConnectionMode)> commitSigninScan({
     required BridgeSigninScanPreparation preparation,
     required String qrContent,
+  });
+
+  /// 使用 Core 权威成绩比对规则比较并更新当前学期的成绩基线。
+  ///
+  /// # Errors
+  /// 未绑定仓储、基线非法或账号退出时返回缓存错误。
+  Future<GradeComparison> compareAndUpdateGradeBaseline({
+    required ConnectionMode route,
+    required GradeScoreBaseline baseline,
+    required GradeBaselineDegree degree,
+  });
+
+  /// 从研究生成绩总览按学期拆分构建基线并执行 Core 比对与更新。
+  ///
+  /// # Errors
+  /// 未绑定仓储或账号退出时返回缓存错误。
+  Future<List<GradeComparison>> compareAndUpdateGraduateGradeBaselines({
+    required ConnectionMode route,
+    required GradeOverview data,
+  });
+
+  /// 从本科完整学期成绩构建基线并执行 Core 比对与更新。
+  ///
+  /// # Errors
+  /// 学期不匹配、未绑定仓储或账号退出时返回缓存错误。
+  Future<GradeComparison> compareAndUpdateUndergraduateGradeBaseline({
+    required ConnectionMode route,
+    required String termCode,
+    required String termName,
+    required GradeData data,
+  });
+
+  /// 合并当前账号的后台成绩事件，返回尚未向应用内交付的变化。
+  /// # Errors
+  /// 目录或账号不匹配、密钥无效或存储不可用。
+  Future<List<GradeScoreNotice>> consumeBackgroundGradeEvents({
+    required String configDir,
+    required String accountId,
+    required List<int> notificationsDbKey,
   });
 
   /// 明确进入已就绪路线；Core 原子保存所需策略，保留真实认证槽位。
@@ -576,6 +618,9 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<(IhomePendingEvaluationDepartment?, BridgeReadMeta)>
   ihomeWaitEvaluationDepartment({required PlatformInt64 appealId});
 
+  /// 当前客户端是否处于纯内存临时模式。
+  bool isEphemeral();
+
   Future<(JudgeAssignmentDetail, BridgeReadMeta)?> judgeAssignment({
     required JudgeAssignmentKey key,
     required BridgeReadMode mode,
@@ -597,9 +642,10 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required String day,
   });
 
-  Future<(LibBookBookingsPage, BridgeReadMeta)> libbookBookings({
+  Future<(LibBookBookingsPage, BridgeReadMeta)?> libbookBookings({
     required int page,
     required int limit,
+    required BridgeReadMode mode,
   });
 
   Future<BridgeActionResult> libbookCancelBooking({
@@ -629,6 +675,11 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<(LibraryLoans, BridgeReadMeta)?> libraryLoans({
     required BridgeReadMode mode,
   });
+
+  /// 读取当前账号的成绩基线，供前台同步通知授权。
+  /// # Errors
+  /// 账号未绑定、已退出或存储不可用。
+  Future<List<SeededGradeBaseline>> listGradeScoreBaselines();
 
   /// 在普通登录状态中完成所需路线的有限自动认证，仅返回最终结果。
   ///
@@ -756,7 +807,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   static Future<BridgeClient> open({required String configDir}) =>
       RustLib.instance.api.crateApiClientBridgeClientOpen(configDir: configDir);
 
-  /// 打开已登录账号的客户端并同步加载 SQLite v9 离线基线与本地日程预览。
+  /// 打开已登录账号的客户端并同步加载 SQLite 离线基线、初始偏好与本地日程预览。
   ///
   /// # Errors
   /// 密钥长度非法、账号未激活、存储损坏或配置非法时返回稳定初始化错误。
@@ -764,18 +815,27 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required String configDir,
     required String accountId,
     required String expectedIdentity,
-    required List<int> cacheKey,
+    required List<int> accountKey,
   }) => RustLib.instance.api.crateApiClientBridgeClientOpenAccount(
     configDir: configDir,
     accountId: accountId,
     expectedIdentity: expectedIdentity,
-    cacheKey: cacheKey,
+    accountKey: accountKey,
   );
 
   /// 打开专用页面，后续读取使用Core已固定的路线。
   /// # Errors
   /// 已销毁、路线或会话无效时返回安全错误。
   Future<BridgeCgyyLockDisplayLease> openCgyyLockDisplay();
+
+  /// 以纯内存临时模式打开客户端（安全存储不可用时降级，不在 `accounts/` 下创建任何文件）。
+  ///
+  /// # Errors
+  /// 配置路径非法或运行时组件初始化失败时返回初始化分类。
+  static BridgeClient openEphemeral({required String configDir}) => RustLib
+      .instance
+      .api
+      .crateApiClientBridgeClientOpenEphemeral(configDir: configDir);
 
   /// 解析签到二维码供宿主对照当前课程。
   ///
@@ -826,8 +886,23 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 客户端、路线、会话或签名材料不可用时不返回句柄。
   Future<BridgeSigninScanPreparation> prepareSigninScan();
 
+  /// 从当前账号的本地业务缓存与日程投影指定日期区间内的本地定时提醒。
+  ///
+  /// # Errors
+  /// 客户端未绑定账号缓存、账号不匹配、查询区间非法或本地存储损坏时返回稳定日程错误。
+  Future<List<BridgeLocalReminderItem>> projectLocalReminders({
+    required BridgeAgendaStore agenda,
+    required BridgeAgendaQuery query,
+    ConnectionMode? route,
+  });
+
   /// 查询本客户端是否已开启脱敏 HTTP 诊断采集。
   bool rawDiagnosticsEnabled();
+
+  /// 读取当前账号已核验的电表绑定，不访问学校。
+  /// # Errors
+  /// 账号已退出、缓存不可用或绑定记录损坏。
+  Future<List<BridgeCachedDormitoryMeter>> readCachedDormitoryMeters();
 
   /// fresh读取密码/预约白名单，最长显示30秒；取消不会等待本方法。
   /// # Errors
@@ -844,7 +919,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   ///
   /// # Errors
   /// 未绑定仓储、学期非法或账号退出时返回缓存错误。
-  Future<CachedGradeScoreBaseline?> readGradeScoreBaseline({
+  Future<GradeScoreBaseline?> readGradeScoreBaseline({
     required String term,
     GradeBaselineDegree? degree,
   });
@@ -982,7 +1057,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required CampusPreference preference,
   });
 
-  /// 更新当前账号的希冀课程关联覆盖集合（持久保存在 `user_state`）。
+  /// 更新当前账号的希冀课程关联覆盖集合（持久保存在 `user.sqlite`）。
   ///
   /// # Errors
   /// 未绑定账号仓储、参数非法或账号退出时返回缓存错误。
@@ -1105,12 +1180,12 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeAgendaTime now,
   });
 
-  /// 更新当前账号指定学期的成绩变化基线（持久保存在 `user_state`）。
+  /// 更新当前账号指定学期的成绩变化基线（持久保存在 `user.sqlite`）。
   ///
   /// # Errors
   /// 未绑定仓储、输入非法或账号退出时返回缓存错误。
-  Future<CachedGradeScoreBaseline?> updateGradeScoreBaseline({
-    required CachedGradeScoreBaseline latest,
+  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
+    required GradeScoreBaseline latest,
     GradeBaselineDegree? degree,
   });
 
@@ -1137,6 +1212,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
 /// 启动同步加载的离线基线快照（零网络调用）。
 class BridgeBootstrapSnapshot {
+  final Map<String, String> initialPrefs;
   final CachedTodaySchedule? todaySchedule;
   final CachedWeekSchedule? weekSchedule;
   final Week? currentWeek;
@@ -1151,6 +1227,7 @@ class BridgeBootstrapSnapshot {
   final PlatformInt64 accountEpoch;
 
   const BridgeBootstrapSnapshot({
+    required this.initialPrefs,
     this.todaySchedule,
     this.weekSchedule,
     this.currentWeek,
@@ -1165,8 +1242,12 @@ class BridgeBootstrapSnapshot {
     required this.accountEpoch,
   });
 
+  static Future<BridgeBootstrapSnapshot> default_() =>
+      RustLib.instance.api.crateApiClientBridgeBootstrapSnapshotDefault();
+
   @override
   int get hashCode =>
+      initialPrefs.hashCode ^
       todaySchedule.hashCode ^
       weekSchedule.hashCode ^
       currentWeek.hashCode ^
@@ -1185,6 +1266,7 @@ class BridgeBootstrapSnapshot {
       identical(this, other) ||
       other is BridgeBootstrapSnapshot &&
           runtimeType == other.runtimeType &&
+          initialPrefs == other.initialPrefs &&
           todaySchedule == other.todaySchedule &&
           weekSchedule == other.weekSchedule &&
           currentWeek == other.currentWeek &&

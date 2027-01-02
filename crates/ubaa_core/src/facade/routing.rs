@@ -170,6 +170,14 @@ impl UbaaClient {
                 *auth_recovered |= matches!(outcome, ReauthOutcome::Refreshed { .. });
                 attempt().await
             }
+            // 后台依赖重认证的具体拒绝原因决定跳过本轮或暂停登录。
+            Err(error)
+                if state.runtime_mode == super::RuntimeMode::BackgroundIsolated
+                    && (error.is_captcha_required()
+                        || error.auth_diagnostic().is_some_and(|d| d.reason.is_some())) =>
+            {
+                (Err(error), reauth_obs)
+            }
             Err(error) if error.permits_primary_reauth() => {
                 (Err(first_error.with_primary_reauth_exhausted()), obs)
             }
@@ -370,15 +378,11 @@ impl UbaaClient {
         Ok(resolution)
     }
 
-    /// 复用长驻客户端前核对磁盘会话修订与账号归属，不发送网络请求。
-    ///
-    /// # Errors
-    /// 本机会话已由其他进程更新、账号已撤销或无法读取时返回对应错误。
-    pub fn guard_latest_session_ownership(&self) -> Result<()> {
+    pub(super) fn guard_latest_session_ownership(&self) -> Result<()> {
         if self.sessions.is_conflicted() || self.session_conflict_seen.load(Ordering::Acquire) {
             self.session_conflict_seen.store(true, Ordering::Release);
             self.clear_all_memory();
-            return Err(crate::session::DualSessionCoordinator::conflict_error());
+            return Err(UbaaError::session_conflict());
         }
         let direct_rt = self.open_call(ConnectionMode::Direct, false);
         let webvpn_rt = self.open_call(ConnectionMode::WebVpn, false);
@@ -386,6 +390,25 @@ impl UbaaClient {
         let webvpn_check = webvpn_rt.ensure_session_revision();
         if let Err(err) = direct_check.and(webvpn_check) {
             if err.is_session_conflict() || err.is_shared_account_conflict() {
+                self.clear_all_memory();
+            }
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    pub(super) fn guard_logout_session_ownership(&self) -> Result<()> {
+        if self.sessions.is_conflicted() || self.session_conflict_seen.load(Ordering::Acquire) {
+            self.session_conflict_seen.store(true, Ordering::Release);
+            self.clear_all_memory();
+            return Err(UbaaError::session_conflict());
+        }
+        if let Err(err) = self.sessions.check_logout_ownership(
+            self.direct_state.current_session_revision(),
+            self.webvpn_state.current_session_revision(),
+        ) {
+            if err.is_session_conflict() || err.is_shared_account_conflict() {
+                self.session_conflict_seen.store(true, Ordering::Release);
                 self.clear_all_memory();
             }
             return Err(err);
@@ -510,11 +533,7 @@ impl UbaaClient {
     }
 
     pub(super) fn clear_all_memory(&self) {
-        if self
-            .business_sessions
-            .invalidate(Invalidation::RevokeAll)
-            .is_err()
-        {
+        if self.sessions.invalidate(Invalidation::RevokeAll).is_err() {
             tracing::warn!("全量撤销业务会话缓存失败");
         }
         self.clear_runtime_memory();
@@ -583,21 +602,21 @@ mod business_revocation;
 mod tests {
     use super::*;
     use crate::facade::testing::{
-        DualSessionSnapshot, FileSessionStore, FnTransport, HttpRequest, PanicTransport,
-        RouteSessionSnapshot, TestProbe, from_webvpn_url, zero_byte_connect_error,
+        EncryptedFileSessionStore, FnTransport, HttpRequest, PanicTransport, RouteSessionSnapshot,
+        RouteSessions, TestProbe, from_webvpn_url, zero_byte_connect_error,
     };
 
     #[tokio::test]
     async fn 直连重认证快速建连失败保留单点登录域名并回退网关() {
         let root = ubaa_test_support::test_temp_dir("reauth_fallback").unwrap();
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         let slot = RouteSessionSnapshot {
             cookies: vec![],
             authenticated_at: 1000,
             last_activity: 1000,
         };
         store
-            .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+            .save_routes(&RouteSessions::new(Some(slot.clone()), Some(slot)))
             .unwrap();
         let client = UbaaClient::with_routing(
             FnTransport(|request: HttpRequest| {
@@ -626,14 +645,14 @@ mod tests {
     #[tokio::test]
     async fn 网关核对账号时连接单点登录失败会清除成绩的全部候选域名() {
         let root = ubaa_test_support::test_temp_dir("owner_route").unwrap();
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         let slot = RouteSessionSnapshot {
             cookies: vec![],
             authenticated_at: 1000,
             last_activity: 1000,
         };
         store
-            .save_dual(&DualSessionSnapshot::new(None, Some(slot)))
+            .save_routes(&RouteSessions::new(None, Some(slot)))
             .unwrap();
         let client = UbaaClient::with_routing(
             PanicTransport,

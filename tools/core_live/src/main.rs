@@ -8,6 +8,7 @@ mod authentication;
 mod diagnostics;
 mod evidence;
 mod spoc_classroom;
+mod sso_coexistence;
 mod steps;
 
 #[tokio::main]

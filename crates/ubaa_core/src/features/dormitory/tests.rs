@@ -17,7 +17,7 @@ use crate::error::ErrorCode;
 use crate::facade::testing::FnTransport;
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
-use crate::session::{DualSessionSnapshot, FileSessionStore, RouteSessionSnapshot};
+use crate::session::{EncryptedFileSessionStore, RouteSessionSnapshot, RouteSessions};
 
 fn fixture_dormitory() -> DormitoryInfo {
     dormitory(
@@ -306,17 +306,17 @@ fn fixture_runtime(
     ubaa_test_support::TestTempDir,
 ) {
     let root = ubaa_test_support::test_temp_dir("ubaa_core_features_dormitory").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let slot = RouteSessionSnapshot {
         cookies: vec![],
         authenticated_at: 1000,
         last_activity: 1001,
     };
     let dual = match mode {
-        ConnectionMode::Direct => DualSessionSnapshot::new(Some(slot), None),
-        ConnectionMode::WebVpn => DualSessionSnapshot::new(None, Some(slot)),
+        ConnectionMode::Direct => RouteSessions::new(Some(slot), None),
+        ConnectionMode::WebVpn => RouteSessions::new(None, Some(slot)),
     };
-    store.save_dual(&dual).unwrap();
+    store.save_routes(&dual).unwrap();
     let state = Arc::new(Mutex::new(scenario));
     (
         ClientRuntime::new(mode, mock_transport(state.clone()), store).unwrap(),
@@ -789,10 +789,9 @@ async fn 公开电表拒绝访问保留状态且不触发主会话恢复() {
                 );
                 let generation = runtime.feature_state().dormitory.generation();
                 let error = super::get_meter_resource(
-                    &mut runtime,
+                    &mut super::MeterReader::Session(&mut runtime, generation),
                     &url::Url::parse(url).unwrap(),
                     source_host(source),
-                    generation,
                     "电表",
                 )
                 .await
@@ -1432,7 +1431,7 @@ fn make_cached_dormitory_client(
     let client = crate::facade::UbaaClient::with_routing(
         mock_transport(state.clone()),
         mock_transport(state),
-        FileSessionStore::new(root).unwrap(),
+        EncryptedFileSessionStore::fixture(root).unwrap(),
         Some(mode),
         crate::facade::testing::TestProbe::Never,
     )
@@ -1441,7 +1440,7 @@ fn make_cached_dormitory_client(
         root,
         account,
         "fixture-user",
-        crate::cache::CacheKey::new([9; 32]),
+        &crate::cache::AccountKey::from_bytes([9; 32]),
         crate::cache::CacheLimits::default(),
     )
     .unwrap();
@@ -1516,7 +1515,7 @@ async fn 门面l1内存与l2本地缓存协同跳过全量目录且支持清理(
 #[tokio::test]
 async fn 门面l2本地电表绑定遵循30天ttl() {
     use crate::cache::{
-        CacheKey, CacheLimits, CacheObservation, CachePayload, CacheQuery, CacheScope,
+        AccountKey, CacheLimits, CacheObservation, CachePayload, CacheQuery, CacheScope,
         CacheWriteMode, OfflineRepository,
     };
 
@@ -1556,7 +1555,7 @@ async fn 门面l2本地电表绑定遵循30天ttl() {
         let mut repo = OfflineRepository::open(
             &root,
             account,
-            CacheKey::new([9; 32]),
+            &AccountKey::from_bytes([9; 32]),
             CacheLimits::default(),
         )
         .unwrap();
@@ -1662,4 +1661,21 @@ async fn 单表宿舍刷新复用双源目录并重新读取电量() {
             .count(),
         2
     );
+}
+
+#[tokio::test]
+async fn 无会话公开电表按同主机升级且不触发登录() {
+    let state = Arc::new(Mutex::new(Scenario {
+        meter_detail_http_redirects_to_https: true,
+        ..Default::default()
+    }));
+    let binding = fixture_cached_binding();
+    super::fetch_public_meter_reading(&mock_transport(state.clone()), &binding.meters[0])
+        .await
+        .unwrap();
+    let state = state.lock().unwrap();
+    assert_eq!(state.cas_logins, 0);
+    assert_eq!(state.requests.len(), 2);
+    assert!(state.requests[0].url.starts_with("http://"));
+    assert!(state.requests[1].url.starts_with("https://"));
 }

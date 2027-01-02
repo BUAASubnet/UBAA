@@ -58,3 +58,21 @@ pub(super) fn failed() -> UbaaError {
         "日程同步的本机临时文件不可用",
     )
 }
+
+#[cfg(test)]
+#[test]
+fn 账号暂存目录接收三十二兆且自动清理() {
+    let root = ubaa_test_support::test_temp_dir("agenda_stage").unwrap();
+    let paths = crate::account::AccountPaths::new(
+        &root,
+        crate::account::AccountId::parse(&"a".repeat(32)).unwrap(),
+    );
+    paths.ensure_account_dir().unwrap();
+    let scratch = Scratch::new(&paths.agenda_sync_dir()).unwrap();
+    let bytes = vec![0; LIMIT as usize + 1];
+    assert!(scratch.write(&bytes).is_err());
+    let path = scratch.write(&bytes[..LIMIT as usize]).unwrap();
+    assert_eq!(path.metadata().unwrap().len(), 32 * 1024 * 1024);
+    drop(scratch);
+    assert!(!path.exists());
+}

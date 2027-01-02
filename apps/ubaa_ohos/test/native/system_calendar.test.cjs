@@ -177,6 +177,17 @@ test('鸿蒙系统日历插件支持专属日历与日程增删改查', async ()
     ]),
   );
   assert.equal(calId, '10');
+  assert.deepEqual({...f.calendars.get(10).getConfig()}, {enableReminder: true, color: 0xff1a56db});
+  const plainCalId = await f.invoke(
+    'createCalendar',
+    new Map([
+      ['name', 'UBAA 无配色'],
+      ['accountName', 'UBAA_PLAIN'],
+    ]),
+  );
+  assert.deepEqual({...f.calendars.get(Number(plainCalId)).getConfig()}, {enableReminder: true});
+  await f.invoke('deleteCalendar', new Map([['calendarId', plainCalId]]));
+
   const listed = await f.invoke('listCalendars', new Map());
   assert.equal(listed.length, 1);
   assert.equal(listed[0].get('name'), 'UBAA 日程');
@@ -186,6 +197,7 @@ test('鸿蒙系统日历插件支持专属日历与日程增删改查', async ()
     new Map([
       ['calendarId', calId],
       ['title', '高等数学'],
+      ['reminderMinutes', 15],
       ['startMs', 1000],
       ['endMs', 2000],
       ['isAllDay', false],
@@ -195,6 +207,18 @@ test('鸿蒙系统日历插件支持专属日历与日程增删改查', async ()
     ]),
   );
   assert.equal(eventId, '100');
+  const reminders = () => Array.from(f.calendars.get(10)._events.get(100).reminderTime);
+  const listEvents = () =>
+    f.invoke(
+      'listEvents',
+      new Map([
+        ['calendarId', calId],
+        ['startMs', 0],
+        ['endMs', 5000],
+      ]),
+    );
+  assert.deepEqual(reminders(), [15]);
+  assert.equal((await listEvents())[0].get('reminderMinutes'), 15);
 
   await f.invoke(
     'updateEvent',
@@ -211,17 +235,29 @@ test('鸿蒙系统日历插件支持专属日历与日程增删改查', async ()
     ]),
   );
 
-  const events = await f.invoke(
-    'listEvents',
-    new Map([
-      ['calendarId', calId],
-      ['startMs', 0],
-      ['endMs', 5000],
-    ]),
-  );
+  assert.deepEqual(reminders(), []);
+  assert.equal((await listEvents())[0].get('reminderMinutes'), null);
+  const edit = new Map([
+    ['calendarId', calId], ['eventId', eventId], ['title', '高等数学（调课）'],
+    ['startMs', 1500], ['endMs', 2500], ['location', '新主楼F201'],
+  ]);
+  await f.invoke('updateEvent', edit.set('reminderMinutes', 30));
+  assert.deepEqual(reminders(), [30]);
+  assert.equal((await listEvents())[0].get('reminderMinutes'), 30);
+  await f.invoke('updateEvent', edit.set('reminderMinutes', 0));
+  assert.deepEqual(reminders(), [0]);
+  assert.equal((await listEvents())[0].get('reminderMinutes'), 0);
+  await f.invoke('updateEvent', edit.set('reminderMinutes', null));
+  assert.deepEqual(reminders(), []);
+  for (const invalid of [-1, -5, 1.5]) {
+    await assert.rejects(f.invoke('updateEvent', edit.set('reminderMinutes', invalid)), {code: 'invalid_arguments'});
+  }
+
+  const events = await listEvents();
   assert.equal(events.length, 1);
   assert.equal(events[0].get('title'), '高等数学（调课）');
   assert.equal(events[0].get('location'), '新主楼F201');
+  assert.equal(events[0].get('reminderMinutes'), null);
 
   await f.invoke(
     'deleteEvent',

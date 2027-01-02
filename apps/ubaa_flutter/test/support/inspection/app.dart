@@ -17,7 +17,6 @@ Widget createInspectionApp({
     beforeRead: beforeRead,
   ),
   localAccountStore: MemoryLocalAccountStore(initialAccount: initialAccount),
-  credentialVault: MemoryCredentialVault(),
   media: UbaaHostMedia(
     permissionGateway: MemoryPermissionGateway(
       initial: {PlatformPermission.photos: PlatformPermissionStatus.granted},

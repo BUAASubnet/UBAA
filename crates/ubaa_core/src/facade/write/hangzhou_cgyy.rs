@@ -83,7 +83,7 @@ impl UbaaClient {
             WriteCommandSpec {
                 target: RouteTarget::HangzhouCgyy,
                 subsystem: Some(crate::auth::tree::SubsystemKind::HzCgyy),
-                impacts: Vec::new(),
+                impacts: vec![crate::cache::CacheInvalidation::HangzhouCgyy],
                 extra_queries: Vec::new(),
                 singleflight_domains: &["hangzhou_cgyy"],
                 resource_name: "hangzhou_cgyy",
@@ -161,7 +161,7 @@ impl UbaaClient {
             WriteCommandSpec {
                 target: RouteTarget::HangzhouCgyy,
                 subsystem: Some(crate::auth::tree::SubsystemKind::HzCgyy),
-                impacts: Vec::new(),
+                impacts: vec![crate::cache::CacheInvalidation::HangzhouCgyy],
                 extra_queries: Vec::new(),
                 singleflight_domains: &["hangzhou_cgyy"],
                 resource_name: "hangzhou_cgyy",

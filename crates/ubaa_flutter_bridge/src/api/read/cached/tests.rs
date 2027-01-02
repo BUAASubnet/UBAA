@@ -14,7 +14,7 @@ async fn read_home_signin_cached_uses_compact_shanghai_date() {
     let mut repo = core::OfflineRepository::open(
         &root,
         &account_id,
-        core::CacheKey::new(raw_key),
+        &core::AccountKey::from_bytes(raw_key),
         core::CacheLimits::default(),
     )
     .unwrap();
@@ -85,7 +85,7 @@ async fn 评教冷读保留成功条目与最近失败范围() {
     let mut repo = core::OfflineRepository::open(
         &root,
         account_id,
-        core::CacheKey::new(raw_key),
+        &core::AccountKey::from_bytes(raw_key),
         core::CacheLimits::default(),
     )
     .unwrap();

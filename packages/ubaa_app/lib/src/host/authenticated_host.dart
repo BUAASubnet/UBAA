@@ -4,18 +4,12 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/platform.dart';
-import 'package:ubaa_app/ui.dart';
 
 import 'coordinators/app_service_popups.dart';
 import 'coordinators/feature_access.dart';
 import 'coordinators/grade_score_watch.dart';
-import 'coordinators/host_stores.dart';
 import 'coordinators/login_presenter.dart';
-import 'coordinators/place_preferences.dart';
 import 'coordinators/schedule_widgets.dart';
-import 'local_data.dart';
 import 'session_bindings.dart';
 
 class AuthenticatedHost extends StatefulWidget {
@@ -24,8 +18,10 @@ class AuthenticatedHost extends StatefulWidget {
     required this.controller,
     required this.session,
     required this.navigator,
-    required this.stores,
-    required this.localStores,
+    this.gateway,
+    this.systemCalendarGateway,
+    this.notificationGateway,
+    this.preferenceValues,
     required this.inputs,
     required this.login,
     required this.popups,
@@ -42,14 +38,16 @@ class AuthenticatedHost extends StatefulWidget {
   final AppSession controller;
   final AuthenticatedSession session;
   final Widget navigator;
-  final HostStores stores;
-  final HostLocalDataStores localStores;
+  final ScheduleWidgetGateway? gateway;
+  final SystemCalendarGateway? systemCalendarGateway;
+  final NotificationGateway? notificationGateway;
+  final PreferenceValues? preferenceValues;
   final HostFeatureInputs inputs;
   final HostLoginPresenter login;
   final HostAppServicePopups popups;
   final UiAppearanceSettings appearance;
   final UiDestination initialDestination;
-  final ({WidgetLaunchChannel? channel, String? Function() takePending}) launch;
+  final ({AppLaunchChannel? channel, String? Function() takePending}) launch;
   final ValueChanged<String> onFeatureOpened;
   final ValueChanged<bool>? onGradeCheckComplete;
   final Listenable foregroundResumed;
@@ -74,7 +72,6 @@ class _SessionShell extends InheritedWidget {
 class _AuthenticatedHostState extends State<AuthenticatedHost> {
   late final _session = widget.controller;
   late final _auth = widget.session;
-  HostStores get _stores => widget.stores;
   final _shellKey = GlobalKey<WidgetNavigationState>();
   late final HostSessionBindings _bindings;
   late final HostFeatureAccess _features;
@@ -83,22 +80,25 @@ class _AuthenticatedHostState extends State<AuthenticatedHost> {
   bool _homeFrameReported = false;
   bool _homeFrameCallbackScheduled = false;
   bool _disposed = false;
-  int _preferenceRevision = 0;
-  late final HostLocalData _localData = HostLocalData(
-    session: _session,
-    stores: widget.localStores,
-    isMounted: () => mounted && _auth.isActive,
-    restorePlaces: _places.restore,
-    preferencesChanged: () => setState(() => _preferenceRevision++),
-  );
-  late final _places = HostPlacePreferences(
-    store: () => _stores.place,
-    migration: () => _localData.preferenceMigration,
-    isDisposed: () => _disposed,
-    onChanged: () {
-      if (mounted) setState(() {});
-    },
-  );
+  Map<String, String> _places = {};
+  Future<void> _savePlace(String key, String value) async {
+    if (!_auth.isActive || !UiPlaceKeys.all.contains(key)) return;
+    setState(() => _places = {..._places, key: value});
+    await _auth.trackWrite(_auth.accounts.savePlace(key, _places));
+  }
+
+  Future<void> _changeCampus(CampusPreference value) async {
+    _auth.checkCurrent();
+    await _auth.trackWrite(
+      _auth.accounts.writeValue(
+        'campus_preference',
+        value == CampusPreference.auto ? null : value.wireName,
+      ),
+    );
+    _auth.checkCurrent();
+    await _session.setCampusPreference(value);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -108,7 +108,6 @@ class _AuthenticatedHostState extends State<AuthenticatedHost> {
     }
     _gradeWatch = HostGradeScoreWatch(
       session: _session,
-      store: widget.localStores.gradeScoreStore,
       onCheckComplete: widget.onGradeCheckComplete,
       autoCheckAllowed: _canCheckGrades,
       onChanged: () {
@@ -120,25 +119,29 @@ class _AuthenticatedHostState extends State<AuthenticatedHost> {
     widget.backgrounded.addListener(_onBackgroundedChanged);
     widget.resumed.addListener(_onAppResumed);
     _installFeatures();
-    _session.user.addListener(_syncLocalPreferences);
-    unawaited(_places.restore(_auth));
-    _syncLocalPreferences();
+    _places = _auth.accounts.initialPlaces(UiPlaceKeys.all);
   }
 
   void _installFeatures() {
     _features = HostFeatureAccess(
+      beforeBackgroundSync: () =>
+          _gradeWatch?.consumeBackgroundEvents() ?? Future<void>.value(),
       onTaskLogin: (context, task) =>
           widget.login.showInPlaceLogin(context, task: task),
       session: _session,
       bindings: _bindings,
       inputs: () => widget.inputs,
-      localData: () => _localData,
-      stores: () => _stores,
-      systemCalendarGateway: widget.localStores.systemCalendarGateway,
+      systemCalendarGateway: _auth.accounts.ephemeral
+          ? null
+          : widget.systemCalendarGateway,
+      notificationGateway: _auth.accounts.ephemeral
+          ? null
+          : widget.notificationGateway,
+      preferenceValues: widget.preferenceValues,
     );
     _widgets = ScheduleWidgetCoordinator(
       session: _session,
-      gateway: widget.localStores.gateway,
+      gateway: _auth.accounts.ephemeral ? null : widget.gateway,
       launch: widget.launch.channel,
       pendingLink: widget.launch.takePending(),
       shellKey: _shellKey,
@@ -146,16 +149,6 @@ class _AuthenticatedHostState extends State<AuthenticatedHost> {
       reminder: _features.widgetReminder,
       isDisposed: () => _disposed,
     );
-  }
-
-  void _syncLocalPreferences() {
-    if (!_auth.isActive) return;
-    final user = _session.user.value;
-    final migrating = _localData.migratePreferences([
-      if (user != null && user.username.isNotEmpty) user.username,
-      if (user?.schoolId case final id? when id.isNotEmpty) id,
-    ]);
-    _localData.syncCampusPreference(migrating: migrating);
   }
 
   void _syncHomeFrameCallback() {
@@ -202,7 +195,6 @@ class _AuthenticatedHostState extends State<AuthenticatedHost> {
       _bindings.onBackgrounded();
       _widgets?.publish(immediate: true);
     } else {
-      _syncLocalPreferences();
       _bindings.onForegroundResumed();
     }
   }
@@ -236,7 +228,6 @@ class _AuthenticatedHostState extends State<AuthenticatedHost> {
     widget.foregroundResumed.removeListener(_onForegroundResumed);
     widget.backgrounded.removeListener(_onBackgroundedChanged);
     widget.resumed.removeListener(_onAppResumed);
-    _session.user.removeListener(_syncLocalPreferences);
     _widgets?.dispose();
     _bindings.homeState.removeListener(_checkHomeGrades);
     _gradeWatch?.dispose();
@@ -264,7 +255,7 @@ class _AuthenticatedHostState extends State<AuthenticatedHost> {
       return AccountScopeScope(
         controls: AccountScopeControls(
           scope: _session.accountScope.value,
-          onCampusPreferenceChanged: _localData.campusPreferenceChanged,
+          onCampusPreferenceChanged: _changeCampus,
         ),
         child: CloudSyncScope(
           service: _auth.cloudSync,
@@ -293,15 +284,15 @@ class _AuthenticatedHostState extends State<AuthenticatedHost> {
         auth: _auth,
         bindings: _bindings,
         features: _features,
-        localData: _localData,
-        places: _places,
+        placePreferences: _places,
+        savePlacePreference: _savePlace,
         popups: widget.popups,
         appearance: widget.appearance,
         onCompleteLogin: _session.needsInteraction.value != null
             ? widget.login.showInPlaceLogin
             : null,
         gradeWatch: _gradeWatch,
-        localPreferencesRevision: _preferenceRevision,
+        localPreferencesRevision: _auth.sessionId,
         onFeatureOpened: widget.onFeatureOpened,
         onCacheCleared: () {
           if (mounted && _auth.isActive) setState(() {});
@@ -317,8 +308,8 @@ final class _HostShellAdapter implements UbaaShellHost {
     required AuthenticatedSession auth,
     required HostSessionBindings bindings,
     required HostFeatureAccess features,
-    required HostLocalData localData,
-    required HostPlacePreferences places,
+    required this.placePreferences,
+    required this.savePlacePreference,
     required HostAppServicePopups popups,
     required this.appearance,
     required this.onCompleteLogin,
@@ -330,14 +321,11 @@ final class _HostShellAdapter implements UbaaShellHost {
        _auth = auth,
        _bindings = bindings,
        _features = features,
-       _localData = localData,
-       _places = places,
        _popups = popups,
        _gradeWatch = gradeWatch,
        _onCacheCleared = onCacheCleared,
        connecting = auth.offline.value,
        businessCacheEpoch = bindings.businessCacheEpoch,
-       placePreferences = places.values,
        bhpanService = features.bhpan,
        campusAccountService = bindings.campusAccountService;
 
@@ -345,8 +333,6 @@ final class _HostShellAdapter implements UbaaShellHost {
   final AuthenticatedSession _auth;
   final HostSessionBindings _bindings;
   final HostFeatureAccess _features;
-  final HostLocalData _localData;
-  final HostPlacePreferences _places;
   final HostAppServicePopups _popups;
   final HostGradeScoreWatch? _gradeWatch;
   final VoidCallback _onCacheCleared;
@@ -365,9 +351,10 @@ final class _HostShellAdapter implements UbaaShellHost {
   @override
   final ValueChanged<BuildContext>? onCompleteLogin;
   @override
-  Future<void> logout() => _localData.logoutLocalOwner();
+  Future<void> logout() => _session.logoutOwner(_auth);
   @override
-  Future<void> logoutAndClearAccount() => _localData.logoutAndClearLocalData();
+  Future<void> logoutAndClearAccount() =>
+      _session.logoutOwner(_auth, clearAccount: true);
   @override
   String Function()? get readDiagnostics => _session.diagnostics.exportText;
   @override
@@ -449,10 +436,12 @@ final class _HostShellAdapter implements UbaaShellHost {
   final ValueChanged<String>? onFeatureOpened;
   @override
   Future<List<FeatureId>> Function()? get loadRecentFeatures =>
-      _localData.readRecentFeatures;
+      () => _auth.guard(_auth.accounts.readRecentFeatures);
   @override
   Future<void> Function(List<FeatureId>)? get saveRecentFeatures =>
-      _localData.saveRecentFeatures;
+      (value) => _auth.guard(
+        () => _auth.trackWrite(_auth.accounts.saveRecentFeatures(value)),
+      );
 
   @override
   ValueListenable<CourseHubSnapshot>? get courseHub => _bindings.courseHub;
@@ -533,14 +522,15 @@ final class _HostShellAdapter implements UbaaShellHost {
   @override
   final Map<String, String> placePreferences;
   @override
-  Future<void> Function(String, String)? get savePlacePreference =>
-      (key, value) => _places.save(_auth, key, value);
+  final Future<void> Function(String, String) savePlacePreference;
   @override
   Future<BykcCourseFilters?> Function()? get loadBykcFilters =>
-      _localData.readBykcFilters;
+      () => _auth.guard(_auth.accounts.readBykcFilters);
   @override
   Future<void> Function(BykcCourseFilters)? get saveBykcFilters =>
-      _localData.saveBykcFilters;
+      (value) => _auth.guard(
+        () => _auth.trackWrite(_auth.accounts.saveBykcFilters(value)),
+      );
 
   @override
   AgendaAccess get agenda => _features.agendaAccess;
@@ -563,7 +553,12 @@ final class _HostShellAdapter implements UbaaShellHost {
   ValueChanged<String>? get cancelScheduleImport =>
       _features.scheduleImports.cancel;
   @override
-  GradesAggregateLoader? get loadAllGrades => _features.loadAllGrades;
+  GradesAggregateLoader? get loadAllGrades => (forceRefresh, onProgress) async {
+    if (_gradeWatch case final watch?) {
+      await watch.consumeBackgroundEvents();
+    }
+    return _features.loadAllGrades(forceRefresh, onProgress);
+  };
   @override
   GradeScoreNotice? get gradeScoreNotice => _gradeWatch?.notice;
   @override
@@ -577,6 +572,11 @@ final class _HostShellAdapter implements UbaaShellHost {
   @override
   ValueChanged<YgdkReminderSettings?>? get publishYgdkReminder =>
       _features.publishYgdkReminder;
+  @override
+  ValueListenable<({String? owner, YgdkReminderSettings settings})>?
+  get ygdkReminderListenable => _features.widgetReminder;
+  @override
+  NotificationAccess? get notificationAccess => _features.notificationAccess;
   @override
   YgdkSubmitExecutor? get ygdkSubmit => _features.ygdkSubmit;
   @override

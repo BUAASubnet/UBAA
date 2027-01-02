@@ -7,7 +7,7 @@ use crate::{
     error::{ErrorCode, ErrorKind, UbaaError},
     facade::{
         AccountFence, NetworkState,
-        testing::{FileSessionStore, GatewayProbe},
+        testing::{EncryptedFileSessionStore, GatewayProbe},
     },
 };
 use async_trait::async_trait;
@@ -23,16 +23,15 @@ fn fixture() -> (ubaa_test_support::TestTempDir, AgendaStore, UbaaClient) {
     let store =
         AgendaStore::open_shared(&root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", owner.clone()).unwrap();
     let config = Some(crate::facade::ConnectionMode::Direct);
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         PanicTransport,
         PanicTransport,
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         config,
         TestProbe::Never,
     )
     .unwrap();
     client.bind_account_fence(Some(owner));
-    client.config_dir = Some(root.to_path_buf());
     (root, store, client)
 }
 #[test]
@@ -126,7 +125,7 @@ async fn 同步保留云盘原始类型错误供命令映射退出码() {
 #[tokio::test]
 async fn 同账号新路线使旧确认失效并允许重新捕获当前作用域() {
     let (root, store, client) = fixture();
-    let mut service = AgendaSyncService::new(store, root.join("scratch"));
+    let mut service = AgendaSyncService::new(store);
     let original = client.agenda_sync_scope().unwrap();
     crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
     let current = client.agenda_sync_scope().unwrap();
@@ -170,7 +169,7 @@ fn auto_client(
     let client = UbaaClient::with_routing_and_probe_ttl(
         PanicTransport,
         PanicTransport,
-        FileSessionStore::new(root).unwrap(),
+        EncryptedFileSessionStore::fixture(root).unwrap(),
         config,
         network.clone(),
         ttl,
@@ -209,11 +208,10 @@ fn auto确认在没有可复用的网关观察时仍绑定云盘直连() {
 async fn 显式切换webvpn后确认按实际云盘路线拒绝且不探测网络() {
     use std::{sync::atomic::Ordering::SeqCst, time::Duration};
     let root = root();
-    let (mut client, network) = auto_client(&root, true, Duration::ZERO);
+    let (client, network) = auto_client(&root, true, Duration::ZERO);
     let original = client.resolve_bhpan_route().unwrap().resolution.mode;
     assert_eq!(original, ConnectionMode::Direct);
     // 零 TTL 模拟确认发起后，原 Direct 观察已经过期。
-    client.config_dir = Some(root.to_path_buf());
     crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
     let error = CONFIRMED_AGENDA_ROUTE
         .scope(original, client.bhpan_personal_root())
@@ -235,7 +233,7 @@ async fn webvpn同步在发送前返回未验证能力() {
         let (root, store, client) = fixture();
         crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
         let scratch = root.join("scratch");
-        let mut service = AgendaSyncService::new(store, scratch.clone());
+        let mut service = AgendaSyncService::new(store);
         let result = service.run(&client, action, now()).await;
         assert!(
             matches!(result, Ok(report)
@@ -253,8 +251,8 @@ async fn webvpn同步在发送前返回未验证能力() {
 async fn webvpn首次创建返回未验证且不启用同步() {
     let (root, store, client) = fixture();
     crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
-    let scratch = root.join("scratch");
-    let mut service = AgendaSyncService::new(store.clone(), scratch.clone());
+    let scratch = store.paths.agenda_sync_dir();
+    let mut service = AgendaSyncService::new(store.clone());
     let result = service
         .run(&client, AgendaSyncAction::CreateConfirmed, now())
         .await;
@@ -275,8 +273,8 @@ async fn 切换webvpn后旧创建确认仍然失效() {
     let (root, store, client) = fixture();
     let scope = client.agenda_sync_scope().unwrap();
     crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
-    let scratch = root.join("scratch");
-    let mut service = AgendaSyncService::new(store.clone(), scratch.clone());
+    let scratch = store.paths.agenda_sync_dir();
+    let mut service = AgendaSyncService::new(store.clone());
     assert!(matches!(
         service.run_confirmed(&client, &scope, now()).await,
         Err(AgendaSyncError::Local(CacheError::Superseded))
@@ -308,7 +306,7 @@ async fn auto校外云盘使用直连且创建确认不探测网络() {
 #[tokio::test]
 async fn direct同步缺少认证时保留认证错误() {
     let (root, store, client) = fixture();
-    let mut service = AgendaSyncService::new(store, root.join("scratch"));
+    let mut service = AgendaSyncService::new(store);
     let result = service.run(&client, AgendaSyncAction::Pull, now()).await;
     assert!(matches!(result, Err(AgendaSyncError::Remote(error))
         if error.code == ErrorCode::AuthenticationRequired));
@@ -336,12 +334,11 @@ async fn 目录未知结果在webvpn核对前返回未验证能力() {
 async fn 显式转为webvpn后读取旧直连版本返回未验证能力() {
     use std::{sync::atomic::Ordering::SeqCst, time::Duration};
     let root = root();
-    let (mut client, network) = auto_client(&root, true, Duration::ZERO);
+    let (client, network) = auto_client(&root, true, Duration::ZERO);
     assert_eq!(
         client.resolve_bhpan_route().unwrap().resolution.mode,
         ConnectionMode::Direct
     );
-    client.config_dir = Some(root.to_path_buf());
     crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
     let binding = Binding::capture(&client);
     let scratch = root.join("scratch");

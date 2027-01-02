@@ -6,7 +6,7 @@ use crate::api::{
 use std::sync::{Arc, OnceLock, Weak};
 use ubaa_core::facade::Result;
 use ubaa_core::facade::testing::{
-    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
+    EncryptedFileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
 };
 use ubaa_core::facade::{AccountFence, NetworkState, UbaaClient, UbaaError};
 
@@ -34,9 +34,9 @@ async fn 专用读取交付前校验原代次() {
     let mut codes = Vec::new();
     for operation in ["财务", "宿舍", "体测", "iHome", "云盘"] {
         let root = ubaa_test_support::test_temp_dir("runtime_services").unwrap();
-        let store = FileSessionStore::new(root.join("core")).unwrap();
+        let store = EncryptedFileSessionStore::fixture(root.join("core")).unwrap();
         store
-            .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
                 Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                     cookies: vec![],
                     authenticated_at: 1000,

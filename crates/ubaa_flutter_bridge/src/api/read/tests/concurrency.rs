@@ -6,7 +6,7 @@ use std::sync::{
 use tokio::sync::Notify;
 use ubaa_core::facade::Result;
 use ubaa_core::facade::testing::{
-    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, TestProbe,
+    EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport, TestProbe,
 };
 use ubaa_core::facade::{ConnectionMode, NetworkState, UbaaClient};
 
@@ -15,6 +15,7 @@ const VERIFIED_RESPONSE: &str = "https://sso.buaa.edu.cn/serviceValidate";
 #[derive(Clone, Default)]
 struct Transport {
     verification_failure: Arc<AtomicU8>,
+    login_pause: Option<(Arc<Notify>, Arc<Notify>)>,
     exam_started: Arc<Notify>,
     finish_exam: Arc<Notify>,
     exam_dropped: Arc<AtomicBool>,
@@ -34,6 +35,13 @@ impl Drop for PendingExam {
 #[async_trait::async_trait]
 impl HttpTransport for Transport {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+        if request.url.ends_with("/login")
+            && let Some((started, release)) = &self.login_pause
+        {
+            started.notify_one();
+            release.notified().await;
+            return Ok(HttpResponse::new(503, request.url, Vec::new()));
+        }
         if let Some(mut ticket) = ubaa_core::facade::testing::sso_fixture_ticket(&request) {
             let failure = self.verification_failure.load(Ordering::SeqCst);
             if failure == 3 {
@@ -118,7 +126,7 @@ async fn 并发指定读取路线互不覆盖且不改变客户端默认策略()
     let client = UbaaClient::with_routing(
         Transport::default(),
         Transport::default(),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         None,
         TestProbe::Never,
     )
@@ -157,9 +165,9 @@ async fn 并发指定读取路线互不覆盖且不改变客户端默认策略()
 async fn 瞬时核验失败仅在材料未变时保留路线采集() {
     for failure in [1, 2, 3] {
         let root = ubaa_test_support::test_temp_dir("ubaa_verification_diagnostics").unwrap();
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         store
-            .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
                 Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                     cookies: vec![],
                     authenticated_at: 1000,
@@ -234,9 +242,9 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
     use std::time::Duration;
 
     let root = ubaa_test_support::test_temp_dir("ubaa_logout_diagnostics").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: vec![ubaa_core::facade::testing::StoredCookie::fixture(
                     "SESSION", "fixture",
@@ -333,9 +341,9 @@ async fn 撤销门锁租约后课表可以在门锁响应前完成() {
     use crate::api::client::BridgeErrorCode;
 
     let root = ubaa_test_support::test_temp_dir("ubaa_cancel_lock_display").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: 1000,
@@ -389,9 +397,9 @@ async fn 撤销排队的门锁读取后课表可以在考试响应前完成() {
     use futures_util::FutureExt;
 
     let root = ubaa_test_support::test_temp_dir("ubaa_cancel_queued_lock_display").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: 1000,
@@ -456,9 +464,9 @@ async fn 换网与重置路由不取消健康在途读取并保持客户端可�
         let root =
             ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_read_concurrency").unwrap();
         let config = Some(ubaa_core::facade::ConnectionMode::Direct);
-        FileSessionStore::new(&root)
+        EncryptedFileSessionStore::fixture(&root)
             .unwrap()
-            .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
                 Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                     cookies: vec![],
                     authenticated_at: 1000,
@@ -517,9 +525,9 @@ async fn 慢考试在途时签到和课表仍可完成() {
     let root =
         ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_read_concurrency").unwrap();
     let bridge = BridgeClient::open(root.to_string_lossy().into()).unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1000,
@@ -567,11 +575,11 @@ async fn 慢考试在途时签到和课表仍可完成() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采集() {
+async fn 登录请求取消后不能恢复诊断采集() {
     let root = ubaa_test_support::test_temp_dir("ubaa_cancel_diagnostics_prepare").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: 1000,
@@ -580,10 +588,16 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
             None,
         ))
         .unwrap();
+    let started = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let transport = Transport {
+        login_pause: Some((started.clone(), release.clone())),
+        ..Default::default()
+    };
     let bridge = Arc::new(BridgeClient::from_core(
         UbaaClient::with_routing(
-            Transport::default(),
-            Transport::default(),
+            transport.clone(),
+            transport,
             store,
             Some(ubaa_core::facade::ConnectionMode::Direct),
             TestProbe::Never,
@@ -606,12 +620,6 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
     let login = bridge
         .begin_interactive_login("fixture-user".into())
         .unwrap();
-    let lock = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(root.join(".session.lock"))
-        .unwrap();
-    lock.try_lock().unwrap();
     let pending = tokio::spawn({
         let bridge = bridge.clone();
         async move {
@@ -624,22 +632,12 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
                 .await
         }
     });
-    // 旧记录清空说明准备已领取资格，文件锁仍阻止清理槽位完成。
-    tokio::time::timeout(std::time::Duration::from_secs(1), async {
-        while bridge
-            .export_raw_diagnostics()
-            .await
-            .contains(VERIFIED_RESPONSE)
-        {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
-    assert!(!pending.is_finished());
+    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+        .await
+        .unwrap();
     bridge.cancel_interactive_login();
     bridge.end_local_session();
-    lock.unlock().unwrap();
+    release.notify_one();
     assert!(pending.await.unwrap().is_err());
     let report: serde_json::Value =
         serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
@@ -651,9 +649,9 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
 #[tokio::test]
 async fn 脱敏诊断默认开启且关闭会立即清空记录() {
     let root = ubaa_test_support::test_temp_dir("ubaa_raw_diag_opt_in").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: 1000,
@@ -803,7 +801,7 @@ async fn 共享运行时在读取返回前拒绝旧代次即使客户端已重�
         UbaaClient::with_routing(
             Transport::default(),
             Transport::default(),
-            FileSessionStore::new(root.join("core")).unwrap(),
+            EncryptedFileSessionStore::fixture(root.join("core")).unwrap(),
             None,
             TestProbe::Never,
         )
@@ -859,10 +857,10 @@ async fn 共享运行时读取只恢复一次且无许可或无目标不补跑()
         (true, None, 1),
     ] {
         let root = ubaa_test_support::test_temp_dir("runtime_schedule").unwrap();
-        let store = FileSessionStore::new(root.join("core")).unwrap();
+        let store = EncryptedFileSessionStore::fixture(root.join("core")).unwrap();
         let mode = ConnectionMode::Direct;
         store
-            .save_dual(&{
+            .save_routes(&{
                 let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
                     cookies: vec![],
                     authenticated_at: 1000,
@@ -870,10 +868,10 @@ async fn 共享运行时读取只恢复一次且无许可或无目标不补跑()
                 };
                 match mode {
                     ConnectionMode::Direct => {
-                        ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+                        ubaa_core::facade::testing::RouteSessions::new(Some(slot), None)
                     }
                     ConnectionMode::WebVpn => {
-                        ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+                        ubaa_core::facade::testing::RouteSessions::new(None, Some(slot))
                     }
                 }
             })

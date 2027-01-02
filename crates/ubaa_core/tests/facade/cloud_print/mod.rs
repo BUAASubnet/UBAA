@@ -45,7 +45,7 @@ fn print_transport(route: ConnectionMode) -> impl HttpTransport + Clone {
 #[tokio::test]
 async fn cloud_print_uses_the_selected_route_and_its_existing_session() {
     let root = test_root("cloud-print-routes");
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let direct = RouteSessionSnapshot {
         cookies: Vec::new(),
         authenticated_at: 1,
@@ -66,7 +66,7 @@ async fn cloud_print_uses_the_selected_route_and_its_existing_session() {
         ..direct.clone()
     };
     store
-        .save_dual(&DualSessionSnapshot::new(Some(direct), Some(vpn)))
+        .save_routes(&RouteSessions::new(Some(direct), Some(vpn)))
         .unwrap();
     for default in [RoutePolicy::WebVpn, RoutePolicy::Direct] {
         let config = match default {

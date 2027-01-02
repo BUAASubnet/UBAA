@@ -26,7 +26,7 @@ const profile = AiModelProfile(
 );
 
 void main() {
-  late LocalAccountStateStore accounts;
+  late LocalAccountStore accounts;
   late AccountAssistant service;
   late ResourceStore resources;
   late FakeAssistantTurn turn;
@@ -38,8 +38,8 @@ void main() {
   bool openFails = false;
   late AiModelProfile selected;
   setUp(() async {
-    accounts = await savedAccounts() as LocalAccountStateStore;
-    final account = (await accounts.read())!.account!;
+    accounts = await savedAccounts();
+    final account = accounts.activeAccount!;
     turn = FakeAssistantTurn();
     history = FakeAiHistory();
     memories = FakeAiMemories();
@@ -50,7 +50,7 @@ void main() {
     addTearDown(resources.dispose);
     service = AccountAssistant(
       resources: resources,
-      AiProfileStore(accounts.materials, account.id),
+      accounts.profiles,
       configDir: '/fixture',
       openAgent: (config, page, handles) async {
         expect(page, same(history.lastPage));
@@ -64,20 +64,25 @@ void main() {
         if (openFails) throw StateError('私有异常');
         return memories;
       },
-      openHistory: ({required configDir, required accountId}) async {
-        expect(accountId, account.id);
-        history.opened = true;
-        if (!history.opening.isCompleted) history.opening.complete();
-        await history.delayOpen?.future;
-        return history;
-      },
+      openHistory:
+          ({
+            required configDir,
+            required accountId,
+            required accountKey,
+          }) async {
+            expect(accountId, account.id);
+            history.opened = true;
+            if (!history.opening.isCompleted) history.opening.complete();
+            await history.delayOpen?.future;
+            return history;
+          },
       open:
           ({
             required baseUrl,
             required model,
             required apiKey,
             required options,
-            required SharedAccountBinding binding,
+            required AccountSecretBox binding,
           }) async {
             requests++;
             return turn;
@@ -88,10 +93,8 @@ void main() {
     selected = (await service.profiles()).single;
   });
   Future<void> switchOwner() async {
-    await accounts.removeAccount((await accounts.read())!.owner!.id);
-    await LocalAccountStateStore(
-      accounts.materials,
-    ).retain('another-fixture', retainSession: true);
+    await accounts.signOut();
+    await accounts.activate('another-fixture', 'fixture-password');
   }
 
   probeCases(
@@ -111,8 +114,8 @@ void main() {
   });
 
   test('清除本机 AI 数据停止请求并清空内容，不动账号与其他密钥', () async {
-    final account = (await accounts.read())!.account!;
-    final key = await accounts.cacheKey(account);
+    final account = accounts.activeAccount!;
+    final key = await accounts.accountKey(account.id);
     final output = service
         .chat(
           '提问',
@@ -129,8 +132,8 @@ void main() {
     expect(memories.clears, 0);
     expect(memories.localClears, 1);
     expect(await service.profiles(), isEmpty);
-    expect((await accounts.read())!.account!.id, account.id);
-    expect(await accounts.cacheKey(account), key);
+    expect(accounts.activeAccount!.id, account.id);
+    expect(await accounts.accountKey(account.id), key);
     expect(requests, 1);
   });
 
@@ -302,10 +305,7 @@ void main() {
     expect(history.lastPage.released, isTrue);
   });
   test('旧版服务即使与期望配置完全相同也不能直接开始聊天', () async {
-    await AiProfileStore(
-      accounts.materials,
-      (await accounts.read())!.account!.id,
-    ).save(
+    await accounts.profiles.save(
       AiProfile(
         id: selected.id,
         name: selected.name,
@@ -352,30 +352,12 @@ void main() {
     await expectLater(service.memories.clear(), throwsA(isA<AiException>()));
     expect(memoryOpens, 1);
   });
-  test('缓存密钥缺失时仍可浏览历史、聊天和管理记忆', () async {
-    final account = (await accounts.read())!.account!;
-    await accounts.cacheKey(account);
-    await accounts.materials.delete('cache-key.${account.id}');
-    history.created.add(selected.id);
-    expect((await service.conversations()).single.title, '示例标题');
-    final pending = service
-        .chat(
-          '提问',
-          conversationId: '对话',
-          expectedProfile: selected,
-          tools: testChatTools(),
-        )
-        .toList();
-    await turn.started.future;
-    turn.finish();
-    await turn.replies.close();
-    await pending;
-    await service.memories.save(content: '尽量简短');
-    expect((await service.memories.read()).single.content, '尽量简短');
-    expect(await accounts.materials.read('cache-key.${account.id}'), isNull);
+  test('主密钥缺失时不打开历史库', () async {
+    await accounts.storage.delete('account_key.${accounts.activeAccountId}');
+    await expectLater(service.conversations(), throwsA(isA<AiException>()));
+    expect(history.opened, isFalse);
   });
   test('每轮模型请求在创建时就绑定读取密钥的账号代次', () async {
-    final snapshot = (await accounts.capture())!;
     final pending = service
         .chat(
           '示例',
@@ -388,8 +370,8 @@ void main() {
     turn.finish();
     await turn.replies.close();
     await pending;
-    expect(configSent.authGeneration, snapshot.state.generation);
-    expect(configSent.accountId, snapshot.state.account!.id);
+    expect(configSent.authGeneration, accounts.sessionEpoch);
+    expect(configSent.accountId, accounts.activeAccount!.id);
     await switchOwner();
     await expectLater(
       service
@@ -445,27 +427,23 @@ void main() {
     expect(history.clears, 0);
   });
   test('配置不可解码时仍能管理本账号历史', () async {
-    final id = (await accounts.read())!.account!.id;
-    await accounts.materials.write(
-      LocalAccountStateStore.aiProfilesKey(id),
-      'invalid',
-    );
+    final id = accounts.activeAccount!.id;
+    await accounts.storage.write('ai_keys.$id', 'invalid');
     await expectLater(service.profiles(), throwsA(isA<AiException>()));
     await service.clearConversations();
     expect(history.clears, 1);
   });
   test('作用域重绑取消旧请求，新助手沿用原服务并重新打开账号历史', () async {
-    final snapshot = (await accounts.capture())!;
-    final account = snapshot.state.account!;
+    final account = accounts.activeAccount!;
     final resources = ResourceStore();
     addTearDown(resources.dispose);
     final scope = AuthenticatedSession(
+      accounts: accounts,
       accountKey: 'fixture',
       offline: ValueNotifier(false),
       account: account,
       client: FakeBridgeSessionClient(),
       store: resources,
-      sharedSnapshot: snapshot,
       assistant: service,
     );
     addTearDown(scope.dispose);
@@ -480,12 +458,8 @@ void main() {
         )
         .toList();
     await turn.started.future;
-    await accounts.retain(account.username, retainSession: false);
-    final binding = await accounts.bindSnapshot(
-      (await accounts.capture())!,
-      requireRestore: false,
-    );
-    scope.rebindAfterReauth(binding);
+    await accounts.updateActiveLogin(account.id, 'fixture-password');
+    scope.rebindAfterReauth();
     expect(scope.assistant!.open, same(service.open));
     expect(turn.cancelled, isTrue);
     expect(await pending, isEmpty);

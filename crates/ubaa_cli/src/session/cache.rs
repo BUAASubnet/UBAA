@@ -5,15 +5,38 @@ use super::{
     materials::{self, Key},
 };
 use std::path::Path;
-use ubaa_core::facade::{
-    AgendaStore, CacheError, CacheKey, CacheLimits, OfflineCache, SyncStore, UbaaClient,
+use ubaa_core::{
+    account::{AccountId, AccountPaths},
+    crypto::AccountKey,
+    facade::{
+        AgendaStore, CacheError, CacheLimits, CampusPreference, OfflineCache, UbaaClient, UserDb,
+        ValueDomain,
+    },
 };
 
 impl Snapshot {
-    fn open_sync(&self, root: &Path) -> Result<SyncStore> {
-        Ok(SyncStore::open_shared(
+    fn paths(&self, root: &Path) -> Result<AccountPaths> {
+        let id = AccountId::parse(&self.account()?.data_id)?;
+        Ok(AccountPaths::new(root, id))
+    }
+
+    pub(super) fn encrypted_sessions(
+        &self,
+        root: &Path,
+        key: &Key,
+    ) -> Result<ubaa_core::session::EncryptedFileSessionStore> {
+        use ubaa_core::session::EncryptedFileSessionStore;
+        Ok(EncryptedFileSessionStore::new(
+            &self.paths(root)?,
+            &AccountKey::from_bytes(**key),
+        )?)
+    }
+
+    pub(super) fn open_user_db(&self, root: &Path, key: &Key) -> Result<UserDb> {
+        Ok(UserDb::open_shared(
             root,
             &self.account()?.data_id,
+            &AccountKey::from_bytes(**key),
             self.guard.clone(),
         )?)
     }
@@ -30,7 +53,7 @@ impl Snapshot {
             root,
             &account.data_id,
             &account.username,
-            CacheKey::new(**key),
+            &AccountKey::from_bytes(**key),
             CacheLimits::default(),
             self.guard.clone(),
         )?)
@@ -77,14 +100,31 @@ impl Snapshot {
         }
         Ok(cache)
     }
-    fn existing(&self, root: &Path, folder: &str) -> Result<bool> {
-        let owner = self.account()?;
-        root.join(folder)
-            .join(format!("{}.sqlite", owner.data_id))
+    fn has_cache(&self, root: &Path) -> Result<bool> {
+        self.paths(root)?
+            .cache_db()
+            .try_exists()
+            .map_err(|_| Error::Cache(CacheError::Unavailable))
+    }
+    fn has_user_db(&self, root: &Path) -> Result<bool> {
+        self.paths(root)?
+            .user_db()
             .try_exists()
             .map_err(|_| Error::Cache(CacheError::Unavailable))
     }
 }
+
+fn apply_campus_from_user_db(user_db: &UserDb, client: &UbaaClient) -> Result<()> {
+    let pref = user_db
+        .read_value(ValueDomain::Preferences, "campus_preference")?
+        .map(serde_json::from_value::<CampusPreference>)
+        .transpose()
+        .map_err(|_| CacheError::Corrupt)?
+        .unwrap_or(CampusPreference::Auto);
+    client.set_campus_preference(pref);
+    Ok(())
+}
+
 impl Session {
     /// 按固定账号别名打开本机日程，不建立学校客户端。
     /// # Errors
@@ -95,13 +135,14 @@ impl Session {
         }
         self.bound()?.open_agenda(&self.root)
     }
-    pub(crate) fn sync_store(&self) -> Result<SyncStore> {
+    pub(crate) async fn user_db(&self) -> Result<UserDb> {
         if !self.can_restore() {
             return Err(Error::Client(
                 ubaa_core::facade::UbaaError::authentication_required("请先登录"),
             ));
         }
-        self.bound()?.open_sync(&self.root)
+        let key = self.key().await?;
+        self.bound()?.open_user_db(&self.root, &key)
     }
     async fn key(&self) -> Result<Key> {
         self.transaction(materials::cache_key).await.map_err(|e| {
@@ -115,53 +156,53 @@ impl Session {
     fn bind(&self, client: &UbaaClient) -> Result<()> {
         let snapshot = self.bound()?;
         client.activate_account_fence(&snapshot.guard, self.username().map(str::to_owned))?;
-        if let Some(pref) = snapshot.campus_preference {
-            client.set_campus_preference(pref);
-        }
         Ok(())
     }
-    fn ticket(&self, client: &UbaaClient, key: Option<&Key>) -> Result<()> {
-        client.bind_ibuaa_ticket_key(
-            key.and_then(|_| self.username().map(str::to_owned)),
-            key.map(|k| CacheKey::new(**k)),
-        )?;
-        Ok(())
+    pub(crate) async fn online_options(&self) -> Result<ubaa_core::facade::ClientOptions> {
+        let key = self.key().await?;
+        Ok(ubaa_core::facade::ClientOptions {
+            sessions: std::sync::Arc::new(
+                self.bound()?
+                    .encrypted_sessions(&self.root, &key)?
+                    .with_process_lock(self.vault.lock_path()),
+            ),
+            ..Default::default()
+        })
     }
-    // 登记期间已经持有 Vault 锁，直接使用本次事务中的材料，不重新触发中断恢复。
+    // 登记时已持有 Vault 跨进程锁，只用本次事务的材料，不能再次获取同一把锁。
     pub(super) fn activate(
         &self,
         client: &UbaaClient,
-        tx: &mut super::Transaction<'_>,
-        state: &mut super::AccountState,
+        key: &Key,
+        mail: Option<super::mail::Credential>,
     ) -> Result<()> {
-        let key = materials::cache_key(tx, state)?;
-        let mail = super::mail::read_mail(tx, state)?;
-        if self.bound()?.existing(&self.root, "agenda")? {
-            self.agenda()?.activate()?;
-        }
-        if self.bound()?.existing(&self.root, "sync")? {
-            self.sync_store()?.activate()?;
-        }
+        let snapshot = self.bound()?;
         self.bind(client)?;
-        self.bound()?.attach(&self.root, client, &key, true)?;
-        self.ticket(client, Some(&key))?;
-        super::mail::bind_mail(client, mail)
+        client.activate_account(snapshot.encrypted_sessions(&self.root, key)?)?;
+        let cache = snapshot.attach(&self.root, client, key, true)?;
+        let result = cache.user_db().map_err(Error::from).and_then(|db| {
+            apply_campus_from_user_db(&db, client)?;
+            super::mail::restore_mail(client, Some(&db), mail)
+        });
+        client.unbind_repository();
+        cache.close()?;
+        result
     }
     /// 本机日程读取学校缓存时不得隐式新建空库。
     /// # Errors
     /// 缓存或密钥缺失、账号已退出、归属不符时失败。
     pub async fn school_cache(&self, client: &UbaaClient) -> Result<OfflineCache> {
-        if !self.bound()?.existing(&self.root, "business-cache")? {
+        if !self.bound()?.has_cache(&self.root)? {
             return Err(Error::MissingCache);
         }
         self.bind(client)?;
         let cache = self
             .bound()?
             .attach(&self.root, client, &self.key().await?, false)?;
-        self.restore_mail(client).await?;
+        self.refresh_user_prefs(client, Some(&cache)).await?;
         Ok(cache)
     }
-    /// 同步仅绑定原生票据；普通命令还可附加账号业务缓存。
+    /// 同步仅使用账号会话；普通命令还可附加账号业务缓存。
     /// # Errors
     /// 写入必须有可用缓存，所有命令均拒绝身份不符或已失效的库。
     pub async fn bind_online(
@@ -170,10 +211,33 @@ impl Session {
         mode: Binding,
     ) -> Result<Option<OfflineCache>> {
         self.bind(client)?;
+        let cache = self.bind_cache(client, mode).await?;
         if mode != Binding::Sync {
-            self.restore_mail(client).await?;
+            self.refresh_user_prefs(client, cache.as_ref()).await?;
         }
-        self.bind_cache(client, mode).await
+        Ok(cache)
+    }
+
+    pub(crate) async fn refresh_user_prefs(
+        &self,
+        client: &UbaaClient,
+        cache: Option<&OfflineCache>,
+    ) -> Result<()> {
+        let user_db = match cache {
+            Some(cache) => Some(cache.user_db()?),
+            None => match self.user_db().await {
+                Ok(store) => Some(store),
+                Err(Error::MissingKey) => None,
+                Err(e) => return Err(e),
+            },
+        };
+        if let Some(db) = &user_db {
+            apply_campus_from_user_db(db, client)?;
+        }
+        let mail = self
+            .transaction(|tx, state| super::mail::read_mail(tx, state))
+            .await?;
+        super::mail::restore_mail(client, user_db.as_ref(), mail)
     }
 
     pub(crate) async fn bind_cache(
@@ -181,18 +245,17 @@ impl Session {
         client: &UbaaClient,
         mode: Binding,
     ) -> Result<Option<OfflineCache>> {
+        if mode == Binding::Sync {
+            return Ok(None);
+        }
         let key = match self.key().await {
             Ok(key) => key,
             Err(Error::MissingKey) if mode != Binding::Write => {
-                self.ticket(client, None)?;
                 return Ok(None);
             }
             Err(e) => return Err(e),
         };
-        self.ticket(client, Some(&key))?;
-        if mode == Binding::Sync {
-            return Ok(None);
-        }
+
         match self.bound()?.attach(&self.root, client, &key, false) {
             Ok(cache) => Ok(Some(cache)),
             Err(Error::Cache(e))
@@ -213,7 +276,7 @@ pub enum Binding {
 }
 
 impl super::Logout {
-    /// 日程与已绑定库分别清理，一项失败不影响另一项。
+    /// 退出时同时停用账号缓存、同步和日程。
     /// # Errors
     /// 返回日程或缓存清理失败，调用者仍应在撤销代次下执行 Core 注销。
     pub async fn prepare(&self, client: &UbaaClient) -> Result<()> {
@@ -225,47 +288,35 @@ impl super::Logout {
         let Some(owner) = &self.cleanup.owner else {
             return Ok(());
         };
-        let agenda = self.deactivate_agenda();
-        let sync = self.deactivate_sync();
-        let cache = self.deactivate_cache(client, owner.clone()).await;
-        agenda.and(sync).and(cache)
-    }
-    fn deactivate_sync(&self) -> Result<()> {
         let root = self.session.root();
-        if self.cleanup.existing(root, "sync")? {
-            self.cleanup.open_sync(root)?.deactivate()?;
+        let key = self.logout_key(owner.clone()).await?;
+        if self.cleanup.has_cache(root)? {
+            match self.cleanup.open_cache(root, &key) {
+                Ok(cache) => {
+                    cache.deactivate()?;
+                    cache.close()?;
+                }
+                Err(error) => {
+                    // 损坏的缓存不应让独立日程和同步句柄继续写入。
+                    if self.cleanup.has_user_db(root)? {
+                        self.cleanup.open_user_db(root, &key)?.deactivate()?;
+                    }
+                    return Err(error);
+                }
+            }
+        } else if self.cleanup.has_user_db(root)? {
+            self.cleanup.open_user_db(root, &key)?.deactivate()?;
         }
         Ok(())
     }
-    fn deactivate_agenda(&self) -> Result<()> {
-        let root = self.session.root();
-        if self.cleanup.existing(root, "agenda")? {
-            self.cleanup.open_agenda(root)?.deactivate()?;
-        }
-        Ok(())
-    }
-    async fn deactivate_cache(&self, client: &UbaaClient, owner: super::Owner) -> Result<()> {
-        let root = self.session.root();
-        if !self.cleanup.existing(root, "business-cache")? {
-            return Ok(());
-        }
-        let key = self
-            .session
+    async fn logout_key(&self, owner: super::Owner) -> Result<Key> {
+        self.session
             .transaction(move |tx, index| {
                 if index.active() != Some(&owner) {
                     return Err(crate::vault::Error::InvalidInput);
                 }
                 materials::logout_key(tx, &owner.data_id)
             })
-            .await?;
-        let cache = match self.cleanup.attach(root, client, &key, false) {
-            Ok(cache) => cache,
-            Err(Error::Cache(CacheError::Inactive)) => return Ok(()),
-            Err(e) => return Err(e),
-        };
-        match cache.deactivate() {
-            Ok(()) | Err(CacheError::Superseded) => Ok(()),
-            Err(e) => Err(e.into()),
-        }
+            .await
     }
 }

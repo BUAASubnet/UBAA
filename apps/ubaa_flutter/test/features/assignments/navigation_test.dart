@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart' show FeatureId;
-import 'package:ubaa_app/platform.dart';
+
 import 'package:ubaa_app/src/ui/features/coursework/assignment_content.dart'
     show AssignmentCard;
 import 'package:ubaa_flutter/main.dart';
@@ -53,7 +53,6 @@ void main() {
       UbaaFlutterApp(
         preferenceValues: acceptedPrivacyPreferences(),
         backend: createCourseworkAdapter(),
-        credentialVault: MemoryCredentialVault(),
       ),
     );
     await tester.pumpAndSettle();

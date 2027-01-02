@@ -5,12 +5,9 @@ use crate::{
 };
 use rusqlite::{Transaction, params};
 
-pub(crate) fn migrate(tx: &Transaction<'_>) -> CacheResult<()> {
+pub(super) fn initialize(tx: &Transaction<'_>) -> CacheResult<()> {
     tx.execute_batch(
-        "ALTER TABLE agenda_sync_meta ADD COLUMN last_synced_at INTEGER;
-        ALTER TABLE agenda_sync_meta ADD COLUMN folder_docid TEXT;
-        ALTER TABLE agenda_sync_meta ADD COLUMN last_dir_rev TEXT;
-        CREATE TABLE agenda_sync_cursors(device_id TEXT PRIMARY KEY, publication INTEGER NOT NULL,
+        "CREATE TABLE agenda_sync_cursors(device_id TEXT PRIMARY KEY, publication INTEGER NOT NULL,
             docid TEXT NOT NULL, rev TEXT NOT NULL, sha256 BLOB);",
     )?;
     Ok(())

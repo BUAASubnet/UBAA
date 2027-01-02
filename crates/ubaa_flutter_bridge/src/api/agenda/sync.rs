@@ -3,7 +3,7 @@ use super::{BridgeAgendaStore, models::BridgeAgendaTime};
 use crate::api::client::{BridgeClient, BridgeError, disposed_error};
 use crate::api::mirrors::{AgendaSyncAction, AgendaSyncPhase, AgendaSyncStatus, CacheError};
 use crate::frb_generated::StreamSink;
-use std::{path::PathBuf, sync::atomic::Ordering};
+use std::sync::atomic::Ordering;
 use ubaa_core::facade as core;
 use ubaa_core::sync::AgendaSyncAction as Action;
 #[cfg(test)]
@@ -69,11 +69,8 @@ pub struct BridgeAgendaSyncService {
 }
 impl BridgeAgendaSyncService {
     #[must_use]
-    pub fn open(agenda: &BridgeAgendaStore, config_dir: String) -> Self {
-        let core_service = core::AgendaSyncService::new(
-            agenda.store.clone(),
-            PathBuf::from(config_dir).join("agenda_sync"),
-        );
+    pub fn open(agenda: &BridgeAgendaStore) -> Self {
+        let core_service = core::AgendaSyncService::new(agenda.store.clone());
         let phase = core_service.subscribe_phase();
         Self {
             inner: tokio::sync::Mutex::new(core_service),

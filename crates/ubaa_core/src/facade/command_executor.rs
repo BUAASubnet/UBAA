@@ -4,7 +4,7 @@
 //! - 仅当未发送 TCP POST 字节且非 `DIRECT_ONLY` 遇 0 字节连接失败或明确 69 字节校园网拦截页时，
 //!   在命令级切换至 `WebVPN` 并从头重建整条命令（含重新获取与会话绑定的提交令牌）；
 //! - 一旦进入 POST 发送（`reqwest::retry::never()`），永不切换路线也不自动重试，按具体业务保留结果或执行只读核对；
-//! - 写成功后立即 `repository.invalidate(...)` 推进 `control.mutation_seq`、写入 `scope_watermarks`、
+//! - 写成功后立即 `repository.invalidate(...)` 推进 `meta.mutation_seq`、写入 `scope_watermarks`、
 //!   取消在途陈旧 `QuerySingleflight` 并触发静默事件推送。
 
 use futures_util::future::BoxFuture;
@@ -326,7 +326,7 @@ mod tests {
 
     use crate::domain::ReadonlyFeature;
     use crate::error::ErrorCode;
-    use crate::facade::testing::{FileSessionStore, zero_byte_connect_error};
+    use crate::facade::testing::{EncryptedFileSessionStore, zero_byte_connect_error};
 
     use crate::facade::testing::TestProbe;
 
@@ -336,7 +336,7 @@ mod tests {
         UbaaClient::with_routing(
             PanicTransport,
             PanicTransport,
-            FileSessionStore::new(root).unwrap(),
+            EncryptedFileSessionStore::fixture(root).unwrap(),
             None,
             TestProbe::Fixed(crate::facade::NetworkState::OffCampus),
         )
@@ -345,14 +345,14 @@ mod tests {
 
     #[tokio::test]
     async fn 远端写成功而缓存失效失败时返回原结果并通知只读核对() {
-        use crate::cache::{CacheKey, CacheLimits, OfflineRepository};
+        use crate::cache::{AccountKey, CacheLimits, OfflineRepository};
         use std::sync::atomic::{AtomicUsize, Ordering};
         let root = ubaa_test_support::test_temp_dir("ubaa_write_cache_failure").unwrap();
         let client = client(&root);
         let repo = OfflineRepository::open(
             &root,
             "0123456789abcdef0123456789abcdef",
-            CacheKey::new([2; 32]),
+            &AccountKey::from_bytes([2; 32]),
             CacheLimits::default(),
         )
         .unwrap();
@@ -473,7 +473,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
         let root = ubaa_test_support::test_temp_dir("write_sso_timeout").unwrap();
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         let client = UbaaClient::with_routing(
             FnTransport(|_| {
                 Err(UbaaError::new(
@@ -518,6 +518,6 @@ mod tests {
             .unwrap_err();
         assert_eq!(failure.error.code, ErrorCode::Timeout);
         assert_eq!(calls.load(Ordering::Relaxed), 1);
-        assert!(store.load_dual().unwrap().unwrap().direct().is_some());
+        assert!(store.routes().unwrap().unwrap().direct().is_some());
     }
 }

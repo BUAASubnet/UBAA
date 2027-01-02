@@ -1,9 +1,9 @@
+import 'package:ubaa_test_support/recovery.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_test_support/ubaa_test_support.dart'
-    show MemoryCgyyReservationDefaultsStore;
+
 import 'package:ubaa_app/src/ui/features/assistant/chat_business.dart';
 import 'package:ubaa_app/src/ui/write/cgyy/draft.dart';
 import 'package:ubaa_app/src/ui/write/cgyy/form.dart';
@@ -34,13 +34,13 @@ const purposes = ReadResult<CgyyPurposeTypes>(
 
 void main() {
   testWidgets('助手只借用账号偏好，回传编辑后的表单并保留原动作', (tester) async {
-    final store = MemoryCgyyReservationDefaultsStore();
-    await store.write('a', defaults);
+    final store = await savedAccounts();
+    await store.saveCgyy(defaults);
     var writes = 0;
     final result = await openChatForm(
       tester,
-      loadDefaults: () => store.read('a'),
-      saveDefaults: (value) => store.write('a', value),
+      loadDefaults: () => store.readCgyy(),
+      saveDefaults: (value) => store.saveCgyy(value),
     );
     final theme = find.widgetWithText(TextField, '预约主题');
     expect(tester.widget<TextField>(theme).controller!.text, defaults.theme);
@@ -48,9 +48,10 @@ void main() {
     await tester.tap(find.text('提交预约'));
     await tester.pumpAndSettle();
     expect(writes, 0);
-    final saved = await store.read('a');
+    final saved = await store.readCgyy();
     expect(saved?.theme, '新的讨论主题');
-    expect(await store.read('b'), isNull);
+    await store.activate('b', 'pw');
+    expect(await store.readCgyy(), isNull);
     expect(result.input()?.theme, saved?.theme);
     expect(result.input()?.phone, defaults.phone);
     expect(result.input()?.actions.single, same(target));

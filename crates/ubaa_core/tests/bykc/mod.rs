@@ -3,7 +3,9 @@ use std::sync::{Arc, Mutex};
 use ubaa_core::facade::testing::FnTransport;
 
 use async_trait::async_trait;
-use ubaa_core::facade::testing::{FileSessionStore, HttpRequest, HttpResponse, HttpTransport};
+use ubaa_core::facade::testing::{
+    EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport,
+};
 use ubaa_core::facade::{BykcSignRequest, ConnectionMode, ErrorCode, ErrorKind, Result, UbaaError};
 
 mod full_detail;
@@ -13,9 +15,9 @@ mod write_authority;
 fn 博雅选课写链发送加密正文和双令牌头() {
     let root = std::env::temp_dir().join(format!("ubaa-bykc-write-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -111,9 +113,9 @@ fn 博雅签到写入前重读当前学期资格并形成坐标() {
     let root =
         std::env::temp_dir().join(format!("ubaa-bykc-sign-preflight-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -178,9 +180,9 @@ fn 博雅签到写入前重读当前学期资格并形成坐标() {
 fn 博雅未考核课程允许在时间窗口内签到() {
     let root = std::env::temp_dir().join(format!("ubaa-bykc-sign-unknown-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -243,9 +245,9 @@ fn 博雅未考核课程允许在时间窗口内签到() {
 fn 博雅签到预检期间会话变化时不发送写请求() {
     let root = std::env::temp_dir().join(format!("ubaa-bykc-sign-revision-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -314,9 +316,9 @@ fn 博雅签到_status_成功且_data_缺失或为_null_时保持确定成功() 
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&root);
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         store
-            .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
                 Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                     cookies: Vec::new(),
                     authenticated_at: 1_000,
@@ -476,9 +478,9 @@ fn 博雅签到写前核对拒绝宽松信封与畸形资格且不发送写请�
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&root);
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         store
-            .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
                 Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                     cookies: Vec::new(),
                     authenticated_at: 1_000,
@@ -593,7 +595,7 @@ struct BykcSignPreflightTransport {
     requests: Arc<Mutex<Vec<HttpRequest>>>,
     include_pass: bool,
     include_inline_config: bool,
-    mutate_store_after_chosen: Option<FileSessionStore>,
+    mutate_store_after_chosen: Option<EncryptedFileSessionStore>,
     sign_response_body: Vec<u8>,
     all_config_response_body: Option<Vec<u8>>,
     string_status_fields: bool,
@@ -662,7 +664,7 @@ impl HttpTransport for BykcSignPreflightTransport {
                     );
                 }
                 if let Some(store) = &self.mutate_store_after_chosen {
-                    store.save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+                    store.save_routes(&ubaa_core::facade::testing::RouteSessions::new(
                         Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                             cookies: Vec::new(),
                             authenticated_at: 2_000,

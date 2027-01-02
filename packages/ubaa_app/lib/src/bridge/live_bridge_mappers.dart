@@ -132,6 +132,7 @@ BootstrapData mapBootstrapSnapshot(
         );
   final campus = snapshot.campusProfile;
   return BootstrapData(
+    initialPrefs: snapshot.initialPrefs,
     todaySchedule: todayResult,
     weekSchedule: weekResult,
     currentWeek: snapshot.currentWeek,

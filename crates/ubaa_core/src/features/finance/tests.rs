@@ -272,7 +272,7 @@ fn finance_旧缓存缺部门和项目字段仍可读取() {
 use crate::domain::ConnectionMode;
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy)]
@@ -524,10 +524,10 @@ fn fixture(
     ubaa_test_support::TestTempDir,
 ) {
     let root = ubaa_test_support::test_temp_dir("ubaa_core_features_finance").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
-    let version = store.load_dual_versioned().unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
+    let version = store.versioned_routes().unwrap();
     store
-        .compare_exchange_dual(
+        .replace_routes(
             version.revision,
             Some(&{
                 let slot = crate::session::RouteSessionSnapshot {
@@ -536,12 +536,8 @@ fn fixture(
                     last_activity: 1001,
                 };
                 match mode {
-                    ConnectionMode::Direct => {
-                        crate::session::DualSessionSnapshot::new(Some(slot), None)
-                    }
-                    ConnectionMode::WebVpn => {
-                        crate::session::DualSessionSnapshot::new(None, Some(slot))
-                    }
+                    ConnectionMode::Direct => crate::session::RouteSessions::new(Some(slot), None),
+                    ConnectionMode::WebVpn => crate::session::RouteSessions::new(None, Some(slot)),
                 }
             }),
         )
@@ -748,7 +744,7 @@ async fn finance_二次收入401淘汰财务令牌并保留主会话() {
             ..Default::default()
         },
     );
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let client = crate::facade::UbaaClient::with_routing(
         transport(state.clone()),
         transport(state.clone()),
@@ -762,7 +758,7 @@ async fn finance_二次收入401淘汰财务令牌并保留主会话() {
         error.error.code,
         crate::error::ErrorCode::AuthenticationRequired
     );
-    assert!(store.load_dual().unwrap().unwrap().direct().is_some());
+    assert!(store.routes().unwrap().unwrap().direct().is_some());
     assert!(client.finance_incomes().await.is_ok());
     assert_eq!(
         state
@@ -958,13 +954,13 @@ async fn finance_诊断区分分页缺页与重复记录() {
 #[test]
 fn finance_加密快照跨路线复用且失败保留旧值() {
     use crate::cache::{
-        CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope, OfflineRepository,
+        AccountKey, CacheLimits, CachePayload, CacheQuery, CacheScope, OfflineRepository,
     };
     let root = ubaa_test_support::test_temp_dir("ubaa_core_features_finance").unwrap();
     let mut repo = OfflineRepository::open(
         &root,
         "0123456789abcdef0123456789abcdef",
-        CacheKey::new([3; 32]),
+        &AccountKey::from_bytes([3; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -1060,7 +1056,7 @@ fn finance_诊断区分包络字段金额和分页失败() {
 #[tokio::test]
 async fn 财务在线结果只承认本次加密仓储发布回执() {
     use crate::facade::{
-        CacheError, CacheKey, CacheLimits, CachePublication, CacheQuery, OfflineCache, UbaaClient,
+        AccountKey, CacheError, CacheLimits, CachePublication, CacheQuery, OfflineCache, UbaaClient,
     };
     for (limits, expected) in [
         (None, Ok(None)),
@@ -1080,7 +1076,7 @@ async fn 财务在线结果只承认本次加密仓储发布回执() {
         let client = UbaaClient::with_routing(
             transport(state.clone()),
             transport(state),
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
             Some(crate::facade::ConnectionMode::Direct),
             crate::connection::SystemGatewayProbe,
         )
@@ -1090,7 +1086,7 @@ async fn 财务在线结果只承认本次加密仓储发布回执() {
                 &root,
                 "0123456789abcdef0123456789abcdef",
                 "synthetic",
-                CacheKey::new([9; 32]),
+                &AccountKey::from_bytes([9; 32]),
                 limits,
             )
             .unwrap();
@@ -1124,13 +1120,13 @@ async fn 财务在线结果只承认本次加密仓储发布回执() {
 #[tokio::test]
 async fn finance_报销款加密缓存独立落盘且跨路线复用() {
     use crate::facade::{
-        CacheKey, CacheLimits, CachePayload, CacheQuery, OfflineCache, UbaaClient,
+        AccountKey, CacheLimits, CachePayload, CacheQuery, OfflineCache, UbaaClient,
     };
     let (_, state, root) = fixture(ConnectionMode::Direct, Scenario::default());
     let client = UbaaClient::with_routing(
         transport(state.clone()),
         transport(state),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         Some(crate::facade::ConnectionMode::Direct),
         crate::connection::SystemGatewayProbe,
     )
@@ -1139,7 +1135,7 @@ async fn finance_报销款加密缓存独立落盘且跨路线复用() {
         &root,
         "0123456789abcdef0123456789abcdef",
         "synthetic",
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits::default(),
     )
     .unwrap();

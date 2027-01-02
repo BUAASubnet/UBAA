@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/platform.dart' show LocalDiagnostics;
+import 'package:ubaa_app/platform.dart'
+    show LocalDiagnostics, DiagnosticOperation;
+import '../controller/diagnostic_calls.dart';
 import 'package:ubaa_app/shared_accounts.dart';
 
 import '../bridge/bridge_adapter.dart';
@@ -23,16 +25,17 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     required this.client,
     required this.store,
     this.autoLoginAllowed = true,
-    this.sharedSnapshot,
+
     AccountAssistant? assistant,
-    AccountStateStore? accounts,
+    required this.accounts,
+    this.clearMailTemp,
     AccountAssistant Function(AiProfileStore)? createAssistant,
     void Function()? onAssistantChanged,
   }) : _createAssistant = createAssistant,
        _onAssistantChanged = onAssistantChanged {
     _assistant.value = assistant;
     if (assistant != null) _enabled = true;
-    _bindProfiles(accounts, sharedSnapshot);
+    _bindProfiles();
   }
 
   static int _nextId = 0;
@@ -44,11 +47,12 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   @override
   bool get isActive => !_stopping && !_disposed;
   void checkCurrent() {
-    if (!isActive)
+    if (!isActive) {
       throw const BackendException(
         UbaaErrorCode.operationConflict,
         clientDisposed: true,
       );
+    }
   }
 
   @override
@@ -67,6 +71,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   }
 
   final mutationEpoch = ValueNotifier<int>(0);
+  final backgroundGrantRevision = ValueNotifier<int>(0);
   final featureMutations = <FeatureId, int>{};
   final scheduleImportProgress = ValueNotifier<ScheduleImportProgress?>(null);
   final evaluationSubmitProgress = ValueNotifier<EvaluationSubmitProgress?>(
@@ -79,9 +84,14 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     mutationEpoch.value++;
   }
 
+  @override
+  AgendaBackend? get agendaBackend =>
+      accounts.ephemeral ? null : client.agendaBackend;
+
   AgendaService? _agenda;
   AgendaService? get agenda {
     if (!isActive) return null;
+    if (accounts.ephemeral) return null;
     if (_agenda != null) return _agenda;
     final backend = agendaBackend;
     return backend == null
@@ -95,6 +105,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   CloudSyncService? _cloudSync;
   CloudSyncService? get cloudSync {
     if (!isActive) return null;
+    if (accounts.ephemeral) return null;
     if (_cloudSync != null) return _cloudSync;
     final backend = client.cloudSyncBackend;
     if (backend == null) return null;
@@ -105,10 +116,10 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     }
     return _cloudSync = CloudSyncService(
       backend,
-      vaultKeyStore: () => _vaultKeys,
+      secrets: () => _mailCredentials,
       agenda: () => _agenda,
       aiProfiles: () => _profiles,
-      mailCredentials: () => _mailCredentials,
+      onRemoteMailChanged: _applyRemoteMailCredential,
       recoverAuth: () async {
         final bhpan = client.bhpan;
         if (bhpan == null) return false;
@@ -122,10 +133,10 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     );
   }
 
-  Future<void> Function()? clearPlatformState;
-  Future<void> Function()? finishPreferences;
-
-  final LocalAccount account;
+  LocalAccount account;
+  final Future<void> Function()? clearMailTemp;
+  Future<void> Function()? onRevokeSso;
+  int get authGeneration => accounts.secrets.authGeneration;
   final AccountAssistant Function(AiProfileStore)? _createAssistant;
   final void Function()? _onAssistantChanged;
   final _assistant = ValueNotifier<AccountAssistant?>(null);
@@ -136,7 +147,26 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   @override
   final ResourceStore store;
   bool autoLoginAllowed;
-  LocalAccountSnapshot? sharedSnapshot;
+  final LocalAccountStore accounts;
+  late final int sessionEpoch;
+  Future<void> rejectPassword({String? attempted}) async {
+    if (!isActive || sessionEpoch != accounts.sessionEpoch) return;
+    try {
+      await accounts.rejectPassword(
+        account.id,
+        attempted: attempted,
+        onRejected: () => autoLoginAllowed = false,
+      );
+    } on Object catch (error, stack) {
+      diagnostics.capture(
+        DiagnosticOperation.reauthentication,
+        error,
+        stack,
+        background: true,
+      );
+    }
+  }
+
   bool reauthenticatingInPlace = false;
   String? deferredInvalidationReason;
 
@@ -146,8 +176,9 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   bool get isDisposed => _disposed;
 
   AiProfileStore? _profiles;
-  MailCredentialStore? _mailCredentials;
-  SyncVaultKeyStore? _vaultKeys;
+  AccountSecretBox? _mailCredentials;
+  ({int bindingEpoch, String email, String password})? _activeCoreMail;
+
   Future<MailBindingStatus?>? _mailRestore;
   bool? _enabled;
   bool _explicitlyDisabled = false;
@@ -155,27 +186,138 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   Future<void> _switchWrites = Future<void>.value();
   AiProfileStore get profiles =>
       _profiles ?? (throw const SecureMaterialException());
-  MailCredentialStore? get mailCredentials => _mailCredentials;
-  SyncVaultKeyStore? get vaultKeys => _vaultKeys;
+  AccountSecretBox? get mailCredentials => _mailCredentials;
+
   bool get canManageAssistant => isActive && _profiles != null;
   bool get assistantExplicitlyDisabled => _explicitlyDisabled;
 
-  void _bindProfiles(
-    AccountStateStore? accounts,
-    LocalAccountSnapshot? snapshot,
-  ) {
-    final bound =
-        accounts != null &&
-        accounts.isAvailable &&
-        snapshot != null &&
-        snapshot.state.account?.id == account.id;
-    _profiles = bound ? AiProfileStore.fromSnapshot(accounts, snapshot) : null;
-    _mailCredentials = bound
-        ? MailCredentialStore.fromSnapshot(accounts, snapshot)
-        : null;
-    _vaultKeys = bound
-        ? SyncVaultKeyStore.fromSnapshot(accounts, snapshot)
-        : null;
+  void _bindProfiles() {
+    sessionEpoch = accounts.sessionEpoch;
+    _profiles = accounts.ephemeral ? null : accounts.profiles;
+    _mailCredentials = accounts.secrets;
+  }
+
+  @override
+  void markBackgroundGrantDirty() {
+    if (!isActive || _disposed) return;
+    backgroundGrantRevision.value++;
+  }
+
+  int? get activeMailBindingEpoch => _activeCoreMail?.bindingEpoch;
+
+  void recordCoreMailBinding(
+    MailBindingStatus status, {
+    required String email,
+    required String password,
+  }) {
+    if (!isActive) return;
+    _activeCoreMail = (
+      bindingEpoch: status.bindingEpoch,
+      email: email,
+      password: password,
+    );
+    markBackgroundGrantDirty();
+  }
+
+  void clearCoreMailBinding() {
+    _activeCoreMail = null;
+    markBackgroundGrantDirty();
+  }
+
+  Future<void> _applyRemoteMailCredential(MailCredential? credential) async {
+    if (credential == null && isActive) await clearMailTemp?.call();
+    final mailService = client.mail;
+    if (mailService == null || !isActive) return;
+    try {
+      if (credential == null) {
+        await mailService.clearCredential();
+        if (isActive) {
+          _activeCoreMail = null;
+          markBackgroundGrantDirty();
+        }
+      } else {
+        final status = await mailService.setCredential(
+          email: credential.email,
+          password: credential.password,
+          aliases: credential.aliases,
+        );
+        if (isActive) {
+          _activeCoreMail = (
+            bindingEpoch: status.bindingEpoch,
+            email: credential.email,
+            password: credential.password,
+          );
+          markBackgroundGrantDirty();
+        }
+      }
+    } on Object {
+      // 远端邮箱凭据已持久化，内存态同步失败不阻断其他同步域确认。
+    }
+  }
+
+  /// 仅当失败发生在当前生效的 `bindingEpoch` 且本机存储仍为该旧密码时才清理，
+  /// 防止云端刚轮换的新密码被旧请求失败误删并推送墓碑；
+  /// 同时兼容 Core 在真实 IMAP `AUTHENTICATIONFAILED` 后先清空内存绑定并推进代次的时序。
+  Future<void> clearStoredMailIfStale({int? failedBindingEpoch}) async {
+    final store = _mailCredentials;
+    final mailService = client.mail;
+    if (store == null || mailService == null || !isActive) return;
+    try {
+      final current = await mailService.bindingStatus();
+      if (!isActive || !identical(store, _mailCredentials)) return;
+      if (failedBindingEpoch != null &&
+          current.bound &&
+          current.bindingEpoch != failedBindingEpoch) {
+        return;
+      }
+      final tracked = _activeCoreMail;
+      if (failedBindingEpoch != null &&
+          tracked != null &&
+          tracked.bindingEpoch != failedBindingEpoch) {
+        return;
+      }
+      if (failedBindingEpoch != null &&
+          !current.bound &&
+          tracked == null &&
+          current.bindingEpoch <= failedBindingEpoch) {
+        return;
+      }
+      final cleared = await store.clearMailIfMatches(
+        email: tracked?.email,
+        password: tracked?.password,
+      );
+      if (!isActive || !identical(store, _mailCredentials)) return;
+      if (cleared) {
+        _activeCoreMail = null;
+        await clearMailTemp?.call();
+        if (!isActive) return;
+        try {
+          await mailService.clearCredential();
+        } on Object {
+          // 忽略内存清理异常，避免覆盖本地凭据清理结果。
+        }
+        markBackgroundGrantDirty();
+        return;
+      }
+      final newer = await store.readMail();
+      if (newer != null && isActive && identical(store, _mailCredentials)) {
+        final status = await mailService.setCredential(
+          email: newer.email,
+          password: newer.password,
+          aliases: newer.aliases,
+        );
+        if (isActive) {
+          _activeCoreMail = (
+            bindingEpoch: status.bindingEpoch,
+            email: newer.email,
+            password: newer.password,
+          );
+          markBackgroundGrantDirty();
+        }
+      }
+    } on Object {
+      // 失效凭据本地清理尽力执行，避免下次进入自动复活旧密码。
+    }
   }
 
   /// 会话初始化/账号恢复时按需将安全存储中的专用密码恢复到 Core 内存（冷启动不清离线快照）。
@@ -197,15 +339,23 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
       final current = await mailService.bindingStatus();
       if (!isActive) return null;
       if (current.bound) return current;
-      final saved = await store.read();
+      final saved = await store.readMail();
       if (saved == null || !isActive || !identical(store, _mailCredentials)) {
         return current;
       }
-      return await mailService.setCredential(
+      final status = await mailService.setCredential(
         email: saved.email,
         password: saved.password,
         aliases: saved.aliases,
       );
+      if (isActive && identical(store, _mailCredentials)) {
+        _activeCoreMail = (
+          bindingEpoch: status.bindingEpoch,
+          email: saved.email,
+          password: saved.password,
+        );
+      }
+      return status;
     } on Object {
       // 邮箱凭据读取或恢复失败不影响校园登录与离线基线。
       return null;
@@ -275,23 +425,18 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   }
 
   /// 同号重认证保留宿主能力，旧请求和授权不能沿用新快照。
-  void rebindAfterReauth(
-    SharedAccountBinding binding, {
-    AiTaskAuthentication? task,
-  }) {
-    if (!isActive || binding.isRevocation || binding.account.id != account.id) {
-      throw const LocalAccountConflict();
+  void rebindAfterReauth({AiTaskAuthentication? task}) {
+    checkCurrent();
+    final next = authGeneration + 1;
+    client.bindAccountGeneration(
+      generation: next,
+      retainSession: !accounts.ephemeral,
+      expectedUsername: account.username,
+    );
+    accounts.secrets.authGeneration = next;
+    if (client case final LiveBridgeSessionClient live) {
+      accounts.refreshDatabaseAuthorization(live.agentClient);
     }
-    final previous = assistant;
-    if (task != null &&
-        previous != null &&
-        previous.waitingForAuthentication(task) &&
-        sharedSnapshot?.state.generation == binding.generation) {
-      previous.completeTaskAuthentication(task, previous);
-      return;
-    }
-    sharedSnapshot = binding.snapshot;
-    _bindProfiles(binding.accounts, binding.snapshot);
     _replaceAssistant(task: task);
   }
 
@@ -337,11 +482,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   Future<void> _drain() async {
     store.stopRequests();
     _retiringAssistant?.cancelPending();
-    await Future.wait([
-      drainWrites(),
-      ?_agenda?.pendingWrites,
-      if (finishPreferences != null) finishPreferences!(),
-    ]);
+    await Future.wait([drainWrites(), ?_agenda?.pendingWrites]);
   }
 
   Future<bool> deactivateAgendaForLogout(String accountId) async {
@@ -390,6 +531,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
         _assistant.dispose();
         store.dispose();
         mutationEpoch.dispose();
+        backgroundGrantRevision.dispose();
         scheduleImportProgress.dispose();
         evaluationSubmitProgress.dispose();
         try {

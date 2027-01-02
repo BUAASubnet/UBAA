@@ -57,33 +57,41 @@ final class MailAccess {
     String? defaultSenderName,
     String? Function()? defaultSenderNameResolver,
     this.onMailboxMutated,
+    this.boundListenable,
+    bool Function()? canMuteSenders,
+    bool Function(String address)? isSenderMuted,
+    Future<bool> Function(String address, {required bool muted})?
+    setSenderMuted,
   }) : _defaultEmail = defaultEmail,
        _defaultEmailResolver = defaultEmailResolver,
        _defaultSenderName = defaultSenderName,
-       _defaultSenderNameResolver = defaultSenderNameResolver;
+       _defaultSenderNameResolver = defaultSenderNameResolver,
+       _canMuteSenders = canMuteSenders,
+       _isSenderMuted = isSenderMuted,
+       _setSenderMuted = setSenderMuted;
 
   final MailService service;
 
   /// 进入邮箱前确保安全存储中的专用密码已恢复到 Core 内存并返回当前绑定态。
   final Future<MailBindingStatus> Function() ensureRestored;
 
-  /// 验证专用密码并持久化到 `SecureMaterialStore`。
+  /// 验证专用密码并持久化到 `AccountSecretBox`。
   final Future<MailBindingStatus> Function(String email, String password) bind;
 
-  /// 解除绑定：清除 `SecureMaterialStore`、调用 Core `mailClearCredential` 并清空 WebView 数据。
+  /// 解除绑定：清除 `AccountSecretBox`、调用 Core `mailClearCredential` 并清空 WebView 数据。
   final Future<void> Function() unbind;
 
-  /// 使用当前已保存专用密码验证并添加同账号北航邮箱别名，同时持久化写回安全存储。
+  /// 使用当前已保存专用密码验证并添加同账号北航邮箱别名，同时写回账号私有偏好。
   final Future<MailBindingStatus> Function(String alias) addAlias;
 
-  /// 移除已保存的北航邮箱别名，同时持久化写回安全存储。
+  /// 移除已保存的北航邮箱别名，同时写回账号私有偏好。
   final Future<MailBindingStatus> Function(String alias) removeAlias;
 
   /// 外部浏览器打开链接（Win/Linux 引导与邮件正文外链确认后跳转）。
   final Future<bool> Function(Uri url) openExternalUrl;
 
   /// 邮箱认证失效时清理本机安全存储中的失效专用密码，避免下次进入自动复活旧密码。
-  final Future<void> Function()? clearStoredCredential;
+  final Future<void> Function({int? failedBindingEpoch})? clearStoredCredential;
 
   /// 从本机选择邮件附件文件。
   final Future<BhpanLocalFile?> Function()? pickAttachmentFile;
@@ -109,4 +117,28 @@ final class MailAccess {
 
   /// 发信、标已读等可能影响未读数的操作完成后的轻量通知。
   final VoidCallback? onMailboxMutated;
+
+  /// 当前邮箱是否已完成绑定的只读状态提示（供首页引导条无额外 I/O 判断）。
+  final ValueListenable<bool>? boundListenable;
+
+  final bool Function()? _canMuteSenders;
+  final bool Function(String address)? _isSenderMuted;
+  final Future<bool> Function(String address, {required bool muted})?
+  _setSenderMuted;
+
+  /// 是否已接入发件人提醒静音能力。
+  bool get canMuteSenders =>
+      (_canMuteSenders?.call() ?? true) &&
+      _isSenderMuted != null &&
+      _setSenderMuted != null;
+
+  /// 判断指定发件人地址是否已静音新邮件提醒。
+  bool isSenderMuted(String address) => _isSenderMuted?.call(address) ?? false;
+
+  /// 静音或取消静音指定发件人地址的新邮件提醒；静音达到上限时返回 `false`。
+  Future<bool> setSenderMuted(String address, {required bool muted}) async {
+    final setter = _setSenderMuted;
+    if (setter == null) return false;
+    return setter(address, muted: muted);
+  }
 }

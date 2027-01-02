@@ -48,6 +48,18 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
   /// 清空当前账号的历史失败。
   Future<void> clear();
 
+  /// 淘汰共享连接池中该账号的打开句柄并使现有克隆失效。
+  ///
+  /// # Errors
+  /// 账号标识非法或历史库池不可用。
+  static Future<void> closeAccount({
+    required String configDir,
+    required String accountId,
+  }) => RustLib.instance.api.crateApiAiHistoryBridgeAiHistoryCloseAccount(
+    configDir: configDir,
+    accountId: accountId,
+  );
+
   /// # Errors
   /// 准备新对话失败。
   Future<String> create({required String service, required String title});
@@ -69,13 +81,15 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
   Future<BridgeAiPreview> messages({required String id});
 
   /// # Errors
-  /// 本机账号标识无效或历史库不可用。
+  /// 本机账号标识、主密钥无效或历史库不可用。
   static Future<BridgeAiHistory> open({
     required String configDir,
     required String accountId,
+    required List<int> accountKey,
   }) => RustLib.instance.api.crateApiAiHistoryBridgeAiHistoryOpen(
     configDir: configDir,
     accountId: accountId,
+    accountKey: accountKey,
   );
 
   /// # Errors
@@ -88,6 +102,12 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
   /// # Errors
   /// 本机历史数据库不可用。
   Future<List<String>> searchMessages({required String query});
+
+  /// 切换当前历史库关联的云同步保险库，解除旧保险库的分块引用。
+  ///
+  /// # Errors
+  /// 保险库标识无效、账号失效或数据库写入失败。
+  Future<void> selectVault({required String vaultId});
 }
 
 class BridgeAgentOutcome {

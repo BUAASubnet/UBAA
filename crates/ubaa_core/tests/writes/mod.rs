@@ -10,7 +10,7 @@ use support::{
 };
 use tokio::sync::Notify;
 use ubaa_core::facade::{
-    CacheKey, CacheLimits, CacheObservation, CachePayload, CacheQuery, CacheScope,
+    AccountKey, CacheLimits, CacheObservation, CachePayload, CacheQuery, CacheScope,
     CgyyCancelOrderRequest, ConnectionMode, CoreEvent, ErrorCode, NetworkState, OfflineRepository,
 };
 use zeroize::Zeroizing;
@@ -36,7 +36,7 @@ async fn scenario_07_command_executor_ampersand_self_invalidation_and_post_write
         .unwrap();
     assert_eq!(res.resolution.mode, ConnectionMode::Direct);
     let after_seq = client.check_mutation_seq().unwrap();
-    assert!(after_seq > before_seq, "写后必须递增 control.mutation_seq");
+    assert!(after_seq > before_seq, "写后必须递增 meta.mutation_seq");
 
     let mut saw_resource_updated = false;
     while let Some(ev) = rx.try_recv() {

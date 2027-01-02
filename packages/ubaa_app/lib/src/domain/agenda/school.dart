@@ -150,6 +150,7 @@ enum AgendaCacheKind {
   spocTerm,
   judgeSummaries,
   cgyyOrders,
+  hangzhouCgyyOrders,
   signinToday,
   exams,
   ygdkOverviewSelection,

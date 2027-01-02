@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     domain::bhpan::{BhpanItem, BhpanItemKind, BhpanTransferPhase},
     facade::testing::{
-        FakeBhpanTransport as Transport, FileSessionStore, TestProbe,
+        EncryptedFileSessionStore, FakeBhpanTransport as Transport, TestProbe,
         bhpan::{OBJECT, ObjectStep},
     },
 };
@@ -29,7 +29,7 @@ impl Fixture {
         let mut client = UbaaClient::with_routing(
             transport.clone(),
             transport.clone(),
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
             config,
             TestProbe::Never,
         )
@@ -55,7 +55,7 @@ impl Fixture {
         let repo = crate::cache::OfflineRepository::open(
             &self.root,
             "0123456789abcdef0123456789abcdef",
-            crate::cache::CacheKey::new([4; 32]),
+            &crate::cache::AccountKey::from_bytes([4; 32]),
             crate::cache::CacheLimits::default(),
         )
         .unwrap();

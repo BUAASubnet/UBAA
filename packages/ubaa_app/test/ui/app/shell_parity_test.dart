@@ -101,14 +101,14 @@ void main() {
     final queries = <ScheduleWeekKey>[];
     await mount(tester, queries: queries);
     for (final (term, week) in [('20261', 6), ('20252', 3)]) {
-      final target = parseWidgetLaunch(
+      final target = parseAppLaunch(
         'ubaa://widget/open?owner=fixture&target=schedule&term=$term&week=$week',
         owner: 'fixture',
       );
       expect(target, isNotNull);
       await tester
           .state<WidgetNavigationState>(find.byType(UbaaMainShell))
-          .openWidget(
+          .openLaunch(
             target!,
             (_) async => fail('精确周链接不应重新选择日期对应的学期'),
             () => true,
@@ -125,8 +125,8 @@ void main() {
       find.byType(UbaaMainShell),
     );
     final date = DateTime.utc(2026, 11, 20);
-    await shell.openWidget(
-      WidgetLaunch('agenda', date: date),
+    await shell.openLaunch(
+      AgendaAppLaunch(date: date),
       (_) async => null,
       () => true,
     );
@@ -151,8 +151,8 @@ void main() {
       find.byType(UbaaMainShell),
     );
     final week = Completer<Week?>();
-    final pending = shell.openWidget(
-      WidgetLaunch('schedule', date: DateTime.utc(2026, 11, 16)),
+    final pending = shell.openLaunch(
+      ScheduleAppLaunch(date: DateTime.utc(2026, 11, 16)),
       (_) => week.future,
       () => true,
     );
@@ -217,8 +217,8 @@ void main() {
       find.byType(UbaaMainShell),
     );
     final date = DateTime.utc(2026, 11, 20);
-    await shell.openWidget(
-      WidgetLaunch('agenda', date: date),
+    await shell.openLaunch(
+      AgendaAppLaunch(date: date),
       (_) async => null,
       () => true,
     );
@@ -226,15 +226,15 @@ void main() {
     final agenda = tester.state<AgendaViewState>(find.byType(AgendaView));
     expect(agenda.focusDate, date);
     expect(agenda.todos, false);
-    await shell.openWidget(
-      const WidgetLaunch('agendaTodo'),
+    await shell.openLaunch(
+      const AgendaTodoAppLaunch(),
       (_) async => null,
       () => true,
     );
     await tester.pumpAndSettle();
     expect(agenda.todos, true);
-    await shell.openWidget(
-      WidgetLaunch('agenda', date: date),
+    await shell.openLaunch(
+      AgendaAppLaunch(date: date),
       (_) async => null,
       () => true,
     );
@@ -369,8 +369,8 @@ void main() {
     expect(popScope.canPop, isFalse);
     await tester
         .state<WidgetNavigationState>(find.byType(UbaaMainShell))
-        .openWidget(
-          WidgetLaunch('schedule', date: DateTime.utc(2026, 11, 16)),
+        .openLaunch(
+          ScheduleAppLaunch(date: DateTime.utc(2026, 11, 16)),
           (_) async => fail('写入期间不读取周索引'),
           () => true,
         );

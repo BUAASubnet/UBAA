@@ -1,6 +1,6 @@
 use super::*;
 use crate::cache::{
-    CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope, OfflineRepository,
+    AccountKey, CacheError, CacheLimits, CachePayload, CacheQuery, CacheScope, OfflineRepository,
 };
 use crate::domain::{ConnectionMode, CourseClass, Term, Week, WeeklySchedule};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -64,31 +64,25 @@ fn 完整导入重开保留各学期与原时间_普通周查询不能成为整�
     let mut repo = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits::default(),
     )
     .unwrap();
     let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .commit_with_fence(
+        .save_schedules(
             &fence,
-            &scope(),
-            CachePayload::ImportedSchedules(vec![
+            &[
                 semester("a", "2026-09-22", "a", 100),
                 semester("b", "2026-09-29", "b", 200),
-            ]),
-            crate::cache::CacheObservation {
-                source_at: 200,
-                attempted_at: 200,
-            },
-            crate::cache::CacheWriteMode::ReplaceComplete,
+            ],
         )
         .unwrap();
     drop(repo);
     let mut repo = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -175,36 +169,18 @@ fn 新导入失败不能覆盖旧快照() {
     let mut repo = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits::default(),
     )
     .unwrap();
     let current = repo.begin_fence().unwrap();
     let _ = repo
-        .commit_with_fence(
-            &current,
-            &scope(),
-            CachePayload::ImportedSchedules(vec![semester("a", "2026-09-22", "旧课程", 100)]),
-            crate::cache::CacheObservation {
-                source_at: 100,
-                attempted_at: 100,
-            },
-            crate::cache::CacheWriteMode::ReplaceComplete,
-        )
+        .save_schedules(&current, &[semester("a", "2026-09-22", "旧课程", 100)])
         .unwrap();
     let mut invalid = semester("a", "2026-09-22", "不完整", 200);
     invalid.schedules.clear();
     assert_eq!(
-        repo.commit_with_fence(
-            &current,
-            &scope(),
-            CachePayload::ImportedSchedules(vec![invalid]),
-            crate::cache::CacheObservation {
-                source_at: 200,
-                attempted_at: 200
-            },
-            crate::cache::CacheWriteMode::ReplaceComplete
-        ),
+        repo.save_schedules(&current, &[invalid]),
         Err(CacheError::InvalidInput)
     );
     let value = repo
@@ -230,23 +206,13 @@ fn 普通缓存容量压力不能淘汰明确导入的学期() {
         soft_bytes: 4000,
         hard_bytes: 5000,
     };
-    let mut repo = OfflineRepository::open(&root, ACCOUNT, CacheKey::new([7; 32]), limits).unwrap();
+    let mut repo =
+        OfflineRepository::open(&root, ACCOUNT, &AccountKey::from_bytes([7; 32]), limits).unwrap();
     let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .commit_with_fence(
+        .save_schedules(
             &fence,
-            &scope(),
-            CachePayload::ImportedSchedules(vec![semester(
-                "a",
-                "2026-09-22",
-                &"预留".repeat(400),
-                100,
-            )]),
-            crate::cache::CacheObservation {
-                source_at: 100,
-                attempted_at: 100,
-            },
-            crate::cache::CacheWriteMode::ReplaceComplete,
+            &[semester("a", "2026-09-22", &"预留".repeat(400), 100)],
         )
         .unwrap();
     let now = chrono::NaiveDate::from_ymd_opt(2026, 9, 22)
@@ -262,8 +228,8 @@ fn 普通缓存容量压力不能淘汰明确导入的学期() {
         },
     };
     let incoming = repo.begin_fence().unwrap();
-    assert_eq!(
-        repo.commit_with_fence(
+    let _ = repo
+        .commit_with_fence(
             &incoming,
             &today,
             CachePayload::Today(vec![TodayClass {
@@ -272,12 +238,12 @@ fn 普通缓存容量压力不能淘汰明确导入的学期() {
             }]),
             crate::cache::CacheObservation {
                 source_at: now,
-                attempted_at: now
+                attempted_at: now,
             },
-            crate::cache::CacheWriteMode::ReplaceComplete
-        ),
-        Err(CacheError::Capacity)
-    );
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
+        .unwrap();
+    assert!(repo.read(&today, now).unwrap().is_some());
     assert!(repo.read(&scope(), now).unwrap().is_some());
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();
@@ -307,7 +273,7 @@ fn 跨学期重叠选择开学更晚的覆盖_没有覆盖不返回空() {
     let mut repo = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -316,18 +282,7 @@ fn 跨学期重叠选择开学更晚的覆盖_没有覆盖不返回空() {
     let mut later = semester("b", "2026-09-22", "新学期", 200);
     later.weeks[0].end_date = "2026-09-28".into();
     let fence = repo.begin_fence().unwrap();
-    let _ = repo
-        .commit_with_fence(
-            &fence,
-            &scope(),
-            CachePayload::ImportedSchedules(vec![later, earlier]),
-            crate::cache::CacheObservation {
-                source_at: 200,
-                attempted_at: 200,
-            },
-            crate::cache::CacheWriteMode::ReplaceComplete,
-        )
-        .unwrap();
+    let _ = repo.save_schedules(&fence, &[later, earlier]).unwrap();
     let result = repo
         .read_imported_schedule(
             ConnectionMode::Direct,
@@ -386,26 +341,16 @@ fn 退出栅栏优先于不完整导入_失效任务不能继续使用仓库() {
     let mut repo = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits::default(),
     )
     .unwrap();
     let fence = repo.begin_fence().unwrap();
     repo.deactivate().unwrap();
     let mut value = semester("a", "2026-09-22", "合成", 100);
-    let now = value.fetched_at;
     value.schedules.clear();
     assert_eq!(
-        repo.commit_with_fence(
-            &fence,
-            &scope(),
-            CachePayload::ImportedSchedules(vec![value]),
-            crate::cache::CacheObservation {
-                source_at: now,
-                attempted_at: now
-            },
-            crate::cache::CacheWriteMode::ReplaceComplete
-        ),
+        repo.save_schedules(&fence, &[value]),
         Err(CacheError::Superseded)
     );
     drop(repo);
@@ -427,22 +372,13 @@ fn 教学周当前标记按覆盖日期计算但不刷新取得时间() {
     let mut repo = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits::default(),
     )
     .unwrap();
     let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .commit_with_fence(
-            &fence,
-            &scope(),
-            CachePayload::ImportedSchedules(vec![semester("a", "2026-09-22", "合成", 100)]),
-            crate::cache::CacheObservation {
-                source_at: 100,
-                attempted_at: 100,
-            },
-            crate::cache::CacheWriteMode::ReplaceComplete,
-        )
+        .save_schedules(&fence, &[semester("a", "2026-09-22", "合成", 100)])
         .unwrap();
     let now = chrono::NaiveDate::from_ymd_opt(2026, 9, 22)
         .unwrap()
@@ -472,7 +408,7 @@ fn 导入投影保留单周和周次索引的实际取得时间() {
     let mut repo = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -480,19 +416,7 @@ fn 导入投影保留单周和周次索引的实际取得时间() {
         .with_observations((110, 10), [(1, (120, 11))].into())
         .unwrap();
     let fence = repo.begin_fence().unwrap();
-    let now = value.fetched_at;
-    let _ = repo
-        .commit_with_fence(
-            &fence,
-            &scope(),
-            CachePayload::ImportedSchedules(vec![value]),
-            crate::cache::CacheObservation {
-                source_at: now,
-                attempted_at: now,
-            },
-            crate::cache::CacheWriteMode::ReplaceComplete,
-        )
-        .unwrap();
+    let _ = repo.save_schedules(&fence, &[value]).unwrap();
     for (query, time) in [
         (
             CacheQuery::ScheduleWeek {
@@ -527,7 +451,7 @@ fn 导入学期索引保留原取得时间和修订_不冒充最终周完成时�
     let mut repo = OfflineRepository::open(
         &root,
         ACCOUNT,
-        CacheKey::new([7; 32]),
+        &AccountKey::from_bytes([7; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -537,19 +461,7 @@ fn 导入学期索引保留原取得时间和修订_不冒充最终周完成时�
         .with_terms_observation((100, 9))
         .unwrap();
     let fence = repo.begin_fence().unwrap();
-    let now = value.fetched_at;
-    let _ = repo
-        .commit_with_fence(
-            &fence,
-            &scope(),
-            CachePayload::ImportedSchedules(vec![value]),
-            crate::cache::CacheObservation {
-                source_at: now,
-                attempted_at: now,
-            },
-            crate::cache::CacheWriteMode::ReplaceComplete,
-        )
-        .unwrap();
+    let _ = repo.save_schedules(&fence, &[value]).unwrap();
     let index = repo
         .read_imported_schedule(ConnectionMode::Direct, CacheQuery::ScheduleTerms, 1000)
         .unwrap()
@@ -646,4 +558,30 @@ fn 教学周跨周重算且未知日期和错学期不沿用旧标记() {
             .collect::<Vec<_>>(),
         [2]
     );
+}
+
+#[test]
+fn 同秒导入不覆盖且时钟回拨仍可删除() {
+    use crate::sync::{SyncDomain, UserDb, ValueDomain};
+    let root = root();
+    let user = UserDb::open(&root, ACCOUNT, &AccountKey::from_bytes([7; 32])).unwrap();
+    let read = || {
+        user.get_kv(SyncDomain::ImportedSchedules, "schedule.a")
+            .unwrap()
+            .unwrap()
+    };
+    user.save_imports(&[semester("a", "2026-09-22", "原课表", 100)])
+        .unwrap();
+    let original = read();
+    user.save_imports(&[semester("a", "2026-09-22", "同秒课表", 100)])
+        .unwrap();
+    assert_eq!(read().version, original.version);
+    assert_eq!(read().value_json, original.value_json);
+    user.delete_value(ValueDomain::ImportedSchedules, "schedule.a", 1)
+        .unwrap();
+    let deleted = read();
+    assert!(deleted.value_json.is_none());
+    assert!(deleted.version.updated_at > original.version.updated_at);
+    drop(user);
+    std::fs::remove_dir_all(root).unwrap();
 }

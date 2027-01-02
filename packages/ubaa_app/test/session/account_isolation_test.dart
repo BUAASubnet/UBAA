@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
@@ -22,12 +21,7 @@ void main() {
     await session.bootstrap(triggerStartupRevalidation: false);
     final first = session.store;
     final id = session.current.sessionId;
-    const input = LoginInput(
-      username: 'fixture',
-      password: 'fixture',
-      autoLogin: true,
-      rememberPassword: true,
-    );
+    const input = LoginInput(username: 'fixture', password: 'fixture');
     await session.reauthenticateInPlace(input);
     await session.current.clearBusinessCache();
     expect(session.store, same(first));
@@ -38,7 +32,7 @@ void main() {
     expect(session.store, isNot(same(first)));
     expect(session.current.sessionId, greaterThan(id));
     await session.dispose();
-    expect((await accounts.read())?.canRestore, isTrue);
+    expect(accounts.activeAccountId != null, isTrue);
   });
 
   test('退出先撤销本地许可，拒绝新写入，等待已发送的写入结束后再注销', () async {
@@ -77,7 +71,7 @@ void main() {
         auth.bykcSelectCourse(action),
         throwsA(isA<BackendException>()),
       );
-      expect((await accounts.read())?.canRestore, isFalse);
+      expect(accounts.activeAccountId != null, isFalse);
       expect(client.logoutCalls, 0);
       expect(client.disposeCalls, 0);
     } finally {
@@ -135,19 +129,10 @@ void main() {
     final accounts = MemoryLocalAccountStore(
       initialAccount: const LocalAccount(id: 'id-a', username: 'user-a'),
     );
-    final vault = MemoryCredentialVault(
-      initial: const Credential(
-        username: 'user-a',
-        password: 'pw-a',
-        autoLogin: true,
-      ),
-    );
-
     final session = AppSession(
       configDir: '/tmp/ubaa-isolation',
       bridge: adapter,
       localAccountStore: accounts,
-      credentialVault: vault,
     );
     addTearDown(session.dispose);
 
@@ -168,8 +153,8 @@ void main() {
     expect(clientA.logoutCalls, 1);
     expect(clientA.disposeCalls, 1);
     expect(accounts.removedAccountIds, ['id-a']);
-    expect((await accounts.read())?.account, isNull);
-    expect(await vault.read(), isNull);
+    expect(accounts.activeAccount, isNull);
+    expect(await accounts.schoolPassword('id-a'), isNull);
 
     // 切换登录账号 B（复用 preAuth clientB）
     await session.login(
@@ -285,14 +270,11 @@ void main() {
 
     await session.logout();
     expect(session.phase.value, AppPhase.login);
-    expect((await accounts.read())?.canRestore, isFalse);
+    expect(accounts.activeAccountId != null, isFalse);
 
-    final retained = await accounts.retain('ext-user', retainSession: true);
+    final retained = await accounts.activate('ext-user', 'pw');
     await session.logout();
-
-    final current = await accounts.read();
-    expect(current?.generation, retained.generation);
-    expect(current?.canRestore, isTrue);
+    expect(accounts.activeAccountId, retained.id);
   });
 
   test('logoutOwner 对已退出或已切换的旧 owner 幂等返回且绝不误退新账号', () async {
@@ -389,6 +371,16 @@ final class _FrbSinkOrderClient implements BridgeSessionClient {
 
   @override
   Stream<AppBridgeEvent> subscribeEvents() => _controller.stream;
+  @override
+  void bindAccountGeneration({
+    required int generation,
+    required bool retainSession,
+    String? expectedUsername,
+  }) => _inner.bindAccountGeneration(
+    generation: generation,
+    retainSession: retainSession,
+    expectedUsername: expectedUsername,
+  );
 
   @override
   CloudSyncBackend? get cloudSyncBackend => null;
@@ -401,10 +393,6 @@ final class _FrbSinkOrderClient implements BridgeSessionClient {
   void prepareManualRetry() => _inner.prepareManualRetry();
 
   @override
-  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) =>
-      _inner.bindIbuaaTicketKey(accountId: accountId, key: key);
-
-  @override
   MailService? get mail => _inner.mail;
 
   @override
@@ -415,11 +403,11 @@ final class _FrbSinkOrderClient implements BridgeSessionClient {
   Future<BootstrapData> activateAccount({
     required String accountId,
     required String expectedIdentity,
-    required List<int> cacheKey,
+    required List<int> accountKey,
   }) => _inner.activateAccount(
     accountId: accountId,
     expectedIdentity: expectedIdentity,
-    cacheKey: cacheKey,
+    accountKey: accountKey,
   );
 
   @override
@@ -444,6 +432,23 @@ final class _FrbSinkOrderClient implements BridgeSessionClient {
 }
 
 final class _SinkOrderAdapter implements BridgeAdapter {
+  @override
+  Future<BridgeSessionClient> openEphemeral({
+    required String configDir,
+    dynamic appService,
+  }) => open(configDir: configDir, appService: appService);
+  @override
+  Future<void> clearAccountData({
+    required String configDir,
+    required String accountId,
+  }) async {}
+
+  @override
+  Future<void> revokeNotificationStorage({
+    required String configDir,
+    required String accountId,
+  }) async {}
+
   _SinkOrderAdapter({
     required this.openClient,
     required this.clientA,
@@ -466,7 +471,7 @@ final class _SinkOrderAdapter implements BridgeAdapter {
     BridgeAppService? appService,
     required String accountId,
     required String expectedIdentity,
-    required List<int> cacheKey,
+    required List<int> accountKey,
   }) => (
     client: expectedIdentity == 'sink-a' ? clientA : clientB,
     snapshot: sampleBootstrapData(accountId: expectedIdentity),

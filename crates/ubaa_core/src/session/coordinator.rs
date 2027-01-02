@@ -1,618 +1,636 @@
-//! 客户端拥有的双路线会话协调器。
+//! 路线、业务和原生票据共享一个快照。候选登录期间仅修改候选副本。
+use super::{
+    DualSessionMutation, EncryptedFileSessionStore, IbuaaSessionSnapshot, MemorySessionStore,
+    RouteSessionSnapshot, SessionSnapshot, SessionStore, business_cache::Invalidation,
+    store::LoadedSession,
+};
+use crate::{
+    domain::ConnectionMode,
+    error::{ErrorCode, Result, UbaaError},
+};
+use std::sync::{Arc, Mutex, MutexGuard};
 
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
-
-use crate::domain::ConnectionMode;
-use crate::error::{Result, UbaaError};
-
-use super::business_cache::{BusinessSessionCache, Invalidation};
-use super::file_safety::session_error;
-use super::file_store::FileSessionStore;
-use super::types::{DualSessionMutation, DualSessionSnapshot, RouteSessionSnapshot};
-
-/// 一个客户端拥有的完整双路线会话快照及版本号视图。
-///
-/// 两条路线适配器共享此协调器，使一条路线的变更对另一条路线可见，但不会重新加载并采用
-/// 外部进程的修订。
 #[derive(Clone)]
-pub(crate) struct DualSessionCoordinator {
-    state: Arc<Mutex<DualSessionState>>,
-    business_cache: Weak<BusinessSessionCache>,
-}
+pub struct SessionCoordinator(Arc<Mutex<State>>);
 
-struct DualSessionState {
-    store: FileSessionStore,
-    snapshot: DualSessionSnapshot,
-    revision: u64,
-    direct_revision: u64,
-    webvpn_revision: u64,
+pub(super) struct State {
+    store: Arc<dyn SessionStore>,
+    pub(super) snapshot: SessionSnapshot,
+    live: Option<SessionSnapshot>,
     conflicted: bool,
-    candidate: bool,
 }
-
-impl DualSessionState {
-    fn route_revision(&self, mode: ConnectionMode) -> u64 {
+impl State {
+    pub(super) fn revision(&self, mode: ConnectionMode) -> u64 {
         match mode {
-            ConnectionMode::Direct => self.direct_revision,
-            ConnectionMode::WebVpn => self.webvpn_revision,
+            ConnectionMode::Direct => self.snapshot.direct_revision,
+            ConnectionMode::WebVpn => self.snapshot.webvpn_revision,
         }
     }
-
-    fn lose_ownership(&mut self) {
-        self.snapshot = DualSessionSnapshot::new(None, None);
+    fn conflict(&mut self) -> UbaaError {
         self.conflicted = true;
+        self.snapshot = SessionSnapshot::default();
+        self.live = None;
+        UbaaError::session_conflict()
+    }
+    fn current(&mut self, mode: ConnectionMode, expected: u64) -> Result<bool> {
+        if self.revision(mode) != expected
+            || (self.live.is_none() && self.store.revision()? != self.snapshot.revision)
+        {
+            self.conflict();
+            return Ok(false);
+        }
+        Ok(true)
+    }
+    pub(super) fn commit(&mut self, next: SessionSnapshot) -> Result<()> {
+        if self.live.is_some() {
+            self.snapshot = next;
+            return Ok(());
+        }
+        self.replace(self.snapshot.revision, next)
+    }
+    fn replace(&mut self, expected: u64, mut next: SessionSnapshot) -> Result<()> {
+        next.advance()?;
+        match self.store.compare_exchange(expected, Some(&next)) {
+            Ok(true) => {
+                self.snapshot = next;
+                Ok(())
+            }
+            Ok(false) => Err(self.conflict()),
+            Err(error) => {
+                if error.code != ErrorCode::Timeout {
+                    self.conflict();
+                }
+                Err(error)
+            }
+        }
+    }
+    fn cleared(&self) -> SessionSnapshot {
+        cleared_from(
+            &self.snapshot,
+            self.snapshot.direct_revision,
+            self.snapshot.webvpn_revision,
+        )
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct DualRouteRevisions {
-    pub(crate) direct: u64,
-    pub(crate) webvpn: u64,
-    pub(crate) candidate: bool,
+fn cleared_from(base: &SessionSnapshot, direct_rev: u64, webvpn_rev: u64) -> SessionSnapshot {
+    SessionSnapshot {
+        account_id: base.account_id.clone(),
+        revision: base.revision,
+        direct_revision: direct_rev.max(base.direct_revision) + 1,
+        webvpn_revision: webvpn_rev.max(base.webvpn_revision) + 1,
+        ..Default::default()
+    }
 }
 
-/// 双路线协调器中指定路线的会话存储。
 #[derive(Clone)]
 pub(crate) struct CoordinatedRouteSessionStore {
-    coordinator: DualSessionCoordinator,
+    pub(crate) coordinator: SessionCoordinator,
     mode: ConnectionMode,
 }
 
-impl DualSessionCoordinator {
-    pub(crate) fn new(store: FileSessionStore) -> Result<Self> {
-        let current = store.load_dual_versioned()?;
-        Ok(Self {
-            state: Arc::new(Mutex::new(DualSessionState {
-                store,
-                snapshot: current
-                    .snapshot
-                    .unwrap_or_else(|| DualSessionSnapshot::new(None, None)),
-                revision: current.revision,
-                direct_revision: current.revision,
-                webvpn_revision: current.revision,
-                conflicted: false,
-                candidate: false,
-            })),
-            business_cache: Weak::new(),
-        })
+impl SessionCoordinator {
+    /// # Errors
+    /// 初始快照无法读取或认证时失败。
+    pub fn new(store: Arc<dyn SessionStore>) -> Result<Self> {
+        let snapshot = store.load()?;
+        Ok(Self(Arc::new(Mutex::new(State {
+            store,
+            snapshot,
+            live: None,
+            conflicted: false,
+        }))))
     }
-
-    #[cfg(feature = "test-support")]
-    pub(crate) fn config_directory(&self) -> std::path::PathBuf {
-        self.state
-            .lock()
-            .expect("双路线会话锁")
-            .store
-            .directory()
-            .to_path_buf()
-    }
-
-    pub(crate) fn begin_candidate(&self) -> Result<()> {
-        let mut state = self.state.lock().map_err(|_| dual_session_conflict())?;
+    pub(super) fn lock(&self) -> Result<MutexGuard<'_, State>> {
+        let state = self.0.lock().map_err(|_| UbaaError::session_conflict())?;
         if state.conflicted {
-            return Err(dual_session_conflict());
+            return Err(UbaaError::session_conflict());
         }
-        state.candidate = true;
-        state.snapshot = DualSessionSnapshot::new(None, None);
+        Ok(state)
+    }
+    /// # Errors
+    /// 会话冲突时失败。已处于候选登录时幂等重置候选副本。
+    pub fn begin_candidate(&self) -> Result<()> {
+        let mut s = self.lock()?;
+        if let Some(live) = &s.live {
+            s.snapshot = cleared_from(live, s.snapshot.direct_revision, s.snapshot.webvpn_revision);
+            return Ok(());
+        }
+        let candidate = s.cleared();
+        s.live = Some(std::mem::replace(&mut s.snapshot, candidate));
         Ok(())
     }
-
-    pub(crate) fn commit_candidate(&self) -> Result<bool> {
-        let mut state = self.state.lock().map_err(|_| dual_session_conflict())?;
-        if !state.candidate {
+    /// # Errors
+    /// 候选未认证、原会话已变化或保存失败时拒绝切换。
+    pub fn commit_candidate(&self) -> Result<bool> {
+        let mut s = self.lock()?;
+        let Some(live) = &s.live else {
             return Ok(false);
+        };
+        if s.snapshot.direct.is_none() && s.snapshot.webvpn.is_none() {
+            return Err(UbaaError::session_conflict());
         }
-        if state.conflicted
-            || (state.snapshot.sessions.direct.is_none()
-                && state.snapshot.sessions.webvpn.is_none())
+        let expected = live.revision;
+        let next = s.snapshot.clone();
+        s.replace(expected, next)?;
+        s.live = None;
+        Ok(true)
+    }
+    /// # Errors
+    /// 会话已失效时失败。
+    pub fn discard_candidate(&self) -> Result<bool> {
+        let mut s = self.lock()?;
+        let Some(live) = s.live.take() else {
+            return Ok(false);
+        };
+        s.snapshot = live;
+        Ok(true)
+    }
+    /// 把已确认的内存登录写入账号目录。恢复已有账号直接在构造时注入存储。
+    /// # Errors
+    /// 未提交候选、跨账号重绑或持久化失败时拒绝切换。
+    pub fn activate_account(&self, store: EncryptedFileSessionStore) -> Result<()> {
+        let mut s = self.lock()?;
+        if s.live.is_some() {
+            return Err(UbaaError::session_conflict());
+        }
+        if s.snapshot.account_id.is_some() {
+            let existing = store.load()?;
+            return if s.snapshot.account_id == existing.account_id
+                && s.snapshot.revision == existing.revision
+            {
+                Ok(())
+            } else {
+                Err(UbaaError::session_conflict())
+            };
+        }
+        let has_auth = s.snapshot.direct.is_some()
+            || s.snapshot.webvpn.is_some()
+            || s.snapshot.ibuaa.is_some();
+        let account_id = Some(store.account_id().clone());
+        match store.load_or_corrupt()? {
+            LoadedSession::Valid(existing) => {
+                if !has_auth {
+                    if existing.revision != 0 {
+                        return Err(UbaaError::session_conflict());
+                    }
+                    s.snapshot.account_id = account_id;
+                    s.snapshot.revision = existing.revision;
+                    s.store = Arc::new(store);
+                    return Ok(());
+                }
+                let mut next = s.snapshot.clone();
+                next.account_id = account_id;
+                next.revision = next.revision.max(existing.revision);
+                next.direct_revision = next.direct_revision.max(existing.direct_revision + 1);
+                next.webvpn_revision = next.webvpn_revision.max(existing.webvpn_revision + 1);
+                next.advance()?;
+                match store.compare_exchange(existing.revision, Some(&next)) {
+                    Ok(true) => {
+                        s.snapshot = next;
+                        s.store = Arc::new(store);
+                        Ok(())
+                    }
+                    Ok(false) => Err(s.conflict()),
+                    Err(error) => {
+                        if error.code != ErrorCode::Timeout {
+                            s.conflict();
+                        }
+                        Err(error)
+                    }
+                }
+            }
+            LoadedSession::Corrupt(_) => {
+                if !has_auth {
+                    match store.replace_corrupt(None) {
+                        Ok(true) => {
+                            s.snapshot.account_id = account_id;
+                            s.snapshot.revision = 0;
+                            s.store = Arc::new(store);
+                            return Ok(());
+                        }
+                        Ok(false) => return Err(s.conflict()),
+                        Err(error) => {
+                            if error.code != ErrorCode::Timeout {
+                                s.conflict();
+                            }
+                            return Err(error);
+                        }
+                    }
+                }
+                let mut next = s.snapshot.clone();
+                next.account_id = account_id;
+                next.revision = 0;
+                next.direct_revision = next.direct_revision.max(1);
+                next.webvpn_revision = next.webvpn_revision.max(1);
+                next.advance()?;
+                match store.replace_corrupt(Some(&next)) {
+                    Ok(true) => {
+                        s.snapshot = next;
+                        s.store = Arc::new(store);
+                        Ok(())
+                    }
+                    Ok(false) => Err(s.conflict()),
+                    Err(error) => {
+                        if error.code != ErrorCode::Timeout {
+                            s.conflict();
+                        }
+                        Err(error)
+                    }
+                }
+            }
+        }
+    }
+    /// # Errors
+    /// 会话已被替换或无法删除时失败。
+    pub fn deactivate(&self) -> Result<()> {
+        let mut s = self.lock()?;
+        if s.live.is_none() {
+            match s.store.compare_exchange(s.snapshot.revision, None) {
+                Ok(true) => {}
+                Ok(false) => return Err(s.conflict()),
+                Err(error) => {
+                    if error.code != ErrorCode::Timeout {
+                        s.conflict();
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        s.live = None;
+        s.snapshot = SessionSnapshot {
+            account_id: None,
+            ..s.cleared()
+        };
+        s.store = Arc::new(MemorySessionStore::from_snapshot(s.snapshot.clone()));
+        Ok(())
+    }
+    pub(crate) fn check_logout_ownership(&self, direct_rev: u64, webvpn_rev: u64) -> Result<()> {
+        let mut s = self.lock()?;
+        if s.snapshot.direct_revision != direct_rev
+            || s.snapshot.webvpn_revision != webvpn_rev
+            || (s.live.is_none() && !s.store.allows_delete(s.snapshot.revision)?)
         {
-            return Err(dual_session_conflict());
+            return Err(s.conflict());
         }
-        let cache = self.business_cache.upgrade();
-        match state.store.compare_exchange_dual_with_revocation(
-            state.revision,
-            Some(&state.snapshot),
-            Some((Invalidation::RevokeAll, cache.as_deref())),
-        )? {
-            DualSessionMutation::Applied { revision } => {
-                state.revision = revision;
-                state.candidate = false;
-                Ok(true)
+        Ok(())
+    }
+    pub(crate) fn detach(&self) -> Result<()> {
+        let mut s = self.0.lock().map_err(|_| UbaaError::session_conflict())?;
+        s.conflicted = false;
+        s.live = None;
+        s.snapshot = SessionSnapshot {
+            direct_revision: s.snapshot.direct_revision,
+            webvpn_revision: s.snapshot.webvpn_revision,
+            ..Default::default()
+        };
+        s.store = Arc::new(MemorySessionStore::default());
+        Ok(())
+    }
+    pub(crate) fn stop_retaining(&self) -> Result<()> {
+        let mut s = self.lock()?;
+        if s.live.is_none() && s.snapshot.account_id.is_some() {
+            match s.store.compare_exchange(s.snapshot.revision, None) {
+                Ok(true) => {}
+                Ok(false) => return Err(s.conflict()),
+                Err(error) => {
+                    if error.code != ErrorCode::Timeout {
+                        s.conflict();
+                    }
+                    return Err(error);
+                }
             }
-            DualSessionMutation::Conflict => {
-                self.lose_ownership(state);
-                Err(dual_session_conflict())
-            }
+            s.snapshot.account_id = None;
+            s.store = Arc::new(MemorySessionStore::from_snapshot(s.snapshot.clone()));
         }
+        Ok(())
     }
-
-    pub(crate) fn with_business_cache(mut self, cache: &Arc<BusinessSessionCache>) -> Self {
-        self.business_cache = Arc::downgrade(cache);
-        self
-    }
-
-    fn lose_ownership(&self, mut state: MutexGuard<'_, DualSessionState>) {
-        state.lose_ownership();
-        drop(state);
-        if let Some(cache) = self.business_cache.upgrade() {
-            cache.discard_on_conflict();
-        }
-    }
-
     pub(crate) fn route_store(&self, mode: ConnectionMode) -> CoordinatedRouteSessionStore {
         CoordinatedRouteSessionStore {
             coordinator: self.clone(),
             mode,
         }
     }
-
     pub(crate) fn is_conflicted(&self) -> bool {
-        self.state.lock().map_or(true, |state| state.conflicted)
+        self.lock().is_err()
     }
-
-    pub(crate) fn conflict_error() -> UbaaError {
-        dual_session_conflict()
-    }
-
-    fn revoke_business_if_current(
-        &self,
-        mode: ConnectionMode,
-        expected: u64,
-        event: Invalidation,
-    ) -> Result<Result<()>> {
-        let state = self
-            .state
-            .lock()
-            .map_err(|_| session_error("dual session coordinator is unavailable"))?;
-        if state.conflicted {
-            return Err(dual_session_conflict());
-        }
-        if state.route_revision(mode) != expected {
-            self.lose_ownership(state);
-            return Err(dual_session_conflict());
-        }
-        if state.candidate {
-            return Ok(Ok(()));
-        }
-        let cache = self.business_cache.upgrade();
-        let Some(result) =
-            state
-                .store
-                .revoke_business_if_current(state.revision, event, cache.as_deref())?
-        else {
-            self.lose_ownership(state);
-            return Err(dual_session_conflict());
+    pub(crate) fn is_current(&self) -> bool {
+        let Ok(s) = self.lock() else {
+            return false;
         };
-        Ok(result)
+        if s.live.is_some() {
+            return true;
+        }
+        match s.store.revision() {
+            Ok(rev) => rev == s.snapshot.revision,
+            Err(error) if error.code == ErrorCode::Timeout => true,
+            Err(_) => false,
+        }
     }
-
-    pub(crate) fn is_revision_current(
-        &self,
-        mode: ConnectionMode,
-        expected_revision: u64,
-    ) -> Result<bool> {
-        let state = self
-            .state
-            .lock()
-            .map_err(|_| session_error("dual session coordinator is unavailable"))?;
-        if state.conflicted {
-            return Ok(false);
-        }
-        let current_revision = state.store.read_current_revision()?;
-        let route_revision = state.route_revision(mode);
-        if current_revision != state.revision || expected_revision != route_revision {
-            // 只进入终态并丢弃内存快照，绝不采用外部快照继续写入。
-            self.lose_ownership(state);
-            return Ok(false);
-        }
-        Ok(true)
+    pub(crate) fn clear_both(&self) -> Result<(u64, u64)> {
+        let mut s = self.lock()?;
+        let next = s.cleared();
+        s.commit(next)?;
+        Ok((s.snapshot.direct_revision, s.snapshot.webvpn_revision))
     }
-
-    pub(crate) fn clear_both(&self) -> Result<DualRouteRevisions> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| session_error("dual session coordinator is unavailable"))?;
-        if state.conflicted {
-            return Err(dual_session_conflict());
+    pub(crate) fn ibuaa(&self) -> Option<IbuaaSessionSnapshot> {
+        self.lock().ok()?.snapshot.ibuaa.clone()
+    }
+    pub(crate) fn ibuaa_account(&self) -> Option<String> {
+        self.lock()
+            .ok()?
+            .snapshot
+            .ibuaa
+            .as_ref()
+            .map(|saved| saved.account.clone())
+    }
+    pub(crate) fn has_matching_ibuaa(&self, id: &str) -> bool {
+        self.lock().is_ok_and(|s| {
+            s.snapshot
+                .ibuaa
+                .as_ref()
+                .is_some_and(|saved| ibuaa_matches(saved, id))
+        })
+    }
+    pub(crate) fn clear_ibuaa_if_mismatch(&self, id: &str) -> Result<()> {
+        let mut s = self.lock()?;
+        if s.snapshot
+            .ibuaa
+            .as_ref()
+            .is_some_and(|saved| !ibuaa_matches(saved, id))
+        {
+            let mut next = s.snapshot.clone();
+            next.ibuaa = None;
+            s.commit(next)?;
         }
-        let next_direct = state
-            .direct_revision
-            .checked_add(1)
-            .ok_or_else(|| session_error("session revision is exhausted"))?;
-        let next_webvpn = state
-            .webvpn_revision
-            .checked_add(1)
-            .ok_or_else(|| session_error("session revision is exhausted"))?;
-        if state.candidate {
-            state.snapshot = DualSessionSnapshot::new(None, None);
-            state.direct_revision = next_direct;
-            state.webvpn_revision = next_webvpn;
-            return Ok(DualRouteRevisions {
-                direct: next_direct,
-                webvpn: next_webvpn,
-                candidate: true,
-            });
+        Ok(())
+    }
+    pub(crate) fn save_ibuaa(&self, ticket: Option<IbuaaSessionSnapshot>) -> Result<()> {
+        let mut s = self.lock()?;
+        if ticket.is_none() && s.snapshot.ibuaa.is_none() {
+            return Ok(());
         }
-        let cache = self.business_cache.upgrade();
-        let mutation = match state.store.compare_exchange_dual_with_revocation(
-            state.revision,
-            None,
-            Some((Invalidation::RevokeAll, cache.as_deref())),
-        ) {
-            Ok(mutation) => mutation,
-            Err(error) => {
-                self.lose_ownership(state);
-                return Err(error);
-            }
-        };
-        match mutation {
-            DualSessionMutation::Applied { revision } => {
-                state.snapshot = DualSessionSnapshot::new(None, None);
-                state.revision = revision;
-                state.direct_revision = next_direct;
-                state.webvpn_revision = next_webvpn;
-                Ok(DualRouteRevisions {
-                    direct: next_direct,
-                    webvpn: next_webvpn,
-                    candidate: false,
-                })
-            }
-            DualSessionMutation::Conflict => {
-                self.lose_ownership(state);
-                Err(dual_session_conflict())
-            }
-        }
+        let mut next = s.snapshot.clone();
+        next.ibuaa = ticket;
+        s.commit(next)
     }
 }
 
+fn ibuaa_matches(saved: &IbuaaSessionSnapshot, id: &str) -> bool {
+    saved.account.eq_ignore_ascii_case(id)
+        || saved
+            .alias
+            .as_ref()
+            .is_some_and(|alias| alias.eq_ignore_ascii_case(id))
+}
 impl std::fmt::Debug for CoordinatedRouteSessionStore {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("CoordinatedRouteSessionStore")
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CoordinatedRouteSessionStore")
             .field("mode", &self.mode)
             .finish_non_exhaustive()
     }
 }
-
 impl CoordinatedRouteSessionStore {
     pub(crate) fn revoke_business_for_login(
         &self,
-        expected_revision: u64,
+        expected: u64,
         event: Invalidation,
-    ) -> Result<Result<()>> {
-        self.coordinator
-            .revoke_business_if_current(self.mode, expected_revision, event)
+    ) -> Result<()> {
+        let mut s = self.coordinator.lock()?;
+        if !s.current(self.mode, expected)? {
+            return Err(UbaaError::session_conflict());
+        }
+        let mut next = s.snapshot.clone();
+        if next.business.invalidate(event) {
+            s.commit(next)?;
+        }
+        Ok(())
     }
-
     pub(crate) fn compare_exchange_with_revocation(
         &self,
-        expected_revision: u64,
+        expected: u64,
         replacement: Option<&RouteSessionSnapshot>,
         revocation: Option<Invalidation>,
     ) -> Result<DualSessionMutation> {
-        let mut state = self
-            .coordinator
-            .state
-            .lock()
-            .map_err(|_| session_error("dual session coordinator is unavailable"))?;
-        // 协调器冲突对当前客户端是终态。不要返回调用方可能误认为可以重试或触碰文件的第二个
-        // `Conflict`。
-        if state.conflicted {
-            return Err(dual_session_conflict());
-        }
-        let route_revision = state.route_revision(self.mode);
-        if expected_revision != route_revision {
-            self.coordinator.lose_ownership(state);
+        let mut s = self.coordinator.lock()?;
+        if s.revision(self.mode) != expected {
+            s.conflict();
             return Ok(DualSessionMutation::Conflict);
         }
-        let next_route_revision = route_revision
-            .checked_add(1)
-            .ok_or_else(|| session_error("session revision is exhausted"))?;
-        let mut candidate = state.snapshot.clone();
-        let slot = replacement.cloned();
-        let revocation = revocation.or_else(|| {
-            slot.is_none()
+        let mut next = s.snapshot.clone();
+        if let Some(event) = revocation.or_else(|| {
+            replacement
+                .is_none()
                 .then_some(Invalidation::RevokeRoute(self.mode))
-        });
+        }) {
+            next.business.invalidate(event);
+        }
+        let revision = expected + 1;
         match self.mode {
-            ConnectionMode::Direct => candidate.sessions.direct = slot,
-            ConnectionMode::WebVpn => candidate.sessions.webvpn = slot,
-        }
-        let replacement =
-            if candidate.sessions.direct.is_none() && candidate.sessions.webvpn.is_none() {
-                None
-            } else {
-                Some(&candidate)
-            };
-        if state.candidate {
-            state.snapshot = candidate;
-            match self.mode {
-                ConnectionMode::Direct => state.direct_revision = next_route_revision,
-                ConnectionMode::WebVpn => state.webvpn_revision = next_route_revision,
+            ConnectionMode::Direct => {
+                next.direct = replacement.cloned();
+                next.direct_revision = revision;
             }
-            return Ok(DualSessionMutation::Applied {
-                revision: next_route_revision,
-            });
-        }
-        let cache = self.coordinator.business_cache.upgrade();
-        let mutation = match state.store.compare_exchange_dual_with_revocation(
-            state.revision,
-            replacement,
-            revocation.map(|event| (event, cache.as_deref())),
-        ) {
-            Ok(mutation) => mutation,
-            Err(error) => {
-                self.coordinator.lose_ownership(state);
-                return Err(error);
-            }
-        };
-        match mutation {
-            DualSessionMutation::Applied { revision } => {
-                state.snapshot = candidate;
-                state.revision = revision;
-                match self.mode {
-                    ConnectionMode::Direct => state.direct_revision = next_route_revision,
-                    ConnectionMode::WebVpn => state.webvpn_revision = next_route_revision,
-                }
-                Ok(DualSessionMutation::Applied {
-                    revision: next_route_revision,
-                })
-            }
-            DualSessionMutation::Conflict => {
-                self.coordinator.lose_ownership(state);
-                Ok(DualSessionMutation::Conflict)
+            ConnectionMode::WebVpn => {
+                next.webvpn = replacement.cloned();
+                next.webvpn_revision = revision;
             }
         }
+        s.commit(next)?;
+        Ok(DualSessionMutation::Applied { revision })
     }
-}
-
-impl CoordinatedRouteSessionStore {
-    pub(crate) fn load_versioned(&self) -> Result<(u64, Option<RouteSessionSnapshot>)> {
-        let state = self
-            .coordinator
-            .state
-            .lock()
-            .map_err(|_| session_error("dual session coordinator is unavailable"))?;
-        if state.conflicted {
-            return Err(dual_session_conflict());
-        }
-        let snapshot = match self.mode {
-            ConnectionMode::Direct => state.snapshot.sessions.direct.clone(),
-            ConnectionMode::WebVpn => state.snapshot.sessions.webvpn.clone(),
-        };
-        let revision = match self.mode {
-            ConnectionMode::Direct => state.direct_revision,
-            ConnectionMode::WebVpn => state.webvpn_revision,
-        };
-        Ok((revision, snapshot))
-    }
-
     pub(crate) fn compare_exchange(
         &self,
-        expected_revision: u64,
+        expected: u64,
         replacement: Option<&RouteSessionSnapshot>,
     ) -> Result<DualSessionMutation> {
-        self.compare_exchange_with_revocation(expected_revision, replacement, None)
+        self.compare_exchange_with_revocation(expected, replacement, None)
     }
-
-    pub(crate) fn revision_matches_for_cache(&self, expected_revision: u64) -> Result<bool> {
-        let state = self
-            .coordinator
-            .state
-            .lock()
-            .map_err(|_| session_error("dual session coordinator is unavailable"))?;
-        let route_revision = match self.mode {
-            ConnectionMode::Direct => state.direct_revision,
-            ConnectionMode::WebVpn => state.webvpn_revision,
-        };
-        Ok(!state.conflicted
-            && route_revision == expected_revision
-            && state.store.read_current_revision()? == state.revision)
+    pub(crate) fn load_versioned(&self) -> Result<(u64, Option<RouteSessionSnapshot>)> {
+        let s = self.coordinator.lock()?;
+        Ok((
+            s.revision(self.mode),
+            match self.mode {
+                ConnectionMode::Direct => s.snapshot.direct.clone(),
+                ConnectionMode::WebVpn => s.snapshot.webvpn.clone(),
+            },
+        ))
     }
-
-    pub(crate) fn is_revision_current(&self, expected_revision: u64) -> Result<bool> {
-        self.coordinator
-            .is_revision_current(self.mode, expected_revision)
+    pub(crate) fn is_revision_current(&self, expected: u64) -> Result<bool> {
+        self.coordinator.lock()?.current(self.mode, expected)
     }
-}
-
-#[track_caller]
-fn dual_session_conflict() -> UbaaError {
-    UbaaError::session_conflict()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::cookies::StoredCookie;
     use super::*;
-
-    #[test]
-    fn coordinated_route_store_rejects_a_stale_same_route_revision() {
-        let root = std::env::temp_dir().join(format!(
-            "ubaa-coordinated-route-cas-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        let file_store = FileSessionStore::new(&root).unwrap();
-        let coordinator =
-            DualSessionCoordinator::new(file_store.clone()).expect("coordinator opens");
-        let direct = coordinator.route_store(ConnectionMode::Direct);
-        let loaded = direct.load_versioned().unwrap();
-        let snapshot = RouteSessionSnapshot {
-            cookies: vec![StoredCookie::fixture("SESSION", "fixture-cookie")],
-            authenticated_at: 1,
-            last_activity: 1,
-        };
-
-        assert!(matches!(
-            direct.compare_exchange(loaded.0, Some(&snapshot)).unwrap(),
-            DualSessionMutation::Applied { .. }
-        ));
-        assert_eq!(
-            direct.compare_exchange(loaded.0, None).unwrap(),
-            DualSessionMutation::Conflict
-        );
-        assert!(coordinator.is_conflicted());
-        let persisted = std::fs::read(file_store.path()).unwrap();
-        std::fs::write(root.join(".session.lock"), b"invalid\n").unwrap();
-        let error = direct.load_versioned().unwrap_err();
-        assert_eq!(error.message, "local session changed in another process");
-        let error = direct
-            .compare_exchange(loaded.0, None)
-            .expect_err("a terminal coordinator must reject later CAS calls");
-        assert_eq!(error.message, "local session changed in another process");
-        assert_eq!(std::fs::read(file_store.path()).unwrap(), persisted);
-        let persisted: DualSessionSnapshot = serde_json::from_slice(&persisted).unwrap();
-        assert_eq!(persisted.sessions.direct, Some(snapshot));
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn coordinated_route_stores_preserve_the_other_slot_and_independent_revisions() {
-        let root = std::env::temp_dir().join(format!(
-            "ubaa-coordinated-route-isolation-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        let coordinator = DualSessionCoordinator::new(FileSessionStore::new(&root).unwrap())
-            .expect("coordinator opens");
-        let direct = coordinator.route_store(ConnectionMode::Direct);
-        let webvpn = coordinator.route_store(ConnectionMode::WebVpn);
-        let direct_snapshot = snapshot("DIRECT");
-        let webvpn_snapshot = snapshot("WEBVPN");
-
-        let initial_direct = direct.load_versioned().unwrap().0;
-        assert_eq!(
-            direct
-                .compare_exchange(initial_direct, Some(&direct_snapshot))
-                .unwrap(),
-            DualSessionMutation::Applied {
-                revision: initial_direct + 1
-            }
-        );
-        let stable_direct = direct.load_versioned().unwrap();
-        let initial_webvpn = webvpn.load_versioned().unwrap().0;
-        assert_eq!(
-            webvpn
-                .compare_exchange(initial_webvpn, Some(&webvpn_snapshot))
-                .unwrap(),
-            DualSessionMutation::Applied {
-                revision: initial_webvpn + 1
-            }
-        );
-
-        assert!(direct.is_revision_current(stable_direct.0).unwrap());
-        assert_eq!(direct.load_versioned().unwrap().1, Some(direct_snapshot));
-        assert_eq!(
-            webvpn.load_versioned().unwrap().1,
-            Some(webvpn_snapshot.clone())
-        );
-        assert!(matches!(
-            direct.compare_exchange(stable_direct.0, None).unwrap(),
-            DualSessionMutation::Applied { .. }
-        ));
-        assert!(direct.load_versioned().unwrap().1.is_none());
-        assert_eq!(webvpn.load_versioned().unwrap().1, Some(webvpn_snapshot));
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn aggregate_clear_returns_route_revisions_that_allow_safe_client_reuse() {
-        let root = std::env::temp_dir().join(format!(
-            "ubaa-coordinated-clear-revisions-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        let coordinator = DualSessionCoordinator::new(FileSessionStore::new(&root).unwrap())
-            .expect("coordinator opens");
-        let direct = coordinator.route_store(ConnectionMode::Direct);
-        let before_clear = direct.load_versioned().unwrap().0;
-
-        let revisions = coordinator.clear_both().unwrap();
-        let snapshot = RouteSessionSnapshot {
-            cookies: vec![StoredCookie::fixture("SESSION", "fixture-cookie")],
-            authenticated_at: 1,
-            last_activity: 1,
-        };
-
-        assert!(revisions.direct > before_clear);
-        assert!(matches!(
-            direct
-                .compare_exchange(revisions.direct, Some(&snapshot))
-                .unwrap(),
-            DualSessionMutation::Applied { .. }
-        ));
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    fn snapshot(name: &str) -> RouteSessionSnapshot {
+    use crate::{
+        account::{AccountId, AccountPaths},
+        crypto::AccountKey,
+        session::StoredCookie,
+    };
+    fn route(name: &str) -> RouteSessionSnapshot {
         RouteSessionSnapshot {
-            cookies: vec![StoredCookie::fixture(name, "fixture-cookie")],
+            cookies: vec![StoredCookie::fixture(name, "fixture")],
             authenticated_at: 1,
-            last_activity: 1,
+            last_activity: 2,
         }
     }
 
-    #[cfg(unix)]
     #[test]
-    fn uncertain_file_cas_error_makes_the_coordinator_terminal() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let root = std::env::temp_dir().join(format!(
-            "ubaa-coordinated-uncertain-cas-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        let coordinator = DualSessionCoordinator::new(FileSessionStore::new(&root).unwrap())
-            .expect("coordinator opens");
-        let direct = coordinator.route_store(ConnectionMode::Direct);
-        let loaded = direct.load_versioned().unwrap();
-        let snapshot = RouteSessionSnapshot {
-            cookies: vec![StoredCookie::fixture("SESSION", "fixture-cookie")],
-            authenticated_at: 1,
-            last_activity: 1,
-        };
-        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
-
-        let result = direct.compare_exchange(loaded.0, Some(&snapshot));
-
-        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(result.is_err());
-        assert!(coordinator.is_conflicted());
-        assert!(direct.load_versioned().is_err());
-        let _ = std::fs::remove_dir_all(root);
+    fn 并发提交两条路线再取消候选不会污染已保存的登录() {
+        let root = ubaa_test_support::test_temp_dir("session-coordinator").unwrap();
+        let paths = AccountPaths::new(&root, AccountId::parse(&"a".repeat(32)).unwrap());
+        let key = AccountKey::generate().unwrap();
+        let sessions = SessionCoordinator::new(Arc::new(MemorySessionStore::default())).unwrap();
+        let direct = sessions.route_store(ConnectionMode::Direct);
+        let vpn = sessions.route_store(ConnectionMode::WebVpn);
+        std::thread::scope(|scope| {
+            scope.spawn(|| direct.compare_exchange(0, Some(&route("direct"))).unwrap());
+            scope.spawn(|| vpn.compare_exchange(0, Some(&route("vpn"))).unwrap());
+        });
+        assert!(!paths.session_file().exists());
+        let store = EncryptedFileSessionStore::new(&paths, &key).unwrap();
+        sessions.activate_account(store.clone()).unwrap();
+        let before = std::fs::read(paths.session_file()).unwrap();
+        let saved = store.load().unwrap();
+        assert_eq!((saved.direct_revision, saved.webvpn_revision), (1, 1));
+        assert_eq!(saved.direct, Some(route("direct")));
+        assert_eq!(saved.webvpn, Some(route("vpn")));
+        sessions.begin_candidate().unwrap();
+        let rev = direct.load_versioned().unwrap().0;
+        direct
+            .compare_exchange(rev, Some(&route("candidate")))
+            .unwrap();
+        sessions.discard_candidate().unwrap();
+        assert_eq!(direct.load_versioned().unwrap().1, saved.direct);
+        assert_eq!(std::fs::read(paths.session_file()).unwrap(), before);
+        sessions.deactivate().unwrap();
+        let rev = direct.load_versioned().unwrap().0;
+        direct.compare_exchange(rev, Some(&route("new"))).unwrap();
+        assert!(!paths.session_file().exists());
     }
 
     #[test]
-    fn is_revision_current_does_not_read_or_parse_session_json() {
-        let root = std::env::temp_dir().join(format!(
-            "ubaa-revision-only-check-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        let store = FileSessionStore::new(&root).unwrap();
-        let coordinator = DualSessionCoordinator::new(store.clone()).expect("coordinator opens");
-        let direct = coordinator.route_store(ConnectionMode::Direct);
-        let initial = direct.load_versioned().unwrap().0;
-        assert_eq!(
-            direct
-                .compare_exchange(initial, Some(&snapshot("SESSION")))
-                .unwrap(),
-            DualSessionMutation::Applied {
-                revision: initial + 1
-            }
-        );
-        let current_rev = direct.load_versioned().unwrap().0;
+    fn 跨账号密文不可用且没有密钥也能删除() {
+        let root = ubaa_test_support::test_temp_dir("missing-key").unwrap();
+        let paths =
+            |name: &str| AccountPaths::new(&root, AccountId::parse(&name.repeat(32)).unwrap());
+        let (a, b) = (paths("a"), paths("b"));
+        {
+            let key = AccountKey::generate().unwrap();
+            let store = EncryptedFileSessionStore::new(&a, &key).unwrap();
+            let sessions = SessionCoordinator::new(Arc::new(store)).unwrap();
+            sessions
+                .route_store(ConnectionMode::Direct)
+                .compare_exchange(0, Some(&route("a")))
+                .unwrap();
+            let other = EncryptedFileSessionStore::new(&b, &key).unwrap();
+            std::fs::copy(a.session_file(), b.session_file()).unwrap();
+            assert!(other.load().is_err());
+        }
+        EncryptedFileSessionStore::delete(&b).unwrap();
+        assert!(!b.session_file().exists());
+        assert!(a.session_file().exists());
+    }
 
-        // 破坏 session.json 内容但保持 session.lock 修订号不变，验证校验不触碰或解析全量 JSON。
-        std::fs::write(store.path(), b"{invalid-json").unwrap();
-        assert!(direct.is_revision_current(current_rev).unwrap());
-        let _ = std::fs::remove_dir_all(root);
+    #[test]
+    fn 重复开启候选登录幂等且取消后恢复原会话() {
+        let sessions = SessionCoordinator::new(Arc::new(MemorySessionStore::default())).unwrap();
+        let direct = sessions.route_store(ConnectionMode::Direct);
+        direct.compare_exchange(0, Some(&route("live"))).unwrap();
+
+        sessions.begin_candidate().unwrap();
+        let first_rev = direct.load_versioned().unwrap().0;
+        direct
+            .compare_exchange(first_rev, Some(&route("attempt-1")))
+            .unwrap();
+        // 模拟验证码提交失败后的第二次登录重试：再次调用 begin_candidate 不得冲突。
+        sessions.begin_candidate().unwrap();
+        let (second_rev, second_snapshot) = direct.load_versioned().unwrap();
+        assert!(second_rev > first_rev);
+        assert!(second_snapshot.is_none());
+
+        assert!(sessions.discard_candidate().unwrap());
+        assert_eq!(direct.load_versioned().unwrap().1, Some(route("live")));
+    }
+
+    #[test]
+    fn 损坏或旧密钥密文不锁死重新激活与登出清理() {
+        let root = ubaa_test_support::test_temp_dir("corrupt-recovery").unwrap();
+        let id = AccountId::parse(&"c".repeat(32)).unwrap();
+        let paths = AccountPaths::new(&root, id.clone());
+        let old_key = AccountKey::generate().unwrap();
+        let new_key = AccountKey::generate().unwrap();
+        let old_store = EncryptedFileSessionStore::new(&paths, &old_key).unwrap();
+        assert_eq!(old_store.account_id(), &id);
+
+        // 1. 损坏的 session.enc 不锁死从登录前 MemorySessionStore 激活新登录。
+        std::fs::write(paths.session_file(), b"corrupt-ciphertext").unwrap();
+        let new_store = EncryptedFileSessionStore::new(&paths, &new_key).unwrap();
+        assert!(new_store.load().is_err());
+        let sessions = SessionCoordinator::new(Arc::new(MemorySessionStore::default())).unwrap();
+        sessions
+            .route_store(ConnectionMode::Direct)
+            .compare_exchange(0, Some(&route("fresh-login")))
+            .unwrap();
+        sessions.activate_account(new_store.clone()).unwrap();
+        let recovered = new_store.load().unwrap();
+        assert_eq!(recovered.account_id, Some(id.clone()));
+        assert_eq!(recovered.direct, Some(route("fresh-login")));
+
+        // 2. 磁盘文件在运行中损坏时，stop_retaining 与 deactivate 都能干净删除。
+        std::fs::write(paths.session_file(), b"corrupt-before-stop-retaining").unwrap();
+        sessions.stop_retaining().unwrap();
+        assert!(!paths.session_file().exists());
+
+        // 3. 重新激活后再次损坏，deactivate 也能干净删除。
+        let sessions2 = SessionCoordinator::new(Arc::new(MemorySessionStore::default())).unwrap();
+        sessions2
+            .route_store(ConnectionMode::Direct)
+            .compare_exchange(0, Some(&route("fresh-2")))
+            .unwrap();
+        sessions2.activate_account(new_store).unwrap();
+        std::fs::write(paths.session_file(), b"corrupt-before-deactivate").unwrap();
+        sessions2.deactivate().unwrap();
+        assert!(!paths.session_file().exists());
+    }
+
+    #[test]
+    fn 短暂锁忙错误不毒化会话协调器且解锁后可继续提交() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        struct BusyOnceStore {
+            inner: MemorySessionStore,
+            fail_busy: AtomicBool,
+        }
+        impl SessionStore for BusyOnceStore {
+            fn load(&self) -> Result<SessionSnapshot> {
+                self.inner.load()
+            }
+            fn compare_exchange(
+                &self,
+                expected: u64,
+                next: Option<&SessionSnapshot>,
+            ) -> Result<bool> {
+                if self.fail_busy.swap(false, Ordering::AcqRel) {
+                    return Err(UbaaError::resource_busy());
+                }
+                self.inner.compare_exchange(expected, next)
+            }
+        }
+        let store = Arc::new(BusyOnceStore {
+            inner: MemorySessionStore::default(),
+            fail_busy: AtomicBool::new(true),
+        });
+        let sessions = SessionCoordinator::new(store).unwrap();
+        let direct = sessions.route_store(ConnectionMode::Direct);
+        let err = direct
+            .compare_exchange(0, Some(&route("busy")))
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Timeout);
+        assert!(!sessions.is_conflicted());
+        assert_eq!(direct.load_versioned().unwrap(), (0, None));
+        direct.compare_exchange(0, Some(&route("ok"))).unwrap();
+        assert_eq!(direct.load_versioned().unwrap().1, Some(route("ok")));
     }
 }

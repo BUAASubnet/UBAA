@@ -12,10 +12,9 @@ use rusqlite::{Transaction, params};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-pub(super) fn initialize(tx: &Transaction<'_>, data: &mut AgendaData) -> CacheResult<()> {
+pub(super) fn initialize(tx: &Transaction<'_>) -> CacheResult<()> {
     tx.execute_batch("CREATE TABLE agenda_sync_deletions(kind INTEGER NOT NULL CHECK(kind IN (1,2)),key TEXT NOT NULL,deleted_at TEXT NOT NULL,updated_at TEXT NOT NULL,device_id TEXT NOT NULL,sequence INTEGER NOT NULL CHECK(sequence>0),PRIMARY KEY(kind,key));")?;
-    crate::agenda::sync::state::remember_deletions(data);
-    save(tx, &SyncState::default(), &data.sync)
+    Ok(())
 }
 pub(super) fn load(tx: &Transaction<'_>, data: &mut AgendaData) -> CacheResult<()> {
     let mut statement = tx

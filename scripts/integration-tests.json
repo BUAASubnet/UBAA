@@ -43,9 +43,11 @@
         "ios"
       ],
       "ci": false,
-      "inspection": false,
+      "inspection": true,
       "runner": "test",
-      "environment": [],
+      "environment": [
+        "UBAA_ROTATION_RUN_ID"
+      ],
       "defines": []
     },
     {
@@ -107,7 +109,7 @@
     {
       "path": "synthetic/cache/shared_lifecycle_test.dart",
       "kind": "synthetic",
-      "domain": "shared-account",
+      "domain": "account-lifecycle",
       "platforms": [
         "macos",
         "ios",

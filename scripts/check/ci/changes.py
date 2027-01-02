@@ -155,6 +155,12 @@ def ci_paths():
         return changed_files(ROOT, (base, 'HEAD'), worktree=False)[0]
 
 
+ACCOUNT_STORAGE = {
+    f"{PACKAGES['ubaa_app']}/lib/src/platform/{name}.dart"
+    for name in ('secure_storage', 'account_secret_box', 'local_account_store', 'storage_cutover', 'device_preferences')
+}
+
+
 def native_checks(paths):
     host = {'darwin': 'macos', 'win32': 'windows'}.get(sys.platform, 'linux')
     suites = set()
@@ -164,7 +170,8 @@ def native_checks(paths):
         platforms = set(Path(path).parts) & set(NATIVE_DIRS.values())
         if path.startswith((BRIDGE_SRC, BINDINGS, HOST + 'integration_test/')) or (path.startswith(HOST) and platforms):
             suites.update(('ci', platform) for platform in platforms or {host})
-        if '/credentials/' in path or path.endswith(('/credentials.dart', '/secure_material.dart')) or path.startswith(CORE + 'session/'):
+        if (path in ACCOUNT_STORAGE or '/credentials/' in path or path.startswith(CORE + 'session/')
+                or (path.startswith(CHANNEL_SOURCES) and ('/notifications/' in path or path.endswith('/NotificationGrantStore.swift')))):
             suites.add(('platform/credentials/material_test.dart', host))
     return [['just', 'integration-test', f'suite={suite}', f'platform={platform}'] for suite, platform in sorted(suites)]
 

@@ -223,7 +223,7 @@ impl UbaaClient {
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::LibBook),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
-                impacts: Vec::new(),
+                impacts: vec![CacheInvalidation::LibBook],
                 extra_queries: Vec::new(),
                 singleflight_domains: &["libbook"],
                 resource_name: "libbook",
@@ -254,7 +254,7 @@ impl UbaaClient {
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::LibBook),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
-                impacts: Vec::new(),
+                impacts: vec![CacheInvalidation::LibBook],
                 extra_queries: Vec::new(),
                 singleflight_domains: &["libbook"],
                 resource_name: "libbook",
@@ -306,7 +306,7 @@ impl UbaaClient {
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::LibBook),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
-                impacts: Vec::new(),
+                impacts: vec![CacheInvalidation::LibBook],
                 extra_queries: Vec::new(),
                 singleflight_domains: &["libbook"],
                 resource_name: "libbook",
@@ -337,7 +337,7 @@ impl UbaaClient {
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::LibBook),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
-                impacts: Vec::new(),
+                impacts: vec![CacheInvalidation::LibBook],
                 extra_queries: Vec::new(),
                 singleflight_domains: &["libbook"],
                 resource_name: "libbook",

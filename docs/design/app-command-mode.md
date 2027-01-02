@@ -16,7 +16,7 @@
 | [command](../../crates/ubaa_cli/src/command/mod.rs) | 从操作目录生成 clap 命令树和 JSON Schema，处理 CLI 输出格式与退出码 |
 | [mcp](../../crates/ubaa_cli/src/mcp/server.rs) | 列出共享业务和独立认证工具，通过标准流返回结构化结果 |
 | `crates/ubaa_cli/src/session`、`vault` | 管理独立 CLI 和 MCP 的账号索引、会话、缓存及系统安全存储 |
-| Core facade | `Auto` 软路由、学校协议、`AuthTree`、SQLite v9 仓储与 `CommandExecutor` 写入 |
+| Core facade | `Auto` 软路由、学校协议、`AuthTree`、按账号隔离的会话与 SQLite 仓储、`CommandExecutor` 写入 |
 
 生产入口 `ubaa_cli::run_desktop` 与可注入的 `run_with` 共用参数解析、输入准备和结果交付。无参数时显示帮助。帮助、版本、参数和输入错误都在打开账号前返回。命令不启动 `AppSession`、联网监听或首页预取。
 
@@ -53,7 +53,7 @@ CLI 与 MCP 通过 `crates/ubaa_cli/src/session` 与 `crates/ubaa_cli/src/vault`
 
 ## 身份、本机数据与恢复
 
-`OperationContext` 绑定当前账号和会话。本机日程保存在独立的明文 SQLite 库中，清理业务缓存不会删除日程。日程查询可通过 `--school-cache` 合并同账号的学校缓存，显式同步才访问云盘。
+`OperationContext` 绑定当前账号和会话。每个账号在 `accounts/<id>/` 中单独存储数据。Core 通过 `session.enc` 加密保存直连、WebVPN、业务会话和 i 北航票据，四者共享快照修订号。校区偏好、邮箱别名和本机日程由 `user.sqlite` 管理，清理 `cache.sqlite` 不会删除日程。日程查询可通过 `--school-cache` 合并同账号的学校缓存，显式同步才访问云盘。
 
 只有 `SchoolRead` 允许读取恢复。指定 `RecoveryTarget` 的读取在身份一致且允许恢复时可补跑一次。`SchoolReadNoRetry`、认证和写入不走读取恢复流程。写入前的会话准备由 Core 负责，写请求一旦可能到达上游就不得重发。
 
@@ -101,7 +101,7 @@ Rust `CommandControl` 控制异步尝试和输出队列。Core 的操作作用�
 
 `for_operation` 仅接受声明了 `RecoveryTarget` 的只读操作。在同一账号上只补验所需路线，不改授权、另一条路线或校区，不调用原业务。CLI 补验后，常驻 MCP 在复用在线客户端前检查会话修订，冲突时只在原账号代次仍有效的前提下重新绑定。发出的业务请求不因重绑而重放。
 
-在同一把凭据库锁内完成本机激活，再保存密码并发布可恢复状态。若登记被中断，重新打开时清除未生效的凭据。显式登录和自动恢复均区分密码被拒与验证码、网络等错误，清理仅限对应账号代次。使用示例见[登录与补验](../site/cli/mcp.md#登录与补验)。
+候选登录只使用内存会话。身份核验通过后，在同一把凭据库锁内完成本机激活，再保存密码并发布可恢复状态。若登记被中断，重新打开时清理未生效的凭据和会话。退出先撤销恢复许可，再移除凭据和加密会话，清理中断时在下次打开继续。显式登录和自动恢复均区分密码被拒与验证码、网络等错误，清理仅限对应账号代次。使用示例见[登录与补验](../site/cli/mcp.md#登录与补验)。
 
 ### 客户端 Code Mode 示例
 

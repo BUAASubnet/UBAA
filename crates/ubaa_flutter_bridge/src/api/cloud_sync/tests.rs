@@ -1,12 +1,17 @@
 use super::*;
+use crate::api::mirrors::ValueDomain;
 use ubaa_core::facade::CloudSyncError;
 
 #[tokio::test]
 async fn 偏好删除保留版本且退出后禁止读写() {
     let root = ubaa_test_support::test_temp_dir("bridge_sync").unwrap();
-    let store = BridgeSyncStore::open(root.to_string_lossy().into_owned(), "a".repeat(32))
-        .await
-        .unwrap();
+    let store = BridgeSyncStore::open(
+        root.to_string_lossy().into_owned(),
+        "a".repeat(32),
+        vec![7; 32],
+    )
+    .await
+    .unwrap();
     let domain = BridgeSyncDomain::Preferences;
     store
         .set_kv(domain, "theme".into(), Some("1".into()), 10)
@@ -21,6 +26,53 @@ async fn 偏好删除保留版本且退出后禁止读写() {
         .await
         .unwrap();
     assert_eq!(store.domain_summary(domain).await.unwrap().pending_count, 1);
+
+    // 验证统一 ValueDomain KV、邮箱绑定代次与同步停用/重置接口。
+    store
+        .write_value(
+            ValueDomain::LocalOnly,
+            "local_flag".into(),
+            "\"ok\"".into(),
+            20,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .read_value(ValueDomain::LocalOnly, "local_flag".into())
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("\"ok\"")
+    );
+    assert_eq!(
+        store
+            .list_values(ValueDomain::LocalOnly)
+            .await
+            .unwrap()
+            .get("local_flag")
+            .map(String::as_str),
+        Some("\"ok\"")
+    );
+    store
+        .delete_value(ValueDomain::LocalOnly, "local_flag".into(), 21)
+        .await
+        .unwrap();
+    assert!(
+        store
+            .read_value(ValueDomain::LocalOnly, "local_flag".into())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let epoch0 = store.mail_binding_epoch().await.unwrap();
+    let epoch1 = store.increment_mail_binding_epoch().await.unwrap();
+    assert_eq!(epoch1, epoch0 + 1);
+    store.set_master_enabled(true).await.unwrap();
+    store.disable_sync().await.unwrap();
+    assert!(!store.master_enabled().await.unwrap());
+    store.reset_sync_metadata().await.unwrap();
+
     store.deactivate().await.unwrap();
     assert!(store.list_kv(domain).await.is_err());
     assert!(store.set_master_enabled(true).await.is_err());
@@ -57,14 +109,14 @@ async fn 拉取偏好向当前订阅交付摘要且旧账号不能继续同步()
     use ubaa_core::facade::{
         ConnectionMode, UbaaClient,
         testing::{
-            DualSessionSnapshot, FakeBhpanTransport, FileSessionStore, RouteSessionSnapshot,
+            EncryptedFileSessionStore, FakeBhpanTransport, RouteSessionSnapshot, RouteSessions,
             TestProbe,
         },
     };
     let root = ubaa_test_support::test_temp_dir("bridge_sync_events").unwrap();
-    let sessions = FileSessionStore::new(&root).unwrap();
+    let sessions = EncryptedFileSessionStore::fixture(&root).unwrap();
     sessions
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: 1000,
@@ -84,10 +136,14 @@ async fn 拉取偏好向当前订阅交付摘要且旧账号不能继续同步()
     .unwrap();
     let client = BridgeClient::from_core(core);
     client.bind_account_generation(1, true, None).unwrap();
-    let store = BridgeSyncStore::open(root.to_string_lossy().into_owned(), "a".repeat(32))
-        .await
-        .unwrap()
-        .bind_client(&client);
+    let store = BridgeSyncStore::open(
+        root.to_string_lossy().into_owned(),
+        "a".repeat(32),
+        vec![7; 32],
+    )
+    .await
+    .unwrap()
+    .bind_client(&client);
     let disabled = client
         .cloud_sync_preferences(&store, false, false, 5)
         .await

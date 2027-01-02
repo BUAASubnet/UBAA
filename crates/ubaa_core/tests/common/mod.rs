@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    ExpectedRequest, FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
-    StoredCookie,
+    EncryptedFileSessionStore, ExpectedRequest, HttpMethod, HttpRequest, HttpResponse,
+    HttpTransport, StoredCookie,
 };
 use ubaa_core::facade::{ConnectionMode, Result};
 #[derive(Clone)]
@@ -124,11 +124,11 @@ pub fn redirect_from(current: &str, location: &str) -> HttpResponse {
     }
 }
 
-pub fn session_store(root: &std::path::Path) -> FileSessionStore {
+pub fn session_store(root: &std::path::Path) -> EncryptedFileSessionStore {
     session_store_with(root, "fixture")
 }
 
-pub fn session_store_with(root: &std::path::Path, cookie_value: &str) -> FileSessionStore {
+pub fn session_store_with(root: &std::path::Path, cookie_value: &str) -> EncryptedFileSessionStore {
     session_store_for(root, ConnectionMode::Direct, cookie_value)
 }
 
@@ -136,10 +136,10 @@ pub fn session_store_for(
     root: &std::path::Path,
     mode: ConnectionMode,
     cookie_value: &str,
-) -> FileSessionStore {
-    let store = FileSessionStore::new(root).unwrap();
+) -> EncryptedFileSessionStore {
+    let store = EncryptedFileSessionStore::fixture(root).unwrap();
     store
-        .save_dual(&{
+        .save_routes(&{
             let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: vec![StoredCookie::fixture("SID", cookie_value)],
                 authenticated_at: 1,
@@ -147,10 +147,10 @@ pub fn session_store_for(
             };
             match mode {
                 ConnectionMode::Direct => {
-                    ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+                    ubaa_core::facade::testing::RouteSessions::new(Some(slot), None)
                 }
                 ConnectionMode::WebVpn => {
-                    ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+                    ubaa_core::facade::testing::RouteSessions::new(None, Some(slot))
                 }
             }
         })

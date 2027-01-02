@@ -3,8 +3,8 @@ use ubaa_core::facade::testing::FnTransport;
 
 use ubaa_core::facade::ConnectionMode;
 use ubaa_core::facade::testing::{
-    FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport, from_webvpn_url,
-    to_webvpn_url,
+    EncryptedFileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
+    from_webvpn_url, to_webvpn_url,
 };
 
 const RESPONSE: &str = r#"{"code":1,"data":{"area":{"name":"合成分区"},"date":{"list":[{"day":"2026-09-04","book_start":"00:00","book_end":"23:59","book_close":"23:59","times":[{"id":"first-slot","start":"08:00","end":"10:00"}]},{"day":"2026-09-05","book_start":"00:00","book_end":"23:59","book_close":"23:59","times":[{"id":"second-slot","start":"14:00","end":"16:00"}]}]}}}"#;
@@ -20,9 +20,9 @@ fn 图书馆日程两路线各一次原请求保留关联且旧详情形状不�
             "ubaa-libbook-schedule-{}-{mode:?}",
             std::process::id()
         ));
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         store
-            .save_dual(&{
+            .save_routes(&{
                 let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
                     cookies: vec![],
                     authenticated_at: 1_000,
@@ -30,10 +30,10 @@ fn 图书馆日程两路线各一次原请求保留关联且旧详情形状不�
                 };
                 match mode {
                     ConnectionMode::Direct => {
-                        ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+                        ubaa_core::facade::testing::RouteSessions::new(Some(slot), None)
                     }
                     ConnectionMode::WebVpn => {
-                        ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+                        ubaa_core::facade::testing::RouteSessions::new(None, Some(slot))
                     }
                 }
             })

@@ -31,8 +31,10 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
                     return AuthenticatedHost(
                       key: ValueKey(auth.sessionId),
                       controller: _session,
-                      stores: _stores,
-                      localStores: _localStores,
+                      gateway: _widgets,
+                      systemCalendarGateway: _calendar,
+                      notificationGateway: _notifications,
+                      preferenceValues: _preferences,
                       inputs: HostFeatureInputs(
                         media: widget.media,
                         agendaFileSaver: widget.agendaFileSaver,

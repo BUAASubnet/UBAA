@@ -1,6 +1,6 @@
 use super::{
     Binding, CacheError, CloudSyncError, FolderCursor, FolderLocation, ListedSyncObject, Result,
-    STATE_PATH, SyncStore, UbaaClient, remote,
+    STATE_PATH, UbaaClient, UserDb, remote,
 };
 use crate::sync::crypto::{self, CryptoError, KeyEnvelope, RootVaultKey};
 use std::collections::BTreeMap;
@@ -81,7 +81,7 @@ impl UbaaClient {
     }
     async fn publish_key(
         &self,
-        store: &SyncStore,
+        store: &UserDb,
         binding: &Binding,
         folder: &FolderCursor,
         e: &KeyEnvelope,
@@ -101,7 +101,7 @@ impl UbaaClient {
     }
     async fn new_vault(
         &self,
-        store: &SyncStore,
+        store: &UserDb,
         passphrase: &str,
         reset: bool,
     ) -> Result<RootVaultKey> {
@@ -131,7 +131,7 @@ impl UbaaClient {
     /// 云端已有保险库、口令无效或新建失败。
     pub async fn init_sync_vault(
         &self,
-        store: &SyncStore,
+        store: &UserDb,
         passphrase: &str,
         _now_ms: i64,
     ) -> Result<RootVaultKey> {
@@ -142,7 +142,7 @@ impl UbaaClient {
     /// 口令无效、账号变化或新建失败。
     pub async fn reset_sync_vault(
         &self,
-        store: &SyncStore,
+        store: &UserDb,
         new_passphrase: &str,
         _now_ms: i64,
     ) -> Result<RootVaultKey> {
@@ -152,7 +152,7 @@ impl UbaaClient {
     /// 未选择分叉、保险库缺失、口令错误或账号失效。
     pub async fn unlock_sync_vault(
         &self,
-        store: &SyncStore,
+        store: &UserDb,
         passphrase: &str,
         vault_id: Option<Uuid>,
     ) -> Result<RootVaultKey> {
@@ -184,7 +184,7 @@ impl UbaaClient {
     /// 本机密钥过期、版本冲突、口令无效或发布失败。
     pub async fn change_sync_passphrase(
         &self,
-        store: &SyncStore,
+        store: &UserDb,
         rvk: &RootVaultKey,
         new_passphrase: &str,
     ) -> Result<u64> {

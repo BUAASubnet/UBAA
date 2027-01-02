@@ -557,13 +557,25 @@ impl BridgeClient {
         &self,
         page: i32,
         limit: i32,
-    ) -> Result<(LibBookBookingsPage, BridgeReadMeta), BridgeError> {
+        mode: BridgeReadMode,
+    ) -> Result<Option<(LibBookBookingsPage, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self
+                .cached(
+                    CacheQuery::LibBookBookings { page, limit },
+                    |payload| match payload {
+                        CachePayload::LibBookBookings(data) => Some(data),
+                        _ => None,
+                    },
+                )
+                .await;
+        }
         let client = self.current_client()?;
-        BridgeReadMode::Auto
-            .read(&client, Some(RecoveryTarget::LibBook), || {
-                client.libbook_bookings(page, limit)
-            })
-            .await
+        mode.read(&client, Some(RecoveryTarget::LibBook), || {
+            client.libbook_bookings(page, limit)
+        })
+        .await
+        .map(Some)
     }
 
     pub async fn ygdk_records(
@@ -689,7 +701,12 @@ impl BridgeClient {
         mode: BridgeReadMode,
     ) -> Result<Option<(LibraryLoans, BridgeReadMeta)>, BridgeError> {
         if mode == BridgeReadMode::Cached {
-            return Ok(None);
+            return self
+                .cached(CacheQuery::LibraryLoans, |payload| match payload {
+                    CachePayload::LibraryLoans(data) => Some(data),
+                    _ => None,
+                })
+                .await;
         }
         let client = self.current_client()?;
         if let Some(route) = mode.pinned() {
@@ -714,7 +731,7 @@ impl BridgeClient {
         if mode == BridgeReadMode::Cached {
             return match campus {
                 CampusArea::Beijing => self.cached_orders(page, size).await,
-                CampusArea::Hangzhou => Ok(None),
+                CampusArea::Hangzhou => self.cached_hangzhou_orders(size).await,
             };
         }
         let client = self.current_client()?;
@@ -742,8 +759,10 @@ impl BridgeClient {
                 .await?
             }
             (CampusArea::Hangzhou, None) => {
-                mode.read(&client, None, || client.hangzhou_cgyy_orders(page, size))
-                    .await?
+                let (orders, meta) = mode
+                    .read(&client, None, || client.hangzhou_cgyy_orders(size))
+                    .await?;
+                (CgyyOrdersPage::hangzhou(orders, size, true), meta)
             }
         };
         meta.complete = data.complete;

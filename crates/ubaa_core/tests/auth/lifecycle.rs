@@ -1,5 +1,7 @@
+use ubaa_core::facade::testing::{
+    EncryptedFileSessionStore, HttpMethod, HttpRequest, HttpResponse,
+};
 use ubaa_core::facade::testing::{ExpectedRequest, FnTransport, MockTransport};
-use ubaa_core::facade::testing::{FileSessionStore, HttpMethod, HttpRequest, HttpResponse};
 use ubaa_core::facade::{
     ConnectionMode, DualLoginInput, ErrorCode, ErrorKind, LoginReadiness, Result, RouteLoginState,
     SecretValue, UbaaClient, UbaaError,
@@ -37,7 +39,7 @@ async fn prepared_existing_session_is_consumed_without_reentering_sso() {
     let client = UbaaClient::with_transports(
         direct_transport,
         webvpn_transport,
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
     )
     .unwrap();
 
@@ -86,7 +88,7 @@ async fn user_info_without_local_session_makes_zero_requests() {
         let client = ubaa_core::facade::UbaaClient::with_transports(
             http.clone(),
             http,
-            ubaa_core::facade::testing::FileSessionStore::new(&session_dir1).unwrap(),
+            ubaa_core::facade::testing::EncryptedFileSessionStore::fixture(&session_dir1).unwrap(),
         )
         .unwrap();
         ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
@@ -117,7 +119,7 @@ async fn prepared_login_cookies_do_not_authorize_user_requests() {
         let client = ubaa_core::facade::UbaaClient::with_transports(
             http,
             ubaa_core::facade::testing::MockTransport::new([]),
-            ubaa_core::facade::testing::FileSessionStore::new(&session_dir2).unwrap(),
+            ubaa_core::facade::testing::EncryptedFileSessionStore::fixture(&session_dir2).unwrap(),
         )
         .unwrap();
         ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
@@ -141,7 +143,7 @@ async fn prepared_login_cookies_do_not_authorize_user_requests() {
 }
 
 #[tokio::test]
-async fn persistence_error_after_status_clears_uncommitted_authentication() {
+async fn 会话路径异常时阻止认证且不发布登录状态() {
     let session_dir3 = ubaa_test_support::test_temp_dir("sessions").unwrap();
     let (transport, store) = basic_direct_transport(&session_dir3);
     let observer = transport.clone();
@@ -152,24 +154,24 @@ async fn persistence_error_after_status_clears_uncommitted_authentication() {
         ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
         client
     };
-    std::fs::create_dir(session_dir3.join("session.json")).unwrap();
+    std::fs::create_dir(session_dir3.join("session.enc")).unwrap();
     let persistence_error = client
         .login_required_route(ConnectionMode::Direct, login_input())
         .await
         .unwrap_err();
-    std::fs::remove_dir(session_dir3.join("session.json")).unwrap();
+    std::fs::remove_dir(session_dir3.join("session.enc")).unwrap();
     let profile_error = client.get_user_info().await.unwrap_err();
 
     assert_eq!(persistence_error.code, ErrorCode::InternalError);
-    assert_eq!(profile_error.error.code, ErrorCode::InternalError);
+    assert_eq!(profile_error.error.code, ErrorCode::AuthenticationRequired);
     assert!(
-        FileSessionStore::new(&session_dir3)
+        EncryptedFileSessionStore::fixture(&session_dir3)
             .unwrap()
-            .load_dual()
+            .routes()
             .unwrap()
             .is_none()
     );
-    assert_eq!(observer.requests().unwrap().len(), 4);
+    assert_eq!(observer.requests().unwrap().len(), 0);
 }
 
 #[tokio::test]
@@ -198,7 +200,7 @@ async fn invalid_status_clears_session_but_server_error_keeps_it() {
         .clone()
         .unwrap();
     assert_eq!(error.code, ErrorCode::AuthenticationRequired);
-    assert!(invalid_store.load_dual().unwrap().is_none());
+    assert!(invalid_store.routes().unwrap().is_none());
 
     let server_transport = MockTransport::with_sso_checks([ExpectedRequest::new(
         HttpMethod::Get,
@@ -223,7 +225,7 @@ async fn invalid_status_clears_session_but_server_error_keeps_it() {
         .clone()
         .unwrap();
     assert_eq!(error.code, ErrorCode::UpstreamUnavailable);
-    assert!(server_store.load_dual().unwrap().is_some());
+    assert!(server_store.routes().unwrap().is_some());
 }
 
 #[tokio::test]
@@ -259,7 +261,7 @@ async fn 未知验票正文保留会话并报告解析错误() {
             .unwrap();
 
         assert_eq!(error.code, ErrorCode::ParseError);
-        assert!(store.load_dual().unwrap().is_some());
+        assert!(store.routes().unwrap().is_some());
     }
 }
 
@@ -305,7 +307,7 @@ async fn uc资料失败保留主会话且显式退出始终清理本地状态() 
         };
         let error = client.get_user_info().await.unwrap_err();
         assert_eq!(error.error.code, ErrorCode::ParseError);
-        assert!(store.load_dual().unwrap().is_some());
+        assert!(store.routes().unwrap().is_some());
     }
 
     let session_dir8 = ubaa_test_support::test_temp_dir("sessions").unwrap();
@@ -322,7 +324,7 @@ async fn uc资料失败保留主会话且显式退出始终清理本地状态() 
         client
     };
     logout_client.logout().await.unwrap();
-    assert!(logout_store.load_dual().unwrap().is_none());
+    assert!(logout_store.routes().unwrap().is_none());
 }
 
 #[tokio::test]
@@ -342,7 +344,7 @@ async fn timeout_error_is_preserved_without_clearing_persisted_session() {
         .clone()
         .unwrap();
     assert_eq!(error.code, ErrorCode::Timeout);
-    assert!(store.load_dual().unwrap().is_some());
+    assert!(store.routes().unwrap().is_some());
 }
 
 fn timeout_transport(_request: HttpRequest) -> Result<HttpResponse> {

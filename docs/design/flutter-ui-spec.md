@@ -32,7 +32,7 @@
 
 ## 外观与设备偏好
 
-主题可选 system、light、dark，由 [ThemePreferenceStore](../../packages/ubaa_app/lib/src/platform/infrastructure/place_preferences.dart) 通过 PreferenceValues 保存设备偏好，外观模式使用 `flutter.ubaa.preferences.theme`。主题色使用 `flutter.ubaa.preferences.accent`，通过 `readAccent` 和 `writeAccent` 读取、保存。Host 在启动时恢复，读取失败或值无效时跟随系统；迟到的恢复结果不能覆盖本次新选择。主题不随退出或清除账号删除。普通偏好写失败不打断本次选择，因此无法保证失败后的下次启动仍恢复同一主题。账号凭据继续使用独立安全存储。
+主题可选 system、light、dark，由 [DevicePreferences](../../packages/ubaa_app/lib/src/platform/device_preferences.dart) 通过 `PreferenceValues` 保存设备偏好，外观模式使用 `flutter.ubaa.preferences.theme`。主题色可按账号保存，`readAccent` 和 `writeAccent` 通过 `flutter.ubaa.preferences.accent` 读写冷启动副本。Host 在启动时恢复，读取失败或值无效时跟随系统；迟到的恢复结果不能覆盖本次新选择。主题不随退出或清除账号删除。普通偏好写失败不打断本次选择，因此无法保证失败后的下次启动仍恢复同一主题。账号凭据继续使用独立安全存储。
 
 ## 照片与拍照
 

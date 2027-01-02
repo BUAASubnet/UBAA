@@ -1,6 +1,5 @@
 use super::{
-    CacheError, CacheResult, PREF, SyncDomain, SyncStore, Transaction, Uuid, device, entries,
-    params,
+    CacheError, CacheResult, PREF, SyncDomain, Transaction, UserDb, Uuid, device, entries, params,
 };
 use crate::sync::{KvSyncDocument, KvSyncValue, PreparedKvPublish, RemoteCursor, SyncVersion};
 use sha2::{Digest, Sha256};
@@ -33,7 +32,7 @@ fn pending(tx: &Transaction<'_>, domain: SyncDomain) -> CacheResult<Option<Pendi
         sha256: r.get(4)?,
     }))
 }
-impl SyncStore {
+impl UserDb {
     pub(crate) fn pending(&self, domain: SyncDomain) -> CacheResult<Option<Pending>> {
         self.access(true, false, |tx| pending(tx, domain))
     }
@@ -76,7 +75,7 @@ impl SyncStore {
                 id: Uuid::new_v4(),
                 versions: BTreeMap::new(),
             };
-            for item in entries::list(tx, domain)? {
+            for item in entries::list(self,tx, domain)? {
                 if item.key == "sync_theme_mode" || (!theme && item.key == "theme") {
                     continue;
                 }
@@ -167,7 +166,7 @@ impl SyncStore {
                 entries::save_cursor(tx, domain, &cursor)?;
                 tx.execute("UPDATE sync_domains SET last_synced_at=?2 WHERE domain=?1", params![domain.slug(), now_ms])?;
             }
-            let mut update = tx.prepare("UPDATE sync_kv_entries SET locally_modified=0 WHERE domain=?1 AND key=?2 AND updated_at=?3 AND device_id=?4 AND sequence=?5")?;
+            let mut update = tx.prepare("UPDATE account_values SET locally_modified=0 WHERE domain=?1 AND key=?2 AND observed_at=?3 AND device_id=?4 AND sequence=?5")?;
             for (key, v) in published_versions {
                 update.execute(params![domain.slug(), key, v.updated_at, v.device_id.to_string(), i64::try_from(v.sequence).map_err(|_| CacheError::Corrupt)?])?;
             }

@@ -9,11 +9,11 @@ use std::sync::{
 use std::time::Duration;
 use tokio::sync::Notify;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-    RouteSessionSnapshot,
+    EncryptedFileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
+    RouteSessionSnapshot, RouteSessions,
 };
 use ubaa_core::facade::{
-    AgendaContent, AgendaItem, AgendaKind, AgendaStore, AgendaTime, CacheInvalidation, CacheKey,
+    AccountKey, AgendaContent, AgendaItem, AgendaKind, AgendaStore, AgendaTime, CacheInvalidation,
     CacheLimits, CachePayload, CacheQuery, CacheScope, ConnectionMode, NetworkState,
     OfflineRepository, TodayClass, UbaaClient, UserProfile,
 };
@@ -21,9 +21,9 @@ use ubaa_core::facade::{
 fn fixture() -> ubaa_test_support::TestTempDir {
     let root =
         ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_client_lifecycle").unwrap();
-    FileSessionStore::new(root.join("core"))
+    EncryptedFileSessionStore::fixture(root.join("core"))
         .unwrap()
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: 1000,
@@ -94,7 +94,7 @@ fn seed_open_account_fixture(root: &std::path::Path, account_id: &str, raw_key: 
     let mut repo = OfflineRepository::open(
         root,
         account_id,
-        CacheKey::new(raw_key),
+        &AccountKey::from_bytes(raw_key),
         CacheLimits::default(),
     )
     .unwrap();
@@ -239,7 +239,7 @@ async fn activate_account_checks_identity_and_rejects_inactive_cache() {
     let mut external_repo = OfflineRepository::open(
         &root,
         &account_id,
-        CacheKey::new(raw_key),
+        &AccountKey::from_bytes(raw_key),
         CacheLimits::default(),
     )
     .unwrap();
@@ -372,7 +372,7 @@ async fn concurrent_event_starts_leave_one_pump_and_replay_pending_l0b_once() {
     let client = UbaaClient::with_routing(
         StubTransport,
         StubTransport,
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         None,
         CountingProbe::default(),
     )
@@ -466,10 +466,10 @@ impl HttpTransport for BlockingSpoc {
 
 fn blocking_spoc(root: &std::path::Path) -> (BridgeClient, Arc<Notify>) {
     let entered = Arc::new(Notify::new());
-    let store = FileSessionStore::new(root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(root).unwrap();
     let now = chrono::Utc::now().timestamp();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: now,
@@ -565,9 +565,13 @@ async fn 账号代次变化立即阻断已激活缓存并通知宿主() {
     let root = fixture();
     let account = "fedcba9876543210fedcba9876543210";
     let key = [0x55; 32];
-    let mut external =
-        OfflineRepository::open(&root, account, CacheKey::new(key), CacheLimits::default())
-            .unwrap();
+    let mut external = OfflineRepository::open(
+        &root,
+        account,
+        &AccountKey::from_bytes(key),
+        CacheLimits::default(),
+    )
+    .unwrap();
     external.deactivate().unwrap();
     drop(external);
     let bridge = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
@@ -648,7 +652,7 @@ async fn routing_controls_and_account_fence_isolation() {
     let core_client = UbaaClient::with_routing(
         StubTransport,
         StubTransport,
-        FileSessionStore::new(root.join("core")).unwrap(),
+        EncryptedFileSessionStore::fixture(root.join("core")).unwrap(),
         None,
         probe.clone(),
     )
@@ -684,7 +688,7 @@ async fn foreground_resume_control_respects_client_lifecycle() {
     let core_client = UbaaClient::with_routing(
         StubTransport,
         StubTransport,
-        FileSessionStore::new(root.join("core")).unwrap(),
+        EncryptedFileSessionStore::fixture(root.join("core")).unwrap(),
         None,
         probe.clone(),
     )
@@ -731,7 +735,7 @@ async fn 手动重试后再次发生相同冷却仍推送实时交互事件() {
         UbaaClient::with_routing(
             StubTransport,
             StubTransport,
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
             None,
             CountingProbe::default(),
         )
@@ -782,7 +786,7 @@ async fn 共享运行时关闭恢复许可时不向宿主取凭据() {
     let client = UbaaClient::with_routing(
         StubTransport,
         StubTransport,
-        FileSessionStore::new(root.join("empty")).unwrap(),
+        EncryptedFileSessionStore::fixture(root.join("empty")).unwrap(),
         None,
         CountingProbe::default(),
     )
@@ -814,5 +818,81 @@ async fn 共享运行时关闭恢复许可时不向宿主取凭据() {
     .await
     .unwrap();
     assert!(task.await.unwrap().is_err());
+    bridge.dispose().await.unwrap();
+}
+
+#[tokio::test]
+async fn 退出后重新激活保留设备偏好和首页日程() {
+    use ubaa_core::facade::{
+        CacheError, UserDb, ValueDomain,
+        testing::{PanicTransport, TestProbe},
+    };
+    let root = ubaa_test_support::test_temp_dir("bridge_relogin").unwrap();
+    let id = "a".repeat(32);
+    let raw = [7; 32];
+    seed_open_account_fixture(&root, &id, raw);
+    let user = UserDb::open(&root, &id, &AccountKey::from_bytes(raw)).unwrap();
+    let device = user.ibuaa_device_id().unwrap();
+    user.write_value(
+        ValueDomain::Preferences,
+        "campus_preference",
+        &serde_json::json!("hangzhou"),
+        1,
+    )
+    .unwrap();
+    let bridge = BridgeClient::from_core_at(
+        root.to_path_buf(),
+        UbaaClient::with_routing(
+            PanicTransport,
+            PanicTransport,
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
+            None,
+            TestProbe::Never,
+        )
+        .unwrap(),
+    );
+    bridge
+        .bind_account_generation(1, false, Some("student-1".into()))
+        .unwrap();
+    bridge
+        .activate_account(id.clone(), "student-1".into(), raw.to_vec())
+        .await
+        .unwrap();
+    bridge.logout().await.unwrap();
+    assert_eq!(user.ibuaa_device_id(), Err(CacheError::Inactive));
+    bridge
+        .bind_account_generation(3, false, Some("student-1".into()))
+        .unwrap();
+    let snapshot = bridge
+        .activate_account(id, "student-1".into(), raw.to_vec())
+        .await
+        .unwrap();
+    assert_eq!(user.ibuaa_device_id().unwrap(), device);
+    assert_eq!(snapshot.initial_prefs["campus_preference"], "\"hangzhou\"");
+    assert!(snapshot.home_todos.iter().any(|item| {
+        item.local
+            .as_ref()
+            .is_some_and(|l| l.content.title == "提交实验报告")
+    }));
+    bridge.dispose().await.unwrap();
+}
+
+#[tokio::test]
+async fn 解绑后关闭缓存撤销同步库克隆() {
+    use crate::api::cloud_sync::BridgeSyncStore;
+    let root = ubaa_test_support::test_temp_dir("bridge_close_clone").unwrap();
+    let (bridge, _) = BridgeClient::open_account(
+        root.to_string_lossy().into_owned(),
+        "a".repeat(32),
+        "fixture".into(),
+        vec![7; 32],
+    )
+    .unwrap();
+    let store = BridgeSyncStore::from_client(&bridge).unwrap();
+    let cache = bridge.local_cache().unwrap().unwrap();
+    bridge.current_client().unwrap().unbind_repository();
+    store.master_enabled().await.unwrap();
+    cache.close().unwrap();
+    assert!(store.master_enabled().await.is_err());
     bridge.dispose().await.unwrap();
 }

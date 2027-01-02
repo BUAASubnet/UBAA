@@ -297,8 +297,8 @@ fn clear_during_finalization_keeps_one_bodyless_attempt_and_rejects_late_confirm
     use std::sync::{Arc, Barrier};
     let root = root();
     let store = AgendaStore::open(&root, ACCOUNT).unwrap();
-    let db =
-        rusqlite::Connection::open(root.join("agenda").join(format!("{ACCOUNT}.sqlite"))).unwrap();
+    let db = rusqlite::Connection::open(root.join("accounts").join(ACCOUNT).join("user.sqlite"))
+        .unwrap();
     db.execute("UPDATE agenda_sync_meta SET next_publication=6", [])
         .unwrap();
     let x = event();
@@ -362,8 +362,8 @@ fn clear_during_finalization_keeps_one_bodyless_attempt_and_rejects_late_confirm
         matches!(blocked, Err(CacheError::Superseded)),
         "清除不能移除可能已发送的p7限制并允许更高发布"
     );
-    let db =
-        rusqlite::Connection::open(root.join("agenda").join(format!("{ACCOUNT}.sqlite"))).unwrap();
+    let db = rusqlite::Connection::open(root.join("accounts").join(ACCOUNT).join("user.sqlite"))
+        .unwrap();
     let retained: (i64, Option<Vec<u8>>) = db
         .query_row(
             "SELECT COUNT(*),document FROM agenda_sync_pending",

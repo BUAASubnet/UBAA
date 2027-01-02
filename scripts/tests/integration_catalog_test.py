@@ -151,6 +151,18 @@ class CatalogTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "执行方式或 CI"):
                 catalog.validate([entry], root)
 
+    def test_旋转巡检要求与原生驱动共用本轮标识(self):
+        path = "platform/orientation/rotation_test.dart"
+        environment = {"UBAA_FLUTTER_HOME": "/sdk"}
+        with patch.object(catalog, "load_environment", return_value=environment), \
+                patch.object(catalog.sys, "argv", [str(SCRIPT), "run", "--platform", "ios", "--suite", path, "--dry-run"]), \
+                redirect_stdout(io.StringIO()) as output:
+            with self.assertRaisesRegex(ValueError, "UBAA_ROTATION_RUN_ID"):
+                catalog.main()
+            environment["UBAA_ROTATION_RUN_ID"] = "synthetic-round"
+            catalog.main()
+            self.assertIn("--dart-define=UBAA_ROTATION_RUN_ID=synthetic-round", output.getvalue())
+
     def test_命令预览显示清单中的Dart_define(self):
         output = io.StringIO()
         environment = {

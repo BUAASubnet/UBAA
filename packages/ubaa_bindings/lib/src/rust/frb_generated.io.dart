@@ -652,6 +652,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAgendaItem dco_decode_box_autoadd_bridge_agenda_item(dynamic raw);
 
   @protected
+  BridgeAgendaNavigation dco_decode_box_autoadd_bridge_agenda_navigation(
+    dynamic raw,
+  );
+
+  @protected
   BridgeAgendaOccurrence dco_decode_box_autoadd_bridge_agenda_occurrence(
     dynamic raw,
   );
@@ -875,11 +880,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CacheError dco_decode_box_autoadd_cache_error(dynamic raw);
 
   @protected
-  CachedGradeScoreBaseline dco_decode_box_autoadd_cached_grade_score_baseline(
-    dynamic raw,
-  );
-
-  @protected
   CachedTodaySchedule dco_decode_box_autoadd_cached_today_schedule(dynamic raw);
 
   @protected
@@ -949,6 +949,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   GradeBaselineDegree dco_decode_box_autoadd_grade_baseline_degree(dynamic raw);
+
+  @protected
+  GradeData dco_decode_box_autoadd_grade_data(dynamic raw);
+
+  @protected
+  GradeOverview dco_decode_box_autoadd_grade_overview(dynamic raw);
+
+  @protected
+  GradeScoreBaseline dco_decode_box_autoadd_grade_score_baseline(dynamic raw);
+
+  @protected
+  GradeScoreNotice dco_decode_box_autoadd_grade_score_notice(dynamic raw);
 
   @protected
   GradeStatistics dco_decode_box_autoadd_grade_statistics(dynamic raw);
@@ -1081,6 +1093,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (JudgeAssignmentDetail, BridgeReadMeta)
   dco_decode_box_autoadd_record_judge_assignment_detail_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (LibBookBookingsPage, BridgeReadMeta)
+  dco_decode_box_autoadd_record_lib_book_bookings_page_bridge_read_meta(
     dynamic raw,
   );
 
@@ -1477,6 +1495,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeCacheUsage dco_decode_bridge_cache_usage(dynamic raw);
 
   @protected
+  BridgeCachedDormitoryMeter dco_decode_bridge_cached_dormitory_meter(
+    dynamic raw,
+  );
+
+  @protected
   BridgeCampusAmountMetric dco_decode_bridge_campus_amount_metric(dynamic raw);
 
   @protected
@@ -1639,6 +1662,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeLocalFileInput dco_decode_bridge_local_file_input(dynamic raw);
 
   @protected
+  BridgeLocalReminderItem dco_decode_bridge_local_reminder_item(dynamic raw);
+
+  @protected
   BridgeLoginOutcome dco_decode_bridge_login_outcome(dynamic raw);
 
   @protected
@@ -1664,6 +1690,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeReadOrigin dco_decode_bridge_read_origin(dynamic raw);
+
+  @protected
+  BridgeReminderTargetKind dco_decode_bridge_reminder_target_kind(dynamic raw);
 
   @protected
   BridgeRemoteVaultHead dco_decode_bridge_remote_vault_head(dynamic raw);
@@ -1792,12 +1821,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CacheError dco_decode_cache_error(dynamic raw);
 
   @protected
-  CachedGradeScoreBaseline dco_decode_cached_grade_score_baseline(dynamic raw);
-
-  @protected
-  CachedGradeScoreEntry dco_decode_cached_grade_score_entry(dynamic raw);
-
-  @protected
   CachedTodaySchedule dco_decode_cached_today_schedule(dynamic raw);
 
   @protected
@@ -1868,6 +1891,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CgyyVenueSite dco_decode_cgyy_venue_site(dynamic raw);
+
+  @protected
+  ChangedGradeScore dco_decode_changed_grade_score(dynamic raw);
 
   @protected
   ClassChapter dco_decode_class_chapter(dynamic raw);
@@ -2034,10 +2060,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GradeBaselineDegree dco_decode_grade_baseline_degree(dynamic raw);
 
   @protected
+  GradeComparison dco_decode_grade_comparison(dynamic raw);
+
+  @protected
   GradeData dco_decode_grade_data(dynamic raw);
 
   @protected
   GradeOverview dco_decode_grade_overview(dynamic raw);
+
+  @protected
+  GradeScoreBaseline dco_decode_grade_score_baseline(dynamic raw);
+
+  @protected
+  GradeScoreEntry dco_decode_grade_score_entry(dynamic raw);
+
+  @protected
+  GradeScoreNotice dco_decode_grade_score_notice(dynamic raw);
 
   @protected
   GradeStatistics dco_decode_grade_statistics(dynamic raw);
@@ -2274,6 +2312,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<BridgeCachedDormitoryMeter>
+  dco_decode_list_bridge_cached_dormitory_meter(dynamic raw);
+
+  @protected
   List<BridgeCaptchaAnswer> dco_decode_list_bridge_captcha_answer(dynamic raw);
 
   @protected
@@ -2327,6 +2369,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<BridgeLocalReminderItem> dco_decode_list_bridge_local_reminder_item(
+    dynamic raw,
+  );
+
+  @protected
   List<BridgePrintFile> dco_decode_list_bridge_print_file(dynamic raw);
 
   @protected
@@ -2365,11 +2412,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<BykcStatistic> dco_decode_list_bykc_statistic(dynamic raw);
 
   @protected
-  List<CachedGradeScoreEntry> dco_decode_list_cached_grade_score_entry(
-    dynamic raw,
-  );
-
-  @protected
   List<CgyyOrder> dco_decode_list_cgyy_order(dynamic raw);
 
   @protected
@@ -2398,6 +2440,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CgyyVenueSite> dco_decode_list_cgyy_venue_site(dynamic raw);
+
+  @protected
+  List<ChangedGradeScore> dco_decode_list_changed_grade_score(dynamic raw);
 
   @protected
   List<ClassChapter> dco_decode_list_class_chapter(dynamic raw);
@@ -2458,6 +2503,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Grade> dco_decode_list_grade(dynamic raw);
+
+  @protected
+  List<GradeComparison> dco_decode_list_grade_comparison(dynamic raw);
+
+  @protected
+  List<GradeScoreEntry> dco_decode_list_grade_score_entry(dynamic raw);
+
+  @protected
+  List<GradeScoreNotice> dco_decode_list_grade_score_notice(dynamic raw);
 
   @protected
   List<GradeStatistics> dco_decode_list_grade_statistics(dynamic raw);
@@ -2603,6 +2657,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SectionTime> dco_decode_list_section_time(dynamic raw);
+
+  @protected
+  List<SeededGradeBaseline> dco_decode_list_seeded_grade_baseline(dynamic raw);
 
   @protected
   List<SigninAttendanceRecord> dco_decode_list_signin_attendance_record(
@@ -2781,6 +2838,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAgendaItem? dco_decode_opt_box_autoadd_bridge_agenda_item(dynamic raw);
 
   @protected
+  BridgeAgendaNavigation? dco_decode_opt_box_autoadd_bridge_agenda_navigation(
+    dynamic raw,
+  );
+
+  @protected
   BridgeAgendaOccurrence? dco_decode_opt_box_autoadd_bridge_agenda_occurrence(
     dynamic raw,
   );
@@ -2956,10 +3018,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CacheError? dco_decode_opt_box_autoadd_cache_error(dynamic raw);
 
   @protected
-  CachedGradeScoreBaseline?
-  dco_decode_opt_box_autoadd_cached_grade_score_baseline(dynamic raw);
-
-  @protected
   CachedTodaySchedule? dco_decode_opt_box_autoadd_cached_today_schedule(
     dynamic raw,
   );
@@ -3019,6 +3077,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GradeBaselineDegree? dco_decode_opt_box_autoadd_grade_baseline_degree(
     dynamic raw,
   );
+
+  @protected
+  GradeScoreBaseline? dco_decode_opt_box_autoadd_grade_score_baseline(
+    dynamic raw,
+  );
+
+  @protected
+  GradeScoreNotice? dco_decode_opt_box_autoadd_grade_score_notice(dynamic raw);
 
   @protected
   GradeStatistics? dco_decode_opt_box_autoadd_grade_statistics(dynamic raw);
@@ -3118,6 +3184,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (JudgeAssignmentDetail, BridgeReadMeta)?
   dco_decode_opt_box_autoadd_record_judge_assignment_detail_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (LibBookBookingsPage, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_lib_book_bookings_page_bridge_read_meta(
     dynamic raw,
   );
 
@@ -3664,6 +3736,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecordingPoint dco_decode_recording_point(dynamic raw);
 
   @protected
+  ReminderChannel dco_decode_reminder_channel(dynamic raw);
+
+  @protected
+  ReminderSource dco_decode_reminder_source(dynamic raw);
+
+  @protected
   RepairAppointmentForm dco_decode_repair_appointment_form(dynamic raw);
 
   @protected
@@ -3740,6 +3818,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SectionTime dco_decode_section_time(dynamic raw);
+
+  @protected
+  SeededGradeBaseline dco_decode_seeded_grade_baseline(dynamic raw);
 
   @protected
   SigninActionResult dco_decode_signin_action_result(dynamic raw);
@@ -3865,6 +3946,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  ValueDomain dco_decode_value_domain(dynamic raw);
 
   @protected
   Week dco_decode_week(dynamic raw);
@@ -4444,6 +4528,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeAgendaNavigation sse_decode_box_autoadd_bridge_agenda_navigation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeAgendaOccurrence sse_decode_box_autoadd_bridge_agenda_occurrence(
     SseDeserializer deserializer,
   );
@@ -4731,11 +4820,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CacheError sse_decode_box_autoadd_cache_error(SseDeserializer deserializer);
 
   @protected
-  CachedGradeScoreBaseline sse_decode_box_autoadd_cached_grade_score_baseline(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   CachedTodaySchedule sse_decode_box_autoadd_cached_today_schedule(
     SseDeserializer deserializer,
   );
@@ -4823,6 +4907,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   GradeBaselineDegree sse_decode_box_autoadd_grade_baseline_degree(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GradeData sse_decode_box_autoadd_grade_data(SseDeserializer deserializer);
+
+  @protected
+  GradeOverview sse_decode_box_autoadd_grade_overview(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GradeScoreBaseline sse_decode_box_autoadd_grade_score_baseline(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GradeScoreNotice sse_decode_box_autoadd_grade_score_notice(
     SseDeserializer deserializer,
   );
 
@@ -4991,6 +5093,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (JudgeAssignmentDetail, BridgeReadMeta)
   sse_decode_box_autoadd_record_judge_assignment_detail_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (LibBookBookingsPage, BridgeReadMeta)
+  sse_decode_box_autoadd_record_lib_book_bookings_page_bridge_read_meta(
     SseDeserializer deserializer,
   );
 
@@ -5553,6 +5661,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeCacheUsage sse_decode_bridge_cache_usage(SseDeserializer deserializer);
 
   @protected
+  BridgeCachedDormitoryMeter sse_decode_bridge_cached_dormitory_meter(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeCampusAmountMetric sse_decode_bridge_campus_amount_metric(
     SseDeserializer deserializer,
   );
@@ -5765,6 +5878,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeLocalReminderItem sse_decode_bridge_local_reminder_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeLoginOutcome sse_decode_bridge_login_outcome(
     SseDeserializer deserializer,
   );
@@ -5798,6 +5916,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeReadOrigin sse_decode_bridge_read_origin(SseDeserializer deserializer);
+
+  @protected
+  BridgeReminderTargetKind sse_decode_bridge_reminder_target_kind(
+    SseDeserializer deserializer,
+  );
 
   @protected
   BridgeRemoteVaultHead sse_decode_bridge_remote_vault_head(
@@ -5966,16 +6089,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CacheError sse_decode_cache_error(SseDeserializer deserializer);
 
   @protected
-  CachedGradeScoreBaseline sse_decode_cached_grade_score_baseline(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  CachedGradeScoreEntry sse_decode_cached_grade_score_entry(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   CachedTodaySchedule sse_decode_cached_today_schedule(
     SseDeserializer deserializer,
   );
@@ -6066,6 +6179,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CgyyVenueSite sse_decode_cgyy_venue_site(SseDeserializer deserializer);
+
+  @protected
+  ChangedGradeScore sse_decode_changed_grade_score(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ClassChapter sse_decode_class_chapter(SseDeserializer deserializer);
@@ -6262,10 +6380,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  GradeComparison sse_decode_grade_comparison(SseDeserializer deserializer);
+
+  @protected
   GradeData sse_decode_grade_data(SseDeserializer deserializer);
 
   @protected
   GradeOverview sse_decode_grade_overview(SseDeserializer deserializer);
+
+  @protected
+  GradeScoreBaseline sse_decode_grade_score_baseline(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GradeScoreEntry sse_decode_grade_score_entry(SseDeserializer deserializer);
+
+  @protected
+  GradeScoreNotice sse_decode_grade_score_notice(SseDeserializer deserializer);
 
   @protected
   GradeStatistics sse_decode_grade_statistics(SseDeserializer deserializer);
@@ -6548,6 +6680,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<BridgeCachedDormitoryMeter>
+  sse_decode_list_bridge_cached_dormitory_meter(SseDeserializer deserializer);
+
+  @protected
   List<BridgeCaptchaAnswer> sse_decode_list_bridge_captcha_answer(
     SseDeserializer deserializer,
   );
@@ -6623,6 +6759,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<BridgeLocalReminderItem> sse_decode_list_bridge_local_reminder_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<BridgePrintFile> sse_decode_list_bridge_print_file(
     SseDeserializer deserializer,
   );
@@ -6673,11 +6814,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<CachedGradeScoreEntry> sse_decode_list_cached_grade_score_entry(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<CgyyOrder> sse_decode_list_cgyy_order(SseDeserializer deserializer);
 
   @protected
@@ -6712,6 +6848,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CgyyVenueSite> sse_decode_list_cgyy_venue_site(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ChangedGradeScore> sse_decode_list_changed_grade_score(
     SseDeserializer deserializer,
   );
 
@@ -6788,6 +6929,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Grade> sse_decode_list_grade(SseDeserializer deserializer);
+
+  @protected
+  List<GradeComparison> sse_decode_list_grade_comparison(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<GradeScoreEntry> sse_decode_list_grade_score_entry(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<GradeScoreNotice> sse_decode_list_grade_score_notice(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<GradeStatistics> sse_decode_list_grade_statistics(
@@ -6995,6 +7151,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SectionTime> sse_decode_list_section_time(SseDeserializer deserializer);
 
   @protected
+  List<SeededGradeBaseline> sse_decode_list_seeded_grade_baseline(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SigninAttendanceRecord> sse_decode_list_signin_attendance_record(
     SseDeserializer deserializer,
   );
@@ -7199,6 +7360,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAgendaItem? sse_decode_opt_box_autoadd_bridge_agenda_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAgendaNavigation? sse_decode_opt_box_autoadd_bridge_agenda_navigation(
     SseDeserializer deserializer,
   );
 
@@ -7426,12 +7592,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  CachedGradeScoreBaseline?
-  sse_decode_opt_box_autoadd_cached_grade_score_baseline(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   CachedTodaySchedule? sse_decode_opt_box_autoadd_cached_today_schedule(
     SseDeserializer deserializer,
   );
@@ -7501,6 +7661,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   GradeBaselineDegree? sse_decode_opt_box_autoadd_grade_baseline_degree(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GradeScoreBaseline? sse_decode_opt_box_autoadd_grade_score_baseline(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GradeScoreNotice? sse_decode_opt_box_autoadd_grade_score_notice(
     SseDeserializer deserializer,
   );
 
@@ -7624,6 +7794,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (JudgeAssignmentDetail, BridgeReadMeta)?
   sse_decode_opt_box_autoadd_record_judge_assignment_detail_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (LibBookBookingsPage, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_lib_book_bookings_page_bridge_read_meta(
     SseDeserializer deserializer,
   );
 
@@ -8324,6 +8500,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecordingPoint sse_decode_recording_point(SseDeserializer deserializer);
 
   @protected
+  ReminderChannel sse_decode_reminder_channel(SseDeserializer deserializer);
+
+  @protected
+  ReminderSource sse_decode_reminder_source(SseDeserializer deserializer);
+
+  @protected
   RepairAppointmentForm sse_decode_repair_appointment_form(
     SseDeserializer deserializer,
   );
@@ -8414,6 +8596,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SectionTime sse_decode_section_time(SseDeserializer deserializer);
+
+  @protected
+  SeededGradeBaseline sse_decode_seeded_grade_baseline(
+    SseDeserializer deserializer,
+  );
 
   @protected
   SigninActionResult sse_decode_signin_action_result(
@@ -8565,6 +8752,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
+
+  @protected
+  ValueDomain sse_decode_value_domain(SseDeserializer deserializer);
 
   @protected
   Week sse_decode_week(SseDeserializer deserializer);
@@ -9265,6 +9455,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_agenda_navigation(
+    BridgeAgendaNavigation self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_bridge_agenda_occurrence(
     BridgeAgendaOccurrence self,
     SseSerializer serializer,
@@ -9607,12 +9803,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_cached_grade_score_baseline(
-    CachedGradeScoreBaseline self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_cached_today_schedule(
     CachedTodaySchedule self,
     SseSerializer serializer,
@@ -9720,6 +9910,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_grade_baseline_degree(
     GradeBaselineDegree self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_grade_data(
+    GradeData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_grade_overview(
+    GradeOverview self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_grade_score_baseline(
+    GradeScoreBaseline self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_grade_score_notice(
+    GradeScoreNotice self,
     SseSerializer serializer,
   );
 
@@ -9917,6 +10131,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_record_judge_assignment_detail_bridge_read_meta(
     (JudgeAssignmentDetail, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_lib_book_bookings_page_bridge_read_meta(
+    (LibBookBookingsPage, BridgeReadMeta) self,
     SseSerializer serializer,
   );
 
@@ -10621,6 +10841,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_cached_dormitory_meter(
+    BridgeCachedDormitoryMeter self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_campus_amount_metric(
     BridgeCampusAmountMetric self,
     SseSerializer serializer,
@@ -10897,6 +11123,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_local_reminder_item(
+    BridgeLocalReminderItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_login_outcome(
     BridgeLoginOutcome self,
     SseSerializer serializer,
@@ -10947,6 +11179,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_read_origin(
     BridgeReadOrigin self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_reminder_target_kind(
+    BridgeReminderTargetKind self,
     SseSerializer serializer,
   );
 
@@ -11179,18 +11417,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_cache_error(CacheError self, SseSerializer serializer);
 
   @protected
-  void sse_encode_cached_grade_score_baseline(
-    CachedGradeScoreBaseline self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_cached_grade_score_entry(
-    CachedGradeScoreEntry self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_cached_today_schedule(
     CachedTodaySchedule self,
     SseSerializer serializer,
@@ -11309,6 +11535,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_cgyy_venue_site(CgyyVenueSite self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_changed_grade_score(
+    ChangedGradeScore self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_class_chapter(ClassChapter self, SseSerializer serializer);
@@ -11551,10 +11783,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_grade_comparison(
+    GradeComparison self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_grade_data(GradeData self, SseSerializer serializer);
 
   @protected
   void sse_encode_grade_overview(GradeOverview self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_grade_score_baseline(
+    GradeScoreBaseline self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_grade_score_entry(
+    GradeScoreEntry self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_grade_score_notice(
+    GradeScoreNotice self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_grade_statistics(
@@ -11914,6 +12170,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_bridge_cached_dormitory_meter(
+    List<BridgeCachedDormitoryMeter> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_bridge_captcha_answer(
     List<BridgeCaptchaAnswer> self,
     SseSerializer serializer,
@@ -12004,6 +12266,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_bridge_local_reminder_item(
+    List<BridgeLocalReminderItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_bridge_print_file(
     List<BridgePrintFile> self,
     SseSerializer serializer,
@@ -12064,12 +12332,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_cached_grade_score_entry(
-    List<CachedGradeScoreEntry> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_cgyy_order(
     List<CgyyOrder> self,
     SseSerializer serializer,
@@ -12114,6 +12376,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_cgyy_venue_site(
     List<CgyyVenueSite> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_changed_grade_score(
+    List<ChangedGradeScore> self,
     SseSerializer serializer,
   );
 
@@ -12212,6 +12480,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_grade(List<Grade> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_grade_comparison(
+    List<GradeComparison> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_grade_score_entry(
+    List<GradeScoreEntry> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_grade_score_notice(
+    List<GradeScoreNotice> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_grade_statistics(
@@ -12493,6 +12779,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_seeded_grade_baseline(
+    List<SeededGradeBaseline> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_signin_attendance_record(
     List<SigninAttendanceRecord> self,
     SseSerializer serializer,
@@ -12768,6 +13060,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_agenda_navigation(
+    BridgeAgendaNavigation? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_agenda_occurrence(
     BridgeAgendaOccurrence? self,
     SseSerializer serializer,
@@ -13020,12 +13318,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_cached_grade_score_baseline(
-    CachedGradeScoreBaseline? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_cached_today_schedule(
     CachedTodaySchedule? self,
     SseSerializer serializer,
@@ -13109,6 +13401,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_grade_baseline_degree(
     GradeBaselineDegree? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_grade_score_baseline(
+    GradeScoreBaseline? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_grade_score_notice(
+    GradeScoreNotice? self,
     SseSerializer serializer,
   );
 
@@ -13247,6 +13551,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_opt_box_autoadd_record_judge_assignment_detail_bridge_read_meta(
     (JudgeAssignmentDetail, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_opt_box_autoadd_record_lib_book_bookings_page_bridge_read_meta(
+    (LibBookBookingsPage, BridgeReadMeta)? self,
     SseSerializer serializer,
   );
 
@@ -14002,6 +14313,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_reminder_channel(
+    ReminderChannel self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_reminder_source(
+    ReminderSource self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_repair_appointment_form(
     RepairAppointmentForm self,
     SseSerializer serializer,
@@ -14117,6 +14440,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_section_time(SectionTime self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_seeded_grade_baseline(
+    SeededGradeBaseline self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_signin_action_result(
@@ -14297,6 +14626,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_value_domain(ValueDomain self, SseSerializer serializer);
 
   @protected
   void sse_encode_week(Week self, SseSerializer serializer);

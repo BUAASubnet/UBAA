@@ -1,5 +1,6 @@
 //! 使用 imap-proto 解析响应，避免在 TRACE 中输出登录命令和响应原文。
 mod read;
+pub(crate) use read::IncrementalPoll;
 
 use super::{MAX_BYTES, TIMEOUT, invalid, network};
 use crate::domain::mail::{
@@ -11,6 +12,32 @@ use crate::facade::mail::MailAccess;
 use imap_proto::{MailboxDatum, NameAttribute, Response, ResponseCode, Status, StatusAttribute};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use zeroize::Zeroizing;
+
+async fn controlled<T>(
+    access: &MailAccess<'_>,
+    work: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    use crate::facade::operation_control;
+    operation_control::check()?;
+    access.check_current()?;
+    let operation = operation_control::current();
+    let stopped = async {
+        if let Some(control) = operation {
+            control.stopped().await
+        } else {
+            std::future::pending().await
+        }
+    };
+    tokio::select! {
+        biased;
+        error=stopped=>Err(error),
+        error=access.cancelled()=>Err(error),
+        result=tokio::time::timeout(TIMEOUT,work)=>{
+            operation_control::check()?;
+            result.map_err(|_|network())?
+        }
+    }
+}
 
 pub(crate) struct Imap<'a, T> {
     access: &'a MailAccess<'a>,
@@ -86,14 +113,12 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin + Send> Imap<'a, T> {
         access.gate().await?;
         let mut session = Self {
             access,
-            stream: connect.await?,
+            stream: controlled(access, connect).await?,
             buffer: Vec::new(),
             sequence: 0,
         };
         if !matches!(
-            tokio::time::timeout(TIMEOUT, session.read_response())
-                .await
-                .map_err(|_| network())??,
+            controlled(access, session.read_response()).await?,
             Response::Data {
                 status: Status::Ok,
                 ..
@@ -110,6 +135,7 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin + Send> Imap<'a, T> {
 
     async fn read_response(&mut self) -> Result<Response<'static>> {
         loop {
+            crate::facade::operation_control::check()?;
             if !self.buffer.is_empty() {
                 match Response::parse(&self.buffer) {
                     Ok((rest, response)) => {
@@ -145,10 +171,9 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin + Send> Imap<'a, T> {
         literal: Option<&[u8]>,
         login_email: Option<&str>,
     ) -> Result<Vec<Response<'static>>> {
-        self.access.check_current()?;
         self.sequence += 1;
         let tag = format!("M{}", self.sequence);
-        tokio::time::timeout(TIMEOUT, async {
+        controlled(self.access, async {
             self.stream
                 .write_all(tag.as_bytes())
                 .await
@@ -198,6 +223,7 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin + Send> Imap<'a, T> {
                     } => return Err(network()),
                     Response::Continue(_) => {
                         let bytes = pending.take().ok_or_else(invalid)?;
+                        crate::facade::operation_control::check()?;
                         self.access.check_current()?;
                         self.stream.write_all(bytes).await.map_err(|_| network())?;
                         self.end_line().await?;
@@ -207,7 +233,6 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin + Send> Imap<'a, T> {
             }
         })
         .await
-        .map_err(|_| network())?
     }
 
     async fn end_line(&mut self) -> Result<()> {

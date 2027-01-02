@@ -140,14 +140,14 @@ impl Case {
     ) -> Self {
         let root =
             ubaa_test_support::test_temp_dir("ubaa_core_facade_campus_network_required").unwrap();
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         let slot = RouteSessionSnapshot {
             cookies: vec![],
             authenticated_at: 1000,
             last_activity: 1000,
         };
         store
-            .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+            .save_routes(&RouteSessions::new(Some(slot.clone()), Some(slot)))
             .unwrap();
         let visits = Visits::default();
         let transport = |mode, blocked| Transport {
@@ -443,9 +443,9 @@ async fn 固定路线读与云盘登录的提示不可重试() {
         visits: Visits::default(),
     };
     let route_root = case.root.join("route-client");
-    let store = FileSessionStore::new(&route_root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&route_root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1000,

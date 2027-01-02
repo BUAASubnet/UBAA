@@ -10,12 +10,9 @@ import '../support/host_harness.dart';
 
 void main() {
   testWidgets('拒绝启动同意后保留凭据且不自动登录', (tester) async {
-    final vault = MemoryCredentialVault(
-      initial: const Credential(
-        username: 'fixture-user',
-        password: 'fixture-password',
-        autoLogin: true,
-      ),
+    final accounts = MemoryLocalAccountStore(
+      initialAccount: const LocalAccount(id: 'demo', username: 'fixture-user'),
+      password: 'fixture-password',
     );
     var loginCount = 0;
     final client = FakeBridgeSessionClient()
@@ -31,8 +28,7 @@ void main() {
     await tester.pumpWidget(
       buildTestHost(
         backend: adapter,
-        credentialVault: vault,
-        localAccountStore: MemoryLocalAccountStore(),
+        localAccountStore: accounts,
         preferenceValues: MemoryPreferenceValues(),
       ),
     );
@@ -45,7 +41,7 @@ void main() {
 
     expect(loginCount, 0);
     expect(find.byType(UbaaLoginView), findsOneWidget);
-    expect(vault.hasValue, isTrue);
+    expect(await accounts.schoolPassword('demo'), 'fixture-password');
   });
 
   testWidgets('旧版本重新询问，接受后继续恢复会话并在重启时复用记录', (tester) async {

@@ -9,7 +9,7 @@ void main() {
   test('OHOS 入口按固定顺序委托共享宿主', () async {
     final events = <String>[];
     final capabilities = PlatformCapabilities(
-      credentialVault: MemoryCredentialVault(),
+      accountStore: LocalAccountStore.ephemeral(),
       photoPicker: MemoryPhotoPicker(),
       permissionGateway: MemoryPermissionGateway(),
       locationProvider: const UnavailableLocationProvider(),
@@ -51,7 +51,7 @@ void main() {
       'runApp',
     ]);
     final host = launchedApp! as UbaaOhosApp;
-    expect(host.credentialVault, same(capabilities.credentialVault));
+    expect(host.localAccountStore, same(capabilities.accountStore));
     expect(host.media.photoPicker, same(capabilities.photoPicker));
     expect(host.media.permissionGateway, same(capabilities.permissionGateway));
     expect(host.media.locationProvider, same(capabilities.locationProvider));

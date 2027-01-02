@@ -2,7 +2,7 @@ use super::{auth, wire};
 use crate::domain::{ConnectionMode, SecretValue};
 use crate::facade::testing::{FakeBhpanTransport, HttpMethod, HttpResponse, bhpan::Step};
 use crate::runtime::ClientRuntime;
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 impl FakeBhpanTransport {
     fn redirect(
         &self,
@@ -37,7 +37,7 @@ fn runtime(n: FakeBhpanTransport) -> (ClientRuntime, ubaa_test_support::TestTemp
     let runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         n,
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
     )
     .unwrap();
     (runtime, root)

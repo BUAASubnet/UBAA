@@ -190,8 +190,8 @@ async fn 自动路线重新认证且登出后不复用旧会话() {
     }
     let (initial, script, root) = setup(false, steps);
     drop(initial);
-    let store = FileSessionStore::new(&root).unwrap();
-    let seeded = store.load_dual().unwrap().unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
+    let seeded = store.routes().unwrap().unwrap();
     let client = UbaaClient::with_routing(
         script.clone(),
         script.clone(),
@@ -236,7 +236,7 @@ async fn 自动路线重新认证且登出后不复用旧会话() {
             .code,
         ErrorCode::AuthenticationRequired
     );
-    store.save_dual(&seeded).unwrap();
+    store.save_routes(&seeded).unwrap();
     let next = UbaaClient::with_routing(
         script.clone(),
         script.clone(),
@@ -313,12 +313,12 @@ async fn 认证失效只重试原读取一次并按主会话核验结果收尾()
             }
             assert!(script.0.lock().unwrap().is_empty());
             if !vpn && uc == 200 {
-                let stored = FileSessionStore::new(&root)
+                let stored = EncryptedFileSessionStore::fixture(&root)
                     .unwrap()
-                    .load_dual()
+                    .routes()
                     .unwrap()
                     .unwrap();
-                let cookies = stored.sessions.direct.unwrap().cookies;
+                let cookies = stored.direct.unwrap().cookies;
                 assert!(
                     !cookies
                         .iter()

@@ -23,15 +23,25 @@ impl UbaaClient {
     /// 绑定离线缓存仓库，用于同步 `BootstrapSnapshot`、`mutation_seq` 与自驱扫描器写回。
     ///
     /// # Errors
-    /// 保留结果类型以兼容调用方；当前绑定不会失败。
+    /// 账号已退出、缓存已关闭或设备标识无法保存。
     pub fn bind_offline_cache(&self, cache: &OfflineCache) -> CacheResult<()> {
+        if self.direct_state.runtime_mode == crate::facade::RuntimeMode::BackgroundIsolated {
+            return Err(crate::cache::CacheError::Inactive);
+        }
         if let Some(guard) = &cache.guard {
             self.bind_account_fence_with_diagnostics(
                 Some(guard.clone()),
                 Some(cache.expected_identity.to_string()),
             );
         }
+        let user = cache.user_db()?;
+        let epoch = user.mail_binding_epoch()?;
+        self.auth_tree
+            .ibuaa
+            .bind_user(user, &cache.expected_identity)?;
+        let mut mail = self.mail_state();
         cache.attach_to_repository(&self.repository);
+        mail.mail_binding_epoch = epoch;
         Ok(())
     }
 
@@ -48,6 +58,7 @@ impl UbaaClient {
 
     /// 解绑并清除内存仓储（退出/切号时使用）。
     pub fn unbind_repository(&self) {
+        self.auth_tree.ibuaa.unbind_user();
         self.repository.unbind_sqlite();
     }
 
@@ -137,15 +148,15 @@ impl UbaaClient {
     /// 未绑定仓储、账号已退出或读取损坏时返回稳定缓存错误。
     pub fn load_bootstrap_snapshot(
         &self,
-        agenda_db_path: Option<&Path>,
+        config_dir: Option<&Path>,
         term_override: Option<&str>,
     ) -> CacheResult<BootstrapSnapshot> {
         let now = crate::time::shanghai_now(SystemTime::now());
         self.repository
-            .load_bootstrap_snapshot(agenda_db_path, now, term_override)
+            .load_bootstrap_snapshot(config_dir, now, term_override)
     }
 
-    /// 供测试核对缓存写入和失效操作是否推进 `control.mutation_seq`。
+    /// 供测试核对缓存写入和失效操作是否推进 `meta.mutation_seq`。
     ///
     /// # Errors
     /// 未绑定仓储或账号已退出时返回稳定缓存错误。
@@ -162,7 +173,7 @@ impl UbaaClient {
         self.repository.with_sqlite(OfflineRepository::usage)
     }
 
-    /// 清理可淘汰业务缓存及纯内存临时缓冲，永久保留 `user_state`。
+    /// 清理可淘汰业务缓存及纯内存临时缓冲，永久保留 `account_values`。
     ///
     /// # Errors
     /// 未绑定仓储、账号已退出或存储失败时返回稳定缓存错误。
@@ -200,12 +211,7 @@ impl UbaaClient {
         self.repository.with_sqlite(|repo| {
             let direct = repo.read(&scope, now_secs)?;
             let imported = repo.read_imported_schedule(scope.route, scope.query, now_secs)?;
-            Ok(match (direct, imported) {
-                (Some(a), Some(b)) => Some(if b.revision > a.revision { b } else { a }),
-                (Some(a), None) => Some(a),
-                (None, Some(b)) => Some(b),
-                (None, None) => None,
-            })
+            Ok(crate::cache::newest_schedule(direct, imported))
         })
     }
 
@@ -355,6 +361,15 @@ impl UbaaClient {
         self.finish_routed(resolution, outcome)
     }
 
+    pub(crate) async fn scan_judge_list_only(&self) -> RoutedResult<JudgeScanOutcome> {
+        let target = Operation::Feature(crate::domain::ReadonlyFeature::Judge);
+        let resolution = self.resolve_operation(target).await?;
+        self.read_routed(resolution, |mut rt| async move {
+            crate::repository::scanners::judge::run_judge_list_only(&mut rt, &self.auth_tree).await
+        })
+        .await
+    }
+
     /// 启动自驱希冀（Judge）扫描（跨课程 L2 串行 + 课内 `buffer_unordered(4)` 无 3xx 自动跳转）。
     ///
     /// # Errors
@@ -419,7 +434,7 @@ impl UbaaClient {
         self.finish_routed(resolution, outcome)
     }
 
-    /// 启动 20 周课表导入自驱扫描，导入至不可淘汰 `user_state`。
+    /// 启动 20 周课表导入自驱扫描，导入至不可淘汰 `account_values`。
     ///
     /// # Errors
     /// 路线解析、认证或课表导入失败时返回安全路由错误。
@@ -444,7 +459,7 @@ impl UbaaClient {
         } else {
             None
         };
-        let now_secs = chrono::Utc::now().timestamp();
+
         let (resolution, outcome) =
             crate::facade::routing::read_with_fallback!(self, resolution, {
                 let mut rt = self.open_call(
@@ -461,7 +476,6 @@ impl UbaaClient {
                     &self.repository,
                     fence.as_ref(),
                     term,
-                    now_secs,
                 )
                 .await
             });

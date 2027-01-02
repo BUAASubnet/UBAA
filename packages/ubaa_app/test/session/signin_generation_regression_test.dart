@@ -44,43 +44,41 @@ final class _Client extends FakeBridgeSessionClient {
   }
 }
 
-final class _Vault extends MemoryCredentialVault {
-  _Vault(this.client)
-    : super(
-        initial: const Credential(
-          username: 'fixture-user',
-          password: 'fixture-before',
-          autoLogin: true,
-        ),
-      );
+final class _Vault extends MemorySecureStorageTransport {
+  _Vault(this.client);
   final _Client client;
   int reads = 0;
-
   @override
-  Future<Credential?> read() async {
-    reads++;
-    final saved = await super.read();
-    if (client.stage == _Stage.credential) await client.waiting.pause();
+  Future<String?> read(String key) async {
+    final saved = await super.read(key);
+    if (key.contains('school_cred.')) {
+      reads++;
+      if (client.stage == _Stage.credential) await client.waiting.pause();
+    }
     return saved;
   }
 }
 
 void main() {
-  test('外部同号重登后拒绝旧作用域发起首次扫码准备', () async {
-    final accounts = await savedAccounts() as LocalAccountStateStore;
+  test('同号重登后拒绝旧作用域发起首次扫码准备', () async {
     final client = _Client(_Stage.first);
     final vault = _Vault(client);
+    final accounts = MemoryLocalAccountStore(
+      transport: vault,
+      initialAccount: const LocalAccount(
+        id: 'fixture-id',
+        username: 'fixture-user',
+      ),
+      password: 'fixture-before',
+    );
     final session = AppSession(
       configDir: '/fixture',
       bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
       localAccountStore: accounts,
-      credentialVault: vault,
     );
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
-    await LocalAccountStateStore(
-      accounts.materials,
-    ).retain('fixture-user', retainSession: true);
+    await accounts.activate('fixture-user', 'updated');
     client.waiting.release();
     await expectLater(
       session.prepareSigninScan(),
@@ -96,20 +94,26 @@ void main() {
   });
 
   for (final stage in _Stage.values) {
-    for (final change in ['未变化', '外部同号重登', '原地重认证']) {
+    for (final change in ['未变化', '同号重登', '原地重认证']) {
       test('扫码准备 ${stage.name} 等待期间$change，不跨代取钥、恢复、补跑或交付', () async {
-        final accounts = await savedAccounts() as LocalAccountStateStore;
         final client = _Client(stage);
         final vault = _Vault(client);
+        final accounts = MemoryLocalAccountStore(
+          transport: vault,
+          initialAccount: const LocalAccount(
+            id: 'fixture-id',
+            username: 'fixture-user',
+          ),
+          password: 'fixture-before',
+        );
         final session = AppSession(
           configDir: '/fixture',
           bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
           localAccountStore: accounts,
-          credentialVault: vault,
         );
         addTearDown(session.dispose);
         await session.bootstrap(triggerStartupRevalidation: false);
-        final before = (await accounts.read())!.generation;
+        final before = accounts.sessionEpoch;
         final scan = session.prepareSigninScan();
         await client.waiting.reached;
         if (change == '原地重认证') {
@@ -117,17 +121,13 @@ void main() {
             const LoginInput(
               username: 'fixture-user',
               password: 'fixture-after',
-              rememberPassword: true,
-              autoLogin: true,
             ),
           );
-        } else if (change == '外部同号重登') {
-          await LocalAccountStateStore(
-            accounts.materials,
-          ).retain('fixture-user', retainSession: true);
+        } else if (change == '同号重登') {
+          await accounts.activate('fixture-user', 'updated');
         }
         final changed = change != '未变化';
-        expect((await accounts.read())!.generation, before + (changed ? 1 : 0));
+        expect(accounts.sessionEpoch, before + (change == '同号重登' ? 1 : 0));
         client.waiting.release();
         if (changed) {
           await expectLater(

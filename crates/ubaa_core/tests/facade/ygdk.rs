@@ -4,9 +4,9 @@ use super::*;
 fn ygdk_submit_expected_route_mismatch_is_rejected_before_http() {
     let root = test_root("ygdk-submit-expected-route-mismatch");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -63,7 +63,7 @@ fn ygdk_invalid_input_is_rejected_before_auto_probe_or_http() {
     let client = UbaaClient::with_routing(
         CountingTransport(http_calls.clone()),
         CountingTransport(http_calls.clone()),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         None,
         CountingProbe(probe_calls.clone()),
     )

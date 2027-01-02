@@ -1009,58 +1009,6 @@ enum CacheError {
   capacity,
 }
 
-class CachedGradeScoreBaseline {
-  final String termCode;
-  final String termName;
-  final List<CachedGradeScoreEntry> scores;
-
-  const CachedGradeScoreBaseline({
-    required this.termCode,
-    required this.termName,
-    required this.scores,
-  });
-
-  @override
-  int get hashCode => termCode.hashCode ^ termName.hashCode ^ scores.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is CachedGradeScoreBaseline &&
-          runtimeType == other.runtimeType &&
-          termCode == other.termCode &&
-          termName == other.termName &&
-          scores == other.scores;
-}
-
-class CachedGradeScoreEntry {
-  final String key;
-  final String? courseName;
-  final String? courseCode;
-  final String? score;
-
-  const CachedGradeScoreEntry({
-    required this.key,
-    this.courseName,
-    this.courseCode,
-    this.score,
-  });
-
-  @override
-  int get hashCode =>
-      key.hashCode ^ courseName.hashCode ^ courseCode.hashCode ^ score.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is CachedGradeScoreEntry &&
-          runtimeType == other.runtimeType &&
-          key == other.key &&
-          courseName == other.courseName &&
-          courseCode == other.courseCode &&
-          score == other.score;
-}
-
 class CachedTodaySchedule {
   final List<TodayClass> classes;
   final String date;
@@ -1734,6 +1682,31 @@ class CgyyVenueSite {
           siteTelephone == other.siteTelephone &&
           openStartDate == other.openStartDate &&
           openEndDate == other.openEndDate;
+}
+
+class ChangedGradeScore {
+  final String courseName;
+  final String? oldScore;
+  final String? newScore;
+
+  const ChangedGradeScore({
+    required this.courseName,
+    this.oldScore,
+    this.newScore,
+  });
+
+  @override
+  int get hashCode =>
+      courseName.hashCode ^ oldScore.hashCode ^ newScore.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ChangedGradeScore &&
+          runtimeType == other.runtimeType &&
+          courseName == other.courseName &&
+          oldScore == other.oldScore &&
+          newScore == other.newScore;
 }
 
 class ClassChapter {
@@ -3007,6 +2980,24 @@ class Grade {
 
 enum GradeBaselineDegree { undergraduate, graduate }
 
+class GradeComparison {
+  final GradeScoreBaseline baseline;
+  final GradeScoreNotice? notice;
+
+  const GradeComparison({required this.baseline, this.notice});
+
+  @override
+  int get hashCode => baseline.hashCode ^ notice.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GradeComparison &&
+          runtimeType == other.runtimeType &&
+          baseline == other.baseline &&
+          notice == other.notice;
+}
+
 class GradeData {
   final GradeStatistics? statistics;
   final UndergraduateGradeStatistics? undergraduateStatistics;
@@ -3067,6 +3058,86 @@ class GradeOverview {
           grades == other.grades &&
           statistics == other.statistics &&
           terms == other.terms;
+}
+
+class GradeScoreBaseline {
+  final String termCode;
+  final String termName;
+  final List<GradeScoreEntry> scores;
+
+  const GradeScoreBaseline({
+    required this.termCode,
+    required this.termName,
+    required this.scores,
+  });
+
+  @override
+  int get hashCode => termCode.hashCode ^ termName.hashCode ^ scores.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GradeScoreBaseline &&
+          runtimeType == other.runtimeType &&
+          termCode == other.termCode &&
+          termName == other.termName &&
+          scores == other.scores;
+}
+
+class GradeScoreEntry {
+  final String key;
+  final String? courseName;
+  final String? courseCode;
+  final String? score;
+
+  const GradeScoreEntry({
+    required this.key,
+    this.courseName,
+    this.courseCode,
+    this.score,
+  });
+
+  @override
+  int get hashCode =>
+      key.hashCode ^ courseName.hashCode ^ courseCode.hashCode ^ score.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GradeScoreEntry &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          courseName == other.courseName &&
+          courseCode == other.courseCode &&
+          score == other.score;
+}
+
+class GradeScoreNotice {
+  final String termCode;
+  final String termName;
+  final ConnectionMode route;
+  final List<ChangedGradeScore> changes;
+
+  const GradeScoreNotice({
+    required this.termCode,
+    required this.termName,
+    required this.route,
+    required this.changes,
+  });
+
+  @override
+  int get hashCode =>
+      termCode.hashCode ^ termName.hashCode ^ route.hashCode ^ changes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GradeScoreNotice &&
+          runtimeType == other.runtimeType &&
+          termCode == other.termCode &&
+          termName == other.termName &&
+          route == other.route &&
+          changes == other.changes;
 }
 
 class GradeStatistics {
@@ -5325,6 +5396,22 @@ class RecordingPoint {
           seconds == other.seconds;
 }
 
+enum ReminderChannel { scheduleExam, agendaDdl }
+
+enum ReminderSource {
+  schedule,
+  exam,
+  custom,
+  spoc,
+  judge,
+  bykc,
+  beijingCgyy,
+  hangzhouCgyy,
+  libBookBookings,
+  libraryLoans,
+  ygdk,
+}
+
 class RepairAppointmentForm {
   final String minDate;
   final String maxDate;
@@ -5875,6 +5962,24 @@ class SectionTime {
           section == other.section &&
           start == other.start &&
           end == other.end;
+}
+
+class SeededGradeBaseline {
+  final GradeBaselineDegree degree;
+  final GradeScoreBaseline baseline;
+
+  const SeededGradeBaseline({required this.degree, required this.baseline});
+
+  @override
+  int get hashCode => degree.hashCode ^ baseline.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SeededGradeBaseline &&
+          runtimeType == other.runtimeType &&
+          degree == other.degree &&
+          baseline == other.baseline;
 }
 
 class SigninActionResult {
@@ -6836,6 +6941,14 @@ class UserProfile {
           idCardNumber == other.idCardNumber &&
           email == other.email &&
           username == other.username;
+}
+
+enum ValueDomain {
+  preferences,
+  privatePreferences,
+  importedSchedules,
+  secretsVault,
+  localOnly,
 }
 
 class Week {

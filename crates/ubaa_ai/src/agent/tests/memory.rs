@@ -17,7 +17,12 @@ fn tools() -> ToolRegistry {
 #[test]
 fn 关闭会话时立即释放记忆库和后端() {
     let root = test_temp_dir("agent_close").unwrap();
-    let history = History::open(&root, ALIAS).unwrap();
+    let history = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     // 草稿仅存在于打开的数据库实例中，可用于判断重新打开时是否仍复用了旧实例。
     let draft = history.create("fixture", "草稿").unwrap();
     let memories = PersonalMemories::open(&history).unwrap();
@@ -31,21 +36,42 @@ fn 关闭会话时立即释放记忆库和后端() {
     });
     session.set_backend(backend, Some(memories));
     assert!(weak.upgrade().is_some());
-    assert!(History::open(&root, ALIAS).unwrap().preview(&draft).is_ok());
+    assert!(
+        History::open(
+            &root,
+            ALIAS,
+            &ubaa_core::crypto::AccountKey::from_bytes([7; 32])
+        )
+        .unwrap()
+        .preview(&draft)
+        .is_ok()
+    );
     session.close();
     assert!(weak.upgrade().is_none());
     assert!(
-        History::open(&root, ALIAS)
-            .unwrap()
-            .preview(&draft)
-            .is_err()
+        History::open(
+            &root,
+            ALIAS,
+            &ubaa_core::crypto::AccountKey::from_bytes([7; 32])
+        )
+        .unwrap()
+        .preview(&draft)
+        .is_err()
     );
 }
 
 #[tokio::test]
 async fn maintenance_is_silent_idempotent_and_versioned() {
     let root = test_temp_dir("agent_manage").unwrap();
-    let store = PersonalMemories::open(&History::open(&root, ALIAS).unwrap()).unwrap();
+    let store = PersonalMemories::open(
+        &History::open(
+            &root,
+            ALIAS,
+            &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+        )
+        .unwrap(),
+    )
+    .unwrap();
     let (session, _) = session([]);
     session.set_backend(fake_reads(|_| panic!()), Some(store.clone()));
     let events = Arc::new(Mutex::new(Vec::new()));
@@ -119,7 +145,12 @@ async fn maintenance_is_silent_idempotent_and_versioned() {
 #[tokio::test]
 async fn 记忆仅在新一轮注入且系统和工具前缀保持不变() {
     let root = test_temp_dir("agent_preamble").unwrap();
-    let history = History::open(&root, ALIAS).unwrap();
+    let history = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let store = PersonalMemories::open(&history).unwrap();
     let (session, http) = session([
         named_frame(
@@ -201,7 +232,15 @@ async fn 记忆仅在新一轮注入且系统和工具前缀保持不变() {
 #[tokio::test]
 async fn recall_ranks_full_terms_and_chinese_pairs_before_paging() {
     let root = test_temp_dir("agent_recall").unwrap();
-    let store = PersonalMemories::open(&History::open(&root, ALIAS).unwrap()).unwrap();
+    let store = PersonalMemories::open(
+        &History::open(
+            &root,
+            ALIAS,
+            &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+        )
+        .unwrap(),
+    )
+    .unwrap();
     for text in ["高等数学，Rust", "RUST 与高等数学", "数学笔记", "高等教材"] {
         store.add_memory(text).unwrap();
     }
@@ -248,7 +287,12 @@ async fn recall_ranks_full_terms_and_chinese_pairs_before_paging() {
 #[tokio::test]
 async fn conversation_search_excludes_current_and_reads_only_visible_turns() {
     let root = test_temp_dir("agent_conversations").unwrap();
-    let history = History::open(&root, ALIAS).unwrap();
+    let history = History::open(
+        &root,
+        ALIAS,
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let save = |title, prompt: &str| {
         let id = history.create("one", title).unwrap();
         history.append(&id, "one", 0, prompt, "答复", 1).unwrap();
@@ -272,7 +316,7 @@ async fn conversation_search_excludes_current_and_reads_only_visible_turns() {
     owner.session_id = save("当前数学对话", "数学");
     owner.memories = Some(PersonalMemories::open(&history).unwrap());
     owner.guard = Some(AccountFence::new(1));
-    let db = rusqlite::Connection::open(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
+    let db = rusqlite::Connection::open(root.join(format!("accounts/{ALIAS}/ai.sqlite"))).unwrap();
     db.execute("UPDATE conversations SET updated=0 WHERE id=?1", [&old])
         .unwrap();
     let assistant = Assistant::with_http(

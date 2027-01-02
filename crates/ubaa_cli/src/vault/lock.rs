@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(windows)]
 pub(crate) fn regular_file(path: &Path) -> std::io::Result<bool> {
     match path.symlink_metadata() {
         Ok(meta) if meta.is_file() => {
@@ -27,15 +28,76 @@ pub(crate) fn regular_file(path: &Path) -> std::io::Result<bool> {
     }
 }
 
+fn prevent_symlink_following(options: &mut OpenOptions) {
+    #[cfg(unix)]
+    {
+        options.custom_flags(rustix::fs::OFlags::NOFOLLOW.bits().cast_signed());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    #[cfg(not(any(unix, windows)))]
+    let _ = options;
+}
+
+fn validate_directory(root: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        let mut options = OpenOptions::new();
+        options.read(true);
+        prevent_symlink_following(&mut options);
+        let dir = options.open(root)?;
+        let meta = dir.metadata()?;
+        if !meta.is_dir() {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        if meta.permissions().mode() & 0o777 != 0o700 {
+            dir.set_permissions(fs::Permissions::from_mode(0o700))?;
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        let meta = root.symlink_metadata()?;
+        if !meta.is_dir() || meta.file_type().is_symlink() || meta.file_attributes() & 0x400 != 0 {
+            return Err(ErrorKind::InvalidData.into());
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let meta = root.symlink_metadata()?;
+        if !meta.is_dir() || meta.file_type().is_symlink() {
+            return Err(ErrorKind::InvalidData.into());
+        }
+    }
+    Ok(())
+}
+
 fn open(path: &Path) -> std::io::Result<File> {
-    regular_file(path)?;
     let mut options = OpenOptions::new();
     options.create(true).read(true).write(true).truncate(false);
     #[cfg(unix)]
     options.mode(0o600);
+    prevent_symlink_following(&mut options);
     let file = options.open(path)?;
+    let meta = file.metadata()?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return Err(ErrorKind::InvalidData.into());
+        }
+    }
     #[cfg(unix)]
-    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    if meta.permissions().mode() & 0o777 != 0o600 {
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    }
     Ok(file)
 }
 
@@ -52,6 +114,7 @@ pub(crate) fn acquire(
         .recursive(true)
         .create(root)
         .map_err(|_| Error::Coordination)?;
+    validate_directory(root).map_err(|_| Error::Coordination)?;
     let file = open(&root.join("vault.lock")).map_err(|_| Error::Coordination)?;
     loop {
         if !is_current() {

@@ -3,8 +3,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
-    RouteSessionSnapshot, StoredCookie,
+    EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport, RouteSessionSnapshot,
+    RouteSessions, StoredCookie,
 };
 use ubaa_core::facade::{
     ConnectionMode, ErrorCode, ErrorKind, LoginInput, Result, SecretValue, UbaaClient, UbaaError,
@@ -18,7 +18,7 @@ const UC_STATUS_URL: &str = "https://sso.buaa.edu.cn/serviceValidate?service=htt
 struct JudgeRetryTransport {
     course_requests: Arc<AtomicUsize>,
     activation_requests: Arc<AtomicUsize>,
-    replace_on_status: Option<ubaa_core::facade::testing::FileSessionStore>,
+    replace_on_status: Option<ubaa_core::facade::testing::EncryptedFileSessionStore>,
     status_requests: Arc<AtomicUsize>,
     status_response: Option<HttpResponse>,
     successful_attempt: Option<usize>,
@@ -72,7 +72,7 @@ impl HttpTransport for JudgeRetryTransport {
         if request.url == UC_STATUS_URL {
             self.status_requests.fetch_add(1, Ordering::SeqCst);
             if let Some(store) = &self.replace_on_status {
-                store.save_dual(&store.load_dual()?.unwrap())?;
+                store.save_routes(&store.routes()?.unwrap())?;
             }
             return self.status_response.clone().ok_or_else(|| {
                 UbaaError::new(
@@ -172,7 +172,7 @@ async fn judge_authentication_exhaustion_preserves_session_when_uc_is_valid() {
 
     assert_eq!(error.error.code, ErrorCode::UpstreamUnavailable);
     assert!(error.error.retryable);
-    assert!(store.load_dual().unwrap().is_some());
+    assert!(store.routes().unwrap().is_some());
     assert_eq!(observed.status_requests.load(Ordering::SeqCst), 1);
 }
 
@@ -199,7 +199,7 @@ async fn judge_authentication_exhaustion_preserves_session_when_uc_is_unavailabl
 
     assert_eq!(error.error.code, ErrorCode::UpstreamUnavailable);
     assert!(error.error.retryable);
-    assert!(store.load_dual().unwrap().is_some());
+    assert!(store.routes().unwrap().is_some());
     assert_eq!(observed.status_requests.load(Ordering::SeqCst), 1);
 }
 
@@ -226,7 +226,7 @@ async fn judge_authentication_exhaustion_preserves_session_when_uc_json_is_malfo
 
     assert_eq!(error.error.code, ErrorCode::UpstreamUnavailable);
     assert!(error.error.retryable);
-    assert!(store.load_dual().unwrap().is_some());
+    assert!(store.routes().unwrap().is_some());
     assert_eq!(observed.status_requests.load(Ordering::SeqCst), 1);
 }
 
@@ -256,7 +256,7 @@ async fn judge_authentication_exhaustion_preserves_refresh_conflict_as_internal_
     assert_eq!(error.error.code, ErrorCode::InternalError);
     assert_eq!(error.error.kind, ErrorKind::Internal);
     assert!(error.error.retryable);
-    assert!(inner.load_dual().unwrap().is_some());
+    assert!(inner.routes().unwrap().is_some());
     assert_eq!(observed.status_requests.load(Ordering::SeqCst), 1);
 }
 
@@ -270,14 +270,14 @@ async fn judge_invalid_primary_session_clears_only_the_selected_route_slot() {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).expect("session store");
+    let store = EncryptedFileSessionStore::fixture(&root).expect("session store");
     let slot = |_mode, label| RouteSessionSnapshot {
         cookies: vec![StoredCookie::fixture("SID", label)],
         authenticated_at: 1,
         last_activity: 2,
     };
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(slot(ConnectionMode::Direct, "judge-direct-fixture")),
             Some(slot(ConnectionMode::WebVpn, "judge-webvpn-fixture")),
         ))
@@ -299,7 +299,7 @@ async fn judge_invalid_primary_session_clears_only_the_selected_route_slot() {
 
     assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
     let persisted = store
-        .load_dual()
+        .routes()
         .expect("load dual sessions")
         .expect("dual sessions");
     assert!(persisted.direct().is_none());

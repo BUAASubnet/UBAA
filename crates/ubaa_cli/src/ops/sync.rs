@@ -7,7 +7,7 @@ use crate::session::{Binding, Session};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use ubaa_core::facade::{SyncDomain as Domain, SyncDomainSummary, SyncStatus, SyncStore};
+use ubaa_core::facade::{SyncDomain as Domain, SyncDomainSummary, SyncStatus, UserDb};
 
 type Context = Arc<OperationContext>;
 type Output<T> = Result<OpSuccess<T>, OpError>;
@@ -96,7 +96,7 @@ struct Status {
 
 async fn status(ctx: Context, _: Empty) -> Output<Status> {
     let session = ctx.session().await?;
-    let store = session.sync_store()?;
+    let store = session.user_db().await?;
     let mut domains = store.all_domain_summaries()?;
     for domain in &mut domains {
         if domain.domain == Domain::Agenda {
@@ -119,8 +119,8 @@ async fn status(ctx: Context, _: Empty) -> Output<Status> {
     }))
 }
 
-pub(super) fn set_agenda(session: &Session, enabled: bool) -> Result<(), OpError> {
-    let store = session.sync_store()?;
+pub(super) async fn set_agenda(session: &Session, enabled: bool) -> Result<(), OpError> {
+    let store = session.user_db().await?;
     let agenda = session.agenda()?;
     if enabled {
         agenda.enable_sync()?;
@@ -138,8 +138,8 @@ async fn toggle(ctx: Context, input: Select, enabled: bool) -> Output<Setting> {
     let domain = input.domain()?;
     let session = ctx.session().await?;
     if input.domain.as_deref() == Some("all") {
-        let store = session.sync_store()?;
-        set_agenda(&session, enabled)?;
+        let store = session.user_db().await?;
+        set_agenda(&session, enabled).await?;
         for d in Domain::ALL {
             if d != Domain::Agenda {
                 store.set_domain_enabled(d, enabled)?;
@@ -147,9 +147,9 @@ async fn toggle(ctx: Context, input: Select, enabled: bool) -> Output<Setting> {
         }
     }
     match domain {
-        Some(Domain::Agenda) => set_agenda(&session, enabled)?,
-        Some(d) => session.sync_store()?.set_domain_enabled(d, enabled)?,
-        None => session.sync_store()?.set_master_enabled(enabled)?,
+        Some(Domain::Agenda) => set_agenda(&session, enabled).await?,
+        Some(d) => session.user_db().await?.set_domain_enabled(d, enabled)?,
+        None => session.user_db().await?.set_master_enabled(enabled)?,
     }
     Ok(OpSuccess::new(Setting {
         domain: input.domain,

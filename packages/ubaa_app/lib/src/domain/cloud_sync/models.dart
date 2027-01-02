@@ -259,7 +259,8 @@ final class CloudSyncSnapshot {
 abstract interface class CloudSyncBackend {
   Future<void> openAccount(String accountId);
   Future<void> deactivate();
-  Future<void> clearLocalData();
+  Future<void> resetSyncMetadata();
+  Future<void> disableSync();
 
   Future<bool> masterEnabled();
   Future<void> setMasterEnabled(bool enabled);
@@ -277,7 +278,7 @@ abstract interface class CloudSyncBackend {
     String? valueJson,
     int nowMs,
   );
-  Future<void> importLegacyPreferences(Map<String, String> entries, int nowMs);
+
   Future<void> recordSecretChanged(String key, bool present, int nowMs);
   Future<void> clearPending(SyncDomain domain);
   Future<void> confirmSecretsApplied(String tokenId);

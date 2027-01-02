@@ -86,30 +86,40 @@ impl CommandControl {
     /// 取消或期限到达时返回停止原因。
     pub async fn run<T>(&self, work: impl Future<Output = T>) -> Result<T, StopReason> {
         self.check()?;
-        let control = self.clone();
-        let work = ubaa_core::facade::with_operation_control(
-            move || {
-                control.check().map_err(|reason| {
-                    ubaa_core::facade::UbaaError::new(
-                        if reason == StopReason::Deadline {
-                            ubaa_core::facade::ErrorCode::Timeout
-                        } else {
-                            ubaa_core::facade::ErrorCode::InternalError
-                        },
-                        ubaa_core::facade::ErrorKind::Input,
-                        false,
-                        reason.message(),
-                    )
-                })
-            },
-            work,
-        );
+        let work = ubaa_core::facade::with_operation_control(self.clone(), work);
         tokio::select! { biased;
             () = self.cancelled() => Err(self.check().err().unwrap_or(StopReason::Cancelled)),
             () = tokio::time::sleep_until(self.deadline.into()) => Err(StopReason::Deadline),
             value = work => { self.check()?; Ok(value) }
         }
     }
+}
+
+#[async_trait::async_trait]
+impl ubaa_core::facade::OperationControl for CommandControl {
+    fn check(&self) -> ubaa_core::facade::Result<()> {
+        self.check().map_err(core_error)
+    }
+    async fn stopped(&self) -> ubaa_core::facade::UbaaError {
+        tokio::select! {
+            ()=self.cancelled()=>core_error(self.check().err().unwrap_or(StopReason::Cancelled)),
+            ()=tokio::time::sleep_until(self.deadline.into())=>core_error(StopReason::Deadline),
+        }
+    }
+}
+
+fn core_error(reason: StopReason) -> ubaa_core::facade::UbaaError {
+    use ubaa_core::facade::{ErrorCode, ErrorKind, UbaaError};
+    UbaaError::new(
+        if reason == StopReason::Deadline {
+            ErrorCode::Timeout
+        } else {
+            ErrorCode::InternalError
+        },
+        ErrorKind::Input,
+        false,
+        reason.message(),
+    )
 }
 
 #[cfg(test)]

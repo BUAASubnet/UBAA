@@ -3,7 +3,7 @@ use crate::domain::ConnectionMode;
 use crate::error::Result;
 use crate::ports::{HttpMethod, HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
 
@@ -121,22 +121,18 @@ fn client(
 ) {
     let root = std::env::temp_dir().join(format!("ubaa-gsmis-{label}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     if session {
         store
-            .save_dual(&{
+            .save_routes(&{
                 let slot = crate::session::RouteSessionSnapshot {
                     cookies: vec![],
                     authenticated_at: 1000,
                     last_activity: 1001,
                 };
                 match mode {
-                    ConnectionMode::Direct => {
-                        crate::session::DualSessionSnapshot::new(Some(slot), None)
-                    }
-                    ConnectionMode::WebVpn => {
-                        crate::session::DualSessionSnapshot::new(None, Some(slot))
-                    }
+                    ConnectionMode::Direct => crate::session::RouteSessions::new(Some(slot), None),
+                    ConnectionMode::WebVpn => crate::session::RouteSessions::new(None, Some(slot)),
                 }
             })
             .unwrap();

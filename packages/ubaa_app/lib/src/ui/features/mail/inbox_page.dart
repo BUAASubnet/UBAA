@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../app/navigation/shell_utility.dart' show UtilityLaunchRequest;
 import '../../common/chip_strip.dart';
 import '../../common/search_field.dart';
 import '../../common/state_panel.dart';
@@ -35,6 +37,7 @@ class MailInboxPage extends StatefulWidget {
     required this.onUnbind,
     this.onBindingUpdated,
     this.connecting = false,
+    this.launchRequest,
   });
 
   final MailAccess access;
@@ -43,6 +46,7 @@ class MailInboxPage extends StatefulWidget {
   final VoidCallback onUnbind;
   final ValueChanged<MailBindingStatus>? onBindingUpdated;
   final bool connecting;
+  final ValueListenable<UtilityLaunchRequest?>? launchRequest;
 
   @override
   State<MailInboxPage> createState() => _MailInboxPageState();
@@ -50,6 +54,8 @@ class MailInboxPage extends StatefulWidget {
 
 class _MailInboxPageState extends State<MailInboxPage> {
   static const _syncKey = 'mail';
+  static const _mailDetailRouteName = 'mail:detail';
+  static const _mailComposeRouteName = 'mail:compose';
   final TextEditingController _search = TextEditingController();
   List<MailFolder> _folders = const [];
   String _currentFolder = 'INBOX';
@@ -65,12 +71,27 @@ class _MailInboxPageState extends State<MailInboxPage> {
   bool _bindingRevoked = false;
   UiError? _error;
   int _revision = 0;
+  int _handledLaunchId = 0;
+  ({int uid, int bindingEpoch})? _pendingOpenTarget;
 
   late MailBindingStatus _binding = widget.binding;
+
+  void _setPendingOpenUid(String? rawUid) {
+    final uid = rawUid == null ? null : int.tryParse(rawUid);
+    _pendingOpenTarget = uid == null
+        ? null
+        : (uid: uid, bindingEpoch: _binding.bindingEpoch);
+  }
 
   @override
   void initState() {
     super.initState();
+    final initial = widget.launchRequest?.value;
+    if (initial != null && initial.consume()) {
+      _handledLaunchId = initial.id;
+      _setPendingOpenUid(initial.openUid);
+    }
+    widget.launchRequest?.addListener(_onLaunchRequest);
     unawaited(_initialLoad());
   }
 
@@ -83,6 +104,7 @@ class _MailInboxPageState extends State<MailInboxPage> {
     if (oldWidget.binding.bindingEpoch != widget.binding.bindingEpoch ||
         !identical(oldWidget.access, widget.access)) {
       _revision++;
+      _pendingOpenTarget = null;
       _bindingRevoked = false;
       _loadingMore = false;
       _refreshing = false;
@@ -95,6 +117,11 @@ class _MailInboxPageState extends State<MailInboxPage> {
       _nextBeforeUid = null;
       unawaited(_initialLoad());
     }
+    if (!identical(oldWidget.launchRequest, widget.launchRequest)) {
+      oldWidget.launchRequest?.removeListener(_onLaunchRequest);
+      widget.launchRequest?.addListener(_onLaunchRequest);
+      _onLaunchRequest();
+    }
   }
 
   @override
@@ -106,8 +133,78 @@ class _MailInboxPageState extends State<MailInboxPage> {
   @override
   void dispose() {
     _revision++;
+    widget.launchRequest?.removeListener(_onLaunchRequest);
     _search.dispose();
     super.dispose();
+  }
+
+  void _onLaunchRequest() {
+    if (!mounted) return;
+    final request = widget.launchRequest?.value;
+    if (request == null ||
+        request.id <= _handledLaunchId ||
+        !request.consume()) {
+      return;
+    }
+    _handledLaunchId = request.id;
+    _setPendingOpenUid(request.openUid);
+    var switchedToInbox = false;
+    var protectedCoveringRoute = false;
+    if (request.openUid != null) {
+      final selfRoute = ModalRoute.of(context);
+      if (selfRoute != null && !selfRoute.isCurrent) {
+        // 仅弹掉可替换的邮件详情页；绝不弹掉写信/回复/转发页或弹窗，保护未保存内容。
+        Navigator.of(context).popUntil((route) {
+          if (identical(route, selfRoute)) return true;
+          if (route.settings.name == _mailDetailRouteName) return false;
+          protectedCoveringRoute = true;
+          return true;
+        });
+      }
+      if (_currentFolder.toUpperCase() != 'INBOX' || _keyword.isNotEmpty) {
+        switchedToInbox = true;
+        setState(() {
+          _currentFolder = 'INBOX';
+          _currentKind = MailFolderKind.inbox;
+          _keyword = '';
+          _search.clear();
+          _items = const [];
+          _nextBeforeUid = null;
+        });
+      }
+    }
+    if (request.forceRefresh || switchedToInbox) {
+      unawaited(_refreshLive());
+    } else if (!protectedCoveringRoute) {
+      _tryOpenPendingUid();
+    }
+  }
+
+  void _tryOpenPendingUid({bool exhaustive = false}) {
+    final target = _pendingOpenTarget;
+    if (!mounted || target == null) return;
+    if (target.bindingEpoch != _binding.bindingEpoch) {
+      _pendingOpenTarget = null;
+      return;
+    }
+    if (_currentFolder.toUpperCase() != 'INBOX' || _keyword.isNotEmpty) {
+      return;
+    }
+    final selfRoute = ModalRoute.of(context);
+    if (selfRoute != null && !selfRoute.isCurrent) return;
+    for (final item in _items) {
+      if (item.target.folder.toUpperCase() == 'INBOX' &&
+          item.target.uid == target.uid) {
+        _pendingOpenTarget = null;
+        unawaited(_openDetail(item));
+        return;
+      }
+    }
+    if (exhaustive &&
+        !_isCachedSnapshot &&
+        (_nextBeforeUid == null || _nextBeforeUid! <= target.uid)) {
+      _pendingOpenTarget = null;
+    }
   }
 
   MailFolder? get _activeFolderObj {
@@ -178,7 +275,10 @@ class _MailInboxPageState extends State<MailInboxPage> {
     }
 
     if (widget.connecting) {
-      if (mounted && revision == _revision) setState(() => _loading = false);
+      if (mounted && revision == _revision) {
+        setState(() => _loading = false);
+        _tryOpenPendingUid();
+      }
       return;
     }
 
@@ -236,6 +336,7 @@ class _MailInboxPageState extends State<MailInboxPage> {
         _bindingRevoked = false;
         _error = null;
       });
+      _tryOpenPendingUid(exhaustive: true);
     } on Object catch (error) {
       if (!mounted || rev != _revision) return;
       await _checkIfBindingRevoked(error);
@@ -276,6 +377,7 @@ class _MailInboxPageState extends State<MailInboxPage> {
         _items = [..._items, ...appended];
         _nextBeforeUid = appended.isEmpty ? null : result.data.nextBeforeUid;
       });
+      _tryOpenPendingUid(exhaustive: true);
     } on Object catch (error) {
       if (!mounted || rev != _revision) return;
       await _checkIfBindingRevoked(error);
@@ -290,7 +392,9 @@ class _MailInboxPageState extends State<MailInboxPage> {
   Future<void> _checkIfBindingRevoked(Object error) async {
     if (isMailAuthFailure(error)) {
       try {
-        await widget.access.clearStoredCredential?.call();
+        await widget.access.clearStoredCredential?.call(
+          failedBindingEpoch: _binding.bindingEpoch,
+        );
       } on Object {
         // 失效凭据本地清理失败不阻断提示重新绑定。
       }
@@ -312,6 +416,9 @@ class _MailInboxPageState extends State<MailInboxPage> {
 
   void _selectFolder(MailFolder folder) {
     if (folder.name == _currentFolder && _keyword.isEmpty) return;
+    if (folder.name.toUpperCase() != 'INBOX') {
+      _pendingOpenTarget = null;
+    }
     setState(() {
       _currentFolder = folder.name;
       _currentKind = folder.kind;
@@ -468,6 +575,9 @@ class _MailInboxPageState extends State<MailInboxPage> {
   void _applySearch(String value) {
     final trimmed = value.trim();
     if (trimmed == _keyword) return;
+    if (trimmed.isNotEmpty) {
+      _pendingOpenTarget = null;
+    }
     setState(() {
       _keyword = trimmed;
       _items = const [];
@@ -664,6 +774,7 @@ class _MailInboxPageState extends State<MailInboxPage> {
   Future<void> _openCompose() async {
     final sent = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
+        settings: const RouteSettings(name: _mailComposeRouteName),
         builder: (_) => MailComposePage(
           access: widget.access,
           bindingEpoch: _binding.bindingEpoch,
@@ -675,14 +786,18 @@ class _MailInboxPageState extends State<MailInboxPage> {
         ),
       ),
     );
-    if (sent == true && mounted) {
+    if (!mounted) return;
+    if (sent == true) {
       unawaited(_refreshLive());
+    } else if (_pendingOpenTarget != null) {
+      _tryOpenPendingUid();
     }
   }
 
   Future<void> _openDetail(MailEnvelope item) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
+        settings: const RouteSettings(name: _mailDetailRouteName),
         builder: (_) => MailDetailPage(
           access: widget.access,
           binding: _binding,
@@ -701,6 +816,9 @@ class _MailInboxPageState extends State<MailInboxPage> {
         ),
       ),
     );
+    if (mounted && _pendingOpenTarget != null) {
+      _tryOpenPendingUid();
+    }
   }
 
   String _cacheTimestampLabel() {

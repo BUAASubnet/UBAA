@@ -3,15 +3,14 @@ use crate::facade::{
     testing::{PanicTransport, TestProbe},
     *,
 };
-use crate::session::FileSessionStore;
+use crate::session::MemorySessionStore;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream, duplex};
 
 fn client() -> UbaaClient {
-    let dir = ubaa_test_support::test_temp_dir("mail").unwrap();
     let client = UbaaClient::with_routing(
         PanicTransport,
         PanicTransport,
-        FileSessionStore::new(&dir).unwrap(),
+        MemorySessionStore::default(),
         None,
         TestProbe::Fixed(NetworkState::Unknown),
     )
@@ -796,4 +795,194 @@ fn 附件只为缺少扩展名且类型已知的文件补后缀() {
             "data"
         ]
     );
+}
+
+#[tokio::test]
+async fn 邮箱连接和读写等待响应取消及总期限() {
+    use std::time::Duration;
+    for stage in 0..3 {
+        let c = client();
+        let access = c
+            .mail_access(c.mail_binding_status().binding_epoch)
+            .unwrap();
+        let (mut server, stream) = duplex(16);
+        if stage == 2 {
+            server.write_all(b"* OK ready\r\n").await.unwrap();
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(30);
+        let check = move || {
+            if tokio::time::Instant::now() >= deadline {
+                Err(UbaaError::new(
+                    ErrorCode::Timeout,
+                    ErrorKind::Network,
+                    false,
+                    "合成期限",
+                ))
+            } else {
+                Ok(())
+            }
+        };
+        let connect = async move {
+            if stage == 0 {
+                std::future::pending::<()>().await;
+            }
+            Ok(stream)
+        };
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            with_operation_control(check, Imap::login(connect, &access)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.err().unwrap().code, ErrorCode::Timeout);
+    }
+    let c = client();
+    let access = c
+        .mail_access(c.mail_binding_status().binding_epoch)
+        .unwrap();
+    let (stream, _peer) = duplex(16);
+    let close = c.close_control();
+    let (result, ()) = tokio::join!(
+        Imap::login(std::future::ready(Ok(stream)), &access),
+        async {
+            tokio::task::yield_now().await;
+            close.close();
+        }
+    );
+    assert!(result.err().unwrap().is_client_closed());
+}
+
+#[tokio::test]
+async fn 增量轮询空箱与静默基线及水位未增加时不搜索() {
+    for (exists, validity, last, baseline) in [
+        (0, None, None, true),
+        (0, Some(42), Some(8), false),
+        (1, Some(42), None, true),
+        (1, Some(41), Some(1), true),
+        (1, Some(42), Some(7), false),
+        (1, Some(42), Some(8), false),
+    ] {
+        let c = client();
+        let access = c
+            .mail_access(c.mail_binding_status().binding_epoch)
+            .unwrap();
+        let (a, b) = duplex(4096);
+        let selected = SELECTED.replace("1 EXISTS", &format!("{exists} EXISTS"));
+        let mut steps = vec![("EXAMINE \"INBOX\"\r\n", selected.as_str())];
+        if exists != 0 {
+            steps.push(("FETCH 1 (UID)\r\n", "* 1 FETCH (UID 7)\r\n# OK fetched\r\n"));
+        }
+        tokio::join!(serve(b, &steps, None), async {
+            let mut imap = Imap::login(std::future::ready(Ok(a)), &access)
+                .await
+                .unwrap();
+            let poll = imap.poll_incremental(validity, last).await.unwrap();
+            assert_eq!(poll.uid_validity, 42);
+            assert_eq!(poll.highest_uid, if exists == 0 { 0 } else { 7 });
+            assert_eq!(poll.baseline_initialized, baseline);
+            assert_eq!(poll.new_messages, Vec::<MailEnvelope>::new());
+        });
+    }
+}
+
+#[tokio::test]
+async fn 增量轮询只读显式上界与乱序信头() {
+    use std::fmt::Write as _;
+    let c = client();
+    let access = c
+        .mail_access(c.mail_binding_status().binding_epoch)
+        .unwrap();
+    let (a, b) = duplex(4096);
+    let header = "From: Example <sender@example.test>\r\nSubject: sample\r\n\r\n";
+    let mut response = String::new();
+    for n in [9, 8] {
+        write!(response,"* {n} FETCH (UID {n} FLAGS () BODY[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID)] {{{}}}\r\n{header})\r\n",header.len()).unwrap();
+    }
+    response.push_str(OK);
+    let steps = [
+        (
+            "EXAMINE \"INBOX\"\r\n",
+            "* 9 EXISTS\r\n* OK [UIDVALIDITY 42] valid\r\n# OK selected\r\n",
+        ),
+        ("FETCH 9 (UID)\r\n", "* 9 FETCH (UID 9)\r\n# OK fetched\r\n"),
+        (
+            "UID SEARCH UID 8:9 UNSEEN\r\n",
+            "* SEARCH 9 8\r\n# OK found\r\n",
+        ),
+        (
+            "UID FETCH 8,9 (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID)])\r\n",
+            response.as_str(),
+        ),
+    ];
+    tokio::join!(serve(b, &steps, None), async {
+        let mut imap = Imap::login(std::future::ready(Ok(a)), &access)
+            .await
+            .unwrap();
+        let poll = imap.poll_incremental(Some(42), Some(7)).await.unwrap();
+        assert!(!poll.baseline_initialized);
+        assert_eq!(poll.highest_uid, 9);
+        assert_eq!(
+            poll.new_messages
+                .iter()
+                .map(|m| m.target.uid)
+                .collect::<Vec<_>>(),
+            [8, 9]
+        );
+        assert_eq!(poll.new_messages[0].from[0].address, "sender@example.test");
+    });
+}
+
+#[tokio::test]
+async fn 增量轮询区分空搜索和拒绝并在取消后停止发送() {
+    let c = client();
+    let access = c
+        .mail_access(c.mail_binding_status().binding_epoch)
+        .unwrap();
+    let (a, b) = duplex(4096);
+    let steps = [
+        ("EXAMINE \"INBOX\"", SELECTED),
+        ("FETCH 1 (UID)", "* 1 FETCH (UID 9)\r\n# OK fetched\r\n"),
+        ("UID SEARCH UID 8:9 UNSEEN", "* SEARCH\r\n# OK empty\r\n"),
+        ("EXAMINE \"INBOX\"", SELECTED),
+        ("FETCH 1 (UID)", "* 1 FETCH (UID 9)\r\n# OK fetched\r\n"),
+        ("UID SEARCH UID 8:9 UNSEEN", NO),
+        ("EXAMINE \"INBOX\"", SELECTED),
+        ("FETCH 1 (UID)", OK),
+    ];
+    tokio::join!(serve(b, &steps, None), async {
+        let mut imap = Imap::login(std::future::ready(Ok(a)), &access)
+            .await
+            .unwrap();
+        let empty = imap.poll_incremental(Some(42), Some(7)).await.unwrap();
+        assert_eq!(empty.highest_uid, 9);
+        assert_eq!(empty.new_messages, Vec::<MailEnvelope>::new());
+        for code in [ErrorCode::BusinessRejected, ErrorCode::ParseError] {
+            assert_eq!(
+                imap.poll_incremental(Some(42), Some(7))
+                    .await
+                    .err()
+                    .unwrap()
+                    .code,
+                code
+            );
+        }
+        let cancelled = with_operation_control(
+            || Err(UbaaError::client_closed()),
+            imap.poll_incremental(Some(42), Some(7)),
+        )
+        .await;
+        assert!(cancelled.err().unwrap().is_client_closed());
+    });
+}
+
+#[test]
+fn 空信头保留邮件标识大小和标志() {
+    for raw in [b"\r\n".as_slice(), b"", b" \t"] {
+        let item = parse::envelope(raw, target(), 127, true, true, true).unwrap();
+        assert_eq!(item.target, target());
+        assert_eq!(item.size_bytes, 127);
+        assert!(item.seen && item.flagged && item.has_attachments);
+        assert!(item.subject.is_empty() && item.from.is_empty() && item.to.is_empty());
+        assert!(item.message_id.is_none() && item.date_unix_secs.is_none());
+    }
 }

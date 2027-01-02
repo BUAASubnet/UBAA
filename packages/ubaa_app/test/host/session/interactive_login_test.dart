@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
-import 'package:ubaa_test_support/materials.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as offline;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -239,7 +238,6 @@ void main() {
         backend: backend,
         localAccountStore: MemoryLocalAccountStore(),
         preferenceValues: acceptedPrivacyPreferences(),
-        credentialVault: MemoryCredentialVault(),
       ),
     );
     await tester.pumpAndSettle();
@@ -274,20 +272,15 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final materials = syntheticMaterials(
-        offline.MemoryMaterials(),
-        tester: tester,
+      final accounts = LocalAccountStore(
+        SecureStorage(transport: MemorySecureStorageTransport()),
       );
-      await materials.probe();
-      final accounts = LocalAccountStateStore(materials);
-      final before = await accounts.retain(
+      final before = await accounts.activate(
         'synthetic-account',
-        retainSession: true,
+        'old-password',
       );
-      final originalKey = await accounts.cacheKey(before.account!);
-      final vault = PlatformCredentialVault(
-        store: MaterialCredentialStore(materials),
-      );
+      final epoch = accounts.sessionEpoch;
+      final originalKey = await accounts.accountKey(before.id);
       final client = FakeBridgeSessionClient(accountId: 'synthetic-account')
         ..savedSession = true;
       final backend = FakeBridgeAdapter(
@@ -299,7 +292,6 @@ void main() {
           backend: backend,
           localAccountStore: accounts,
           preferenceValues: acceptedPrivacyPreferences(),
-          credentialVault: vault,
         ),
       );
       await offline.pumpRecoveryUntil(
@@ -324,7 +316,7 @@ void main() {
         find.widgetWithText(TextField, '密码'),
         'synthetic-password',
       );
-      await tester.tap(find.text('记住密码'));
+
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.widgetWithText(FilledButton, '登录'));
       await tester.tap(find.widgetWithText(FilledButton, '登录'));
@@ -339,15 +331,10 @@ void main() {
         tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
         UiDestination.campus.index,
       );
-      expect((await accounts.read())!.canRestore, isTrue);
-      expect((await accounts.read())!.account!.username, 'synthetic-account');
-      expect((await accounts.read())!.account!.id, before.account!.id);
-      expect(await accounts.cacheKey(before.account!), originalKey);
-      expect(
-        (await accounts.read())!.generation,
-        greaterThan(before.generation),
-      );
-      expect((await vault.read())!.username, 'synthetic-account');
+      expect(accounts.activeAccountId, before.id);
+      expect(await accounts.accountKey(before.id), originalKey);
+      expect(accounts.sessionEpoch, epoch);
+      expect(await accounts.schoolPassword(before.id), 'synthetic-password');
       expect(tester.takeException(), isNull);
     });
   });

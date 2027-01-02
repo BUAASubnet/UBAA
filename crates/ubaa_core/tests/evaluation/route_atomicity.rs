@@ -2,7 +2,7 @@ use super::evaluation_support::{
     EvaluationMock, FinalReply, ReviseReply, count_path, runtime, two_course_request, two_courses,
 };
 use super::*;
-use ubaa_core::facade::{CacheKey, CacheLimits, CoreEvent, OfflineCache};
+use ubaa_core::facade::{AccountKey, CacheLimits, CoreEvent, OfflineCache};
 
 #[test]
 fn evaluation_cache_only_requests_readback_for_batch_with_possible_changes() {
@@ -39,7 +39,7 @@ fn evaluation_cache_only_requests_readback_for_batch_with_possible_changes() {
         ),
     ] {
         let root = test_root(label);
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         save_both_routes(&store);
         let mut scenario = two_courses();
         scenario.final_replies = replies;
@@ -56,7 +56,7 @@ fn evaluation_cache_only_requests_readback_for_batch_with_possible_changes() {
             &root,
             "0123456789abcdef0123456789abcdef",
             "fixture-user",
-            CacheKey::new([5; 32]),
+            &AccountKey::from_bytes([5; 32]),
             CacheLimits::default(),
         )
         .unwrap();
@@ -129,7 +129,7 @@ fn count_refreshes(events: &mut ubaa_core::facade::CoreEventReceiver) -> usize {
 #[test]
 fn 首门成功后第二门鉴权失败不重放整批并通知核对() {
     let root = test_root("auth-after-first-final");
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     save_both_routes(&store);
     let mut scenario = two_courses();
     scenario.revise_replies = vec![ReviseReply::Success, ReviseReply::AuthenticationFailure];
@@ -169,7 +169,7 @@ fn 首门成功后第二门鉴权失败不重放整批并通知核对() {
 fn expected_route_mismatch_is_rejected_before_http() {
     let root = test_root("route-mismatch");
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     save_both_routes(&store);
     let direct_calls = Arc::new(AtomicUsize::new(0));
     let webvpn_calls = Arc::new(AtomicUsize::new(0));
@@ -219,7 +219,7 @@ fn empty_or_duplicate_targets_are_rejected_before_route_or_http() {
     ] {
         let root = test_root(label);
         let _ = std::fs::remove_dir_all(&root);
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         save_both_routes(&store);
         let direct_calls = Arc::new(AtomicUsize::new(0));
         let webvpn_calls = Arc::new(AtomicUsize::new(0));

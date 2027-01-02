@@ -10,8 +10,8 @@ import '../services/assistant_storage_fakes.dart';
 void main() {
   test('等待模型时关闭：旧工具、对话和视觉不再发请求，普通校园读取仍可用', () async {
     final requests = <String>[];
-    final accounts = await savedAccounts() as LocalAccountStateStore;
-    final snapshot = (await accounts.capture())!;
+    final accounts = await savedAccounts();
+
     final client = FakeBridgeSessionClient()
       ..onFetchDynamicSlot = (key, force, cancellation) async {
         requests.add('/campus');
@@ -23,17 +23,20 @@ void main() {
     final scope = AuthenticatedSession(
       accountKey: 'fixture',
       offline: ValueNotifier(false),
-      account: snapshot.state.account!,
+      account: accounts.activeAccount!,
       client: client,
       store: store,
-      sharedSnapshot: snapshot,
       accounts: accounts,
       createAssistant: (profiles) => AccountAssistant(
         profiles,
         resources: store,
         configDir: '/fixture',
-        openHistory: ({required configDir, required accountId}) async =>
-            FakeAiHistory(),
+        openHistory:
+            ({
+              required configDir,
+              required accountId,
+              required accountKey,
+            }) async => FakeAiHistory(),
         openMemories: ({required history}) async => FakeAiMemories(),
         openAgent: (config, history, handles) async {
           requests.add('/model');

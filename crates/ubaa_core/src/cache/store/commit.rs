@@ -1,19 +1,19 @@
 //! 读取栅栏、缓存提交。
 use super::{
     CacheError, CacheObservation, CachePayload, CacheQuery, CacheRecord, CacheResult, CacheScope,
-    Connection, Control, Crypto, OfflineRepository, TransactionBehavior, check_watermarks,
-    decrypt_and_validate_record, flush_pending_accessed_in_tx, load_body_for, load_current_control,
-    require_active, retention, save_control, write_record,
+    Connection, Crypto, Meta, OfflineRepository, TransactionBehavior, check_watermarks,
+    decrypt_and_validate_record, flush_pending_accessed_in_tx, load_body, load_meta,
+    require_active, retention, save_meta, write_record,
 };
 use crate::cache::{CacheWriteMode, CommitOutcome, ReadFence};
 
 mod spoc_selection;
 
 impl OfflineRepository {
-    fn current_control(&self) -> CacheResult<Control> {
-        let control = load_current_control(&self.db, &self.crypto, &self.account, self.generation)?;
-        require_active(&control)?;
-        Ok(control)
+    fn current_meta(&self) -> CacheResult<Meta> {
+        let meta = load_meta(&self.db)?;
+        require_active(&meta)?;
+        Ok(meta)
     }
 
     /// 提交在线读取内容，只推进持久缓存的 `revision`。
@@ -57,6 +57,20 @@ impl OfflineRepository {
         self.modify_record(fence, scope, observation, mode, false, modify)
     }
 
+    /// 导入只写用户库，账号停用由用户库事务检查。
+    pub(crate) fn save_schedules(
+        &mut self,
+        fence: &ReadFence,
+        values: &[crate::cache::CachedSemesterSchedule],
+    ) -> CacheResult<u64> {
+        let meta = load_meta(&self.db)?;
+        validate_fence(&meta, fence)?;
+        if !crate::cache::schedule::valid_collection(values) {
+            return Err(CacheError::InvalidInput);
+        }
+        self.user.save_imports(values)?;
+        Ok(meta.mutation_seq)
+    }
     fn modify_record(
         &mut self,
         fence: &ReadFence,
@@ -67,38 +81,28 @@ impl OfflineRepository {
         modify: impl FnOnce(Option<&CacheRecord>) -> CacheResult<Option<CachePayload>>,
     ) -> CacheResult<CommitOutcome> {
         scope.validate()?;
-        let key = self.crypto.index(&(&self.account, &scope.query))?;
+        let key = scope.query.key()?;
         let now = observation.attempted_at;
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(CacheError::from)?;
-        let mut control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
-        validate_fence(&control, fence)?;
-        check_watermarks(
-            &tx,
-            &self.crypto,
-            &self.account,
-            &key,
-            &scope.query,
-            fence.started_seq,
-        )?;
+        let mut meta = load_meta(&tx)?;
+        validate_fence(&meta, fence)?;
+        check_watermarks(&tx, &key, &scope.query, fence.started_seq)?;
 
         let previous = previous_record(&tx, &self.crypto, &key, scope)?;
         let Some(payload) = modify(previous.as_ref())? else {
             return Ok(CommitOutcome {
                 publication: crate::cache::CachePublication::Preserved,
-                revision: u64::try_from(control.revision).map_err(|_| CacheError::Corrupt)?,
-                mutation_seq: control.mutation_seq,
+                revision: u64::try_from(meta.revision).map_err(|_| CacheError::Corrupt)?,
+                mutation_seq: meta.mutation_seq,
             });
         };
         if !payload.matches(&scope.query) {
             return Err(CacheError::InvalidInput);
         }
-        let revision = control
-            .revision
-            .checked_add(1)
-            .ok_or(CacheError::Capacity)?;
+        let revision = meta.revision.checked_add(1).ok_or(CacheError::Capacity)?;
         let complete = mode == CacheWriteMode::ReplaceComplete;
         let (record, publication) = super::helpers::build_merged_record(
             scope,
@@ -108,40 +112,37 @@ impl OfflineRepository {
             previous,
             revision,
         );
-        control.revision = revision;
-        if scope.query.is_user_preference() {
-            advance_mutation(&mut control)?;
-        }
-        save_control(&tx, &self.crypto, &self.account, &control)?;
+        meta.revision = revision;
+        save_meta(&tx, &meta)?;
+        flush_pending_accessed_in_tx(&tx, &mut self.pending_accessed)?;
         let admission = retention::Admission {
             db: &tx,
             crypto: &self.crypto,
-            account: &self.account,
+
             limits: self.limits,
             now,
-            pending_accessed: &self.pending_accessed,
         };
-        let selection = select_current_spoc
-            .then(|| spoc_selection::Selection::prepare(&admission, fence, &record, complete))
-            .transpose()?;
+        let selection = (select_current_spoc
+            || matches!(scope.query, CacheQuery::YgdkOverviewPeriod { .. }))
+        .then(|| spoc_selection::Selection::prepare(&admission, fence, &record, complete))
+        .transpose()?;
         write_record(&admission, &key, &record)?;
         if let Some(selection) = selection {
             selection.finish(&admission)?;
         }
-        self.pending_accessed.remove(&key);
-        flush_pending_accessed_in_tx(&tx, &mut self.pending_accessed)?;
+
         tx.commit().map_err(CacheError::from)?;
         Ok(CommitOutcome {
             publication,
             revision: u64::try_from(revision).map_err(|_| CacheError::Corrupt)?,
-            mutation_seq: control.mutation_seq,
+            mutation_seq: meta.mutation_seq,
         })
     }
 
     pub(crate) fn revision_with_fence(&self, fence: &ReadFence) -> CacheResult<i64> {
-        let control = self.current_control()?;
-        validate_fence(&control, fence)?;
-        Ok(control.revision)
+        let meta = self.current_meta()?;
+        validate_fence(&meta, fence)?;
+        Ok(meta.revision)
     }
 
     pub(crate) fn read_with_fence(
@@ -150,18 +151,18 @@ impl OfflineRepository {
         scope: &CacheScope,
         now: i64,
     ) -> CacheResult<Option<CacheRecord>> {
-        validate_fence(&self.current_control()?, fence)?;
+        validate_fence(&self.current_meta()?, fence)?;
         self.read(scope, now)
     }
 
-    /// 读取当前账号库的单调写版本号 `control.mutation_seq`。
+    /// 读取当前账号库的单调写版本号 `meta.mutation_seq`。
     ///
     /// # Errors
     /// 账号已退出、旧句柄或存储故障时返回错误。
     pub fn mutation_seq(&self) -> CacheResult<u64> {
-        let control = self.current_control()?;
-        require_active(&control)?;
-        Ok(control.mutation_seq)
+        let meta = self.current_meta()?;
+        require_active(&meta)?;
+        Ok(meta.mutation_seq)
     }
 
     /// 无锁获取读取栅栏，用于后续提交前核对是否被并发写入失效。
@@ -169,12 +170,12 @@ impl OfflineRepository {
     /// # Errors
     /// 账号已退出、旧句柄或存储故障时返回错误。
     pub fn begin_fence(&mut self) -> CacheResult<ReadFence> {
-        let control = self.current_control()?;
-        require_active(&control)?;
+        let meta = self.current_meta()?;
+        require_active(&meta)?;
         Ok(ReadFence {
-            database_id: control.database_id,
-            account_epoch: control.epoch,
-            started_seq: control.mutation_seq,
+            database_id: meta.database_id,
+            account_epoch: meta.epoch,
+            started_seq: meta.mutation_seq,
         })
     }
 
@@ -183,7 +184,7 @@ impl OfflineRepository {
     /// # Errors
     /// 本地存储失败时不能宣称已可靠退出。
     pub fn deactivate(&mut self) -> CacheResult<()> {
-        self.advance(Some(false), false)
+        self.set_active(false)
     }
 
     /// 显式登录且核实归属后重新开放账号；不恢复任何旧栅栏。
@@ -191,66 +192,65 @@ impl OfflineRepository {
     /// # Errors
     /// 本地存储失败时返回错误。
     pub fn activate(&mut self) -> CacheResult<()> {
-        self.advance(Some(true), false)
+        self.set_active(true)
     }
 
-    /// 清理业务缓存条目并使所有在途写回失效；永久保留 `user_state`。
+    /// 清理业务缓存条目并使所有在途写回失效。
     ///
     /// # Errors
     /// 事务失败时保留原数据，不显示清理成功。
     pub fn clear(&mut self) -> CacheResult<()> {
-        self.advance(None, true)
-    }
-
-    fn advance(&mut self, active: Option<bool>, clear: bool) -> CacheResult<()> {
         let tx = self
             .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(CacheError::from)?;
-        let mut control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
-        control.epoch = control.epoch.checked_add(1).ok_or(CacheError::Capacity)?;
-        advance_mutation(&mut control)?;
-        if let Some(active) = active {
-            control.active = active;
-        }
-        save_control(&tx, &self.crypto, &self.account, &control)?;
-        if clear {
-            self.pending_accessed.clear();
-            tx.execute("DELETE FROM entries", [])
-                .map_err(CacheError::from)?;
-            tx.execute("DELETE FROM scope_watermarks", [])
-                .map_err(CacheError::from)?;
-        }
-        tx.commit().map_err(CacheError::from)
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut meta = load_meta(&tx)?;
+        advance_epoch(&mut meta)?;
+        save_meta(&tx, &meta)?;
+        tx.execute("DELETE FROM entries", [])?;
+        tx.execute("DELETE FROM scope_watermarks", [])?;
+        tx.commit()?;
+        self.pending_accessed.clear();
+        Ok(())
+    }
+
+    fn set_active(&self, active: bool) -> CacheResult<()> {
+        let id = load_meta(&self.db)?.database_id;
+        self.user.set_active_with_cache(&self.path, active, |tx| {
+            let mut meta = load_meta(tx)?;
+            if meta.database_id != id {
+                return Err(CacheError::Superseded);
+            }
+            advance_epoch(&mut meta)?;
+            meta.active = active;
+            save_meta(tx, &meta)
+        })
     }
 }
 
-fn validate_fence(control: &Control, fence: &ReadFence) -> CacheResult<()> {
-    if control.database_id != fence.database_id || control.epoch != fence.account_epoch {
+fn advance_epoch(meta: &mut Meta) -> CacheResult<()> {
+    meta.epoch = meta.epoch.checked_add(1).ok_or(CacheError::Capacity)?;
+    advance_mutation(meta)
+}
+
+fn validate_fence(meta: &Meta, fence: &ReadFence) -> CacheResult<()> {
+    if meta.database_id != fence.database_id || meta.epoch != fence.account_epoch {
         return Err(CacheError::Superseded);
     }
-    require_active(control)
+    require_active(meta)
 }
 
 fn previous_record(
     db: &Connection,
     crypto: &Crypto,
-    key: &[u8],
+    key: &str,
     scope: &CacheScope,
 ) -> CacheResult<Option<CacheRecord>> {
-    let user_state = scope.query.is_user_state();
-    let stored = load_body_for(db, key, user_state)?
-        .map(|body| decrypt_and_validate_record(crypto, &body, key, scope))
-        .transpose();
-    if user_state && !matches!(scope.query, CacheQuery::JudgeLinkOverrides { .. }) {
-        stored
-    } else {
-        Ok(stored.unwrap_or_default())
-    }
+    Ok(load_body(db, key)?
+        .and_then(|body| decrypt_and_validate_record(crypto, &body, key, scope).ok()))
 }
 
-fn advance_mutation(control: &mut Control) -> CacheResult<()> {
-    control.mutation_seq = control
+fn advance_mutation(meta: &mut Meta) -> CacheResult<()> {
+    meta.mutation_seq = meta
         .mutation_seq
         .checked_add(1)
         .ok_or(CacheError::Capacity)?;

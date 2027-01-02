@@ -1,10 +1,10 @@
 use super::*;
 use crate::auth::ibuaa::IbuaaCoordinator;
-use crate::cache::{CacheKey, CacheLimits, OfflineRepository};
+use crate::cache::{AccountKey, CacheLimits, OfflineRepository};
 use crate::domain::ConnectionMode;
 use crate::events::{CoreEvent, CoreEventBus, CoreEventReceiver};
 use crate::ports::{HttpResponse, HttpTransport};
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -112,7 +112,7 @@ fn setup(
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         fixture,
-        FileSessionStore::new(root).unwrap(),
+        EncryptedFileSessionStore::fixture(root).unwrap(),
     )
     .unwrap();
     runtime.refresh_authentication(&mut || {}).unwrap();
@@ -128,7 +128,7 @@ fn open_repo(root: &Path) -> OfflineRepository {
     OfflineRepository::open(
         root,
         ACCOUNT,
-        CacheKey::new([4; 32]),
+        &AccountKey::from_bytes([4; 32]),
         CacheLimits::default(),
     )
     .unwrap()
@@ -265,4 +265,22 @@ async fn 希冀单课程失败保留旧摘要并记录失败子域() {
     assert_eq!(stored.completeness, CacheCompleteness::Partial);
     assert_eq!(stored.failed_subscopes, second.failed_subscopes);
     assert_resource_event(&mut events, true, fence.started_seq);
+}
+
+#[tokio::test]
+async fn 后台只取每门课程一张列表且不请求作业详情() {
+    let root = ubaa_test_support::test_temp_dir("judge-list-only").unwrap();
+    let fixture = Arc::new(JudgeFixture::default());
+    let (mut runtime, auth, _, _) = setup(&root, fixture.clone());
+    let scan = run_judge_list_only(&mut runtime, &auth).await.unwrap();
+    assert_eq!(scan.completeness, CacheCompleteness::Complete);
+    assert_eq!(scan.failed_subscopes, Vec::<SubscopeFailure>::new());
+    assert_eq!(scan.summaries.len(), 3);
+    assert_eq!(fixture.list_calls.load(Ordering::SeqCst), 3);
+    assert_eq!(fixture.detail_calls.load(Ordering::SeqCst), 0);
+    fixture.failed_list_call.store(5, Ordering::SeqCst);
+    let scan = run_judge_list_only(&mut runtime, &auth).await.unwrap();
+    assert_eq!(scan.completeness, CacheCompleteness::Partial);
+    assert_eq!(scan.failed_subscopes.len(), 1);
+    assert_eq!(fixture.detail_calls.load(Ordering::SeqCst), 0);
 }

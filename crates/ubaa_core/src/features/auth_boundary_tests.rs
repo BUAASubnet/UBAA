@@ -4,7 +4,7 @@ use crate::error::{ErrorCode, UbaaError};
 use crate::facade::testing::FnTransport;
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
-use crate::session::{DualSessionSnapshot, FileSessionStore, RouteSessionSnapshot};
+use crate::session::{EncryptedFileSessionStore, RouteSessionSnapshot, RouteSessions};
 use std::sync::{
     Arc, OnceLock,
     atomic::{AtomicUsize, Ordering},
@@ -15,16 +15,16 @@ fn fixture(
     respond: impl Fn(HttpRequest) -> HttpResponse + Send + Sync + 'static,
 ) -> (ubaa_test_support::TestTempDir, ClientRuntime) {
     let root = ubaa_test_support::test_temp_dir("auth-boundary").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let slot = RouteSessionSnapshot {
         cookies: vec![],
         authenticated_at: 1000,
         last_activity: 1001,
     };
     store
-        .save_dual(&match mode {
-            ConnectionMode::Direct => DualSessionSnapshot::new(Some(slot), None),
-            ConnectionMode::WebVpn => DualSessionSnapshot::new(None, Some(slot)),
+        .save_routes(&match mode {
+            ConnectionMode::Direct => RouteSessions::new(Some(slot), None),
+            ConnectionMode::WebVpn => RouteSessions::new(None, Some(slot)),
         })
         .unwrap();
     let runtime = ClientRuntime::new(
@@ -157,14 +157,14 @@ async fn 四项业务持续返回401时保留磁盘主会话() {
     use crate::facade::{UbaaClient, testing::TestProbe};
 
     let root = ubaa_test_support::test_temp_dir("business-401").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let slot = RouteSessionSnapshot {
         cookies: vec![],
         authenticated_at: 1000,
         last_activity: 1001,
     };
     store
-        .save_dual(&DualSessionSnapshot::new(Some(slot), None))
+        .save_routes(&RouteSessions::new(Some(slot), None))
         .unwrap();
     let reads = Arc::new(AtomicUsize::new(0));
     let count = reads.clone();
@@ -215,7 +215,7 @@ async fn 四项业务持续返回401时保留磁盘主会话() {
         assert_business(&error.error);
     }
     assert_eq!(reads.load(Ordering::Relaxed), 7);
-    assert!(store.load_dual().unwrap().unwrap().direct().is_some());
+    assert!(store.routes().unwrap().unwrap().direct().is_some());
 }
 
 #[tokio::test]

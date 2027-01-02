@@ -9,11 +9,9 @@ use support::{
     ACCOUNT, CACHE_ACCOUNT, V2MockState, login_input, make_client, open_bound_cache, test_root,
 };
 use tokio::sync::{Barrier, Notify};
-use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, RouteSessionSnapshot, RouteSessions,
-};
+use ubaa_core::facade::testing::{EncryptedFileSessionStore, RouteSessionSnapshot, RouteSessions};
 use ubaa_core::facade::{
-    CacheInvalidation, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope,
+    AccountKey, CacheInvalidation, CacheLimits, CachePayload, CacheQuery, CacheScope,
     CgyyCancelOrderRequest, ConnectionMode, CoreEvent, ErrorCode, NetworkState, OfflineRepository,
     RoutePolicy, SecretValue, TodayClass,
 };
@@ -85,7 +83,7 @@ async fn scenario_02_l0b_five_second_timeout_sets_cooldown_keeps_cache_readable_
     let mut repo = OfflineRepository::open(
         &root,
         CACHE_ACCOUNT,
-        CacheKey::new([4; 32]),
+        &AccountKey::from_bytes([4; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -206,10 +204,10 @@ async fn scenario_03_cross_route_isolation_cookie_jars_and_independent_l2_subsys
         .await
         .unwrap();
 
-    // 验证 session.json 持久化各自独立且 Cookie Jar 不串线。
-    let snap = store.load_dual().unwrap().unwrap();
-    let direct_cookies = snap.sessions.direct.unwrap().cookies;
-    let webvpn_cookies = snap.sessions.webvpn.unwrap().cookies;
+    // 验证 session.enc 持久化各自独立且 Cookie Jar 不串线。
+    let snap = store.routes().unwrap().unwrap();
+    let direct_cookies = snap.direct.unwrap().cookies;
+    let webvpn_cookies = snap.webvpn.unwrap().cookies;
     assert!(
         direct_cookies
             .iter()
@@ -386,7 +384,7 @@ async fn scenario_09_dual_process_session_cas_and_mutation_seq_bootstrap_snapsho
     let mut repo_cli = OfflineRepository::open(
         &root,
         CACHE_ACCOUNT,
-        CacheKey::new([4; 32]),
+        &AccountKey::from_bytes([4; 32]),
         CacheLimits::default(),
     )
     .unwrap();
@@ -405,22 +403,19 @@ async fn scenario_09_dual_process_session_cas_and_mutation_seq_bootstrap_snapsho
     let snap = client_gui.load_bootstrap_snapshot(None, None).unwrap();
     assert_eq!(snap.mutation_seq, seq_after);
 
-    // 模拟外部进程（CLI）CAS 修改 session.json 代次，GUI 侧协调器应检测出冲突而非盲目覆盖。
-    let store_cli = FileSessionStore::new(&root).unwrap();
-    let current = store_cli.load_dual_versioned().unwrap();
-    let next_snap = DualSessionSnapshot {
-        schema_version: 2,
-        sessions: RouteSessions {
-            direct: Some(RouteSessionSnapshot {
-                cookies: vec![],
-                authenticated_at: 9999,
-                last_activity: 9999,
-            }),
-            webvpn: current.snapshot.and_then(|s| s.sessions.webvpn),
-        },
+    // 模拟外部进程（CLI）CAS 修改 session.enc 代次，GUI 侧协调器应检测出冲突而非盲目覆盖。
+    let store_cli = EncryptedFileSessionStore::fixture(&root).unwrap();
+    let current = store_cli.versioned_routes().unwrap();
+    let next_snap = RouteSessions {
+        direct: Some(RouteSessionSnapshot {
+            cookies: vec![],
+            authenticated_at: 9999,
+            last_activity: 9999,
+        }),
+        webvpn: current.snapshot.and_then(|s| s.webvpn),
     };
     store_cli
-        .compare_exchange_dual(current.revision, Some(&next_snap))
+        .replace_routes(current.revision, Some(&next_snap))
         .unwrap();
     let conflict_err = client_gui.get_user_info().await.unwrap_err();
     assert_eq!(
@@ -428,6 +423,13 @@ async fn scenario_09_dual_process_session_cas_and_mutation_seq_bootstrap_snapsho
         Some("session_revision_changed")
     );
 
+    assert!(client_gui.is_session_conflicted());
+    client_gui.bind_account_fence(None);
+    assert!(client_gui.is_session_current());
+    client_gui
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap();
     drop(root);
 }
 

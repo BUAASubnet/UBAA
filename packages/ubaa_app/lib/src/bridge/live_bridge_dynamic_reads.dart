@@ -318,9 +318,12 @@ Future<Object> _fetchLibbook(
       );
       return bridgeReadResult<List<LibBookSeat>>(data, meta);
     case LibbookBookingsKey():
-      final (data, meta) = await client.libbookBookings(
-        page: key.page,
-        limit: key.limit,
+      final (data, meta) = bridgeRequireOnlineRead(
+        await client.libbookBookings(
+          mode: BridgeReadMode.auto,
+          page: key.page,
+          limit: key.limit,
+        ),
       );
       final complete = meta.complete && data.complete;
       return bridgeReadResult<LibBookBookingsPage>(
@@ -411,13 +414,6 @@ Future<Object> _fetchCgyy(
         total: data.totalElements < 0 ? 0 : data.totalElements,
         totalPages: data.totalPages > 0 ? data.totalPages : null,
       );
-      if (key.hangzhou) {
-        return bridgeReadResult<CgyyOrdersPage>(
-          data,
-          meta,
-          pagination: pageInfo,
-        );
-      }
       return bridgeReadResult<CgyyOrdersPage>(
         data,
         meta,

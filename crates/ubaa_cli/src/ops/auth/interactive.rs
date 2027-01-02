@@ -82,7 +82,7 @@ impl LoginRequest {
             let client = ctx.client()?;
             client.check_school_requests()?;
             client.begin_login_candidate()?;
-            let lease = Arc::new(session.listen(client.clone(), false));
+            let lease = Arc::new(crate::session::ClientLease::new(client.clone()));
             (client, lease)
         };
         let login = LoginScope {
@@ -126,6 +126,8 @@ impl LoginRequest {
             session.transaction(|_, _| Ok(())).await?;
             Ok(result)
         } else {
+            // 切号前关闭常驻客户端持有的旧账号数据库连接。
+            ctx.drop_bound().await;
             Ok(Box::pin(session.finish_interactive(
                 client.clone(),
                 handle,

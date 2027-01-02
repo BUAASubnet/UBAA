@@ -21,7 +21,8 @@ extension _BackendStartup on _UbaaAppHostState {
             readVersion:
                 (widget.appInformation ?? SystemAppInformation()).version,
           );
-      final appServiceResult = _usesSyntheticBackend
+      final appServiceResult =
+          _usesSyntheticBackend || _accounts?.ephemeral == true
           ? null
           : await openService();
       final appService = appServiceResult?.service;
@@ -53,15 +54,11 @@ extension _BackendStartup on _UbaaAppHostState {
       stage = DiagnosticInitializationStage.backendInstall;
       _installBridge(
         adapter,
-        createSession: () => AppSession(
-          telemetry: _recorder,
-          diagnostics: _diagnostics,
+        createSession: () => _createSession(
+          adapter,
           configDir: _usesSyntheticBackend
               ? 'synthetic'
               : defaultConfigDirectory(),
-          bridge: adapter,
-          localAccountStore: widget.localAccountStore,
-          credentialVault: widget.credentialVault,
           appService: appService,
         ),
         appService: appService == null

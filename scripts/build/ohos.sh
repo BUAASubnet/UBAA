@@ -36,32 +36,69 @@ if [[ "${UBAA_OHOS_NO_CODESIGN:-0}" == "1" && "$artifact" == app ]]; then
 fi
 
 temp_files=()
+agent_reminder_manifest=""
+agent_reminder_backup=""
+restore_agent_reminder_manifest() {
+  if [[ -n "$agent_reminder_backup" && -f "$agent_reminder_backup" ]]; then
+    if ! cp -- "$agent_reminder_backup" "$agent_reminder_manifest"; then
+      printf 'error: 恢复 OHOS 清单失败，已保留备份：%s\n' "$agent_reminder_backup" >&2
+      return 1
+    fi
+    rm -f -- "$agent_reminder_backup"
+    agent_reminder_backup=""
+  fi
+}
 cleanup() {
+  local status=$?
   local file
+  if ! restore_agent_reminder_manifest; then
+    status=1
+  fi
   for file in "${temp_files[@]+"${temp_files[@]}"}"; do
     rm -f -- "$file"
   done
+  return "$status"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 verify_ohos_hap() {
   local hap_path=$1
-  local bridge_lib bridge_tmp bridge_file
-  bridge_lib=$(unzip -Z1 "$hap_path" | grep -E '^libs/arm64-v8a/libubaa_flutter_bridge\.so$' | head -n 1 || true)
-  if [[ -z "$bridge_lib" ]]; then
-    printf 'error: HAP 内缺少 Dart 实际加载的 arm64 动态库 libubaa_flutter_bridge.so\n' >&2
-    exit 1
-  fi
-  bridge_tmp=$(mktemp)
-  temp_files+=("$bridge_tmp")
-  unzip -p "$hap_path" "$bridge_lib" >"$bridge_tmp"
-  bridge_file=$(file -b "$bridge_tmp")
-  if ! grep -Eq 'ELF 64-bit.*ARM aarch64' <<<"$bridge_file"; then
-    printf 'error: HAP 内 bridge 动态库不是 arm64 ELF（%s）\n' "$bridge_file" >&2
-    exit 1
-  fi
-  rm -f -- "$bridge_tmp"
-  printf 'OHOS HAP 与 arm64 Rust 动态库门禁通过（%s）：%s\n' "$bridge_lib" "$hap_path"
+  local lib tmp header dynamic symbols symbol
+  local readelf="$ohos_native_home/llvm/bin/llvm-readelf"
+  tmp=$(mktemp)
+  temp_files+=("$tmp")
+  for lib in libubaa_flutter_bridge.so libubaa_bg_napi.so; do
+    if ! unzip -p "$hap_path" "libs/arm64-v8a/$lib" >"$tmp"; then
+      printf 'error: HAP 内缺少或无法解压 arm64 动态库 %s\n' "$lib" >&2
+      exit 1
+    fi
+    header=$("$readelf" -h "$tmp")
+    if ! grep -Eq 'Class: +ELF64' <<<"$header" ||
+       ! grep -Eq 'Machine: +AArch64' <<<"$header" ||
+       ! grep -Eq 'Type: +DYN' <<<"$header"; then
+      printf 'error: HAP 内 %s 不是 arm64 ELF 动态库\n' "$lib" >&2
+      exit 1
+    fi
+    if [[ "$lib" == libubaa_flutter_bridge.so ]]; then
+      symbols=$("$ohos_native_home/llvm/bin/llvm-nm" -D --defined-only "$tmp")
+      for symbol in ubaa_bg_run_poll ubaa_bg_ack_deliveries ubaa_bg_revoke_account ubaa_bg_free_string; do
+        if ! grep -Eq " T ${symbol}$" <<<"$symbols"; then
+          printf 'error: Rust Bridge 缺少后台通知导出符号 %s\n' "$symbol" >&2
+          exit 1
+        fi
+      done
+    else
+      dynamic=$("$readelf" -d "$tmp")
+      if grep -Eq '\(NEEDED\).*libubaa_flutter_bridge\.so' <<<"$dynamic"; then
+        printf 'error: %s 必须通过 dlopen 加载 Rust Bridge\n' "$lib" >&2
+        exit 1
+      fi
+    fi
+  done
+  rm -f -- "$tmp"
+  printf 'OHOS HAP 通过 arm64 Rust 与后台通知 N-API 动态库检查：%s\n' "$hap_path"
 }
 
 "$repo_root/scripts/check/flutter-toolchains.sh" ohos
@@ -82,6 +119,27 @@ if [[ ! -d "$app_root/ohos" ]]; then
   exit 1
 fi
 
+# 只有签名 Profile 已开通代理提醒时才显式启用，构建结束或被中断时恢复原始清单。
+if [[ "${UBAA_OHOS_ENABLE_AGENT_REMINDER:-}" == true ]]; then
+  agent_reminder_manifest="$app_root/ohos/entry/src/main/module.json5"
+  backup=$(mktemp)
+  cp -- "$agent_reminder_manifest" "$backup"
+  agent_reminder_backup=$backup
+  python3 - "$agent_reminder_manifest" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+profile = json.loads(path.read_text(encoding="utf-8"))
+permissions = profile["module"].setdefault("requestPermissions", [])
+permission = "ohos.permission.PUBLISH_AGENT_REMINDER"
+if not any(isinstance(entry, dict) and entry.get("name") == permission for entry in permissions):
+    permissions.append({"name": permission})
+path.write_text(json.dumps(profile, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PY
+fi
+
 (
   cd "$app_root"
   build_args=(--"$mode" --target-platform ohos-arm64)
@@ -100,6 +158,7 @@ fi
   fi
   "${flutter_command[@]}" build "$artifact" "${build_args[@]}"
 )
+restore_agent_reminder_manifest
 
 # OHOS fork 会移动 buildinfo 模板；从本次配置恢复，保留本地的渲染选项。
 buildinfo=apps/ubaa_ohos/ohos/entry/src/main/resources/base/profile/buildinfo.json5

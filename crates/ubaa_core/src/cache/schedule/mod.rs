@@ -23,7 +23,7 @@ pub struct CachedSemesterSchedule {
 struct ScheduleObservations {
     #[serde(default)]
     terms: Option<(i64, i64)>,
-    // 每项分别为实际取得时间和同一数据库内的请求修订，不能用墙钟推断先后。
+    // 每项保留实际取得时间和请求修订。跨设备只比较取得时间。
     weeks: (i64, i64),
     weekly: BTreeMap<i32, (i64, i64)>,
 }
@@ -324,10 +324,9 @@ pub(crate) fn project_imported_schedule(
         return Err(CacheError::Corrupt);
     };
     let value = match &scope.query {
-        CacheQuery::ScheduleTerms => values.iter().max_by_key(|value| {
-            let (time, revision) = value.observation(&scope.query);
-            (revision, time)
-        }),
+        CacheQuery::ScheduleTerms => values
+            .iter()
+            .max_by_key(|value| value.observation(&scope.query).0),
         CacheQuery::ScheduleWeek { term, .. } | CacheQuery::ScheduleWeeks { term } => {
             values.iter().find(|value| value.term_code == *term)
         }
@@ -368,5 +367,16 @@ pub(crate) fn project_imported_schedule(
         failed_subscopes: Vec::new(),
     }))
 }
+
+pub(crate) fn newest_schedule(
+    direct: Option<CacheRecord>,
+    imported: Option<CacheRecord>,
+) -> Option<CacheRecord> {
+    match (direct, imported) {
+        (Some(a), Some(b)) => Some(if b.fetched_at > a.fetched_at { b } else { a }),
+        (a, b) => a.or(b),
+    }
+}
+
 #[cfg(test)]
 mod tests;

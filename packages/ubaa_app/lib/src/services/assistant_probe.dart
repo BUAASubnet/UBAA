@@ -9,14 +9,14 @@ import 'assistant_profiles.dart';
 
 typedef ActiveAssistantTurn = ({
   BridgeAiTurn turn,
-  SharedAccountBinding binding,
+  AccountSecretBox binding,
   String service,
   bool Function(String) usesKey,
 });
 
 typedef AssistantOpen =
     Future<BridgeAiTurn> Function({
-      required SharedAccountBinding binding,
+      required AccountSecretBox binding,
       required String baseUrl,
       required String model,
       required String apiKey,
@@ -24,7 +24,7 @@ typedef AssistantOpen =
     });
 typedef AssistantModels =
     Future<List<String>> Function({
-      required SharedAccountBinding binding,
+      required AccountSecretBox binding,
       required String baseUrl,
       required String apiKey,
       required BridgeAiProviderOptions options,
@@ -32,7 +32,7 @@ typedef AssistantModels =
     });
 
 Future<BridgeAiTurn> openAssistantTurn({
-  required SharedAccountBinding binding,
+  required AccountSecretBox binding,
   required String baseUrl,
   required String model,
   required String apiKey,
@@ -270,7 +270,7 @@ final class _ModelRequest {
     this.dialect,
     this.cancel,
   );
-  final SharedAccountBinding binding;
+  final AccountSecretBox binding;
   final AiModelProfile profile;
   final String key;
   final Dialect dialect;
@@ -295,7 +295,7 @@ extension on AiRequestCancellation {
 }
 
 Future<List<String>> listAssistantModels({
-  required SharedAccountBinding binding,
+  required AccountSecretBox binding,
   required String baseUrl,
   required String apiKey,
   required BridgeAiProviderOptions options,

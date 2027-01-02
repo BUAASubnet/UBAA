@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:clock/clock.dart';
 import 'navigation/shell_utility.dart' show ShellUtility;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/theme.dart';
@@ -20,8 +21,11 @@ export '../features/home/shortcuts.dart' show uiQuickEntryLabel;
 import '../features/home/todo_grid.dart';
 import '../shared/loading.dart' show LoadingPlaceholder;
 import '../features/grades/notice.dart' show GradeScoreBanner;
-import '../features/cloud_sync/format.dart' show CloudSyncRestoreBanner;
+import '../features/assistant/controls.dart' show AssistantControls;
+import '../features/cloud_sync/format.dart'
+    show CloudSyncRestoreBanner, CloudSyncWeakBanner;
 import '../features/cloud_sync/scope.dart' show CloudSyncScope;
+import '../settings/notifications_page.dart' show NotificationsSettingsPage;
 import '../../services/cloud_sync.dart' show CloudSyncService;
 import 'account/account_scope.dart' show AccountScopeScope;
 import 'app_service/notices.dart' show AppServiceNoticeList, AppServiceNotices;
@@ -52,6 +56,8 @@ class HomeView extends StatefulWidget {
     this.onPullRefresh,
     this.cloudSync,
     this.onOpenCloudSync,
+    this.notifications,
+    this.mailBound,
   });
   final HomeState state;
   final ValueChanged<bool>? onVisibilityChanged;
@@ -79,6 +85,8 @@ class HomeView extends StatefulWidget {
   final Future<void> Function(Future<void> Function() refresh)? onPullRefresh;
   final CloudSyncService? cloudSync;
   final VoidCallback? onOpenCloudSync;
+  final NotificationAccess? notifications;
+  final ValueListenable<bool>? mailBound;
   @override
   State<HomeView> createState() => HomeViewState();
 }
@@ -119,6 +127,8 @@ class HomeViewState extends State<HomeView> {
   (Week, YgdkOverview)? _lastObservedProgress;
   bool _todosExpanded = false;
   bool _cloudSyncBannerDismissed = false;
+  bool _autoDismissedPerm = false;
+  bool _autoDismissedSync = false;
 
   Future<void> _openSigninQr(HomeTodo item) async {
     if (_signinQrOpen || !widget.visible) return;
@@ -332,6 +342,7 @@ class HomeViewState extends State<HomeView> {
       ),
       const SizedBox(height: 12),
     ],
+    _buildOnboardingBanner(context),
     if (widget.state.sourceSlots.values.any(
       (s) => !s.isBusy && s.data?.evidence?.cacheFailure == CacheError.capacity,
     ))
@@ -340,6 +351,116 @@ class HomeViewState extends State<HomeView> {
         child: Text('手机存储空间不足，本次内容未能保存。'),
       ),
   ];
+
+  Widget _buildOnboardingBanner(BuildContext context) {
+    final notify = widget.notifications;
+    final sync = widget.cloudSync ?? CloudSyncScope.maybeOf(context);
+    final mailBound = widget.mailBound;
+    final listenables = <Listenable>[?notify?.state, ?sync, ?mailBound];
+    if (listenables.isEmpty || notify == null) return const SizedBox.shrink();
+
+    void openCloudSync() {
+      if (sync == null) return;
+      if (widget.onOpenCloudSync case final open?) {
+        open();
+      } else {
+        unawaited(CloudSyncScope.openPage(context, service: sync));
+      }
+    }
+
+    return ListenableBuilder(
+      listenable: Listenable.merge(listenables),
+      builder: (context, _) {
+        final state = notify.state.value;
+        final hints = state.onboardingHints;
+        if (hints == null || state.ephemeralDisabled) {
+          return const SizedBox.shrink();
+        }
+        if (!_autoDismissedPerm &&
+            !hints.notifPermissionDismissed &&
+            state.supportedOnPlatform &&
+            state.capabilities.permissionGranted) {
+          _autoDismissedPerm = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) unawaited(notify.dismissNotifPermission());
+          });
+        }
+        final snapshot = sync?.value;
+        if (!_autoDismissedSync &&
+            !hints.cloudSyncNudgeDismissed &&
+            snapshot != null &&
+            snapshot.masterEnabled) {
+          _autoDismissedSync = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) unawaited(notify.dismissCloudSyncNudge());
+          });
+        }
+
+        final showPermission =
+            !hints.notifPermissionDismissed &&
+            state.supportedOnPlatform &&
+            !state.capabilityProbeFailed &&
+            state.enabled &&
+            !state.capabilities.permissionGranted &&
+            widget.state.schedule.slot.hasData;
+        if (showPermission) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: CloudSyncWeakBanner(
+              key: const ValueKey('home-notif-permission-banner'),
+              icon: Icons.notifications_none_outlined,
+              message: '开启通知权限，上课、邮件与成绩动态准时提醒',
+              actionLabel: '开启',
+              dismissKey: const ValueKey('home-notif-permission-dismiss'),
+              onDismiss: () => unawaited(notify.dismissNotifPermission()),
+              onTap: () {
+                if (state.capabilities.permissionStatus ==
+                    NotificationPermissionStatus.notDetermined) {
+                  unawaited(notify.requestPermission());
+                } else {
+                  unawaited(
+                    Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            NotificationsSettingsPage(access: notify),
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+          );
+        }
+
+        final hasCustomAgenda = widget.state.todos.any((t) => t.local);
+        final hasMailBinding = mailBound?.value ?? false;
+        final hasAiProfile =
+            AssistantControls.maybeOf(context)?.enabled ?? false;
+        final showCloudNudge =
+            !hints.cloudSyncNudgeDismissed &&
+            sync != null &&
+            snapshot != null &&
+            !snapshot.masterEnabled &&
+            snapshot.detectedCloudPresence?.hasAnyData != true &&
+            (hasCustomAgenda || hasMailBinding || hasAiProfile);
+        if (showCloudNudge) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: CloudSyncWeakBanner(
+              key: const ValueKey('home-cloud-sync-nudge-banner'),
+              icon: Icons.cloud_outlined,
+              message: '开启北航云盘同步，换设备也能保留日程、邮箱与 AI 配置',
+              actionLabel: '了解同步',
+              dismissKey: const ValueKey('home-cloud-sync-nudge-dismiss'),
+              onDismiss: () => unawaited(notify.dismissCloudSyncNudge()),
+              onTap: openCloudSync,
+            ),
+          );
+        }
+        return const SizedBox.shrink();
+      },
+    );
+  }
 
   void _observeProgress() {
     final scope = AccountScopeScope.effectiveScopeOf(context);

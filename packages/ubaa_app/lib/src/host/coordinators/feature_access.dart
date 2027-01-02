@@ -4,31 +4,17 @@ import 'dart:typed_data' show Uint8List;
 import 'package:flutter/widgets.dart'
     show BuildContext, GlobalKey, ObjectKey, ValueNotifier, Widget;
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/platform.dart';
 
 import '../../services/assistant_failure.dart'
     show assistantFailurePhase, mapAssistantError;
-import '../../ui/features/agenda/format.dart' show AgendaAccess;
-import '../../ui/features/assistant/controls.dart' show AssistantControls;
-import '../../ui/features/assistant/entry.dart' show AssistantEntry;
-import '../../ui/features/cloud_print/access.dart' show CloudPrintAccess;
-import '../../ui/features/coursework/spoc_classroom_access.dart'
-    show SpocClassroomAccess;
-import '../../ui/features/coursework/spoc_files_access.dart'
-    show SpocFilesAccess;
-import '../../ui/features/mail/access.dart'
-    show MailAccess, defaultMailAddressForUser;
-import '../../ui/features/repair/access.dart' show RepairAccess;
-import '../../ui/write_callbacks.dart';
+import '../../ui/features/mail/access.dart' show defaultMailAddressForUser;
 import '../host_config.dart';
-import '../local_data.dart';
 import '../session_bindings.dart';
 import '../session_home_projection.dart' show homeCoreSlots;
 import '../spoc_files.dart';
 import 'agenda_access_coordinator.dart';
 import 'grades_access_coordinator.dart';
-import 'host_stores.dart';
+import 'notifications.dart';
 import 'schedule_imports.dart';
 import 'system_calendar.dart';
 
@@ -62,20 +48,31 @@ final class HostFeatureAccess {
     required HostSessionBindings bindings,
     required this.onTaskLogin,
     required HostFeatureInputs Function() inputs,
-    required HostLocalData Function() localData,
-    required HostStores Function() stores,
     SystemCalendarGateway? systemCalendarGateway,
+    NotificationGateway? notificationGateway,
+    PreferenceValues? preferenceValues,
+    this.beforeBackgroundSync,
   }) : _session = session,
        _bindings = bindings,
        _auth = session.current,
        _inputs = inputs,
-       _localData = localData,
-       _stores = stores,
        _systemCalendarGateway = systemCalendarGateway,
+       _notificationGateway = notificationGateway,
+       _devicePreferences = preferenceValues == null
+           ? null
+           : DevicePreferences(values: preferenceValues),
        _grades = HostGradesAccess(session.current) {
+    // 立即挂载通知与系统日历监听，保持防双响与自动重排同步。
+    _notifications;
     if (_systemCalendarGateway != null) {
-      // 立即挂载监听，确保在首页刷新课表时也能触发后台自动同步。
-      _systemCalendar;
+      _notifications.attachCalendarState(_systemCalendar.stateListenable);
+    }
+    if (_auth.mail != null) {
+      if (_auth.activeMailBindingEpoch != null) {
+        _mailBound.value = true;
+      } else {
+        unawaited(_syncInitialMailBound());
+      }
     }
   }
 
@@ -84,9 +81,10 @@ final class HostFeatureAccess {
   final void Function(BuildContext, AiTaskAuthentication) onTaskLogin;
   final AuthenticatedSession _auth;
   final HostFeatureInputs Function() _inputs;
-  final HostLocalData Function() _localData;
-  final HostStores Function() _stores;
   final SystemCalendarGateway? _systemCalendarGateway;
+  final NotificationGateway? _notificationGateway;
+  final DevicePreferences? _devicePreferences;
+  final Future<void> Function()? beforeBackgroundSync;
   final HostGradesAccess _grades;
   bool _disposed = false;
   late final HostAgendaAccess _agenda = HostAgendaAccess(
@@ -97,34 +95,85 @@ final class HostFeatureAccess {
     reminder: () => widgetReminder.value.settings,
     reminderListenable: widgetReminder,
   );
+  late final NotificationCoordinator _notifications = NotificationCoordinator(
+    session: _session,
+    gateway: _notificationGateway,
+    beforeBackgroundSync: beforeBackgroundSync,
+    agendaLiveState: _agenda.liveState,
+    ygdkReminder: widgetReminder,
+    setYgdkReminderEnabled: setYgdkReminderEnabled,
+    isDisposed: () => _disposed,
+  );
   late final SystemCalendarSyncCoordinator _systemCalendar =
       SystemCalendarSyncCoordinator(
         session: _session,
         gateway: _systemCalendarGateway,
-        store: _stores().systemCalendar,
         agendaLiveState: _agenda.liveState,
         reminder: widgetReminder,
+        reminderPolicy: _notifications.calendarReminderPolicy,
+        preferences: _devicePreferences,
         isDisposed: () => _disposed,
       );
 
   late final FinanceService finance = _SessionFinanceService(_auth);
-  final widgetReminder =
+  late final widgetReminder =
       ValueNotifier<({String? owner, YgdkReminderSettings settings})>((
-        owner: null,
-        settings: const YgdkReminderSettings(enabled: false),
+        owner: _auth.account.id,
+        settings:
+            featureAudience(FeatureId.ygdk).matches(_session.accountScope.value)
+            ? _auth.accounts.initialReminder()
+            : const YgdkReminderSettings(enabled: false),
       ));
   late final scheduleImports = HostScheduleImports(_auth);
+  final _mailBound = ValueNotifier<bool>(false);
+
+  void _setMailBound(bool bound) {
+    if (!_disposed && _mailBound.value != bound) {
+      _mailBound.value = bound;
+    }
+  }
+
+  Future<void> _syncInitialMailBound() async {
+    try {
+      final restored = await _auth.restoreMailCredential();
+      if (_disposed || !_auth.isActive) return;
+      if (restored != null) {
+        _setMailBound(restored.bound);
+      }
+    } on Object {
+      // 忽略冷启动邮箱绑定态探测失败，不阻断主页渲染。
+    }
+  }
 
   void onAppResumed() {
     unawaited(_systemCalendar.onAppResumed());
+    unawaited(_notifications.onAppResumed());
   }
 
   void dispose() {
     _disposed = true;
     _systemCalendar.dispose();
+    _notifications.dispose();
     _agenda.dispose();
+    _mailBound.dispose();
     widgetReminder.dispose();
     scheduleImports.dispose();
+  }
+
+  NotificationAccess get notificationAccess => _notifications.access;
+
+  Future<void> setYgdkReminderEnabled(bool enabled) async {
+    if (_disposed || !_auth.isActive) return;
+    final current = widgetReminder.value.owner == _auth.account.id
+        ? widgetReminder.value.settings
+        : await _auth.accounts.readReminder();
+    final next = current.copyWith(enabled: enabled, manualEnabled: enabled);
+    await _auth.guard(
+      () => _auth.trackWrite(_auth.accounts.saveReminder(next)),
+    );
+    if (!_disposed && _auth.isActive) {
+      publishYgdkReminder(next);
+    }
   }
 
   AgendaAccess get agendaAccess => _agenda.access;
@@ -230,21 +279,18 @@ final class HostFeatureAccess {
     return null;
   }
 
-  late final YgdkReminderPreferences? _ygdkPrefs = _auth.accountKey.isEmpty
-      ? null
-      : YgdkReminderPreferences(
-          _auth,
-          _stores().reminder,
-          () => _localData().preferenceMigration,
-        );
   Future<YgdkReminderSettings> Function()? get ygdkLoadReminder =>
-      _ygdkPrefs?.read;
+      () => _auth.guard(_auth.accounts.readReminder);
   Future<void> Function(YgdkReminderSettings)? get ygdkSaveReminder =>
-      _ygdkPrefs?.save;
+      (v) =>
+          _auth.guard(() => _auth.trackWrite(_auth.accounts.saveReminder(v)));
   void publishYgdkReminder(YgdkReminderSettings? settings) {
     final effective = settings ?? const YgdkReminderSettings(enabled: false);
     _auth.store.setYgdkReminderSettings(effective);
-    widgetReminder.value = (owner: _auth.account.id, settings: effective);
+    final next = (owner: _auth.account.id, settings: effective);
+    if (widgetReminder.value != next) {
+      widgetReminder.value = next;
+    }
     unawaited(_auth.store.recomputeHomeTodosLocal());
   }
 
@@ -257,17 +303,10 @@ final class HostFeatureAccess {
     _ => null,
   };
 
-  late final CgyyDefaultPreferences? _cgyyPrefs = _auth.accountKey.isEmpty
-      ? null
-      : CgyyDefaultPreferences(
-          _auth,
-          _stores().cgyyDefaults,
-          () => _localData().preferenceMigration,
-        );
   Future<CgyyReservationDefaults?> Function()? get cgyyLoadDefaults =>
-      _cgyyPrefs?.read;
+      () => _auth.guard(_auth.accounts.readCgyy);
   Future<void> Function(CgyyReservationDefaults)? get cgyySaveDefaults =>
-      _cgyyPrefs?.save;
+      (v) => _auth.guard(() => _auth.trackWrite(_auth.accounts.saveCgyy(v)));
 
   Future<CgyyLockDisplaySession> cgyyOpenLockDisplay({
     required bool userInitiated,
@@ -477,16 +516,41 @@ final class HostFeatureAccess {
     return RepairAccess(service: service, pickPhoto: photoPicker?.pickPhoto);
   }
 
+  Never _rethrowMailStorageError(
+    Object error,
+    StackTrace stack, {
+    required String conflictMessage,
+    required String failureTitle,
+    required String failureMessage,
+  }) {
+    if (error is UiError) Error.throwWithStackTrace(error, stack);
+    Error.throwWithStackTrace(
+      error is LocalAccountConflict
+          ? UiError(
+              code: UbaaErrorCode.operationConflict,
+              title: '账号状态已变化',
+              message: conflictMessage,
+            )
+          : UiError(
+              code: UbaaErrorCode.internalError,
+              title: failureTitle,
+              message: failureMessage,
+            ),
+      stack,
+    );
+  }
+
   late final MailAccess? mailAccess = _buildMailAccess();
   MailAccess? _buildMailAccess() {
     final service = _auth.mail;
     if (service == null) return null;
-    return MailAccess(
+    final access = MailAccess(
       service: service,
       ensureRestored: () async {
         final restored = await _auth.restoreMailCredential();
-        if (restored != null) return restored;
-        return service.bindingStatus();
+        final status = restored ?? await service.bindingStatus();
+        _setMailBound(status.bound);
+        return status;
       },
       bind: (email, password) async {
         _auth.checkCurrent();
@@ -494,12 +558,13 @@ final class HostFeatureAccess {
           email: email,
           password: password,
         );
+        final resolvedEmail = status.email ?? email;
         final credentials = _auth.mailCredentials;
         if (credentials != null) {
           try {
-            await credentials.save(
+            await credentials.saveMail(
               MailCredential(
-                email: status.email ?? email,
+                email: resolvedEmail,
                 password: password,
                 aliases: status.aliases,
               ),
@@ -510,23 +575,21 @@ final class HostFeatureAccess {
             } on Object {
               // 尽力撤回内存态，避免持久态与内存态不一致。
             }
-            if (error is UiError) rethrow;
-            Error.throwWithStackTrace(
-              error is LocalAccountConflict
-                  ? const UiError(
-                      code: UbaaErrorCode.operationConflict,
-                      title: '账号状态已变化',
-                      message: '当前账号状态已变化，请刷新后重新绑定',
-                    )
-                  : const UiError(
-                      code: UbaaErrorCode.internalError,
-                      title: '保存邮箱专用密码失败',
-                      message: '验证已通过，但无法写入本机安全存储，请稍后重试',
-                    ),
+            _rethrowMailStorageError(
+              error,
               stack,
+              conflictMessage: '当前账号状态已变化，请刷新后重新绑定',
+              failureTitle: '保存邮箱专用密码失败',
+              failureMessage: '验证已通过，但无法写入本机安全存储，请稍后重试',
             );
           }
         }
+        _auth.recordCoreMailBinding(
+          status,
+          email: resolvedEmail,
+          password: password,
+        );
+        _setMailBound(status.bound);
         return status;
       },
       addAlias: (alias) async {
@@ -555,23 +618,16 @@ final class HostFeatureAccess {
                 // 尽力回滚 Core 内存中的新增别名，避免与安全存储不一致。
               }
             }
-            if (error is UiError) rethrow;
-            Error.throwWithStackTrace(
-              error is LocalAccountConflict
-                  ? const UiError(
-                      code: UbaaErrorCode.operationConflict,
-                      title: '账号状态已变化',
-                      message: '当前账号状态已变化，请刷新后重试',
-                    )
-                  : const UiError(
-                      code: UbaaErrorCode.internalError,
-                      title: '保存邮箱别名失败',
-                      message: '别名验证已通过，但无法写入本机安全存储，请稍后重试',
-                    ),
+            _rethrowMailStorageError(
+              error,
               stack,
+              conflictMessage: '当前账号状态已变化，请刷新后重试',
+              failureTitle: '保存邮箱别名失败',
+              failureMessage: '别名验证已通过，但无法写入本机安全存储，请稍后重试',
             );
           }
         }
+        _auth.markBackgroundGrantDirty();
         return status;
       },
       removeAlias: (alias) async {
@@ -590,28 +646,22 @@ final class HostFeatureAccess {
             await credentials.updateAliases(nextAliases);
             persisted = true;
           } on Object catch (error, stack) {
-            if (error is UiError) rethrow;
-            Error.throwWithStackTrace(
-              error is LocalAccountConflict
-                  ? const UiError(
-                      code: UbaaErrorCode.operationConflict,
-                      title: '账号状态已变化',
-                      message: '当前账号状态已变化，请刷新后重试',
-                    )
-                  : const UiError(
-                      code: UbaaErrorCode.internalError,
-                      title: '更新邮箱别名失败',
-                      message: '无法将别名变更写入本机安全存储，请稍后重试',
-                    ),
+            _rethrowMailStorageError(
+              error,
               stack,
+              conflictMessage: '当前账号状态已变化，请刷新后重试',
+              failureTitle: '更新邮箱别名失败',
+              failureMessage: '无法将别名变更写入本机安全存储，请稍后重试',
             );
           }
         }
         try {
-          return await service.removeAlias(
+          final status = await service.removeAlias(
             bindingEpoch: current.bindingEpoch,
             alias: normalized,
           );
+          _auth.markBackgroundGrantDirty();
+          return status;
         } on Object {
           if (persisted && credentials != null) {
             try {
@@ -628,25 +678,19 @@ final class HostFeatureAccess {
         final credentials = _auth.mailCredentials;
         if (credentials != null) {
           try {
-            await credentials.clear();
+            await credentials.clearMail();
           } on Object catch (error, stack) {
-            if (error is UiError) rethrow;
-            Error.throwWithStackTrace(
-              error is LocalAccountConflict
-                  ? const UiError(
-                      code: UbaaErrorCode.operationConflict,
-                      title: '账号状态已变化',
-                      message: '当前账号状态已变化，请刷新后重试解绑',
-                    )
-                  : const UiError(
-                      code: UbaaErrorCode.internalError,
-                      title: '解绑校园邮箱失败',
-                      message: '无法从本机安全存储清除邮箱专用密码，请稍后重试',
-                    ),
+            _rethrowMailStorageError(
+              error,
               stack,
+              conflictMessage: '当前账号状态已变化，请刷新后重试解绑',
+              failureTitle: '解绑校园邮箱失败',
+              failureMessage: '无法从本机安全存储清除邮箱专用密码，请稍后重试',
             );
           }
         }
+        _auth.clearCoreMailBinding();
+        _setMailBound(false);
         try {
           await service.clearCredential();
         } on Object {
@@ -657,14 +701,10 @@ final class HostFeatureAccess {
         } on Object {
           // 忽略 WebView 清理异常。
         }
+        await _auth.clearMailTemp?.call();
       },
-      clearStoredCredential: () async {
-        try {
-          await _auth.mailCredentials?.clear();
-        } on Object {
-          // 失效凭据本地清理尽力执行，避免下次进入自动复活旧密码。
-        }
-      },
+      clearStoredCredential: ({int? failedBindingEpoch}) =>
+          _auth.clearStoredMailIfStale(failedBindingEpoch: failedBindingEpoch),
       openExternalUrl: (uri) {
         final opener = _inputs().urlOpener;
         return opener != null ? opener(uri) : _inputs().openExternalUrl(uri);
@@ -686,7 +726,18 @@ final class HostFeatureAccess {
           _auth.store.campusMetrics.markStale();
         }
       },
+      boundListenable: _mailBound,
+      canMuteSenders: () => !notificationAccess.state.value.ephemeralDisabled,
+      isSenderMuted: (address) => notificationAccess.isMailSenderMuted(address),
+      setSenderMuted: (address, {required muted}) async {
+        if (muted) {
+          return notificationAccess.muteMailSender(address);
+        }
+        await notificationAccess.unmuteMailSender(address);
+        return true;
+      },
     );
+    return access;
   }
 
   Future<BhpanLocalFile?> pickBhpanFile() => _inputs().bhpanFilePicker.pick();

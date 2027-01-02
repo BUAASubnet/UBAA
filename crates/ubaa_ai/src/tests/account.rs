@@ -41,7 +41,12 @@ async fn switching_after_last_chunk_cancels_the_sqlite_append() {
     let root = test_temp_dir("ubaa_ai_account").unwrap();
     let guard = AccountFence::new(1);
     let (mut ai, client) = assistant();
-    let db = History::open(&root, "0123456789abcdef0123456789abcdef").unwrap();
+    let db = History::open(
+        &root,
+        "0123456789abcdef0123456789abcdef",
+        &ubaa_core::crypto::AccountKey::from_bytes([7; 32]),
+    )
+    .unwrap();
     let id = db.create("demo", "示例对话").unwrap();
     ai.bind_account(guard.clone());
     saved(&ai, &db, "demo", &id, "已完成").await.unwrap();

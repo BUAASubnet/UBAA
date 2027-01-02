@@ -59,7 +59,54 @@ pub(crate) async fn get_hangzhou_orders(
     .into_iter()
     .collect();
     let body = get_at(runtime, CgyySite::Hangzhou, "/api/orders/mine", params).await?;
-    parse_orders_at(&body, crate::time::shanghai_datetime(runtime.now()))
+    parse_orders_for_cache(
+        &body,
+        crate::time::shanghai_datetime(runtime.now()),
+        page,
+        size,
+    )
+    .map(|(orders, _)| orders)
+}
+
+pub(crate) async fn all_hangzhou_orders(
+    runtime: &mut ClientRuntime,
+    size: i32,
+) -> Result<Vec<CgyyOrder>> {
+    let mut pages = HangzhouPages::default();
+    for page in 0..1000 {
+        let data = get_hangzhou_orders(runtime, page, size).await?;
+        if pages.push(data)? {
+            return Ok(pages.orders);
+        }
+    }
+    Err(super::parser::error("杭州预约分页超限"))
+}
+#[derive(Default)]
+struct HangzhouPages {
+    orders: Vec<CgyyOrder>,
+    ids: std::collections::BTreeSet<i32>,
+    totals: Option<(i32, i32)>,
+}
+impl HangzhouPages {
+    fn push(&mut self, data: CgyyOrdersPage) -> Result<bool> {
+        let current = (data.total_pages, data.total_elements);
+        if !data.complete
+            || (data.content.is_empty()
+                && (data.number + 1 < data.total_pages || data.total_elements > 0))
+            || self.totals.replace(current).is_some_and(|t| t != current)
+            || data.content.iter().any(|v| !self.ids.insert(v.id))
+        {
+            return Err(super::parser::error("杭州预约分页数据不完整"));
+        }
+        self.orders.extend(data.content);
+        if data.number + 1 >= data.total_pages {
+            if i32::try_from(self.orders.len()) != Ok(data.total_elements) {
+                return Err(super::parser::error("杭州预约订单总数不一致"));
+            }
+            return Ok(true);
+        }
+        Ok(false)
+    }
 }
 
 pub(crate) async fn get_purpose_types_with_source(
@@ -241,4 +288,35 @@ fn wrapped_order_detail(
 pub(crate) async fn get_lock_code(runtime: &mut ClientRuntime) -> Result<CgyyLockCode> {
     let value = get(runtime, "/api/orders/lock/code", BTreeMap::new()).await?;
     parse_lock_code(&value)
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn 杭州订单读取全部分页且拒绝重复页() {
+    let fetch = async |page: i32| {
+        let body = serde_json::json!({"code":200,"data":{"content":[{"id":page+1}],"totalPages":2,"totalElements":2}});
+        parse_orders_for_cache(&body.to_string(), chrono::Utc::now().naive_utc(), page, 1)
+            .map(|v| v.0)
+    };
+    let mut pages = HangzhouPages::default();
+    assert!(!pages.push(fetch(0).await.unwrap()).unwrap());
+    assert!(pages.push(fetch(1).await.unwrap()).unwrap());
+    assert_eq!(
+        pages.orders.iter().map(|r| r.id).collect::<Vec<_>>(),
+        [1, 2]
+    );
+    assert!(pages.push(fetch(0).await.unwrap()).is_err());
+}
+
+#[test]
+fn 杭州预约拒绝空中间页且允许空列表() {
+    let page = |total_pages, total_elements| CgyyOrdersPage {
+        complete: true,
+        total_pages,
+        total_elements,
+        ..Default::default()
+    };
+    assert!(HangzhouPages::default().push(page(500, 10)).is_err());
+    assert!(HangzhouPages::default().push(page(2, 0)).is_err());
+    assert!(HangzhouPages::default().push(page(0, 0)).unwrap());
 }

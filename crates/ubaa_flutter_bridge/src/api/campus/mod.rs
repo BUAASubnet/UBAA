@@ -332,7 +332,7 @@ mod tests {
                 .code,
             BridgeErrorCode::ClientDisposed
         );
-        std::fs::remove_dir_all(root).unwrap();
+        assert!(!root.exists());
     }
 
     fn amount(value: &str) -> domain::CampusAmount {
@@ -448,7 +448,7 @@ mod tests {
         let mut repo = domain::OfflineRepository::open(
             &root,
             account,
-            domain::CacheKey::new([9; 32]),
+            &domain::AccountKey::from_bytes([9; 32]),
             domain::CacheLimits::default(),
         )
         .unwrap();

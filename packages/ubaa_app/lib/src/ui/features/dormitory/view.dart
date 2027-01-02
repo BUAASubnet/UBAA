@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../../store/resource_keys.dart';
 import '../../../store/resource_slot.dart';
 import '../../../store/resource_store.dart';
+import '../../app/navigation/shell_utility.dart' show UtilityLaunchRequest;
 import '../../common/app_links.dart' show uiShowAppLinkFailure;
 import '../../common/error_card.dart'
     show UiDiagnosticsScope, uiErrorDetailsAction;
@@ -56,6 +58,7 @@ class DormitoryView extends StatefulWidget {
     this.store,
     this.scopeKey,
     this.connecting = false,
+    this.launchRequest,
     super.key,
   });
 
@@ -64,6 +67,7 @@ class DormitoryView extends StatefulWidget {
   final ResourceStore? store;
   final Object? scopeKey;
   final bool connecting;
+  final ValueListenable<UtilityLaunchRequest?>? launchRequest;
 
   @override
   State<DormitoryView> createState() => _DormitoryViewState();
@@ -76,6 +80,7 @@ class _DormitoryViewState extends State<DormitoryView> {
   UiError? _error;
   bool _loading = false;
   int _revision = 0;
+  int _handledLaunchId = 0;
   Future<void>? _pending;
 
   ResourceSlot<ReadResult<DormitorySnapshot>>? _resolveSlot() =>
@@ -119,23 +124,58 @@ class _DormitoryViewState extends State<DormitoryView> {
     super.initState();
     _attachSlot(_resolveSlot());
     _seedFromSlot();
+    final initialLaunch = widget.launchRequest?.value;
+    final consumedInitial = initialLaunch != null && initialLaunch.consume();
+    final forceFromLaunch = consumedInitial && initialLaunch.forceRefresh;
+    if (consumedInitial) _handledLaunchId = initialLaunch.id;
+    widget.launchRequest?.addListener(_onLaunchRequest);
     if (widget.read != null && !widget.connecting) {
       final slot = _slot;
       final fresh =
+          !forceFromLaunch &&
           slot != null &&
           !slot.isDisposed &&
           slot.value.hasData &&
           !slot.isStale(_nowReader()());
       if (!fresh) {
         _loading = true;
-        unawaited(_startFetch());
+        unawaited(
+          _startFetch(
+            forceRefresh: forceFromLaunch,
+            supersedeInFlight: forceFromLaunch,
+          ),
+        );
       }
+    }
+  }
+
+  void _onLaunchRequest() {
+    if (!mounted) return;
+    final request = widget.launchRequest?.value;
+    if (request == null ||
+        request.id <= _handledLaunchId ||
+        !request.consume()) {
+      return;
+    }
+    _handledLaunchId = request.id;
+    if (request.forceRefresh && widget.read != null && !widget.connecting) {
+      _pending = null;
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+      unawaited(_startFetch(forceRefresh: true, supersedeInFlight: true));
     }
   }
 
   @override
   void didUpdateWidget(covariant DormitoryView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.launchRequest, widget.launchRequest)) {
+      oldWidget.launchRequest?.removeListener(_onLaunchRequest);
+      widget.launchRequest?.addListener(_onLaunchRequest);
+      _onLaunchRequest();
+    }
     final slotChanged =
         !identical(oldWidget.slot, widget.slot) ||
         !identical(oldWidget.store, widget.store);
@@ -178,6 +218,7 @@ class _DormitoryViewState extends State<DormitoryView> {
   @override
   void dispose() {
     _revision++;
+    widget.launchRequest?.removeListener(_onLaunchRequest);
     _slot?.removeListener(_onSlotChanged);
     super.dispose();
   }
@@ -193,15 +234,25 @@ class _DormitoryViewState extends State<DormitoryView> {
     return _startFetch(forceRefresh: forceRefresh);
   }
 
-  Future<void> _startFetch({bool forceRefresh = false}) {
+  Future<void> _startFetch({
+    bool forceRefresh = false,
+    bool supersedeInFlight = false,
+  }) {
     late final Future<void> task;
-    task = _fetch(forceRefresh: forceRefresh).whenComplete(() {
-      if (identical(_pending, task)) _pending = null;
-    });
+    task =
+        _fetch(
+          forceRefresh: forceRefresh,
+          supersedeInFlight: supersedeInFlight,
+        ).whenComplete(() {
+          if (identical(_pending, task)) _pending = null;
+        });
     return _pending = task;
   }
 
-  Future<void> _fetch({bool forceRefresh = false}) async {
+  Future<void> _fetch({
+    bool forceRefresh = false,
+    bool supersedeInFlight = false,
+  }) async {
     final read = widget.read;
     if (read == null || widget.connecting) return;
     final revision = ++_revision;
@@ -214,6 +265,7 @@ class _DormitoryViewState extends State<DormitoryView> {
           const DormitoryKey(),
           userInitiated: forceRefresh,
           forceRefresh: forceRefresh,
+          supersedeInFlight: supersedeInFlight,
         );
         if (!current()) return;
         final activeSlot = _slot;
@@ -232,6 +284,7 @@ class _DormitoryViewState extends State<DormitoryView> {
           userInitiated: forceRefresh,
           now: now,
           forceRefresh: forceRefresh,
+          supersedeInFlight: supersedeInFlight,
         );
         if (!current()) return;
         if (slot.value.issue case final issue?) {

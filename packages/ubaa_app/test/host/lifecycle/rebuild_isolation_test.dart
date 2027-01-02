@@ -178,12 +178,7 @@ void main() {
 
   testWidgets('启动打开后端期间与装配完成后复用同一个 MaterialApp 与 Navigator', (tester) async {
     final gate = Completer<BridgeAdapter>();
-    await tester.pumpWidget(
-      buildTestHost(
-        backendFactory: () => gate.future,
-        credentialVault: MemoryCredentialVault(),
-      ),
-    );
+    await tester.pumpWidget(buildTestHost(backendFactory: () => gate.future));
     await tester.pump();
     expect(find.byType(UbaaSplashView), findsOneWidget);
     final navBefore = tester.state<NavigatorState>(find.byType(Navigator));
@@ -277,7 +272,6 @@ void main() {
           backend: backend,
           localAccountStore: MemoryLocalAccountStore(),
           preferenceValues: acceptedPrivacyPreferences(),
-          recentFeatureStore: MemoryRecentFeatureStore(),
         ),
       );
       await pumpRecoveryUntil(
@@ -286,6 +280,11 @@ void main() {
       );
 
       Future<void> signIn() async {
+        if (find.text('登录其他账号').evaluate().isNotEmpty) {
+          await tester.tap(find.text('登录其他账号'));
+          await tester.pumpAndSettle();
+        }
+
         await tester.enterText(find.byType(TextField).at(0), 'fixture-student');
         await tester.enterText(
           find.byType(TextField).at(1),

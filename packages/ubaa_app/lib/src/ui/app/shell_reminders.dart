@@ -105,6 +105,16 @@ extension UbaaShellReminders on _UbaaMainShellState {
     }
   }
 
+  void _onExternalYgdkReminderChanged() {
+    final external = _host.ygdkReminderListenable?.value;
+    if (!mounted || external == null) return;
+    final currentOwner = _host.cacheAccountId;
+    if (currentOwner != null && external.owner != currentOwner) return;
+    if (_reminderSettings != external.settings) {
+      _updateShell(() => _reminderSettings = external.settings);
+    }
+  }
+
   void _observeHomeProgress(Week week, YgdkOverview overview) {
     if (_effectiveReminder?.enabled != true) return;
     final next = observedReminderProgress(_reminderSettings, week, overview);

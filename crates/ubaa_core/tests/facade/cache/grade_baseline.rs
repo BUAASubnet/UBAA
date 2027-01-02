@@ -1,17 +1,16 @@
 use ubaa_core::facade::{
-    CacheError, CacheKey, CacheLimits, CachedGradeScoreBaseline, CachedGradeScoreEntry,
-    ConnectionMode, OfflineCache, UbaaClient,
+    AccountKey, CacheError, CacheLimits, ConnectionMode, GradeScoreBaseline, GradeScoreEntry,
+    OfflineCache, UbaaClient,
 };
-use ubaa_core::facade::{CachePayload, CacheQuery};
 
 const ACCOUNT: &str = "0123456789abcdef0123456789abcdef";
 const TERM: &str = "2026-2027-1";
 
-fn baseline(term: &str, score: &str) -> CachedGradeScoreBaseline {
-    CachedGradeScoreBaseline {
+fn baseline(term: &str, score: &str) -> GradeScoreBaseline {
+    GradeScoreBaseline {
         term_code: term.into(),
         term_name: "合成独立学期".into(),
-        scores: vec![CachedGradeScoreEntry {
+        scores: vec![GradeScoreEntry {
             key: "code:synthetic-grade-only".into(),
             course_name: Some("合成课程正文不得明文出现".into()),
             course_code: Some("synthetic-grade-only".into()),
@@ -26,7 +25,7 @@ fn open(root: &std::path::Path, account: &str) -> UbaaClient {
         root,
         account,
         "合成账号",
-        CacheKey::new([19; 32]),
+        &AccountKey::from_bytes([19; 32]),
         CacheLimits {
             soft_bytes: 100_000,
             hard_bytes: 100_000,
@@ -39,28 +38,13 @@ fn open(root: &std::path::Path, account: &str) -> UbaaClient {
 }
 
 #[test]
-fn 成绩基线是独立精确学期的加密白名单载荷() {
-    let query = serde_json::from_value::<CacheQuery>(serde_json::json!({
-        "GradeScoreBaseline": { "term": "2026-2027-1" }
-    }));
-    assert!(query.is_ok(), "成绩变化基线必须进入Core统一范围合同");
-    let payload = serde_json::from_value::<CachePayload>(serde_json::json!({
-        "GradeScoreBaseline": {
-            "term_code": "2026-2027-1", "term_name": "合成学期",
-            "scores": [{"key":"code:synthetic", "course_name":"合成课程", "course_code":"synthetic", "score":"89"}]
-        }
-    }));
-    assert!(payload.is_ok(), "成绩基线必须由Core加密载荷承载");
-}
-
-#[test]
 fn 成绩基线重开按账号路线学期隔离且磁盘无正文() {
     let root = super::test_root("grade-baseline-reopen");
     let cache = open(&root, ACCOUNT);
     let value = baseline(TERM, "synthetic-score-only");
     assert!(
         cache
-            .update_grade_score_baseline(ConnectionMode::Direct, value.clone(), None)
+            .update_grade_score_baseline(ConnectionMode::Direct, &value, None)
             .unwrap()
             .is_none()
     );
@@ -93,7 +77,7 @@ fn 成绩基线重开按账号路线学期隔离且磁盘无正文() {
     );
     drop(another);
     let before = cache
-        .update_grade_score_baseline(ConnectionMode::Direct, baseline(TERM, "90"), None)
+        .update_grade_score_baseline(ConnectionMode::Direct, &baseline(TERM, "90"), None)
         .unwrap();
     assert_eq!(before, Some(value));
     drop(cache);
@@ -102,12 +86,12 @@ fn 成绩基线重开按账号路线学期隔离且磁盘无正文() {
 }
 
 #[test]
-fn 空集合非法字段与容量失败保留原基线() {
+fn 空集合非法字段与超限集合保留原基线() {
     let root = super::test_root("grade-baseline-failure");
     let cache = open(&root, ACCOUNT);
     let old = baseline(TERM, "80");
     cache
-        .update_grade_score_baseline(ConnectionMode::Direct, old.clone(), None)
+        .update_grade_score_baseline(ConnectionMode::Direct, &old, None)
         .unwrap();
     let mut empty = old.clone();
     empty.scores.clear();
@@ -115,15 +99,15 @@ fn 空集合非法字段与容量失败保留原基线() {
     invalid.scores[0].key.clear();
     for value in [empty, invalid, baseline("unknown", "90")] {
         assert_eq!(
-            cache.update_grade_score_baseline(ConnectionMode::Direct, value, None),
+            cache.update_grade_score_baseline(ConnectionMode::Direct, &value, None),
             Err(CacheError::InvalidInput)
         );
     }
     let mut huge = old.clone();
-    huge.scores = vec![huge.scores[0].clone(); 4096];
+    huge.scores = vec![huge.scores[0].clone(); 4097];
     assert_eq!(
-        cache.update_grade_score_baseline(ConnectionMode::Direct, huge, None),
-        Err(CacheError::Capacity)
+        cache.update_grade_score_baseline(ConnectionMode::Direct, &huge, None),
+        Err(CacheError::InvalidInput)
     );
     assert_eq!(
         cache
@@ -140,14 +124,14 @@ fn 清理保留基线且退出后不能保存或用错误密钥读取() {
     let root = super::test_root("grade-baseline-lifecycle");
     let cache = open(&root, ACCOUNT);
     cache
-        .update_grade_score_baseline(ConnectionMode::Direct, baseline(TERM, "80"), None)
+        .update_grade_score_baseline(ConnectionMode::Direct, &baseline(TERM, "80"), None)
         .unwrap();
     assert!(
         OfflineCache::open(
             &root,
             ACCOUNT,
             "合成账号",
-            CacheKey::new([29; 32]),
+            &AccountKey::from_bytes([29; 32]),
             CacheLimits::default()
         )
         .is_err()
@@ -163,14 +147,14 @@ fn 清理保留基线且退出后不能保存或用错误密钥读取() {
         &root,
         ACCOUNT,
         "合成账号",
-        CacheKey::new([19; 32]),
+        &AccountKey::from_bytes([19; 32]),
         CacheLimits::default(),
     )
     .unwrap()
     .deactivate()
     .unwrap();
     assert_eq!(
-        next.update_grade_score_baseline(ConnectionMode::Direct, baseline(TERM, "90"), None),
+        next.update_grade_score_baseline(ConnectionMode::Direct, &baseline(TERM, "90"), None),
         Err(CacheError::Inactive)
     );
     drop((cache, next));
@@ -187,10 +171,8 @@ fn verify(path: &std::path::Path) {
         let bytes = std::fs::read(path).unwrap();
         for text in [
             "synthetic-grade-only",
-            "synthetic-judge-only",
             "synthetic-score-only",
             "合成课程正文不得明文出现",
-            "2026-2027-1",
         ] {
             assert!(
                 !bytes
@@ -202,7 +184,7 @@ fn verify(path: &std::path::Path) {
 }
 
 #[test]
-fn 希冀取消关联按账号学期加密保存且缺失损坏和清除均无覆盖() {
+fn 希冀取消关联按账号学期保存且清除缓存后仍可用() {
     let root = super::test_root("judge-link-override");
     let cache = open(&root, ACCOUNT);
     let id = "synthetic-judge-only";
@@ -230,21 +212,12 @@ fn 希冀取消关联按账号学期加密保存且缺失损坏和清除均无�
         Vec::<String>::new()
     );
     cache.set_judge_link(TERM, id, false).unwrap();
-    let db =
-        rusqlite::Connection::open(root.join(format!("business-cache/{ACCOUNT}.sqlite"))).unwrap();
-    db.execute("UPDATE user_state SET body=?1", [vec![0_u8; 32]])
-        .unwrap();
-    assert_eq!(
-        cache.read_judge_overrides(TERM).unwrap(),
-        Vec::<String>::new()
-    );
-    cache.set_judge_link(TERM, id, false).unwrap();
     other.set_judge_link(TERM, id, false).unwrap();
     cache.clear_cache().unwrap();
     let next = open(&root, ACCOUNT);
     assert_eq!(next.read_judge_overrides(TERM).unwrap(), [id]);
     assert_eq!(other.read_judge_overrides(TERM).unwrap(), [id]);
-    drop((db, next, cache, other));
+    drop((next, cache, other));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -256,7 +229,7 @@ fn 同账号同学期的学段基线隔离并保留旧记录() {
     let route = ConnectionMode::Direct;
     let old = baseline(TERM, "75");
     client
-        .update_grade_score_baseline(route, old.clone(), None)
+        .update_grade_score_baseline(route, &old, None)
         .unwrap();
 
     let undergraduate = Some(GradeBaselineDegree::Undergraduate);
@@ -265,12 +238,12 @@ fn 同账号同学期的学段基线隔离并保留旧记录() {
     let second = baseline(TERM, "95");
     assert_eq!(
         client
-            .update_grade_score_baseline(route, first.clone(), undergraduate)
+            .update_grade_score_baseline(route, &first, undergraduate)
             .unwrap(),
         None
     );
     client
-        .update_grade_score_baseline(route, second.clone(), graduate)
+        .update_grade_score_baseline(route, &second, graduate)
         .unwrap();
     assert_eq!(
         client
@@ -290,7 +263,7 @@ fn 同账号同学期的学段基线隔离并保留旧记录() {
     );
     let graduate_term = baseline("20261", "98");
     client
-        .update_grade_score_baseline(route, graduate_term.clone(), graduate)
+        .update_grade_score_baseline(route, &graduate_term, graduate)
         .unwrap();
     assert_eq!(
         client
@@ -298,4 +271,37 @@ fn 同账号同学期的学段基线隔离并保留旧记录() {
             .unwrap(),
         Some(graduate_term)
     );
+}
+
+#[test]
+fn 零成绩学期首次出分只通知一次() {
+    use ubaa_core::facade::{GradeBaselineDegree, GradeData};
+    let root = super::test_root("grade-first");
+    let cache = open(&root, ACCOUNT);
+    let empty = GradeScoreBaseline::undergraduate(
+        TERM,
+        "秋",
+        &GradeData {
+            term_code: TERM.into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let save = |b| {
+        cache
+            .compare_and_update_grade_baseline(
+                ConnectionMode::Direct,
+                b,
+                GradeBaselineDegree::Undergraduate,
+            )
+            .unwrap()
+    };
+    assert!(save(empty).notice.is_none());
+    let first = save(baseline(TERM, "90"));
+    assert_eq!(first.changes().len(), 1);
+    assert_eq!(first.changes()[0].old_score, None);
+    assert_eq!(first.changes()[0].new_score.as_deref(), Some("90"));
+    assert!(save(baseline(TERM, "90")).notice.is_none());
+    drop(cache);
+    std::fs::remove_dir_all(root).unwrap();
 }

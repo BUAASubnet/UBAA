@@ -81,7 +81,7 @@ struct Scenario {
     _root: ubaa_test_support::TestTempDir,
     steps: VecDeque<Step>,
     requests: Vec<HttpRequest>,
-    invalidate_after: Option<(usize, crate::session::FileSessionStore)>,
+    invalidate_after: Option<(usize, crate::session::EncryptedFileSessionStore)>,
     fail_at: Option<(usize, UbaaError)>,
 }
 fn transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
@@ -114,8 +114,8 @@ fn transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
             .is_some_and(|(count, _)| *count == scenario.requests.len())
         {
             let (_, store) = scenario.invalidate_after.take().unwrap();
-            let revision = store.load_dual_versioned()?.revision;
-            store.compare_exchange_dual(revision, None)?;
+            let revision = store.versioned_routes()?.revision;
+            store.replace_routes(revision, None)?;
         }
         if scenario
             .fail_at
@@ -135,10 +135,10 @@ fn runtime(
 ) -> (
     ClientRuntime,
     Arc<Mutex<Scenario>>,
-    crate::session::FileSessionStore,
+    crate::session::EncryptedFileSessionStore,
 ) {
     let root = ubaa_test_support::test_temp_dir("session").unwrap();
-    let store = crate::session::FileSessionStore::new(&root).unwrap();
+    let store = crate::session::EncryptedFileSessionStore::fixture(&root).unwrap();
     let scenario = Arc::new(Mutex::new(Scenario {
         _root: root,
         steps: steps.into(),
@@ -171,19 +171,15 @@ fn runtime(
     }
 
     store
-        .save_dual(&{
+        .save_routes(&{
             let slot = crate::session::RouteSessionSnapshot {
                 cookies: jar.cookies().to_vec(),
                 authenticated_at: 1,
                 last_activity: 1,
             };
             match mode {
-                ConnectionMode::Direct => {
-                    crate::session::DualSessionSnapshot::new(Some(slot), None)
-                }
-                ConnectionMode::WebVpn => {
-                    crate::session::DualSessionSnapshot::new(None, Some(slot))
-                }
+                ConnectionMode::Direct => crate::session::RouteSessions::new(Some(slot), None),
+                ConnectionMode::WebVpn => crate::session::RouteSessions::new(None, Some(slot)),
             }
         })
         .unwrap();
@@ -283,10 +279,10 @@ fn 业务登录只复用统一认证且凭据按作用域发送() {
                     assert!(!cookie.contains("fixture-sso"));
                 }
             }
-            let saved = store.load_dual().unwrap().unwrap();
+            let saved = store.routes().unwrap().unwrap();
             let slot = match mode {
                 ConnectionMode::Direct => saved.direct(),
-                ConnectionMode::WebVpn => saved.sessions.webvpn.as_ref(),
+                ConnectionMode::WebVpn => saved.webvpn.as_ref(),
             };
             assert!(
                 slot.unwrap()
@@ -342,7 +338,9 @@ fn 门户引导成功后才能发布资料() {
 fn 会话修订变化在请求前拒绝且不发布部分数据() {
     block_on_test(async {
         let (mut client, scenario, store) = runtime(ConnectionMode::Direct, vec![]);
-        store.compare_exchange_dual(1, None).unwrap();
+        store
+            .replace_routes(store.versioned_routes().unwrap().revision, None)
+            .unwrap();
         assert!(
             super::super::get_metrics(&mut client)
                 .await
@@ -776,7 +774,7 @@ fn renewal_runtime(list: String, max: String, renewal: Step) -> WarpRuntime {
 type WarpRuntime = (
     ClientRuntime,
     Arc<Mutex<Scenario>>,
-    crate::session::FileSessionStore,
+    crate::session::EncryptedFileSessionStore,
 );
 
 #[test]

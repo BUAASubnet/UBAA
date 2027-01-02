@@ -11,12 +11,7 @@ import 'package:ubaa_bindings/ubaa_bindings.dart' as frb;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'captcha_fake_client.dart';
 
-const input = LoginInput(
-  username: 'fixture-user',
-  password: 'PRIVATE',
-  rememberPassword: false,
-  autoLogin: false,
-);
+const input = LoginInput(username: 'fixture-user', password: 'PRIVATE');
 const source = 'crates/ubaa_core/src/login.rs:7';
 
 void main() {
@@ -903,6 +898,19 @@ class _AppService extends Fake implements frb.BridgeAppService {
 }
 
 class _Adapter extends Fake implements BridgeAdapter {
+  @override
+  Future<BridgeSessionClient> openEphemeral({
+    required String configDir,
+    dynamic appService,
+  }) => open(configDir: configDir, appService: appService);
+  @override
+  Future<void> clearAccountData({
+    required String configDir,
+    required String accountId,
+  }) async {
+    throw UnsupportedError('测试不应清除账号');
+  }
+
   _Adapter(this.handles);
   final List<_Client> handles;
   @override
@@ -919,6 +927,8 @@ class _Adapter extends Fake implements BridgeAdapter {
 class _Login extends Fake implements frb.BridgeInteractiveLogin {}
 
 class _Client extends Fake implements frb.BridgeClient {
+  @override
+  Future<void> beginLoginCandidate() async {}
   bool closed = false;
   @override
   Future<void> dispose() async {

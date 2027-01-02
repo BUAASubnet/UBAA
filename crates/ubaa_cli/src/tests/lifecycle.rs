@@ -10,7 +10,8 @@ use std::{
     sync::Arc,
 };
 use ubaa_core::facade::testing::{
-    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, from_webvpn_url,
+    EncryptedFileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
+    from_webvpn_url,
 };
 use ubaa_core::facade::{
     self as core, UbaaClient,
@@ -44,6 +45,12 @@ impl Sandbox {
             .await
             .unwrap()
     }
+    async fn context(&self) -> crate::ops::OperationContext {
+        let root = self.root.to_path_buf();
+        crate::ops::OperationContext::with_factory(self.session("a").await, move |options| {
+            open_client(&root, options, None)
+        })
+    }
     async fn run(&self, dir: &str, args: &[&str], input: &'static [u8]) -> (i32, Value) {
         let root = self.root.join(dir);
         let arguments = ["ubaa-cli", "--json", "--config-dir", root.to_str().unwrap()]
@@ -67,11 +74,12 @@ impl Sandbox {
                     .join("change-owner")
                     .exists()
                     .then(|| session.clone());
+                let sandbox_root = self.root.to_path_buf();
                 Ok(crate::ops::OperationContext::with_factory(
                     session,
-                    move |root| {
+                    move |options| {
                         assert!(!local);
-                        open_client(root, revoke.clone())
+                        open_client(&sandbox_root, options, revoke.clone())
                     },
                 ))
             },
@@ -91,15 +99,35 @@ impl Sandbox {
         assert_eq!(code, 0, "登录错误类别：{}", result["error"]["code"]);
         assert!(self.session(dir).await.can_restore());
     }
-    fn slots(&self, dir: &str) -> (bool, bool) {
-        let saved = FileSessionStore::new(self.root.join(dir))
-            .unwrap()
-            .load_dual()
-            .unwrap();
-        saved.map_or((false, false), |s| {
-            (s.direct().is_some(), s.webvpn().is_some())
-        })
+    fn session_file(&self, dir: &str) -> PathBuf {
+        let id = core_id(&self.index());
+        ubaa_core::account::AccountPaths::new(self.root.join(dir), id).session_file()
     }
+    fn store(&self, dir: &str) -> EncryptedFileSessionStore {
+        use base64::Engine as _;
+        let id = core_id(&self.index());
+        let raw = self
+            .vault
+            .coordinate(|tx| tx.read(&format!("cache-key.{id}")))
+            .unwrap()
+            .unwrap();
+        let key: [u8; 32] = base64::engine::general_purpose::STANDARD
+            .decode(raw.as_bytes())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let paths = ubaa_core::account::AccountPaths::new(self.root.join(dir), id);
+        EncryptedFileSessionStore::new(&paths, &ubaa_core::crypto::AccountKey::from_bytes(key))
+            .unwrap()
+            .with_process_lock(self.vault.lock_path())
+    }
+    fn slots(&self, dir: &str) -> (bool, bool) {
+        let saved = self.store(dir).routes().unwrap();
+        saved.map_or((false, false), |s| (s.direct.is_some(), s.webvpn.is_some()))
+    }
+}
+fn core_id(index: &Value) -> ubaa_core::account::AccountId {
+    ubaa_core::account::AccountId::parse(index["owner"]["dataId"].as_str().unwrap()).unwrap()
 }
 
 #[derive(Clone)]
@@ -113,11 +141,15 @@ impl GatewayProbe for Fixture {
         }
     }
 }
-fn open_client(root: &Path, fence: Option<Session>) -> Result<UbaaClient, Error> {
-    let transport = Fixture(root.parent().unwrap().to_owned(), fence);
-    let store = FileSessionStore::new(root)?;
+fn open_client(
+    sandbox_root: &Path,
+    mut options: core::ClientOptions,
+    fence: Option<Session>,
+) -> Result<UbaaClient, Error> {
+    let transport = Fixture(sandbox_root.to_owned(), fence);
+    options.enable_ibuaa = false;
     let mut client =
-        UbaaClient::with_routing(transport.clone(), transport.clone(), store, None, transport)?;
+        UbaaClient::with_test_options(transport.clone(), transport.clone(), transport, options)?;
     core::testing::set_captcha_recognizer(&mut client, |_| None);
     Ok(client)
 }
@@ -270,12 +302,6 @@ async fn 登录后跨命令读写日程并在登出后撤销旧守卫() {
     let app = Sandbox::new();
     app.login("a").await;
     assert_eq!(app.slots("a"), (true, true));
-    assert!(
-        app.vault
-            .coordinate(|tx| tx.read(CREDENTIAL))
-            .unwrap()
-            .is_none()
-    );
     let old = app.session("a").await;
     assert_eq!(app.run("a", &["auth", "status"], b"").await.0, 0);
     assert_eq!(app.run("a", &["user", "show"], b"").await.0, 0);
@@ -319,25 +345,36 @@ async fn 撤销后禁止命令访问保留的离线日程() {
 }
 async fn logout_damaged(missing_key: bool) {
     let app = Sandbox::new();
-    app.login("a").await;
+    let _ = saved_context(&app).await;
     let index = app.index();
     let id = index["owner"]["dataId"].as_str().unwrap();
+    let store = app.session("a").await.user_db().await.unwrap();
     if missing_key {
         app.vault
             .coordinate(|tx| tx.delete(&format!("cache-key.{id}")))
             .unwrap();
     } else {
         fs::write(
-            app.root.join(format!("a/business-cache/{id}.sqlite")),
+            app.root.join(format!("a/accounts/{id}/cache.sqlite")),
             b"broken",
         )
         .unwrap();
     }
-    assert_eq!(app.slots("a"), (true, true));
+    let file = app.session_file("a");
+    assert!(file.is_file());
     let (code, _) = app.run("a", &["auth", "logout"], b"").await;
     assert_ne!(code, 0);
     assert!(!app.session("a").await.can_restore());
-    assert_eq!(app.slots("a"), (false, false));
+    assert!(!file.exists());
+    assert!(
+        app.vault
+            .coordinate(|tx| tx.read(CREDENTIAL))
+            .unwrap()
+            .is_none()
+    );
+    if !missing_key {
+        assert_eq!(store.device_id(), Err(core::CacheError::Inactive));
+    }
 }
 #[tokio::test]
 async fn 缺密钥仍注销双槽() {
@@ -346,6 +383,42 @@ async fn 缺密钥仍注销双槽() {
 #[tokio::test]
 async fn 坏缓存仍注销双槽() {
     logout_damaged(false).await;
+}
+
+#[tokio::test]
+async fn 会话文件暂不可删除时先撤销授权再于重开时完成清理() {
+    let app = Sandbox::new();
+    let _ = saved_context(&app).await;
+    let stale = app.session("a").await;
+    let path = app.session_file("a");
+    let backup = path.with_extension("fixture");
+    fs::rename(&path, &backup).unwrap();
+    // 用同名目录稳定模拟无法删除的会话路径，不依赖平台对文件占用的处理。
+    fs::create_dir(&path).unwrap();
+    assert!(app.session("a").await.revoke().await.is_err());
+    assert_eq!(app.index()["canRestore"], false);
+    assert!(
+        app.vault
+            .coordinate(|tx| tx.read(CREDENTIAL))
+            .unwrap()
+            .is_none()
+    );
+    assert!(stale.saved_login().await.is_err());
+    fs::remove_dir(&path).unwrap();
+    fs::rename(backup, &path).unwrap();
+    let reopened = app.session("a").await;
+    assert!(!reopened.can_restore());
+    assert!(!path.exists());
+    assert!(matches!(stale.saved_login().await, Err(Error::Conflict)));
+    app.login("a").await;
+    assert!(
+        app.session("a")
+            .await
+            .saved_login()
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 async fn write_once(change: bool) {
     let app = Sandbox::new();
@@ -421,20 +494,25 @@ async fn 本机日程区分库锁忙和不支持的版本() {
     assert_eq!(app.run("a", &args, b"").await.0, 0);
     let index = app.index();
     let id = index["owner"]["dataId"].as_str().unwrap();
-    let db = rusqlite::Connection::open(app.root.join(format!("a/agenda/{id}.sqlite"))).unwrap();
-    for (sql, expected) in [
-        ("BEGIN EXCLUSIVE;", "cache_busy"),
-        (
-            "ROLLBACK; PRAGMA user_version=99;",
-            "cache_unsupported_version",
-        ),
-    ] {
-        db.execute_batch(sql).unwrap();
+    let db_path = app.root.join(format!("a/accounts/{id}/user.sqlite"));
+    {
+        let db = rusqlite::Connection::open(&db_path).unwrap();
+        db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE;")
+            .unwrap();
         let (code, value) = app.run("a", &args, b"").await;
         assert_eq!(code, 7);
-        assert_eq!(value["error"]["code"], expected);
+        assert_eq!(value["error"]["code"], "cache_busy");
         assert_eq!(value["op"], "agenda.list");
+        db.execute_batch("ROLLBACK;").unwrap();
     }
+    {
+        let db = rusqlite::Connection::open(&db_path).unwrap();
+        db.execute_batch("PRAGMA user_version=99;").unwrap();
+    }
+    let (code, value) = app.run("a", &args, b"").await;
+    assert_eq!(code, 7);
+    assert_eq!(value["error"]["code"], "cache_unsupported_version");
+    assert_eq!(value["op"], "agenda.list");
 }
 
 #[tokio::test]
@@ -505,9 +583,10 @@ async fn 操作引擎跨登录和外部撤销重新绑定账号() {
     use crate::ops::{OperationContext, dispatch_json};
     use serde_json::json;
     let app = Sandbox::new();
+    let sandbox_root = app.root.to_path_buf();
     let ctx = Arc::new(OperationContext::with_factory(
         app.session("a").await,
-        |root| open_client(root, None),
+        move |options| open_client(&sandbox_root, options, None),
     ));
     let run = |id: &'static str, input| Box::pin(dispatch_json(ctx.clone(), id, input));
     assert_eq!(
@@ -569,9 +648,7 @@ async fn saved_context(app: &Sandbox) -> crate::ops::OperationContext {
         app.run("a", &args, b"fixture-a\nsynthetic-only\n").await.0,
         0
     );
-    crate::ops::OperationContext::with_factory(app.session("a").await, |root| {
-        open_client(root, None)
-    })
+    app.context().await
 }
 
 async fn mcp(
@@ -657,9 +734,9 @@ async fn 常驻服务复用已登录会话并仅在授权有效时恢复失效�
     let login = || mcp(&ctx, "ubaa_auth_login", json!({}));
     assert_ne!(login().await.unwrap()["readiness"], "none_ready");
     assert_eq!(app.index(), previous);
-    let store = FileSessionStore::new(app.root.join("a")).unwrap();
-    let revision = store.load_dual_versioned().unwrap().revision;
-    store.compare_exchange_dual(revision, None).unwrap();
+    let store = app.store("a");
+    let revision = store.versioned_routes().unwrap().revision;
+    store.replace_routes(revision, None).unwrap();
     assert_eq!(app.slots("a"), (false, false));
     let restored = login().await.unwrap();
     assert_eq!(restored["readiness"], "all_ready");
@@ -682,9 +759,7 @@ async fn 只核验指定路线且就绪时不需要保存密码也不登录() {
     use serde_json::json;
     let app = Sandbox::new();
     app.login("a").await;
-    let ctx = crate::ops::OperationContext::with_factory(app.session("a").await, |root| {
-        open_client(root, None)
-    });
+    let ctx = app.context().await;
     assert!(
         ctx.session()
             .await
@@ -826,14 +901,18 @@ async fn 日程库锁定时本机激活失败不能留下可用凭据() {
     assert_eq!(app.run("a", &list, b"").await.0, 0);
     let index = app.index();
     let id = index["owner"]["dataId"].as_str().unwrap();
-    let db = rusqlite::Connection::open(app.root.join(format!("a/agenda/{id}.sqlite"))).unwrap();
-    db.execute_batch("BEGIN EXCLUSIVE;").unwrap();
+    let db =
+        rusqlite::Connection::open(app.root.join(format!("a/accounts/{id}/user.sqlite"))).unwrap();
+    db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE;")
+        .unwrap();
     let mut args = LOGIN.to_vec();
     args.push("--remember-password");
     let (code, result) = app.run("a", &args, b"fixture-a\nsynthetic-only\n").await;
     assert_ne!(code, 0);
     assert_eq!(result["error"]["code"], "cache_busy");
     db.execute_batch("ROLLBACK;").unwrap();
+    drop(db);
+    assert!(!app.session_file("a").exists());
     assert!(!app.session("a").await.can_restore());
     assert!(
         app.vault
@@ -853,6 +932,8 @@ async fn 切换账号需显式允许且不继承授权() {
     let app = Sandbox::new();
     let _ = saved_context(&app).await;
     let old = app.index();
+    let old_session = app.session("a").await;
+    let old_path = app.session_file("a");
     File::create(app.root.join("owner-b")).unwrap();
     let input = b"fixture-b\nsynthetic-only\n";
     assert_ne!(app.run("a", LOGIN, input).await.0, 0);
@@ -871,6 +952,35 @@ async fn 切换账号需显式允许且不继承授权() {
     let now = app.session("a").await;
     assert_eq!(now.username(), Some("fixture-b"));
     assert!(now.saved_login().await.unwrap().is_none());
+    assert_ne!(old_path, app.session_file("a"));
+    assert!(!old_path.exists());
+    assert!(matches!(
+        old_session.saved_login().await,
+        Err(Error::Conflict)
+    ));
+}
+
+#[tokio::test]
+async fn 同号重新登录后旧代次不得读取或删除新授权() {
+    let app = Sandbox::new();
+    let _ = saved_context(&app).await;
+    let stale = app.session("a").await;
+    let _ = saved_context(&app).await;
+    assert!(matches!(stale.saved_login().await, Err(Error::Conflict)));
+    assert!(matches!(
+        stale
+            .clear_rejected_password("fixture-a", &core::SecretValue::new("synthetic-only"))
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert!(
+        app.session("a")
+            .await
+            .saved_login()
+            .await
+            .unwrap()
+            .is_some()
+    );
 }
 
 #[tokio::test]
@@ -957,9 +1067,7 @@ async fn 冷启动同号原地补验成功或中止都保留固定校区() {
         if success {
             fs::remove_file(app.root.join("vpn-captcha")).unwrap();
         }
-        let fresh = crate::ops::OperationContext::with_factory(app.session("a").await, |root| {
-            open_client(root, None)
-        });
+        let fresh = app.context().await;
         let result = mcp(
             &fresh,
             "ubaa_auth_login",
@@ -998,6 +1106,34 @@ async fn 校内只准备直连且配置之间不复用授权() {
 }
 
 #[tokio::test]
+async fn 同号不同配置的加密会话不能互换或触发密码重登() {
+    let app = Sandbox::new();
+    let ctx = saved_context(&app).await;
+    let other = Sandbox::new();
+    other.login("a").await;
+    let _ = ctx
+        .bind_online(crate::session::Binding::Read)
+        .await
+        .unwrap();
+    let index = app.index();
+    let path = app.session_file("a");
+    let foreign = fs::read(other.session_file("a")).unwrap();
+    fs::write(&path, &foreign).unwrap();
+    let result = mcp(&ctx, "ubaa_auth_login", serde_json::json!({})).await;
+    assert!(result.is_err());
+    assert_eq!(app.index(), index);
+    assert!(fs::read(&path).unwrap() == foreign);
+    assert!(
+        app.session("a")
+            .await
+            .saved_login()
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
 async fn 旧邮箱凭据可读且别名增删跨客户端保留() {
     use crate::session::Binding;
     let app = Sandbox::new();
@@ -1015,13 +1151,17 @@ async fn 旧邮箱凭据可读且别名增删跨客户端保留() {
         })
         .unwrap();
     let session = app.session("a").await;
+    let sandbox_root = app.root.to_path_buf();
     let restore = || async {
-        let client = open_client(session.root(), None).unwrap();
+        let client =
+            open_client(&sandbox_root, session.online_options().await.unwrap(), None).unwrap();
         session.bind_online(&client, Binding::Read).await.unwrap();
         client
     };
-    let ctx =
-        crate::ops::OperationContext::with_factory(session.clone(), |root| open_client(root, None));
+    let ctx_root = app.root.to_path_buf();
+    let ctx = crate::ops::OperationContext::with_factory(session.clone(), move |options| {
+        open_client(&ctx_root, options, None)
+    });
     let mut status = ctx
         .bind_online(Binding::Read)
         .await
@@ -1043,7 +1183,17 @@ async fn 旧邮箱凭据可读且别名增删跨客户端保留() {
         restore().await.mail_binding_status().aliases,
         Vec::<String>::new()
     );
-    app.session("a").await.clear_mail(&client).await.unwrap();
+    let store = session.user_db().await.unwrap();
+    assert_eq!(
+        store.mail_binding_epoch().unwrap().cast_signed(),
+        status.binding_epoch
+    );
+    let cleared = app.session("a").await.clear_mail(&client).await.unwrap();
+    assert_eq!(cleared.binding_epoch, status.binding_epoch + 1);
+    assert_eq!(
+        store.mail_binding_epoch().unwrap().cast_signed(),
+        cleared.binding_epoch
+    );
     assert!(
         !ctx.bind_online(Binding::Read)
             .await
@@ -1061,9 +1211,10 @@ async fn 校区偏好跨上下文保留且退出后清除() {
     let app = Sandbox::new();
     app.login("a").await;
     let fresh = || async {
+        let sandbox_root = app.root.to_path_buf();
         Arc::new(OperationContext::with_factory(
             app.session("a").await,
-            |root| open_client(root, None),
+            move |options| open_client(&sandbox_root, options, None),
         ))
     };
     dispatch_json(
@@ -1086,8 +1237,10 @@ async fn 读取预检和写入沿用同一客户端且写入未知不重试() {
     use crate::{ops::OperationContext, session::Binding};
     let app = Sandbox::new();
     app.login("a").await;
-    let ctx =
-        OperationContext::with_factory(app.session("a").await, |root| open_client(root, None));
+    let sandbox_root = app.root.to_path_buf();
+    let ctx = OperationContext::with_factory(app.session("a").await, move |options| {
+        open_client(&sandbox_root, options, None)
+    });
     let read = ctx.bind_online(Binding::Read).await.unwrap();
     let mut count = 0;
     let error = ctx
@@ -1185,8 +1338,9 @@ async fn 刷新变回普通登录页时必须等用户确认才提交() {
 async fn 终端登录支持刷新并在首条路线完成后登记() {
     let app = Sandbox::new();
     File::create(app.root.join("captcha")).unwrap();
-    let ctx = crate::ops::OperationContext::with_factory(app.session("a").await, |root| {
-        open_client(root, None)
+    let sandbox_root = app.root.to_path_buf();
+    let ctx = crate::ops::OperationContext::with_factory(app.session("a").await, move |options| {
+        open_client(&sandbox_root, options, None)
     });
     let log = Capture::default();
     let out = Capture::default();
@@ -1226,7 +1380,7 @@ async fn 保留数据登出停用同步库且同号重登沿用原库() {
     let app = Sandbox::new();
     app.login("a").await;
     let session = app.session("a").await;
-    let sync = session.sync_store().unwrap();
+    let sync = session.user_db().await.unwrap();
     sync.set_master_enabled(true).unwrap();
     let id = sync.device_id().unwrap();
     assert_eq!(app.run("a", &["auth", "logout"], b"").await.0, 0);
@@ -1236,7 +1390,72 @@ async fn 保留数据登出停用同步库且同号重登沿用原库() {
     ));
     assert_eq!(app.run("a", &["sync", "status"], b"").await.0, 3);
     app.login("a").await;
-    let restored = app.session("a").await.sync_store().unwrap();
+    let restored = app.session("a").await.user_db().await.unwrap();
     assert_eq!(restored.device_id().unwrap(), id);
     assert!(restored.master_enabled().unwrap());
+}
+
+#[tokio::test]
+async fn 外部推进会话修订号后共享上下文驱逐冲突客户端并恢复() {
+    use crate::{
+        ops::{OperationContext, dispatch_json},
+        session::Binding,
+    };
+    use serde_json::json;
+    use ubaa_core::facade::testing::{RouteSessionSnapshot, RouteSessions, StoredCookie};
+
+    let app = Sandbox::new();
+    app.login("a").await;
+    let sandbox_root = app.root.to_path_buf();
+    let ctx = Arc::new(OperationContext::with_factory(
+        app.session("a").await,
+        move |options| open_client(&sandbox_root, options, None),
+    ));
+
+    // 1. 先缓存一个已绑定的客户端。
+    let first = ctx.bind_online(Binding::Read).await.unwrap();
+    assert!(!first.client.is_session_conflicted());
+
+    // 2. 模拟另一 CLI 进程推进 session.enc 修订号（不改动 Vault AccountState.revision）。
+    let store = app.store("a");
+    let mut cookie = StoredCookie::fixture("SESSION", "advanced-by-cli");
+    cookie.domain = "sso.buaa.edu.cn".into();
+    store
+        .save_routes(&RouteSessions::new(
+            Some(RouteSessionSnapshot {
+                cookies: vec![cookie],
+                authenticated_at: 10,
+                last_activity: 20,
+            }),
+            None,
+        ))
+        .unwrap();
+
+    // 3. 触发 first.client 检测到冲突，再验证 bind_online 驱逐已冲突客户端并重建。
+    assert!(first.client.auth_status().await.is_err());
+    assert!(first.client.is_session_conflicted());
+    let second = ctx.bind_online(Binding::Read).await.unwrap();
+    assert!(!Arc::ptr_eq(&first.client, &second.client));
+    assert!(!second.client.is_session_conflicted());
+
+    // 4. 再次外部推进 session.enc，验证 dispatch/refresh 主动驱逐旧客户端且无需先报错。
+    let mut cookie2 = StoredCookie::fixture("SESSION", "advanced-twice");
+    cookie2.domain = "sso.buaa.edu.cn".into();
+    store
+        .save_routes(&RouteSessions::new(
+            Some(RouteSessionSnapshot {
+                cookies: vec![cookie2],
+                authenticated_at: 11,
+                last_activity: 21,
+            }),
+            None,
+        ))
+        .unwrap();
+    let user = dispatch_json(ctx.clone(), "user.show", json!({}))
+        .await
+        .unwrap();
+    assert!(user.route_meta.is_some());
+    let third = ctx.bind_online(Binding::Read).await.unwrap();
+    assert!(!Arc::ptr_eq(&second.client, &third.client));
+    assert!(!third.client.is_session_conflicted());
 }

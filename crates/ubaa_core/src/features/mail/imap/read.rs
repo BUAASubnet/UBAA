@@ -204,3 +204,101 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> Imap<'_, T> {
         parse::detail(&raw, envelope)
     }
 }
+
+pub(crate) struct IncrementalPoll {
+    pub uid_validity: u32,
+    pub highest_uid: u32,
+    pub baseline_initialized: bool,
+    pub new_messages: Vec<MailEnvelope>,
+}
+
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Imap<'_, T> {
+    pub(crate) async fn poll_incremental(
+        &mut self,
+        last_uid_validity: Option<u32>,
+        last_uid: Option<u32>,
+    ) -> Result<IncrementalPoll> {
+        let (uid_validity, exists) = self.select("INBOX", false).await?;
+        let mut result = IncrementalPoll {
+            uid_validity,
+            highest_uid: 0,
+            baseline_initialized: last_uid_validity != Some(uid_validity) || last_uid.is_none(),
+            new_messages: Vec::new(),
+        };
+        if exists == 0 {
+            return Ok(result);
+        }
+        let highest = self
+            .run_command(&format!("FETCH {exists} (UID)"))
+            .await?
+            .into_iter()
+            .find_map(|response| match response {
+                Response::Fetch(seq, attrs) if seq == exists => uid(&attrs),
+                _ => None,
+            })
+            .filter(|n| *n > 0)
+            .ok_or_else(invalid)?;
+        result.highest_uid = highest;
+        let Some(last) = last_uid.filter(|n| !result.baseline_initialized && *n < highest) else {
+            return Ok(result);
+        };
+        let mut ids = self
+            .search(&format!("UID {}:{highest} UNSEEN", last + 1))
+            .await?;
+        ids.reverse();
+        ids.dedup();
+        if ids.iter().any(|&id| id <= last || id > highest) {
+            return Err(invalid());
+        }
+        // 分批限制命令长度，任何一批失败都不能推进水位。
+        for batch in ids.chunks(100) {
+            let set = batch
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            let command = format!(
+                "UID FETCH {set} (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID)])"
+            );
+            for response in self.run_command(&command).await? {
+                crate::facade::operation_control::check()?;
+                let Response::Fetch(_, attrs) = response else {
+                    continue;
+                };
+                if !attrs.iter().any(|a| matches!(a, Attr::BodySection { .. })) {
+                    continue;
+                }
+                let id = uid(&attrs)
+                    .filter(|id| batch.binary_search(id).is_ok())
+                    .ok_or_else(invalid)?;
+                let flags = attrs
+                    .iter()
+                    .find_map(|a| match a {
+                        Attr::Flags(flags) => Some(flags),
+                        _ => None,
+                    })
+                    .ok_or_else(invalid)?;
+                if flags.iter().any(|f| f.eq_ignore_ascii_case("\\Seen")) {
+                    continue;
+                }
+                let flagged = flags.iter().any(|f| f.eq_ignore_ascii_case("\\Flagged"));
+                let target = MailTarget {
+                    folder: "INBOX".into(),
+                    uid_validity,
+                    uid: id,
+                };
+                result.new_messages.push(parse::envelope(
+                    &body(attrs)?,
+                    target,
+                    0,
+                    false,
+                    flagged,
+                    false,
+                )?);
+            }
+        }
+        result.new_messages.sort_unstable_by_key(|m| m.target.uid);
+        result.new_messages.dedup_by_key(|m| m.target.uid);
+        Ok(result)
+    }
+}

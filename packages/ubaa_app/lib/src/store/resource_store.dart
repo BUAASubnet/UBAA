@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
-import 'package:flutter/foundation.dart' show ValueListenable, VoidCallback;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, ValueNotifier, VoidCallback;
 import 'package:ubaa_app/domain.dart';
 
 import '../host/coordinators/telemetry_recorder.dart';
@@ -87,6 +88,10 @@ final class ResourceStore with CoreResourceSlots {
 
   final Map<CoreSlotId, ResourceSlot<dynamic>> _coreSlots =
       <CoreSlotId, ResourceSlot<dynamic>>{};
+  final ValueNotifier<int> _reminderDynamicRevision = ValueNotifier<int>(0);
+  final ValueNotifier<int> _dormitoryBindingRevision = ValueNotifier<int>(0);
+  ValueListenable<int> get dormitoryBindingRevision =>
+      _dormitoryBindingRevision;
   late final DynamicSlotRegistry _dynamicRegistry;
   late final _homeTodos = HomeTodoCoordinator(
     _coreSlots,
@@ -136,6 +141,7 @@ final class ResourceStore with CoreResourceSlots {
       _bootstrapWeekSchedule;
   ValueListenable<HomeTodosReadiness> get homeTodosReadiness =>
       _homeTodos.readiness;
+  ValueListenable<int> get reminderDynamicRevision => _reminderDynamicRevision;
   BridgeSessionClient? get activeBridgeClient => _client;
   DateTime currentTimestamp() => _now();
   AccountScope get accountScopeSnapshot => _accountScope;
@@ -397,8 +403,10 @@ final class ResourceStore with CoreResourceSlots {
   }
 
   /// 进程内助手变更学校缓存后，重读本地 SQLite 槽位并将动态槽位标脏或回填。
-  Future<void> reloadAllLocalAndMarkDynamicStale() =>
-      _slotHydrator.reloadAllLocalAndMarkDynamicStale();
+  Future<void> reloadAllLocalAndMarkDynamicStale() async {
+    await _slotHydrator.reloadAllLocalAndMarkDynamicStale();
+    notifyDormitoryBindingChanged();
+  }
 
   Future<void> reloadSqliteBackedFromLocalCache([
     Iterable<CoreSlotId>? targets,
@@ -414,18 +422,49 @@ final class ResourceStore with CoreResourceSlots {
     scopeKey,
   );
 
+  static bool _affectsLocalRemindersDynamicKey(DynamicResourceKey key) =>
+      key is LibraryLoansKey ||
+      key is LibbookBookingsKey ||
+      (key is CgyyOrdersKey && key.hangzhou);
+
+  static bool _affectsLocalRemindersResource(String resource) =>
+      resource == 'library_loans' ||
+      resource == 'libbook' ||
+      resource == 'hangzhou_cgyy';
+
+  void _bumpReminderDynamicRevision() {
+    if (!_disposed) {
+      _reminderDynamicRevision.value = _reminderDynamicRevision.value + 1;
+    }
+  }
+
+  /// 通知电表绑定缓存可能发生保存、失效或清理，触发后台授权协调器重新对齐。
+  void notifyDormitoryBindingChanged() {
+    if (!_disposed) {
+      _dormitoryBindingRevision.value = _dormitoryBindingRevision.value + 1;
+    }
+  }
+
   /// 处理来自 Rust StreamSink 的 `ResourceUpdated` 推送事件。
   Future<void> onResourceUpdated(
     String resource, {
     required int mutationSeq,
     required bool batchFinal,
     String? scopeKey,
-  }) => _slotHydrator.onResourceUpdated(
-    resource,
-    mutationSeq: mutationSeq,
-    batchFinal: batchFinal,
-    scopeKey: scopeKey,
-  );
+  }) async {
+    await _slotHydrator.onResourceUpdated(
+      resource,
+      mutationSeq: mutationSeq,
+      batchFinal: batchFinal,
+      scopeKey: scopeKey,
+    );
+    if (!_disposed && batchFinal && _affectsLocalRemindersResource(resource)) {
+      _bumpReminderDynamicRevision();
+    }
+    if (!_disposed && batchFinal && resource == 'dormitory') {
+      notifyDormitoryBindingChanged();
+    }
+  }
 
   bool _hasHomeTodoError() =>
       slotHasError(homeTodos.value) ||
@@ -661,7 +700,17 @@ final class ResourceStore with CoreResourceSlots {
       supersedeInFlight: supersedeInFlight,
     );
 
-    if (!_disposed && epoch == _sessionGeneration) _reportSlotError(slot);
+    if (!_disposed && epoch == _sessionGeneration) {
+      _reportSlotError(slot);
+      if (_affectsLocalRemindersDynamicKey(key) &&
+          slot.value.data != null &&
+          slot.value.issue == null) {
+        _bumpReminderDynamicRevision();
+      }
+      if (key is DormitoryKey) {
+        notifyDormitoryBindingChanged();
+      }
+    }
   }
 
   Future<Object?> _fetchDynamicWithClient(
@@ -762,6 +811,12 @@ final class ResourceStore with CoreResourceSlots {
         entry.value.markStale();
       }
     }
+    if (_affectsLocalRemindersResource(resource)) {
+      _bumpReminderDynamicRevision();
+    }
+    if (resource == 'dormitory') {
+      notifyDormitoryBindingChanged();
+    }
   }
 
   Future<void> refreshCourseHubAssignmentOverrides(
@@ -812,6 +867,7 @@ final class ResourceStore with CoreResourceSlots {
       entry.value.reset();
     }
     rebuildCourseHubSnapshot();
+    notifyDormitoryBindingChanged();
     onBusinessCacheCleared?.call();
   }
 
@@ -839,6 +895,8 @@ final class ResourceStore with CoreResourceSlots {
     for (final slot in _coreSlots.values) {
       slot.dispose();
     }
+    _reminderDynamicRevision.dispose();
+    _dormitoryBindingRevision.dispose();
     _homeTodos.dispose();
   }
 }

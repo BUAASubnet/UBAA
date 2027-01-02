@@ -16,7 +16,6 @@ Future<void> mount(WidgetTester tester, ScheduleTrace backend) async {
     UbaaFlutterApp(
       preferenceValues: acceptedPrivacyPreferences(),
       backend: createScheduleNavigationAdapter(trace: backend),
-      credentialVault: MemoryCredentialVault(),
       localAccountStore: MemoryLocalAccountStore(
         initialAccount: const LocalAccount(
           id: 'synthetic',

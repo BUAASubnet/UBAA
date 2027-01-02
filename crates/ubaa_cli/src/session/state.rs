@@ -14,6 +14,7 @@ pub(crate) enum PendingTransition {
     Clearing,
     RemovingKey,
     Activating,
+    Revoking,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -24,18 +25,13 @@ pub(crate) struct AccountState {
     pub revision: u64,
     #[serde(default)]
     pub mail_revision: u64,
-    #[serde(default)]
-    pub campus_preference: Option<ubaa_core::facade::CampusPreference>,
     pub pending: Option<PendingTransition>,
 }
 
 fn valid(username: &str, id: &str) -> bool {
     !username.trim().is_empty()
         && username.encode_utf16().count() <= 128
-        && id.len() == 32
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        && ubaa_core::account::AccountId::parse(id).is_ok()
 }
 impl AccountState {
     pub fn decode(raw: &str) -> Result<Self> {

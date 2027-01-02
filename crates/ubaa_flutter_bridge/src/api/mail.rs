@@ -335,14 +335,14 @@ impl BridgeClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ubaa_core::facade::testing::{FileSessionStore, PanicTransport, TestProbe};
+    use ubaa_core::facade::testing::{EncryptedFileSessionStore, PanicTransport, TestProbe};
 
     fn mailbox() -> (BridgeClient, AccountFence) {
         let dir = ubaa_test_support::test_temp_dir("bridge_mail").unwrap();
         let client = UbaaClient::with_routing(
             PanicTransport,
             PanicTransport,
-            FileSessionStore::new(&dir).unwrap(),
+            EncryptedFileSessionStore::fixture(&dir).unwrap(),
             None,
             TestProbe::Never,
         )

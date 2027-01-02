@@ -109,10 +109,7 @@ async fn preflight(client: &UbaaClient, entry: &str) -> Result<RouteResolution, 
             .await
             .map(|r| r.resolution),
         "hangzhou_sites" => client.hangzhou_cgyy_sites().await.map(|r| r.resolution),
-        "hangzhou_orders" => client
-            .hangzhou_cgyy_orders(1, 10)
-            .await
-            .map(|r| r.resolution),
+        "hangzhou_orders" => client.hangzhou_cgyy_orders(10).await.map(|r| r.resolution),
         _ => unreachable!(),
     }
 }
@@ -578,16 +575,16 @@ async fn check_zero_byte_after_chunk(fail_at_submit: bool) {
 #[test]
 fn consecutive_partial_judge_scans_keep_failed_subscopes() {
     use ubaa_core::facade::{
-        CacheCompleteness, CacheKey, CacheLimits, CacheObservation, CachePayload, CachePublication,
-        CacheQuery, CacheScope, CacheWriteMode, ConnectionMode, JudgeAssignmentSummary,
-        JudgeSubmissionStatus, OfflineRepository, SubscopeFailure,
+        AccountKey, CacheCompleteness, CacheLimits, CacheObservation, CachePayload,
+        CachePublication, CacheQuery, CacheScope, CacheWriteMode, ConnectionMode,
+        JudgeAssignmentSummary, JudgeSubmissionStatus, OfflineRepository, SubscopeFailure,
     };
     for initial in [CacheCompleteness::Complete, CacheCompleteness::Partial] {
         let root = super::test_root("consecutive_partial_judge");
         let mut repo = OfflineRepository::open(
             &root,
             super::CACHE_ACCOUNT,
-            CacheKey::new([9; 32]),
+            &AccountKey::from_bytes([9; 32]),
             CacheLimits::default(),
         )
         .unwrap();

@@ -290,6 +290,10 @@ fn agenda_source_in_batch(
             }
         }
         ReadonlyFeature::Cgyy => {
+            let hz = scope(CacheQuery::HangzhouCgyyOrders);
+            if let Some(record) = batch.read(&hz, now)? {
+                collect(Some(record), hz, state, records);
+            }
             let first_scope = scope(CacheQuery::CgyyOrders { page: 0, size: 20 });
             let first = batch.read(&first_scope, now)?;
             let pages = match &first {
@@ -302,7 +306,9 @@ fn agenda_source_in_batch(
             if pages > 1000 {
                 return Err(CacheError::Capacity);
             }
-            collect(first, first_scope, state, records);
+            if first.is_some() || state.observations.is_empty() {
+                collect(first, first_scope, state, records);
+            }
             for page in 1..pages {
                 let page_scope = scope(CacheQuery::CgyyOrders { page, size: 20 });
                 collect(batch.read(&page_scope, now)?, page_scope, state, records);
@@ -424,13 +430,12 @@ fn agenda_schedule_record_in_batch(
     imported: Option<&CacheRecord>,
     now: i64,
 ) -> CacheResult<Option<CacheRecord>> {
-    if let Some(record) = batch.read(scope, now)? {
-        return Ok(Some(record));
-    }
-    let Some(imported) = imported else {
-        return Ok(None);
-    };
-    crate::cache::project_imported_schedule(imported, scope.clone(), now)
+    let direct = batch.read(scope, now)?;
+    let projected = imported
+        .map(|r| crate::cache::project_imported_schedule(r, scope.clone(), now))
+        .transpose()?
+        .flatten();
+    Ok(crate::cache::newest_schedule(direct, projected))
 }
 fn collect(
     record: Option<CacheRecord>,
@@ -479,5 +484,6 @@ fn current_week(weeks: &[Week], term: &str, now: AgendaTime) -> Option<Week> {
     week.cur_week = true;
     Some(week)
 }
+pub mod reminders;
 #[cfg(test)]
 mod tests;

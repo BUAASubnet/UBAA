@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 use ubaa_core::facade::testing::{
-    FileSessionStore, FnTransport, HttpRequest, HttpResponse, HttpTransport,
+    EncryptedFileSessionStore, FnTransport, HttpRequest, HttpResponse, HttpTransport,
 };
 use ubaa_core::facade::{
     CgyyCancelOrderRequest, CgyyPurposeSource, CgyyReservationSelection,
@@ -20,9 +20,9 @@ fn 用途类型上游失败时回退到冻结静态定义() {
     let root =
         std::env::temp_dir().join(format!("ubaa-cgyy-purpose-fallback-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -57,9 +57,9 @@ fn 用途类型上游失败时回退到冻结静态定义() {
 fn 业务令牌失效时按旧版重建会话并只重放一次() {
     let root = std::env::temp_dir().join(format!("ubaa-cgyy-auth-retry-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -113,9 +113,9 @@ fn 业务登录明确拒绝后只清除仍在使用的_sso_cookie() {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -160,9 +160,9 @@ fn 业务登录拒绝且上游不换_cookie时不会再次发送旧_sso_token() 
     let root =
         std::env::temp_dir().join(format!("ubaa-cgyy-sso-stale-cookie-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -214,9 +214,9 @@ fn 业务登录拒绝且上游不换_cookie时不会再次发送旧_sso_token() 
 fn 同一客户端连续读取只建立一次场馆业务会话() {
     let root = std::env::temp_dir().join(format!("ubaa-cgyy-reuse-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -265,9 +265,9 @@ fn 同一客户端连续读取只建立一次场馆业务会话() {
 fn webvpn_从网关_cookie接口取得_cgyy_sso令牌() {
     let root = std::env::temp_dir().join(format!("ubaa-cgyy-webvpn-cookie-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             None,
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
@@ -321,9 +321,9 @@ fn webvpn_从网关_cookie接口取得_cgyy_sso令牌() {
 fn 场馆预约写链按冻结顺序发送验证码和最终表单() {
     let root = std::env::temp_dir().join(format!("ubaa-cgyy-write-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -415,9 +415,9 @@ fn 场馆预约写链按冻结顺序发送验证码和最终表单() {
 fn 场馆取消写链发送签名路径和订单标识() {
     let root = std::env::temp_dir().join(format!("ubaa-cgyy-cancel-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -773,9 +773,9 @@ mod signed_sites {
         let transport = CgyyTransport::default();
         let observed = transport.clone();
         let root = ubaa_test_support::test_temp_dir("cgyy-sites").unwrap();
-        let store = super::FileSessionStore::new(&root).unwrap();
+        let store = super::EncryptedFileSessionStore::fixture(&root).unwrap();
         store
-            .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
                 Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                     cookies: vec![],
                     authenticated_at: 1,

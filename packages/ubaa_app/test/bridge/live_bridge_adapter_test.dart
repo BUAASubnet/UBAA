@@ -156,6 +156,7 @@ void main() {
 
   test('空库激活已有失效水位，今日课表仍未读取', () {
     final snapshot = BridgeBootstrapSnapshot(
+      initialPrefs: const {},
       todaySchedule: null,
       homeSources: const [],
       homeTodos: const [],
@@ -168,6 +169,7 @@ void main() {
   test('命中当日完整空课表与部分空课表保留各自的观测', () {
     for (final complete in [false, true]) {
       final snapshot = BridgeBootstrapSnapshot(
+        initialPrefs: const {},
         todaySchedule: CachedTodaySchedule(
           classes: const [],
           date: '2026-09-21',
@@ -204,6 +206,7 @@ void main() {
 
   test('日程覆盖失败的冷快照不展示未经核对的学校待办', () {
     final snapshot = BridgeBootstrapSnapshot(
+      initialPrefs: const {},
       homeSources: const [],
       homeTodos: [schoolTodo(BridgeAgendaFeature.spoc, '未核对的学校待办', 'todo')],
       overlayFailure: CacheError.unavailable,

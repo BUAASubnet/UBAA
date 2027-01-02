@@ -9,12 +9,23 @@ const INVALID_CREDENTIALS: &str = "l0b_invalid_credentials";
 #[must_use]
 pub struct ClientLease {
     client: Arc<UbaaClient>,
-    listener: JoinHandle<()>,
+    listener: Option<JoinHandle<()>>,
+}
+impl ClientLease {
+    // 候选登录和退出只使用临时内存会话，不订阅旧账号的密码请求。
+    pub(crate) fn new(client: Arc<UbaaClient>) -> Self {
+        Self {
+            client,
+            listener: None,
+        }
+    }
 }
 impl Drop for ClientLease {
     fn drop(&mut self) {
         self.client.close_control().close();
-        self.listener.abort();
+        if let Some(listener) = &self.listener {
+            listener.abort();
+        }
     }
 }
 impl Session {
@@ -34,7 +45,7 @@ impl Session {
     }
 
     /// 仅在 Core 请求交互恢复时读取已授权的同号凭据。显式登录和登出不借用旧账号。
-    pub fn listen(&self, client: Arc<UbaaClient>, restore: bool) -> ClientLease {
+    pub(crate) fn listen(&self, client: Arc<UbaaClient>) -> ClientLease {
         let mut events = client.subscribe_events();
         client.enable_interactive_l0b();
         let session = self.clone();
@@ -43,10 +54,10 @@ impl Session {
             loop {
                 match events.recv_result().await {
                     Ok(CoreEvent::RequestL0bCredential { request_id }) => {
-                        session.respond(&target, request_id, restore).await;
+                        session.respond(&target, request_id).await;
                     }
                     Ok(CoreEvent::AuthNeedsInteraction { reason })
-                        if restore && reason == INVALID_CREDENTIALS =>
+                        if reason == INVALID_CREDENTIALS =>
                     {
                         if session
                             .transaction(materials::discard_automatic_login)
@@ -60,25 +71,22 @@ impl Session {
                     Ok(_) => {}
                     Err(RecvError::Lagged(_)) => {
                         for id in target.pending_l0b_requests() {
-                            session.respond(&target, id, restore).await;
+                            session.respond(&target, id).await;
                         }
                     }
                     Err(RecvError::Closed) => break,
                 }
             }
         });
-        ClientLease { client, listener }
+        ClientLease {
+            client,
+            listener: Some(listener),
+        }
     }
-    async fn respond(&self, client: &UbaaClient, id: u64, restore: bool) {
-        if restore
-            && (self.current)()
+    async fn respond(&self, client: &UbaaClient, id: u64) {
+        if (self.current)()
             && client.permit_l0b_credential(id)
-            && let Ok(Some(password)) = self
-                .transaction(|tx, index| {
-                    let account = index.active().ok_or(crate::vault::Error::InvalidInput)?;
-                    materials::restore(tx, &account.username)
-                })
-                .await
+            && let Ok(Some(password)) = self.saved_login().await
             && (self.current)()
             && client.permit_l0b_credential(id)
         {

@@ -149,12 +149,16 @@ final class AgendaLiveState {
   const AgendaLiveState({
     this.service,
     this.failure,
+    this.ready = false,
     this.term = '',
     this.revision = 0,
   });
 
   final AgendaService? service;
   final AgendaFailure? failure;
+
+  /// 当本账号离线日程存储已成功完成 `openAccount()` 且未失败时为 `true`。
+  final bool ready;
   final String term;
   final int revision;
 
@@ -163,11 +167,12 @@ final class AgendaLiveState {
       other is AgendaLiveState &&
       identical(other.service, service) &&
       other.failure == failure &&
+      other.ready == ready &&
       other.term == term &&
       other.revision == revision;
 
   @override
-  int get hashCode => Object.hash(service, failure, term, revision);
+  int get hashCode => Object.hash(service, failure, ready, term, revision);
 }
 
 /// 移动端系统日历单向同步界面入口；桌面端为 null。

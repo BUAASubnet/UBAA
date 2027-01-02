@@ -916,7 +916,8 @@ void main() {
         bindingEpoch: service.status.bindingEpoch,
         alias: alias,
       ),
-      clearStoredCredential: () async => clearedStoredCredentials++,
+      clearStoredCredential: ({int? failedBindingEpoch}) async =>
+          clearedStoredCredentials++,
       openExternalUrl: (_) async => true,
     );
 

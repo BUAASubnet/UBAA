@@ -42,7 +42,6 @@ Future<UbaaMainShell> _mount(
         initialAccount: const LocalAccount(id: 'fixture', username: 'fixture'),
       ),
       preferenceValues: acceptedPrivacyPreferences(),
-      credentialVault: MemoryCredentialVault(),
     ),
   );
   await tester.pumpAndSettle();
@@ -90,7 +89,6 @@ void main() {
           ),
         ),
         preferenceValues: acceptedPrivacyPreferences(),
-        credentialVault: MemoryCredentialVault(),
         startupDiagnostics: diagnostics,
       ),
     );

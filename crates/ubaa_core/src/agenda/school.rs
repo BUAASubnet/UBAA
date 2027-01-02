@@ -113,12 +113,20 @@ pub(super) fn judge(v: &JudgeAssignmentSummary, now: AgendaTime) -> Option<Schoo
     ) && due > now;
     Some(item)
 }
-pub(super) fn cgyy(v: &CachedCgyyOrder, now: AgendaTime) -> Option<SchoolAgendaItem> {
+pub(super) fn cgyy(
+    v: &CachedCgyyOrder,
+    now: AgendaTime,
+    hangzhou: bool,
+) -> Option<SchoolAgendaItem> {
     if v.id <= 0 {
         return None;
     }
-    let start = parse_time(v.reservation_start_date.as_deref(), None);
-    let end = parse_time(v.reservation_end_date.as_deref(), None);
+    let day = v
+        .reservation_date
+        .as_deref()
+        .and_then(super::projection::parse_date);
+    let start = parse_time(v.reservation_start_date.as_deref(), day);
+    let end = parse_time(v.reservation_end_date.as_deref(), day);
     if start.is_none() && end.is_none() {
         return None;
     }
@@ -132,14 +140,18 @@ pub(super) fn cgyy(v: &CachedCgyyOrder, now: AgendaTime) -> Option<SchoolAgendaI
     );
     let mut item = school_item(
         "cgyy",
-        v.id.to_string(),
+        format!("{}:{}", if hangzhou { "hangzhou" } else { "beijing" }, v.id),
         &title,
         AgendaTiming::Period { start, end },
         SchoolAgendaStatus::Cgyy {
             order_status: v.order_status,
             check_status: v.check_status,
         },
-        AgendaNavigation::Cgyy { order_id: v.id },
+        if hangzhou {
+            AgendaNavigation::HangzhouCgyy { order_id: v.id }
+        } else {
+            AgendaNavigation::Cgyy { order_id: v.id }
+        },
     );
     item.location = Some(title);
     item.subtitle = join(

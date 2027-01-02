@@ -28,6 +28,24 @@ async function formName(formId: string): Promise<string> {
   return '';
 }
 
+async function runningFormNames(): Promise<Map<string, string>> {
+  const discovered = new Map<string, string>();
+  if (typeof formProvider.getPublishedRunningFormInfos !== 'function') {
+    return discovered;
+  }
+  try {
+    const infos = await formProvider.getPublishedRunningFormInfos();
+    for (let index = 0; index < infos.length; index++) {
+      const info = infos[index];
+      if (typeof info?.formId === 'string' && info.formId.length > 0) {
+        discovered.set(info.formId, typeof info.formName === 'string' ? info.formName : '');
+      }
+    }
+  } catch (_) {
+  }
+  return discovered;
+}
+
 function encode(value: Object | null | undefined): string {
   if (value === null || value === undefined) return 'null';
   if (typeof value === 'string') return JSON.stringify(value);
@@ -80,7 +98,7 @@ export default class HomeCardPlugin implements FlutterPlugin, MethodCallHandler 
     this.schedule.setMethodCallHandler(this);
     this.launch = new MethodChannel(
       binding.getBinaryMessenger(),
-      'cn.edu.buaa.ubaa/widget-launch',
+      'cn.edu.buaa.ubaa/app-launch',
     );
     this.launch.setMethodCallHandler(new LaunchChannelHandler());
     attachLaunch((link: string) => {
@@ -154,10 +172,23 @@ export default class HomeCardPlugin implements FlutterPlugin, MethodCallHandler 
   }
 
   private async refresh(): Promise<void> {
-    const ids = await formIds(this.context);
+    const knownIds = await formIds(this.context);
+    const discovered = await runningFormNames();
+    const ids: Array<string> = [];
+    for (let index = 0; index < knownIds.length; index++) {
+      const id = knownIds[index];
+      if (!ids.includes(id)) ids.push(id);
+    }
+    discovered.forEach((_name: string, id: string) => {
+      if (!ids.includes(id)) ids.push(id);
+    });
     if (ids.length === 0) return;
     const names: Array<string> = [];
-    for (let index = 0; index < ids.length; index++) names.push(await formName(ids[index]));
+    for (let index = 0; index < ids.length; index++) {
+      const id = ids[index];
+      const discoveredName = discovered.get(id);
+      names.push(discoveredName && discoveredName.length > 0 ? discoveredName : await formName(id));
+    }
     const views = await readViews(this.context, ids, Date.now() / 1000, names);
     for (let index = 0; index < ids.length; index++) {
       const id = ids[index];

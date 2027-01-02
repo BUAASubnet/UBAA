@@ -6,7 +6,7 @@ use crate::api::{
 };
 
 use std::path::Path;
-use ubaa_core::facade::testing::{FileSessionStore, PanicTransport, TestProbe};
+use ubaa_core::facade::testing::{EncryptedFileSessionStore, PanicTransport, TestProbe};
 fn now() -> BridgeAgendaTime {
     BridgeAgendaTime {
         rfc3339: "2026-03-01T00:00:00+08:00".into(),
@@ -25,7 +25,7 @@ fn bridge_client(directory: &Path, policy: core::RoutePolicy) -> BridgeClient {
     let client = core::UbaaClient::with_routing(
         PanicTransport,
         PanicTransport,
-        FileSessionStore::new(directory).unwrap(),
+        EncryptedFileSessionStore::fixture(directory).unwrap(),
         config,
         TestProbe::Never,
     )
@@ -68,7 +68,7 @@ async fn gui未登录时保留日程并返回认证错误() {
         )
         .await
         .unwrap();
-    let service = BridgeAgendaSyncService::open(&agenda, directory.to_string_lossy().into());
+    let service = BridgeAgendaSyncService::open(&agenda);
     let report = bridge
         .sync_agenda(&service, AgendaSyncAction::Pull, now())
         .await
@@ -108,7 +108,7 @@ async fn 旧创建作用域在客户端锁后拒绝换路线和同路线重开()
         .await
         .unwrap()
         .bind_client(&bridge);
-        let service = BridgeAgendaSyncService::open(&agenda, directory.to_string_lossy().into());
+        let service = BridgeAgendaSyncService::open(&agenda);
         let scope = bridge.capture_agenda_sync_scope().unwrap();
         let replacement = bridge_client(&root.join("replacement"), policy);
         replacement

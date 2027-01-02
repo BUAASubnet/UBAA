@@ -16,11 +16,11 @@ pub use crate::ports::{
     StreamSink,
 };
 pub use crate::session::{
-    DualSessionMutation, DualSessionSnapshot, FileSessionStore, RouteSessionSnapshot, StoredCookie,
+    DualSessionMutation, EncryptedFileSessionStore, RouteSessionSnapshot, RouteSessions,
+    StoredCookie,
 };
 
-#[cfg(feature = "test-support")]
-pub use crate::session::{RouteSessions, VersionedDualSession};
+pub use crate::session::{MemorySessionStore, VersionedRoutes};
 
 #[cfg(feature = "test-support")]
 /// 为两条独立认证流程注入合成验证码识别结果，不读取真实图像或模型。
@@ -56,15 +56,13 @@ where
     P: GatewayProbe + 'static,
 {
     let directory = directory.as_ref();
-    let mut client = super::UbaaClient::with_routing(
+    super::UbaaClient::with_routing(
         direct,
         webvpn,
-        FileSessionStore::new(directory)?,
+        EncryptedFileSessionStore::fixture(directory)?,
         None,
         probe,
-    )?;
-    client.config_dir = Some(directory.to_path_buf());
-    Ok(client)
+    )
 }
 
 /// 仅供测试使用的显式路线钉扎与路由配置更新入口。

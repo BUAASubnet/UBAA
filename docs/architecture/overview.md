@@ -13,7 +13,7 @@ flowchart TD
   CliSession[独立 CLI 会话与安全存储<br/>ubaa_cli::session / vault]
   CliSession --> Facade
   Host --> Session
-  Host --> Platform[平台能力<br/>LocalAccountStateStore · ubaa_app/platform]
+  Host --> Platform[平台能力<br/>LocalAccountStore · ubaa_app/platform]
   Session --> Platform
   Session --> Adapter[LiveBridgeAdapter<br/>BootstrapSnapshot + StreamSink]
   Adapter --> Bindings[FRB 2.13.0 生成绑定<br/>ubaa_bindings]
@@ -32,7 +32,7 @@ flowchart TD
   Bridge --> Facade[Core facade &UbaaClient]
   Ops --> Facade
   Live[Core-live 只读验证<br/>tools/core_live] --> Facade
-  Facade --> Repo[Repository & 自驱动扫描<br/>SQLite v9 + ReadFence + QuerySingleflight]
+  Facade --> Repo[Repository & 自驱动扫描<br/>SQLite v10 + user.sqlite + ReadFence + QuerySingleflight]
   Facade --> CmdExec[CommandExecutor<br/>直写 + 发后 retry::never]
   Repo --> Auth[AuthTree L0a/L0b/L1/L2]
   CmdExec --> Auth
@@ -43,7 +43,7 @@ flowchart TD
 图中的规则：
 
 - 所有学校业务调用都经过 `&self` 并发安全的 Core facade。Dart 和平台宿主不读取 Core 内部状态，不拼接学校 URL，不维护路线策略，也不处理原始响应。
-- GUI 经 [Bridge](../contracts/flutter-bridge.md) 调用 Core，六平台统一通过 `packages/ubaa_app` 内的 `platform/`（`LocalAccountStateStore` 与 `flutter_secure_storage`）管理本机账号及进程内 `AccountFence` 代次。独立桌面 CLI / MCP 在 `ubaa_cli` 内部维护隔离的数据目录与系统安全存储命名空间，不与 GUI 共享账号文件或进程间锁。
+- GUI 经 [Bridge](../contracts/flutter-bridge.md) 调用 Core，六平台统一通过 `packages/ubaa_app` 内的 `platform/`（`LocalAccountStore` 与 `flutter_secure_storage`）管理多账号本机材料（`ubaa.material.v3.*`）、每账号隔离目录 `accounts/<id>/` 及进程内 `AccountFence` 代次。移动端通过 `NotificationCoordinator`、`NotificationGrantStore` 与 Core `BackgroundPollRunner` 提供本地定时提醒与隔离后台轮询。独立桌面 CLI / MCP 在 `ubaa_cli` 内部维护隔离的数据目录与系统安全存储命名空间，不与 GUI 共享账号文件或进程间锁。
 - [内置助手](assistant.md)通过 Rig 直连用户选定的模型服务。业务操作复用原有 App 和 Core 服务。桌面 MCP 不建立模型连接，与 CLI 共用[全部读写操作](../design/app-command-mode.md#桌面-mcp-方案-a)。
 - 应用服务（遥测、更新、公告）由独立的 Node.js 服务提供，未在图中列出，它与学校服务无关，见[应用服务合同](../contracts/app-service.md)。
 
@@ -51,7 +51,7 @@ flowchart TD
 
 | 层 | 位置 | 负责 | 不负责 |
 |---|---|---|---|
-| Core | `crates/ubaa_core` | `&self` `TransportHub` 与栈上 `RequestContext`、纯 `Auto` 软路由（15m 内存 `DomainRoutes`）、`AuthTree`（L0a/L0b/L1/L2）、账号代次核对与只读恢复、SQLite v9 仓储（`user_state` + `ReadFence` + `scope_watermarks` + 子作用域合并 + `QuerySingleflight`）、自驱动扫描器、`CommandExecutor` 直接写入（`retry::never()`）与独立 `agenda` 存储 | 进程输出、界面状态 |
+| Core | `crates/ubaa_core` | `&self` `TransportHub` 与栈上 `RequestContext`、纯 `Auto` 软路由（15m 内存 `DomainRoutes`）、`AuthTree`（L0a/L0b/L1/L2）、账号代次核对与只读恢复、v3 账号目录（全载荷 AEAD `cache.sqlite` v10 + `user.sqlite` + `session.enc` + 隔离加密 `notifications.sqlite`）、`ReadFence` / `scope_watermarks` / `QuerySingleflight`、自驱动扫描器、`CommandExecutor` 直接写入（`retry::never()`）、本地提醒投影与 `BackgroundPollRunner` | 进程输出、界面状态 |
 | 查询与计算 | `crates/ubaa_tools` | 复用 Core 公开类型，计算时间区间、筛选候选、汇总成绩 | GUI 内存状态、模型调用、业务写入 |
 | 助手 | `crates/ubaa_ai` | 对话上下文、工具参数、候选引用、确认与回执、本机历史和加密记忆 | 平台凭据、学校协议、系统授权 |
 | 桌面命令宿主 | `crates/ubaa_cli` | 终端与管道、取消和期限、独立 CLI/MCP 账号、会话与系统安全存储 | Flutter 初始化、学校协议 |
@@ -66,7 +66,7 @@ Core 的基础选型见 [Serde 与传输接口](../adr/0002-serde-and-injectable
 
 以冷启动或打开成绩页为例：
 
-1. **冷启动 0 帧预填**：已登录账号启动时，`AppSession` 调用 `BridgeClient.open_account`，Core 在单个 SQLite v9 事务中读取 `BootstrapSnapshot`（今日/本周课表、待办预览、个人资料、`mutation_seq`），同步灌入 `ResourceStore` 后才切入 `AppPhase.home`，首帧直接展示本地数据。`AuthenticatedHost` 按 `sessionId` 挂载，后台重验不切换页面。清除业务缓存时，`clearBusinessSlots()` 使清理前的在途请求失效。单槽请求序号仍负责防止乱序覆盖，`LocalSlotHydrator` 负责进程内本地 SQLite 槽位回填与写后核对。
+1. **冷启动 0 帧预填**：已登录账号启动时，`AppSession` 调用 `BridgeClient.open_account`，Core 在单次读取中加载 `cache.sqlite`（v10）与 `user.sqlite` 的 `BootstrapSnapshot`（今日/本周课表、待办预览、个人资料、账号偏好 `initialPrefs`、`mutation_seq`），同步灌入 `ResourceStore` 后才切入 `AppPhase.home`，首帧直接展示本地数据；同时 `HostGradeScoreWatch` 消费后台发现的待合并成绩事件。`AuthenticatedHost` 按 `sessionId` 挂载，后台重验不切换页面。清除业务缓存时，`clearBusinessSlots()` 使清理前的在途请求失效。单槽请求序号仍负责防止乱序覆盖，`LocalSlotHydrator` 负责进程内本地 SQLite 槽位回填与写后核对。
 2. **局部订阅与 SWR 调度**：`packages/ubaa_app/lib/src/ui/` 页面通过 `ValueListenableBuilder` 局部订阅 `ResourceStore` 的核心常驻槽位或引用计数动态槽位（最后监听者移除 60 秒后自动取消在途请求并回收）。前台恢复或切 Tab 时仅对超出 `staleTime` 的可见槽位触发 `silentRevalidating`（`UiSyncStatus` 不转圈）。
 3. **Core `Repository` 与 `QuerySingleflight`**：请求经 `LiveBridgeAdapter` 进入 Core `UbaaClient`。读取前采集轻量 `ReadFence`；同 `(account, query_key)` 经 `QuerySingleflight` 合并；如遇 401，由 `AuthTree`（L0a iBUAA 票据 → L0b 5s 单向事件回填 → L1 双路线单飞 `auth_gen` → L2 子系统锁）无感恢复；如果遇到非 `DIRECT_ONLY` 的零字节建连失败或 69 字节校园网拦截页，软路由引擎切换至 WebVPN 并记入 15 分钟纯内存 `DomainRoutes`。
 4. **原子提交与推流**：结果校验 `ReadFence.started_seq >= scope_watermarks[key]` 后落盘（多子项聚合资源如希冀采用子作用域合并并记录 `failed_subscopes`），并通过 `StreamSink<BridgeEvent>` 推送 `ResourceUpdated` 到 `ResourceStore` 更新局部界面。
@@ -98,7 +98,7 @@ Core 的基础选型见 [Serde 与传输接口](../adr/0002-serde-and-injectable
 | 断网 0ms 收敛与防抖 | `packages/ubaa_app/lib/src/platform/infrastructure/network_monitor.dart` |
 | Dart 如何调用 Bridge | `packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart`、`crates/ubaa_flutter_bridge/src/api/client.rs` |
 | Core 传输、软路由与认证树 | `crates/ubaa_core/src/transport/`、`routing/`、`auth/tree.rs` |
-| Core 统一仓储、v9 缓存与扫描 | `crates/ubaa_core/src/repository/`、`cache/store/` |
+| Core 统一仓储、v3 存储与通知轮询 | `crates/ubaa_core/src/repository/`、`cache/store/`、`sync/store/`、`notifications/` |
 | Core 直写执行器与 facade | `crates/ubaa_core/src/facade/command_executor.rs`、`facade/client.rs` |
 | 某个业务的协议与界面实现 | `crates/ubaa_core/src/features/<领域>/`、`packages/ubaa_app/lib/src/ui/features/<领域>/` |
 

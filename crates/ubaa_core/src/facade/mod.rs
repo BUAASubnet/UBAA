@@ -39,7 +39,7 @@ pub use crate::domain::{
     combine_undergraduate_statistics, summarize_undergraduate_grades,
 };
 pub use crate::routing::with_read_route;
-pub use operation_control::{with_command_route_owner, with_operation_control};
+pub use operation_control::{OperationControl, with_command_route_owner, with_operation_control};
 mod account_fence;
 mod read_recovery;
 pub use crate::ports::diagnostics::RawDiagnostics;
@@ -97,7 +97,7 @@ pub use crate::domain::{CgyyLockDisplay, CgyyOrderState};
 pub use crate::events::{CoreEvent, CoreEventReceiver};
 pub use crate::repository::{BootstrapSnapshot, CachedTodaySchedule, CachedWeekSchedule};
 pub use auth::PendingLogout;
-pub use client::UbaaClient;
+pub use client::{ClientOptions, CredentialProvider, RuntimeMode, UbaaClient};
 pub use read::webpage::{CampusWebpageOutcome, extract_html_redirect_url, is_campus_webpage_url};
 mod sensitive;
 pub use sensitive::{CgyyLockDisplayLease, contains_credentials_or_local_path};
@@ -156,15 +156,15 @@ pub use crate::connection::{NetworkState, RouteDiagnostic, RouteResolution};
 
 // 独立本地仓库不获取 UbaaClient 网络锁；载荷白名单不包含学校写入资格。
 pub use crate::cache::{
-    CACHE_SCHEMA_VERSION, CacheCompleteness, CacheError, CacheInvalidation,
-    CacheInvalidationReport, CacheKey, CacheLimits, CacheObservation, CachePayload,
-    CachePublication, CacheQuery, CacheRecord, CacheResult, CacheScope, CacheUsage, CacheWriteMode,
-    CachedBykcChosen, CachedBykcChosenCourse, CachedBykcSignWindow, CachedCampusItem,
-    CachedCampusMetrics, CachedCgyyOrder, CachedCgyyOrdersPage, CachedDisplayProfile,
-    CachedDormitoryMeter, CachedDormitoryMeters, CachedEvaluationCourse, CachedEvaluationCourses,
-    CachedGradeScoreBaseline, CachedGradeScoreEntry, CachedMaskedProfile, CachedMeterSource,
-    CachedSemesterSchedule, CachedSigninClass, CachedYgdkItem, CachedYgdkOverview, CommitOutcome,
-    DORMITORY_METERS_TTL_SECS, GradeBaselineDegree, OfflineRepository, ReadFence, SubscopeFailure,
+    AccountKey, CACHE_SCHEMA_VERSION, CacheCompleteness, CacheError, CacheInvalidation,
+    CacheInvalidationReport, CacheLimits, CacheObservation, CachePayload, CachePublication,
+    CacheQuery, CacheRecord, CacheResult, CacheScope, CacheUsage, CacheWriteMode, CachedBykcChosen,
+    CachedBykcChosenCourse, CachedBykcSignWindow, CachedCampusItem, CachedCampusMetrics,
+    CachedCgyyOrder, CachedCgyyOrdersPage, CachedDisplayProfile, CachedDormitoryMeter,
+    CachedDormitoryMeters, CachedEvaluationCourse, CachedEvaluationCourses, CachedMaskedProfile,
+    CachedMeterSource, CachedSemesterSchedule, CachedSigninClass, CachedYgdkItem,
+    CachedYgdkOverview, CommitOutcome, DORMITORY_METERS_TTL_SECS, GradeBaselineDegree,
+    GradeScoreBaseline, GradeScoreEntry, OfflineRepository, ReadFence, SubscopeFailure,
 };
 
 mod finance;
@@ -209,6 +209,13 @@ pub use crate::sync::{
 };
 pub mod cloud_sync;
 pub use crate::sync::{
-    KvSyncDocument, KvSyncValue, MergeOutcome, PreparedKvPublish, SyncKvEntry, SyncStore,
+    KvSyncDocument, KvSyncValue, MergeOutcome, PreparedKvPublish, SyncKvEntry, UserDb,
 };
 pub use cloud_sync::{CloudSyncError, CloudSyncPresence};
+
+pub use crate::sync::ValueDomain;
+pub use offline::{ChangedGradeScore, GradeComparison, GradeScoreNotice};
+
+pub use crate::features::dormitory::fetch_public_meter_reading;
+pub use crate::ports::{HttpRequest, HttpResponse, HttpTransport, ReqwestTransport};
+pub use agenda::reminders::{LocalReminderItem, ReminderChannel, ReminderSource, ReminderTarget};

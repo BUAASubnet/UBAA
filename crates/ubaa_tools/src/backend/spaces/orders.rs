@@ -52,7 +52,7 @@ pub(super) fn order(row: CgyyOrder, provider: &str, route: String, page: u32) ->
     };
     Some(Space {
         provider: provider.into(),
-        id: row.id.to_string(),
+        id: format!("{provider}:{}", row.id),
         title: label(
             row.site_name.as_deref().unwrap_or_default(),
             row.venue_space_name.as_deref().unwrap_or_default(),

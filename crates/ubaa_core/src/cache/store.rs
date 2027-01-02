@@ -1,11 +1,11 @@
-//! `SQLite` v9 四表存储与短事务；不持有或等待学校网络客户端。
+//! 账号业务缓存的短事务。
 use super::{
-    CACHE_SCHEMA_VERSION, CacheCompleteness, CacheError, CacheKey, CacheLimits, CacheObservation,
+    AccountKey, CACHE_SCHEMA_VERSION, CacheCompleteness, CacheError, CacheLimits, CacheObservation,
     CachePayload, CachePublication, CacheQuery, CacheRecord, CacheResult, CacheScope,
-    crypto::Crypto, files,
+    crypto::Crypto,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
-use serde::{Deserialize, Serialize};
+
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -15,44 +15,25 @@ mod commit;
 mod helpers;
 use helpers::{
     check_watermarks, flush_pending_accessed_in_tx, initialize_database, open_connection,
-    save_control, validate_limits, write_record,
+    save_meta, validate_limits, write_record,
 };
 
-#[derive(Serialize, Deserialize)]
-struct Control {
-    schema_version: u32,
+struct Meta {
     epoch: u64,
     revision: i64,
     mutation_seq: u64,
     active: bool,
-    generation: u64,
     database_id: [u8; 16],
-}
-
-#[derive(Clone, Copy, Eq, PartialEq)]
-struct Generation {
-    database_id: [u8; 16],
-    counter: u64,
-}
-
-impl Control {
-    fn handle_generation(&self) -> Generation {
-        Generation {
-            database_id: self.database_id,
-            counter: self.generation,
-        }
-    }
 }
 
 /// 每个随机账号别名对应一个私有数据库；调用方串行使用实例，多个实例由事务协调。
 pub struct OfflineRepository {
     pub(super) db: Connection,
     crypto: Crypto,
-    account: String,
     path: PathBuf,
     limits: CacheLimits,
-    generation: Generation,
-    pub(super) pending_accessed: HashMap<Vec<u8>, i64>,
+    pub(crate) user: crate::sync::UserDb,
+    pub(super) pending_accessed: HashMap<String, i64>,
 }
 
 const MAX_PENDING_ACCESSED: usize = 256;
@@ -68,9 +49,9 @@ impl Drop for OfflineRepository {
 pub(crate) struct ReadBatch<'a> {
     tx: rusqlite::Transaction<'a>,
     crypto: &'a Crypto,
-    account: &'a str,
-    hits: Vec<(Vec<u8>, i64)>,
-    corrupt_keys: Vec<Vec<u8>>,
+    user: &'a crate::sync::UserDb,
+    hits: Vec<(String, i64)>,
+    corrupt_keys: Vec<String>,
 }
 
 impl ReadBatch<'_> {
@@ -118,22 +99,20 @@ impl ReadBatch<'_> {
         now: i64,
     ) -> CacheResult<Option<CacheRecord>> {
         scope.validate()?;
-        let key = self.crypto.index(&(self.account, &scope.query))?;
-        let user_state = scope.query.is_user_state();
-        let Some(body) = load_body_for(&self.tx, &key, user_state)? else {
+        if scope.query == CacheQuery::ImportedSchedules {
+            return self.user.imported_record(scope);
+        }
+        let key = scope.query.key()?;
+        let Some(body) = load_body(&self.tx, &key)? else {
             return Ok(None);
         };
         match decrypt_and_validate_record(self.crypto, &body, &key, scope) {
             Ok(record) => {
-                if !user_state {
-                    self.hits.push((key, now));
-                }
+                self.hits.push((key, now));
                 Ok(Some(record))
             }
             Err(error) => {
-                if !user_state {
-                    self.corrupt_keys.push(key);
-                }
+                self.corrupt_keys.push(key);
                 Err(error)
             }
         }
@@ -143,7 +122,7 @@ impl ReadBatch<'_> {
 fn decrypt_and_validate_record(
     crypto: &Crypto,
     body: &[u8],
-    key: &[u8],
+    key: &str,
     scope: &CacheScope,
 ) -> CacheResult<CacheRecord> {
     let mut record: CacheRecord = crypto.open(body, key)?;
@@ -160,7 +139,7 @@ fn decrypt_and_validate_record(
 impl OfflineRepository {
     #[must_use]
     pub(crate) fn account_alias(&self) -> &str {
-        &self.account
+        self.user.account_alias()
     }
 
     /// 打开独立缓存；错误密钥、未知版本和不安全路径均不降级明文。
@@ -170,22 +149,23 @@ impl OfflineRepository {
     pub fn open(
         root: &Path,
         account: &str,
-        key: CacheKey,
+        key: &AccountKey,
         limits: CacheLimits,
     ) -> CacheResult<Self> {
         validate_limits(limits)?;
-        let path = files::database_path(root, account)?;
+        let paths = crate::internal::sqlite::paths(root, account)?;
+        let path = paths.cache_db();
+        crate::internal::sqlite::private_file(&paths, &path)?;
         let mut db = open_connection(&path)?;
-        let crypto = Crypto::from(key);
-        let account = account.to_ascii_lowercase();
-        let generation = initialize_database(&mut db, &crypto, &account, limits)?;
+        let crypto = Crypto::new(account, key);
+        initialize_database(&mut db, limits)?;
+        let user = crate::sync::UserDb::from_paths(&paths, key)?;
         Ok(Self {
             db,
             crypto,
-            account,
             path,
             limits,
-            generation,
+            user,
             pending_accessed: HashMap::new(),
         })
     }
@@ -201,46 +181,7 @@ impl OfflineRepository {
     /// # Errors
     /// 账号已退出、查询非法、单条损坏或存储故障时返回错误。
     pub fn read(&mut self, scope: &CacheScope, now: i64) -> CacheResult<Option<CacheRecord>> {
-        scope.validate()?;
-        let key = self.crypto.index(&(&self.account, &scope.query))?;
-        let user_state = scope.query.is_user_state();
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Deferred)
-            .map_err(CacheError::from)?;
-        require_active(&load_current_control(
-            &tx,
-            &self.crypto,
-            &self.account,
-            self.generation,
-        )?)?;
-        let Some(body) = load_body_for(&tx, &key, user_state)? else {
-            return Ok(None);
-        };
-        let record = decrypt_and_validate_record(&self.crypto, &body, &key, scope);
-        drop(tx);
-        match record {
-            Ok(record) => {
-                if !user_state {
-                    self.record_pending_access(key, now);
-                }
-                Ok(Some(record))
-            }
-            Err(error) => {
-                if !user_state {
-                    let write_tx = self
-                        .db
-                        .transaction_with_behavior(TransactionBehavior::Immediate)
-                        .map_err(CacheError::from)?;
-                    write_tx
-                        .execute("DELETE FROM entries WHERE key=?1", [&key])
-                        .map_err(CacheError::from)?;
-                    write_tx.commit().map_err(CacheError::from)?;
-                    self.pending_accessed.remove(&key);
-                }
-                Err(error)
-            }
-        }
+        self.read_in_tx(|batch| batch.read(scope, now))
     }
 
     pub(crate) fn read_in_tx<T>(
@@ -251,16 +192,11 @@ impl OfflineRepository {
             .db
             .transaction_with_behavior(TransactionBehavior::Deferred)
             .map_err(CacheError::from)?;
-        require_active(&load_current_control(
-            &tx,
-            &self.crypto,
-            &self.account,
-            self.generation,
-        )?)?;
+        require_active(&load_meta(&tx)?)?;
         let mut batch = ReadBatch {
             tx,
             crypto: &self.crypto,
-            account: &self.account,
+            user: &self.user,
             hits: Vec::new(),
             corrupt_keys: Vec::new(),
         };
@@ -274,7 +210,7 @@ impl OfflineRepository {
                 .transaction_with_behavior(TransactionBehavior::Immediate)
         {
             for key in &corrupt_keys {
-                let _ = write_tx.execute("DELETE FROM entries WHERE key=?1", [key]);
+                let _ = write_tx.execute("DELETE FROM entries WHERE query_key=?1", [key]);
                 self.pending_accessed.remove(key);
             }
             let _ = write_tx.commit();
@@ -285,7 +221,7 @@ impl OfflineRepository {
         outcome
     }
 
-    fn record_pending_access(&mut self, key: Vec<u8>, now: i64) {
+    fn record_pending_access(&mut self, key: String, now: i64) {
         self.pending_accessed
             .entry(key)
             .and_modify(|existing| *existing = (*existing).max(now))
@@ -303,14 +239,7 @@ impl OfflineRepository {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(CacheError::from)?;
-        if require_active(&load_current_control(
-            &tx,
-            &self.crypto,
-            &self.account,
-            self.generation,
-        )?)
-        .is_err()
-        {
+        if require_active(&load_meta(&tx)?).is_err() {
             self.pending_accessed.clear();
             return Ok(());
         }
@@ -326,6 +255,9 @@ impl OfflineRepository {
 
 impl From<rusqlite::Error> for CacheError {
     fn from(error: rusqlite::Error) -> Self {
+        if matches!(error, rusqlite::Error::InvalidQuery) {
+            return Self::Corrupt;
+        }
         match error.sqlite_error_code() {
             Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
                 Self::Busy
@@ -345,55 +277,38 @@ mod management_tests;
 mod management;
 pub use management::CacheUsage;
 
-fn control_aad(account: &str) -> Vec<u8> {
-    [b"ubaa.cache.control.v3\0".as_slice(), account.as_bytes()].concat()
-}
-
-fn load_current_control(
-    db: &Connection,
-    crypto: &Crypto,
-    account: &str,
-    generation: Generation,
-) -> CacheResult<Control> {
-    let control = load_control(db, crypto, account)?;
-    if control.handle_generation() != generation {
-        return Err(CacheError::Superseded);
-    }
-    Ok(control)
-}
-
 #[cfg(test)]
 mod retention_tests;
 
 mod retention;
 
-fn load_control(db: &Connection, crypto: &Crypto, account: &str) -> CacheResult<Control> {
-    let body: Vec<u8> = db
-        .query_row("SELECT body FROM control WHERE id=1", [], |r| r.get(0))
-        .map_err(CacheError::from)?;
-    crypto.open(&body, &control_aad(account))
+fn load_meta(db: &Connection) -> CacheResult<Meta> {
+    db.query_row(
+        "SELECT database_id,epoch,revision,mutation_seq,active FROM meta WHERE id=1",
+        [],
+        |r| {
+            Ok(Meta {
+                database_id: r.get(0)?,
+                epoch: r.get::<_, i64>(1)?.cast_unsigned(),
+                revision: r.get(2)?,
+                mutation_seq: r.get::<_, i64>(3)?.cast_unsigned(),
+                active: r.get(4)?,
+            })
+        },
+    )
+    .map_err(CacheError::from)
 }
-
-fn load_body(db: &Connection, key: &[u8]) -> CacheResult<Option<Vec<u8>>> {
-    if let Some(body) = load_body_for(db, key, false)? {
-        return Ok(Some(body));
-    }
-    load_body_for(db, key, true)
+fn load_body(db: &Connection, key: &str) -> CacheResult<Option<Vec<u8>>> {
+    Ok(db
+        .query_row(
+            "SELECT payload FROM entries WHERE query_key=?1",
+            [key],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
-
-fn load_body_for(db: &Connection, key: &[u8], user_state: bool) -> CacheResult<Option<Vec<u8>>> {
-    let sql = if user_state {
-        "SELECT body FROM user_state WHERE key=?1"
-    } else {
-        "SELECT body FROM entries WHERE key=?1"
-    };
-    db.query_row(sql, [key], |r| r.get(0))
-        .optional()
-        .map_err(CacheError::from)
-}
-
-fn require_active(control: &Control) -> CacheResult<()> {
-    if control.active {
+fn require_active(meta: &Meta) -> CacheResult<()> {
+    if meta.active {
         Ok(())
     } else {
         Err(CacheError::Inactive)
@@ -404,30 +319,23 @@ mod invalidation;
 
 pub use invalidation::{CacheInvalidation, CacheInvalidationReport};
 
-#[cfg(test)]
-pub(super) use invalidation::invalidate_entry_decrypt_calls;
-
-impl OfflineRepository {
-    /// 旧库按加密索引保存学期，首次接入同步时从用户状态恢复全部已取消的关联。
-    pub(crate) fn judge_unlinked(&mut self) -> CacheResult<Vec<(String, String)>> {
-        self.begin_fence()?;
-        let mut statement = self.db.prepare("SELECT key,body FROM user_state")?;
-        let mut rows = statement.query([])?;
-        let mut result = Vec::new();
-        while let Some(row) = rows.next()? {
-            let key: Vec<u8> = row.get(0)?;
-            let body: Vec<u8> = row.get(1)?;
-            let record: CacheRecord = self.crypto.open(&body, &key)?;
-            if let super::CachePayload::JudgeLinkOverrides { term, unlinked } = &record.payload {
-                record.scope.validate()?;
-                if !record.payload.matches(&record.scope.query)
-                    || self.crypto.index(&(&self.account, &record.scope.query))? != key
-                {
-                    return Err(CacheError::Corrupt);
-                }
-                result.extend(unlinked.iter().map(|id| (term.clone(), id.clone())));
-            }
+impl ReadBatch<'_> {
+    pub(crate) fn booking_scopes(
+        &self,
+        route: crate::domain::ConnectionMode,
+    ) -> CacheResult<Vec<CacheScope>> {
+        let mut q = self.tx.prepare(
+            "SELECT query_key FROM entries WHERE scope='LibBookBookings' ORDER BY rowid DESC",
+        )?;
+        let mut rows = q.query([])?;
+        let mut scopes = Vec::new();
+        while let Some(r) = rows.next()? {
+            scopes.push(CacheScope {
+                route,
+                query: serde_json::from_str(&r.get::<_, String>(0)?)
+                    .map_err(|_| CacheError::Corrupt)?,
+            });
         }
-        Ok(result)
+        Ok(scopes)
     }
 }

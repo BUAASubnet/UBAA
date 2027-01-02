@@ -7,29 +7,9 @@ use crate::session::{CookieJar, StoredCookie};
 use std::sync::Arc;
 
 impl ClientRuntime {
-    fn retains_business_session(&self) -> bool {
-        self.account_fence
-            .as_ref()
-            .is_none_or(crate::facade::AccountFence::retains_session)
-    }
-
     pub(crate) fn persist_business_session(&mut self) {
-        let account_fence = self.account_fence.clone();
-        let cache = self
-            .shared
-            .business_sessions
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        if let Some(cache) = cache {
-            self.persist_primary_business_session(&cache, account_fence.as_ref());
-        }
-    }
-    fn persist_primary_business_session(
-        &self,
-        cache: &crate::session::business_cache::BusinessSessionCache,
-        account_fence: Option<&crate::facade::AccountFence>,
-    ) {
+        let cache = &self.shared.store.coordinator;
+        let account_fence = self.account_fence.as_ref();
         if !self.has_local_session()
             || self.check_authentication_scope().is_err()
             || account_fence.is_some_and(|scope| scope.check().is_err())
@@ -66,41 +46,20 @@ impl ClientRuntime {
         if changes.is_empty() {
             return;
         }
-        let store = self.shared.store.clone();
-        let revision = self.current_session_revision();
-        let lifecycle_generation = feature_state.lifecycle_generation();
-        let parent = Arc::clone(&feature_state);
         let source = SeedSource {
             state: Arc::downgrade(&feature_state),
-            lifecycle_generation,
+            lifecycle_generation: feature_state.lifecycle_generation(),
         };
-        let authentication_revoked = self.authentication_revoked.clone();
-        let revision_current = move || store.revision_matches_for_cache(revision).unwrap_or(false);
-        let lifecycle_current = move || {
-            parent.lifecycle_generation() == lifecycle_generation
-                && !authentication_revoked.is_cancelled()
-        };
-        let _ = cache.write_after_revision_check(
-            &account,
-            stamp,
-            mode,
-            changes,
-            (
-                self.retains_business_session(),
-                revision_current,
-                lifecycle_current,
-                Some(source),
-            ),
-        );
+        if !self.authentication_revoked.is_cancelled()
+            && cache
+                .write_business(&account, stamp, mode, changes, Some(&source))
+                .is_err()
+        {
+            tracing::warn!("业务会话写回失败");
+        }
     }
-
     pub(crate) fn business_rejection_stamp(&self) -> Option<BusinessCacheStamp> {
-        self.shared
-            .business_sessions
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()?
-            .rejection_stamp(self.mode())
+        self.shared.store.coordinator.rejection_stamp(self.mode())
     }
 
     pub(crate) fn business_cookies_for_rejection(
@@ -127,7 +86,7 @@ impl ClientRuntime {
             });
         });
         if !rejected.is_empty() {
-            self.reject_business_material(stamp, scope, BusinessMaterial::Cookies(rejected));
+            self.reject_business_material(stamp, scope, &BusinessMaterial::Cookies(rejected));
         }
     }
 
@@ -136,26 +95,18 @@ impl ClientRuntime {
         &self,
         stamp: Option<BusinessCacheStamp>,
         scope: BusinessScope,
-        rejected: BusinessMaterial,
+        rejected: &BusinessMaterial,
     ) {
         let Some(stamp) = stamp else { return };
-        let cache = self
-            .shared
-            .business_sessions
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        if let Some(cache) = cache
-            && let Some(account) = self.account_name()
+        if let Some(account) = self.account_name()
+            && self
+                .shared
+                .store
+                .coordinator
+                .reject(&account, stamp, self.mode(), scope, rejected)
+                .is_err()
         {
-            cache.reject(
-                &account,
-                stamp,
-                self.mode(),
-                scope,
-                rejected,
-                self.retains_business_session(),
-            );
+            tracing::warn!("业务会话失效写回失败");
         }
     }
 }

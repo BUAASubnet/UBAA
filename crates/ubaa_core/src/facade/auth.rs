@@ -356,7 +356,10 @@ impl UbaaClient {
                     });
                 }
                 Err(error) => {
-                    if error.is_client_closed()
+                    if self
+                        .auth_tree
+                        .stop_after_rejection(&error, self.direct_state.runtime_mode)
+                        || error.is_client_closed()
                         || crate::facade::operation_control::check().is_err()
                     {
                         return Err(error.for_facade());
@@ -448,9 +451,9 @@ impl UbaaClient {
         self.direct_state.clear_memory();
         self.webvpn_state.clear_memory();
         self.auth_tree.clear_all();
-        self.business_sessions.discard_seeds();
-        self.direct_state.set_session_revision(revisions.direct);
-        self.webvpn_state.set_session_revision(revisions.webvpn);
+
+        self.direct_state.set_session_revision(revisions.0);
+        self.webvpn_state.set_session_revision(revisions.1);
         Ok(())
     }
 
@@ -505,7 +508,7 @@ impl UbaaClient {
         let logout = self.prepare_logout();
         // CLI 已发布撤销代次，仍须持该代次完成资料清理和命令结果交付。
         let cleanup = self.account_fence();
-        self.logout_local(cleanup.as_ref()).await?;
+        self.logout_local(cleanup.as_ref())?;
         logout.send().await;
         Ok(())
     }
@@ -534,7 +537,7 @@ impl UbaaClient {
         }
     }
 
-    async fn logout_local(&self, cleanup: Option<&super::AccountFence>) -> Result<()> {
+    fn logout_local(&self, cleanup: Option<&super::AccountFence>) -> Result<()> {
         self.raw_diagnostics.end_local_session();
         let shared = self.account_fence();
         super::AccountFence::check_delivery(shared.as_ref())?;
@@ -545,7 +548,7 @@ impl UbaaClient {
         {
             return Err(UbaaError::shared_account_conflict());
         }
-        self.guard_latest_session_ownership()?;
+        self.guard_logout_session_ownership()?;
         let cache_result = self.deactivate_bound_repository();
         if cleanup.is_none()
             && let Some(previous) = &shared
@@ -554,9 +557,9 @@ impl UbaaClient {
         }
         self.interactive.cancellation.cancel();
         self.auth_tree.cancel_l0b();
-        self.reset_interactive_state().await;
+        self.reset_interactive_state();
         // 只与本地持久化互斥。旧请求由账号或路线代次撤销唤醒，无需等待网络锁。
-        let (ticket_result, session_result) = {
+        let session_result = {
             let _direct = self
                 .direct_state
                 .session_store_lock
@@ -574,38 +577,23 @@ impl UbaaClient {
                     workflow.clear();
                 }
             }
-            let ticket = self.auth_tree.ibuaa.clear_now();
-            let revisions = self.sessions.clear_both();
-            if let Ok(revisions) = &revisions {
-                self.direct_state.set_session_revision(revisions.direct);
-                self.webvpn_state.set_session_revision(revisions.webvpn);
-            }
-            (ticket, revisions)
+            self.auth_tree.ibuaa.reset_scope(None);
+            self.sessions
+                .deactivate()
+                .and_then(|()| self.sync_session_revisions())
         };
         // 云打印初始化会持有此锁核验会话版本，须先释放两条路线的存储锁。
         *self
             .cloud_print
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        // 候选登录只清空内存槽位，未经过主会话落盘时的业务缓存撤销。
-        if session_result?.candidate {
-            if let Some(dir) = &self.config_dir
-                && let Ok(store) = crate::session::FileSessionStore::new(dir)
-            {
-                let _ = crate::session::business_cache::revoke_disk(
-                    &store,
-                    crate::session::business_cache::Invalidation::RevokeAll,
-                );
-            } else {
-                self.business_sessions.discard_seeds();
-            }
-        }
+        session_result?;
         self.events.emit(CoreEvent::SessionChanged {
             route: None,
             authenticated: false,
         });
         cache_result?;
-        ticket_result
+        Ok(())
     }
 
     /// 检验两条路线的现有持久化会话并聚合状态。
@@ -615,7 +603,7 @@ impl UbaaClient {
     pub async fn auth_status(&self) -> Result<LoginOutcome> {
         self.clear_on_session_conflict()?;
         self.check_school_requests()?;
-        if self.interactive.inner.lock().await.current_login.is_some() {
+        if self.interactive.lock_inner().current_login.is_some() {
             self.guard_latest_session_ownership()?;
         }
         self.clear_interactive_context().await;
@@ -680,8 +668,10 @@ impl UbaaClient {
         let gate = self.auth_tree.l1_gate(route);
         let mut wf = gate.workflow.lock().await;
         let ibuaa = Arc::clone(&self.auth_tree.ibuaa);
+        let automatic = rt.shared.runtime_mode == super::RuntimeMode::BackgroundIsolated;
+        self.auth_tree.configure_ocr(&mut wf);
         let outcome = attempt
-            .scope(ibuaa.login(&mut rt, &mut wf, input, false, Some(shared)))
+            .scope(ibuaa.login(&mut rt, &mut wf, input, automatic, Some(shared)))
             .await;
         drop(wf);
         let user = outcome??;
@@ -709,7 +699,7 @@ impl UbaaClient {
             if !self.session_conflict_seen.swap(true, Ordering::AcqRel) {
                 self.clear_all_memory();
             }
-            return Err(crate::session::DualSessionCoordinator::conflict_error());
+            return Err(UbaaError::session_conflict());
         }
         Ok(())
     }
@@ -763,8 +753,9 @@ impl PendingLogout<'_> {
     ///
     /// # Errors
     /// 许可失效、会话已替换或本地清理失败。
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
     pub async fn finish(self, cleanup: Option<&super::AccountFence>) -> Result<()> {
-        self.client.logout_local(cleanup).await?;
+        self.client.logout_local(cleanup)?;
         if !self.requests.is_empty() {
             tokio::spawn(self.send());
         }
@@ -806,8 +797,8 @@ impl PendingLogout<'_> {
 #[tokio::test]
 async fn 注销时登录锁被占用也不能复用旧表单() {
     use crate::facade::testing::{
-        FileSessionStore, FnTransport, HttpMethod, HttpRequest, HttpResponse, PanicTransport,
-        TestProbe,
+        EncryptedFileSessionStore, FnTransport, HttpMethod, HttpRequest, HttpResponse,
+        PanicTransport, TestProbe,
     };
     let root = ubaa_test_support::test_temp_dir("expired_form").unwrap();
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -825,7 +816,7 @@ async fn 注销时登录锁被占用也不能复用旧表单() {
     let client = UbaaClient::with_routing(
         transport,
         PanicTransport,
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         Some(route),
         TestProbe::Never,
     )

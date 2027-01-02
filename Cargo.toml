@@ -20,8 +20,8 @@ version = "2.4.2"
 
 [workspace.dependencies]
 async-trait = "0.1.95"
-aes = "0.9.4"
-aes-gcm = "0.11.1"
+aes = { version = "0.9.4", features = ["zeroize"] }
+aes-gcm = { version = "0.11.1", features = ["zeroize"] }
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
 base64 = "0.23.1"
 cbc = "0.2.1"
@@ -35,7 +35,6 @@ dom_smoothie = "0.20.0"
 ecb = { version = "0.2.1", features = ["alloc"] }
 encoding_rs = "0.8.44"
 flate2 = "1.2.0"
-fs2 = "=0.4.3"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 hex = "0.4.3"
 hkdf = { version = "0.13.0", default-features = false }

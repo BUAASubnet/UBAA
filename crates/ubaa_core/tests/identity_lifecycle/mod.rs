@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use ubaa_core::facade::testing::{
-    FileSessionStore, FnTransport, HttpRequest, TestProbe, from_webvpn_url, sso_fixture_response,
-    sso_fixture_ticket,
+    EncryptedFileSessionStore, FnTransport, HttpRequest, TestProbe, from_webvpn_url,
+    sso_fixture_response, sso_fixture_ticket,
 };
 use ubaa_core::facade::{ConnectionMode, DualLoginInput, SecretValue, UbaaClient};
 use ubaa_test_support::{TestTempDir, test_temp_dir};
@@ -35,7 +35,7 @@ async fn 客户端() -> (TestTempDir, UbaaClient, Arc<Mutex<Option<&'static str>
     let client = UbaaClient::with_routing(
         transport.clone(),
         transport,
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         Some(ConnectionMode::Direct),
         TestProbe::Never,
     )

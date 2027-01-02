@@ -1,15 +1,15 @@
-use ubaa_core::facade::{self as core, CacheKey, CacheLimits, ErrorCode, OfflineCache};
+use ubaa_core::facade::{self as core, AccountKey, CacheLimits, ErrorCode, OfflineCache};
 
 #[tokio::test]
 async fn 带缓存的图书馆命令列表区分异常形状与显式空数组() {
-    use ubaa_core::facade::testing::{FileSessionStore, MockTransport};
+    use ubaa_core::facade::testing::{EncryptedFileSessionStore, MockTransport};
 
     use ubaa_core::facade::testing::TestProbe;
 
     let root = ubaa_test_support::test_temp_dir("command-libbook-list-shape").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: 1000,
@@ -31,7 +31,7 @@ async fn 带缓存的图书馆命令列表区分异常形状与显式空数组()
         &root,
         "0123456789abcdef0123456789abcdef",
         "fixture-user",
-        CacheKey::new([8; 32]),
+        &AccountKey::from_bytes([8; 32]),
         CacheLimits::default(),
     )
     .unwrap();

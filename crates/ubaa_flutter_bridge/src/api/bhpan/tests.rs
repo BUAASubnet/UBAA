@@ -8,15 +8,15 @@ use std::sync::{
 };
 use ubaa_core::facade::UbaaClient;
 use ubaa_core::facade::testing::{
-    BhpanGate, DualSessionSnapshot, FakeBhpanTransport as Transport, FileSessionStore,
-    RouteSessionSnapshot, TestProbe,
+    BhpanGate, EncryptedFileSessionStore, FakeBhpanTransport as Transport, RouteSessionSnapshot,
+    RouteSessions, TestProbe,
 };
 #[tokio::test]
 async fn 云盘导航提示映射为不可重试_core_与_bridge_错误() {
     let root = ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_bhpan").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1000,
@@ -68,9 +68,9 @@ async fn 云盘导航提示映射为不可重试_core_与_bridge_错误() {
 async fn 云盘删除发送时异常只发送一次且不透传异常正文() {
     let root = ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_bhpan").unwrap();
     let _bridge = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1000,
@@ -125,9 +125,9 @@ async fn 云盘删除发送时异常只发送一次且不透传异常正文() {
 async fn dispose在等待读取时取消旧上传() {
     let root = ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_bhpan").unwrap();
     let _bridge = Arc::new(BridgeClient::open(root.to_string_lossy().into_owned()).unwrap());
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1000,
@@ -206,9 +206,9 @@ async fn setup_write_fixture(
 ) {
     let root = ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_bhpan").unwrap();
     let _bridge = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1000,
@@ -324,9 +324,9 @@ async fn 云盘直接写入在外部退出与换号后均不得发送() {
         match change {
             "退出" => bridge.revoke_account_generation(),
             "换号" => {
-                FileSessionStore::new(&root)
+                EncryptedFileSessionStore::fixture(&root)
                     .unwrap()
-                    .save_dual(&DualSessionSnapshot::new(
+                    .save_routes(&RouteSessions::new(
                         Some(RouteSessionSnapshot {
                             cookies: vec![],
                             authenticated_at: 2000,
@@ -397,9 +397,9 @@ async fn inflight_bhpan_upload_does_not_block_reads_or_getters() {
     use futures_util::FutureExt;
 
     let root = ubaa_test_support::test_temp_dir("ubaa_bhpan_concurrency").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&DualSessionSnapshot::new(
+        .save_routes(&RouteSessions::new(
             Some(RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1000,

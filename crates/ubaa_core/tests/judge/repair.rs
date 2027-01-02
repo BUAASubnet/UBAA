@@ -176,7 +176,7 @@ async fn judge_原生登录页不能作为空课程成功() {
             .await
             .expect_err("原生登录页必须失败");
         assert_eq!(error.error.code, ErrorCode::UpstreamUnavailable);
-        assert!(store.load_dual().unwrap().is_some(), "UC有效时保留主会话");
+        assert!(store.routes().unwrap().is_some(), "UC有效时保留主会话");
     }
 }
 

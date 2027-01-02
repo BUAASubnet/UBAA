@@ -22,8 +22,7 @@ void main() {
       client: () => fakeClient,
       openAgendaStore: ({required configDir, required accountId}) async =>
           fakeStore,
-      openSyncService: ({required agenda, required configDir}) async =>
-          fakeSync,
+      openSyncService: ({required agenda}) async => fakeSync,
     );
 
     await backend.openAccount('acc-1');
@@ -159,6 +158,8 @@ final class _FakeBridgeAgendaStore implements BridgeAgendaStore {
   Future<void> activate() async {}
   @override
   Future<void> deactivate() async {}
+  @override
+  Future<void> close() async {}
   @override
   void dispose() {}
   @override

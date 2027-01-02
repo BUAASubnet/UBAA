@@ -17,6 +17,7 @@ class MeView extends StatelessWidget {
     this.overview,
     this.showShortcuts = true,
     this.hasUpdateBadge = false,
+    this.settingsSubtitle,
     this.onOpenSettings,
     this.onOpenAbout,
     this.onLogout,
@@ -31,6 +32,7 @@ class MeView extends StatelessWidget {
   /// 窄屏没有侧边栏，在页尾提供设置、关于和退出。
   final bool showShortcuts;
   final bool hasUpdateBadge;
+  final String? settingsSubtitle;
   final VoidCallback? onOpenSettings, onOpenAbout, onLogout;
   final VoidCallback? onOpenBhpan, onOpenLibraryLoans, onOpenMail;
 
@@ -78,6 +80,7 @@ class MeView extends StatelessWidget {
           const SizedBox(height: 24),
           _Shortcuts(
             hasUpdateBadge: hasUpdateBadge,
+            settingsSubtitle: settingsSubtitle,
             onOpenSettings: onOpenSettings,
             onOpenAbout: onOpenAbout,
             onLogout: onLogout,
@@ -840,11 +843,13 @@ class _InlineNotice extends StatelessWidget {
 class _Shortcuts extends StatelessWidget {
   const _Shortcuts({
     this.hasUpdateBadge = false,
+    this.settingsSubtitle,
     this.onOpenSettings,
     this.onOpenAbout,
     this.onLogout,
   });
   final bool hasUpdateBadge;
+  final String? settingsSubtitle;
   final VoidCallback? onOpenSettings, onOpenAbout, onLogout;
 
   @override
@@ -858,6 +863,13 @@ class _Shortcuts extends StatelessWidget {
             key: const ValueKey('me-settings'),
             leading: const Icon(Icons.settings_outlined),
             title: const Text('设置'),
+            subtitle: settingsSubtitle == null
+                ? null
+                : Text(
+                    settingsSubtitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
             trailing: const Icon(Icons.chevron_right),
             onTap: onOpenSettings,
           ),

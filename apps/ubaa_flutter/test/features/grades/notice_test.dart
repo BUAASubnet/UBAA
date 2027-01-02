@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/domain.dart';
+
 import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_flutter/main.dart';
@@ -9,7 +9,7 @@ import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../../support/grades/watch/backend.dart';
 
 void main() {
-  testWidgets('清除账号时成绩文件损坏也能退出，并明确提示本机未完全清除', (tester) async {
+  testWidgets('清除账号时账号目录删除失败也能退出，并明确提示本机未完全清除', (tester) async {
     await tester.runAsync(() async {
       final accounts = MemoryLocalAccountStore(
         initialAccount: const LocalAccount(
@@ -20,10 +20,9 @@ void main() {
       await tester.pumpWidget(
         UbaaFlutterApp(
           preferenceValues: acceptedPrivacyPreferences(),
-          backend: createGradeWatchAdapter(),
+          backend: createGradeWatchAdapter()
+            ..onClearAccount = (_) => throw StateError("合成清理失败"),
           localAccountStore: accounts,
-          credentialVault: MemoryCredentialVault(),
-          gradeScoreStore: _FailingClearStore(),
         ),
       );
       await pumpRecoveryUntil(
@@ -55,18 +54,4 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   });
-}
-
-class _FailingClearStore implements GradeScoreStore {
-  final delegate = MemoryGradeScoreStore();
-  @override
-  Future<GradeScoreBaseline?> update(
-    String account,
-    ConnectionMode route,
-    GradeScoreBaseline value,
-  ) => delegate.update(account, route, value);
-  @override
-  Future<void> clearAccount(String account) async {
-    throw const FormatException('合成基线损坏');
-  }
 }

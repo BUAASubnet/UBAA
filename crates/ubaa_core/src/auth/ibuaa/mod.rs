@@ -4,29 +4,25 @@ mod client;
 mod crypto;
 mod reauth;
 mod sso_bridge;
-mod ticket_store;
+
 mod wire;
 
-use std::{
-    path::Path,
-    sync::{Arc, Mutex},
-};
+use std::sync::{Arc, Mutex};
 use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 use url::Url;
 use uuid::Uuid;
 
 use crate::{
     app_service::Surface,
-    cache::CacheKey,
     domain::{AuthStatus, LoginInput, UserProfile},
     error::{ErrorCode, Result, UbaaError},
     ports::HttpTransport,
     runtime::ClientRuntime,
+    session::{IbuaaSessionSnapshot, SessionCoordinator},
 };
 
 use super::AuthWorkflow;
 use client::{IbuaaNativeClient, IbuaaSession, Ticket};
-use ticket_store::{Binding, TicketStore};
 
 #[derive(Clone, Debug)]
 enum NativeError {
@@ -81,11 +77,9 @@ impl<'a> Credential<'a> {
 
 #[derive(Default)]
 struct State {
-    candidate: bool,
-    binding: Option<Binding>,
     account: Option<Account>,
     device_id: Option<Uuid>,
-    device_id_persisted: bool,
+
     revision: u64,
 }
 
@@ -116,8 +110,9 @@ struct SessionAttempt {
 
 #[derive(Default)]
 pub(crate) struct IbuaaCoordinator {
+    user: Mutex<Option<crate::sync::UserDb>>,
     native: Option<IbuaaNativeClient>,
-    store: Option<TicketStore>,
+    sessions: Option<SessionCoordinator>,
     establish: AsyncMutex<()>,
     state: Mutex<State>,
 }
@@ -129,10 +124,10 @@ pub(crate) struct SharedAttempt {
 }
 
 impl IbuaaCoordinator {
-    pub(crate) fn new(transport: Arc<dyn HttpTransport>, directory: &Path) -> Self {
+    pub(crate) fn new(transport: Arc<dyn HttpTransport>, sessions: SessionCoordinator) -> Self {
         Self {
             native: Some(IbuaaNativeClient::new(transport)),
-            store: Some(TicketStore::new(directory)),
+            sessions: Some(sessions),
             ..Self::default()
         }
     }
@@ -170,13 +165,7 @@ impl IbuaaCoordinator {
                 .as_ref()
                 .filter(|account| account.verified && account.matches(&current))
                 .map(|account| account.id.clone())
-                .or_else(|| {
-                    state
-                        .binding
-                        .as_ref()
-                        .filter(|binding| binding.account.eq_ignore_ascii_case(&current))
-                        .map(|binding| binding.account.clone())
-                })
+                .or_else(|| self.stored(&current).map(|s| s.account))
         }
         .filter(|_| self.enabled())
         .ok_or_else(authentication_required)?;
@@ -198,47 +187,22 @@ impl IbuaaCoordinator {
         })
     }
 
-    #[cfg(test)]
-    pub(crate) fn has_ticket_binding(&self) -> bool {
-        self.state.lock().unwrap().binding.is_some()
-    }
-
-    pub(crate) fn set_candidate(&self, value: bool) {
-        let mut state = self.state.lock().expect("i 北航会话锁");
-        state.candidate = value;
-        if !value {
-            self.persist_device_id(&mut state);
-        }
-    }
-
-    pub(crate) fn bind_ticket_key(&self, account: Option<String>, key: Option<CacheKey>) {
-        let mut state = self.state.lock().expect("i 北航会话锁");
-        state.binding = account
-            .filter(|account| !account.trim().is_empty())
-            .zip(key)
-            .map(|(account, key)| Binding::new(account, key));
-        self.save_bound(&mut state);
-    }
-
     pub(crate) fn reset_scope(&self, adopting_account: Option<&str>) {
         let mut state = self.state.lock().expect("i 北航会话锁");
-        state.binding = None;
+
         if !state.account.as_ref().is_some_and(|account| {
             account.verified && adopting_account.is_some_and(|id| account.matches(id))
         }) {
             state.account = None;
+            state.device_id = None;
+        }
+        if let Some(id) = adopting_account
+            && let Some(sessions) = &self.sessions
+            && sessions.clear_ibuaa_if_mismatch(id).is_err()
+        {
+            tracing::warn!("无法撤销身份不符的原生票据");
         }
         state.revision = state.revision.wrapping_add(1);
-    }
-
-    pub(crate) fn discard_ticket_binding(&self) -> Result<()> {
-        let mut state = self.state.lock().expect("i 北航会话锁");
-        state.binding = None;
-        state.revision = state.revision.wrapping_add(1);
-        if state.candidate {
-            return Ok(());
-        }
-        self.store.as_ref().map_or(Ok(()), TicketStore::delete)
     }
 
     pub(crate) fn clear_now(&self) -> Result<()> {
@@ -247,85 +211,79 @@ impl IbuaaCoordinator {
     }
 
     fn clear_state(&self, state: &mut State) -> Result<()> {
-        state.binding = None;
         state.account = None;
+        state.device_id = None;
         state.revision = state.revision.wrapping_add(1);
-        if state.candidate {
-            return Ok(());
-        }
-        self.store.as_ref().map_or(Ok(()), TicketStore::delete)
-    }
-
-    fn discard_wrong_password(&self, account: &str) {
-        let mut state = self.state.lock().expect("i 北航会话锁");
-        let matches_account = |stored: &str| stored.eq_ignore_ascii_case(account.trim());
-        let owned = state
-            .account
+        self.sessions
             .as_ref()
-            .is_some_and(|owner| owner.matches(account))
-            || state
-                .binding
-                .as_ref()
-                .is_some_and(|binding| matches_account(&binding.account));
-        if owned && self.clear_state(&mut state).is_err() {
-            tracing::warn!("普通 SSO 拒绝凭据后无法删除 i 北航票据");
-        }
+            .map_or(Ok(()), |sessions| sessions.save_ibuaa(None))
     }
 
-    fn persist_device_id(&self, state: &mut State) {
-        if state.candidate || state.device_id_persisted {
-            return;
-        }
-        let Some(id) = state.device_id.filter(|id| !id.is_nil()) else {
-            return;
-        };
-        if let Some(store) = &self.store {
-            if store.save_device_id(id).is_ok() {
-                state.device_id_persisted = true;
-            } else {
-                tracing::warn!("无法保存 i 北航设备标识");
-            }
-        }
+    fn stored(&self, id: &str) -> Option<IbuaaSessionSnapshot> {
+        self.sessions.as_ref()?.ibuaa().filter(|s| {
+            s.account.eq_ignore_ascii_case(id)
+                || s.alias
+                    .as_ref()
+                    .is_some_and(|alias| alias.eq_ignore_ascii_case(id))
+        })
     }
 
-    fn resolve_device_id(&self, state: &mut State, fallback_device_id: Option<Uuid>) -> Uuid {
-        if let Some(id) = state.device_id.filter(|id| !id.is_nil()) {
-            self.persist_device_id(state);
-            return id;
-        }
-        if let Some(store) = &self.store {
-            match store.load_device_id() {
-                Ok(Some(id)) => {
-                    state.device_id = Some(id);
-                    state.device_id_persisted = true;
-                    return id;
-                }
-                Ok(None) => {}
-                Err(_) => tracing::warn!("无法读取 i 北航设备标识，将重新生成"),
-            }
-        }
-        let id = fallback_device_id
-            .filter(|id| !id.is_nil())
-            .unwrap_or_else(Uuid::new_v4);
-        state.device_id = Some(id);
-        self.persist_device_id(state);
-        id
-    }
-
-    pub(super) fn resolve_device_id_for_login(&self, fallback_device_id: Option<Uuid>) -> Uuid {
+    fn discard_wrong_password(&self, id: &str) {
         let mut state = self.state.lock().expect("i 北航会话锁");
-        self.resolve_device_id(&mut state, fallback_device_id)
-    }
-
-    fn save_bound(&self, state: &mut State) {
-        self.persist_device_id(state);
-        if let (Some(store), Some(binding), Some(account)) =
-            (&self.store, &state.binding, &state.account)
-            && account.matches(&binding.account)
-            && store.save(binding, &account.ticket).is_err()
+        if (state.account.as_ref().is_some_and(|a| a.matches(id))
+            || self
+                .sessions
+                .as_ref()
+                .is_some_and(|sessions| sessions.has_matching_ibuaa(id)))
+            && self.clear_state(&mut state).is_err()
         {
-            tracing::warn!("无法保存 i 北航票据");
+            tracing::warn!("无法清除已拒绝的原生票据");
         }
+    }
+    pub(crate) fn bind_user(
+        &self,
+        db: crate::sync::UserDb,
+        id: &str,
+    ) -> crate::cache::CacheResult<()> {
+        {
+            let initial = self
+                .state
+                .lock()
+                .expect("i 北航会话锁")
+                .account
+                .as_ref()
+                .filter(|a| a.verified && a.matches(id))
+                .map(|a| a.ticket.device.id);
+            if initial.is_some() {
+                db.resolve_ibuaa_device(initial)?;
+            }
+        }
+        *self.user.lock().expect("账号库锁") = Some(db);
+        Ok(())
+    }
+    pub(crate) fn unbind_user(&self) {
+        self.user.lock().expect("账号库锁").take();
+    }
+    fn resolve_device_id_for_login(&self, previous: Option<Uuid>) -> Uuid {
+        let mut state = self.state.lock().expect("i 北航会话锁");
+        *state
+            .device_id
+            .get_or_insert_with(|| previous.unwrap_or_else(Uuid::new_v4))
+    }
+    fn save_verified(&self, account: &Account) -> Result<()> {
+        let Some(sessions) = &self.sessions else {
+            return Ok(());
+        };
+        let ticket = &account.ticket;
+        sessions.save_ibuaa(Some(IbuaaSessionSnapshot {
+            account: account.id.clone(),
+            alias: account.alias.clone(),
+            user_id: ticket.device.user_id,
+            corp_id: ticket.device.corp_id,
+            device_id: ticket.device.id,
+            tgt: ticket.tgt.clone(),
+            key: zeroize::Zeroizing::new(*ticket.key.as_bytes()),
+        }))
     }
 
     async fn session(
@@ -354,12 +312,18 @@ impl IbuaaCoordinator {
                 });
             }
             let ticket = owned.map(|owner| owner.ticket.clone()).or_else(|| {
-                self.store
-                    .as_ref()
-                    .zip(state.binding.as_ref())
-                    .filter(|(_, binding)| binding.account == account)
-                    .and_then(|(store, binding)| store.load(binding).ok().flatten())
-                    .map(Arc::new)
+                let saved = self.stored(&account)?;
+                Ticket::new(
+                    client::Device {
+                        user_id: saved.user_id,
+                        corp_id: saved.corp_id,
+                        id: saved.device_id,
+                    },
+                    &saved.tgt,
+                    &*saved.key,
+                )
+                .ok()
+                .map(Arc::new)
             });
             (state.revision, ticket)
         };
@@ -374,7 +338,14 @@ impl IbuaaCoordinator {
                 Err(NativeError::Rejected(_) | NativeError::TicketUnavailable),
                 Credential::Password(input),
             ) => {
-                let device_id = self.resolve_device_id_for_login(fallback_device_id);
+                let device_id = if let Some(user) = self.user.lock().expect("账号库锁").as_ref()
+                {
+                    user.resolve_ibuaa_device(fallback_device_id).map_err(|e| {
+                        NativeError::Stopped(UbaaError::cache_busy().with_cache_error(e))
+                    })?
+                } else {
+                    self.resolve_device_id_for_login(fallback_device_id)
+                };
                 native
                     .login_with_password(runtime, input, device_id)
                     .await?
@@ -389,9 +360,7 @@ impl IbuaaCoordinator {
         if state.revision != revision {
             return Err(NativeError::Stopped(UbaaError::shared_account_conflict()));
         }
-        if !state.device_id_persisted {
-            self.resolve_device_id(&mut state, Some(session.ticket.device.id));
-        }
+        state.device_id = Some(session.ticket.device.id);
         if let Some(owner) = state.account.as_mut()
             && owner.matches(&account)
             && Arc::ptr_eq(&owner.ticket, &session.ticket)
@@ -407,7 +376,7 @@ impl IbuaaCoordinator {
                 alias: None,
             });
         }
-        self.save_bound(&mut state);
+
         Ok(SessionAttempt {
             session,
             cached: false,
@@ -462,7 +431,7 @@ impl IbuaaCoordinator {
         result
     }
 
-    fn verify_account(&self, username: &str, profile: &UserProfile) {
+    fn verify_account(&self, username: &str, profile: &UserProfile) -> Result<()> {
         let mut state = self.state.lock().expect("i 北航会话锁");
         if let Some(account) = &mut state.account
             && account.matches(username)
@@ -474,7 +443,9 @@ impl IbuaaCoordinator {
                 .map(str::trim)
                 .find(|id| !id.is_empty() && !account.id.eq_ignore_ascii_case(id))
                 .map(str::to_ascii_uppercase);
+            self.save_verified(account)?;
         }
+        Ok(())
     }
 
     pub(crate) async fn recover_bound_ticket(
@@ -490,12 +461,9 @@ impl IbuaaCoordinator {
             return Ok(None);
         }
         let account = self
-            .state
-            .lock()
-            .expect("i 北航会话锁")
-            .binding
+            .sessions
             .as_ref()
-            .map(|binding| binding.account.clone());
+            .and_then(SessionCoordinator::ibuaa_account);
         let Some(account) = account else {
             return Ok(None);
         };
@@ -596,7 +564,7 @@ async fn login_via_ibuaa(
     match sso_bridge::bridge(rollback.runtime, auth, ibuaa, credential, shared, &attempt).await {
         Ok(status) => {
             rollback.commit();
-            ibuaa.verify_account(credential.account(), &status.user);
+            ibuaa.verify_account(credential.account(), &status.user)?;
             Ok(Some(status))
         }
         Err(NativeError::Stopped(error)) => Err(error),

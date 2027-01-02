@@ -1,11 +1,11 @@
+import 'package:ubaa_test_support/memory_stores.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
-import 'package:ubaa_test_support/fake_bridge.dart'
-    show MemoryLocalAccountStore;
+
 import 'package:ubaa_test_support/recovery.dart'
     show pumpRecoveryUntil, widgetAccounts;
 import 'package:ubaa_app/ui.dart';
@@ -20,7 +20,6 @@ void _registerWriteCoordinationTests() {
       await tester.pumpWidget(
         buildTestHost(
           backend: backend.adapter,
-          credentialVault: MemoryCredentialVault(),
           localAccountStore: MemoryLocalAccountStore(),
         ),
       );

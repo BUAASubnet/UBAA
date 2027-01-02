@@ -67,7 +67,7 @@ provide('useBhpan', useBhpan)
 
 - 解压后保留完整 `bundle` 目录：`UBAA` 为图形应用，`ubaa-cli` 为命令行与 MCP 程序（见 [CLI 与 MCP](/cli/)）。
 - 图形应用播放视频依赖系统 `libmpv` 与 `libepoxy`，Ubuntu 24.04 可执行 `sudo apt install libmpv2 libepoxy0`。
-- “记住密码”与 `ubaa-cli` 凭据存储依赖已解锁的 Secret Service（如 GNOME Keyring）。
+- 应用默认凭据存储（多账号持久化）与 `ubaa-cli` 凭据存储依赖已解锁的 Secret Service（如 GNOME Keyring）；不可用时应用将降级为纯内存临时模式。
 
 ## iOS {#ios}
 

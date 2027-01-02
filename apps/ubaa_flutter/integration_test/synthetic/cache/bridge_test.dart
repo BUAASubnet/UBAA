@@ -37,7 +37,7 @@ void main() {
           configDir: directory.path,
           accountId: _accountId,
           expectedIdentity: 'synthetic',
-          cacheKey: Uint8List(1),
+          accountKey: Uint8List(1),
         ),
         throwsA(isA<BridgeInitializationError>()),
       );
@@ -46,7 +46,7 @@ void main() {
         configDir: directory.path,
         accountId: _accountId,
         expectedIdentity: 'synthetic',
-        cacheKey: key,
+        accountKey: key,
       ).$1;
       await _checkEmptyAccountCache(accountClient);
       await _checkUnauthenticatedAccountReads(accountClient);
@@ -60,14 +60,14 @@ void main() {
       await accountClient.dispose();
       accountClient = null;
 
-      await File('${directory.path}/business-cache/$_accountId.sqlite')
+      await File('${directory.path}/accounts/$_accountId/cache.sqlite')
           .writeAsString('synthetic-corrupt');
       await expectLater(
         () => BridgeClient.openAccount(
           configDir: directory.path,
           accountId: _accountId,
           expectedIdentity: 'synthetic',
-          cacheKey: key,
+          accountKey: key,
         ),
         throwsA(isA<BridgeInitializationError>()),
       );
@@ -331,26 +331,30 @@ Future<void> _checkGradeBaseline(
   Uint8List key,
 ) async {
   const term = '2026-2027-1';
-  const value = CachedGradeScoreBaseline(
+  const value = GradeScoreBaseline(
     termCode: term,
     termName: '合成学期',
     scores: [
-      CachedGradeScoreEntry(
-        key: 'code:synthetic',
-        courseName: '合成成绩课程',
-        score: '89',
-      ),
+      GradeScoreEntry(key: 'code:synthetic', courseName: '合成成绩课程', score: '89'),
     ],
   );
-  expect(await client.updateGradeScoreBaseline(latest: value), isNull);
+  final result = await client.compareAndUpdateGradeBaseline(
+    route: ConnectionMode.direct,
+    baseline: value,
+    degree: GradeBaselineDegree.undergraduate,
+  );
+  expect(result.notice, isNull);
   final reopened = BridgeClient.openAccount(
     configDir: directory,
     accountId: _accountId,
     expectedIdentity: 'synthetic',
-    cacheKey: key,
+    accountKey: key,
   ).$1;
   try {
-    final saved = await reopened.readGradeScoreBaseline(term: term);
+    final saved = await reopened.readGradeScoreBaseline(
+      term: term,
+      degree: GradeBaselineDegree.undergraduate,
+    );
     expect(saved!.scores.single.score, '89');
     expect(saved.scores.single.courseName, '合成成绩课程');
     expect(await reopened.readGradeScoreBaseline(term: '2026-2027-2'), isNull);
@@ -370,11 +374,11 @@ Future<void> _checkLibbookCache(BridgeClient client) async {
   );
   const bookings = LibbookBookingsKey();
   expect(seats.backing, ResourceBacking.memoryOnly);
-  expect(bookings.backing, ResourceBacking.memoryOnly);
+  expect(bookings.backing, ResourceBacking.sqliteBacked);
   expect(await local.readLocalDynamicSlot(seats), isNull);
   expect(await local.readLocalDynamicSlot(bookings), isNull);
   await expectLater(
-    client.libbookBookings(page: 1, limit: 20),
+    client.libbookBookings(mode: BridgeReadMode.auto, page: 1, limit: 20),
     throwsA(
       isA<BridgeError>().having(
         (error) => error.code,

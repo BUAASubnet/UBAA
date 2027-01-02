@@ -2,7 +2,7 @@
 //! 远端元数据和游标由宿主完成安全存储操作后一起确认。
 use super::{
     CacheError, Job, KvSyncDocument, Listing, Result, RootVaultKey, SecretsApplyToken,
-    SyncDomainSummary, SyncStore, UbaaClient, Uuid, Zeroizing,
+    SyncDomainSummary, UbaaClient, UserDb, Uuid, Zeroizing,
 };
 use crate::{
     cache::CacheResult,
@@ -116,7 +116,7 @@ impl UbaaClient {
     /// 本机秘密快照不完整、账号或密钥失效、版本冲突或传输失败。
     pub async fn sync_secrets_vault(
         &self,
-        store: &SyncStore,
+        store: &UserDb,
         rvk: &RootVaultKey,
         mut local_secrets: BTreeMap<String, SecretValue>,
         push: bool,

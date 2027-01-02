@@ -8,14 +8,14 @@ mod identity;
 fn required_session_recovers_only_the_requested_feature_route() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let root = test_root("required-session");
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         let slot = RouteSessionSnapshot {
             cookies: Vec::new(),
             authenticated_at: 1_000,
             last_activity: 1_001,
         };
         store
-            .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+            .save_routes(&RouteSessions::new(Some(slot.clone()), Some(slot)))
             .unwrap();
         let calls = Arc::new(AtomicUsize::new(0));
         let other = Arc::new(AtomicUsize::new(0));
@@ -82,7 +82,7 @@ fn required_session_without_saved_material_never_contacts_upstream() {
     let client = UbaaClient::with_routing(
         CountingTransport(calls.clone()),
         CountingTransport(calls.clone()),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         Some(ubaa_core::facade::ConnectionMode::Direct),
         TestProbe::Never,
     )
@@ -127,14 +127,14 @@ fn required_session_distinguishes_expiration_from_temporary_failure() {
         (401, ErrorCode::AuthenticationRequired, false),
     ] {
         let root = test_root("required-session-failure");
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         let slot = RouteSessionSnapshot {
             cookies: Vec::new(),
             authenticated_at: 1_000,
             last_activity: 1_001,
         };
         store
-            .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+            .save_routes(&RouteSessions::new(Some(slot.clone()), Some(slot)))
             .unwrap();
         let client = UbaaClient::with_routing(
             TaggedTransport {
@@ -169,9 +169,9 @@ fn required_session_distinguishes_expiration_from_temporary_failure() {
 #[test]
 fn required_session_auto_preserves_core_feature_route_without_guessing() {
     let root = test_root("required-session-auto");
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,
@@ -218,7 +218,7 @@ fn required_route_login_failure_never_contacts_the_sibling_route() {
             status: 503,
         };
         let untouched = CountingTransport(sibling.clone());
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         let client = if route == ConnectionMode::Direct {
             UbaaClient::with_routing(failing, untouched, store, None, TestProbe::Never)
         } else {
@@ -286,7 +286,7 @@ fn required_route_login_reuses_valid_sso_and_returns_the_pinned_profile() {
     let client = UbaaClient::with_routing(
         existing_sso_transport(requests.clone()),
         CountingTransport(sibling.clone()),
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
         None,
         TestProbe::Never,
     )
@@ -318,8 +318,8 @@ mod fast_connect {
         atomic::{AtomicUsize, Ordering},
     };
     use ubaa_core::facade::testing::{
-        DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
-        RouteSessionSnapshot,
+        EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport, RouteSessionSnapshot,
+        RouteSessions,
     };
     use ubaa_core::facade::{ReadonlyFeature, Result, UbaaClient};
     #[derive(Clone, Default)]
@@ -351,14 +351,14 @@ mod fast_connect {
         let root = std::env::temp_dir()
             .join("ubaa-required-recovery-core")
             .join(uuid::Uuid::new_v4().simple().to_string());
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         let slot = RouteSessionSnapshot {
             cookies: Vec::new(),
             authenticated_at: 1000,
             last_activity: 1001,
         };
         store
-            .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+            .save_routes(&RouteSessions::new(Some(slot.clone()), Some(slot)))
             .unwrap();
         let transport = Transport::default();
         let client = UbaaClient::with_routing(
@@ -388,14 +388,14 @@ async fn 业务认证失效后验票超时在首选路线和网关回退都原�
 
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let root = ubaa_test_support::test_temp_dir("reauth_timeout").unwrap();
-        let store = FileSessionStore::new(&root).unwrap();
+        let store = EncryptedFileSessionStore::fixture(&root).unwrap();
         let slot = RouteSessionSnapshot {
             cookies: vec![],
             authenticated_at: 1000,
             last_activity: 1000,
         };
         store
-            .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+            .save_routes(&RouteSessions::new(Some(slot.clone()), Some(slot)))
             .unwrap();
         let transport = FnTransport(|request: HttpRequest| {
             let direct = from_webvpn_url(&request.url).unwrap();

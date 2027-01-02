@@ -6,7 +6,9 @@ use async_trait::async_trait;
 use base64::Engine;
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use serde_json::{Map, Value, json};
-use ubaa_core::facade::testing::{FileSessionStore, HttpRequest, HttpResponse, HttpTransport};
+use ubaa_core::facade::testing::{
+    EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport,
+};
 use ubaa_core::facade::{
     CgyyReservationSelection, CgyyReservationSubmitRequest, ConnectionMode, ErrorCode, ErrorKind,
     Result, UbaaError,
@@ -169,9 +171,9 @@ pub(super) fn client_for(
         std::thread::current().id(),
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).expect("创建场馆测试会话存储");
+    let store = EncryptedFileSessionStore::fixture(&root).expect("创建场馆测试会话存储");
     store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+        .save_routes(&ubaa_core::facade::testing::RouteSessions::new(
             Some(ubaa_core::facade::testing::RouteSessionSnapshot {
                 cookies: Vec::new(),
                 authenticated_at: 1_000,

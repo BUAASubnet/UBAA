@@ -25,13 +25,13 @@ pub use ubaa_core::facade::{
     BykcCourse, BykcCourseAttendanceDisplay, BykcCourseCatalogItem, BykcCourseCatalogPage,
     BykcCourseCategory, BykcCourseFullDetail, BykcCourseImage, BykcCourseStatus,
     BykcCourseSubCategory, BykcSignConfig, BykcSignPoint, BykcSignRequest, BykcStatistic,
-    BykcStatistics, BykcUserProfile, CacheCompleteness, CacheError, CachedGradeScoreBaseline,
-    CachedGradeScoreEntry, CachedTodaySchedule, CachedWeekSchedule, CampusAmount, CampusArea,
-    CampusPreference, CaptchaFrame, CgyyCancelOrderRequest, CgyyCancelOrderTarget, CgyyDayInfo,
-    CgyyOrder, CgyyOrderState, CgyyOrdersPage, CgyyPurposeSource, CgyyPurposeType,
-    CgyyPurposeTypes, CgyyReservationPreflight, CgyyReservationReceipt, CgyyReservationSelection,
-    CgyyReservationTarget, CgyySlotStatus, CgyySpaceAvailability, CgyyTimeSlot, CgyyVenueSite,
-    ClassChapter, ClassQuestion, ClassSlide, ClassSummary, ClassroomCourseSession, ClassroomDetail,
+    BykcStatistics, BykcUserProfile, CacheCompleteness, CacheError, CachedTodaySchedule,
+    CachedWeekSchedule, CampusAmount, CampusArea, CampusPreference, CaptchaFrame,
+    CgyyCancelOrderRequest, CgyyCancelOrderTarget, CgyyDayInfo, CgyyOrder, CgyyOrderState,
+    CgyyOrdersPage, CgyyPurposeSource, CgyyPurposeType, CgyyPurposeTypes, CgyyReservationPreflight,
+    CgyyReservationReceipt, CgyyReservationSelection, CgyyReservationTarget, CgyySlotStatus,
+    CgyySpaceAvailability, CgyyTimeSlot, CgyyVenueSite, ChangedGradeScore, ClassChapter,
+    ClassQuestion, ClassSlide, ClassSummary, ClassroomCourseSession, ClassroomDetail,
     ClassroomInfo, ClassroomNotesExportOptions, ClassroomNotesFormat, ClassroomNotesMetadata,
     ClassroomSlideExportItem, ClassroomSlideExportPhase, ClassroomSlideExportPlan,
     ClassroomSlideExportProgress, ClassroomSlidePdfReceipt, ConnectionMode, CourseClass,
@@ -39,8 +39,9 @@ pub use ubaa_core::facade::{
     EvaluationCourseOutcome, EvaluationCourseResult, EvaluationCoursesResponse, EvaluationProgress,
     EvaluationSubmitCoursesRequest, EvaluationSubmitTarget, Exam, ExamArrangement, FinanceIncome,
     FinanceIncomes, FinancePrivateReimbursement, FinancePrivateReimbursements,
-    FinanceReimbursementStatus, FormattedClassroomNotes, Grade, GradeBaselineDegree, GradeData,
-    GradeOverview, GradeStatistics, GradeTermStatistics, HangzhouCgyyCancelRequest,
+    FinanceReimbursementStatus, FormattedClassroomNotes, Grade, GradeBaselineDegree,
+    GradeComparison, GradeData, GradeOverview, GradeScoreBaseline, GradeScoreEntry,
+    GradeScoreNotice, GradeStatistics, GradeTermStatistics, HangzhouCgyyCancelRequest,
     HangzhouCgyyReservationReceipt, HealthCloudEvent, HealthCloudPage, HealthCloudReport,
     HealthCloudYear, IhomeAppeal, IhomeCategory, IhomeConfig, IhomeCreateAppealRequest, IhomeEntry,
     IhomeEvaluation, IhomeFilter, IhomeHistory, IhomeNotice, IhomePage,
@@ -52,19 +53,19 @@ pub use ubaa_core::facade::{
     LibBookStorey, LibBookTimeSlot, LibraryLoan, LibraryLoanRenewRequest, LibraryLoanStatus,
     LibraryLoans, LoginReadiness, MeterKind, NetworkProductUsage, NetworkState, NetworkUsage,
     PlaybackKind, PlaybackSource, PortalProfile, PrintDocument, PrintRecord, PrintRecords,
-    PrintStation, RepairAppointmentForm, RepairChoice, RepairCreateInput, RepairCreated,
-    RepairDetail, RepairField, RepairImage, RepairKind, RepairListQuery, RepairOption, RepairPage,
-    RepairPhoto, RepairPhotoUpload, RepairProgress, RepairRecord, RepairRequestForm,
-    RepairReviewInput, RepairReviewState, RepairReviewTarget, RepairReviewView, RepairScores,
-    RouteLoginState, ScannedSigninQr, SchoolAgendaKey, SectionTime, SigninActionResult,
-    SigninAttendanceCourses, SigninAttendanceRecord, SigninClass, SigninCourse,
+    PrintStation, ReminderChannel, ReminderSource, RepairAppointmentForm, RepairChoice,
+    RepairCreateInput, RepairCreated, RepairDetail, RepairField, RepairImage, RepairKind,
+    RepairListQuery, RepairOption, RepairPage, RepairPhoto, RepairPhotoUpload, RepairProgress,
+    RepairRecord, RepairRequestForm, RepairReviewInput, RepairReviewState, RepairReviewTarget,
+    RepairReviewView, RepairScores, RouteLoginState, ScannedSigninQr, SchoolAgendaKey, SectionTime,
+    SigninActionResult, SigninAttendanceCourses, SigninAttendanceRecord, SigninClass, SigninCourse,
     SigninCourseAttendance, SigninQr, SigninTerm, SlideTimeline, SpocAssignmentDetail,
     SpocAssignmentSummary, SpocAssignments, SpocAttachment, SpocCourse, SpocCourseFile,
     SpocDownloadReceipt, SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt,
     SpocSubmittedFile, StudentKind, TeachingWeekPattern, Term, TodayClass, Transcript,
-    TranscriptSegment, UndergraduateGradeStatistics, UserProfile, Week, WeeklySchedule,
-    YgdkClockinSubmitRequest, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage,
-    YgdkSubmitTarget, YgdkTermSummary,
+    TranscriptSegment, UndergraduateGradeStatistics, UserProfile, ValueDomain, Week,
+    WeeklySchedule, YgdkClockinSubmitRequest, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord,
+    YgdkRecordsPage, YgdkSubmitTarget, YgdkTermSummary,
 };
 pub use ubaa_core::facade::{
     MailAddress, MailAttachmentMeta, MailBindingStatus, MailComposeAttachment, MailComposeRequest,
@@ -72,6 +73,7 @@ pub use ubaa_core::facade::{
     MailInlineAsset, MailQuery, MailReplyTemplate, MailSendOutcome, MailSendStatus, MailTarget,
     MailTrashOutcome, MailTrashStatus,
 };
+pub use ubaa_core::notifications::SeededGradeBaseline;
 pub use ubaa_tools::backend::Space;
 
 #[frb(mirror(CacheError))]
@@ -2313,19 +2315,76 @@ pub enum _GradeBaselineDegree {
     Graduate,
 }
 
-#[frb(mirror(CachedGradeScoreEntry))]
-pub struct _CachedGradeScoreEntry {
+#[frb(mirror(GradeScoreEntry))]
+pub struct _GradeScoreEntry {
     pub key: String,
     pub course_name: Option<String>,
     pub course_code: Option<String>,
     pub score: Option<String>,
 }
 
-#[frb(mirror(CachedGradeScoreBaseline))]
-pub struct _CachedGradeScoreBaseline {
+#[frb(mirror(SeededGradeBaseline))]
+pub struct _SeededGradeBaseline {
+    pub degree: GradeBaselineDegree,
+    pub baseline: GradeScoreBaseline,
+}
+
+#[frb(mirror(GradeScoreBaseline))]
+pub struct _GradeScoreBaseline {
     pub term_code: String,
     pub term_name: String,
-    pub scores: Vec<CachedGradeScoreEntry>,
+    pub scores: Vec<GradeScoreEntry>,
+}
+
+#[frb(mirror(ChangedGradeScore))]
+pub struct _ChangedGradeScore {
+    pub course_name: String,
+    pub old_score: Option<String>,
+    pub new_score: Option<String>,
+}
+
+#[frb(mirror(GradeScoreNotice))]
+pub struct _GradeScoreNotice {
+    pub term_code: String,
+    pub term_name: String,
+    pub route: ConnectionMode,
+    pub changes: Vec<ChangedGradeScore>,
+}
+
+#[frb(mirror(GradeComparison))]
+pub struct _GradeComparison {
+    pub baseline: GradeScoreBaseline,
+    pub notice: Option<GradeScoreNotice>,
+}
+
+#[frb(mirror(ValueDomain))]
+pub enum _ValueDomain {
+    Preferences,
+    PrivatePreferences,
+    ImportedSchedules,
+    SecretsVault,
+    LocalOnly,
+}
+
+#[frb(mirror(ReminderSource))]
+pub enum _ReminderSource {
+    Schedule,
+    Exam,
+    Custom,
+    Spoc,
+    Judge,
+    Bykc,
+    BeijingCgyy,
+    HangzhouCgyy,
+    LibBookBookings,
+    LibraryLoans,
+    Ygdk,
+}
+
+#[frb(mirror(ReminderChannel))]
+pub enum _ReminderChannel {
+    ScheduleExam,
+    AgendaDdl,
 }
 
 #[frb(mirror(Dialect))]

@@ -8,16 +8,13 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 /// 生产环境统一同步 Bridge 适配器，封装 `BridgeSyncStore` 与 `BridgeClient` 云同步方法。
 final class LiveCloudSyncBackend implements CloudSyncBackend {
   LiveCloudSyncBackend({
-    required String configDir,
     required BridgeClient Function() client,
     BridgeClient? Function()? boundClient,
     Future<BridgeAiHistory?> Function()? openAiHistory,
-  }) : _configDir = configDir,
-       _client = client,
+  }) : _client = client,
        _boundClient = boundClient,
        _openAiHistory = openAiHistory;
 
-  final String _configDir;
   final BridgeClient Function() _client;
   final BridgeClient? Function()? _boundClient;
   Future<BridgeAiHistory?> Function()? _openAiHistory;
@@ -64,10 +61,7 @@ final class LiveCloudSyncBackend implements CloudSyncBackend {
   Future<void> openAccount(String accountId) => _call(() async {
     _closeSync();
     final opening = _opening;
-    final opened = await BridgeSyncStore.open(
-      configDir: _configDir,
-      accountId: accountId,
-    );
+    final opened = BridgeSyncStore.fromClient(client: _client());
     final BridgeSyncStore handle;
     try {
       if (opening != _opening) {
@@ -154,7 +148,9 @@ final class LiveCloudSyncBackend implements CloudSyncBackend {
   Future<void> deactivate() async => _closeSync();
 
   @override
-  Future<void> clearLocalData() => _call(() => _store.clearLocalData());
+  Future<void> resetSyncMetadata() => _call(_store.resetSyncMetadata);
+  @override
+  Future<void> disableSync() => _call(_store.disableSync);
 
   @override
   Future<bool> masterEnabled() => _call(() => _store.masterEnabled());
@@ -228,14 +224,6 @@ final class LiveCloudSyncBackend implements CloudSyncBackend {
       valueJson: valueJson,
       nowMs: nowMs,
     ),
-  );
-
-  @override
-  Future<void> importLegacyPreferences(
-    Map<String, String> entries,
-    int nowMs,
-  ) => _call(
-    () => _store.importLegacyPreferences(entries: entries, nowMs: nowMs),
   );
 
   @override
@@ -409,6 +397,8 @@ final class LiveCloudSyncBackend implements CloudSyncBackend {
         message: '助手历史库尚未就绪',
       );
     }
+    final vault = await _store.vaultIdentity();
+    if (vault != null) await history.selectVault(vaultId: vault.vaultId);
     return history;
   }
 

@@ -7,7 +7,9 @@ use ubaa_core::facade::testing::FnTransport;
 
 use async_trait::async_trait;
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
-use ubaa_core::facade::testing::{FileSessionStore, HttpRequest, HttpResponse, HttpTransport};
+use ubaa_core::facade::testing::{
+    EncryptedFileSessionStore, HttpRequest, HttpResponse, HttpTransport,
+};
 use ubaa_core::facade::{ConnectionMode, ErrorCode, InteractiveRouteState, Result, UbaaClient};
 
 const SYNTHETIC_USERNAME: &str = "synthetic-interactive-account";
@@ -52,7 +54,7 @@ fn test_client() -> (UbaaClient, Arc<Mutex<Vec<HttpRequest>>>, std::path::PathBu
     let client = UbaaClient::with_transports(
         transport.clone(),
         transport,
-        FileSessionStore::new(&root).unwrap(),
+        EncryptedFileSessionStore::fixture(&root).unwrap(),
     )
     .unwrap();
     (client, requests, root)

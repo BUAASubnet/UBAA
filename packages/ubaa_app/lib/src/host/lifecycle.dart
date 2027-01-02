@@ -4,8 +4,11 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   late final DateTime _splashShownAt = widget.splashShownAt ?? clock.now();
   AppSession? _readySession;
   AppSession get _session => _readySession!;
-  late HostStores _stores;
-  late HostLocalDataStores _localStores;
+  late final _accounts = widget.localAccountStore;
+  late ScheduleWidgetGateway? _widgets;
+  late SystemCalendarGateway? _calendar;
+  NotificationGateway? _notifications;
+
   late final _preferences =
       widget.preferenceValues ??
       (_usesSyntheticBackend
@@ -24,7 +27,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     if (mounted) setState(update);
   }
 
-  late final Future<bool> Function(AppLink) _openAppLink = (link) =>
+  Future<bool> _openAppLink(AppLink link) =>
       (widget.appInformation ?? SystemAppInformation()).open(link);
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
   late final _navigatorKey = widget.navigatorKey ?? GlobalKey<NavigatorState>();
@@ -33,7 +36,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   late final _appearance = HostAppearance(
     initialThemeMode: widget.initialThemeMode,
     initialAccent: widget.initialAccent,
-    initialAdjustMidnightDeadline: widget.initialAdjustMidnightDeadline,
     nativeTheme: widget.nativeThemeSync ?? NativeThemeSync(),
     isDisposed: () => _disposed,
     onChanged: () {
@@ -46,8 +48,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   Future<AppBootstrapBackend?> Function()? _retryOpen;
   HostLoginPresenter? _login;
   HostAppServicePopups? _popups;
-  late final _launch =
-      widget.widgetLaunchChannel ?? platformWidgetLaunchChannel();
+  late final _launch = widget.appLaunchChannel ?? platformAppLaunchChannel();
   String? _pendingLaunch;
 
   String? _takePendingLaunch() {
@@ -112,11 +113,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       _backgroundedAt = clock.now();
     }
     WidgetsBinding.instance.addObserver(this);
-    if (widget.materialRecovery != null) {
-      _diagnostics.recordMaterialRecovery(
-        stage: DiagnosticInitializationStage.platformCapabilities,
-      );
-    }
     if (widget.startupDiagnostics == null) {
       unawaited(
         readDiagnosticVersion(
@@ -131,13 +127,9 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
         final appService = backend.appServiceOverride;
         _installBridge(
           backend,
-          createSession: () => AppSession(
-            telemetry: _recorder,
-            diagnostics: _diagnostics,
+          createSession: () => _createSession(
+            backend,
             configDir: backend.configDirOverride ?? defaultConfigDirectory(),
-            bridge: backend,
-            localAccountStore: widget.localAccountStore,
-            credentialVault: widget.credentialVault,
             appService: appService,
           ),
           appService: appService == null
@@ -152,19 +144,24 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     }
   }
 
+  AppSession _createSession(
+    BridgeAdapter bridge, {
+    required String configDir,
+    BridgeAppService? appService,
+  }) => AppSession(
+    telemetry: _recorder,
+    diagnostics: _diagnostics,
+    configDir: configDir,
+    bridge: bridge,
+    localAccountStore: _accounts,
+    cleanupNotifications: _cleanupNotifications,
+    reconcileStaleNotifications: _reconcileStaleNotifications,
+    appService: appService,
+  );
+
   void _installPreferenceStores() {
-    _stores = HostStores.resolve(
-      preferences: _preferences,
-      usePreferenceValues: widget.preferenceValues != null,
-      synthetic: _usesSyntheticBackend,
-      reminder: widget.reminderStore,
-      systemCalendar: widget.systemCalendarStore,
-      bykcFilter: widget.bykcFilterStore,
-      cgyyDefaults: widget.cgyyDefaultsStore,
-      recentFeature: widget.recentFeatureStore,
-    );
     _appearance.attach(
-      ThemePreferenceStore(values: _preferences),
+      DevicePreferences(values: _preferences),
       startupResolved: isStartupAppearanceResolved(_diagnostics),
     );
   }
@@ -194,40 +191,40 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       _networkMonitor = null;
       _networkChanges = null;
     }
-    _localStores = HostLocalDataStores(
-      receipt: widget.localAccountStore is AccountStateStore
-          ? _stores.owner
-          : null,
-      gateway:
-          widget.scheduleWidgetGateway ??
-          (_usesSyntheticBackend ? null : platformScheduleWidgetGateway()),
-      systemCalendarGateway:
-          widget.systemCalendarGateway ??
-          (_usesSyntheticBackend ? null : platformSystemCalendarGateway()),
-      campusPreferenceStore: _stores.campus,
-      placeStore: _stores.place,
-      recentFeatureStore: _stores.recentFeature,
-      bykcFilterStore: _stores.bykcFilter,
-      reminderStore: _stores.reminder,
-      systemCalendarStore: _stores.systemCalendar,
-      cgyyDefaultsStore: _stores.cgyyDefaults,
-      gradeScoreStore: widget.gradeScoreStore,
-      webView: widget.media.webView,
-    );
+    _widgets =
+        widget.scheduleWidgetGateway ??
+        (_usesSyntheticBackend ? null : platformScheduleWidgetGateway());
+    _calendar =
+        widget.systemCalendarGateway ??
+        (_usesSyntheticBackend ? null : platformSystemCalendarGateway());
+    _notifications =
+        widget.notificationGateway ??
+        (_usesSyntheticBackend ? null : platformNotificationGateway());
     _readySession?.phase.removeListener(_onPhase);
     if (_readySession case final prior?) unawaited(prior.dispose());
     _readySession = createSession != null
         ? createSession()
-        : AppSession(
-            telemetry: _recorder,
-            diagnostics: _diagnostics,
+        : _createSession(
+            adapter,
             configDir: _usesSyntheticBackend
                 ? 'synthetic'
                 : defaultConfigDirectory(),
-            bridge: adapter,
-            localAccountStore: widget.localAccountStore,
-            credentialVault: widget.credentialVault,
           );
+    _session.clearPlatformState = (clearData, {accountId}) async {
+      await Future.wait([
+        if (_widgets case final gateway?)
+          gateway.begin(null).then<void>((_) {}),
+        if (_calendar case final calendar?)
+          clearData
+              ? _clearManagedCalendarsForAccount(calendar, accountId: accountId)
+              : _clearFallbackCalendarReminders(calendar, accountId: accountId),
+        if (clearData && _session.authenticated == null)
+          DevicePreferences(
+            values: _preferences,
+          ).clearMirror(clearCalendarOwner: accountId == null),
+        widget.media.webView.clearAllData(),
+      ]);
+    };
     _sessionIssues = issueAccess(
       _diagnostics,
       widget.diagnosticReportExporter,
@@ -244,25 +241,11 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       _appSync!.initialize(
         shouldPromptAtStartup: () async {
           try {
-            final savedAccount = await widget.localAccountStore?.read();
-            if (savedAccount?.canRestore == true &&
-                savedAccount?.account != null) {
-              return true;
-            }
-          } on Exception catch (error) {
-            debugPrint(
-              'startup savedAccount read failed: ${error.runtimeType}',
-            );
+            await _session.accounts.load();
+            return _session.accounts.activeAccountId != null;
+          } on Object {
+            return false;
           }
-          try {
-            final cred = await widget.credentialVault?.read();
-            if (cred?.autoLogin == true) return true;
-          } on Exception catch (error) {
-            debugPrint(
-              'startup credentialVault read failed: ${error.runtimeType}',
-            );
-          }
-          return false;
         },
         onReady: ({required privacyAccepted}) async {
           if (_disposed) return;
@@ -274,6 +257,71 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
         },
       ),
     );
+  }
+
+  Future<void> _reconcileStaleNotifications() => _cleanupNotifications('');
+
+  Future<void> _cleanupNotifications(String accountId) async {
+    final gateway = _notifications;
+    if (gateway == null) return;
+    (Object, StackTrace)? failure;
+    try {
+      await gateway.revokeBackgroundGrant(
+        accountId: accountId,
+        configDir: _session.configDir,
+        clearForeignActive: accountId.isEmpty,
+      );
+    } on Object catch (error, stack) {
+      failure ??= (error, stack);
+    }
+    try {
+      await gateway.cancelAll();
+    } on Object catch (error, stack) {
+      failure ??= (error, stack);
+    }
+    if (failure case (final error, final stack)) {
+      Error.throwWithStackTrace(error, stack);
+    }
+  }
+
+  Future<void> _clearManagedCalendarsForAccount(
+    SystemCalendarGateway calendar, {
+    required String? accountId,
+  }) async {
+    final prefs = DevicePreferences(values: _preferences);
+    if (accountId != null) {
+      final owner = await prefs.readCalendarOwnerAccountId();
+      if (owner != null && owner != accountId) return;
+    }
+    await SystemCalendarSyncEngine(
+      calendar,
+      preferences: prefs,
+    ).clearManagedCalendars();
+  }
+
+  Future<void> _clearFallbackCalendarReminders(
+    SystemCalendarGateway calendar, {
+    required String? accountId,
+  }) async {
+    if (_accounts?.ephemeral == true) return;
+    final gateway = _notifications;
+    if (gateway == null) return;
+    if (accountId != null) {
+      final owner = await DevicePreferences(
+        values: _preferences,
+      ).readCalendarOwnerAccountId();
+      if (owner != null && owner != accountId) return;
+    }
+    final NotificationCapabilities capabilities;
+    try {
+      capabilities = await gateway.getCapabilities();
+    } on Object {
+      return;
+    }
+    if (!capabilities.needsCalendarKitFallback) return;
+    await SystemCalendarSyncEngine(
+      calendar,
+    ).clearManagedEventReminders(now: clock.now());
   }
 
   void _recordFeatureOpened(String feature) => _recorder.opened(feature);
@@ -304,10 +352,10 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   Future<void> _runStartupBootstrap({required bool privacyAccepted}) async {
     if (_disposed) return;
     try {
-      await _localStores.reconcilePreferences(widget.localAccountStore);
-      await _login?.restoreSavedCredential();
-      if (_disposed) return;
-      await _session.bootstrap(triggerStartupRevalidation: privacyAccepted);
+      await _session.bootstrap(
+        triggerStartupRevalidation: privacyAccepted,
+        restore: privacyAccepted,
+      );
     } on Object catch (error, stackTrace) {
       if (_disposed) return;
       final session = _readySession;
@@ -379,8 +427,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _login = HostLoginPresenter(
       session: _session,
       navigatorKey: _navigatorKey,
-      clearPreferences: _localStores.clearSwitchedAccount,
-      credentialVault: widget.credentialVault,
       isDisposed: () => _disposed,
       privacyAccepted: () => _appSync!.privacyAccepted,
       acceptPrivacy: () => _appSync!.acceptPrivacy(),
@@ -403,26 +449,13 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
         final cloudSync = auth.cloudSync;
         cloudSync?.setRemotePreferenceCallbacks(
           onPreferences: _appearance.applySyncedPreferences,
+          onPrivatePreferences: (applied) {
+            if (applied.containsKey('mail_muted_senders')) {
+              auth.accounts.onMailSecretChanged?.call();
+            }
+          },
         );
-        _appearance.attachAccount(auth.account.id, cloudSync: cloudSync);
-        if (cloudSync != null) {
-          final themeStore = ThemePreferenceStore(values: _preferences);
-          unawaited(
-            _localStores
-                .collectLegacyPreferencesForSync(
-                  auth.accountKey,
-                  themeStore: themeStore,
-                )
-                .then((legacy) async {
-                  if (legacy.isNotEmpty && cloudSync.isOpened) {
-                    await cloudSync.importLegacyAccountData(
-                      legacyPreferences: legacy,
-                    );
-                  }
-                })
-                .catchError((Object _) {}),
-          );
-        }
+        _appearance.attachAccount(auth.accounts, cloudSync: cloudSync);
       }
       return;
     }

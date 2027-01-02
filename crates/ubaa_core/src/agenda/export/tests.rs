@@ -606,7 +606,7 @@ fn public_cache_export_retains_availability_and_rejects_another_account() {
         &root,
         account,
         "synthetic-only",
-        CacheKey::new([3; 32]),
+        &AccountKey::from_bytes([3; 32]),
         CacheLimits::default(),
     )
     .unwrap();

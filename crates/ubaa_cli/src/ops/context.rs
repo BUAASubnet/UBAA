@@ -15,23 +15,37 @@ use ubaa_core::facade::{
     read_with_recovery, with_command_route_owner,
 };
 
-fn open_client(root: &Path) -> Result<UbaaClient, Error> {
-    let client = UbaaClient::open(root)?;
-    client.set_ibuaa_surface(ubaa_core::facade::app_service::Surface::Command);
+fn open_client(
+    root: &Path,
+    mut options: ubaa_core::facade::ClientOptions,
+) -> Result<UbaaClient, Error> {
     if let Some(service) = crate::app_service::open(root) {
-        client.bind_app_service(Arc::new(service));
+        options.app_service = Some(ubaa_core::facade::app_service::ClientAppService::Full(
+            Arc::new(service),
+        ));
     }
+    let client = UbaaClient::open_with_options(options)?;
+    client.set_ibuaa_surface(ubaa_core::facade::app_service::Surface::Command);
     Ok(client)
 }
 
-type Factory = dyn Fn(&Path) -> Result<UbaaClient, Error> + Send + Sync;
+type Factory = dyn Fn(ubaa_core::facade::ClientOptions) -> Result<UbaaClient, Error> + Send + Sync;
 
 #[derive(Clone)]
 pub struct BoundClient {
     pub client: Arc<UbaaClient>,
     pub session: Session,
+    cache: Option<OfflineCache>,
     mode: Binding,
     pub(super) lease: Arc<ClientLease>,
+}
+impl BoundClient {
+    fn release(&self) {
+        self.client.unbind_repository();
+        if let Some(cache) = &self.cache {
+            let _ = cache.close();
+        }
+    }
 }
 
 struct Shared {
@@ -57,11 +71,15 @@ pub struct OperationContext {
 impl OperationContext {
     #[must_use]
     pub fn new(session: Session) -> Self {
-        Self::with_factory(session, open_client)
+        let root = session.root().to_owned();
+        Self::with_factory(session, move |options| open_client(&root, options))
     }
     pub fn with_factory(
         session: Session,
-        open: impl Fn(&Path) -> Result<UbaaClient, Error> + Send + Sync + 'static,
+        open: impl Fn(ubaa_core::facade::ClientOptions) -> Result<UbaaClient, Error>
+        + Send
+        + Sync
+        + 'static,
     ) -> Self {
         Self {
             shared: Arc::new(Shared {
@@ -105,16 +123,43 @@ impl OperationContext {
         self.spec.and_then(|spec| spec.recovery_target)
     }
     pub(super) fn client(&self) -> Result<Arc<UbaaClient>, OpError> {
-        Ok(Arc::new((self.shared.open)(self.root())?))
+        Ok(Arc::new((self.shared.open)(
+            ubaa_core::facade::ClientOptions::default(),
+        )?))
     }
-
+    pub(super) fn logout_client(
+        &self,
+        logout: &crate::session::Logout,
+    ) -> Result<Arc<UbaaClient>, OpError> {
+        Ok(Arc::new((self.shared.open)(
+            ubaa_core::facade::ClientOptions {
+                sessions: Arc::new(logout.routes.clone().unwrap_or_default()),
+                enable_ibuaa: false,
+                ..Default::default()
+            },
+        )?))
+    }
+    pub(super) async fn drop_bound(&self) {
+        if let Some(bound) = self.shared.bound.lock().await.take() {
+            bound.release();
+        }
+    }
     async fn refresh(&self) -> Result<Session, OpError> {
         let session = self.shared.source.reopen().await?;
         let mut cached = self.shared.bound.lock().await;
         if let Some(bound) = cached.as_ref() {
-            if bound.session.same_binding(&session)
+            let reusable = bound.session.same_binding(&session)
                 && bound.session.guard().is_some_and(|g| g.check().is_ok())
-            {
+                && !bound.client.is_session_conflicted();
+            let current = if reusable {
+                let client = Arc::clone(&bound.client);
+                tokio::task::spawn_blocking(move || client.is_session_current())
+                    .await
+                    .unwrap_or(false)
+            } else {
+                false
+            };
+            if current {
                 return Ok(bound.session.clone());
             }
             if bound.session.revision() != session.revision()
@@ -122,7 +167,9 @@ impl OperationContext {
             {
                 guard.revoke();
             }
-            *cached = None;
+            if let Some(old) = cached.take() {
+                old.release();
+            }
         }
         Ok(session)
     }
@@ -212,37 +259,40 @@ impl OperationContext {
             return Err(super::auth::terminal_required(None));
         }
         let mut cached = self.shared.bound.lock().await;
+        if cached
+            .as_ref()
+            .is_some_and(|b| b.client.is_session_conflicted())
+            && let Some(old) = cached.take()
+        {
+            old.release();
+        }
         if mode != Binding::Sync
             && let Some(bound) = cached.as_mut().filter(|b| b.session.same_binding(&session))
         {
-            // CLI 原地补验只更新会话文件。仅在发起业务前更换冲突客户端，绝不重放请求。
-            match bound.client.guard_latest_session_ownership() {
-                Ok(()) => {
-                    if mode == Binding::Write && bound.mode == Binding::Read {
-                        session.bind_cache(&bound.client, Binding::Write).await?;
-                        bound.mode = Binding::Write;
-                    }
-                    return Ok(BoundClient {
-                        session,
-                        ..bound.clone()
-                    });
+            // 预检和提交共享 Core 持有的目标、校区偏好与邮箱代次。
+            if mode == Binding::Write && bound.mode == Binding::Read {
+                if let Some(cache) = session.bind_cache(&bound.client, Binding::Write).await? {
+                    bound.cache = Some(cache);
                 }
-                Err(error) if error.is_session_conflict() => {
-                    *cached = None;
-                    // 仍须是这次调用锁定的账号及代次。切号、撤销不能借重绑继续。
-                    session.transaction(|_, _| Ok(())).await?;
-                }
-                Err(error) => return Err(error.into()),
+                bound.mode = Binding::Write;
             }
+            session
+                .refresh_user_prefs(&bound.client, bound.cache.as_ref())
+                .await?;
+            return Ok(BoundClient {
+                session,
+                ..bound.clone()
+            });
         }
-        let client = self.client()?;
-        session.bind_online(&client, mode).await?;
-        // 监听器随客户端存活，不沿用首次请求的截止时间。
+        let client = Arc::new((self.shared.open)(session.online_options().await?)?);
+        let cache = session.bind_online(&client, mode).await?;
+        // 共享客户端不沿用首次请求的截止时间。
         let base = self.current.clone().unwrap_or_else(|| session.clone());
         let bound = BoundClient {
-            lease: Arc::new(base.listen(client.clone(), true)),
+            lease: Arc::new(base.listen(client.clone())),
             client,
             session: base,
+            cache,
             mode,
         };
         if mode != Binding::Sync {

@@ -6,9 +6,9 @@ import 'package:ubaa_bindings/ubaa_bindings.dart'
 
 import 'package:ubaa_app/domain.dart';
 import '../../diagnostic_operation.dart';
-import 'credentials.dart';
-import 'infrastructure/preferences.dart';
-import 'secure_material.dart';
+
+import 'device_preferences.dart';
+import 'secure_storage.dart';
 import 'media.dart';
 import 'infrastructure/agenda_file.dart';
 
@@ -23,7 +23,6 @@ enum DiagnosticCause {
   argument,
   assertion,
   type,
-  credentialStorage,
   secureMaterial,
   platformCapability,
   agenda,
@@ -191,33 +190,22 @@ final class LocalDiagnostics {
     _lastExitedScope = null;
   }
 
-  /// 本机随机账号别名只用于定位偏好，不进入事件。无持久账号时仅在内存中绑定。
-  void bindAccount(String? alias, {bool persistent = true}) {
+  final _legacyTags = <String, String>{};
+
+  String issueScopeTag(String alias) =>
+      _legacyTags[alias] ?? 'local-$_runId-${++_sequence}';
+
+  void bindAccount(String? alias, {String? persistedTag}) {
     if (alias == null) {
       if (_scope != _guest) _lastExitedScope = _scope;
       _scope = _guest;
       return;
     }
     _lastExitedScope = null;
-    _scope = _accounts.putIfAbsent(alias, () {
-      final scope = _IssueScope('local-$_runId-${++_sequence}');
-      final storage = _storage;
-      if (storage != null && persistent) {
-        _saved = _saved
-            .then((_) async {
-              final key = 'ubaa.preferences.$alias.issueScope';
-              final saved = await storage.read(key);
-              if (saved != null &&
-                  RegExp(r'^local-[a-z0-9-]{1,64}$').hasMatch(saved)) {
-                scope.tag = saved;
-              } else {
-                await storage.write(key, scope.tag);
-              }
-            })
-            .catchError((Object _) {});
-      }
-      return scope;
-    });
+    _scope = _accounts.putIfAbsent(
+      alias,
+      () => _IssueScope(persistedTag ?? issueScopeTag(alias)),
+    );
   }
 
   bool _visible(Object? tag) =>
@@ -299,21 +287,6 @@ final class LocalDiagnostics {
 
   List<DiagnosticRecord> get records =>
       List.unmodifiable(_records.where((row) => _visible(row._scope.tag)));
-
-  void recordMaterialRecovery({required DiagnosticInitializationStage stage}) {
-    _append(
-      DiagnosticRecord._(
-        scope: _startup,
-        issueId: 'UBAA-$_runId-${++_sequence}',
-        operation: DiagnosticOperation.initialization,
-        cause: DiagnosticCause.none,
-        localReason: 'material_transaction_reconciled',
-        initializationStage: stage,
-        timestamp: DateTime.now().toUtc(),
-        source: const [],
-      ),
-    );
-  }
 
   UiError record({
     required DiagnosticOperation operation,
@@ -516,9 +489,6 @@ final _localReasons = <String>{
   for (final permission in PlatformPermission.values)
     for (final status in PlatformPermissionStatus.values)
       'permission_${permission.name}_${status.name}',
-  for (final code in CredentialVaultErrorCode.values) 'credential_${code.name}',
-  'material_transaction_uncertain',
-  'material_transaction_unrecoverable',
   'material_transaction_reconciled',
   'agenda_file_save_failed',
   for (final failure in CacheError.values) 'cache_${failure.name}',
@@ -537,8 +507,6 @@ final _localReasons = <String>{
 String? _localReason(Object? cause) => switch (cause) {
   PlatformCapabilityException(:final permission, :final status) =>
     'permission_${permission.name}_${status.name}',
-  CredentialVaultException(:final code) => 'credential_${code.name}',
-  MaterialTransactionUnrecoverable() => 'material_transaction_unrecoverable',
   AgendaFileException() => 'agenda_file_save_failed',
   CacheError failure => 'cache_${failure.name}',
   AgendaException(:final failure) => 'agenda_${failure.name}',
@@ -554,7 +522,6 @@ DiagnosticCause _classify(Object? cause) => switch (cause) {
   AgendaException() => DiagnosticCause.agenda,
   AgendaFileException() => DiagnosticCause.file,
 
-  CredentialVaultException() => DiagnosticCause.credentialStorage,
   SecureMaterialException() => DiagnosticCause.secureMaterial,
   TimeoutException() => DiagnosticCause.timeout,
   FormatException() => DiagnosticCause.format,

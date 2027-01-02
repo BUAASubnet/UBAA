@@ -19,7 +19,14 @@ export 'write/models.dart';
 export 'feature/home.dart';
 export 'feature/exam.dart';
 export 'feature/grades.dart';
-export 'feature/grade_watch.dart';
+export 'package:ubaa_bindings/ubaa_bindings.dart'
+    show
+        GradeComparison,
+        GradeBaselineDegree,
+        GradeScoreBaseline,
+        GradeScoreEntry,
+        GradeScoreNotice,
+        ChangedGradeScore;
 export 'feature/data_evidence.dart';
 export 'common/cache_management.dart';
 

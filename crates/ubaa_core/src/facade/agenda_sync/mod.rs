@@ -14,12 +14,9 @@ use crate::{
     facade::{AgendaSyncError, AgendaSyncPhase, AgendaSyncReport, AgendaTime, UbaaClient},
 };
 
-use std::{
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicU8, Ordering},
-    },
+use std::sync::{
+    Arc,
+    atomic::{AtomicU8, Ordering},
 };
 
 /// 已发布的 Bridge 动作集合。完整动作由 `crate::sync::AgendaSyncAction` 提供。
@@ -102,15 +99,15 @@ impl Drop for PhaseResetGuard {
 /// GUI 与 App 命令共用的同步作业。每次作业从本机库恢复待核对尝试。
 pub struct AgendaSyncService {
     store: AgendaStore,
-    scratch_root: PathBuf,
+
     phase: SyncPhaseTracker,
 }
 impl AgendaSyncService {
     #[must_use]
-    pub fn new(store: AgendaStore, scratch_root: PathBuf) -> Self {
+    pub fn new(store: AgendaStore) -> Self {
         Self {
             store,
-            scratch_root,
+
             phase: SyncPhaseTracker::default(),
         }
     }
@@ -208,9 +205,10 @@ impl AgendaSyncService {
             // 明确确认已进入当前客户端和账号作用域，网络失败也保留用户许可。
             self.store_blocking(AgendaStore::enable_sync).await?;
         }
+        let scratch = self.store.paths.agenda_sync_dir();
         let mut coordinator = Box::new(SyncCoordinator::new(
             self.store.clone(),
-            remote::BhpanRemote::new(client, binding, &self.scratch_root),
+            remote::BhpanRemote::new(client, binding, &scratch),
         ));
         coordinator.phase = tracker;
         let result = Box::pin(coordinator.run(action, now)).await;

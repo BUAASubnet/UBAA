@@ -13,7 +13,7 @@ pub(crate) struct Window {
 // 调用方在同一个事务中先核对账号和修订号。
 pub(super) fn recent(conn: &Connection, id: &str, revision: i64) -> Result<Window, AiError> {
     let mut stmt = conn.prepare_cached(
-        "SELECT prompt,answer FROM turns WHERE conversation=?1 AND deleted_at IS NULL ORDER BY created_at DESC,sort_order DESC,turn_id DESC LIMIT ?2",
+        "SELECT unseal('turns.prompt',turn_id,prompt),unseal('turns.answer',turn_id,answer) FROM turns WHERE conversation=?1 AND deleted_at IS NULL ORDER BY created_at DESC,sort_order DESC,turn_id DESC LIMIT ?2",
     )?;
     let mut rows = stmt.query(params![id, CONTEXT_TURNS])?;
     let mut window = Window {

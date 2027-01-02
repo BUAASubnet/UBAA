@@ -104,7 +104,6 @@ void main() {
           accountClientFactory: (_, _) => client,
         ),
         localAccountStore: accounts,
-        credentialVault: MemoryCredentialVault(),
         preferenceValues: acceptedPrivacyPreferences(),
         initialDestination: UiDestination.agenda,
       ),

@@ -6,11 +6,11 @@ use std::time::Duration;
 use async_trait::async_trait;
 use tokio::sync::{Barrier, Notify};
 use ubaa_core::facade::testing::{
-    FileSessionStore, GatewayProbe, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
+    EncryptedFileSessionStore, GatewayProbe, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
     from_webvpn_url, with_routing_in_config_directory, zero_byte_connect_error,
 };
 use ubaa_core::facade::{
-    CacheKey, CacheLimits, ConnectionMode, ErrorCode, ErrorKind, NetworkState, OfflineCache,
+    AccountKey, CacheLimits, ConnectionMode, ErrorCode, ErrorKind, NetworkState, OfflineCache,
     Result, UbaaClient, UbaaError,
 };
 
@@ -521,8 +521,8 @@ pub fn make_client(
     root: &std::path::Path,
     state: V2MockState,
     initial_probe: NetworkState,
-) -> (UbaaClient, Arc<SwitchableProbe>, FileSessionStore) {
-    let store = FileSessionStore::new(root).unwrap();
+) -> (UbaaClient, Arc<SwitchableProbe>, EncryptedFileSessionStore) {
+    let store = EncryptedFileSessionStore::fixture(root).unwrap();
     let probe = Arc::new(SwitchableProbe::new(initial_probe));
     let client = with_routing_in_config_directory(
         RouteAwareMockTransport {
@@ -553,7 +553,7 @@ pub fn open_bound_cache(root: &std::path::Path, client: &UbaaClient) -> OfflineC
         root,
         CACHE_ACCOUNT,
         ACCOUNT,
-        CacheKey::new([4; 32]),
+        &AccountKey::from_bytes([4; 32]),
         CacheLimits::default(),
     )
     .unwrap();

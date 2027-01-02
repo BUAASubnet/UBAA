@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/src/services/assistant.dart';
-import 'package:ubaa_app/ubaa_app.dart' hide SecureMaterialStore;
-import 'package:ubaa_app/shared_accounts.dart';
+
+import 'package:ubaa_app/ubaa_app.dart';
+
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 const _login = LoginInput(
@@ -11,51 +11,7 @@ const _login = LoginInput(
   password: 'fixture-password',
 );
 
-// 账号索引可用，单独模拟助手装配时的安全存储能力探测结果。
-class _Materials extends SecureMaterialStore {
-  _Materials(MemoryMaterials transport) : super(transport: transport);
-  bool enabled = false;
-  @override
-  bool get isAvailable => enabled && super.isAvailable;
-}
-
 void main() {
-  test('启动时安全存储尚不可用，原地重认证成功后补建完整助手', () async {
-    final materials = _Materials(MemoryMaterials());
-    await materials.probe();
-    final accounts = LocalAccountStateStore(materials);
-    await accounts.retain(_login.username, retainSession: true);
-    await AiProfileStore.fromSnapshot(
-      accounts,
-      (await accounts.capture())!,
-    ).setAssistantEnabled(true);
-    final session = AppSession(
-      configDir: '/fixture',
-      bridge: FakeBridgeAdapter(),
-      localAccountStore: accounts,
-    );
-    addTearDown(session.dispose);
-    await session.bootstrap(triggerStartupRevalidation: false);
-    expect(session.phase.value, AppPhase.home);
-    final events = <AiService?>[];
-    session.assistantListenable.addListener(
-      () => events.add(session.assistant),
-    );
-    expect(session.assistant, isNull);
-    await session.reauthenticateInPlace(_login);
-    expect(session.assistant, isNull);
-    materials.enabled = true;
-    await session.reauthenticateInPlace(_login);
-    final assistant = session.assistant;
-    expect(assistant, isA<AccountAssistant>());
-    expect(events, [assistant]);
-    final current = assistant as AccountAssistant;
-    expect(current.resources, same(session.store));
-    expect(current.business, isNotNull);
-    expect(current.configDir, '/fixture');
-    expect(await current.profiles(), isEmpty);
-  });
-
   test('助手通知区分同号原地换绑、显式登录前拆除、登出和销毁', () async {
     final accounts = await savedAccounts();
     final session = AppSession(

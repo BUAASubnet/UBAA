@@ -227,8 +227,10 @@ async fn 秘密合并后等待宿主确认且数据库只含标记() {
             .is_some_and(|s| s.eq(sample))
     );
     assert!(doc["entries"][&api]["value"].is_null());
+    let epoch = s.mail_binding_epoch().unwrap();
     s.confirm_secrets_applied(result.apply_token.unwrap())
         .unwrap();
+    assert_eq!(s.mail_binding_epoch().unwrap(), epoch + 1);
     assert_eq!(
         s.get_kv(SECRETS, "mail_password")
             .unwrap()
@@ -245,7 +247,7 @@ async fn 秘密合并后等待宿主确认且数据库只含标记() {
             .is_none()
     );
     assert_eq!(s.remote_cursors(SECRETS).unwrap().len(), 2);
-    for file in std::fs::read_dir(f.root.join("sync")).unwrap() {
+    for file in std::fs::read_dir(f.root.join("accounts").join(ALIAS)).unwrap() {
         let data = std::fs::read(file.unwrap().path()).unwrap();
         assert!(!data.windows(sample.len()).any(|v| v == sample.as_bytes()));
     }
@@ -304,12 +306,9 @@ async fn 分叉时先选择再解锁且只读取各库最高版本() {
 }
 
 #[test]
-fn 导入课表双向投影保留原始时间与观测记录() {
+fn 课表同步按观测时间拒绝迟到的旧数据() {
     use crate::{
-        cache::{
-            CacheObservation, CachePayload, CacheQuery, CacheScope, CacheWriteMode,
-            CachedSemesterSchedule,
-        },
+        cache::{CachePayload, CacheQuery, CacheScope, CachedSemesterSchedule},
         domain::{Term, Week, WeeklySchedule},
         sync::SyncDomain::ImportedSchedules as DOMAIN,
     };
@@ -345,20 +344,10 @@ fn 导入课表双向投影保留原始时间与观测记录() {
         .repository
         .with_sqlite(|repo| {
             let fence = repo.begin_fence()?;
-            let _ = repo.commit_with_fence(
-                &fence,
-                &scope,
-                CachePayload::ImportedSchedules(vec![semester.clone()]),
-                CacheObservation {
-                    source_at: 100,
-                    attempted_at: 100,
-                },
-                CacheWriteMode::ReplaceComplete,
-            )?;
+            repo.save_schedules(&fence, std::slice::from_ref(&semester))?;
             Ok(())
         })
         .unwrap();
-    f.client.sync_imported_schedules_with_cache(&s).unwrap();
     let entry = s.get_kv(DOMAIN, "schedule.a").unwrap().unwrap();
     assert_eq!(entry.version.updated_at, 100_000);
     assert_eq!(
@@ -374,7 +363,15 @@ fn 导入课表双向投影保留原始时间与观测记录() {
         110_000,
     )
     .unwrap();
-    f.client.sync_imported_schedules_with_cache(&s).unwrap();
+    let mut older = newer.clone();
+    older.fetched_at = 105;
+    s.set_kv(
+        DOMAIN,
+        "schedule.a",
+        Some(serde_json::to_string(&older).unwrap()),
+        999_999,
+    )
+    .unwrap();
     let record = f
         .client
         .repository

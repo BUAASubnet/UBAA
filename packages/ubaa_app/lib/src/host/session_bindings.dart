@@ -175,6 +175,7 @@ final class HostSessionBindings {
       key,
       userInitiated: true,
       forceRefresh: forceRefresh,
+      supersedeInFlight: forceRefresh,
     );
     final slot = _store.dynamicSlot<ReadResult<LibraryLoans>>(key).value;
     if (slot.issue != null) throw slot.issue!;

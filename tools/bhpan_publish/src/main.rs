@@ -128,10 +128,9 @@ async fn run() -> Result<()> {
     let inspect = directory == "--inspect";
     let base = env::var("UBAA_PUBLISH_STATE").unwrap_or_else(|_| "/var/lib/ubaa/bhpan".into());
     fs::create_dir_all(&base)?;
-    let client = UbaaClient::open_with_route_pin(
-        Path::new(&base).join("session"),
-        Some(ConnectionMode::Direct),
-    )?;
+    let client = UbaaClient::open_with_options(ubaa_core::facade::ClientOptions::tool(
+        ConnectionMode::Direct,
+    ))?;
     let parent = authenticate(&client).await?;
     if inspect {
         println!("Direct 登录成功，已定位可写授权的现有发布目录");

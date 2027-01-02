@@ -142,12 +142,7 @@ void main() {
     );
     await expectLater(
       session.login(
-        const LoginInput(
-          username: 'fixture-user',
-          password: 'PRIVATE',
-          rememberPassword: false,
-          autoLogin: false,
-        ),
+        const LoginInput(username: 'fixture-user', password: 'PRIVATE'),
       ),
       throwsA(isA<BackendException>()),
     );

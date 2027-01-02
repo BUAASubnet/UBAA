@@ -45,7 +45,7 @@ impl UbaaClient {
             {
                 return Some((kind, issued_at, account));
             }
-            let (_, seeds) = self.business_sessions.seeds(&account, state.mode, now);
+            let (_, seeds) = self.sessions.seeds(&account, state.mode, now);
             let seed = &seeds[scope as usize];
             if let Some(BusinessMaterial::Identity(kind)) = seed.material {
                 return Some((kind, Some(seed.saved_at), account));

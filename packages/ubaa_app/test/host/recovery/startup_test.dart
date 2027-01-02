@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/platform.dart';
-import 'package:ubaa_test_support/materials.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as recovery;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -17,13 +16,10 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final materials = syntheticMaterials(
-        recovery.MemoryMaterials(),
-        tester: tester,
+      final accounts = LocalAccountStore(
+        SecureStorage(transport: MemorySecureStorageTransport()),
       );
-      await materials.probe();
-      final accounts = LocalAccountStateStore(materials);
-      await accounts.retain('fixture-user', retainSession: true);
+      await accounts.activate('fixture-user', 'pw');
       final schedulePause = AsyncPause();
       final client = FakeBridgeSessionClient()
         ..savedSession = true
@@ -61,8 +57,6 @@ void main() {
       );
       await tester.tap(find.byTooltip('完成登录'));
       await tester.pumpAndSettle();
-      expect(find.text('记住密码'), findsOneWidget);
-      expect(find.text('自动登录'), findsOneWidget);
       await tester.enterText(find.byType(TextField).at(0), 'fixture-user');
       await tester.enterText(find.byType(TextField).at(1), 'fixture-secret');
       await tester.pump();
@@ -127,9 +121,7 @@ void main() {
 
   testWidgets('未确认本机账号时安全材料不可用必须显示登录页', (tester) async {
     await tester.runAsync(() async {
-      final accounts = LocalAccountStateStore(
-        syntheticMaterials(recovery.MemoryMaterials(), tester: tester),
-      );
+      final accounts = LocalAccountStore.ephemeral();
       var openedAccounts = 0;
       final backend = FakeBridgeAdapter(
         accountClientFactory: (accountId, _) {

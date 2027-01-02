@@ -204,7 +204,7 @@ final class _AssistantChat {
     onListen: start,
     onCancel: cancel,
   );
-  late SharedAccountBinding binding;
+  late AccountSecretBox binding;
   late bool Function(String) usesKey;
   late BridgeAgentSession session;
   AiProfile? _savedProfile;
@@ -416,7 +416,7 @@ final class _AssistantChat {
       if (!current || generation != owner.service.resources?.sessionGeneration)
         throw const AiException('会话已变更');
       if (source is LiveBridgeSessionClient &&
-          source.accountId != binding.account.id)
+          source.accountId != binding.accountId)
         throw const AiException('业务账号已变更');
       return action((
         client: source is AgentClientSource
@@ -437,7 +437,7 @@ final class _AssistantChat {
     tools.agenda?.session,
     profile.id,
     profile.protocol,
-    binding.generation,
+    binding.authGeneration,
     agentCampus(owner.service.resources),
     agentAcademic(owner.service.resources),
   );
@@ -462,14 +462,14 @@ final class _AssistantChat {
     final db = await owner._database();
     if (!current) return;
     final turn = history = await db.beginAgent(
-      account: binding.account.id,
+      account: binding.accountId,
       service: profile.id,
       id: id,
     );
     if (!current) return;
     final config = BridgeAgentConfig(
-      accountId: binding.account.id,
-      authGeneration: binding.generation,
+      accountId: binding.accountId,
+      authGeneration: binding.authGeneration,
       sessionId: id,
       baseUrl: saved.baseUrl.trim(),
       model: saved.model,
@@ -674,6 +674,9 @@ final class _AssistantChat {
         }
         this.usage = usage;
         if (usage case final count?) {
+          if (sameSession && count.tools > 0) {
+            owner.service.resources?.notifyDormitoryBindingChanged();
+          }
           tools.onTask(
             AiTaskUsage(
               requests: count.requests,

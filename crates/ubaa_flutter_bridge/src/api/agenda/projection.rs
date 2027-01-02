@@ -1,8 +1,9 @@
 use super::school::{
     BridgeAgendaEntry, BridgeAgendaFeature, BridgeAgendaNavigation, BridgeAgendaQueryResult,
     BridgeAgendaSubmission, BridgeAgendaTiming, BridgeAgendaTimingKind, BridgeAgendaUpstreamStatus,
-    BridgeSchoolAgendaItem,
+    BridgeLocalReminderItem, BridgeReminderTargetKind, BridgeSchoolAgendaItem,
 };
+use crate::api::mirrors::CampusArea;
 use ubaa_core::facade as core;
 impl From<core::ReadonlyFeature> for BridgeAgendaFeature {
     fn from(v: core::ReadonlyFeature) -> Self {
@@ -141,6 +142,7 @@ impl From<core::AgendaNavigation> for BridgeAgendaNavigation {
             bykc_course_id: None,
             assignment_id: None,
             order_id: None,
+            campus: None,
             task_id: None,
             course_no: None,
             course_name: None,
@@ -187,7 +189,14 @@ impl From<core::AgendaNavigation> for BridgeAgendaNavigation {
                 r.course_id = Some(course_id);
                 r.assignment_id = Some(assignment_id);
             }
-            core::AgendaNavigation::Cgyy { order_id } => r.order_id = Some(order_id),
+            core::AgendaNavigation::Cgyy { order_id } => {
+                r.order_id = Some(order_id);
+                r.campus = Some(CampusArea::Beijing);
+            }
+            core::AgendaNavigation::HangzhouCgyy { order_id } => {
+                r.order_id = Some(order_id);
+                r.campus = Some(CampusArea::Hangzhou);
+            }
             core::AgendaNavigation::Signin { course_id, date } => {
                 r.course_id = Some(course_id);
                 r.date = Some(date.to_string());
@@ -243,4 +252,46 @@ pub(crate) fn entry(e: core::AgendaEntry, now: core::AgendaTime) -> BridgeAgenda
         hidden: e.hidden,
         note: e.note,
     }
+}
+
+pub(super) fn local_reminder(item: core::LocalReminderItem) -> BridgeLocalReminderItem {
+    let channel = item.channel();
+    let mut out = BridgeLocalReminderItem {
+        id: item.id,
+        source: item.source,
+        channel,
+        title: item.title,
+        body: item.body,
+        location: item.location,
+        event_at: item.event_at.into(),
+        target_kind: BridgeReminderTargetKind::School,
+        school_navigation: None,
+        local_item_id: None,
+        local_recurrence_id: None,
+        seat_booking_id: None,
+        loan_id: None,
+    };
+    match item.target {
+        core::ReminderTarget::School(nav) => {
+            out.target_kind = BridgeReminderTargetKind::School;
+            out.school_navigation = Some(nav.into());
+        }
+        core::ReminderTarget::Local {
+            item_id,
+            recurrence_id,
+        } => {
+            out.target_kind = BridgeReminderTargetKind::Local;
+            out.local_item_id = Some(item_id.to_string());
+            out.local_recurrence_id = Some(recurrence_id);
+        }
+        core::ReminderTarget::Seat { booking_id } => {
+            out.target_kind = BridgeReminderTargetKind::Seat;
+            out.seat_booking_id = Some(booking_id);
+        }
+        core::ReminderTarget::Loan { loan_id } => {
+            out.target_kind = BridgeReminderTargetKind::Loan;
+            out.loan_id = Some(loan_id);
+        }
+    }
+    out
 }

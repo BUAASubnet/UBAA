@@ -4,11 +4,11 @@ use crate::domain::RoutePolicy;
 use crate::facade::testing::PanicTransport;
 use crate::internal::route_state::StudentKind;
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
-use crate::session::FileSessionStore;
+use crate::session::EncryptedFileSessionStore;
 
 use crate::facade::testing::{ExpectedRequest, HttpMethod, MockTransport, to_webvpn_url};
 use crate::features::classroom::{CLASSROOM_SYNC_URL, CLASSROOM_URL};
-use crate::session::{DualSessionSnapshot, RouteSessionSnapshot};
+use crate::session::{RouteSessionSnapshot, RouteSessions};
 
 const DAY: &str = "2026-04-20";
 const CLASSROOM_FIXTURE: &str = include_str!(concat!(
@@ -22,7 +22,7 @@ fn setup(
 ) -> (ubaa_test_support::TestTempDir, UbaaClient) {
     let path =
         ubaa_test_support::test_temp_dir("ubaa_core_facade_routing_business_revocation").unwrap();
-    let store = FileSessionStore::new(&path).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&path).unwrap();
     let client = UbaaClient::with_routing(
         PanicTransport,
         PanicTransport,
@@ -53,13 +53,13 @@ fn 修复三_冲突客户端不再提供内存种子() {
     let now = chrono::Utc::now().timestamp();
     let identity = crate::session::business_cache::BusinessScope::Identity as usize;
     assert!(
-        client.business_sessions.seeds("fixture-user", route, now).1[identity]
+        client.sessions.seeds("fixture-user", route, now).1[identity]
             .material
             .is_some()
     );
-    let store = FileSessionStore::new(&path).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&path).unwrap();
     store
-        .save_dual(&store.load_dual().unwrap().unwrap())
+        .save_routes(&store.routes().unwrap().unwrap())
         .unwrap();
     assert!(
         client
@@ -68,7 +68,7 @@ fn 修复三_冲突客户端不再提供内存种子() {
             .is_session_conflict()
     );
     assert!(
-        client.business_sessions.seeds("fixture-user", route, now).1[identity]
+        client.sessions.seeds("fixture-user", route, now).1[identity]
             .material
             .is_none()
     );
@@ -110,9 +110,13 @@ fn classroom_requests(route: ConnectionMode, status: u16) -> [ExpectedRequest; 2
 fn dual_client(
     direct: impl HttpTransport + 'static,
     webvpn: MockTransport,
-) -> (ubaa_test_support::TestTempDir, FileSessionStore, UbaaClient) {
+) -> (
+    ubaa_test_support::TestTempDir,
+    EncryptedFileSessionStore,
+    UbaaClient,
+) {
     let root = ubaa_test_support::test_temp_dir("ubaa_business_auth").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = EncryptedFileSessionStore::fixture(&root).unwrap();
     let now = chrono::Utc::now().timestamp();
     let slot = RouteSessionSnapshot {
         cookies: Vec::new(),
@@ -120,7 +124,7 @@ fn dual_client(
         last_activity: now,
     };
     store
-        .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+        .save_routes(&RouteSessions::new(Some(slot.clone()), Some(slot)))
         .unwrap();
     let config = Some(crate::facade::ConnectionMode::Direct);
     let client =
@@ -138,11 +142,11 @@ async fn 主会话失效撤销对应路线的主会话() {
     );
     let webvpn = MockTransport::with_sso_checks(classroom_requests(ConnectionMode::WebVpn, 200));
     let (_root, store, parent) = dual_client(direct.clone(), webvpn.clone());
-    let before = store.load_dual().unwrap().unwrap();
+    let before = store.routes().unwrap().unwrap();
     let client = &parent;
     let error = client.classroom_search(1, DAY).await.unwrap_err();
     assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
-    let after = store.load_dual().unwrap().unwrap();
+    let after = store.routes().unwrap().unwrap();
     assert!(after.direct().is_none());
     assert_eq!(after.webvpn(), before.webvpn());
     crate::facade::testing::set_route_pin(client, Some(ConnectionMode::WebVpn));
@@ -226,7 +230,7 @@ async fn ihome_业务读取二次401保留所选路线主会话() {
                 ConnectionMode::WebVpn
             }),
         );
-        let before = store.load_dual().unwrap().unwrap();
+        let before = store.routes().unwrap().unwrap();
         let client = &parent;
 
         let error = client.ihome_detail(42, false).await.unwrap_err();
@@ -235,7 +239,7 @@ async fn ihome_业务读取二次401保留所选路线主会话() {
         direct.assert_exhausted().unwrap();
         webvpn.assert_exhausted().unwrap();
 
-        assert_eq!(store.load_dual().unwrap().unwrap(), before);
+        assert_eq!(store.routes().unwrap().unwrap(), before);
         assert!(parent.runtime_for(mode).has_local_session());
         assert!(!parent.runtime_for(mode).authentication_revoked());
         assert!(!parent.runtime_for(other).authentication_revoked());
@@ -269,7 +273,7 @@ async fn 借阅激活的sso拒绝清主会话而二次业务拒绝保留() {
             }
             let direct = MockTransport::new(steps);
             let (_root, store, client) = dual_client(direct.clone(), MockTransport::new([]));
-            let before = store.load_dual_versioned().unwrap();
+            let before = store.versioned_routes().unwrap();
 
             let error = client.current_library_loans().await.unwrap_err();
             assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
@@ -280,10 +284,10 @@ async fn 借阅激活的sso拒绝清主会话而二次业务拒绝保留() {
                 if sso_rejected { 4 } else { 3 }
             );
 
-            let after = store.load_dual_versioned().unwrap();
+            let after = store.versioned_routes().unwrap();
             if sso_rejected {
                 let webvpn = before.snapshot.unwrap().webvpn.clone();
-                assert_eq!(after.snapshot, Some(DualSessionSnapshot::new(None, webvpn)));
+                assert_eq!(after.snapshot, Some(RouteSessions::new(None, webvpn)));
             } else {
                 assert_eq!(after, before);
             }
@@ -354,14 +358,14 @@ async fn 业务子系统认证失效保留主会话() {
         },
         webvpn.clone(),
     );
-    let before = store.load_dual_versioned().unwrap();
+    let before = store.versioned_routes().unwrap();
     let client = &parent;
     let reader = &parent;
     let concurrent = async {
         entered.notified().await;
         let error = client.libbook_libraries(DAY).await.unwrap_err();
         assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
-        assert_eq!(store.load_dual_versioned().unwrap(), before);
+        assert_eq!(store.versioned_routes().unwrap(), before);
         release.notify_one();
     };
     let (read, ()) = tokio::time::timeout(crate::facade::testing::TEST_HANG_TIMEOUT, async {
@@ -396,40 +400,26 @@ fn persist_identity(client: &UbaaClient) {
 
 #[test]
 fn 仅当前会话的业务材料不写盘() {
-    let (path, mut client) = setup("session-only-reopen", None);
-    client.config_dir = Some(path.to_path_buf());
+    let (path, client) = setup("session-only-reopen", None);
     prepare_identity_read(&client);
     persist_identity(&client);
-    client.business_sessions.wait_for_pending_writes();
     drop(client);
 
-    let file = path.join("business_session.json");
-    let old: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    assert!(old["routes"]["direct"]["identity"].is_object());
-    let client = UbaaClient::open(&path).unwrap();
+    let file = path.join("session.enc");
+    assert!(file.exists());
+    let client = UbaaClient::with_transports(
+        PanicTransport,
+        PanicTransport,
+        EncryptedFileSessionStore::fixture(&path).unwrap(),
+    )
+    .unwrap();
     client.bind_account_fence(Some(
         crate::facade::AccountFence::new(1).with_session_retention(false),
     ));
-    crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
-    client.clear_business_session_cache();
+    assert!(!file.exists());
     prepare_identity_read(&client);
-    let before = std::fs::read(&file).unwrap();
-    let assert_no_business_entries = |bytes: &[u8]| {
-        let document: serde_json::Value = serde_json::from_slice(bytes).unwrap();
-        for route in ["direct", "webvpn"] {
-            assert!(
-                document["routes"][route]
-                    .as_object()
-                    .is_none_or(serde_json::Map::is_empty)
-            );
-        }
-    };
-    assert_no_business_entries(&before);
     persist_identity(&client);
-    drop(client);
-    let after = std::fs::read(&file).unwrap();
-    assert_no_business_entries(&after);
-    assert!(after == before, "只读写回不得改写旁车");
+    assert!(!file.exists());
     std::fs::remove_dir_all(path).unwrap();
 }
 
@@ -546,7 +536,7 @@ async fn 并发核验遇到直连失败时每个读取都回退到_webvpn() {
         let client = UbaaClient::with_routing(
             direct,
             PanicTransport,
-            FileSessionStore::new(&root).unwrap(),
+            EncryptedFileSessionStore::fixture(&root).unwrap(),
             None,
             TestProbe::Fixed(NetworkState::Unknown),
         )

@@ -1,21 +1,15 @@
 //! 只读 worker 在同一账号与路线内共享的业务会话材料。
 mod cookies;
-mod file;
-mod writer;
 pub(crate) use cookies::reusable_cookie_scope;
 
-use super::{FileSessionStore, StoredCookie};
+use super::{SessionCoordinator, StoredCookie};
 use crate::domain::{CampusArea, ConnectionMode};
 use crate::error::Result;
 use crate::internal::route_state::{
     RouteFeatureState, SpocCredential, StudentKind, YgdkCredential,
 };
 use serde::{Deserialize, Serialize};
-use std::sync::{
-    Arc, Mutex, MutexGuard, Weak,
-    atomic::{AtomicBool, AtomicU64, Ordering},
-};
-
+use std::sync::Weak;
 #[derive(Clone, Copy, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum BusinessScope {
@@ -166,13 +160,13 @@ pub(crate) fn same_material(
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub(crate) struct BusinessSeed {
     pub(crate) version: u64,
     pub(crate) material: Option<BusinessMaterial>,
     pub(crate) saved_at: i64,
+    #[serde(skip)]
     source: Option<SeedSource>,
-    pending: Option<Arc<AtomicBool>>,
 }
 
 #[derive(Clone)]
@@ -194,14 +188,10 @@ impl BusinessSeed {
         self.version = self.version.saturating_add(1);
         self.material = None;
         self.source = None;
-        self.pending = None;
     }
 }
 
 pub(crate) type BusinessSeeds = [BusinessSeed; BusinessScope::ALL.len()];
-
-type ClearNonce = [u8; 16];
-type ContentVersion = [u8; 16];
 
 #[derive(Clone, Copy)]
 pub(crate) enum Invalidation {
@@ -211,436 +201,170 @@ pub(crate) enum Invalidation {
     SameAccountLogin(ConnectionMode),
 }
 
-impl Invalidation {
-    fn routes(self) -> RevocationRoutes {
-        match self {
-            Self::RevokeRoute(route) | Self::SameAccountLogin(route) => {
-                RevocationRoutes::One(route)
-            }
-            Self::RevokeAll | Self::AccountChanged => RevocationRoutes::Both,
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RevocationRoutes {
-    One(ConnectionMode),
-    Both,
-}
-
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct BusinessCacheStamp {
-    generation: u64,
-    nonce: Option<ClearNonce>,
+    revision: u64,
     versions: [u64; BusinessScope::ALL.len()],
 }
 
-#[derive(Default)]
-struct RouteSeeds {
-    entries: BusinessSeeds,
-    observed: Option<(Option<ClearNonce>, Option<ContentVersion>)>,
-}
-
-#[derive(Default)]
-struct State {
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct BusinessSessionSnapshot {
     account: Option<String>,
-    direct: RouteSeeds,
-    webvpn: RouteSeeds,
-    generation: Arc<AtomicU64>,
-    writer: writer::Writer,
-    conflicted: bool,
-    pending_revocation: Option<RevocationRoutes>,
-    cached_file: Option<(file::FileStamp, Option<file::Document>)>,
-    #[cfg(test)]
-    before_revocation: Option<Box<dyn FnOnce() + Send>>,
-    #[cfg(test)]
-    before_file_job: Option<Box<dyn FnOnce() + Send>>,
+    direct: BusinessSeeds,
+    webvpn: BusinessSeeds,
 }
-
-impl State {
-    fn route(&mut self, route: ConnectionMode) -> &mut RouteSeeds {
+impl BusinessSessionSnapshot {
+    fn route_ref(&self, route: ConnectionMode) -> &BusinessSeeds {
+        match route {
+            ConnectionMode::Direct => &self.direct,
+            ConnectionMode::WebVpn => &self.webvpn,
+        }
+    }
+    fn route(&mut self, route: ConnectionMode) -> &mut BusinessSeeds {
         match route {
             ConnectionMode::Direct => &mut self.direct,
             ConnectionMode::WebVpn => &mut self.webvpn,
         }
     }
-
-    fn invalidate(&mut self, route: ConnectionMode) {
-        let seeds = self.route(route);
-        for entry in &mut seeds.entries {
-            entry.invalidate();
+    pub(super) fn invalidate(&mut self, event: Invalidation) -> bool {
+        let mut changed = false;
+        let mut clear = |seeds: &mut BusinessSeeds| {
+            for seed in seeds {
+                changed |= seed.material.is_some();
+                seed.invalidate();
+            }
+        };
+        match event {
+            Invalidation::RevokeAll | Invalidation::AccountChanged => {
+                clear(&mut self.direct);
+                clear(&mut self.webvpn);
+                self.account = None;
+            }
+            Invalidation::RevokeRoute(route) | Invalidation::SameAccountLogin(route) => {
+                clear(self.route(route));
+            }
         }
-        seeds.observed = None;
-    }
-
-    fn invalidate_all(&mut self) {
-        self.generation.fetch_add(1, Ordering::AcqRel);
-        self.invalidate(ConnectionMode::Direct);
-        self.invalidate(ConnectionMode::WebVpn);
-    }
-
-    fn accepts(
-        &mut self,
-        account: &str,
-        route: ConnectionMode,
-        stamp: &BusinessCacheStamp,
-    ) -> bool {
-        !self.conflicted
-            && self.pending_revocation.is_none()
-            && self.generation.load(Ordering::Acquire) == stamp.generation
-            && self.account.as_deref() == Some(account)
-            && self
-                .route(route)
-                .observed
-                .is_some_and(|(nonce, _)| nonce == stamp.nonce)
+        changed
     }
 }
 
-pub(crate) struct BusinessSessionCache {
-    file: Arc<file::BusinessSessionFile>,
-    state: Mutex<State>,
-}
-
-impl BusinessSessionCache {
-    pub(crate) fn new(store: &FileSessionStore) -> Self {
-        Self {
-            file: Arc::new(file::BusinessSessionFile::new(store.directory())),
-            state: Mutex::default(),
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn wait_for_pending_writes(&self) {
-        self.lock().writer.drain();
-    }
-
-    fn lock(&self) -> MutexGuard<'_, State> {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// 在发出业务请求前记录各范围的版本。这里只读内存，不触发文件加载。
+impl SessionCoordinator {
     pub(crate) fn rejection_stamp(&self, route: ConnectionMode) -> Option<BusinessCacheStamp> {
-        let mut state = self.lock();
-        let generation = state.generation.load(Ordering::Acquire);
-        let seeds = state.route(route);
+        let state = self.lock().ok()?;
         Some(BusinessCacheStamp {
-            generation,
-            nonce: seeds.observed?.0,
-            versions: seeds.entries.each_ref().map(|entry| entry.version),
+            revision: state.revision(route),
+            versions: state
+                .snapshot
+                .business
+                .route_ref(route)
+                .each_ref()
+                .map(|s| s.version),
         })
     }
-
     pub(crate) fn seeds(
         &self,
         account: &str,
         route: ConnectionMode,
         now: i64,
     ) -> (BusinessCacheStamp, BusinessSeeds) {
-        let mut state = self.lock();
-        if state.conflicted || state.pending_revocation.is_some() {
-            return (
-                BusinessCacheStamp {
-                    generation: state.generation.load(Ordering::Acquire),
-                    nonce: None,
-                    versions: [0; BusinessScope::ALL.len()],
-                },
-                state.route(route).entries.clone(),
-            );
-        }
-        if state.account.as_deref() != Some(account) {
-            state.invalidate_all();
-            state.account = Some(account.to_owned());
-        }
-        let generation = state.generation.load(Ordering::Acquire);
-        // 在读磁盘前取完成状态，避免把读到旧文件后刚提交的条目当成已加载条目。
-        let pending = state.route(route).entries.each_ref().map(|entry| {
-            entry
-                .pending
-                .as_ref()
-                .is_some_and(|job| !job.load(Ordering::Acquire))
-        });
-        let prev_stamp = state.cached_file.as_ref().map(|(stamp, _)| stamp);
-        let Ok(read_result) = self.file.read_if_changed(prev_stamp) else {
-            tracing::warn!("业务会话缓存读取失败");
-            state.cached_file = None;
-            state.invalidate(route);
-            return (
-                BusinessCacheStamp {
-                    generation,
-                    nonce: None,
-                    versions: [0; BusinessScope::ALL.len()],
-                },
-                state.route(route).entries.clone(),
-            );
+        let Ok(mut state) = self.lock() else {
+            return Default::default();
         };
-        if let file::CachedRead::Updated(stamp, doc) = read_result {
-            state.cached_file = Some((stamp, doc));
+        let revision = state.revision(route);
+        let business = &mut state.snapshot.business;
+        if business.account.as_deref() != Some(account) {
+            business.invalidate(Invalidation::AccountChanged);
+            business.account = Some(account.to_owned());
         }
-        let mut document = state.cached_file.as_ref().and_then(|(_, doc)| doc.clone());
-        let observed = (
-            document.as_ref().and_then(|document| document.nonce(route)),
-            document
-                .as_ref()
-                .map(|document| document.content_version(route)),
-        );
-        let seeds = state.route(route);
-        let revoked = seeds.observed.is_none_or(|(nonce, _)| nonce != observed.0);
-        let content_changed = seeds.observed != Some(observed);
-        let entries = document
-            .as_mut()
-            .filter(|document| document.account.as_deref() == Some(account))
-            .map(|document| document.route(route));
-        for (scope, in_flight) in BusinessScope::ALL.into_iter().zip(pending) {
-            let slot = &mut seeds.entries[scope as usize];
-            if !revoked && in_flight {
-                continue;
-            }
-            if content_changed || slot.pending.is_some() {
-                let entry = entries.as_ref().and_then(|entries| entries.get(&scope));
-                // 同一路线的其他业务写回不应让当前请求的拒绝失效。
-                if !revoked
-                    && entry.is_some_and(|entry| {
-                        slot.saved_at == entry.saved_at
-                            && same_material(slot.material.as_ref(), Some(&entry.material))
-                    })
-                {
-                    slot.pending = None;
-                    slot.source = None;
-                    continue;
-                }
-                slot.invalidate();
-                if let Some(entry) = entry {
-                    slot.saved_at = entry.saved_at;
-                    slot.material = entry.material.clone().for_scope(route, scope);
-                }
-            }
-        }
-        seeds.observed = Some(observed);
-        for (scope, seed) in BusinessScope::ALL.into_iter().zip(&mut seeds.entries) {
+        let seeds = business.route(route);
+        for (scope, seed) in BusinessScope::ALL.into_iter().zip(&mut *seeds) {
             if seed.material.as_ref().is_some_and(|material| {
                 scope.is_expired(seed.saved_at, now)
                     || material.is_expired_at(now)
-                    || seed
-                        .source
-                        .as_ref()
-                        .is_some_and(|source| !source.is_current())
+                    || seed.source.as_ref().is_some_and(|s| !s.is_current())
             }) {
                 seed.invalidate();
             }
         }
         (
             BusinessCacheStamp {
-                generation,
-                nonce: observed.0,
-                versions: seeds.entries.each_ref().map(|entry| entry.version),
+                revision,
+                versions: seeds.each_ref().map(|s| s.version),
             },
-            seeds.entries.clone(),
+            seeds.clone(),
         )
     }
-
-    #[cfg(test)]
-    fn write(
+    pub(crate) fn write_business(
         &self,
         account: &str,
         stamp: BusinessCacheStamp,
         route: ConnectionMode,
-        changes: Vec<(BusinessScope, Option<BusinessMaterial>)>,
-        saved_at: i64,
-        current: impl FnOnce() -> bool + Send + 'static,
-    ) -> Option<BusinessSeeds> {
-        let dated = changes
-            .into_iter()
-            .map(|(scope, material)| (scope, material.map(|item| (item, saved_at))))
-            .collect();
-        self.write_after_revision_check(
-            account,
-            stamp,
-            route,
-            dated,
-            (true, || true, current, None),
-        )
-    }
-
-    pub(crate) fn write_after_revision_check(
-        &self,
-        account: &str,
-        stamp: BusinessCacheStamp,
-        route: ConnectionMode,
-        changes: Vec<(BusinessScope, Option<(BusinessMaterial, i64)>)>,
-        persistence: (
-            bool,
-            impl FnOnce() -> bool + Send + 'static,
-            impl FnOnce() -> bool + Send + 'static,
-            Option<SeedSource>,
-        ),
-    ) -> Option<BusinessSeeds> {
-        let mut state = self.lock();
-        if !state.accepts(account, route, &stamp) {
-            return None;
+        updates: Vec<(BusinessScope, Option<(BusinessMaterial, i64)>)>,
+        source: Option<&SeedSource>,
+    ) -> Result<()> {
+        let mut state = self.lock()?;
+        if state.revision(route) != stamp.revision
+            || state.snapshot.business.account.as_deref() != Some(account)
+            || source.as_ref().is_some_and(|s| !s.is_current())
+        {
+            return Ok(());
         }
-        let (persist, revision_current, lifecycle_current, source) = persistence;
-        let pending_job = if persist {
-            let account = account.to_owned();
-            let pending = changes.clone();
-            let generation = Arc::clone(&state.generation);
-            #[cfg(test)]
-            let before_file_job = state.before_file_job.take();
-            let job = Arc::new(AtomicBool::new(false));
-            let completed = Arc::clone(&job);
-            if !state.writer.submit(&self.file, move |file| {
-                if revision_current() {
-                    #[cfg(test)]
-                    if let Some(pause) = before_file_job {
-                        pause();
-                    }
-                    if file
-                        .write(&account, route, stamp.nonce, &pending, || {
-                            generation.load(Ordering::Acquire) == stamp.generation
-                                && lifecycle_current()
-                        })
-                        .is_err()
-                    {
-                        tracing::warn!("业务会话缓存写回失败");
-                    }
-                }
-                completed.store(true, Ordering::Release);
-            }) {
-                tracing::warn!("业务会话缓存写回失败");
-                return None;
+        let mut next = state.snapshot.clone();
+        let seeds = next.business.route(route);
+        let mut changed = false;
+        for (scope, item) in updates {
+            let entry = &mut seeds[scope as usize];
+            if entry.version != stamp.versions[scope as usize] {
+                continue;
             }
-            Some(job)
-        } else {
-            None
-        };
-        let route_seeds = state.route(route);
-        let entries = &mut route_seeds.entries;
-        for (scope, entry) in changes {
-            let slot = &mut entries[scope as usize];
-            slot.version = slot.version.saturating_add(1);
-            match entry {
-                Some((material, saved_at)) => {
-                    slot.saved_at = saved_at;
-                    slot.material = Some(material);
-                }
-                None => {
-                    slot.material = None;
-                }
+            entry.invalidate();
+            if let Some((material, saved_at)) = item {
+                entry.material = material.for_scope(route, scope);
+                entry.saved_at = saved_at;
+                entry.source = source.cloned();
             }
-            slot.source.clone_from(&source);
-            slot.pending.clone_from(&pending_job);
+            changed = true;
         }
-        Some(entries.clone())
+        if changed {
+            state.commit(next)?;
+        }
+        Ok(())
     }
-
     pub(crate) fn reject(
         &self,
         account: &str,
         stamp: BusinessCacheStamp,
         route: ConnectionMode,
         scope: BusinessScope,
-        rejected: BusinessMaterial,
-        persist: bool,
-    ) -> bool {
-        let mut state = self.lock();
-        if !state.accepts(account, route, &stamp) {
-            return false;
-        }
-        let entry = &mut state.route(route).entries[scope as usize];
-        if entry.version != stamp.versions[scope as usize]
-            || !entry
-                .material
-                .as_ref()
-                .is_some_and(|current| current.rejected_by(&rejected))
+        rejected: &BusinessMaterial,
+    ) -> Result<()> {
+        let mut state = self.lock()?;
+        if state.revision(route) == stamp.revision
+            && state.snapshot.business.account.as_deref() == Some(account)
         {
-            return true;
-        }
-        let saved_at = entry.saved_at;
-        entry.invalidate();
-        if !persist {
-            return true;
-        }
-        let generation = Arc::clone(&state.generation);
-        let account = account.to_owned();
-        #[cfg(test)]
-        let before_file_job = state.before_file_job.take();
-        let queued = state.writer.submit(&self.file, move |file| {
-            #[cfg(test)]
-            if let Some(pause) = before_file_job {
-                pause();
-            }
-            if file
-                .reject(
-                    &account,
-                    route,
-                    stamp.nonce,
-                    scope,
-                    (saved_at, &rejected),
-                    || generation.load(Ordering::Acquire) == stamp.generation,
-                )
-                .is_err()
+            let entry = &state.snapshot.business.route_ref(route)[scope as usize];
+            if entry.version == stamp.versions[scope as usize]
+                && entry
+                    .material
+                    .as_ref()
+                    .is_some_and(|v| v.rejected_by(rejected))
             {
-                tracing::warn!("业务会话缓存失效写回失败");
+                let mut next = state.snapshot.clone();
+                next.business.route(route)[scope as usize].invalidate();
+                state.commit(next)?;
             }
-        });
-        if !queued {
-            tracing::warn!("业务会话缓存失效写回失败");
         }
-        queued
+        Ok(())
     }
-
     pub(crate) fn invalidate(&self, event: Invalidation) -> Result<()> {
-        let mut state = self.lock();
-        if state.conflicted {
-            return Err(crate::error::UbaaError::session_conflict());
+        let mut state = self.lock()?;
+        let mut next = state.snapshot.clone();
+        if next.business.invalidate(event) {
+            state.commit(next)?;
         }
-        #[cfg(test)]
-        if let Some(before_revocation) = state.before_revocation.take() {
-            before_revocation();
-        }
-        let requested = event.routes();
-        let routes = match state.pending_revocation {
-            Some(pending) if pending != requested => RevocationRoutes::Both,
-            _ => requested,
-        };
-        let result = revoke(&self.file, routes);
-        if result.is_err() || state.pending_revocation.is_some() {
-            state.invalidate_all();
-        } else {
-            match routes {
-                RevocationRoutes::One(route) => state.invalidate(route),
-                RevocationRoutes::Both => state.invalidate_all(),
-            }
-        }
-        state.pending_revocation = result.is_err().then_some(routes);
-        result
-    }
-
-    pub(crate) fn discard_seeds(&self) {
-        self.lock().invalidate_all();
-    }
-
-    pub(crate) fn discard_on_conflict(&self) {
-        let mut state = self.lock();
-        state.invalidate_all();
-        state.account = None;
-        state.conflicted = true;
+        Ok(())
     }
 }
 
-pub(crate) fn revoke_disk(store: &FileSessionStore, event: Invalidation) -> Result<()> {
-    revoke(
-        &file::BusinessSessionFile::new(store.directory()),
-        event.routes(),
-    )
-}
-
-fn revoke(file: &file::BusinessSessionFile, routes: RevocationRoutes) -> Result<()> {
-    match routes {
-        RevocationRoutes::One(route) => file.clear_route(route),
-        RevocationRoutes::Both => file.clear(),
-    }
-}
 #[cfg(test)]
 mod tests;

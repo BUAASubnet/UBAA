@@ -49,8 +49,6 @@
 	<string>用于将上课二维码保存到系统相册。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>用于选择 iClass 上课二维码图片或阳光打卡照片。</string>
-	<key>ScheduleWidgetKeychainAccessGroup</key>
-	<string>$(DEVELOPMENT_TEAM).cn.edu.ubaa.widget</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -74,6 +72,14 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>cn.edu.ubaa.refresh</string>
+	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

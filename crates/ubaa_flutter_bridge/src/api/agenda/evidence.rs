@@ -33,6 +33,7 @@ impl From<core::CacheScope> for BridgeAgendaCacheScope {
                 r.size = Some(size);
                 BridgeAgendaCacheKind::CgyyOrders
             }
+            core::CacheQuery::HangzhouCgyyOrders => BridgeAgendaCacheKind::HangzhouCgyyOrders,
             core::CacheQuery::SigninToday { date } => {
                 r.date = Some(date);
                 BridgeAgendaCacheKind::SigninToday
