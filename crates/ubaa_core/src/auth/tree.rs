@@ -692,6 +692,11 @@ impl AuthTree {
         }
         false
     }
+
+    pub(crate) fn configure_ocr(&self, workflow: &mut AuthWorkflow) {
+        workflow.skip_ocr = self.credentials.as_ref().is_some_and(|p| !p.allows_ocr());
+    }
+
     async fn try_l0b_reauth(
         &self,
         runtime: &mut ClientRuntime,
@@ -710,9 +715,16 @@ impl AuthTree {
             return Err(UbaaError::authentication_required("缺少账号标识，需要登录"));
         };
 
+        // 后台授权保存的是登录名，已核验的路线可能只保留学工号。登录后仍核对原路线身份。
+        let login_name =
+            if runtime.shared.runtime_mode == crate::facade::RuntimeMode::BackgroundIsolated {
+                self.known_username().unwrap_or_else(|| username.clone())
+            } else {
+                username.clone()
+            };
         let password = if let Some(provider) = &self.credentials {
             provider
-                .password(&username)
+                .password(&login_name)
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| UbaaError::authentication_required("缺少登录凭据"))?
         } else {
@@ -720,11 +732,12 @@ impl AuthTree {
                 .await?
         };
         let input = LoginInput {
-            username: username.clone(),
+            username: login_name,
             password: SecretValue::new(password.as_str()),
         };
         drop(password);
 
+        self.configure_ocr(workflow);
         let result = self
             .ibuaa
             .login(runtime, workflow, input, true, None)

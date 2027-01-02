@@ -1,4 +1,5 @@
 //! 锁只覆盖授权校验和本地事务。网络期间不持有数据库连接。
+use super::sso::{GradeEvent, SsoState};
 use super::{
     AccountPaths, Alert, CacheError, CacheResult, Delivery, MailState, MeterState,
     NotificationGrant,
@@ -38,6 +39,7 @@ pub(super) struct Store<'a> {
 pub(super) struct State {
     pub mail: Option<MailState>,
     pub meter: Option<MeterState>,
+    pub sso: SsoState,
 }
 
 pub(super) struct Snapshot {
@@ -69,6 +71,7 @@ impl<'a> Store<'a> {
         expected_sealed_sha256: Option<[u8; 32]>,
     ) -> CacheResult<Self> {
         if grant.version != 1
+            || grant.grant_generation > i64::MAX as u64
             || grant.dnd_start_minutes >= 1440
             || grant.dnd_end_minutes >= 1440
             || grant.dormitory.as_ref().is_some_and(|g| !g.valid())
@@ -112,7 +115,10 @@ impl<'a> Store<'a> {
         db.busy_timeout(Duration::from_secs(3))?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let generation = self.grant.grant_generation;
-        if initial && sqlite::needs_schema(&tx, 1)? {
+        if sqlite::needs_schema(&tx, 1)? {
+            if !initial {
+                return Err(CacheError::Superseded);
+            }
             tx.execute_batch(SCHEMA)?;
             tx.execute("INSERT INTO meta VALUES (?1)", [generation.cast_signed()])?;
         } else {
@@ -209,15 +215,39 @@ impl<'a> Store<'a> {
         Ok(State {
             mail: self.read_state(db, "mail")?,
             meter: self.read_state(db, "dormitory")?,
+            sso: SsoState {
+                auth: self.read_state(db, "sso_auth")?,
+                session: self.read_state(db, "sso_session")?,
+                grades: self.read_state(db, "grades")?,
+                spoc: self.read_state(db, "spoc")?,
+                judge: self.read_state(db, "judge")?,
+            },
         })
+    }
+    fn update<T: Serialize + PartialEq>(
+        &self,
+        db: &Connection,
+        source: &str,
+        old: Option<&T>,
+        next: Option<&T>,
+        now: i64,
+    ) -> CacheResult<()> {
+        if next != old {
+            self.write_state(db, source, next, now)?;
+        }
+        Ok(())
     }
     fn write_state(
         &self,
         db: &Connection,
         source: &str,
-        state: &impl Serialize,
+        state: Option<&impl Serialize>,
         now: i64,
     ) -> CacheResult<()> {
+        let Some(state) = state else {
+            db.execute("DELETE FROM poll_state WHERE source=?1", [source])?;
+            return Ok(());
+        };
         let blob = self.seal("poll_state", source, state)?;
         db.execute(
             "INSERT OR REPLACE INTO poll_state VALUES (?1,?2,?3)",
@@ -287,11 +317,111 @@ impl<'a> Store<'a> {
             deferred,
         })
     }
+    fn retains(&self, alert: &Alert, old: &State, next: &State) -> bool {
+        match alert {
+            Alert::Grades => next.sso.grades.is_some(),
+            Alert::Homework { judge: true, .. } => next.sso.judge.is_some(),
+            Alert::Homework { judge: false, .. } => next.sso.spoc.is_some(),
+            Alert::SsoPaused => {
+                self.grant
+                    .sso
+                    .as_ref()
+                    .is_some_and(|g| g.enabled && (g.grades_enabled || g.coursework_enabled))
+                    && old
+                        .sso
+                        .auth
+                        .as_ref()
+                        .zip(next.sso.auth.as_ref())
+                        .is_some_and(|(a, b)| {
+                            a.credential_hash == b.credential_hash && b.circuit_notified
+                        })
+            }
+            Alert::Low { .. } | Alert::Expired => {
+                self.grant.dormitory.as_ref().is_some_and(|m| m.enabled)
+                    && old
+                        .meter
+                        .as_ref()
+                        .zip(next.meter.as_ref())
+                        .is_some_and(|(a, b)| a.retains_alert(b, alert))
+            }
+            _ => {
+                self.grant.mail.as_ref().is_some_and(|m| m.enabled)
+                    && old
+                        .mail
+                        .as_ref()
+                        .zip(next.mail.as_ref())
+                        .is_some_and(|(a, b)| a.epoch == b.epoch)
+            }
+        }
+    }
+
+    fn persist(
+        &self,
+        tx: &Transaction<'_>,
+        old: &State,
+        next: &State,
+        events: Vec<GradeEvent>,
+        now: i64,
+    ) -> CacheResult<()> {
+        self.update(tx, "mail", old.mail.as_ref(), next.mail.as_ref(), now)?;
+        self.update(
+            tx,
+            "dormitory",
+            old.meter.as_ref(),
+            next.meter.as_ref(),
+            now,
+        )?;
+        self.update(
+            tx,
+            "sso_auth",
+            old.sso.auth.as_ref(),
+            next.sso.auth.as_ref(),
+            now,
+        )?;
+        self.update(
+            tx,
+            "grades",
+            old.sso.grades.as_ref(),
+            next.sso.grades.as_ref(),
+            now,
+        )?;
+        self.update(
+            tx,
+            "spoc",
+            old.sso.spoc.as_ref(),
+            next.sso.spoc.as_ref(),
+            now,
+        )?;
+        self.update(
+            tx,
+            "judge",
+            old.sso.judge.as_ref(),
+            next.sso.judge.as_ref(),
+            now,
+        )?;
+        if old.sso.session.as_ref().map(|s| s.revision)
+            != next.sso.session.as_ref().map(|s| s.revision)
+        {
+            self.write_state(tx, "sso_session", next.sso.session.as_ref(), now)?;
+        }
+        for event in events {
+            let id = uuid::Uuid::new_v4().to_string();
+            let payload = self.seal("pending_foreground_events", &id, &event)?;
+            tx.execute(
+                "INSERT INTO pending_foreground_events(id,source,payload_blob,created_at_ms)
+                 VALUES(?1,'grades',?2,?3)",
+                params![id, payload, now],
+            )?;
+        }
+        Ok(())
+    }
+
     pub(super) fn commit(
         &self,
         snapshot: Snapshot,
         next: &State,
         alerts: Vec<Alert>,
+        events: Vec<GradeEvent>,
         now: i64,
         quiet: bool,
     ) -> CacheResult<Vec<Delivery>> {
@@ -308,59 +438,25 @@ impl<'a> Store<'a> {
                 {
                     continue;
                 }
-                let valid = if item.alert.channel() == "mail" {
-                    self.grant.mail.as_ref().is_some_and(|m| m.enabled)
-                        && snapshot
-                            .state
-                            .mail
-                            .as_ref()
-                            .zip(next.mail.as_ref())
-                            .is_some_and(|(old, new)| old.epoch == new.epoch)
-                } else {
-                    self.grant.dormitory.as_ref().is_some_and(|m| m.enabled)
-                        && snapshot
-                            .state
-                            .meter
-                            .as_ref()
-                            .zip(next.meter.as_ref())
-                            .is_some_and(|(old, new)| old.retains_alert(new, &item.alert))
-                };
-                if valid {
+                if self.retains(&item.alert, &snapshot.state, next) {
                     pending.push(item);
                 } else {
                     tx.execute("DELETE FROM pending_deliveries WHERE id=?1", [item.id])?;
                 }
             }
-            if next.mail != snapshot.state.mail {
-                if let Some(state) = &next.mail {
-                    self.write_state(tx, "mail", state, now)?;
-                } else {
-                    tx.execute("DELETE FROM poll_state WHERE source='mail'", [])?;
-                }
-            }
-            if next.meter != snapshot.state.meter {
-                if let Some(state) = &next.meter {
-                    self.write_state(tx, "dormitory", state, now)?;
-                } else {
-                    tx.execute("DELETE FROM poll_state WHERE source='dormitory'", [])?;
-                }
-            }
+            self.persist(tx, &snapshot.state, next, events, now)?;
             let mut alerts = alerts;
             if !quiet {
                 // 已返回给宿主但尚未确认的通知保留原标识，不再参与合并。
                 let mut deferred = Vec::new();
-                for item in pending.extract_if(.., |p| p.deferred && p.alert.count() > 0) {
+                for item in pending.extract_if(.., |p| p.deferred && p.alert.mergeable()) {
                     tx.execute("DELETE FROM pending_deliveries WHERE id=?1", [item.id])?;
                     deferred.push(item.alert);
                 }
                 if !deferred.is_empty() {
                     deferred.append(&mut alerts);
                     alerts = deferred;
-                    let count = alerts.iter().map(Alert::count).sum::<usize>();
-                    if count >= 3 {
-                        alerts.retain(|alert| alert.count() == 0);
-                        alerts.push(Alert::Summary(count));
-                    }
+                    Alert::coalesce(&mut alerts);
                 }
             }
             for alert in alerts {
@@ -375,6 +471,64 @@ impl<'a> Store<'a> {
                 .collect())
         })
     }
+}
+
+/// 在前台一次性领取成绩变更。通知库的消费标记独立于系统通知的展示确认。
+/// # Errors
+/// 账号不匹配、密钥无效或数据库不可用时保留待消费事件。
+pub fn consume_background_grade_events(
+    config_dir: &Path,
+    account_id: &AccountId,
+    notifications_db_key: &[u8; 32],
+    user_db: &crate::sync::UserDb,
+) -> CacheResult<Vec<crate::facade::GradeScoreNotice>> {
+    if user_db.account_alias() != account_id.as_str() {
+        return Err(CacheError::Superseded);
+    }
+    let paths = AccountPaths::new(config_dir, account_id.clone());
+    if !paths.exists().map_err(|_| CacheError::Unavailable)? {
+        return Ok(Vec::new());
+    }
+    let _guard = lock(&paths)?;
+    let path = paths.notifications_db();
+    if !validate_regular_file(&path, "通知库文件无效").map_err(|_| CacheError::Unavailable)?
+    {
+        return Ok(Vec::new());
+    }
+    sqlite::private_file(&paths, &path)?;
+    let mut db = sqlite::open(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    sqlite::configure_wal(&db)?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if sqlite::needs_schema(&tx, 1)? {
+        return Ok(Vec::new());
+    }
+    let cipher = AccountKey::from_slice(notifications_db_key)
+        .map_err(|_| CacheError::InvalidInput)?
+        .derive_cipher(KeyDomain::Notifications);
+    let mut events = Vec::new();
+    {
+        let mut query = tx.prepare("SELECT id,payload_blob FROM pending_foreground_events WHERE source='grades' AND consumed=0 ORDER BY rowid")?;
+        let mut rows = query.query([])?;
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let aad = format!("{account_id}\0pending_foreground_events\0{id}");
+            let plain = cipher
+                .open(aad.as_bytes(), &row.get::<_, Vec<u8>>(1)?)
+                .map_err(|_| CacheError::Corrupt)?;
+            events.push(serde_json::from_slice(&plain).map_err(|_| CacheError::Corrupt)?);
+        }
+    }
+    if events.is_empty() {
+        return Ok(Vec::new());
+    }
+    tx.execute(
+        "DELETE FROM pending_foreground_events WHERE source='grades' AND consumed=0",
+        [],
+    )?;
+    // 用户库写入失败时让通知事务回滚。重启后重复领取由前台基线去重。
+    let notices = user_db.merge_grade_events(events)?;
+    tx.commit()?;
+    Ok(notices)
 }
 
 /// 确认已展示的通知，重复确认同一标识不会产生额外投递。

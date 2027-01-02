@@ -100,6 +100,8 @@ impl UbaaClient {
             .lock()
             .await;
 
+        self.auth_tree.configure_ocr(&mut direct_auth);
+        self.auth_tree.configure_ocr(&mut webvpn_auth);
         let outcomes = tokio::try_join!(
             Box::pin(authenticate(
                 &mut direct_rt,

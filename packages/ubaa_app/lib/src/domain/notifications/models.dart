@@ -401,6 +401,7 @@ final class NotificationState {
     this.calendarSyncEnabled = false,
     this.antiDoubleRingActive = false,
     this.calendarFallbackActive = false,
+    this.ssoCredentialInvalidated = false,
     this.syncing = false,
     this.scheduledCount = 0,
     this.lastSyncedAt,
@@ -417,6 +418,7 @@ final class NotificationState {
   final bool calendarSyncEnabled;
   final bool antiDoubleRingActive;
   final bool calendarFallbackActive;
+  final bool ssoCredentialInvalidated;
   final bool syncing;
   final int scheduledCount;
   final DateTime? lastSyncedAt;
@@ -433,6 +435,7 @@ final class NotificationState {
     bool? calendarSyncEnabled,
     bool? antiDoubleRingActive,
     bool? calendarFallbackActive,
+    bool? ssoCredentialInvalidated,
     bool? syncing,
     int? scheduledCount,
     DateTime? lastSyncedAt,
@@ -451,6 +454,8 @@ final class NotificationState {
     antiDoubleRingActive: antiDoubleRingActive ?? this.antiDoubleRingActive,
     calendarFallbackActive:
         calendarFallbackActive ?? this.calendarFallbackActive,
+    ssoCredentialInvalidated:
+        ssoCredentialInvalidated ?? this.ssoCredentialInvalidated,
     syncing: syncing ?? this.syncing,
     scheduledCount: scheduledCount ?? this.scheduledCount,
     lastSyncedAt: clearLastSyncedAt

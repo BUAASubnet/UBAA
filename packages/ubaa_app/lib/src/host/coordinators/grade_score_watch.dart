@@ -17,8 +17,10 @@ final class HostGradeScoreWatch {
        _onChanged = onChanged,
        _onCheckComplete = onCheckComplete,
        _autoCheckAllowed = autoCheckAllowed {
+    _scope = _scopeKey;
     _session.user.addListener(_checkConfirmedScope);
     _session.accountScope.addListener(_checkConfirmedScope);
+    unawaited(consumeBackgroundEvents());
   }
 
   final AppSession _session;
@@ -33,6 +35,7 @@ final class HostGradeScoreWatch {
   (String?, StudentKind?)? _scope;
   int _generation = 0;
   Future<void>? _pending;
+  Future<void>? _bgConsumePending;
   bool _disposed = false;
 
   GradeScoreNotice? get notice => _notices.firstOrNull;
@@ -55,14 +58,19 @@ final class HostGradeScoreWatch {
   void syncScope() {
     final scope = _scopeKey;
     if (_disposed || _scope == scope) return;
+    final previous = _scope;
     _scope = scope;
+    final accountChanged =
+        previous != null && previous.$1 != null && previous.$1 != scope.$1;
     final hadNotice = _notices.isNotEmpty;
     _generation++;
     _pending = null;
     _observed.clear();
     _homeReadyChecked = false;
-    _notices.clear();
-    if (hadNotice) _onChanged();
+    if (accountChanged) {
+      _notices.clear();
+      if (hadNotice) _onChanged();
+    }
   }
 
   void _checkConfirmedScope() {
@@ -73,11 +81,69 @@ final class HostGradeScoreWatch {
 
   void onForegroundResumed([HomeState? home]) {
     _homeReadyChecked = false;
+    unawaited(consumeBackgroundEvents());
     if (home != null) {
       if (_autoCheckAllowed?.call() != false) onHomeReady(home);
       return;
     }
     if (_autoCheckAllowed?.call() == true) unawaited(check());
+  }
+
+  /// 消费后台通知库中尚未并入前台 `user.sqlite::grade_baselines` 的成绩事件并呈现未读红点。
+  Future<void> consumeBackgroundEvents() {
+    if (_disposed || !_auth.isActive || _auth.accounts.ephemeral) {
+      return Future<void>.value();
+    }
+    if (_bgConsumePending case final pending?) return pending;
+    final completer = Completer<void>();
+    _bgConsumePending = completer.future;
+    unawaited(
+      _performConsumeBackgroundEvents().whenComplete(() {
+        if (identical(_bgConsumePending, completer.future)) {
+          _bgConsumePending = null;
+        }
+        completer.complete();
+      }),
+    );
+    return completer.future;
+  }
+
+  Future<void> _performConsumeBackgroundEvents() async {
+    Uint8List? key;
+    try {
+      key = await _auth.accounts.secrets.readExistingNotificationKeyBytes();
+      if (key == null || _disposed || !_auth.isActive) return;
+      final notices = await _auth.trackWrite(
+        _auth.client.consumeBackgroundGradeEvents(
+          configDir: _session.configDir,
+          accountId: _auth.account.id,
+          notificationsDbKey: key,
+        ),
+      );
+      if (_disposed || !_auth.isActive || notices.isEmpty) return;
+      var added = false;
+      for (final notice in notices) {
+        if (!_notices.any((existing) => _sameNotice(existing, notice))) {
+          _notices.add(notice);
+          added = true;
+        }
+      }
+      if (added) {
+        _onChanged();
+      }
+      _auth.markBackgroundGrantDirty();
+    } on Object catch (error, stack) {
+      if (!_disposed && _auth.isActive) {
+        _session.diagnostics.capture(
+          DiagnosticOperation.gradeWatch,
+          error,
+          stack,
+          background: true,
+        );
+      }
+    } finally {
+      key?.fillRange(0, key.length, 0);
+    }
   }
 
   void onHomeReady(HomeState home) {
@@ -132,6 +198,8 @@ final class HostGradeScoreWatch {
     var persisted = false;
     try {
       bool current() => _isCurrent(generation);
+      await consumeBackgroundEvents();
+      if (!current()) return;
       final comparisons = <GradeComparison>[];
       if (degree == StudentKind.graduate) {
         final result = await _readGrades<GradeOverview>(
@@ -183,6 +251,9 @@ final class HostGradeScoreWatch {
       }
       if (!current()) return;
       persisted = comparisons.isNotEmpty;
+      if (persisted) {
+        _auth.markBackgroundGrantDirty();
+      }
       for (final comparison in comparisons) {
         if (comparison.notice case final notice?) {
           _notices.add(notice);
@@ -276,6 +347,12 @@ final class HostGradeScoreWatch {
     _observed[key] = result;
     return result;
   }
+
+  static bool _sameNotice(GradeScoreNotice a, GradeScoreNotice b) =>
+      a.termCode == b.termCode &&
+      a.termName == b.termName &&
+      a.route == b.route &&
+      listEquals(a.changes, b.changes);
 
   void consumeNotice() {
     if (_disposed || _notices.isEmpty) return;

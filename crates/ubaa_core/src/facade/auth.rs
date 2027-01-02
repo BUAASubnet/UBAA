@@ -669,6 +669,7 @@ impl UbaaClient {
         let mut wf = gate.workflow.lock().await;
         let ibuaa = Arc::clone(&self.auth_tree.ibuaa);
         let automatic = rt.shared.runtime_mode == super::RuntimeMode::BackgroundIsolated;
+        self.auth_tree.configure_ocr(&mut wf);
         let outcome = attempt
             .scope(ibuaa.login(&mut rt, &mut wf, input, automatic, Some(shared)))
             .await;

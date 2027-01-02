@@ -1216,6 +1216,41 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     baseline: baseline,
     notice: gradeNotices[baseline.termCode],
   );
+
+  List<SeededGradeBaseline> gradeScoreBaselines = const [];
+  Object? gradeScoreBaselinesError;
+  List<GradeScoreNotice> pendingBackgroundGradeEvents = [];
+  Object? consumeBackgroundGradeEventsError;
+  final List<({String configDir, String accountId, int keyLength})>
+  consumedBackgroundGradeEventCalls = [];
+
+  @override
+  Future<List<SeededGradeBaseline>> listGradeScoreBaselines() async {
+    if (gradeScoreBaselinesError case final error?) {
+      throw error;
+    }
+    return List<SeededGradeBaseline>.of(gradeScoreBaselines);
+  }
+
+  @override
+  Future<List<GradeScoreNotice>> consumeBackgroundGradeEvents({
+    required String configDir,
+    required String accountId,
+    required List<int> notificationsDbKey,
+  }) async {
+    if (consumeBackgroundGradeEventsError case final error?) {
+      throw error;
+    }
+    consumedBackgroundGradeEventCalls.add((
+      configDir: configDir,
+      accountId: accountId,
+      keyLength: notificationsDbKey.length,
+    ));
+    final items = List<GradeScoreNotice>.of(pendingBackgroundGradeEvents);
+    pendingBackgroundGradeEvents.clear();
+    return items;
+  }
+
   List<BridgeLocalReminderItem> localReminders = const [];
   Future<List<BridgeLocalReminderItem>> Function(
     AgendaQuery query,

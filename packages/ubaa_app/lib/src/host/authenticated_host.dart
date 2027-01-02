@@ -198,6 +198,7 @@ class _AuthenticatedHostState extends State<AuthenticatedHost> {
     if (_disposed || !_auth.isActive) return;
     _widgets?.onResumed();
     _features.onAppResumed();
+    unawaited(_gradeWatch?.consumeBackgroundEvents() ?? Future<void>.value());
   }
 
   @override
@@ -548,7 +549,12 @@ final class _HostShellAdapter implements UbaaShellHost {
   ValueChanged<String>? get cancelScheduleImport =>
       _features.scheduleImports.cancel;
   @override
-  GradesAggregateLoader? get loadAllGrades => _features.loadAllGrades;
+  GradesAggregateLoader? get loadAllGrades => (forceRefresh, onProgress) async {
+    if (_gradeWatch case final watch?) {
+      await watch.consumeBackgroundEvents();
+    }
+    return _features.loadAllGrades(forceRefresh, onProgress);
+  };
   @override
   GradeScoreNotice? get gradeScoreNotice => _gradeWatch?.notice;
   @override

@@ -571,6 +571,35 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
     degree: degree,
   );
   @override
+  Future<List<SeededGradeBaseline>> listGradeScoreBaselines() async {
+    try {
+      return await _client.listGradeScoreBaselines();
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
+
+  @override
+  Future<List<GradeScoreNotice>> consumeBackgroundGradeEvents({
+    required String configDir,
+    required String accountId,
+    required List<int> notificationsDbKey,
+  }) async {
+    final keyCopy = Uint8List.fromList(notificationsDbKey);
+    try {
+      return await _client.consumeBackgroundGradeEvents(
+        configDir: configDir,
+        accountId: accountId,
+        notificationsDbKey: keyCopy,
+      );
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    } finally {
+      keyCopy.fillRange(0, keyCopy.length, 0);
+    }
+  }
+
+  @override
   Future<List<BridgeLocalReminderItem>> projectLocalReminders({
     required BridgeAgendaStore agenda,
     required BridgeAgendaQuery query,

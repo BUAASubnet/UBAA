@@ -2,18 +2,19 @@ use super::UbaaClient;
 use crate::{
     cache::{CacheError, CacheResult, GradeBaselineDegree, GradeScoreBaseline, GradeScoreEntry},
     domain::{ConnectionMode, Grade, GradeData, GradeOverview},
+    notifications::SeededGradeBaseline,
     sync::UserDb,
 };
 use rusqlite::{OptionalExtension, Transaction, params};
 use std::collections::BTreeMap;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct ChangedGradeScore {
     pub course_name: String,
     pub old_score: Option<String>,
     pub new_score: Option<String>,
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct GradeScoreNotice {
     pub term_code: String,
     pub term_name: String,
@@ -168,23 +169,104 @@ fn read(
             |r| r.get(0),
         )
         .optional()?;
-    body.map(|s| {
-        serde_json::from_slice::<GradeScoreBaseline>(
-            &user
-                .cipher
-                .open(
-                    format!("{}:grade_baselines:{degree}:{term}", user.account_alias()).as_bytes(),
-                    &s,
-                )
-                .map_err(|_| CacheError::Corrupt)?,
-        )
-        .ok()
-        .filter(|b| b.valid() && b.term_code == term)
-        .ok_or(CacheError::Corrupt)
-    })
-    .transpose()
+    body.map(|s| user.decode_grade(degree, term, &s))
+        .transpose()
 }
 impl UserDb {
+    fn decode_grade(
+        &self,
+        degree: &str,
+        term: &str,
+        sealed: &[u8],
+    ) -> CacheResult<GradeScoreBaseline> {
+        let aad = format!("{}:grade_baselines:{degree}:{term}", self.account_alias());
+        let body = self
+            .cipher
+            .open(aad.as_bytes(), sealed)
+            .map_err(|_| CacheError::Corrupt)?;
+        serde_json::from_slice::<GradeScoreBaseline>(&body)
+            .ok()
+            .filter(|b| b.valid() && b.term_code == term)
+            .ok_or(CacheError::Corrupt)
+    }
+
+    /// 返回当前账号已保存的学期成绩基线，供前台同步后台授权。
+    /// # Errors
+    /// 账号已撤销、数据损坏或数据库不可用。
+    pub fn list_grade_baselines(&self) -> CacheResult<Vec<SeededGradeBaseline>> {
+        self.access(true, false, |tx| {
+            let mut query =
+                tx.prepare("SELECT degree,term,body FROM grade_baselines ORDER BY degree,term")?;
+            let mut rows = query.query([])?;
+            let mut baselines = Vec::new();
+            while let Some(row) = rows.next()? {
+                let key: String = row.get(0)?;
+                let degree = match key.as_str() {
+                    "undergraduate" => GradeBaselineDegree::Undergraduate,
+                    "graduate" => GradeBaselineDegree::Graduate,
+                    _ => continue,
+                };
+                let baseline =
+                    self.decode_grade(&key, &row.get::<_, String>(1)?, &row.get::<_, Vec<u8>>(2)?)?;
+                baselines.push(SeededGradeBaseline { degree, baseline });
+            }
+            Ok(baselines)
+        })
+    }
+
+    pub(crate) fn merge_grade_events(
+        &self,
+        events: Vec<crate::notifications::GradeEvent>,
+    ) -> CacheResult<Vec<GradeScoreNotice>> {
+        self.access(true, true, |tx| {
+            let mut notices = Vec::new();
+            for event in events {
+                let degree = degree_key(Some(event.degree));
+                let latest = &event.baseline;
+                let current = read(self, tx, degree, &latest.term_code)?;
+                // 前台已经读到相同或更新的成绩时，不回退也不重复提示。
+                if let Some(current) = current
+                    && latest
+                        .compare_with(Some(&current), event.notice.route)
+                        .as_ref()
+                        != Some(&event.notice)
+                {
+                    continue;
+                }
+                self.write_grade(tx, degree, latest)?;
+                notices.push(event.notice);
+            }
+            Ok(notices)
+        })
+    }
+
+    fn write_grade(
+        &self,
+        tx: &Transaction<'_>,
+        degree: &str,
+        latest: &GradeScoreBaseline,
+    ) -> CacheResult<()> {
+        tx.execute(
+            "INSERT OR REPLACE INTO grade_baselines VALUES(?1,?2,?3)",
+            params![
+                degree,
+                latest.term_code,
+                self.cipher
+                    .seal(
+                        format!(
+                            "{}:grade_baselines:{degree}:{}",
+                            self.account_alias(),
+                            latest.term_code
+                        )
+                        .as_bytes(),
+                        &serde_json::to_vec(latest).map_err(|_| CacheError::InvalidInput)?
+                    )
+                    .map_err(|_| CacheError::Unavailable)?
+            ],
+        )?;
+        Ok(())
+    }
+
     fn replace_baseline(
         &self,
         latest: &GradeScoreBaseline,
@@ -196,24 +278,7 @@ impl UserDb {
         let degree = degree_key(degree);
         self.access(true, true, |tx| {
             let old = read(self, tx, degree, &latest.term_code)?;
-            tx.execute(
-                "INSERT OR REPLACE INTO grade_baselines VALUES(?1,?2,?3)",
-                params![
-                    degree,
-                    latest.term_code,
-                    self.cipher
-                        .seal(
-                            format!(
-                                "{}:grade_baselines:{degree}:{}",
-                                self.account_alias(),
-                                latest.term_code
-                            )
-                            .as_bytes(),
-                            &serde_json::to_vec(latest).map_err(|_| CacheError::InvalidInput)?
-                        )
-                        .map_err(|_| CacheError::Unavailable)?
-                ],
-            )?;
+            self.write_grade(tx, degree, latest)?;
             Ok(old)
         })
     }
@@ -342,6 +407,12 @@ mod tests {
         assert_eq!(result.changes()[0].old_score.as_deref(), Some("80"));
         assert_eq!(result.changes()[1].course_name, "外语");
         assert!(save(next).notice.is_none());
+        user.replace_baseline(
+            &GradeScoreBaseline::undergraduate(term, "秋", &data).unwrap(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(user.list_grade_baselines().unwrap().len(), 1);
         verify_graduate(&user);
     }
 

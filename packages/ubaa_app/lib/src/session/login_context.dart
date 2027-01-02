@@ -709,6 +709,7 @@ final class LoginContext {
     }
     if (!isCurrent()) return;
     scope.autoLoginAllowed = true;
+    scope.markBackgroundGrantDirty();
     if (mappedProfile != null) {
       _user.value = mergeSessionUserSummary(
         activeUsername: _activeScope()?.account.username,

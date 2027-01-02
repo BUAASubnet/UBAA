@@ -256,6 +256,21 @@ final class AccountSecretBox {
     return created;
   });
 
+  /// 仅当当前账号已存在有效的 32 字节通知数据库密钥时返回其副本，不自动创建。
+  Future<Uint8List?> readExistingNotificationKeyBytes() => _edit(() async {
+    check();
+    final existing = await _storage.read('notif_key.$accountId');
+    check();
+    if (existing == null) return null;
+    try {
+      final bytes = base64Decode(existing);
+      if (bytes.length == 32) return bytes;
+    } on FormatException {
+      // 损坏密钥视为不可用。
+    }
+    return null;
+  });
+
   Future<void> clearNotificationKey() => _edit(() async {
     check();
     await _storage.delete('notif_key.$accountId');

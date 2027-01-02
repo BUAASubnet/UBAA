@@ -2511,6 +2511,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<GradeScoreEntry> dco_decode_list_grade_score_entry(dynamic raw);
 
   @protected
+  List<GradeScoreNotice> dco_decode_list_grade_score_notice(dynamic raw);
+
+  @protected
   List<GradeStatistics> dco_decode_list_grade_statistics(dynamic raw);
 
   @protected
@@ -2654,6 +2657,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SectionTime> dco_decode_list_section_time(dynamic raw);
+
+  @protected
+  List<SeededGradeBaseline> dco_decode_list_seeded_grade_baseline(dynamic raw);
 
   @protected
   List<SigninAttendanceRecord> dco_decode_list_signin_attendance_record(
@@ -3812,6 +3818,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SectionTime dco_decode_section_time(dynamic raw);
+
+  @protected
+  SeededGradeBaseline dco_decode_seeded_grade_baseline(dynamic raw);
 
   @protected
   SigninActionResult dco_decode_signin_action_result(dynamic raw);
@@ -6932,6 +6941,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<GradeScoreNotice> sse_decode_list_grade_score_notice(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<GradeStatistics> sse_decode_list_grade_statistics(
     SseDeserializer deserializer,
   );
@@ -7135,6 +7149,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SectionTime> sse_decode_list_section_time(SseDeserializer deserializer);
+
+  @protected
+  List<SeededGradeBaseline> sse_decode_list_seeded_grade_baseline(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<SigninAttendanceRecord> sse_decode_list_signin_attendance_record(
@@ -8577,6 +8596,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SectionTime sse_decode_section_time(SseDeserializer deserializer);
+
+  @protected
+  SeededGradeBaseline sse_decode_seeded_grade_baseline(
+    SseDeserializer deserializer,
+  );
 
   @protected
   SigninActionResult sse_decode_signin_action_result(
@@ -12470,6 +12494,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_grade_score_notice(
+    List<GradeScoreNotice> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_grade_statistics(
     List<GradeStatistics> self,
     SseSerializer serializer,
@@ -12745,6 +12775,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_section_time(
     List<SectionTime> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_seeded_grade_baseline(
+    List<SeededGradeBaseline> self,
     SseSerializer serializer,
   );
 
@@ -14404,6 +14440,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_section_time(SectionTime self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_seeded_grade_baseline(
+    SeededGradeBaseline self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_signin_action_result(

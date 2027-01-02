@@ -5964,6 +5964,24 @@ class SectionTime {
           end == other.end;
 }
 
+class SeededGradeBaseline {
+  final GradeBaselineDegree degree;
+  final GradeScoreBaseline baseline;
+
+  const SeededGradeBaseline({required this.degree, required this.baseline});
+
+  @override
+  int get hashCode => degree.hashCode ^ baseline.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SeededGradeBaseline &&
+          runtimeType == other.runtimeType &&
+          degree == other.degree &&
+          baseline == other.baseline;
+}
+
 class SigninActionResult {
   final int code;
   final bool success;

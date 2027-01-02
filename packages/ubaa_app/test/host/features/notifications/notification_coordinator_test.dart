@@ -19,6 +19,7 @@ import 'package:ubaa_bindings/ubaa_bindings.dart'
         MeterKind,
         ReminderChannel,
         ReminderSource,
+        SeededGradeBaseline,
         ValueDomain;
 import 'package:ubaa_test_support/recovery.dart' as startup;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -1469,4 +1470,400 @@ void main() {
       contains(prevId),
     );
   });
+
+  testWidgets('Stage 8B 普通 SSO 后台授权前提、基线种子、onRevokeSso 剥离/撤销与重认证恢复', (
+    tester,
+  ) async {
+    final accounts = await startup.widgetAccounts(tester);
+    final owner = accounts.activeAccountId!;
+    final username = accounts.activeAccount!.username;
+    final gateway = _FakeNotificationGateway(
+      capabilities: const NotificationCapabilities(
+        supported: true,
+        permissionStatus: NotificationPermissionStatus.granted,
+        canScheduleLocal: true,
+        supportsAgentReminder: true,
+        supportsBackgroundPoll: true,
+      ),
+    );
+    final client = FakeBridgeSessionClient(accountId: owner)
+      ..cachedDormitoryMeters = [
+        const BridgeCachedDormitoryMeter(
+          source: 'shsd',
+          id: 40558,
+          kind: MeterKind.airConditioning,
+          address: '1公寓-312[空调]',
+          boundAtEpochMs: 1700000000000,
+        ),
+      ]
+      ..gradeScoreBaselines = const [
+        SeededGradeBaseline(
+          degree: GradeBaselineDegree.undergraduate,
+          baseline: GradeScoreBaseline(
+            termCode: '2026-2027-1',
+            termName: '2026秋',
+            scores: [
+              GradeScoreEntry(
+                key: 'course-1',
+                courseName: '编译原理',
+                courseCode: 'B3J061010',
+                score: '95',
+              ),
+            ],
+          ),
+        ),
+        SeededGradeBaseline(
+          degree: GradeBaselineDegree.graduate,
+          baseline: GradeScoreBaseline(
+            termCode: '2026-2027-1',
+            termName: '2026秋',
+            scores: [
+              GradeScoreEntry(
+                key: 'grad-course-1',
+                courseName: '高级操作系统',
+                courseCode: 'G061010',
+                score: '92',
+              ),
+            ],
+          ),
+        ),
+      ];
+
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: FakeBridgeAdapter(
+          openClientFactory: () => client,
+          accountClientFactory: (_, _) => client,
+        ),
+        localAccountStore: accounts,
+        notificationGateway: gateway,
+      ),
+    );
+    await accounts.settle(tester);
+    await tester.pumpAndSettle();
+
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    final access = shell.host.notificationAccess!;
+
+    // 裁定 5 前提：默认 ssoUpdatesEnabled=false 时，即使已保存 school_cred，sso 仍为 null。
+    await tester.runAsync(
+      () => access.updateSettings(
+        const NotificationSettings(
+          enabled: true,
+          dormitoryEnabled: true,
+          ssoUpdatesEnabled: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(gateway.syncedGrants, hasLength(1));
+    final withoutSso =
+        jsonDecode(gateway.syncedGrants.last.grantJson) as Map<String, Object?>;
+    expect(withoutSso['sso'], isNull);
+
+    // 显式开启 ssoUpdatesEnabled=true -> 写入精确 SsoPollGrant schema 与 seed_grade_baselines。
+    await tester.runAsync(
+      () => access.updateSettings(
+        access.state.value.settings.copyWith(ssoUpdatesEnabled: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(gateway.syncedGrants, hasLength(2));
+    final withSso =
+        jsonDecode(gateway.syncedGrants.last.grantJson) as Map<String, Object?>;
+    final sso = withSso['sso']! as Map<String, Object?>;
+    expect(sso['enabled'], isTrue);
+    expect(sso['username'], username);
+    expect(sso['password'], 'fixture-password');
+    expect(sso['grades_enabled'], isTrue);
+    expect(sso['coursework_enabled'], isTrue);
+    expect(sso['allow_ocr'], isTrue);
+    expect(sso['campus_preference'], 'auto');
+    expect(sso['seed_grade_baselines'], [
+      {
+        'degree': 'undergraduate',
+        'baseline': {
+          'term_code': '2026-2027-1',
+          'term_name': '2026秋',
+          'scores': [
+            {
+              'key': 'course-1',
+              'course_name': '编译原理',
+              'course_code': 'B3J061010',
+              'score': '95',
+            },
+          ],
+        },
+      },
+      {
+        'degree': 'graduate',
+        'baseline': {
+          'term_code': '2026-2027-1',
+          'term_name': '2026秋',
+          'scores': [
+            {
+              'key': 'grad-course-1',
+              'course_name': '高级操作系统',
+              'course_code': 'G061010',
+              'score': '92',
+            },
+          ],
+        },
+      },
+    ]);
+
+    // 触发 l0b_invalid_credentials -> 删除 school_cred 并经 onRevokeSso 立即剥离 sso（保留宿舍低电量）。
+    client.emitEvent(
+      const AuthNeedsInteractionEvent(reason: 'l0b_invalid_credentials'),
+    );
+    await tester.runAsync(
+      () => startup.pumpRecoveryUntil(
+        tester,
+        () => gateway.syncedGrants.length == 3,
+      ),
+    );
+    expect(await tester.runAsync(() => accounts.schoolPassword(owner)), isNull);
+    expect(access.state.value.ssoCredentialInvalidated, isTrue);
+    final strippedGrant =
+        jsonDecode(gateway.syncedGrants.last.grantJson) as Map<String, Object?>;
+    expect(strippedGrant['sso'], isNull);
+    expect(strippedGrant['dormitory'], isNotNull);
+
+    // 关闭宿舍低电量后仅保留 ssoUpdatesEnabled=true，无有效 school_cred -> 立即撤销整个后台授权。
+    final revokesBeforeOnlySso = gateway.revokedGrants.length;
+    await tester.runAsync(
+      () => access.updateSettings(
+        access.state.value.settings.copyWith(dormitoryEnabled: false),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(gateway.revokedGrants.length, greaterThan(revokesBeforeOnlySso));
+
+    // 单独开启 ssoUpdatesEnabled=true（无零 SSO 源）后触发 l0b_invalid_credentials -> 直接撤销整个后台授权。
+    final accounts2 = await startup.widgetAccounts(tester);
+    final owner2 = accounts2.activeAccountId!;
+    final gateway2 = _FakeNotificationGateway(
+      capabilities: const NotificationCapabilities(
+        supported: true,
+        permissionStatus: NotificationPermissionStatus.granted,
+        canScheduleLocal: true,
+        supportsAgentReminder: true,
+        supportsBackgroundPoll: true,
+      ),
+    );
+    final client2 = FakeBridgeSessionClient(accountId: owner2);
+    await tester.pumpWidget(
+      buildTestHost(
+        key: const ValueKey('sso-only-revoke-host'),
+        backend: FakeBridgeAdapter(
+          openClientFactory: () => client2,
+          accountClientFactory: (_, _) => client2,
+        ),
+        localAccountStore: accounts2,
+        notificationGateway: gateway2,
+      ),
+    );
+    await accounts2.settle(tester);
+    await tester.pumpAndSettle();
+    final shell2 = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    await tester.runAsync(
+      () => shell2.host.notificationAccess!.updateSettings(
+        const NotificationSettings(enabled: true, ssoUpdatesEnabled: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(gateway2.syncedGrants, hasLength(1));
+
+    final revokes2Before = gateway2.revokedGrants.length;
+    client2.emitEvent(
+      const AuthNeedsInteractionEvent(reason: 'l0b_invalid_credentials'),
+    );
+    await tester.runAsync(
+      () => startup.pumpRecoveryUntil(
+        tester,
+        () => gateway2.revokedGrants.length > revokes2Before,
+      ),
+    );
+    expect(gateway2.revokedGrants.length, greaterThan(revokes2Before));
+  });
+
+  testWidgets(
+    'Helium 8B P1-1 回归：相邻源读取临时失败不得阻止 l0b_invalid_credentials 剥离或撤销 sso',
+    (tester) async {
+      // 场景 A：mail 健康 + dormitory 临时读失败 -> 立即重写授权剥离 sso（保留 mail，置 dormitory=null），
+      // 且不缓存降级摘要，dormitory 恢复后自动补回（同时保持 sso=null）。
+      final accounts = await startup.widgetAccounts(tester);
+      final owner = accounts.activeAccountId!;
+      final gateway = _FakeNotificationGateway(
+        capabilities: const NotificationCapabilities(
+          supported: true,
+          permissionStatus: NotificationPermissionStatus.granted,
+          canScheduleLocal: true,
+          supportsAgentReminder: true,
+          supportsBackgroundPoll: true,
+        ),
+      );
+      final client = FakeBridgeSessionClient(accountId: owner)
+        ..cachedDormitoryMeters = [
+          const BridgeCachedDormitoryMeter(
+            source: 'shsd',
+            id: 40558,
+            kind: MeterKind.airConditioning,
+            address: '1公寓-312[空调]',
+            boundAtEpochMs: 1700000000000,
+          ),
+        ];
+
+      await tester.pumpWidget(
+        buildTestHost(
+          key: const ValueKey('revoke-sso-sibling-strip-host'),
+          backend: FakeBridgeAdapter(
+            openClientFactory: () => client,
+            accountClientFactory: (_, _) => client,
+          ),
+          localAccountStore: accounts,
+          notificationGateway: gateway,
+        ),
+      );
+      await accounts.settle(tester);
+      await tester.pumpAndSettle();
+
+      await tester.runAsync(
+        () => accounts.secrets.saveMail(
+          const MailCredential(
+            email: 'fixture@buaa.edu.cn',
+            password: 'synthetic-app-password',
+            aliases: ['alias@buaa.edu.cn'],
+          ),
+        ),
+      );
+      final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+      final access = shell.host.notificationAccess!;
+      await tester.runAsync(
+        () => access.updateSettings(
+          const NotificationSettings(
+            enabled: true,
+            mailEnabled: true,
+            dormitoryEnabled: true,
+            ssoUpdatesEnabled: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final initialGrant =
+          jsonDecode(gateway.syncedGrants.last.grantJson)
+              as Map<String, Object?>;
+      expect(initialGrant['sso'], isNotNull);
+      expect(initialGrant['mail'], isNotNull);
+      expect(initialGrant['dormitory'], isNotNull);
+
+      final syncsBeforeRevoke = gateway.syncedGrants.length;
+      client.cachedDormitoryMetersError = StateError('sqlite busy');
+      client.emitEvent(
+        const AuthNeedsInteractionEvent(reason: 'l0b_invalid_credentials'),
+      );
+      await tester.runAsync(
+        () => startup.pumpRecoveryUntil(
+          tester,
+          () => gateway.syncedGrants.length > syncsBeforeRevoke,
+        ),
+      );
+      final strippedGrant =
+          jsonDecode(gateway.syncedGrants.last.grantJson)
+              as Map<String, Object?>;
+      expect(strippedGrant['sso'], isNull);
+      expect(strippedGrant['mail'], isNotNull);
+      expect(strippedGrant['dormitory'], isNull);
+      expect(access.state.value.ssoCredentialInvalidated, isTrue);
+
+      // dormitory 恢复后再次触发同步 -> 补回 dormitory，同时保持 sso=null。
+      final syncsBeforeRecover = gateway.syncedGrants.length;
+      client.cachedDormitoryMetersError = null;
+      await tester.runAsync(
+        () => shell.host.store!.onResourceUpdated(
+          'dormitory',
+          mutationSeq: 2,
+          batchFinal: true,
+        ),
+      );
+      await tester.runAsync(
+        () => startup.pumpRecoveryUntil(
+          tester,
+          () => gateway.syncedGrants.length > syncsBeforeRecover,
+        ),
+      );
+      final recoveredGrant =
+          jsonDecode(gateway.syncedGrants.last.grantJson)
+              as Map<String, Object?>;
+      expect(recoveredGrant['sso'], isNull);
+      expect(recoveredGrant['mail'], isNotNull);
+      expect(recoveredGrant['dormitory'], isNotNull);
+
+      // 场景 B：无健康零 SSO 源（仅 dormitory + sso），且 dormitory 读取临时失败 -> 立即撤销整个后台授权。
+      final accounts2 = await startup.widgetAccounts(tester);
+      final owner2 = accounts2.activeAccountId!;
+      final gateway2 = _FakeNotificationGateway(
+        capabilities: const NotificationCapabilities(
+          supported: true,
+          permissionStatus: NotificationPermissionStatus.granted,
+          canScheduleLocal: true,
+          supportsAgentReminder: true,
+          supportsBackgroundPoll: true,
+        ),
+      );
+      final client2 = FakeBridgeSessionClient(accountId: owner2)
+        ..cachedDormitoryMeters = [
+          const BridgeCachedDormitoryMeter(
+            source: 'shsd',
+            id: 40558,
+            kind: MeterKind.airConditioning,
+            address: '1公寓-312[空调]',
+            boundAtEpochMs: 1700000000000,
+          ),
+        ];
+
+      await tester.pumpWidget(
+        buildTestHost(
+          key: const ValueKey('revoke-sso-sibling-full-revoke-host'),
+          backend: FakeBridgeAdapter(
+            openClientFactory: () => client2,
+            accountClientFactory: (_, _) => client2,
+          ),
+          localAccountStore: accounts2,
+          notificationGateway: gateway2,
+        ),
+      );
+      await accounts2.settle(tester);
+      await tester.pumpAndSettle();
+
+      final shell2 = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+      await tester.runAsync(
+        () => shell2.host.notificationAccess!.updateSettings(
+          const NotificationSettings(
+            enabled: true,
+            dormitoryEnabled: true,
+            ssoUpdatesEnabled: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final seededGrant =
+          jsonDecode(gateway2.syncedGrants.last.grantJson)
+              as Map<String, Object?>;
+      expect(seededGrant['sso'], isNotNull);
+
+      final revokesBefore = gateway2.revokedGrants.length;
+      client2.cachedDormitoryMetersError = StateError('sqlite busy');
+      client2.emitEvent(
+        const AuthNeedsInteractionEvent(reason: 'l0b_invalid_credentials'),
+      );
+      await tester.runAsync(
+        () => startup.pumpRecoveryUntil(
+          tester,
+          () => gateway2.revokedGrants.length > revokesBefore,
+        ),
+      );
+      expect(gateway2.revokedGrants.length, greaterThan(revokesBefore));
+    },
+  );
 }

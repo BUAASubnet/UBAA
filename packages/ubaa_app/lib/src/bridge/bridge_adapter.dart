@@ -301,6 +301,12 @@ abstract interface class BridgeSessionClient {
     required GradeScoreBaseline baseline,
     required GradeBaselineDegree degree,
   });
+  Future<List<SeededGradeBaseline>> listGradeScoreBaselines();
+  Future<List<GradeScoreNotice>> consumeBackgroundGradeEvents({
+    required String configDir,
+    required String accountId,
+    required List<int> notificationsDbKey,
+  });
   Future<List<BridgeLocalReminderItem>> projectLocalReminders({
     required BridgeAgendaStore agenda,
     required BridgeAgendaQuery query,

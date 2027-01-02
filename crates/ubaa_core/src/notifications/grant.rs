@@ -73,6 +73,12 @@ pub fn parse_grant_sha256_hex(value: &str) -> crate::cache::CacheResult<Option<[
     Ok(Some(digest))
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct SeededGradeBaseline {
+    pub degree: crate::cache::GradeBaselineDegree,
+    pub baseline: crate::cache::GradeScoreBaseline,
+}
+
 #[derive(Deserialize, Serialize)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct SsoPollGrant {
@@ -82,6 +88,9 @@ pub struct SsoPollGrant {
     pub grades_enabled: bool,
     pub coursework_enabled: bool,
     pub allow_ocr: bool,
+    pub campus_preference: Option<crate::domain::CampusPreference>,
+    #[serde(default)]
+    pub seed_grade_baselines: Vec<SeededGradeBaseline>,
 }
 
 mod key {

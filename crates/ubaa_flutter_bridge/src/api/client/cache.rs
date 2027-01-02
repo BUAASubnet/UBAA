@@ -6,7 +6,7 @@ use super::client::{
 };
 use crate::api::mirrors::{
     ConnectionMode, ErrorKind, GradeBaselineDegree, GradeComparison, GradeData, GradeOverview,
-    GradeScoreBaseline, InitializationFailure,
+    GradeScoreBaseline, GradeScoreNotice, InitializationFailure, SeededGradeBaseline,
 };
 use std::path::PathBuf;
 use std::sync::{Arc, atomic::Ordering};
@@ -355,6 +355,56 @@ impl BridgeClient {
         .await
     }
 
+    /// 读取当前账号的成绩基线，供前台同步通知授权。
+    /// # Errors
+    /// 账号未绑定、已退出或存储不可用。
+    pub async fn list_grade_score_baselines(
+        &self,
+    ) -> Result<Vec<SeededGradeBaseline>, BridgeError> {
+        let cache = self
+            .local_cache()?
+            .ok_or_else(|| cache_error(core::CacheError::Inactive))?;
+        local_task(move || {
+            cache
+                .user_db()
+                .and_then(|user| user.list_grade_baselines())
+                .map_err(cache_error)
+        })
+        .await
+    }
+
+    /// 合并当前账号的后台成绩事件，返回尚未向应用内交付的变化。
+    /// # Errors
+    /// 目录或账号不匹配、密钥无效或存储不可用。
+    pub async fn consume_background_grade_events(
+        &self,
+        config_dir: String,
+        account_id: String,
+        notifications_db_key: Vec<u8>,
+    ) -> Result<Vec<GradeScoreNotice>, BridgeError> {
+        let key = decode_account_key(notifications_db_key).map_err(cache_error)?;
+        let id = AccountId::parse(&account_id)
+            .map_err(|_| cache_error(core::CacheError::InvalidInput))?;
+        let root = PathBuf::from(config_dir);
+        if root != self.config_dir {
+            return Err(cache_error(core::CacheError::Superseded));
+        }
+        let cache = self
+            .local_cache()?
+            .ok_or_else(|| cache_error(core::CacheError::Inactive))?;
+        local_task(move || {
+            let user = cache.user_db().map_err(cache_error)?;
+            ubaa_core::notifications::consume_background_grade_events(
+                &root,
+                &id,
+                key.as_bytes(),
+                &user,
+            )
+            .map_err(cache_error)
+        })
+        .await
+    }
+
     /// 读取当前账号指定学期的成绩变化基线。
     ///
     /// # Errors
@@ -663,7 +713,7 @@ mod tests {
         let raw_key = [0x11u8; 32];
         let (client, _) = BridgeClient::open_account(
             root.to_string_lossy().into_owned(),
-            account,
+            account.clone(),
             "synthetic".into(),
             raw_key.to_vec(),
         )
@@ -714,6 +764,30 @@ mod tests {
         assert_eq!(notice.changes[0].course_name, "高等数学");
         assert_eq!(notice.changes[0].old_score.as_deref(), Some("89"));
         assert_eq!(notice.changes[0].new_score.as_deref(), Some("95"));
+        assert_eq!(
+            client.list_grade_score_baselines().await.unwrap(),
+            [SeededGradeBaseline {
+                degree: GradeBaselineDegree::Undergraduate,
+                baseline: make("95")
+            }]
+        );
+        let directory = root.to_string_lossy().into_owned();
+        let events = client
+            .consume_background_grade_events(directory.clone(), account.clone(), vec![7; 32])
+            .await
+            .unwrap();
+        assert_eq!(events, Vec::<GradeScoreNotice>::new());
+        for (id, key) in [
+            (account, vec![7; 31]),
+            ("abcde0123456789abcdef0123456789a".into(), vec![7; 32]),
+        ] {
+            assert!(
+                client
+                    .consume_background_grade_events(directory.clone(), id, key)
+                    .await
+                    .is_err()
+            );
+        }
         client.dispose().await.unwrap();
     }
 

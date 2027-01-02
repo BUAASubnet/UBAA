@@ -417,15 +417,30 @@ class _NotificationsBody extends StatelessWidget {
                   ),
                 ),
               const Divider(height: 1, indent: 16),
-              const SwitchListTile(
-                key: ValueKey('notifications-sso-updates-switch'),
-                secondary: Icon(Icons.grade_outlined),
-                title: Text('新出成绩与作业动态'),
+              SwitchListTile(
+                key: const ValueKey('notifications-sso-updates-switch'),
+                secondary: const Icon(Icons.grade_outlined),
+                title: const Text('新出成绩与作业动态'),
                 subtitle: Text(
-                  '即将支持 · 默认关闭。后续版本开启后将使用本机已保存的学校账号凭据，在后台以普通 SSO 静默刷新成绩与 SPOC/希冀作业动态',
+                  !caps.supportsBackgroundPoll
+                      ? '即将支持 · 默认关闭。开启后将使用本机已保存的学校账号凭据，以普通 SSO 在后台静默刷新成绩与 SPOC/希冀作业动态'
+                      : settings.ssoUpdatesEnabled &&
+                            state.ssoCredentialInvalidated
+                      ? defaultTargetPlatform.name == 'ohos'
+                            ? '凭据已失效，重新登录后恢复。默认关闭。开启后将使用本机已保存的学校账号凭据，以普通 SSO 在后台静默刷新成绩与 SPOC/希冀作业动态；鸿蒙后台不启用验证码识别，遇验证码时将暂停直至回到前台登录'
+                            : '凭据已失效，重新登录后恢复。默认关闭。开启后将使用本机已保存的学校账号凭据，以普通 SSO 在后台静默刷新成绩与 SPOC/希冀作业动态'
+                      : defaultTargetPlatform.name == 'ohos'
+                      ? '默认关闭。开启后将使用本机已保存的学校账号凭据，以普通 SSO 在后台静默刷新成绩与 SPOC/希冀作业动态；鸿蒙后台不启用验证码识别，遇验证码时将暂停直至回到前台登录'
+                      : '默认关闭。开启后将使用本机已保存的学校账号凭据，以普通 SSO 在后台静默刷新成绩与 SPOC/希冀作业动态',
                 ),
-                value: false,
-                onChanged: null,
+                value: settings.ssoUpdatesEnabled,
+                onChanged: _backgroundControlsEnabled
+                    ? (value) => unawaited(
+                        access.updateSettings(
+                          settings.copyWith(ssoUpdatesEnabled: value),
+                        ),
+                      )
+                    : null,
               ),
             ],
           ),

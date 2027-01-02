@@ -1,15 +1,20 @@
 //! 仅使用平台授权包与账号独立通知库的后台轮询。
 mod delivery;
 mod grant;
+mod sso;
 mod store;
 #[cfg(test)]
 mod tests;
 
 pub use delivery::{Delivery, PollResult};
 pub use grant::{
-    DormitoryPollGrant, MailPollGrant, NotificationGrant, SsoPollGrant, parse_grant_sha256_hex,
+    DormitoryPollGrant, MailPollGrant, NotificationGrant, SeededGradeBaseline, SsoPollGrant,
+    parse_grant_sha256_hex,
 };
-pub use store::{MAX_GRANT_BYTES, ack_deliveries, revoke_notification_storage};
+pub(crate) use sso::GradeEvent;
+pub use store::{
+    MAX_GRANT_BYTES, ack_deliveries, consume_background_grade_events, revoke_notification_storage,
+};
 
 use crate::{
     account::AccountPaths,
@@ -63,6 +68,12 @@ impl MeterState {
 
 #[async_trait::async_trait]
 trait Sources: Sync {
+    async fn sso(
+        &self,
+        options: ClientOptions,
+        grant: &SsoPollGrant,
+        observed: &mut sso::Observation,
+    ) -> crate::error::Result<()>;
     async fn mail(
         &self,
         grant: &MailPollGrant,
@@ -74,6 +85,15 @@ trait Sources: Sync {
 struct Network;
 #[async_trait::async_trait]
 impl Sources for Network {
+    async fn sso(
+        &self,
+        options: ClientOptions,
+        grant: &SsoPollGrant,
+        observed: &mut sso::Observation,
+    ) -> crate::error::Result<()> {
+        let client = UbaaClient::open_with_options(options)?;
+        sso::observe(&client, grant, observed).await
+    }
     async fn mail(
         &self,
         g: &MailPollGrant,
@@ -274,7 +294,7 @@ impl<'a> BackgroundPollRunner<'a> {
         Self { root }
     }
 
-    /// 在共享网络预算内独立读取邮箱和公开电表。当前阶段不启用 SSO 或 OCR。
+    /// 在共享网络预算内独立读取邮箱、公开电表和授权的普通 SSO 来源。
     /// # Errors
     /// 本地存储、授权格式或更新门控不可用。
     pub async fn run_poll(
@@ -283,13 +303,14 @@ impl<'a> BackgroundPollRunner<'a> {
         expected_sealed_sha256: Option<[u8; 32]>,
         now_ms: i64,
         budget_ms: u64,
-        _allow_ocr: bool,
+        allow_ocr: bool,
     ) -> CacheResult<PollResult> {
         self.poll_with(
             grant,
             expected_sealed_sha256,
             now_ms,
             Duration::from_millis(budget_ms),
+            allow_ocr,
             &Network,
         )
         .await
@@ -301,6 +322,7 @@ impl<'a> BackgroundPollRunner<'a> {
         expected_sealed_sha256: Option<[u8; 32]>,
         now: i64,
         budget: Duration,
+        allow_ocr: bool,
         sources: &dyn Sources,
     ) -> CacheResult<PollResult> {
         let deadline = tokio::time::Instant::now()
@@ -309,7 +331,7 @@ impl<'a> BackgroundPollRunner<'a> {
         let store = Store::new(self.root, g, expected_sealed_sha256)?;
         let quiet = quiet_hours(g, now)?;
         let gate = UpdateGate::open(self.root).map_err(|_| CacheError::Unavailable)?;
-        if let Some(gate) = gate
+        if let Some(gate) = &gate
             && gate
                 .background_active()
                 .map_err(|_| CacheError::Unavailable)?
@@ -322,7 +344,16 @@ impl<'a> BackgroundPollRunner<'a> {
         let result = async {
             let snapshot = store.snapshot()?;
             let mut next = snapshot.state.clone();
-            let (mut alerts, meter) = tokio::join!(
+            let (sso, mut alerts, meter) = tokio::join!(
+                Box::pin(sso::poll(
+                    sources,
+                    g,
+                    &mut next.sso,
+                    gate,
+                    allow_ocr,
+                    now,
+                    deadline
+                )),
                 poll_mail(sources, g.mail.as_ref(), &mut next.mail, deadline),
                 poll_meter(
                     sources,
@@ -333,7 +364,9 @@ impl<'a> BackgroundPollRunner<'a> {
                 )
             );
             alerts.extend(meter);
-            store.commit(snapshot, &next, alerts, now, quiet)
+            let (updates, events) = sso?;
+            alerts.extend(updates);
+            store.commit(snapshot, &next, alerts, events, now, quiet)
         }
         .await;
         match result {

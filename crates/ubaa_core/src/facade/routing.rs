@@ -170,6 +170,14 @@ impl UbaaClient {
                 *auth_recovered |= matches!(outcome, ReauthOutcome::Refreshed { .. });
                 attempt().await
             }
+            // 后台依赖重认证的具体拒绝原因决定跳过本轮或暂停登录。
+            Err(error)
+                if state.runtime_mode == super::RuntimeMode::BackgroundIsolated
+                    && (error.is_captcha_required()
+                        || error.auth_diagnostic().is_some_and(|d| d.reason.is_some())) =>
+            {
+                (Err(error), reauth_obs)
+            }
             Err(error) if error.permits_primary_reauth() => {
                 (Err(first_error.with_primary_reauth_exhausted()), obs)
             }

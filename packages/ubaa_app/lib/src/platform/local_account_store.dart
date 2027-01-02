@@ -214,6 +214,7 @@ class LocalAccountStore {
     notifySecretChanged = null;
     onValueChanged = null;
     onMailSecretChanged = null;
+    onRevokeSso = null;
   }
 
   Future<void> recordSecret(String key, bool present) async {

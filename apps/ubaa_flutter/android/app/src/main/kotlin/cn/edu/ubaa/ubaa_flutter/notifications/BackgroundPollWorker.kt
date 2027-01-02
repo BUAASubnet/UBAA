@@ -43,7 +43,7 @@ class BackgroundPollWorker(
                 expectedGrantSha256Hex = grantRead.sealedSha256Hex,
                 nowMs = System.currentTimeMillis(),
                 budgetMs = POLL_BUDGET_MS,
-                allowOcr = false,
+                allowOcr = true,
                 ensureTls = { BridgeRuntime.ensureTls(applicationContext) },
                 runPoll = { dir, bytes, sha256, now, budget, ocr ->
                     BridgeRuntime.runBackgroundPoll(dir, bytes, sha256, now, budget, ocr)
@@ -111,7 +111,7 @@ class BackgroundPollWorker(
             expectedGrantSha256Hex: String?,
             nowMs: Long,
             budgetMs: Long = POLL_BUDGET_MS,
-            allowOcr: Boolean = false,
+            allowOcr: Boolean = true,
             ensureTls: () -> Unit,
             runPoll: (String, ByteArray, String?, Long, Long, Boolean) -> String?,
             present: (JSONObject) -> Boolean,

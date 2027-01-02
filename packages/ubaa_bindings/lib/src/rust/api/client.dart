@@ -449,6 +449,15 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required GradeData data,
   });
 
+  /// 合并当前账号的后台成绩事件，返回尚未向应用内交付的变化。
+  /// # Errors
+  /// 目录或账号不匹配、密钥无效或存储不可用。
+  Future<List<GradeScoreNotice>> consumeBackgroundGradeEvents({
+    required String configDir,
+    required String accountId,
+    required List<int> notificationsDbKey,
+  });
+
   /// 明确进入已就绪路线；Core 原子保存所需策略，保留真实认证槽位。
   ///
   /// # Errors
@@ -666,6 +675,11 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<(LibraryLoans, BridgeReadMeta)?> libraryLoans({
     required BridgeReadMode mode,
   });
+
+  /// 读取当前账号的成绩基线，供前台同步通知授权。
+  /// # Errors
+  /// 账号未绑定、已退出或存储不可用。
+  Future<List<SeededGradeBaseline>> listGradeScoreBaselines();
 
   /// 在普通登录状态中完成所需路线的有限自动认证，仅返回最终结果。
   ///

@@ -13,7 +13,7 @@ description: UBAA 安装运行、登录与网络、校园邮箱、CLI/MCP 与“
 | Windows 提示“Windows 已保护你的电脑” | Windows 安装包暂未进行代码签名 | 在 SmartScreen 弹窗点“更多信息”，确认来源为官方下载后点“仍要运行” |
 | macOS 首次打开有系统提示 | macOS 安装包已签名并公证 | 将 UBAA 拖入“应用程序”后再打开，按系统提示确认即可 |
 | Linux 启动报错缺少共享库 | 系统未安装运行所需的图形或播放依赖 | Ubuntu 24.04 运行 `sudo apt install libmpv2 libepoxy0` |
-| Linux 无法“记住密码” | 缺少可用的系统密钥环 | 安装并解锁 Secret Service（如 GNOME 钥匙环）；不可用时改为每次手动登录 |
+| Linux 无法持久化保存账号凭据 | 缺少可用的系统密钥环 | 安装并解锁 Secret Service（如 GNOME 钥匙环）；不可用时应用将降级为纯内存临时模式 |
 | Android 应用内更新或安装失败 | 未授予安装未知来源应用权限 | 在系统设置中允许 UBAA“安装未知来源应用”，然后重新触发安装 |
 | 提示“手机存储空间不足，本次内容未能保存” | 设备剩余空间不足，当前显示内容不受影响 | 清理设备空间，或在 `设置 → 数据与隐私 → 本机缓存` 中[清理缓存](/tech/configuration#数据与隐私) |
 

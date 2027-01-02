@@ -73,6 +73,10 @@ grep -Fx -- "diagnostic-arg=diagnostics=$diagnostics_path" "$test_root/diagnosti
 
 for route in direct webvpn; do
   output=$(UBAA_CORE_LIVE_SCRIPT="$test_root/scripts/fake-core-live.sh" \
+    "$test_root/scripts/live/verify.sh" route="$route" feature=sso_coexistence 2>"$test_root/sso.err")
+  [[ $output == *"route=$route feature=sso_coexistence"* && $output == *'stdin_lines=2'* ]]
+  if grep -Eq 'test-password|test-user' "$test_root/sso.err"; then exit 1; fi
+  output=$(UBAA_CORE_LIVE_SCRIPT="$test_root/scripts/fake-core-live.sh" \
     "$test_root/scripts/live/verify.sh" route="$route" feature=spoc_classroom 2>"$test_root/spoc-classroom.err")
   [[ $output == *"route=$route feature=spoc_classroom"* && $output == *'stdin_lines=2'* ]]
 done

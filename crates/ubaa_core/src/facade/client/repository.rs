@@ -361,6 +361,15 @@ impl UbaaClient {
         self.finish_routed(resolution, outcome)
     }
 
+    pub(crate) async fn scan_judge_list_only(&self) -> RoutedResult<JudgeScanOutcome> {
+        let target = Operation::Feature(crate::domain::ReadonlyFeature::Judge);
+        let resolution = self.resolve_operation(target).await?;
+        self.read_routed(resolution, |mut rt| async move {
+            crate::repository::scanners::judge::run_judge_list_only(&mut rt, &self.auth_tree).await
+        })
+        .await
+    }
+
     /// 启动自驱希冀（Judge）扫描（跨课程 L2 串行 + 课内 `buffer_unordered(4)` 无 3xx 自动跳转）。
     ///
     /// # Errors

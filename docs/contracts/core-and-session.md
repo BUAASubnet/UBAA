@@ -108,6 +108,9 @@ Core 通过 [Repository](../../crates/ubaa_core/src/repository/) 统一读取持
     user.sqlite
     ai.sqlite
     agenda_sync/
+    notification-grant.enc
+    .notification-grant.lock
+    notifications.sqlite
 ```
 
 [安装级应用服务库](../../crates/ubaa_core/src/app_service/sqlite.rs)以 WAL 模式读写，独立于各账号。核验最低支持版本时，`UpdateGate::open` 经 `open_gate_read_only` 只读打开已有库，缺库返回 `None`，不建库、不迁移。`agenda_sync/` 仅用于日程同步临时文件。
@@ -119,7 +122,16 @@ Core 通过 [Repository](../../crates/ubaa_core/src/repository/) 统一读取持
 - [UserDb](../../crates/ubaa_core/src/sync/store/) 管理 `user.sqlite`。`account_meta` 记录邮箱绑定代次等账号元数据，`agenda_*` 保存日程与日程同步状态，`sync_*` 保存设备身份、同步开关、域状态、游标和待确认操作。
 - `account_values` 按域和键保存配置及版本。`PrivatePreferences` 的值使用 `UserPrivate` 域加密，AAD 绑定账号、域和键。`SecretsVault` 只记材料是否存在。普通偏好和本机日程以明文存储。`grade_baselines` 使用同一私有域按账号、表名、培养层次和学期认证正文，在同一事务中读取旧基线并写入新基线。
 - [助手历史库](../../crates/ubaa_ai/src/history.rs)对 `ai.sqlite` 中的会话标题、问答、回合本地元数据和个人记忆等列使用 `Ai` 域加密，AAD 绑定账号、列名和记录 ID。`vault_id` 隔离不同同步保险库的历史分块。清除账号目录前，`History::close_account` 撤销已有句柄及其副本的访问权并释放连接。
-- 普通清缓存只淘汰可再取得的内容。普通退出保留账号映射、主密钥、日程、导入课表、成绩基线和希冀课程关联设置。显式清除账号数据时，`clear_account_data` 只删除指定账号目录。
+- 普通清缓存只淘汰可再取得的内容。普通退出保留账号映射、主密钥、日程、导入课表、成绩基线和希冀课程关联设置，同时立即吊销并清理 `notification-grant.enc` 与 `notifications.sqlite`。显式清除账号数据时，`clear_account_data` 只删除指定账号目录。
+
+### 后台通知轮询
+
+[BackgroundPollRunner](../../crates/ubaa_core/src/notifications/mod.rs) 在独立无头轮询中仅消费平台硬件密钥解封后的 `NotificationGrant` 内存字节，绝不打开前台 `user.sqlite`、`session.enc` 或 `flutter_secure_storage`：
+
+- **跨进程锁与授权校验**：短临界区文件锁 `.notification-grant.lock` 仅包裹授权校验与本地提交（网络请求期间绝不持锁），校验 `grant_generation` 单调性与磁盘 `notification-grant.enc` 的 SHA-256 摘要，并受安装级只读 `UpdateGate` 约束（强制更新生效时返回 `blocked_update_required`）。
+- **隔离加密通知库**：`accounts/<id>/notifications.sqlite`（WAL、`busy_timeout=3000`、`secure_delete=1`）使用授权包携带的 32 字节专用密钥经 HKDF `Notifications` 域派生的 `AccountCipher` 加密所有轮询水位、待投递队列与待消费前台事件，单事务提交水位与投递记录；宿主展示成功后调用 `ack_deliveries` 确认，防重不漏。夜间免打扰仅延迟后台推送并在时段结束后折叠补发，绝不静音本地定时提醒。
+- **零 SSO 与普通 SSO 来源**：校园邮箱（直连 IMAP 明确上界增量查询，本机别名免打扰，`AUTHENTICATIONFAILED` 立即熔断）与宿舍低电量（独立公开电表读取，失败绝不当 0 度，30 天绑定过期暂停）不触发 SSO；普通 SSO 来源（`SsoPollGrant`，默认关闭）仅在持有有效学校凭据且用户显式开启时启用，以 `BackgroundIsolated` 跳过 i 北航检查成绩与 SPOC/希冀新作业（仅在扫描完整时推进基线），遇认证拒绝启动 24 小时熔断器。
+- **前台成绩合并与撤销**：后台发现的新成绩写入 `pending_foreground_events`，前台经 `consume_background_grade_events` 一次性合并入 `user.sqlite::grade_baselines` 并返回未读 `GradeScoreNotice`；关闭、退登、切号或清除账号时经 `revoke_notification_storage` 加锁删除 `notification-grant.enc` 及 `notifications.sqlite`（含 `-wal`/`-shm`）。
 
 ### 不变量
 

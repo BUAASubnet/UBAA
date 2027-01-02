@@ -5,10 +5,10 @@ import 'dart:math' as math;
 import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart'
-    show Listenable, ValueListenable, ValueNotifier;
+    show Listenable, ValueListenable, ValueNotifier, defaultTargetPlatform;
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show BridgeCachedDormitoryMeter, MeterKind;
+    show BridgeCachedDormitoryMeter, MeterKind, SeededGradeBaseline;
 
 typedef _GrantBuildResult = ({Map<String, Object?>? grant, bool readFailed});
 
@@ -74,6 +74,7 @@ final class NotificationCoordinator {
         settings: initialSettings,
         supportedOnPlatform: _gateway != null,
         ephemeralDisabled: _ephemeral,
+        ssoCredentialInvalidated: !_ephemeral && !_auth.autoLoginAllowed,
         ygdkVisible: ygdkVisible,
         ygdkReminder: ygdkReminder.value.owner == _auth.account.id
             ? ygdkReminder.value.settings
@@ -86,6 +87,7 @@ final class NotificationCoordinator {
       _sources.addListener(_onDataChanged);
       _backgroundSources.addListener(_onBackgroundSourceChanged);
       _auth.accounts.onMailSecretChanged = _onBackgroundSourceChanged;
+      _auth.accounts.onRevokeSso = _handleRevokeSso;
     }
     unawaited(_initialize());
   }
@@ -125,6 +127,8 @@ final class NotificationCoordinator {
   Completer<void>? _bgWaiter;
   bool _backgroundGrantActive = false;
   bool _backgroundGrantReconciled = false;
+  bool _backgroundGrantMayContainSso = false;
+  bool _pendingSsoRevoke = false;
   String? _lastBackgroundGrantSignature;
   bool _disposed = false;
   int _syncToken = 0;
@@ -176,6 +180,9 @@ final class NotificationCoordinator {
         _onBackgroundSourceChanged,
       )) {
         _auth.accounts.onMailSecretChanged = null;
+      }
+      if (identical(_auth.accounts.onRevokeSso, _handleRevokeSso)) {
+        _auth.accounts.onRevokeSso = null;
       }
     }
     _calendarReminderPolicy.dispose();
@@ -305,6 +312,16 @@ final class NotificationCoordinator {
     _scheduleResync();
   }
 
+  void _syncSsoCredentialInvalidated({bool forceInvalidated = false}) {
+    final invalidated =
+        forceInvalidated || (!_ephemeral && !_auth.autoLoginAllowed);
+    if (_state.value.ssoCredentialInvalidated != invalidated) {
+      _updateState(
+        _state.value.copyWith(ssoCredentialInvalidated: invalidated),
+      );
+    }
+  }
+
   void _onBackgroundSourceChanged() {
     if (!_active ||
         !_initialized ||
@@ -312,6 +329,11 @@ final class NotificationCoordinator {
         _gateway == null ||
         !_state.value.capabilities.supportsBackgroundPoll) {
       return;
+    }
+    if (_auth.autoLoginAllowed && !_pendingSsoRevoke) {
+      _syncSsoCredentialInvalidated();
+    } else if (!_auth.autoLoginAllowed) {
+      _syncSsoCredentialInvalidated();
     }
     if (!_state.value.settings.enabled) {
       if (_backgroundGrantActive || !_backgroundGrantReconciled) {
@@ -477,7 +499,10 @@ final class NotificationCoordinator {
     _updateState(_state.value.copyWith(settings: next, clearError: true));
     if (next.enabled) {
       await _syncBackgroundGrant(
-        forceRevoke: !next.mailEnabled && !next.dormitoryEnabled,
+        forceRevoke:
+            !next.mailEnabled &&
+            !next.dormitoryEnabled &&
+            !next.ssoUpdatesEnabled,
       );
       await resync();
     } else if (_gateway case final gateway?) {
@@ -680,7 +705,18 @@ final class NotificationCoordinator {
     }
   }
 
-  /// 同步或撤销原生后台轮询授权包（Stage 6A/6B `NotificationGrant` 契约，SSO 阶段 8 启用）。
+  /// 当 `l0b_invalid_credentials` 清除 `school_cred.<id>` 时，立即从后台授权包剥离 SSO 凭据或撤销授权。
+  Future<void> _handleRevokeSso(String accountId) async {
+    if (!_active || _ephemeral || accountId != _auth.account.id) return;
+    _pendingSsoRevoke = true;
+    _syncSsoCredentialInvalidated(forceInvalidated: true);
+    if (!_initialized || !_state.value.capabilities.supportsBackgroundPoll) {
+      return;
+    }
+    await _syncBackgroundGrant(forceRevoke: true);
+  }
+
+  /// 同步或撤销原生后台轮询授权包（`NotificationGrant` 契约，含零 SSO 源与显式开启的普通 SSO 源）。
   Future<void> _syncBackgroundGrant({
     bool forceRevoke = false,
     bool clearForeignActive = false,
@@ -750,9 +786,15 @@ final class NotificationCoordinator {
   }) async {
     final settings = _state.value.settings;
     final wantsBackground =
-        settings.enabled && (settings.mailEnabled || settings.dormitoryEnabled);
+        settings.enabled &&
+        (settings.mailEnabled ||
+            settings.dormitoryEnabled ||
+            settings.ssoUpdatesEnabled);
     final shouldRevoke =
-        _backgroundGrantActive || forceRevoke || !_backgroundGrantReconciled;
+        _backgroundGrantActive ||
+        forceRevoke ||
+        _pendingSsoRevoke ||
+        !_backgroundGrantReconciled;
     if (!wantsBackground) {
       if (shouldRevoke) {
         await _revokeBackgroundGrant(
@@ -779,17 +821,45 @@ final class NotificationCoordinator {
         _bgRequestSeq != batchSeq) {
       return;
     }
-
-    // 安全存储或缓存临时读取失败时，保留既有后台授权与通知库，绝不误执行完整撤销。
-    if (mailResult.readFailed || dormitoryResult.readFailed) {
-      _lastBackgroundGrantSignature = null;
+    final ssoResult = settings.ssoUpdatesEnabled
+        ? await _buildSsoPollGrant()
+        : (grant: null, readFailed: false);
+    if (!_active ||
+        _state.value.settings != settings ||
+        _bgRequestSeq != batchSeq) {
       return;
     }
 
-    final mailGrant = mailResult.grant;
-    final dormitoryGrant = dormitoryResult.grant;
-    if (mailGrant == null && dormitoryGrant == null) {
-      if (shouldRevoke) {
+    final hasReadFailure =
+        mailResult.readFailed ||
+        dormitoryResult.readFailed ||
+        ssoResult.readFailed;
+    final mayHaveSsoOnDisk =
+        _pendingSsoRevoke ||
+        _backgroundGrantMayContainSso ||
+        !_backgroundGrantReconciled;
+    final mustStripSso =
+        (_pendingSsoRevoke || !_auth.autoLoginAllowed) && mayHaveSsoOnDisk;
+
+    // 非 SSO 吊销场景下，安全存储或缓存临时读取失败时保留既有后台授权与通知库，绝不误执行完整撤销。
+    // 显式 SSO 凭据吊销或 `!autoLoginAllowed` 时绝不允许因相邻源临时失败而保留已失效的 `sso` 授权。
+    if (hasReadFailure && !mustStripSso) {
+      _lastBackgroundGrantSignature = null;
+      return;
+    }
+    if (hasReadFailure || mustStripSso) {
+      _lastBackgroundGrantSignature = null;
+    }
+
+    final mailGrant = mailResult.readFailed ? null : mailResult.grant;
+    final dormitoryGrant = dormitoryResult.readFailed
+        ? null
+        : dormitoryResult.grant;
+    final ssoGrant = (mustStripSso || ssoResult.readFailed)
+        ? null
+        : ssoResult.grant;
+    if (mailGrant == null && dormitoryGrant == null && ssoGrant == null) {
+      if (shouldRevoke || mustStripSso) {
         await _revokeBackgroundGrant(
           gateway,
           clearForeignActive: clearForeignActive,
@@ -817,13 +887,16 @@ final class NotificationCoordinator {
       'dnd_end_minutes': settings.dndEndMinutes,
       'mail': mailGrant,
       'dormitory': dormitoryGrant,
-      'sso': null,
+      'sso': ssoGrant,
     };
     // 仅在内存中保存 SHA-256 去重摘要，避免长期保留明文密码与数据库密钥副本。
     final signature = sha256
         .convert(utf8.encode(jsonEncode(canonical)))
         .toString();
-    if (_backgroundGrantActive && _lastBackgroundGrantSignature == signature) {
+    if (!hasReadFailure &&
+        !_pendingSsoRevoke &&
+        _backgroundGrantActive &&
+        _lastBackgroundGrantSignature == signature) {
       return;
     }
 
@@ -846,7 +919,7 @@ final class NotificationCoordinator {
       'dnd_end_minutes': settings.dndEndMinutes,
       'mail': mailGrant,
       'dormitory': dormitoryGrant,
-      'sso': null,
+      'sso': ssoGrant,
     };
     final scheduled = await gateway.syncBackgroundGrant(
       accountId: _auth.account.id,
@@ -858,8 +931,13 @@ final class NotificationCoordinator {
     if (!_active) return;
     _backgroundGrantActive = true;
     _backgroundGrantReconciled = true;
-    // 原生任务调度未成功时不缓存去重摘要，以便下次恢复前台自动补齐调度。
-    _lastBackgroundGrantSignature = scheduled ? signature : null;
+    _backgroundGrantMayContainSso = ssoGrant != null;
+    _pendingSsoRevoke = false;
+    _syncSsoCredentialInvalidated();
+    // 原生任务调度未成功或本次因相邻源临时失败降级剥离 SSO 时不缓存去重摘要，以便下次恢复前台自动补齐。
+    _lastBackgroundGrantSignature = (scheduled && !hasReadFailure)
+        ? signature
+        : null;
   }
 
   Future<void> _revokeBackgroundGrant(
@@ -871,6 +949,9 @@ final class NotificationCoordinator {
       configDir: _session.configDir,
       clearForeignActive: clearForeignActive,
     );
+    _pendingSsoRevoke = false;
+    _backgroundGrantMayContainSso = false;
+    _syncSsoCredentialInvalidated();
     try {
       await _auth.accounts.clearNotificationKey(_auth.account.id);
     } on Object {
@@ -955,6 +1036,66 @@ final class NotificationCoordinator {
         'low_threshold_kwh': lowThresholdKwh,
         'bound_at_epoch_ms': boundAtEpochMs,
         'enabled': true,
+      },
+      readFailed: false,
+    );
+  }
+
+  /// 严格满足裁定 5 两项前提（有效 `school_cred.<id>` 且非临时/未失效 + 用户显式开启 `ssoUpdatesEnabled`）时构造 `SsoPollGrant`。
+  Future<_GrantBuildResult> _buildSsoPollGrant() async {
+    if (_ephemeral || !_auth.autoLoginAllowed) {
+      return (grant: null, readFailed: false);
+    }
+    final username = _auth.account.username.trim();
+    if (username.isEmpty) return (grant: null, readFailed: false);
+    final String? password;
+    try {
+      password = await _auth.accounts.schoolPassword(_auth.account.id);
+    } on Object {
+      return (grant: null, readFailed: true);
+    }
+    if (!_active || password == null || password.isEmpty) {
+      return (grant: null, readFailed: false);
+    }
+    final List<SeededGradeBaseline> baselines;
+    try {
+      baselines = await _auth.client.listGradeScoreBaselines();
+    } on Object {
+      return (grant: null, readFailed: true);
+    }
+    if (!_active) return (grant: null, readFailed: false);
+    return (
+      grant: <String, Object?>{
+        'enabled': true,
+        'username': username,
+        'password': password,
+        'grades_enabled': true,
+        'coursework_enabled': true,
+        'allow_ocr': defaultTargetPlatform.name != 'ohos',
+        'campus_preference':
+            _session.accountScope.value.campusPreference.wireName,
+        'seed_grade_baselines': [
+          for (final seeded in baselines)
+            <String, Object?>{
+              'degree': switch (seeded.degree) {
+                GradeBaselineDegree.undergraduate => 'undergraduate',
+                GradeBaselineDegree.graduate => 'graduate',
+              },
+              'baseline': <String, Object?>{
+                'term_code': seeded.baseline.termCode,
+                'term_name': seeded.baseline.termName,
+                'scores': [
+                  for (final entry in seeded.baseline.scores)
+                    <String, Object?>{
+                      'key': entry.key,
+                      'course_name': entry.courseName,
+                      'course_code': entry.courseCode,
+                      'score': entry.score,
+                    },
+                ],
+              },
+            },
+        ],
       },
       readFailed: false,
     );

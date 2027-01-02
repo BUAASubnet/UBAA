@@ -24,8 +24,13 @@ pub(super) fn setup() -> (TestTempDir, AccountPaths, NotificationGrant) {
     (root, paths, grant)
 }
 
+type SsoCall = dyn Fn(ClientOptions, &SsoPollGrant, &mut sso::Observation) -> crate::error::Result<()>
+    + Send
+    + Sync;
 #[derive(Default)]
 struct Fake {
+    sso: Option<Box<SsoCall>>,
+    cas: Option<sso_tests::Cas>,
     highest: u32,
     auth_failed: bool,
     sender: Option<u32>,
@@ -37,6 +42,18 @@ struct Fake {
 
 #[async_trait::async_trait]
 impl Sources for Fake {
+    async fn sso(
+        &self,
+        options: ClientOptions,
+        grant: &SsoPollGrant,
+        observed: &mut sso::Observation,
+    ) -> crate::error::Result<()> {
+        if let Some(cas) = &self.cas {
+            let client = cas.client(options)?;
+            return sso::observe(&client, grant, observed).await;
+        }
+        self.sso.as_ref().expect("不应发起 SSO 请求")(options, grant, observed)
+    }
     async fn mail(
         &self,
         _: &MailPollGrant,
@@ -101,7 +118,7 @@ impl Sources for Fake {
 
 async fn poll(root: &Path, g: &NotificationGrant, now: i64, fake: &Fake) -> PollResult {
     BackgroundPollRunner::new(root)
-        .poll_with(g, None, now, Duration::from_secs(5), fake)
+        .poll_with(g, None, now, Duration::from_secs(5), true, fake)
         .await
         .unwrap()
 }
@@ -285,7 +302,7 @@ async fn 写入失败回滚水位且只读门控阻止网络() {
     db.execute_batch("CREATE TRIGGER fail_insert BEFORE INSERT ON pending_deliveries BEGIN SELECT RAISE(ABORT,'fail'); END;").unwrap();
     assert!(
         BackgroundPollRunner::new(&root)
-            .poll_with(&g, None, NOW, Duration::from_secs(1), &mail(2))
+            .poll_with(&g, None, NOW, Duration::from_secs(1), true, &mail(2))
             .await
             .is_err()
     );
@@ -409,7 +426,7 @@ async fn 过期预算不发请求且通知密钥和记录标识不可替换() {
     let (root, paths, mut g) = setup();
     let fake = mail(1);
     BackgroundPollRunner::new(&root)
-        .poll_with(&g, None, NOW, Duration::ZERO, &fake)
+        .poll_with(&g, None, NOW, Duration::ZERO, true, &fake)
         .await
         .unwrap();
     assert_eq!(fake.calls.lock().unwrap().len(), 0);
@@ -419,7 +436,7 @@ async fn 过期预算不发请求且通知密钥和记录标识不可替换() {
     let runner = BackgroundPollRunner::new(&root);
     assert!(matches!(
         runner
-            .poll_with(&g, None, NOW, Duration::from_secs(1), &fake)
+            .poll_with(&g, None, NOW, Duration::from_secs(1), true, &fake)
             .await,
         Err(CacheError::Corrupt)
     ));
@@ -429,7 +446,7 @@ async fn 过期预算不发请求且通知密钥和记录标识不可替换() {
         .unwrap();
     assert!(matches!(
         runner
-            .poll_with(&g, None, NOW, Duration::from_secs(1), &fake)
+            .poll_with(&g, None, NOW, Duration::from_secs(1), true, &fake)
             .await,
         Err(CacheError::Corrupt)
     ));
@@ -569,7 +586,7 @@ async fn 授权在快照前替换时不建库不联网且旧摘要不能确认�
     fs::write(paths.notification_grant_file(), b"replacement").unwrap();
     let fake = mail(1);
     let result = runner
-        .poll_with(&grant, expected, NOW, Duration::from_secs(1), &fake)
+        .poll_with(&grant, expected, NOW, Duration::from_secs(1), true, &fake)
         .await
         .unwrap();
     assert_eq!(result.status, "revoked");
@@ -596,7 +613,7 @@ async fn 超限授权在快照前被拒绝() {
     let fake = mail(1);
     assert!(
         BackgroundPollRunner::new(&root)
-            .poll_with(&g, None, NOW, Duration::from_secs(1), &fake)
+            .poll_with(&g, None, NOW, Duration::from_secs(1), true, &fake)
             .await
             .is_err()
     );
@@ -682,4 +699,38 @@ fn 拒绝空电表列表重复电表超量和无效编号() {
             Err(CacheError::InvalidInput)
         ));
     }
+}
+
+#[path = "sso_tests.rs"]
+mod sso_tests;
+
+#[test]
+fn 未初始化的通知库允许空消费并拒绝旧确认() {
+    let (root, paths, g) = setup();
+    let user =
+        crate::sync::UserDb::from_paths(&paths, &crate::crypto::AccountKey::from_bytes([9; 32]))
+            .unwrap();
+    crate::internal::sqlite::private_file(&paths, &paths.notifications_db()).unwrap();
+    assert_eq!(
+        consume_background_grade_events(&root, &g.account_id, &g.notifications_db_key, &user)
+            .unwrap(),
+        Vec::<crate::facade::GradeScoreNotice>::new()
+    );
+    assert!(matches!(
+        ack_deliveries(&root, &g, None, &[]),
+        Err(CacheError::Superseded)
+    ));
+    Store::new(&root, &g, None).unwrap().snapshot().unwrap();
+}
+
+#[test]
+fn 授权代次必须能写入有符号整数() {
+    let (root, _, mut g) = setup();
+    g.grant_generation = i64::MAX as u64;
+    assert!(Store::new(&root, &g, None).is_ok());
+    g.grant_generation += 1;
+    assert!(matches!(
+        Store::new(&root, &g, None),
+        Err(CacheError::InvalidInput)
+    ));
 }

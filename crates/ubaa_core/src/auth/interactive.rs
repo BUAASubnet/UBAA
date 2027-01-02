@@ -40,7 +40,12 @@ impl AuthWorkflow {
             ));
         }
         if response.status != 200 {
-            return Err(status_error(response.status, "SSO 登录页不可用"));
+            let error = status_error(response.status, "SSO 登录页不可用");
+            return Err(if response.status < 500 {
+                error.with_auth_reason(crate::error::AuthReason::LoginPageInvalid)
+            } else {
+                error
+            });
         }
         let page = body_text(&response);
         let captcha = parse_image_captcha(&page)?;

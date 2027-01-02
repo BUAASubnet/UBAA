@@ -325,7 +325,7 @@ final class BackgroundPollManager {
   func runPollCycle(
     nowMs: Int64,
     budgetMs: UInt64 = pollBudgetMs,
-    allowOcr: Bool = false
+    allowOcr: Bool = true
   ) async -> PollOutcome {
     stateLock.lock()
     let startEpoch = revocationEpoch

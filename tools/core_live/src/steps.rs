@@ -20,7 +20,10 @@ pub(crate) async fn process() -> i32 {
             std::process::exit(2);
         }
     };
-    if args.feature != crate::spoc_classroom::FEATURE {
+    if !matches!(
+        args.feature.as_str(),
+        crate::spoc_classroom::FEATURE | crate::sso_coexistence::FEATURE
+    ) {
         crate::init_logging();
     }
     match run(args).await {
@@ -49,6 +52,21 @@ async fn run(args: Args) -> Result<Evidence> {
     if !FEATURES.contains(&args.feature.as_str()) {
         eprintln!("core-live 不支持 feature={}", args.feature);
         std::process::exit(2);
+    }
+    if args.feature == crate::sso_coexistence::FEATURE {
+        if args.diagnostics.is_some() {
+            eprintln!("普通 SSO 共存验证仅输出脱敏摘要");
+            std::process::exit(2);
+        }
+        let (username, password) = read_credentials()?;
+        return crate::sso_coexistence::run(
+            mode,
+            LoginInput {
+                username,
+                password: SecretValue::new(password),
+            },
+        )
+        .await;
     }
     let diagnostics = args.diagnostics.as_deref().map(|requested| {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -192,15 +210,13 @@ fn record_library_loans(evidence: &mut Evidence, loans: &[ubaa_core::facade::Lib
     }
 }
 
-fn block_after_auth_failure(evidence: &mut Evidence, feature: &str) {
+pub(crate) fn block_after_auth_failure(evidence: &mut Evidence, feature: &str) {
     for (operation_feature, operation) in authentication_dependencies(feature) {
         evidence.blocked(operation_feature, operation, "authentication_failed");
     }
 }
 
-fn authentication_dependencies(
-    feature: &str,
-) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
+fn authentication_dependencies(feature: &str) -> impl Iterator<Item = (&str, &'static str)> + '_ {
     const ALL: &[(&str, &str)] = &[
         ("auth", "status"),
         ("user", "info"),
@@ -261,6 +277,11 @@ fn authentication_dependencies(
         ("health_cloud", "years"),
         ("health_cloud", "report"),
     ];
+    let extra = match feature {
+        crate::spoc_classroom::FEATURE => crate::spoc_classroom::OPERATIONS,
+        crate::sso_coexistence::FEATURE => crate::sso_coexistence::OPERATIONS,
+        _ => &[],
+    };
     ALL.iter()
         .copied()
         .filter(move |(operation_feature, _)| {
@@ -270,11 +291,10 @@ fn authentication_dependencies(
                 || (matches!(feature, "exam" | "grades") && *operation_feature == "schedule")
         })
         .chain(
-            crate::spoc_classroom::OPERATIONS
+            extra
                 .iter()
                 .copied()
-                .filter(move |_| feature == crate::spoc_classroom::FEATURE)
-                .map(|operation| (crate::spoc_classroom::FEATURE, operation)),
+                .map(move |operation| (feature, operation)),
         )
 }
 

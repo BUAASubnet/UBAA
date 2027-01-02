@@ -1010,6 +1010,7 @@ final class AppSession {
     if (_disposed || !scope.isActive) return;
     store.setAccountScope(value);
     _accountScope.value = value;
+    scope.markBackgroundGrantDirty();
   }
 
   /// 主页在位重认证：失败不退出主页、不销毁缓存，校验账号一致并支持验证码交互。

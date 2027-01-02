@@ -48,7 +48,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 | 组件 | 职责 |
 |---|---|
 | `SecureStorage` | 通过系统安全存储读写 `ubaa.material.v3.*`。Android 密钥失效时由用户确认重置。 |
-| `AccountSecretBox` | 维护 `accounts_index` 和按账号 ID 分开的 `account_key`、`school_cred`、`mail_cred`、`ai_keys`、`sync_rvk`。 |
+| `AccountSecretBox` | 维护 `accounts_index` 和按账号 ID 分开的 `account_key`、`school_cred`、`mail_cred`、`ai_keys`、`sync_rvk`、`notif_key`。 |
 | `LocalAccountStore` | 管理已保存账号、当前账号和代次。学号去除首尾空白并转为小写后匹配，同号复用原 ID，新账号随机生成 32 位十六进制 ID，持久账号另生成独立的 32 字节主密钥。 |
 | `DevicePreferences` | 保存设备主题与冷启动所需的外观、截止时间偏好副本。 |
 | `StorageCutover` | 执行 v2 到 v3 的一次性交接。 |
@@ -70,7 +70,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 - `readValue`、`writeValue`、`deleteValue`、`listValues` 按 `ValueDomain` 读写 JSON。`getKv`、`setKv`、`listKv` 操作同步域条目。`recordSecretChanged` 记录凭据是否存在。`mailBindingEpoch` 和 `incrementMailBindingEpoch` 读取和推进邮箱绑定代次。
 - `vaultIdentity` 返回保险库 ID、密钥 ID 和版本。`masterEnabled` 与 `domainEnabled` 分别读取总开关和分域开关，`domainSummary` 返回指定域的同步状态。
 - `disableSync` 只关闭同步总开关。`resetSyncMetadata` 关闭同步，清除保险库身份、同步游标、待处理记录与确认令牌，保留本机内容并将可同步的账号值标记为本地已修改。
-- `compare_and_update_grade_baseline` 由 Core 比对并更新基线。`compare_and_update_undergraduate_grade_baseline` 接收本科完整学期成绩，`compare_and_update_graduate_grade_baselines` 将研究生成绩总览拆成各学期并返回逐学期结果。
+- `compare_and_update_grade_baseline` 由 Core 比对并更新基线。`compare_and_update_undergraduate_grade_baseline` 接收本科完整学期成绩，`compare_and_update_graduate_grade_baselines` 将研究生成绩总览拆成各学期并返回逐学期结果。`list_grade_score_baselines` 供前台构造后台 SSO 授权中的 `seed_grade_baselines`；`consume_background_grade_events(configDir, accountId, notificationsDbKey)` 在启动、恢复前台及打开成绩页前一次性合并后台发现的新成绩到 `user.sqlite::grade_baselines` 并返回未读 `GradeScoreNotice`（Dart 侧在 `finally` 中清零 `Uint8List` 密钥副本）。
 - [`project_local_reminders`](../../crates/ubaa_flutter_bridge/src/api/agenda/mod.rs) 核对日程句柄与缓存所属账号，按日期区间和可选路线从本地缓存与日程生成 `BridgeLocalReminderItem` 列表。投影包含北京与杭州预约、图书馆座位和借阅等来源，接口本身不调度系统通知。
 
 ### 小组件与通知授权
@@ -78,6 +78,9 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 Android、iOS 和 OHOS 将课表副本原子写入沙盒内的明文 `schedule-widgets.json`。Android 和 iOS 在文件中内嵌周次选择 `choices`，iOS 通过 App Group 共享文件。OHOS 将卡片 ID 与周次选择另存到文件锁保护的 `home-card-forms.json`。小组件不持有通知授权密钥。
 
 三端的 `NotificationGrantStore` 独立于小组件，使用平台密钥封装授权包，文件位于 `accounts/<id>/notification-grant.enc`。Android、iOS 和 OHOS 分别使用 AndroidKeyStore、Runner 私有 Keychain 和 HUKS 管理密钥。授权包使用 AES-256-GCM 加密，附加认证数据（AAD）为 `ubaa.notification.grant.v1:<accountId>`。
+
+- **后台轮询入口与 OCR 策略**：Android（`WorkManager` 周期任务 `BackgroundPollWorker` 经 JNI 调 `BridgeRuntime.runBackgroundPoll`，`allowOcr = true`）与 iOS（`BGAppRefreshTask` `BackgroundPollManager` 经 C-FFI `_ubaa_bg_*` 调 `ubaa_bg_run_poll`，`allowOcr = true`）启用本机静默验证码识别；HarmonyOS（`WorkSchedulerExtensionAbility` 经独立薄 N-API 库 `libubaa_bg_napi.so` 调 Core）硬编码 `allow_ocr = false`，遇验证码暂停至前台。
+- **SSO 后台授权前提与撤销**：`NotificationCoordinator` 仅在当前账号非临时、持有有效 `school_cred.<id>`（未失效）且用户显式开启 `ssoUpdatesEnabled`（默认关闭）时才填充 `NotificationGrant.sso`（含 `username`、`password`、`grades_enabled`、`coursework_enabled`、`allow_ocr`、`campus_preference` 与 `seed_grade_baselines`），并在前台更新成绩基线、校区偏好或原地重认证后自动重同步。收到 `l0b_invalid_credentials` 清除 `school_cred.<id>` 时，经 `LocalAccountStore.onRevokeSso` 立即剥离 `sso` 或在无剩余零 SSO 源时撤销整个后台授权包；退登或移除账号时同时撤销原生任务、`notification-grant.enc`、`notifications.sqlite`、`notif_key.<id>` 与全部已排期本地提醒。
 
 ## 校园助手
 

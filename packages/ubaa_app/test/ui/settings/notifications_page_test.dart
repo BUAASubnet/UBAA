@@ -244,6 +244,15 @@ void main() {
         await tester.scrollUntilVisible(find.text('后台动态推送'), 200);
         final notice = find.textContaining('活跃应用 ≥2 小时、常用 ≥4 小时、普通 ≥24 小时');
         expect(notice, platform.name == 'ohos' ? findsOneWidget : findsNothing);
+        final ohosOcrNote = find.textContaining('鸿蒙后台不启用验证码识别');
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('notifications-sso-updates-switch')),
+          200,
+        );
+        expect(
+          ohosOcrNote,
+          platform.name == 'ohos' ? findsOneWidget : findsNothing,
+        );
         state.value = state.value.copyWith(
           capabilities: NotificationCapabilities.unsupported,
         );
@@ -307,7 +316,7 @@ void main() {
     }
   });
 
-  testWidgets('supportsBackgroundPoll=true 时解锁邮箱与宿舍低电量开关，SSO 动态保持阶段 8 门控', (
+  testWidgets('supportsBackgroundPoll=true 时解锁邮箱、宿舍低电量与普通 SSO 成绩/作业开关', (
     tester,
   ) async {
     final state = ValueNotifier<NotificationState>(
@@ -355,8 +364,20 @@ void main() {
     );
     await tester.scrollUntilVisible(ssoFinder, 200);
     final ssoTile = tester.widget<SwitchListTile>(ssoFinder);
-    expect(ssoTile.onChanged, isNull);
+    expect(ssoTile.onChanged, isNotNull);
     expect(ssoTile.value, isFalse);
+    expect(
+      find.textContaining('使用本机已保存的学校账号凭据，以普通 SSO 在后台静默刷新'),
+      findsOneWidget,
+    );
+    await tester.tap(ssoFinder);
+    await tester.pumpAndSettle();
+    expect(state.value.settings.ssoUpdatesEnabled, isTrue);
+
+    // 凭据失效后，开关副标题提示重新登录后恢复。
+    state.value = state.value.copyWith(ssoCredentialInvalidated: true);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('凭据已失效，重新登录后恢复'), findsOneWidget);
   });
 
   testWidgets('能力探测失败与临时模式在 ProfileView 与设置页显示准确文案', (tester) async {

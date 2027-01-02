@@ -35,6 +35,10 @@ pub enum RuntimeMode {
 }
 
 pub trait CredentialProvider: Send + Sync {
+    /// 扩展进程可禁止自动登录时取图和加载识别模型。
+    fn allows_ocr(&self) -> bool {
+        true
+    }
     fn password(&self, username: &str) -> Option<Zeroizing<String>>;
 }
 

@@ -629,7 +629,7 @@ final class BackgroundPollManagerTests: XCTestCase {
             runPoll: { _, _, expectedDigest, _, budgetMs, allowOcr in
                 pollDigest = expectedDigest
                 XCTAssertEqual(budgetMs, BackgroundPollManager.pollBudgetMs)
-                XCTAssertFalse(allowOcr)
+                XCTAssertTrue(allowOcr)
                 return """
                 {"status":"ok","deliveries":[
                   {"id":"m1","channel":"mail","title":"t1","body":"b1","redactedTitle":"rt1","redactedBody":"rb1","hideDetailsOnLockScreen":false,"deepLink":"ubaa://open?target=utility&utility=mail"},

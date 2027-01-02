@@ -313,6 +313,19 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
     degree: degree,
   );
   @override
+  Future<List<SeededGradeBaseline>> listGradeScoreBaselines() =>
+      inner.listGradeScoreBaselines();
+  @override
+  Future<List<GradeScoreNotice>> consumeBackgroundGradeEvents({
+    required String configDir,
+    required String accountId,
+    required List<int> notificationsDbKey,
+  }) => inner.consumeBackgroundGradeEvents(
+    configDir: configDir,
+    accountId: accountId,
+    notificationsDbKey: notificationsDbKey,
+  );
+  @override
   Future<List<BridgeLocalReminderItem>> projectLocalReminders({
     required BridgeAgendaStore agenda,
     required BridgeAgendaQuery query,

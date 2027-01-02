@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use crate::domain::{CaptchaFrame, LoginInput, UserProfile};
-use crate::error::{Result, UbaaError};
+use crate::error::{AuthReason, Result, UbaaError};
 use crate::runtime::ClientRuntime;
 use crate::upstream::interactive_auth::ImageCaptchaPage;
 
@@ -35,6 +35,7 @@ impl AuthWorkflow {
         let mut preparation = self.prepare_interactive(runtime).await?;
         let background =
             runtime.shared.runtime_mode == crate::facade::RuntimeMode::BackgroundIsolated;
+        let mut submitted_plain = false;
         if matches!(preparation, InteractivePreparation::Plain) {
             runtime.check_authentication_scope()?;
             match self
@@ -43,6 +44,7 @@ impl AuthWorkflow {
             {
                 PlainLoginOutcome::Complete(profile) => return Ok(profile),
                 PlainLoginOutcome::Captcha(page) => {
+                    submitted_plain = true;
                     preparation = InteractivePreparation::Image(page);
                 }
             }
@@ -57,12 +59,14 @@ impl AuthWorkflow {
                     {
                         PlainLoginOutcome::Complete(profile) => return Ok(profile),
                         PlainLoginOutcome::Captcha(page) => {
+                            submitted_plain = true;
                             preparation = InteractivePreparation::Image(page);
                             continue;
                         }
                     }
                 }
                 InteractivePreparation::Ready(profile) => return Ok(profile),
+                InteractivePreparation::Image(_) if background && self.skip_ocr => break,
                 #[cfg(not(feature = "ocr"))]
                 InteractivePreparation::Image(_) if !self.has_captcha_recognizer() => break,
                 InteractivePreparation::Image(page) => page,
@@ -90,7 +94,13 @@ impl AuthWorkflow {
             InteractivePreparation::Ready(profile) => Ok(profile),
             InteractivePreparation::Plain => Err(UbaaError::authentication_required(
                 "登录页面已变化，请重新登录",
-            )),
+            )
+            .with_auth_reason(AuthReason::LoginPageInvalid)),
+            // 提交密码后才出现挑战，不能按未尝试登录的预检跳过。
+            InteractivePreparation::Image(_) if background && self.skip_ocr && submitted_plain => {
+                Err(UbaaError::authentication_required("登录验证未通过")
+                    .with_auth_reason(AuthReason::VerificationIncomplete))
+            }
             InteractivePreparation::Image(_) if background => Err(UbaaError::captcha_required()),
             InteractivePreparation::Image(page) => {
                 let frame = fetch_captcha_frame(runtime, &page.id).await?;

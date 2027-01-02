@@ -73,6 +73,7 @@ pub use ubaa_core::facade::{
     MailInlineAsset, MailQuery, MailReplyTemplate, MailSendOutcome, MailSendStatus, MailTarget,
     MailTrashOutcome, MailTrashStatus,
 };
+pub use ubaa_core::notifications::SeededGradeBaseline;
 pub use ubaa_tools::backend::Space;
 
 #[frb(mirror(CacheError))]
@@ -2320,6 +2321,12 @@ pub struct _GradeScoreEntry {
     pub course_name: Option<String>,
     pub course_code: Option<String>,
     pub score: Option<String>,
+}
+
+#[frb(mirror(SeededGradeBaseline))]
+pub struct _SeededGradeBaseline {
+    pub degree: GradeBaselineDegree,
+    pub baseline: GradeScoreBaseline,
 }
 
 #[frb(mirror(GradeScoreBaseline))]

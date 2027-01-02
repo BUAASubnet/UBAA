@@ -8,7 +8,7 @@ Rust Core 负责协议事实、路由、会话/Cookie 作用域、密码学、�
 
 | 层/宿主 | 位置 | 允许依赖 | 职责与边界 |
 |---|---|---|---|
-| Rust Core | `crates/ubaa_core` | domain、ports、connection、session、auth、routing、repository、features | 唯一协议/业务权威、统一 BUAA GPA（`domain/gpa.rs`）、SQLite v9 缓存、可选 `ocr` feature（默认开）；对外仅暴露 facade 与稳定 DTO |
+| Rust Core | `crates/ubaa_core` | domain、ports、connection、session、auth、routing、repository、features | 唯一协议/业务权威、统一 BUAA GPA（`domain/gpa.rs`）、全载荷加密 `cache.sqlite` v10 与 `user.sqlite`、可选 `ocr` feature（默认开）；对外仅暴露 facade 与稳定 DTO |
 | 工具与助手 | `crates/ubaa_tools`、`crates/ubaa_ai` | Core facade 与公开类型 | 校园查询与共享计算、Rig 对话/工具/记忆/历史 |
 | 桌面命令 | `crates/ubaa_cli` | Core facade、`ubaa_tools` | CLI 与 MCP 共用的读写操作目录、`ubaa-cli schema [op_id]`、自有会话与安全存储命名空间 |
 | FRB Bridge | `crates/ubaa_flutter_bridge` | Core facade、`ubaa_ai`、`ubaa_tools` | `#[frb(mirror)]` 投影、`SanitizingHandler`、`BridgeReadMode`、单向事件流；公开 DTO 零 `@freezed` / 零公开 `BigInt` |
@@ -19,7 +19,7 @@ Rust Core 负责协议事实、路由、会话/Cookie 作用域、密码学、�
 | 薄宿主 | `apps/ubaa_flutter`、`apps/ubaa_ohos` | `ubaa_app`、`ubaa_bindings`（OHOS 另含三 shim） | SDK/FRB 初始化、平台能力注入与 `runApp` |
 
 - `ubaa_core::facade::testing` 仅在单元测试或显式启用 `test-support` feature 时编译，生产宿主不得启用（由 `scripts/tests/facade-test-contract.sh` 校验）。
-- 破坏性 CLI DTO/错误变化必须提升 `CLI_JSON_SCHEMA_VERSION`（当前值以 `crates/ubaa_cli/src/command/io/schema.rs` 为准）；应用服务 Schema 版本见[应用服务合同](../contracts/app-service.md)；`session.json` v2、缓存 SQLite v9 各自独立演化。
+- 破坏性 CLI DTO/错误变化必须提升 `CLI_JSON_SCHEMA_VERSION`（当前值以 `crates/ubaa_cli/src/command/io/schema.rs` 为准）；应用服务 Schema 版本见[应用服务合同](../contracts/app-service.md)；`session.enc`、`cache.sqlite` v10 与 `user.sqlite` 各自独立演化。
 
 ## 写入与资格边界
 
@@ -95,7 +95,7 @@ Rust Core 负责协议事实、路由、会话/Cookie 作用域、密码学、�
 
 | 层级 | 入口 | 保护重点 |
 |---|---|---|
-| Core / Fixture / Mock | `crates/ubaa_core`、`fixtures/` | 精确请求、解析、加密、认证、路线、SQLite v9 缓存与并发 |
+| Core / Fixture / Mock | `crates/ubaa_core`、`fixtures/` | 精确请求、解析、加密、认证、路线、`cache.sqlite` v10 与 `user.sqlite` 缓存与并发 |
 | CLI / MCP | `crates/ubaa_cli/tests`、`crates/ubaa_cli/src/ops` | 参数、schema、退出码、协议 Mock、CLI 与 MCP 操作一致性、写入不重试 |
 | 内置助手 | `crates/ubaa_ai`、`packages/ubaa_app/test/services`、`test/ui/features/assistant` | 模型请求、工具范围、账号/接收方隔离、回执、历史与记忆 |
 | Core-live | `tools/core_live/tests` | 独立只读开发工具子进程边界 |

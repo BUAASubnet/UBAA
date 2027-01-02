@@ -36,6 +36,7 @@ pub(crate) struct Args {
 pub(crate) const FEATURES: &[&str] = &[
     "all",
     "auth",
+    crate::sso_coexistence::FEATURE,
     "user",
     "schedule",
     "exam",

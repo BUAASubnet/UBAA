@@ -28,11 +28,13 @@ pub fn open_installation(
 #[derive(Clone)]
 pub enum ClientAppService {
     Full(Arc<AppService>),
+    BackgroundReadOnly(Arc<UpdateGate>),
     ReadOnly(Arc<UpdateGate>, AppServiceConfig),
 }
 impl ClientAppService {
     pub(crate) fn update_gate_active(&self) -> AppServiceResult<bool> {
         match self {
+            Self::BackgroundReadOnly(gate) => gate.background_active(),
             Self::Full(service) => service.update_gate_active(),
             Self::ReadOnly(gate, config) => gate.active(config),
         }

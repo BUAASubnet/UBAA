@@ -108,6 +108,15 @@ Linux 安全存储的依赖：
 - 用户在业务页或助手对话中确认写入后，各入口防重入并调用 `AuthenticatedSession` 写方法，经 Bridge 调用 Core `CommandExecutor` 单阶段执行；平台位置或照片获取期间发生会话失效或页面销毁时，中止后续提交。
 - 取消类写入口：Bridge 适配层可以把图书馆状态名和研讨室订单/审核状态投影为展示字段，但共享 UI 只依据 Core 派生的 typed `cancelEligibility/cancelTarget` 开放入口，不按展示状态、中文文案或时间截止规则自行判断。缺失、格式未知或目标不一致时入口默认关闭；Core `CommandExecutor` 负责最终资格、时区、会话和上游错误判定，发后不自动重试或跨路线切换。
 
+### 4.5 通知、后台轮询与课表小组件
+
+- **课表小组件**：Android（`<noBackupFilesDir>/UBAA/schedule-widgets.json`）、iOS（App Group `group.cn.edu.ubaa/schedule-widgets.json`，排除备份并启用 `AfterFirstUnlock` 文件保护）与 HarmonyOS（`<filesDir>/UBAA/schedule-widgets.json` + 文件锁保护的 `home-card-forms.json`）统一使用沙盒原子纯 JSON 快照，不含账号凭据或共享钥匙串。
+- **本地定时提醒与防双响**：三端统一通过 `cn.edu.buaa.ubaa/notifications` 通道与无头原生 `NotificationPresenter` 提供 4 渠道通知（`schedule_exam` / `agenda_ddl` / `mail` / `campus_updates`）。Android 使用 `AlarmManager.setAndAllowWhileIdle`（不申请 `EXACT_ALARM`）+ 广播重装；iOS 使用 `UNUserNotificationCenter` Top-64 滚动排期；HarmonyOS 在具备 `PUBLISH_AGENT_REMINDER` ACL 时使用 `reminderAgentManager` Top-30，缺失 ACL 时自动降级为 CalendarKit 事件提醒；UBAA 本地定时提醒激活时自动静音系统日历重叠事件，避免双响。桌面端与纯内存临时模式安全降级为空操作。
+- **后台动态轮询与硬件密封授权**：三端独立的 `NotificationGrantStore`（AndroidKeyStore / iOS Runner 私有 Keychain / OHOS HUKS）将授权密封到 `accounts/<id>/notification-grant.enc`，由无头原生后台任务直接调用 Rust `BackgroundPollRunner`（不启动 FlutterEngine）：
+  - Android：`WorkManager` `PeriodicWorkRequest`（`BackgroundPollWorker`）通过 JNI 调用 `BridgeRuntime.runBackgroundPoll`（`allowOcr = true`）。
+  - iOS：`BGAppRefreshTask`（`cn.edu.ubaa.refresh`，`BackgroundPollManager`）通过静态导出的 C-FFI `ubaa_bg_*` 调用（`allowOcr = true`）。
+  - HarmonyOS：`WorkSchedulerExtensionAbility` 通过独立薄 C++ N-API 库 `libubaa_bg_napi.so` 动态加载 `libubaa_flutter_bridge.so` 执行（`allow_ocr = false`，受系统省电分组延迟约束）。
+
 ### 助手的系统能力
 
 | 平台 | PPT 页内文字 | 课堂签到二维码 | 桌面 CLI 与 MCP |

@@ -171,6 +171,17 @@ impl UserDb {
     pub fn account_alias(&self) -> &str {
         &self.alias
     }
+    #[cfg(test)]
+    pub(crate) fn on_busy(&self, handler: impl FnMut(i32) -> bool + Send + 'static) {
+        self.db
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .busy_handler(Some(handler))
+            .unwrap();
+    }
+
     pub(crate) fn access<T>(
         &self,
         active: bool,

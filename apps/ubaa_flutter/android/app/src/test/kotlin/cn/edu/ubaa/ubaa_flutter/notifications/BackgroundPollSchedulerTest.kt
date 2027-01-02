@@ -66,7 +66,7 @@ class BackgroundPollSchedulerTest {
         val digest = "c9d0036bed6744bcdf692fc980d8717d7e5f5a4f4e8266b4a84982602fb1cd09"
         var tlsCalls = 0
         var capturedBudget = -1L
-        var capturedOcr = true
+        var capturedOcr = false
         var pollDigest: String? = null
         var ackDigest: String? = null
         var ackedIdsJson: String? = null
@@ -78,7 +78,6 @@ class BackgroundPollSchedulerTest {
             expectedGrantSha256Hex = digest,
             nowMs = 1_800_000_000_000L,
             budgetMs = 45_000L,
-            allowOcr = false,
             ensureTls = { tlsCalls++ },
             runPoll = { _, bytes, sha256, _, budget, ocr ->
                 assertEquals(1, tlsCalls)
@@ -108,7 +107,7 @@ class BackgroundPollSchedulerTest {
         assertEquals(digest, pollDigest)
         assertEquals(digest, ackDigest)
         assertEquals(45_000L, capturedBudget)
-        assertFalse(capturedOcr)
+        assertTrue(capturedOcr)
         assertEquals("ok", outcome.status)
         assertEquals(listOf("d-1"), outcome.presentedIds)
         assertTrue(outcome.acked)
