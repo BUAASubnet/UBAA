@@ -3,3 +3,5 @@
 -keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
 -keep,includedescriptorclasses class cn.edu.ubaa.ubaa_flutter.BridgeRuntime { *; }
 -keep class cn.edu.ubaa.ubaa_flutter.notifications.BackgroundPollWorker { *; }
+# Room 2.6.1 自带规则未保留无参构造，AGP 9 R8 Full Mode 会裁掉 WorkDatabase_Impl.<init>()。
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
