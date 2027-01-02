@@ -12,7 +12,9 @@ mod tests;
 use crate::vault::{Transaction, Vault};
 use state::{AccountState, Owner};
 use std::{path::PathBuf, sync::Arc};
-use ubaa_core::facade::{AccountFence, CacheError, UbaaClient, UbaaError};
+use ubaa_core::facade::{
+    AccountFence, CacheError, InteractiveLoginHandle, SecretValue, UbaaClient, UbaaError,
+};
 
 /// 只携带稳定分类，不转发平台存储或反序列化错误的正文。
 #[derive(Debug)]
@@ -129,8 +131,16 @@ impl Session {
     }
 
     pub(crate) fn same_binding(&self, other: &Self) -> bool {
-        let key = |s: &Snapshot| (s.revision, s.mail_revision);
-        self.snapshot.as_ref().map(key) == other.snapshot.as_ref().map(key)
+        match (&self.snapshot, &other.snapshot) {
+            (Some(a), Some(b)) => {
+                a.revision == b.revision
+                    && a.owner == b.owner
+                    && a.guard.retains_session() == b.guard.retains_session()
+                    && a.mail_revision == b.mail_revision
+            }
+            (None, None) => true,
+            _ => false,
+        }
     }
 
     pub(crate) async fn reopen(&self) -> Result<Self> {
@@ -184,15 +194,37 @@ impl Session {
         .map_err(Error::from)
     }
 
-    /// 只接受当前客户端显式登录签发的一次性身份。
-    /// # Errors
-    /// 身份过期、登录期间切号、材料写入或本机激活失败时返回错误。
-    pub async fn register(&mut self, client: Arc<UbaaClient>, clear_previous: bool) -> Result<()> {
-        let identity = client.take_verified_login_identity()?;
-        let username = client.validate_login_identity(&identity)?;
-        let issuer = client.clone();
-        self.register_candidate(&client, username, clear_previous, move || {
-            issuer.consume_login_identity(&identity)
+    /// 只向本机认证流程提供与当前已登录账号和代次匹配的材料。
+    pub(crate) async fn saved_login(&self) -> Result<Option<zeroize::Zeroizing<String>>> {
+        self.transaction(|tx, state| {
+            let Some(owner) = state.active().filter(|_| state.can_restore) else {
+                return Ok(None);
+            };
+            materials::restore(tx, &owner.username)
+        })
+        .await
+    }
+
+    /// 仅在 Core 明确判定凭据错误时调用。误填的新密码不影响另一条已保存凭据。
+    pub(crate) async fn clear_rejected_password(
+        &self,
+        username: &str,
+        password: &SecretValue,
+    ) -> Result<()> {
+        if self.username() != Some(username) {
+            return Ok(());
+        }
+        let password = password.clone();
+        self.transaction(move |tx, state| {
+            if let Some(saved) = materials::credential(tx)?
+                && state
+                    .active()
+                    .is_some_and(|owner| owner.username == saved.username)
+                && saved.password.as_str() == password.expose_secret()
+            {
+                tx.delete(materials::CREDENTIAL)?;
+            }
+            Ok(())
         })
         .await
     }
@@ -200,14 +232,15 @@ impl Session {
     // 交互入口在 Core 内校验各路线身份，只接受这次继续操作直接返回的学号。
     pub(crate) async fn finish_interactive(
         &mut self,
-        client: &Arc<UbaaClient>,
+        client: Arc<UbaaClient>,
         handle: &ubaa_core::facade::InteractiveLoginHandle,
         route: ubaa_core::facade::ConnectionMode,
-        pin: bool,
         clear_previous: bool,
+        remember_password: Option<bool>,
+        password: SecretValue,
     ) -> Result<ubaa_core::facade::LoginOutcome> {
         let outcome = client
-            .continue_interactive_login_for_host(handle, route, pin)
+            .continue_interactive_login_for_host(handle, route, false)
             .await?;
         let username = outcome
             .profile
@@ -217,15 +250,15 @@ impl Session {
             .filter(|s| !s.is_empty())
             .ok_or(Error::Conflict)?
             .to_owned();
-        let login = handle.clone();
         let result = self
-            .register_candidate(client, username, clear_previous, move || {
-                if login.is_active() {
-                    Ok(())
-                } else {
-                    Err(UbaaError::invalid_input("交互登录已取消"))
-                }
-            })
+            .register_candidate(
+                client.clone(),
+                username,
+                clear_previous,
+                remember_password,
+                password,
+                handle.clone(),
+            )
             .await;
         client
             .finish_interactive_login_diagnostics(handle, result.is_ok())
@@ -236,10 +269,12 @@ impl Session {
 
     async fn register_candidate(
         &mut self,
-        client: &Arc<UbaaClient>,
+        client: Arc<UbaaClient>,
         username: String,
         clear_previous: bool,
-        consume: impl FnOnce() -> ubaa_core::facade::Result<()> + Send + 'static,
+        remember_password: Option<bool>,
+        password: SecretValue,
+        login: InteractiveLoginHandle,
     ) -> Result<()> {
         if !clear_previous
             && self
@@ -247,35 +282,59 @@ impl Session {
                 .is_some_and(|owner| !owner.eq_ignore_ascii_case(&username))
         {
             return Err(Error::Client(UbaaError::invalid_input(
-                "当前设置保留原账号的本机数据，无法切换账号",
+                "如要切换账号并清除原账号的本机数据，请在 CLI 登录时加 --clear-previous",
             )));
         }
-        let root = self.root.clone();
-        let candidate = Arc::clone(client);
-        let (snapshot, key) = self
+        let mut candidate = self.clone();
+        let snapshot = self
             .transaction(move |tx, index| {
-                consume().map_err(|_| crate::vault::Error::InvalidInput)?;
+                let current = || login.is_active() && (candidate.current)();
+                if !current() {
+                    return Err(crate::vault::Error::Cancelled);
+                }
                 if index
                     .active()
                     .is_some_and(|owner| !owner.username.eq_ignore_ascii_case(&username))
                 {
-                    materials::clear(tx, &root, index)?;
+                    materials::clear(tx, &candidate.root, index)?;
                 }
-                let key = materials::register(tx, index, &username)?;
+                // 仅同号、未撤销且已经允许自动登录的旧记录可沿用。新账号默认不保存。
+                let remember = match remember_password {
+                    Some(choice) => choice,
+                    None => {
+                        index.can_restore
+                            && materials::credential(tx)?
+                                .is_some_and(|value| value.permits(&username))
+                    }
+                };
+                let key = materials::begin_activation(tx, index, &username)?;
                 let snapshot = Snapshot::new(index);
-                let store = snapshot
-                    .encrypted_sessions(&root, &key)
-                    .map_err(|_| crate::vault::Error::Unavailable)?;
-                materials::save(tx, index)?;
-                candidate
-                    .activate_account_fence(&snapshot.guard, Some(username))
-                    .and_then(|()| candidate.activate_account(store))
-                    .map_err(|_| crate::vault::Error::Unavailable)?;
-                Ok((snapshot, key))
+                candidate.snapshot = Some(snapshot.clone());
+                // 持有同一个跨进程锁完成本机激活。失败时磁盘仍是 Activating，重开只做清理。
+                let activated = (|| -> Result<()> {
+                    candidate.activate(&client, &key, mail::read_mail(tx, index)?)?;
+                    if !current() {
+                        return Err(Error::Conflict);
+                    }
+                    materials::persist_login(tx, index, &password, remember)?;
+                    if !current() {
+                        return Err(Error::Conflict);
+                    }
+                    index.pending = None;
+                    materials::save(tx, index)?;
+                    Ok(())
+                })();
+                if let Err(error) = activated {
+                    snapshot.guard.revoke();
+                    // 立即清理，若存储本身不可用，下次打开仍会按中断登记处理。
+                    materials::load(tx, &candidate.root)?;
+                    return Ok(Err(error));
+                }
+                Ok(Ok(snapshot))
             })
-            .await?;
+            .await??;
         self.replace_snapshot(snapshot);
-        self.activate(client, &key).await
+        Ok(())
     }
     /// # Errors
     /// 撤销后身份变化、缺钥或文件仍在使用时停止清除。
@@ -309,15 +368,7 @@ impl Session {
                 } else {
                     None
                 };
-                if let Some(owner) = &owner {
-                    materials::delete_session(&root, &owner.data_id)?;
-                    tx.delete(&format!("sync-rvk.{}", owner.data_id))?;
-                    tx.delete(&format!("sync-ai-keys.{}", owner.data_id))?;
-                    tx.delete(&format!("mail-credential.{}", owner.data_id))?;
-                }
-                index.revoke()?;
-
-                materials::save(tx, index)?;
+                materials::revoke(tx, &root, index)?;
                 Ok((Snapshot::new(index), owner, routes))
             })
             .await?;

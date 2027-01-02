@@ -3,12 +3,64 @@ use crate::vault::{Error, Result, Transaction};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::path::Path;
 use ubaa_core::crypto::AccountKey;
-use ubaa_core::facade::{CacheError, CacheLimits, OfflineCache, UserDb};
+use ubaa_core::facade::{CacheError, CacheLimits, OfflineCache, SecretValue, UserDb};
 use zeroize::Zeroizing;
+
+/// 仅在本机激活已完成、账号状态尚未发布时更新凭据。
+pub(super) fn persist_login(
+    tx: &mut Transaction<'_>,
+    state: &AccountState,
+    password: &SecretValue,
+    remember: bool,
+) -> Result<()> {
+    let owner = state.active().ok_or(Error::InvalidInput)?;
+    if !remember {
+        return tx.delete(CREDENTIAL);
+    }
+    let value = Credential {
+        username: owner.username.clone(),
+        password: Zeroizing::new(password.expose_secret().to_owned()),
+        auto_login: true,
+    };
+    let raw = Zeroizing::new(serde_json::to_string(&value).map_err(|_| Error::Unavailable)?);
+    tx.write(CREDENTIAL, &raw)
+}
 
 const STATE: &str = "account-state.v1";
 
+pub(super) const CREDENTIAL: &str = "credential";
 pub(super) type Key = Zeroizing<[u8; 32]>;
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Credential {
+    pub username: String,
+    pub password: Zeroizing<String>,
+    #[serde(default)]
+    pub auto_login: bool,
+}
+impl Credential {
+    fn decode(raw: &str) -> Result<Self> {
+        let value: Self = serde_json::from_str(raw).map_err(|_| Error::Unavailable)?;
+        if value.username.trim().is_empty() || value.password.is_empty() {
+            return Err(Error::Unavailable);
+        }
+        Ok(value)
+    }
+    pub(super) fn permits(&self, username: &str) -> bool {
+        self.auto_login && self.username.trim() == username
+    }
+}
+pub(super) fn credential(tx: &Transaction<'_>) -> Result<Option<Credential>> {
+    tx.read(CREDENTIAL)?
+        .map(|raw| Credential::decode(&raw))
+        .transpose()
+}
+pub(super) fn restore(tx: &Transaction<'_>, username: &str) -> Result<Option<Zeroizing<String>>> {
+    Ok(credential(tx)?
+        .filter(|c| c.permits(username))
+        .map(|c| c.password))
+}
 
 pub(super) fn logout_routes(
     tx: &mut Transaction<'_>,
@@ -39,6 +91,18 @@ pub(super) fn delete_session(root: &Path, id: &str) -> Result<()> {
     .map_err(|_| Error::Unavailable)
 }
 
+pub(super) fn discard_automatic_login(
+    tx: &mut Transaction<'_>,
+    state: &mut AccountState,
+) -> Result<()> {
+    if let Some(owner) = state.active().filter(|_| state.can_restore)
+        && credential(tx)?.is_some_and(|value| value.permits(&owner.username))
+    {
+        tx.delete(CREDENTIAL)?;
+    }
+    Ok(())
+}
+
 pub(super) fn load(tx: &mut Transaction<'_>, root: &Path) -> Result<Option<AccountState>> {
     let Some(raw) = tx.read(STATE)? else {
         return Ok(None);
@@ -55,7 +119,7 @@ pub(super) fn save(tx: &mut Transaction<'_>, state: &AccountState) -> Result<()>
     tx.write(STATE, &raw)
 }
 
-pub(super) fn register(
+pub(super) fn begin_activation(
     tx: &mut Transaction<'_>,
     state: &mut AccountState,
     username: &str,
@@ -76,7 +140,7 @@ pub(super) fn register(
     state.pending = Some(PendingTransition::Activating);
     state.can_restore = false;
     save(tx, state)?;
-    state.pending = None;
+    // 仅供当前锁内的候选快照使用。其他进程只能在最终提交后看到可恢复状态。
     state.can_restore = true;
     Ok(key)
 }
@@ -89,21 +153,50 @@ pub(super) fn clear(tx: &mut Transaction<'_>, root: &Path, state: &mut AccountSt
     resume(tx, root, state)
 }
 
+pub(super) fn revoke(
+    tx: &mut Transaction<'_>,
+    root: &Path,
+    state: &mut AccountState,
+) -> Result<()> {
+    state.revoke()?;
+    if state.active().is_none() {
+        tx.delete(CREDENTIAL)?;
+        return save(tx, state);
+    }
+    // 删除文件或其他材料可能失败，先持久化撤销，重开时只继续清理。
+    state.pending = Some(PendingTransition::Revoking);
+    save(tx, state)?;
+    resume(tx, root, state)
+}
+
 fn resume(tx: &mut Transaction<'_>, root: &Path, state: &mut AccountState) -> Result<()> {
     let id = state.active().ok_or(Error::Uncertain)?.data_id.clone();
+    // 中断的登记和待清理的旧账号都不得向后续账号提供密码。
+    tx.delete(CREDENTIAL)?;
+    if matches!(
+        state.pending,
+        Some(PendingTransition::Revoking | PendingTransition::Clearing)
+    ) {
+        tx.delete(&format!("sync-rvk.{id}"))?;
+        tx.delete(&format!("sync-ai-keys.{id}"))?;
+        tx.delete(&format!("mail-credential.{id}"))?;
+    }
+    if matches!(
+        state.pending,
+        Some(PendingTransition::Activating | PendingTransition::Revoking)
+    ) {
+        delete_session(root, &id)?;
+    }
     if matches!(state.pending, Some(PendingTransition::Clearing)) {
         let key = logout_key(tx, &id)?;
         let account_key = AccountKey::from_bytes(*key);
         let account_id =
             ubaa_core::account::AccountId::parse(&id).map_err(|_| Error::InvalidInput)?;
         let paths = ubaa_core::account::AccountPaths::new(root, account_id);
-        tx.delete(&format!("sync-rvk.{id}"))?;
-        tx.delete(&format!("sync-ai-keys.{id}"))?;
         let owner = state.active().ok_or(Error::Uncertain)?;
         deactivate_for_clear(root, &paths, &owner.username, &account_key)?;
         delete_session(root, &id)?;
         ubaa_core::account::clear_account_directory(&paths).map_err(|_| Error::Unavailable)?;
-        tx.delete(&format!("mail-credential.{id}"))?;
         state.pending = Some(PendingTransition::RemovingKey);
         save(tx, state)?;
     }

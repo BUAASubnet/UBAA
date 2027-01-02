@@ -8,12 +8,13 @@
   - **桌面 Flutter GUI**：全 6 端（含 macOS / Windows / Linux）统一走单一本机账号存储（`LocalAccountStateStore` + `flutter_secure_storage`）与进程内原子切号围栏（`AccountFence`）；macOS/Linux 自动兼容老版本遗留目录以保护既有明文日程库。
   - **独立 CLI / MCP**：默认目录为 macOS `~/Library/Application Support/cn.edu.ubaa.cli`、Linux `${XDG_DATA_HOME:-~/.local/share}/cn.edu.ubaa.cli`、Windows `%APPDATA%\cn.edu.ubaa\ubaa-cli`，并使用专属密钥服务名（`cn.edu.ubaa.cli.vault` / `vault.dpapi`）和 `ubaa.cli.v1.` 前缀；仅通过 `<cli_dir>/vault.lock` 串行化并发 `ubaa-cli` 与 `ubaa-cli mcp serve` 自身的密钥库写入。
 - **独立交付与无图形运行**：`ubaa-cli` 随桌面应用交付但可独立运行，无需打开 App 窗口或常驻后台；Linux 额外支持无图形会话的 SSH 环境。
+- **终端登录**　首次登录及人工验证均在交互终端完成。只有在本机明确记住密码后，同一配置的 CLI 和 MCP 才能自动使用该凭据，详见[本机授权和认证恢复](app-command-mode.md#本机授权和认证恢复)。
 - **跨设备同步**：如需在多端同步自建日程，通过 Core 提供的北航云盘不可变快照同步（`agenda sync`）完成，而非跨进程共享本机库。
 
 ## 账号与安全边界
 
 - 每个配置目录仅持有单个可选的 `owner`；`--config-dir` / `UBAA_CONFIG_DIR` 覆盖 CLI 业务目录并通过 `.ubaa-profile.v1` 隔离自定义目录在系统密钥库中的命名空间。
-- 业务缓存继续 AES-GCM 加密，自建日程继续独立明文 SQLite；普通登出保留自建日程，显式清除数据时一并删除缓存、历史与日程。
+- 每个账号使用独立的加密会话文件 `session.enc` 和业务缓存 `cache.sqlite`，自建日程保存在 `user.sqlite` 的明文日程表中。普通登出保留日程，显式清除账号数据时删除该账号的目录和密钥。详见[账号数据与清理范围](../contracts/core-and-session.md#账号数据与清理范围)。
 - 学校写操作保留准备资格、显式确认与结果未知后的只读核对，不自动重试。
 - 已发送的学校写请求按未知结果规则收尾，不因恢复会话自动重放。
 

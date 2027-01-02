@@ -67,7 +67,12 @@ impl Peer {
         let result = &reply["result"];
         assert!(result["capabilities"]["tools"].is_object());
         let instructions = result["instructions"].as_str().unwrap();
-        assert_ne!(instructions.trim(), "");
+        assert!(
+            instructions.contains("Code Mode") && instructions.contains("structuredContent.data")
+        );
+        assert!(
+            instructions.contains("ubaa-cli auth login") && !instructions.contains("session_id")
+        );
         instructions.to_owned()
     }
 
@@ -92,17 +97,19 @@ impl Peer {
     fn list(&mut self) {
         let reply = self.request("tools/list", json!({}));
         let tools = reply["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), ubaa_cli::ops::catalog().len());
+        assert_eq!(tools.len(), ubaa_cli::ops::mcp_catalog().len());
         let schema = ubaa_cli::command::cli_json_schema();
         let mut names = std::collections::HashSet::new();
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
             assert!(names.insert(name));
+            assert!(!name.starts_with("ubaa_auth_interactive_"));
             let spec = ubaa_cli::ops::find_by_mcp_name(name).unwrap();
-            let entry = schema["operations"]
+            let entry = schema["mcpOverrides"]
                 .as_array()
                 .unwrap()
                 .iter()
+                .chain(schema["operations"].as_array().unwrap())
                 .find(|e| e["id"] == spec.id)
                 .unwrap();
             assert_eq!(entry["mcp_name"], name);
@@ -115,14 +122,44 @@ impl Peer {
         }
     }
     fn login(&mut self) {
-        assert_eq!(
-            self.call("ubaa_auth_status", &json!({}))["logged_in"],
-            false
+        let login = self.call("ubaa_auth_login", &json!({}));
+        assert_ne!(login["readiness"], "none_ready");
+        assert!(
+            login["routes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["state"] == "ready")
         );
-        self.call(
-            "ubaa_auth_login",
-            &json!({"username":"fixture-user","password":"synthetic-only"}),
+        assert!(login.get("session_id").is_none());
+    }
+    fn captcha(&mut self) {
+        let reply = self.request(
+            "tools/call",
+            json!({"name":"ubaa_auth_login","arguments":{"for_operation":"ubaa_finance_incomes"}}),
         );
+        let result = &reply["result"];
+        assert_eq!(result["isError"], true);
+        let error = &result["structuredContent"];
+        assert_eq!(error["code"], "auth_required");
+        assert!(!error["retryable"].as_bool().unwrap());
+        assert!(
+            error["message"]
+                .as_str()
+                .unwrap()
+                .contains("ubaa-cli auth login --for-operation finance.incomes")
+        );
+        assert!(
+            result["content"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|block| block["type"] == "text")
+        );
+        for secret in ["synthetic-", "session_id", "image/png", ".png", "answers"] {
+            assert!(!reply.to_string().contains(secret));
+        }
+        assert_eq!(self.call("ubaa_auth_status", &json!({}))["logged_in"], true);
     }
     async fn lifecycle(&mut self) {
         self.list();
@@ -132,7 +169,18 @@ impl Peer {
             &json!({"course_id":"invalid"}),
             "invalid_params",
         );
-        self.error("ubaa_user_show", &json!({}), "auth_required");
+        for name in [
+            "ubaa_auth_login",
+            "ubaa_auth_interactive_submit",
+            "ubaa_auth_reauth_ibuaa",
+        ] {
+            let error = self.error(
+                name,
+                &json!({"password":"synthetic-only"}),
+                "invalid_params",
+            );
+            assert!(!error.to_string().contains("synthetic-only"));
+        }
         self.login();
         assert_eq!(self.call("ubaa_auth_status", &json!({}))["logged_in"], true);
         let cli = common::Cli::new(common::login::LoginTransport::default()).await;
@@ -215,8 +263,16 @@ fn check(mode: &str) -> String {
         "lifecycle" => tokio::runtime::Runtime::new()
             .unwrap()
             .block_on(peer.lifecycle()),
+        "captcha" => peer.captcha(),
         "stateless" => {
             peer.list();
+            let missing = peer.error("ubaa_auth_login", &json!({}), "auth_required");
+            assert!(
+                missing["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("ubaa-cli auth login")
+            );
             assert_eq!(
                 peer.call("ubaa_auth_status", &json!({}))["logged_in"],
                 false
@@ -260,6 +316,7 @@ fn main() {
     }
     let instructions = check("lifecycle");
     assert_eq!(check("stateless"), instructions);
+    check("captcha");
     check("cancel");
     check("disconnect");
 }

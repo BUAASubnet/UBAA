@@ -4883,6 +4883,7 @@ dependencies = [
  "gio",
  "glib",
  "hex",
+ "image",
  "jsonschema",
  "libsecret",
  "nix",

@@ -94,7 +94,7 @@ async fn 口令只从标准输入读取() {
 #[test]
 fn 新命令输入输出架构有效() {
     let schema = ubaa_cli::command::cli_json_schema();
-    assert_eq!(schema["schemaVersion"], 29);
+    assert_eq!(schema["schemaVersion"], 30);
     for id in [
         "sync.status",
         "sync.detect",
@@ -399,17 +399,31 @@ async fn 切换账号清除旧同步库与根密钥并保留无关材料() {
     let account_dir = cli.ctx.root().join(format!("accounts/{id}"));
     let path = account_dir.join("user.sqlite");
     assert!(path.exists());
-    cli.input(
-        &["auth", "login", "--username-stdin", "--password-stdin"],
-        b"fixture-user\nsynthetic-only\n",
-        0,
-    )
-    .await;
+    let credentials = b"fixture-user\nsynthetic-only\n";
+    let mut login = vec!["auth", "login", "--username-stdin", "--password-stdin"];
+    let rejected = cli.input(&login, credentials, 2).await;
+    assert_eq!(rejected["error"]["code"], "invalid_input");
+    assert!(path.exists());
+    assert!(old.master_enabled().is_ok());
+    assert!(material(&cli, "sync-rvk").is_some());
+
+    login.push("--clear-previous");
+    // Windows 上旧连接占用数据库文件时，先撤销旧账号，再等连接释放后完成清理。
+    let exit = if cfg!(windows) { 7 } else { 0 };
+    cli.input(&login, credentials, exit).await;
     assert!(material(&cli, "sync-rvk").is_none());
     assert!(matches!(
         old.master_enabled(),
         Err(core::CacheError::Inactive)
     ));
+    drop(old);
+    if cfg!(windows) {
+        assert!(path.exists());
+        let status = cli.run(&["auth", "status"], 0).await;
+        assert_eq!(status["data"]["logged_in"], false);
+        assert!(!path.exists());
+        cli.input(&login, credentials, 0).await;
+    }
     assert!(
         cli.vault
             .coordinate(|tx| tx.read(&other_key))

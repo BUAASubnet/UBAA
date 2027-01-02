@@ -18,6 +18,8 @@ use ubaa_core::facade::UbaaClient;
 
 const INSTRUCTIONS: &str = "\
 UBAA 提供北航校园服务。按任务查找 ubaa_ 工具。登录状态看 ubaa_auth_status 的 logged_in。\
+ubaa_auth_login 仅用本机已授权凭据恢复当前账号。首次登录或需人工验证时请用户在本机终端运行 ubaa-cli auth login，勿索要密码或验证码。\
+已登录但只读查询仍需认证时，可向 ubaa_auth_login 传 for_operation 指定原工具名，仅补验所需路线，不执行原查询。\
 从列表或详情取业务 ID，勿猜编号。保留账号、日期、路线等关联条件，勿回显凭据。\
 按需读取工具定义。支持 Code Mode 时，在客户端串联查询，筛选汇总 structuredContent.data，只返回必要字段。\
 检查 isError 和 structuredContent.partialError，保留可用数据、错误与 meta.resolved_route。\
@@ -31,7 +33,7 @@ struct Server {
 }
 
 fn tools() -> Result<Vec<Tool>, ErrorData> {
-    ops::catalog()
+    ops::mcp_catalog()
         .iter()
         .map(|spec| {
             let (Value::Object(input), Value::Object(output)) =
@@ -59,15 +61,28 @@ impl Server {
     ) -> Result<CallToolResult, OpError> {
         let spec =
             ops::find_by_mcp_name(&request.name).ok_or_else(|| OpError::invalid("未知工具"))?;
+        let args = Value::Object(request.arguments.unwrap_or_default());
+        // 在打开资料目录前拒绝旧客户端传来的凭据和其他已移除字段，不回显参数。
+        if spec.id.starts_with("auth.")
+            && let Some(params) = args.as_object()
+        {
+            let schema = (spec.input_schema)();
+            if params
+                .keys()
+                .any(|key| schema["properties"].get(key).is_none())
+            {
+                return Err(OpError::invalid(
+                    "认证参数不受支持，账号、密码与授权请在本机终端输入",
+                ));
+            }
+        }
         let init = self.context.get_or_try_init(|| async {
             Session::desktop(self.root.as_deref(), || true)
                 .await
                 .map(OperationContext::new)
         });
         let context = control.run(init).await.map_err(OpError::from)??;
-        let args = Value::Object(request.arguments.unwrap_or_default());
-        let result =
-            ops::dispatch_json(Arc::new(context.with_control(control)), spec.id, args).await?;
+        let result = context.with_control(control).dispatch(spec, args).await?;
         Ok(tool_result(&result))
     }
 }

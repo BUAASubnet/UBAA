@@ -14,15 +14,15 @@
 | `crates/ubaa_cli` | 接入终端、管道、信号和总期限，准备输入，调度命令并交付结果 |
 | [ops](../../crates/ubaa_cli/src/ops/mod.rs) | 注册类型化操作，定义命令路径、工具名、读写类型、恢复目标和执行函数 |
 | [command](../../crates/ubaa_cli/src/command/mod.rs) | 从操作目录生成 clap 命令树和 JSON Schema，处理 CLI 输出格式与退出码 |
-| [mcp](../../crates/ubaa_cli/src/mcp/server.rs) | 从同一目录列出工具，通过标准流接收调用并返回结构化结果 |
+| [mcp](../../crates/ubaa_cli/src/mcp/server.rs) | 列出共享业务和独立认证工具，通过标准流返回结构化结果 |
 | `crates/ubaa_cli/src/session`、`vault` | 管理独立 CLI 和 MCP 的账号索引、会话、缓存及系统安全存储 |
-| Core facade | `Auto` 软路由、学校协议、`AuthTree`、SQLite v9 仓储与 `CommandExecutor` 写入 |
+| Core facade | `Auto` 软路由、学校协议、`AuthTree`、按账号隔离的会话与 SQLite 仓储、`CommandExecutor` 写入 |
 
 生产入口 `ubaa_cli::run_desktop` 与可注入的 `run_with` 共用参数解析、输入准备和结果交付。无参数时显示帮助。帮助、版本、参数和输入错误都在打开账号前返回。命令不启动 `AppSession`、联网监听或首页预取。
 
-CLI 和 MCP 都通过 `ops::dispatch_json` 执行操作。每项操作的输入和输出架构从同一个 Rust 函数签名推导。例如，`agenda.free_slots` 对应命令 `ubaa-cli agenda free-slots` 和工具 `ubaa_agenda_free_slots`。
+CLI 和 MCP 都通过 `OperationContext::dispatch` 执行操作。每项操作的输入和输出架构从同一个 Rust 函数签名推导。例如，`agenda.free_slots` 对应命令 `ubaa-cli agenda free-slots` 和工具 `ubaa_agenda_free_slots`。
 
-CLI 和 MCP 共用同一份操作目录，涵盖全部核心读写操作。
+CLI 和 MCP 共享业务操作。统一认证单独注册 MCP 入口，直接按工具定义解析与执行。
 
 | 范围 | 主要操作 |
 |---|---|
@@ -53,7 +53,7 @@ CLI 与 MCP 通过 `crates/ubaa_cli/src/session` 与 `crates/ubaa_cli/src/vault`
 
 ## 身份、本机数据与恢复
 
-`OperationContext` 绑定当前账号和会话。本机日程保存在独立的明文 SQLite 库中，清理业务缓存不会删除日程。日程查询可通过 `--school-cache` 合并同账号的学校缓存，显式同步才访问云盘。
+`OperationContext` 绑定当前账号和会话。每个账号在 `accounts/<id>/` 中单独存储数据。Core 通过 `session.enc` 加密保存直连、WebVPN、业务会话和 i 北航票据，四者共享快照修订号。校区偏好、邮箱别名和本机日程由 `user.sqlite` 管理，清理 `cache.sqlite` 不会删除日程。日程查询可通过 `--school-cache` 合并同账号的学校缓存，显式同步才访问云盘。
 
 只有 `SchoolRead` 允许读取恢复。指定 `RecoveryTarget` 的读取在身份一致且允许恢复时可补跑一次。`SchoolReadNoRetry`、认证和写入不走读取恢复流程。写入前的会话准备由 Core 负责，写请求一旦可能到达上游就不得重发。
 
@@ -61,7 +61,7 @@ CLI 与 MCP 通过 `crates/ubaa_cli/src/session` 与 `crates/ubaa_cli/src/vault`
 
 操作参数可以逐项提供，也可用 `--input <路径|->` 或 `--input-json <对象>` 传入 JSON。单项参数优先。密码使用终端隐藏输入或 `--password-stdin`，后者不能与 `--input -` 共用标准输入。
 
-`ubaa-cli schema` 输出 [CLI JSON Schema v29](../../crates/ubaa_cli/src/command/io/schema.rs)，包含 CLI 结果结构和 `operations` 目录。`ubaa-cli schema [op_id]` 指定操作 ID 或 MCP 工具名时只输出该项定义，包括 `cli_path`、`mcp_name`、`kind`、`destructive`、`retryable`、`input_schema` 和 `output_schema`。
+`ubaa-cli schema` 输出 [CLI JSON Schema v30](../../crates/ubaa_cli/src/command/io/schema.rs)，包含 CLI 结果结构、`operations` 目录与优先于同名操作的 `mcpOverrides`。`ubaa-cli schema [op_id]` 指定操作 ID 或 MCP 工具名时只输出该项定义，包括 `cli_path`、`mcp_name`、`kind`、`destructive`、`retryable`、`input_schema` 和 `output_schema`。
 
 操作返回 `OpSuccess` 或 `OpError`。CLI 的 `--json` 输出包含 `schemaVersion`、`op` 和 `ok`，按结果附带 `data`、`meta` 和 `error`。部分失败时 `ok=false`，已取得的数据和错误一并返回。路由信息来自实际请求，结果未知时 `error.outcomeUnknown=true`。
 
@@ -92,6 +92,16 @@ Rust `CommandControl` 控制异步尝试和输出队列。Core 的操作作用�
 `initialize`（2025-11-25）与 `server/discover`（2026-07-28）从同一份服务配置返回 `instructions`。只注册一次服务。`tools/list` 始终列出完整的 `ubaa_*` 目录，桌面服务首次执行工具时才打开账号会话。客户端可按任务检索工具，按需提供输入架构。是否缓存目录、注入哪些定义、逐项审批哪些操作由客户端决定。
 
 每次 `tools/call` 调用一个独立操作。只读、破坏性和外部访问标记供客户端判断风险。成功结果在 `structuredContent.data` 中。若 `isError` 为真，区分直接返回的错误与保留了 `data` 的 `partialError`。两者都要检查 `outcome_unknown`。接入方式见[MCP 接入指南](../site/cli/mcp.md)。
+
+### 本机授权和认证恢复
+
+首次统一认证由用户在交互终端运行 `ubaa-cli auth login`。显式使用 `--remember-password` 后，同一配置的 CLI 与 MCP 可用系统安全存储中的凭据自动恢复。旧记录只有明确允许自动登录才能继续使用。退出或切号撤销原授权。MCP 登录、补验和 i 北航重认证均不接受账号、密码或授权参数。
+
+普通登录调用 Core 的 `prepare_quiet_login_for`，补验调用 `prepare_quiet_recovery_for`，随后统一使用 `submit_quiet_login`。Core 按网络和路由策略决定必需路线，并在本机尝试识别图片验证码。没有必需路线时任一路就绪即可登记。需要人工处理时，终端可换图并填写，MCP 返回 `auth_required` 和本机操作指引。刷新图片不提交登录。
+
+`for_operation` 仅接受声明了 `RecoveryTarget` 的只读操作。在同一账号上只补验所需路线，不改授权、另一条路线或校区，不调用原业务。CLI 补验后，常驻 MCP 在复用在线客户端前检查会话修订，冲突时只在原账号代次仍有效的前提下重新绑定。发出的业务请求不因重绑而重放。
+
+候选登录只使用内存会话。身份核验通过后，在同一把凭据库锁内完成本机激活，再保存密码并发布可恢复状态。若登记被中断，重新打开时清理未生效的凭据和会话。退出先撤销恢复许可，再移除凭据和加密会话，清理中断时在下次打开继续。显式登录和自动恢复均区分密码被拒与验证码、网络等错误，清理仅限对应账号代次。使用示例见[登录与补验](../site/cli/mcp.md#登录与补验)。
 
 ### 客户端 Code Mode 示例
 

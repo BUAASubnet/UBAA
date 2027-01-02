@@ -37,8 +37,43 @@ impl UbaaClient {
             Some(resolution.mode)
         };
         let prepare_sso = !background && !self.auth_tree.ibuaa.enabled();
-        self.prepare_interactive_routes(login, required, prepare_sso)
+        self.prepare_interactive_routes(login, super::LoginPurpose::Login(required), prepare_sso)
             .await
+    }
+
+    /// 仅为已绑定账号准备指定只读业务需要的路线。保留另一路会话，不重放业务请求。
+    ///
+    /// # Errors
+    /// 账号不一致、授权已撤销、选路或准备失败时返回错误。
+    pub async fn prepare_quiet_recovery_for(
+        &self,
+        login: &InteractiveLoginHandle,
+        target: crate::facade::RecoveryTarget,
+    ) -> Result<InteractiveLoginOutcome> {
+        login.ensure_owner(&self.interactive.cancellation)?;
+        self.check_recovery_owner(login)?;
+        self.check_school_requests()?;
+        let resolution = crate::facade::read_recovery::resolve_read_target(self, target)
+            .await
+            .map_err(|failure| failure.error)?;
+        self.prepare_interactive_routes(
+            login,
+            super::LoginPurpose::Recover(resolution.mode),
+            !self.auth_tree.ibuaa.enabled(),
+        )
+        .await
+    }
+
+    pub(super) fn check_recovery_owner(&self, login: &InteractiveLoginHandle) -> Result<()> {
+        if self.direct_state.runtime_mode != crate::facade::RuntimeMode::Foreground
+            || !self.account_fence().is_some_and(|fence| {
+                fence.can_restore() && fence.account_identity() == Some(login.username())
+            })
+            || self.login_changes_account(login.username())
+        {
+            return Err(invalid_interaction());
+        }
+        Ok(())
     }
 
     /// 在当前账号意图内完成有界自动认证，只将最终人工输入状态投影给宿主。

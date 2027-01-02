@@ -42,6 +42,7 @@ impl OpKind {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct OpSpec {
     pub id: &'static str,
     pub mcp_name: &'static str,
@@ -264,9 +265,30 @@ pub fn catalog() -> &'static [OpSpec] {
 pub fn find_by_id(id: &str) -> Option<&'static OpSpec> {
     catalog().iter().find(|op| op.id == id)
 }
+pub(crate) fn mcp_overrides() -> &'static [OpSpec] {
+    static AUTH: OnceLock<OpRegistry> = OnceLock::new();
+    AUTH.get_or_init(|| {
+        let mut tools = Vec::new();
+        auth::register_mcp(&mut tools);
+        tools
+    })
+}
+
+/// MCP 共享业务目录，统一认证入口仅允许本机已授权凭据。
+#[must_use]
+pub fn mcp_catalog() -> &'static [OpSpec] {
+    static TOOLS: OnceLock<OpRegistry> = OnceLock::new();
+    TOOLS.get_or_init(|| {
+        let overrides = mcp_overrides();
+        let shared = catalog()
+            .iter()
+            .filter(|op| !overrides.iter().any(|tool| tool.id == op.id));
+        overrides.iter().chain(shared).copied().collect()
+    })
+}
 #[must_use]
 pub fn find_by_mcp_name(name: &str) -> Option<&'static OpSpec> {
-    catalog().iter().find(|op| op.mcp_name == name)
+    mcp_catalog().iter().find(|op| op.mcp_name == name)
 }
 
 /// # Errors

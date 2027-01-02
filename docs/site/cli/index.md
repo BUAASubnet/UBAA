@@ -1,5 +1,5 @@
 ---
-description: 在终端、脚本与自动化任务中使用 UBAA 桌面版附带的 ubaa-cli：安装与 PATH 配置、独立登录与资料目录、205 项命令速查、JSON 调用规范与退出码。
+description: 在终端、脚本与自动化任务中使用 UBAA 桌面版附带的 ubaa-cli：安装与 PATH 配置、独立登录与资料目录、222 项命令速查、JSON 调用规范与退出码。
 ---
 
 # 命令行工具（`ubaa-cli`）
@@ -45,26 +45,32 @@ ubaa-cli --version
 
 **指定独立目录**：通过 `--config-dir <绝对路径>`（优先级更高）或环境变量 `UBAA_CONFIG_DIR` 覆盖默认目录。相对路径会直接报错（退出码 `2`）。注意：换目录会隔离资料与钥匙串前缀，但系统安全存储仍归属当前操作系统用户。
 
-**安全登录与账号管理：**
+### 登录和保存密码
+
+首次登录请在本机交互终端运行 `ubaa-cli auth login`，按提示输入账号和密码。密码输入会隐藏。登录成功后，同一配置的 CLI 和 MCP 可以复用会话。默认不为新账号保存密码。
 
 ```bash
-# 推荐：从标准输入读取账号和密码，避免写入 Shell 历史
-printf '%s\n%s\n' 'YOUR_USERNAME' 'YOUR_PASSWORD' | \
-  ubaa-cli auth login --username-stdin --password-stdin
+# 如需自动恢复，首次登录时明确记住密码
+ubaa-cli auth login --remember-password
 
-# 或仅将密码通过 stdin 传入
-ubaa-cli auth login --username YOUR_USERNAME --password-stdin
-
-# 查看登录状态与双路线认证结果
+# 查看登录状态和双路线结果
 ubaa-cli auth status
 
-# 退出当前账号（加 --clear-data 可同时清除本机数据）
+# 使用已授权的凭据重新登录
+ubaa-cli auth login --use-saved
+
+# 停止记住密码，本次登录成功后删除凭据
+ubaa-cli auth login --use-saved --remember-password=false
+
+# 退出并清除凭据，加 --clear-data 可同时清除本机资料
 ubaa-cli auth logout
 ```
 
-- 在交互式终端直接运行 `ubaa-cli auth login` 时，程序会自动提示输入账号密码；若遇到自动识别失败的验证码，会在本地写入临时 HTML 预览页（`0600` 权限）供查看并当场输入答案。脚本或无交互环境则使用分步流程：先运行 `ubaa-cli auth interactive prepare` 获取 `session_id` 与验证码版本，需要换图用 `refresh-captcha`，输入答案后依次 `submit` → `continue`（放弃用 `cancel`）。
-- 切换账号时，`auth login` 默认会清除原账号的本机数据。
-- 同目录下的多个 `ubaa-cli` 与 `ubaa-cli mcp serve` 进程会通过文件锁自动串行协调钥匙串读写。
+- **授权范围**　记住密码后，使用同一配置的 CLI 和 MCP 客户端都可以自动登录，包括其他使用该配置的对话。原来只记住密码、未授权自动登录的记录需要在终端重新输入并选择记住。切换账号时需在本机显式传入 `--clear-previous`，这会清除原账号的命令行资料。
+- **验证方式**　Core 按网络环境选路，并在本机尝试识别图片验证码。校外自动模式下，任一路线就绪即可完成普通登录。需要人工处理时，打开终端提示的临时 PNG 图片并输入验证码。输入 `:refresh` 只换图，若新页面已无验证码，确认后才会提交。
+- **脚本调用**　可通过 `--username YOUR_USERNAME --password-stdin` 或 `--username-stdin --password-stdin` 按行传入凭据。请勿把密码写入命令行、脚本或 MCP 配置。旧版分步命令改用一次 `auth login`。无交互终端且需要人工验证时，返回 `auth_required`。
+- **按需补验**　若已登录但财务查询仍需认证，可运行 `ubaa-cli auth login --for-operation finance.incomes`，已记住密码时可加 `--use-saved`。补验只处理当前账号所需路线，保留另一条会话和校区偏好，完成后再查询。补验不允许切号或改授权。
+- 同目录下的多个 `ubaa-cli` 与 `ubaa-cli mcp serve` 进程会通过文件锁协调凭据读写。CLI 补验后，常驻 MCP 在下一次在线调用前检查会话变化。
 
 ## 常用命令速查 {#常用命令速查}
 
@@ -114,11 +120,11 @@ ubaa-cli cgyy orders
 
 ### 全功能命令模块速查表
 
-`ubaa-cli` 共注册 **11 个模块、205 项操作**：
+`ubaa-cli` 共注册 **12 个模块、222 项操作**。
 
 | 模块（操作数） | 子命令路径与用途 |
 | --- | --- |
-| 认证、账户与缓存（19） | `auth {login, status, logout, reauth-ibuaa, interactive}`、`user show`、`account {scope, set-campus}`、`cache {read, invalidate, usage, clear}`、`app-service {status, mark-announcement-read, dismiss-update}` |
+| 认证、账户与缓存（14） | `auth {login, status, logout, reauth-ibuaa}`、`user show`、`account {scope, set-campus}`、`cache {read, invalidate, usage, clear}`、`app-service {status, mark-announcement-read, dismiss-update}` |
 | 课表、考试与成绩（13） | `schedule {terms, weeks, week, today, import}`、`exam {terms, list}`、`grades {overview, list, summary, baseline}`、`classroom search` |
 | 课程作业、回放与签到（27） | `spoc {courses, assignments, diagnostics, assignment, files, file}`、`recording {catalog, session, summary, transcript, slides, export-notes, export-slides}`、`judge {assignments, diagnostics, assignment, links}`、`signin {today, courses, attendance, qr, decode-qr, scan}` |
 | 评教、博雅、图书与阳光（32） | `evaluation {all, pending, preflight, submit}`、`bykc {profile, courses, course, course-image, chosen, statistics, select, deselect, sign-preflight, sign-in, sign-out}`、`library {loans, renew-preflight, renew}`、`libbook {libraries, areas, area-detail, area-schedule, seats, bookings, reserve-preflight, reserve, cancel-preflight, cancel}`、`ygdk {overview, records, preflight, submit}` |
@@ -126,21 +132,26 @@ ubaa-cli cgyy orders
 | 门户、网络、宿舍与财务（10） | `portal {profile, metrics}`、`network usage`、`dormitory {info, electricity, snapshot}`、`finance {incomes, reimbursements}`、`health-cloud page`、`webpage fetch` |
 | 诉求与报修（16） | `ihome {list, detail, config, notices, notice, react}`、`repair {list, detail, photo, campuses, communities, buildings, form, create, review}` |
 | 校园邮箱（16） | `mail {auth, alias, folders, list, search, read, reply-template, attachment, mark-seen, mark-flagged, trash, draft, send}` |
-| 北航云盘（29） | `bhpan {login, capabilities, roots, list, stat, suggest-name, mkdir, rename, move, copy, delete, upload, upload-version, upload-fast, download, download-prepare}`、`bhpan recycle`、`bhpan share`、`bhpan version` |
+| 北航云盘（34） | `bhpan {login, capabilities, roots, quota, list, stat, search, suggest-name, mkdir, rename, move, copy, delete, upload, upload-version, upload-fast, download, download-prepare, revisions, restore-revision}`、`bhpan recycle`、`bhpan share`、`bhpan version` |
 | 图书馆云打印（9） | `cloud-print {documents, scans, preview, scan, upload, delete, stations, records}` |
-| 本机日程与同步（17） | `agenda {list, show, unsynced, free-slots, create, edit, delete, complete, reopen, clear, export}`、`agenda overlay`、`agenda sync {pull, push, create}` |
+| 本机日程与同步（20） | `agenda {list, show, unsynced, free-slots, create, edit, delete, complete, reopen, clear, export}`、`agenda overlay`、`agenda sync {pull, push, create, disable, force-republish, discard-pending}` |
+| 跨设备同步（14） | `sync {status, detect, enable, disable, init-vault, unlock, lock, change-passphrase, reset-vault, pull, push}`、`sync pref {get, set, list}` |
 
 不确定具体子命令或参数时，运行 `ubaa-cli --help`、`ubaa-cli <模块> <子命令> --help`，或直接用 `ubaa-cli schema` 离线查询完整定义。
 
 ## 脚本与 JSON 调用 {#脚本与-json-调用}
 
-`ubaa-cli schema` 离线输出 **CLI JSON Schema v29** 和全部操作目录，也可按操作 ID 或 MCP 工具名查看单项输入、输出和命令路径：
+`ubaa-cli schema` 离线输出 **CLI JSON Schema v30** 和全部操作目录，也可按操作 ID 或 MCP 工具名查看单项输入、输出和命令路径：
 
 ```bash
 ubaa-cli schema
 ubaa-cli schema agenda.list
 ubaa-cli schema ubaa_agenda_list
+ubaa-cli schema auth.login
+ubaa-cli schema ubaa_auth_login
 ```
+
+`operations` 列出 CLI 定义。MCP 工具优先使用 `mcpOverrides` 中的同名定义，其他工具复用 CLI 定义。登录和 i 北航重认证的 MCP 输入均不包含统一认证密码。
 
 ### 输入方式
 
@@ -163,7 +174,7 @@ cat ./query.json | ubaa-cli --json agenda list --input -
 
 ```json
 {
-  "schemaVersion": 29,
+  "schemaVersion": 30,
   "ok": true,
   "op": "schedule.terms",
   "data": {},

@@ -14,7 +14,7 @@ const MAIL: &str = "mail_password";
 const ALIASES: &str = "mail_aliases";
 
 #[derive(serde::Deserialize, serde::Serialize)]
-struct Credential {
+pub(super) struct Credential {
     email: String,
     password: Zeroizing<String>,
 }
@@ -39,24 +39,23 @@ fn advance(
     super::materials::save(tx, state)
 }
 
-impl Session {
-    pub(super) async fn restore_mail(
-        &self,
-        client: &UbaaClient,
-        user_db: Option<&UserDb>,
-    ) -> Result<()> {
-        let saved = self.transaction(|tx, state| read_mail(tx, state)).await?;
-        let Some(saved) = saved else {
-            return Ok(());
-        };
-        let aliases = match user_db {
-            Some(store) => aliases(store)?.unwrap_or_default(),
-            None => Vec::new(),
-        };
-        client.set_mail_credential(saved.email, saved.password, aliases)?;
-        Ok(())
-    }
+pub(super) fn restore_mail(
+    client: &UbaaClient,
+    user_db: Option<&UserDb>,
+    saved: Option<Credential>,
+) -> Result<()> {
+    let Some(saved) = saved else {
+        return Ok(());
+    };
+    let aliases = match user_db {
+        Some(store) => aliases(store)?.unwrap_or_default(),
+        None => Vec::new(),
+    };
+    client.set_mail_credential(saved.email, saved.password, aliases)?;
+    Ok(())
+}
 
+impl Session {
     /// 仅保存 Core 核验后的别名到 `user.sqlite`，不向 Vault 双写别名。
     /// # Errors
     /// 邮箱不匹配、账号已变化或存储不可用时失败。
@@ -120,7 +119,7 @@ impl Session {
 }
 
 // 同步信封仅含主邮箱与专用密码，别名独立参与私密偏好合并。
-fn read_mail(
+pub(super) fn read_mail(
     tx: &crate::vault::Transaction<'_>,
     state: &AccountState,
 ) -> crate::vault::Result<Option<Credential>> {

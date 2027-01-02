@@ -6,14 +6,12 @@ use crate::{
 };
 use serde_json::Value;
 use std::{
-    collections::HashMap,
     path::Path,
     sync::{Arc, Mutex, OnceLock},
 };
 use tokio::sync::Mutex as AsyncMutex;
 use ubaa_core::facade::{
-    AgendaStore, CaptchaChallenge, ConnectionMode, InteractiveLoginCancellation,
-    InteractiveLoginHandle, OfflineCache, RecoveryTarget, RoutedResult, UbaaClient, UbaaError,
+    AgendaStore, OfflineCache, RecoveryTarget, RoutedResult, UbaaClient, UbaaError,
     read_with_recovery, with_command_route_owner,
 };
 
@@ -32,23 +30,6 @@ fn open_client(
 }
 
 type Factory = dyn Fn(ubaa_core::facade::ClientOptions) -> Result<UbaaClient, Error> + Send + Sync;
-type InteractiveLoginStore = Mutex<HashMap<String, Arc<InteractiveLoginEntry>>>;
-
-pub(super) struct InteractiveLoginEntry {
-    pub handle: InteractiveLoginHandle,
-    pub client: Arc<UbaaClient>,
-    pub cancellation: InteractiveLoginCancellation,
-    pub username: String,
-    pub challenges: Mutex<HashMap<ConnectionMode, CaptchaChallenge>>,
-    pub revision: Option<u64>,
-    pub _lease: ClientLease,
-}
-impl Drop for InteractiveLoginEntry {
-    fn drop(&mut self) {
-        self.cancellation.cancel();
-        self.client.discard_cancelled_interactive_login();
-    }
-}
 
 #[derive(Clone)]
 pub struct BoundClient {
@@ -56,7 +37,7 @@ pub struct BoundClient {
     pub session: Session,
     cache: Option<OfflineCache>,
     mode: Binding,
-    _lease: Arc<ClientLease>,
+    pub(super) lease: Arc<ClientLease>,
 }
 impl BoundClient {
     fn release(&self) {
@@ -72,13 +53,14 @@ struct Shared {
     open: Box<Factory>,
     serial: AsyncMutex<()>,
     bound: AsyncMutex<Option<BoundClient>>,
-    interactive: InteractiveLoginStore,
 }
 
 #[derive(Clone)]
 pub struct OperationContext {
     shared: Arc<Shared>,
     current: Option<Session>,
+    // 仅在一次调用内保留本次使用的客户端，交付前检查可能尚未消费的恢复事件。
+    used_lease: OnceLock<Arc<ClientLease>>,
     delivery: Option<Arc<OnceLock<Session>>>,
     control: Option<CommandControl>,
     spec: Option<&'static OpSpec>,
@@ -105,9 +87,9 @@ impl OperationContext {
                 open: Box::new(open),
                 serial: AsyncMutex::default(),
                 bound: AsyncMutex::default(),
-                interactive: Mutex::default(),
             }),
             current: None,
+            used_lease: OnceLock::new(),
             delivery: None,
             control: None,
             spec: None,
@@ -157,14 +139,6 @@ impl OperationContext {
             },
         )?))
     }
-    pub(super) fn interactive(
-        &self,
-    ) -> std::sync::MutexGuard<'_, HashMap<String, Arc<InteractiveLoginEntry>>> {
-        self.shared
-            .interactive
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
     pub(super) async fn drop_bound(&self) {
         if let Some(bound) = self.shared.bound.lock().await.take() {
             bound.release();
@@ -197,8 +171,6 @@ impl OperationContext {
                 old.release();
             }
         }
-        self.interactive()
-            .retain(|_, entry| entry.revision == session.revision());
         Ok(session)
     }
     /// # Errors
@@ -214,7 +186,7 @@ impl OperationContext {
             session
         })
     }
-    pub(super) async fn dispatch(
+    pub(crate) async fn dispatch(
         &self,
         spec: &'static OpSpec,
         args: Value,
@@ -224,22 +196,19 @@ impl OperationContext {
         let mut started = false;
         let result = control
             .run(async {
-                let _serial = if spec.id == "auth.interactive.cancel" {
-                    None
-                } else {
-                    Some(self.shared.serial.lock().await)
-                };
+                let _serial = self.shared.serial.lock().await;
                 let session = self.refresh().await?;
                 let ctx = Arc::new(Self {
                     shared: self.shared.clone(),
                     current: Some(session.clone()),
+                    used_lease: OnceLock::new(),
                     delivery: self.delivery.clone(),
                     control: Some(control.clone()),
                     spec: Some(spec),
                     passphrase: self.passphrase.clone(),
                     login_prompt: self.login_prompt.clone(),
                 });
-                let execute = (spec.execute)(ctx, args);
+                let execute = (spec.execute)(ctx.clone(), args);
                 started = true;
                 if spec.kind == OpKind::Auth {
                     return execute.await;
@@ -251,7 +220,7 @@ impl OperationContext {
                     } else {
                         execute.await
                     };
-                if let Err(error) = session.transaction(|_, _| Ok(())).await {
+                if let Err(error) = session.check_delivery(ctx.used_lease.get()).await {
                     if write
                         && (result.is_ok() || result.as_ref().is_err_and(|e| e.outcome_unknown))
                     {
@@ -277,9 +246,17 @@ impl OperationContext {
     /// # Errors
     /// 未登录、代次过期或绑定所需的账号材料不可用时失败。
     pub async fn bind_online(&self, mode: Binding) -> Result<BoundClient, OpError> {
+        let bound = self.bind(mode).await?;
+        if self.current.is_some() {
+            self.used_lease.get_or_init(|| bound.lease.clone());
+        }
+        Ok(bound)
+    }
+
+    async fn bind(&self, mode: Binding) -> Result<BoundClient, OpError> {
         let session = self.session().await?;
         if !session.can_restore() {
-            return Err(UbaaError::authentication_required("请先登录").into());
+            return Err(super::auth::terminal_required(None));
         }
         let mut cached = self.shared.bound.lock().await;
         if cached
@@ -312,7 +289,7 @@ impl OperationContext {
         // 共享客户端不沿用首次请求的截止时间。
         let base = self.current.clone().unwrap_or_else(|| session.clone());
         let bound = BoundClient {
-            _lease: Arc::new(ClientLease::new(&client)),
+            lease: Arc::new(base.listen(client.clone())),
             client,
             session: base,
             cache,
@@ -340,7 +317,21 @@ impl OperationContext {
         let bound = self.bind_online(Binding::Read).await?;
         let client = &bound.client;
         let value = if recovery.is_some() {
-            read_with_recovery(client, recovery, || f(client.clone())).await?
+            read_with_recovery(client, recovery, || f(client.clone()))
+                .await
+                .map_err(|failure| {
+                    // 读取恢复保留最初的业务错误，人工验证码原因由 Core 的恢复状态提供。
+                    if failure.error.is_captcha_required()
+                        || (failure.error.code
+                            == ubaa_core::facade::ErrorCode::AuthenticationRequired
+                            && !failure.error.is_shared_account_conflict()
+                            && client.l0_cooldown_reason().as_deref()
+                                == Some("l0b_captcha_required"))
+                    {
+                        return super::auth::terminal_required(self.spec.map(|spec| spec.id));
+                    }
+                    OpError::from(failure)
+                })?
         } else {
             f(client.clone()).await?
         };

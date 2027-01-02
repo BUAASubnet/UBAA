@@ -14,6 +14,7 @@ pub(crate) enum PendingTransition {
     Clearing,
     RemovingKey,
     Activating,
+    Revoking,
 }
 
 #[derive(Default, Serialize, Deserialize)]

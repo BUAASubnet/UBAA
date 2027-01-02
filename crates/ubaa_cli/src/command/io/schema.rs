@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use ubaa_core::facade::{ConnectionMode, NetworkState};
 
-pub const CLI_JSON_SCHEMA_VERSION: u32 = 29;
+pub const CLI_JSON_SCHEMA_VERSION: u32 = 30;
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -133,6 +133,13 @@ pub fn cli_json_schema() -> Value {
     ]);
     schema["operations"] = json!(
         ops::catalog()
+            .iter()
+            .map(OpSchemaEntry::from)
+            .collect::<Vec<_>>()
+    );
+    // 未列出的业务操作与 CLI 使用同一契约，认证必须按工具名查独立定义。
+    schema["mcpOverrides"] = json!(
+        ops::mcp_overrides()
             .iter()
             .map(OpSchemaEntry::from)
             .collect::<Vec<_>>()

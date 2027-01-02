@@ -169,10 +169,21 @@ impl Session {
             ..Default::default()
         })
     }
-    pub(super) async fn activate(&self, client: &UbaaClient, key: &Key) -> Result<()> {
+    // 登记时已持有 Vault 跨进程锁，只用本次事务的材料，不能再次获取同一把锁。
+    pub(super) fn activate(
+        &self,
+        client: &UbaaClient,
+        key: &Key,
+        mail: Option<super::mail::Credential>,
+    ) -> Result<()> {
         let snapshot = self.bound()?;
+        self.bind(client)?;
+        client.activate_account(snapshot.encrypted_sessions(&self.root, key)?)?;
         let cache = snapshot.attach(&self.root, client, key, true)?;
-        let result = self.refresh_user_prefs(client, Some(&cache)).await;
+        let result = cache.user_db().map_err(Error::from).and_then(|db| {
+            apply_campus_from_user_db(&db, client)?;
+            super::mail::restore_mail(client, Some(&db), mail)
+        });
         client.unbind_repository();
         cache.close()?;
         result
@@ -213,15 +224,20 @@ impl Session {
         cache: Option<&OfflineCache>,
     ) -> Result<()> {
         let user_db = match cache {
-            Some(cache) => cache.user_db()?,
+            Some(cache) => Some(cache.user_db()?),
             None => match self.user_db().await {
-                Ok(store) => store,
-                Err(Error::MissingKey) => return self.restore_mail(client, None).await,
+                Ok(store) => Some(store),
+                Err(Error::MissingKey) => None,
                 Err(e) => return Err(e),
             },
         };
-        apply_campus_from_user_db(&user_db, client)?;
-        self.restore_mail(client, Some(&user_db)).await
+        if let Some(db) = &user_db {
+            apply_campus_from_user_db(db, client)?;
+        }
+        let mail = self
+            .transaction(|tx, state| super::mail::read_mail(tx, state))
+            .await?;
+        super::mail::restore_mail(client, user_db.as_ref(), mail)
     }
 
     pub(crate) async fn bind_cache(

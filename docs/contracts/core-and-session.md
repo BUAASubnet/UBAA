@@ -14,8 +14,8 @@ GUI 和桌面命令分别保存账号材料，复用 Core 的会话恢复策略�
 - **验票与资料分离。** SSO 验证一次性票据才确认学校身份，跳转或落地页成功不能代替验票。WebVPN 另外核验网关会话，UC 按需激活，资料读取失败不直接撤销 SSO 会话。认证跳转由 Core 校验主机、路线和 TLS。在线学业入口按已核实的门户身份分流，不从学号或缓存推断。
 - **挑战绑定当前准备。** 普通非交互入口不暴露验证码。交互调用使用同一路线、同一次准备对应的短期挑战，不能跨路线复用或在提交前重取登录页替换准备状态。静默尝试耗尽后仅交接仍有效的挑战；更换账号、客户端、会话或路线后重新准备。风险确认不自动循环。
 - **图片验证码识别。** `ubaa-core` 默认启用 `ocr` 在本机识别图片；关闭 `ocr` 后，自动登录遇到首个图片挑战即保留当前页面和图片并返回需人工输入错误。`ubaa-bhpan-publish` 关闭该功能，不打包识别模型。
-- **登录许可与会话所有权独立。** 宿主决定是否允许重启恢复和提供密码。不保存密码时，当前客户端仍可使用本次已核验的会话。主动退出先撤销恢复许可，再清理会话。CLI 即使缺少账号密钥或缓存损坏，也会删除指定账号的 `session.enc` 并报告清理错误。无法解密路线时，不能据此确认远端已注销。
-- **稳定输出。** CLI JSON Schema v29 的 `ok` 表示操作是否成功，部分失败时保留 `data` 和 `error`。调用方按退出码和结构化字段判断结果。见[命令输出实现](../../crates/ubaa_cli/src/command/io/)和 `ubaa-cli schema [op_id]`。
+- **登录许可与会话所有权独立。** CLI 与 MCP 只在同一配置中共享账号和会话，独立于图形端和后台通知。未记住密码仍可复用有效会话。只有在本机明确记住密码且账号激活成功后，才允许自动重新登录。登录中断或切号清理时移除相应凭据。退出时即使缺少账号密钥或缓存损坏，CLI 也会删除指定账号的 `session.enc` 并报告清理错误。无法解密路线时，不能据此确认远端已注销。
+- **稳定输出。** CLI JSON Schema v30 的 `ok` 表示操作是否成功，部分失败时保留 `data` 和 `error`。调用方按退出码和结构化字段判断结果。见[命令输出实现](../../crates/ubaa_cli/src/command/io/)和 `ubaa-cli schema [op_id]`。
 
 ### 错误语义
 
@@ -157,7 +157,7 @@ Core 通过 [Repository](../../crates/ubaa_core/src/repository/) 统一读取持
 
 ### 概念
 
-CLI、MCP 和 Bridge 通过 [Core 只读 facade](../../crates/ubaa_core/src/facade/read/) 查询学校信息。CLI 子命令与 MCP 工具共用[操作目录](../../crates/ubaa_cli/src/ops/)，可用 `ubaa-cli schema [op_id]` 查看参数和结果。
+CLI、MCP 和 Bridge 通过 [Core 只读 facade](../../crates/ubaa_core/src/facade/read/) 查询学校信息。CLI 子命令与 MCP 工具共用[业务操作目录](../../crates/ubaa_cli/src/ops/)，统一认证使用独立的 MCP 定义。可用 `ubaa-cli schema [op_id]` 或 `ubaa-cli schema [工具名]` 查看对应参数和结果。
 
 ### 不变量
 

@@ -30,6 +30,37 @@ fn 本机导出完整架构只写标准输出() {
 }
 
 #[test]
+fn 登录架构按命令名或工具名区分本机输入和对话() {
+    let properties = |name: &str| {
+        let output = cli().args(["schema", name]).output().unwrap();
+        assert!(output.status.success());
+        let mut result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        result["input_schema"]["properties"].take()
+    };
+    let command = properties("auth.login");
+    assert!(command.get("password").is_some() && command.get("remember_password").is_some());
+    for removed in ["window", "auto_login", "captcha_in_chat"] {
+        assert!(command.get(removed).is_none());
+    }
+    let tool = properties("ubaa_auth_login");
+    assert_eq!(tool.as_object().unwrap().len(), 1);
+    assert!(tool.get("for_operation").is_some());
+    assert!(
+        properties("ubaa_auth_reauth_ibuaa")
+            .get("password")
+            .is_none()
+    );
+    assert!(
+        !cli()
+            .args(["schema", "ubaa_auth_interactive_submit"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+}
+
+#[test]
 fn 无参数和显式帮助相同且版本只写标准输出() {
     let help = cli().arg("--help").output().unwrap();
     assert!(help.status.success());
@@ -195,7 +226,7 @@ fn 标准流服务在打开账号前支持握手和列举() {
     .unwrap();
     assert_eq!(
         receive()["result"]["tools"].as_array().unwrap().len(),
-        ubaa_cli::ops::catalog().len()
+        ubaa_cli::ops::mcp_catalog().len()
     );
     drop(input);
     assert!(child.wait().unwrap().success());

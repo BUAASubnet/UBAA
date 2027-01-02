@@ -19,6 +19,11 @@ use state::{
 };
 use std::sync::Arc;
 
+enum LoginPurpose {
+    Login(Option<ConnectionMode>),
+    Recover(ConnectionMode),
+}
+
 impl UbaaClient {
     /// 返回可绕过网络锁立即撤销当前交互的控制柄。
     #[must_use]
@@ -51,13 +56,14 @@ impl UbaaClient {
         &self,
         login: &InteractiveLoginHandle,
     ) -> Result<InteractiveLoginOutcome> {
-        self.prepare_interactive_routes(login, None, true).await
+        self.prepare_interactive_routes(login, LoginPurpose::Login(None), true)
+            .await
     }
 
     async fn prepare_interactive_routes(
         &self,
         login: &InteractiveLoginHandle,
-        required_route: Option<ConnectionMode>,
+        purpose: LoginPurpose,
         prepare_sso: bool,
     ) -> Result<InteractiveLoginOutcome> {
         let previous_generation = self.raw_diagnostics.generation();
@@ -72,7 +78,18 @@ impl UbaaClient {
             .raw_diagnostics
             .begin_interactive(previous_generation, || login.is_active());
         self.guard_latest_session_ownership()?;
-        self.reset_campus_preference_for_login(login.username());
+        let changing_account = self.login_changes_account(login.username());
+        let required_route = match purpose {
+            LoginPurpose::Login(route) => {
+                self.reset_campus_preference_for_login(login.username());
+                route
+            }
+            LoginPurpose::Recover(route) => {
+                // 冷启动时路线可能还没有 account_name，同号补验以绑定的账号为准。
+                self.check_recovery_owner(login)?;
+                Some(route)
+            }
+        };
         {
             let mut inner = self.interactive.lock_inner();
             inner.context = None;
@@ -80,7 +97,6 @@ impl UbaaClient {
             inner.pending_diagnostics = None;
             inner.current_login = Some(login.clone());
         }
-        let changing_account = self.login_changes_account(login.username());
         let in_place = !changing_account && self.account_fence().is_some();
         if changing_account {
             self.clear_account_for_login().await?;
@@ -855,6 +871,35 @@ mod candidate_tests {
     use super::*;
     use crate::facade::testing::{MemorySessionStore, PanicTransport, TestProbe};
     use crate::session::{RouteSessionSnapshot, SessionSnapshot, StoredCookie};
+
+    #[tokio::test]
+    async fn 后台隔离客户端不能借用前台的按需补验入口() {
+        use crate::facade::{AccountFence, ClientOptions, RecoveryTarget, RuntimeMode};
+        let client = UbaaClient::with_test_options(
+            PanicTransport,
+            PanicTransport,
+            TestProbe::Never,
+            ClientOptions {
+                mode: RuntimeMode::BackgroundIsolated,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        client.bind_account_fence_with_diagnostics(
+            Some(AccountFence::new(1)),
+            Some("fixture-a".into()),
+        );
+        let login = client
+            .interactive_login_cancellation()
+            .begin("fixture-a")
+            .unwrap();
+        assert!(
+            client
+                .prepare_quiet_recovery_for(&login, RecoveryTarget::Exam)
+                .await
+                .is_err()
+        );
+    }
 
     #[test]
     fn 重复开始候选登录成功且取消候选恢复路线内存状态() {

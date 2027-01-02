@@ -24,6 +24,7 @@ uuid.workspace = true
 zeroize = { workspace = true, features = ["serde"] }
 base64.workspace = true
 hex.workspace = true
+image.workspace = true
 rand.workspace = true
 
 [target.'cfg(unix)'.dependencies]
