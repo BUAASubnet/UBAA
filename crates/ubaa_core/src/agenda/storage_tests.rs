@@ -357,11 +357,11 @@ fn private_permissions_and_symlink_rejection_protect_plaintext_files() {
         std::fs::remove_file(link).unwrap();
     }
     std::fs::set_permissions(path(&root), std::fs::Permissions::from_mode(0o644)).unwrap();
+    drop(AgendaStore::open(&root, ACCOUNT).unwrap());
     assert_eq!(
-        AgendaStore::open(&root, ACCOUNT).err(),
-        Some(CacheError::Unavailable)
+        std::fs::metadata(path(&root)).unwrap().permissions().mode() & 0o777,
+        0o600
     );
-    private_file(&path(&root));
     std::fs::remove_file(path(&root)).unwrap();
     symlink(&target, path(&root)).unwrap();
     assert_eq!(

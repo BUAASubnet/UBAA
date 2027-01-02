@@ -6,7 +6,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 pub const PREFERENCE_KEYS: &[&str] = &[
@@ -118,11 +118,29 @@ pub(crate) fn secret_key(key: &str) -> bool {
         })
 }
 pub(super) fn validate(domain: SyncDomain, key: &str, value: Option<&Value>) -> CacheResult<()> {
+    let private = matches!(key, "cgyy_defaults" | "mail_aliases" | "mail_muted_senders");
     match domain {
-        SyncDomain::Preferences
-            if !matches!(key, "cgyy_defaults" | "mail_aliases")
-                && !key.starts_with("schedule.") => {}
-        SyncDomain::PrivatePreferences if matches!(key, "cgyy_defaults" | "mail_aliases") => {}
+        SyncDomain::Preferences if !private && !key.starts_with("schedule.") => {}
+        SyncDomain::PrivatePreferences if private => {
+            if key == "mail_muted_senders"
+                && let Some(value) = value
+            {
+                let list = value
+                    .as_array()
+                    .filter(|a| a.len() <= 200)
+                    .ok_or(CacheError::InvalidInput)?;
+                let mut seen = BTreeSet::new();
+                for sender in list {
+                    let address = sender.as_str().ok_or(CacheError::InvalidInput)?;
+                    if address.bytes().any(|b| b.is_ascii_uppercase())
+                        || crate::features::mail::parse::validate_address(address).is_err()
+                        || !seen.insert(address)
+                    {
+                        return Err(CacheError::InvalidInput);
+                    }
+                }
+            }
+        }
         SyncDomain::ImportedSchedules
             if let Some(term) = key.strip_prefix("schedule.")
                 && !term.trim().is_empty()

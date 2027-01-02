@@ -12,7 +12,6 @@ fn 后台接口投递确认释放与撤销() {
     let grant = serde_json::to_vec(&serde_json::json!({
         "version":1,"account_id":id,"grant_generation":7,
         "notifications_db_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-        "hide_details_on_lock_screen":false,"dnd_enabled":false,
         "dormitory":{"enabled":true,"bound_at_epoch_ms":1,"low_threshold_kwh":3.0,
         "bindings":[{"source":"shsd","kind":"lighting","address":"room","id":7}]}
     }))
@@ -36,8 +35,8 @@ fn 后台接口投递确认释放与撤销() {
     let digest = c"c9d0036bed6744bcdf692fc980d8717d7e5f5a4f4e8266b4a84982602fb1cd09";
     let stale = c"0000000000000000000000000000000000000000000000000000000000000000";
     let uppercase = c"C9D0036BED6744BCDF692FC980D8717D7E5F5A4F4E8266B4A84982602FB1CD09";
-    assert_eq!(run(b"{}", std::ptr::null())["status"], "error");
-    for bad in [uppercase, c"short", c"\xff"] {
+    assert_eq!(run(&grant, std::ptr::null())["status"], "error");
+    for bad in [c"", uppercase, c"short", c"\xff"] {
         assert_eq!(run(&grant, bad.as_ptr())["status"], "error");
     }
     let mut oversized = grant.clone();
@@ -49,15 +48,7 @@ fn 后台接口投递确认释放与撤销() {
     assert_eq!(result["status"], "ok");
     let item = &result["deliveries"][0];
     assert_eq!(item["channel"], "campus_updates");
-    assert_eq!(item["hideDetailsOnLockScreen"], false);
-    for key in [
-        "title",
-        "body",
-        "redactedTitle",
-        "redactedBody",
-        "deepLink",
-        "id",
-    ] {
+    for key in ["title", "body", "deepLink", "id"] {
         assert!(item[key].is_string(), "{key}");
     }
     assert_eq!(
@@ -77,20 +68,19 @@ fn 后台接口投递确认释放与撤销() {
                 ids.as_ptr(),
             )
         };
-        assert!(!ack(stale.as_ptr()));
+        assert!(ack(stale.as_ptr()));
         assert!(!ack(uppercase.as_ptr()));
-        assert_eq!(run(&grant, c"".as_ptr()), result);
         assert!(ack(digest.as_ptr()));
         assert!(ack(std::ptr::null()));
         assert!(ack(c"".as_ptr()));
         assert_eq!(
-            run(&grant, std::ptr::null())["deliveries"],
+            run(&grant, digest.as_ptr())["deliveries"],
             serde_json::json!([])
         );
         let account = CString::new(id).unwrap();
         assert!(ubaa_bg_revoke_account(config.as_ptr(), account.as_ptr()));
         ubaa_bg_free_string(std::ptr::null_mut());
     }
-    assert_eq!(run(&grant, std::ptr::null())["status"], "revoked");
+    assert_eq!(run(&grant, digest.as_ptr())["status"], "revoked");
     assert!(!paths.notifications_db().exists());
 }

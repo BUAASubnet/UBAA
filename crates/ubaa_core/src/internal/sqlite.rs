@@ -64,13 +64,17 @@ pub(crate) fn private_file(paths: &crate::account::AccountPaths, path: &Path) ->
         .ensure_account_dir()
         .map_err(|_| CacheError::Unavailable)?;
     for suffix in ["", "-journal", "-wal", "-shm"] {
-        match fs::symlink_metadata({
-            let mut name = path.as_os_str().to_owned();
-            name.push(suffix);
-            name
-        }) {
-            Ok(meta) if !meta.is_file() || meta.file_type().is_symlink() || !private(&meta) => {
-                return Err(CacheError::Unavailable);
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        match fs::symlink_metadata(&name) {
+            Ok(meta) if !meta.is_file() => return Err(CacheError::Unavailable),
+            #[cfg(unix)]
+            Ok(meta) => {
+                use std::os::unix::fs::PermissionsExt;
+                if meta.permissions().mode() & 0o077 != 0 {
+                    fs::set_permissions(&name, fs::Permissions::from_mode(0o600))
+                        .map_err(|_| CacheError::Unavailable)?;
+                }
             }
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                 return Err(CacheError::Unavailable);
@@ -105,18 +109,4 @@ pub(crate) fn needs_schema(tx: &rusqlite::Transaction<'_>, expected: i64) -> Cac
         return Ok(true);
     }
     Err(CacheError::UnsupportedVersion)
-}
-
-fn private(meta: &fs::Metadata) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        // 最低六位对应组和其他用户权限，必须全部为零。
-        meta.permissions().mode().trailing_zeros() >= 6
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = meta;
-        true
-    }
 }

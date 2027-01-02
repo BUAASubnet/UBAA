@@ -105,10 +105,15 @@ fn unbind_and_close(client: &core::UbaaClient, cache: Option<&core::OfflineCache
 pub async fn clear_account_data(config_dir: String, account_id: String) -> Result<(), BridgeError> {
     let id =
         AccountId::parse(&account_id).map_err(|_| cache_error(core::CacheError::InvalidInput))?;
-    let paths = AccountPaths::new(PathBuf::from(config_dir), id);
+    let paths = AccountPaths::new(&config_dir, id);
     local_task(move || {
         ubaa_ai::History::close_account(&paths)
             .map_err(|_| cache_error(core::CacheError::Unavailable))?;
+        ubaa_core::notifications::revoke_notification_storage(
+            config_dir.as_ref(),
+            paths.account_id(),
+        )
+        .map_err(cache_error)?;
         clear_account_directory(&paths).map_err(|error| BridgeError::from_core(error, None))
     })
     .await

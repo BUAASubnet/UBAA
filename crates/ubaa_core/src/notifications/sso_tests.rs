@@ -408,7 +408,7 @@ async fn 成绩种子脱敏与前台仅消费一次且密钥错误不丢事件()
     assert_eq!(result.deliveries.len(), 1);
     let notice = &result.deliveries[0];
     assert_eq!(notice.channel, "campus_updates");
-    assert_eq!(notice.redacted_body, "有新出成绩，点击查看");
+    assert_eq!(notice.body, "有新出成绩，点击查看");
     assert_eq!(
         notice.deep_link,
         format!(
@@ -528,7 +528,7 @@ async fn 各来源独立拒绝残页与失败子项且仅完整新作业按数�
         let result = poll(&root, &g, NOW, &coursework(spoc, judge, failed, count)).await;
         assert_eq!(result.deliveries.len(), expected);
         for notice in &result.deliveries {
-            assert_eq!(notice.redacted_body, "有新作业动态，点击查看");
+            assert_eq!(notice.body, "有新作业动态，点击查看");
             assert_eq!(
                 notice.deep_link,
                 format!(
@@ -587,7 +587,7 @@ async fn 研究生跨学期变化与系统通知一起提交且前台失败可�
     );
     let pending = || {
         db.query_row(
-            "SELECT count(*) FROM pending_foreground_events WHERE source='grades' AND consumed=0",
+            "SELECT count(*) FROM pending_foreground_events WHERE source='grades'",
             [],
             |row| row.get::<_, i64>(0),
         )
@@ -796,87 +796,6 @@ async fn 首轮失败不持久化空成绩基线() {
     assert_eq!(state(&root, &g).grades.unwrap().len(), 3);
 }
 
-#[test]
-fn 成绩授权按学段和学期传递() {
-    let (root, _, g) = setup();
-    let user = crate::sync::UserDb::open(
-        &root,
-        g.account_id.as_str(),
-        &crate::crypto::AccountKey::from_bytes([9; 32]),
-    )
-    .unwrap();
-    for degree in [
-        GradeBaselineDegree::Graduate,
-        GradeBaselineDegree::Undergraduate,
-    ] {
-        user.compare_and_update_grade_baseline(ConnectionMode::Direct, baseline("80"), degree)
-            .unwrap();
-    }
-    let seeds = user.list_grade_baselines().unwrap();
-    let mut grant = sso_grant();
-    grant.seed_grade_baselines = seeds;
-    let json = serde_json::to_value(&grant).unwrap();
-    let expected = serde_json::json!({"term_code":"2026-2027-1","term_name":"秋","scores":[{"key":"code:demo","course_name":"合成课程","course_code":"demo","score":"80"}]});
-    assert_eq!(
-        json["seed_grade_baselines"],
-        serde_json::json!([
-            {"degree":"graduate","baseline":expected},
-            {"degree":"undergraduate","baseline":expected}
-        ])
-    );
-    assert_eq!(
-        serde_json::from_value::<SsoPollGrant>(json)
-            .unwrap()
-            .seed_grade_baselines,
-        grant.seed_grade_baselines
-    );
-}
-
-#[tokio::test]
-async fn 安静时段结束只补一条成绩并按作业来源合并() {
-    let (root, _, mut g) = setup();
-    g.mail = None;
-    g.sso = Some(sso_grant());
-    g.dnd_enabled = true;
-    let end = chrono::DateTime::parse_from_rfc3339("2027-01-03T07:30:00+08:00")
-        .unwrap()
-        .timestamp_millis();
-    for score in ["初值", "第一次", "第二次"] {
-        assert_eq!(
-            poll(&root, &g, end - 1, &grades(score)).await.deliveries,
-            Vec::<Delivery>::new()
-        );
-    }
-    for n in 0..3 {
-        assert_eq!(
-            poll(&root, &g, end - 1, &coursework(true, true, false, n))
-                .await
-                .deliveries,
-            Vec::<Delivery>::new()
-        );
-    }
-    let result = poll(&root, &g, end, &coursework(true, true, false, 3)).await;
-    assert_eq!(result.deliveries.len(), 3);
-    assert_eq!(
-        result
-            .deliveries
-            .iter()
-            .filter(|d| d.title == "成绩更新")
-            .count(),
-        1
-    );
-    for feature in ["judge", "spoc"] {
-        assert!(
-            result
-                .deliveries
-                .iter()
-                .any(|d| d.title == "收到 3 项新作业" && d.deep_link.contains(feature))
-        );
-    }
-    let retry = poll(&root, &g, end + 1, &grades("第二次")).await;
-    assert_eq!(result.deliveries, retry.deliveries);
-}
-
 #[tokio::test]
 async fn 切换学期后首次静默且切回时复用原学期作业水位() {
     let (root, _, mut g) = setup();
@@ -943,4 +862,130 @@ async fn 前台合并成绩等待用户库时仍持有授权锁() {
     assert_eq!(consume().unwrap().len(), 1);
     revoke_notification_storage(&root, &g.account_id).unwrap();
     assert!(!paths.notifications_db().exists());
+}
+
+#[tokio::test]
+async fn 新授权推进已有成绩水位且未领取事件阻止旧种子覆盖() {
+    let (root, _, mut g) = setup();
+    g.mail = None;
+    g.sso = Some(sso_grant());
+    poll(&root, &g, NOW, &grades("80")).await;
+    g.sso.as_mut().unwrap().seed_grade_baselines = vec![SeededGradeBaseline {
+        degree: GradeBaselineDegree::Undergraduate,
+        baseline: baseline("90"),
+    }];
+    g.grant_generation += 1;
+    assert_eq!(
+        poll(&root, &g, NOW, &grades("90")).await.deliveries,
+        Vec::<Delivery>::new()
+    );
+    let changed = poll(&root, &g, NOW, &grades("92")).await;
+    assert_eq!(changed.deliveries.len(), 1);
+    ack(&root, &g, &changed);
+    g.grant_generation += 1;
+    assert_eq!(
+        poll(&root, &g, NOW, &grades("92")).await.deliveries,
+        Vec::<Delivery>::new()
+    );
+}
+
+#[tokio::test]
+async fn 后台成绩只合并前台未见的变更并保留前台更新() {
+    let (root, paths, mut g) = setup();
+    g.mail = None;
+    g.sso = Some(sso_grant());
+    let user =
+        crate::sync::UserDb::from_paths(&paths, &crate::crypto::AccountKey::from_bytes([9; 32]))
+            .unwrap();
+    let degree = GradeBaselineDegree::Undergraduate;
+    let course = |name: &str| GradeScoreEntry {
+        key: format!("name:{name}"),
+        course_name: Some(name.into()),
+        course_code: None,
+        score: Some("96".into()),
+    };
+    poll(&root, &g, NOW, &grades("80")).await;
+    let mut foreground = baseline("92");
+    foreground.scores.extend([course("物理"), course("英语")]);
+    user.compare_and_update_grade_baseline(ConnectionMode::Direct, foreground.clone(), degree)
+        .unwrap();
+    let mut latest = baseline("85");
+    latest.scores.extend([course("物理"), course("化学")]);
+    let fake = Fake {
+        sso: Some(Box::new(move |_, _, out| {
+            out.grades = Some(sso::Grades {
+                degree,
+                route: ConnectionMode::WebVpn,
+                terms: vec![latest.clone()],
+            });
+            Ok(())
+        })),
+        ..Default::default()
+    };
+    poll(&root, &g, NOW, &fake).await;
+    let notices =
+        consume_background_grade_events(&root, &g.account_id, &g.notifications_db_key, &user)
+            .unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].changes.len(), 1);
+    assert_eq!(notices[0].changes[0].course_name, "化学");
+    foreground.scores.push(course("化学"));
+    assert!(
+        user.compare_and_update_grade_baseline(ConnectionMode::Direct, foreground, degree)
+            .unwrap()
+            .notice
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn 旧通知库升级丢弃旧投递但按序保留未领取成绩和水位() {
+    for foreground_first in [false, true] {
+        let (root, paths, mut g) = setup();
+        g.mail = None;
+        g.sso = Some(sso_grant());
+        for score in ["80", "85", "90"] {
+            poll(&root, &g, NOW, &grades(score)).await;
+        }
+        let db = Connection::open(paths.notifications_db()).unwrap();
+        db.execute_batch("
+            ALTER TABLE pending_foreground_events ADD COLUMN consumed INTEGER NOT NULL DEFAULT 0;
+            INSERT INTO pending_foreground_events VALUES('used','grades',X'00',0,1);
+            DROP TABLE pending_deliveries;
+            CREATE TABLE pending_deliveries(id TEXT PRIMARY KEY,channel TEXT NOT NULL,payload_blob BLOB NOT NULL,created_at_ms INTEGER NOT NULL,delivered INTEGER NOT NULL DEFAULT 0);
+            INSERT INTO pending_deliveries VALUES('old','campus_updates',X'00',0,0);
+            DELETE FROM poll_state WHERE source='seeded_generation';
+            PRAGMA user_version=1;
+        ").unwrap();
+        let user = crate::sync::UserDb::from_paths(
+            &paths,
+            &crate::crypto::AccountKey::from_bytes([9; 32]),
+        )
+        .unwrap();
+        if !foreground_first {
+            assert_eq!(
+                poll(&root, &g, NOW, &grades("90")).await.deliveries,
+                Vec::<Delivery>::new()
+            );
+        }
+        let notices =
+            consume_background_grade_events(&root, &g.account_id, &g.notifications_db_key, &user)
+                .unwrap();
+        assert_eq!(
+            notices
+                .iter()
+                .map(|n| n.changes[0].new_score.as_deref())
+                .collect::<Vec<_>>(),
+            [Some("85"), Some("90")]
+        );
+        assert_eq!(
+            db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            poll(&root, &g, NOW, &grades("91")).await.deliveries.len(),
+            1
+        );
+    }
 }

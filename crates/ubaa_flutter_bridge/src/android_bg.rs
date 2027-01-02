@@ -7,6 +7,7 @@ use jni::{
     sys::{jboolean, jlong},
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use ubaa_core::{account::AccountId, notifications};
 use zeroize::Zeroizing;
 
 fn grant_bytes(env: &Env<'_>, grant: &JByteArray<'_>) -> Option<Zeroizing<Vec<u8>>> {
@@ -61,7 +62,10 @@ pub extern "system" fn Java_cn_edu_ubaa_ubaa_1flutter_BridgeRuntime_runBackgroun
         |env| {
             let dir = config.try_to_string(env).ok()?;
             let bytes = grant_bytes(env, &grant)?;
-            let digest = optional_digest(env, &expected_grant_sha256_hex)?;
+            if expected_grant_sha256_hex.is_null() {
+                return None;
+            }
+            let digest = expected_grant_sha256_hex.try_to_string(env).ok()?;
             let json = bg_ffi::run(
                 &dir,
                 &bytes,
@@ -116,6 +120,63 @@ pub extern "system" fn Java_cn_edu_ubaa_ubaa_1flutter_BridgeRuntime_revokeBackgr
                 &config.try_to_string(env).ok()?,
                 &account.try_to_string(env).ok()?,
             ))
+        },
+    )
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cn_edu_ubaa_ubaa_1flutter_BridgeRuntime_nativeWriteSealedGrant<'a>(
+    env: EnvUnowned<'a>,
+    _this: JObject<'a>,
+    config: JString<'a>,
+    account: JString<'a>,
+    sealed: JByteArray<'a>,
+) -> jboolean {
+    scrubbed(
+        env,
+        |_| false,
+        |env| {
+            let dir = config.try_to_string(env).ok()?;
+            let id = AccountId::parse(&account.try_to_string(env).ok()?).ok()?;
+            let bytes = grant_bytes(env, &sealed)?;
+            Some(notifications::write_sealed_grant(dir.as_ref(), &id, &bytes).is_ok())
+        },
+    )
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cn_edu_ubaa_ubaa_1flutter_BridgeRuntime_nativeReadSealedGrant<'a>(
+    env: EnvUnowned<'a>,
+    _this: JObject<'a>,
+    config: JString<'a>,
+    account: JString<'a>,
+) -> JByteArray<'a> {
+    scrubbed(
+        env,
+        |_| JByteArray::default(),
+        |env| {
+            let dir = config.try_to_string(env).ok()?;
+            let id = AccountId::parse(&account.try_to_string(env).ok()?).ok()?;
+            let bytes = notifications::read_sealed_grant(dir.as_ref(), &id).ok()??;
+            env.byte_array_from_slice(&bytes).ok()
+        },
+    )
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cn_edu_ubaa_ubaa_1flutter_BridgeRuntime_nativeDeleteSealedGrant<'a>(
+    env: EnvUnowned<'a>,
+    _this: JObject<'a>,
+    config: JString<'a>,
+    account: JString<'a>,
+) -> jboolean {
+    scrubbed(
+        env,
+        |_| false,
+        |env| {
+            let dir = config.try_to_string(env).ok()?;
+            let id = AccountId::parse(&account.try_to_string(env).ok()?).ok()?;
+            Some(notifications::delete_sealed_grant(dir.as_ref(), &id).is_ok())
         },
     )
 }

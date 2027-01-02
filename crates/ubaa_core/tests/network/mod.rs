@@ -423,6 +423,13 @@ async fn scenario_09_dual_process_session_cas_and_mutation_seq_bootstrap_snapsho
         Some("session_revision_changed")
     );
 
+    assert!(client_gui.is_session_conflicted());
+    client_gui.bind_account_fence(None);
+    assert!(client_gui.is_session_current());
+    client_gui
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap();
     drop(root);
 }
 

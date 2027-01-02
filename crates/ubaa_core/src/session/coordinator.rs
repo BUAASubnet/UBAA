@@ -276,7 +276,8 @@ impl SessionCoordinator {
         Ok(())
     }
     pub(crate) fn detach(&self) -> Result<()> {
-        let mut s = self.lock()?;
+        let mut s = self.0.lock().map_err(|_| UbaaError::session_conflict())?;
+        s.conflicted = false;
         s.live = None;
         s.snapshot = SessionSnapshot {
             direct_revision: s.snapshot.direct_revision,

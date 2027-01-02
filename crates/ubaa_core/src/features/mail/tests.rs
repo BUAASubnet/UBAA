@@ -974,3 +974,15 @@ async fn 增量轮询区分空搜索和拒绝并在取消后停止发送() {
         assert!(cancelled.err().unwrap().is_client_closed());
     });
 }
+
+#[test]
+fn 空信头保留邮件标识大小和标志() {
+    for raw in [b"\r\n".as_slice(), b"", b" \t"] {
+        let item = parse::envelope(raw, target(), 127, true, true, true).unwrap();
+        assert_eq!(item.target, target());
+        assert_eq!(item.size_bytes, 127);
+        assert!(item.seen && item.flagged && item.has_attachments);
+        assert!(item.subject.is_empty() && item.from.is_empty() && item.to.is_empty());
+        assert!(item.message_id.is_none() && item.date_unix_secs.is_none());
+    }
+}

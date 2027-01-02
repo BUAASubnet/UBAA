@@ -9,8 +9,8 @@ use crate::{
     crypto::{AccountCipher, AccountKey, KeyDomain},
     internal::sqlite,
     session::file_safety::{
-        lock_private_file, open_existing_session_file, restrict_open_file, sync_directory,
-        validate_regular_file,
+        lock_private_file, open_existing_session_file, replace_private_file, restrict_open_file,
+        sync_directory, validate_regular_file,
     },
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
@@ -24,9 +24,42 @@ pub const MAX_GRANT_BYTES: usize = 1024 * 1024 + 64;
 const SCHEMA: &str = "
 CREATE TABLE meta(grant_generation INTEGER NOT NULL);
 CREATE TABLE poll_state(source TEXT PRIMARY KEY,state_blob BLOB NOT NULL,updated_at_ms INTEGER NOT NULL);
-CREATE TABLE pending_deliveries(id TEXT PRIMARY KEY,channel TEXT NOT NULL,payload_blob BLOB NOT NULL,created_at_ms INTEGER NOT NULL,delivered INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE pending_foreground_events(id TEXT PRIMARY KEY,source TEXT NOT NULL,payload_blob BLOB NOT NULL,created_at_ms INTEGER NOT NULL,consumed INTEGER NOT NULL DEFAULT 0);
-PRAGMA user_version=1;";
+";
+
+const QUEUES: &str = "
+CREATE TABLE pending_deliveries(id TEXT PRIMARY KEY,payload_blob BLOB NOT NULL,created_at_ms INTEGER NOT NULL);
+CREATE TABLE pending_foreground_events(id TEXT PRIMARY KEY,source TEXT NOT NULL,payload_blob BLOB NOT NULL,created_at_ms INTEGER NOT NULL);
+PRAGMA user_version=2;";
+
+fn migrate_or_needs_schema(tx: &Transaction<'_>) -> CacheResult<bool> {
+    if tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 1 {
+        // 旧投递密文含延迟标记，不能按 Alert 读取。未领取的成绩仍按原顺序保留。
+        tx.execute_batch(
+            "DROP TABLE pending_deliveries;
+            ALTER TABLE pending_foreground_events RENAME TO old_events;",
+        )?;
+        tx.execute_batch(QUEUES)?;
+        tx.execute_batch("INSERT INTO pending_foreground_events
+            SELECT id,source,payload_blob,created_at_ms FROM old_events WHERE consumed=0 ORDER BY rowid;
+            DROP TABLE old_events;")?;
+        return Ok(false);
+    }
+    sqlite::needs_schema(tx, 2)
+}
+
+fn open_db(paths: &AccountPaths) -> CacheResult<Connection> {
+    let path = paths.notifications_db();
+    sqlite::private_file(paths, &path)?;
+    let db = sqlite::open(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    sqlite::configure_wal(&db)?;
+    db.busy_timeout(Duration::from_secs(3))?;
+    Ok(db)
+}
+
+fn generation(tx: &Transaction<'_>) -> CacheResult<u64> {
+    let current: i64 = tx.query_row("SELECT grant_generation FROM meta", [], |r| r.get(0))?;
+    u64::try_from(current).map_err(|_| CacheError::Corrupt)
+}
 
 pub(super) struct Store<'a> {
     paths: AccountPaths,
@@ -45,23 +78,69 @@ pub(super) struct State {
 pub(super) struct Snapshot {
     sealed: [u8; 32],
     pub state: State,
+    pub pending_grades: Vec<GradeEvent>,
     pending: Vec<Pending>,
 }
 
 struct Pending {
     id: String,
     alert: Alert,
-    deferred: bool,
-}
-
-#[derive(Serialize, serde::Deserialize)]
-struct Payload {
-    alert: Alert,
-    deferred: bool,
 }
 
 fn lock(paths: &AccountPaths) -> CacheResult<fs::File> {
     lock_private_file(&paths.notification_grant_lock(), false).map_err(|_| CacheError::Busy)
+}
+
+fn read_locked(paths: &AccountPaths) -> CacheResult<Option<Vec<u8>>> {
+    let Some(file) = open_existing_session_file(&paths.notification_grant_file())
+        .map_err(|_| CacheError::Unavailable)?
+    else {
+        return Ok(None);
+    };
+    restrict_open_file(&file, "无法限制授权文件权限").map_err(|_| CacheError::Unavailable)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_GRANT_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| CacheError::Unavailable)?;
+    if bytes.len() > MAX_GRANT_BYTES {
+        return Err(CacheError::InvalidInput);
+    }
+    Ok(Some(bytes))
+}
+
+/// 在通知锁内原子替换宿主密封的授权。
+/// # Errors
+/// 密文为空、超限或私有文件不可写。
+pub fn write_sealed_grant(root: &Path, account_id: &AccountId, sealed: &[u8]) -> CacheResult<()> {
+    if sealed.is_empty() || sealed.len() > MAX_GRANT_BYTES {
+        return Err(CacheError::InvalidInput);
+    }
+    let paths = AccountPaths::new(root, account_id.clone());
+    paths
+        .ensure_account_dir()
+        .map_err(|_| CacheError::Unavailable)?;
+    let _lock = lock(&paths)?;
+    replace_private_file(&paths.account_dir(), "notification-grant.enc", sealed)
+        .map_err(|_| CacheError::Unavailable)
+}
+
+/// 读取宿主密封的授权，缺失时返回空值。
+/// # Errors
+/// 密文超限或私有文件不可读。
+pub fn read_sealed_grant(root: &Path, account_id: &AccountId) -> CacheResult<Option<Vec<u8>>> {
+    let paths = AccountPaths::new(root, account_id.clone());
+    if !paths.exists().map_err(|_| CacheError::Unavailable)? {
+        return Ok(None);
+    }
+    let _lock = lock(&paths)?;
+    read_locked(&paths)
+}
+
+/// 仅删除授权和旧版备份，保留通知库。
+/// # Errors
+/// 目录不安全、加锁或删除失败。
+pub fn delete_sealed_grant(root: &Path, account_id: &AccountId) -> CacheResult<()> {
+    remove_storage(root, account_id, false)
 }
 
 impl<'a> Store<'a> {
@@ -72,8 +151,10 @@ impl<'a> Store<'a> {
     ) -> CacheResult<Self> {
         if grant.version != 1
             || grant.grant_generation > i64::MAX as u64
-            || grant.dnd_start_minutes >= 1440
-            || grant.dnd_end_minutes >= 1440
+            || grant
+                .mail
+                .as_ref()
+                .is_some_and(|g| g.muted_senders.len() > 1024)
             || grant.dormitory.as_ref().is_some_and(|g| !g.valid())
         {
             return Err(CacheError::InvalidInput);
@@ -98,7 +179,8 @@ impl<'a> Store<'a> {
             return Err(CacheError::Inactive);
         }
         let _lock = lock(&self.paths)?;
-        let sealed = self.sealed_digest()?;
+        let bytes = read_locked(&self.paths)?.ok_or(CacheError::Inactive)?;
+        let sealed: [u8; 32] = Sha256::digest(&bytes).into();
         if self
             .expected_sealed_sha256
             .is_some_and(|expected| expected != sealed)
@@ -109,28 +191,22 @@ impl<'a> Store<'a> {
         if !initial && !path.is_file() {
             return Err(CacheError::Superseded);
         }
-        sqlite::private_file(&self.paths, &path)?;
-        let mut db = sqlite::open(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        sqlite::configure_wal(&db)?;
-        db.busy_timeout(Duration::from_secs(3))?;
+        let mut db = open_db(&self.paths)?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let generation = self.grant.grant_generation;
-        if sqlite::needs_schema(&tx, 1)? {
+        let requested = self.grant.grant_generation;
+        if migrate_or_needs_schema(&tx)? {
             if !initial {
                 return Err(CacheError::Superseded);
             }
             tx.execute_batch(SCHEMA)?;
-            tx.execute("INSERT INTO meta VALUES (?1)", [generation.cast_signed()])?;
+            tx.execute_batch(QUEUES)?;
+            tx.execute("INSERT INTO meta VALUES (?1)", [requested.cast_signed()])?;
         } else {
-            let current = tx
-                .query_row("SELECT grant_generation FROM meta", [], |r| {
-                    r.get::<_, i64>(0)
-                })?
-                .cast_unsigned();
-            if current > generation || (!initial && current != generation) {
+            let current = generation(&tx)?;
+            if current > requested || (!initial && current != requested) {
                 return Err(CacheError::Superseded);
             }
-            if current < generation {
+            if current < requested {
                 if !self.key_matches(&tx)? {
                     tx.execute_batch(
                         "DELETE FROM poll_state;
@@ -140,28 +216,13 @@ impl<'a> Store<'a> {
                 }
                 tx.execute(
                     "UPDATE meta SET grant_generation=?1",
-                    [generation.cast_signed()],
+                    [requested.cast_signed()],
                 )?;
             }
         }
         let result = work(&tx, sealed)?;
         tx.commit()?;
         Ok(result)
-    }
-
-    fn sealed_digest(&self) -> CacheResult<[u8; 32]> {
-        let file = open_existing_session_file(&self.paths.notification_grant_file())
-            .map_err(|_| CacheError::Unavailable)?
-            .ok_or(CacheError::Inactive)?;
-        restrict_open_file(&file, "无法限制授权文件权限").map_err(|_| CacheError::Unavailable)?;
-        let mut bytes = Vec::new();
-        file.take(MAX_GRANT_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| CacheError::Unavailable)?;
-        if bytes.len() > MAX_GRANT_BYTES {
-            return Err(CacheError::InvalidInput);
-        }
-        Ok(Sha256::digest(&bytes).into())
     }
 
     // 同一代次的三张表共用密钥。升代时用一条已有密文核验，空库无需重置。
@@ -219,6 +280,9 @@ impl<'a> Store<'a> {
                 auth: self.read_state(db, "sso_auth")?,
                 session: self.read_state(db, "sso_session")?,
                 grades: self.read_state(db, "grades")?,
+                seeded_generation: self
+                    .read_state(db, "seeded_generation")?
+                    .unwrap_or_default(),
                 spoc: self.read_state(db, "spoc")?,
                 judge: self.read_state(db, "judge")?,
             },
@@ -259,36 +323,36 @@ impl<'a> Store<'a> {
     pub(super) fn snapshot(&self) -> CacheResult<Snapshot> {
         self.transaction(true, |tx, sealed| {
             let state = self.state(tx)?;
-            let mut query = tx.prepare(
-                "SELECT id,payload_blob FROM pending_deliveries WHERE delivered=0 ORDER BY rowid",
-            )?;
+            let pending_grades = if self.grant.grant_generation > state.sso.seeded_generation
+                && self
+                    .grant
+                    .sso
+                    .as_ref()
+                    .is_some_and(|g| !g.seed_grade_baselines.is_empty())
+            {
+                grade_events(tx, &self.grant.account_id, &self.cipher)?
+            } else {
+                Vec::new()
+            };
+            let mut query =
+                tx.prepare("SELECT id,payload_blob FROM pending_deliveries ORDER BY rowid")?;
             let mut rows = query.query([])?;
             let mut pending = Vec::new();
             while let Some(row) = rows.next()? {
                 let id: String = row.get(0)?;
-                let Payload { alert, deferred } =
-                    self.open("pending_deliveries", &id, &row.get::<_, Vec<u8>>(1)?)?;
-                pending.push(Pending {
-                    id,
-                    alert,
-                    deferred,
-                });
+                let alert = self.open("pending_deliveries", &id, &row.get::<_, Vec<u8>>(1)?)?;
+                pending.push(Pending { id, alert });
             }
             Ok(Snapshot {
                 sealed,
                 state,
+                pending_grades,
                 pending,
             })
         })
     }
 
-    fn insert(
-        &self,
-        tx: &Transaction<'_>,
-        alert: Alert,
-        now: i64,
-        deferred: bool,
-    ) -> CacheResult<Pending> {
+    fn insert(&self, tx: &Transaction<'_>, alert: Alert, now: i64) -> CacheResult<Pending> {
         let id = match &alert {
             Alert::Low { source, id, .. } => {
                 // 同次轮询按电表区分，避免在明文投递标识里暴露电表编号。
@@ -304,18 +368,12 @@ impl<'a> Store<'a> {
             }
             _ => uuid::Uuid::new_v4().to_string(),
         };
-        let payload = Payload { alert, deferred };
-        let blob = self.seal("pending_deliveries", &id, &payload)?;
+        let blob = self.seal("pending_deliveries", &id, &alert)?;
         tx.execute(
-            "INSERT INTO pending_deliveries(id,channel,payload_blob,created_at_ms)
-             VALUES (?1,?2,?3,?4)",
-            params![id, payload.alert.channel(), blob, now],
+            "INSERT INTO pending_deliveries(id,payload_blob,created_at_ms) VALUES (?1,?2,?3)",
+            params![id, blob, now],
         )?;
-        Ok(Pending {
-            id,
-            alert: payload.alert,
-            deferred,
-        })
+        Ok(Pending { id, alert })
     }
     fn retains(&self, alert: &Alert, old: &State, next: &State) -> bool {
         match alert {
@@ -387,6 +445,13 @@ impl<'a> Store<'a> {
         )?;
         self.update(
             tx,
+            "seeded_generation",
+            Some(&old.sso.seeded_generation),
+            Some(&next.sso.seeded_generation),
+            now,
+        )?;
+        self.update(
+            tx,
             "spoc",
             old.sso.spoc.as_ref(),
             next.sso.spoc.as_ref(),
@@ -423,7 +488,6 @@ impl<'a> Store<'a> {
         alerts: Vec<Alert>,
         events: Vec<GradeEvent>,
         now: i64,
-        quiet: bool,
     ) -> CacheResult<Vec<Delivery>> {
         self.transaction(false, |tx, sealed| {
             // 同代次并发轮询也不能回退水位，原子替换授权后丢弃旧任务。
@@ -433,7 +497,7 @@ impl<'a> Store<'a> {
             let mut pending = Vec::new();
             for item in snapshot.pending {
                 if !tx
-                    .prepare_cached("SELECT 1 FROM pending_deliveries WHERE id=?1 AND delivered=0")?
+                    .prepare_cached("SELECT 1 FROM pending_deliveries WHERE id=?1")?
                     .exists([&item.id])?
                 {
                     continue;
@@ -445,25 +509,8 @@ impl<'a> Store<'a> {
                 }
             }
             self.persist(tx, &snapshot.state, next, events, now)?;
-            let mut alerts = alerts;
-            if !quiet {
-                // 已返回给宿主但尚未确认的通知保留原标识，不再参与合并。
-                let mut deferred = Vec::new();
-                for item in pending.extract_if(.., |p| p.deferred && p.alert.mergeable()) {
-                    tx.execute("DELETE FROM pending_deliveries WHERE id=?1", [item.id])?;
-                    deferred.push(item.alert);
-                }
-                if !deferred.is_empty() {
-                    deferred.append(&mut alerts);
-                    alerts = deferred;
-                    Alert::coalesce(&mut alerts);
-                }
-            }
             for alert in alerts {
-                pending.push(self.insert(tx, alert, now, quiet)?);
-            }
-            if quiet {
-                return Ok(Vec::new());
+                pending.push(self.insert(tx, alert, now)?);
             }
             Ok(pending
                 .into_iter()
@@ -473,7 +520,26 @@ impl<'a> Store<'a> {
     }
 }
 
-/// 在前台一次性领取成绩变更。通知库的消费标记独立于系统通知的展示确认。
+fn grade_events(
+    tx: &Transaction<'_>,
+    account_id: &AccountId,
+    cipher: &AccountCipher,
+) -> CacheResult<Vec<GradeEvent>> {
+    let mut events = Vec::new();
+    let mut query = tx.prepare("SELECT id,payload_blob FROM pending_foreground_events WHERE source='grades' ORDER BY rowid")?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        let aad = format!("{account_id}\0pending_foreground_events\0{id}");
+        let plain = cipher
+            .open(aad.as_bytes(), &row.get::<_, Vec<u8>>(1)?)
+            .map_err(|_| CacheError::Corrupt)?;
+        events.push(serde_json::from_slice(&plain).map_err(|_| CacheError::Corrupt)?);
+    }
+    Ok(events)
+}
+
+/// 在前台一次性领取成绩变更，独立于系统通知的展示确认。
 /// # Errors
 /// 账号不匹配、密钥无效或数据库不可用时保留待消费事件。
 pub fn consume_background_grade_events(
@@ -495,34 +561,21 @@ pub fn consume_background_grade_events(
     {
         return Ok(Vec::new());
     }
-    sqlite::private_file(&paths, &path)?;
-    let mut db = sqlite::open(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-    sqlite::configure_wal(&db)?;
+    let mut db = open_db(&paths)?;
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    if sqlite::needs_schema(&tx, 1)? {
+    if migrate_or_needs_schema(&tx)? {
         return Ok(Vec::new());
     }
     let cipher = AccountKey::from_slice(notifications_db_key)
         .map_err(|_| CacheError::InvalidInput)?
         .derive_cipher(KeyDomain::Notifications);
-    let mut events = Vec::new();
-    {
-        let mut query = tx.prepare("SELECT id,payload_blob FROM pending_foreground_events WHERE source='grades' AND consumed=0 ORDER BY rowid")?;
-        let mut rows = query.query([])?;
-        while let Some(row) = rows.next()? {
-            let id: String = row.get(0)?;
-            let aad = format!("{account_id}\0pending_foreground_events\0{id}");
-            let plain = cipher
-                .open(aad.as_bytes(), &row.get::<_, Vec<u8>>(1)?)
-                .map_err(|_| CacheError::Corrupt)?;
-            events.push(serde_json::from_slice(&plain).map_err(|_| CacheError::Corrupt)?);
-        }
-    }
+    let events = grade_events(&tx, account_id, &cipher)?;
     if events.is_empty() {
+        tx.commit()?;
         return Ok(Vec::new());
     }
     tx.execute(
-        "DELETE FROM pending_foreground_events WHERE source='grades' AND consumed=0",
+        "DELETE FROM pending_foreground_events WHERE source='grades'",
         [],
     )?;
     // 用户库写入失败时让通知事务回滚。重启后重复领取由前台基线去重。
@@ -533,39 +586,61 @@ pub fn consume_background_grade_events(
 
 /// 确认已展示的通知，重复确认同一标识不会产生额外投递。
 /// # Errors
-/// 授权已撤销、代次改变或本地库不可用。
-pub fn ack_deliveries(
-    root: &Path,
-    grant: &NotificationGrant,
-    expected_sealed_sha256: Option<[u8; 32]>,
-    ids: &[String],
-) -> CacheResult<()> {
-    Store::new(root, grant, expected_sealed_sha256)?.transaction(false, |tx, _| {
-        for id in ids {
-            tx.execute("DELETE FROM pending_deliveries WHERE id=?1", [id])?;
-        }
-        Ok(())
-    })
+/// 授权已撤销、密钥已更换、代次超前或本地库不可用。
+pub fn ack_deliveries(root: &Path, grant: &NotificationGrant, ids: &[String]) -> CacheResult<()> {
+    let store = Store::new(root, grant, None)?;
+    let paths = &store.paths;
+    if !paths.exists().map_err(|_| CacheError::Unavailable)? {
+        return Err(CacheError::Inactive);
+    }
+    let _lock = lock(paths)?;
+    if !paths.notification_grant_file().is_file() || !paths.notifications_db().is_file() {
+        return Err(CacheError::Superseded);
+    }
+    let mut db = open_db(paths)?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    // 前台刷新授权会改变密文，已展示的投递仍可在同一密钥下确认。
+    if sqlite::needs_schema(&tx, 2)?
+        || grant.grant_generation > generation(&tx)?
+        || !store.key_matches(&tx)?
+    {
+        return Err(CacheError::Superseded);
+    }
+    for id in ids {
+        tx.execute("DELETE FROM pending_deliveries WHERE id=?1", [id])?;
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 /// 退登后只清除通知授权和独立通知库，保留稳定锁文件。
 /// # Errors
 /// 目录不安全、加锁超时或文件无法删除。
 pub fn revoke_notification_storage(root: &Path, account_id: &AccountId) -> CacheResult<()> {
+    remove_storage(root, account_id, true)
+}
+
+fn remove_storage(root: &Path, account_id: &AccountId, include_db: bool) -> CacheResult<()> {
     let paths = AccountPaths::new(root, account_id.clone());
     if !paths.exists().map_err(|_| CacheError::Unavailable)? {
         return Ok(());
     }
     let _lock = lock(&paths)?;
-    for file in [
+    let grants = [
         paths.account_dir().join("notification-grant.enc.bak"),
         paths.account_dir().join("notification-grant.enc.new"),
         paths.notification_grant_file(),
+    ];
+    let database = [
         paths.notifications_db(),
         paths.account_dir().join("notifications.sqlite-journal"),
         paths.account_dir().join("notifications.sqlite-wal"),
         paths.account_dir().join("notifications.sqlite-shm"),
-    ] {
+    ];
+    for file in grants
+        .into_iter()
+        .chain(database.into_iter().filter(|_| include_db))
+    {
         if !validate_regular_file(&file, "通知存储文件无效").map_err(|_| CacheError::Unavailable)?
         {
             continue;

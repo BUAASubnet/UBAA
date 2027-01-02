@@ -22,7 +22,7 @@ pub(super) fn run(
     budget: u64,
     allow_ocr: bool,
 ) -> Option<String> {
-    let expected = notifications::parse_grant_sha256_hex(expected_grant_sha256_hex).ok()?;
+    let expected = notifications::parse_grant_sha256_hex(expected_grant_sha256_hex).ok()??;
     let grant: NotificationGrant = serde_json::from_slice(bytes).ok()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -37,16 +37,16 @@ pub(super) fn run(
 }
 
 pub(super) fn ack(dir: &str, bytes: &[u8], expected_grant_sha256_hex: &str, ids: &str) -> bool {
-    let Ok(expected) = notifications::parse_grant_sha256_hex(expected_grant_sha256_hex) else {
+    if notifications::parse_grant_sha256_hex(expected_grant_sha256_hex).is_err() {
         return false;
-    };
+    }
     let Ok(grant) = serde_json::from_slice::<NotificationGrant>(bytes) else {
         return false;
     };
     let Ok(ids) = serde_json::from_str::<Vec<String>>(ids) else {
         return false;
     };
-    notifications::ack_deliveries(Path::new(dir), &grant, expected, &ids).is_ok()
+    notifications::ack_deliveries(Path::new(dir), &grant, &ids).is_ok()
 }
 
 pub(super) fn revoke(dir: &str, account: &str) -> bool {
@@ -88,7 +88,7 @@ pub unsafe extern "C" fn ubaa_bg_run_poll(
     catch_unwind(|| {
         let dir = unsafe { string(config_dir) }?;
         let bytes = unsafe { grant_bytes(grant_json, grant_json_len) }?;
-        let digest = unsafe { optional_digest(expected_grant_sha256_hex) }?;
+        let digest = unsafe { string(expected_grant_sha256_hex) }?;
         CString::new(run(dir, bytes, digest, now_ms, budget_ms, allow_ocr)?).ok()
     })
     .ok()

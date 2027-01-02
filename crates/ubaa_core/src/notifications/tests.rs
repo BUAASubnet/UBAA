@@ -14,7 +14,6 @@ pub(super) fn setup() -> (TestTempDir, AccountPaths, NotificationGrant) {
     let grant:NotificationGrant=serde_json::from_value(serde_json::json!({
         "version":1,"account_id":"0123456789abcdef0123456789abcdef","grant_generation":2,
         "notifications_db_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-        "hide_details_on_lock_screen":false,"dnd_enabled":false,
         "mail":{"enabled":true,"email":"me@buaa.edu.cn","password":"fixture","self_addresses":["SELF@example.test"],"mail_binding_epoch":3},
         "dormitory":{"enabled":false,"bindings":[{"id":1,"kind":"lighting","source":"shsd","address":"room"}],"low_threshold_kwh":10.0,"bound_at_epoch_ms":NOW}
     })).unwrap();
@@ -34,6 +33,7 @@ struct Fake {
     highest: u32,
     auth_failed: bool,
     sender: Option<u32>,
+    extra_from: Vec<MailAddress>,
     ac: Option<u32>,
     meter: Option<(&'static str, u32)>,
     during: Option<Box<dyn Fn() + Send + Sync>>,
@@ -75,7 +75,7 @@ impl Sources for Fake {
                     folder: "INBOX".into(),
                 },
                 subject: "synthetic-subject".into(),
-                from: vec![MailAddress {
+                from: std::iter::once(MailAddress {
                     name: Some("   ".into()),
                     address: if self.sender == Some(uid) {
                         "self@example.test"
@@ -83,7 +83,14 @@ impl Sources for Fake {
                         "sender@example.test"
                     }
                     .into(),
-                }],
+                })
+                .chain(
+                    self.extra_from
+                        .iter()
+                        .filter(|_| uid == self.highest)
+                        .cloned(),
+                )
+                .collect(),
                 ..Default::default()
             })
             .collect();
@@ -134,8 +141,8 @@ fn ack(root: &Path, g: &NotificationGrant, result: &PollResult) {
         .iter()
         .map(|d| d.id.clone())
         .collect::<Vec<_>>();
-    ack_deliveries(root, g, None, &ids).unwrap();
-    ack_deliveries(root, g, None, &ids).unwrap();
+    ack_deliveries(root, g, &ids).unwrap();
+    ack_deliveries(root, g, &ids).unwrap();
 }
 
 #[tokio::test]
@@ -208,7 +215,7 @@ async fn 首次静默去重过滤本人合并与崩溃补发() {
 }
 
 #[tokio::test]
-async fn 认证熔断直到重绑且锁屏隐藏内容() {
+async fn 认证熔断直到重绑() {
     let (root, _, mut g) = setup();
     let fake = Fake {
         auth_failed: true,
@@ -235,19 +242,13 @@ async fn 认证熔断直到重绑且锁屏隐藏内容() {
     poll(&root, &g, NOW, &fake).await;
     assert_eq!(fake.calls.lock().unwrap().len(), 1);
     g.mail.as_mut().unwrap().mail_binding_epoch += 1;
-    g.hide_details_on_lock_screen = true;
     assert_eq!(
         poll(&root, &g, NOW, &mail(15)).await.deliveries,
         Vec::<Delivery>::new()
     );
     let item = poll(&root, &g, NOW, &mail(16)).await;
     assert_eq!(item.deliveries.len(), 1);
-    let json = serde_json::to_value(&item).unwrap();
-    let delivery = &json["deliveries"][0];
-    assert_eq!(delivery["hideDetailsOnLockScreen"], true);
-    assert_eq!(delivery["redactedTitle"], "校园邮箱");
-    assert_eq!(delivery["redactedBody"], "打开应用查看详情");
-    assert_eq!(delivery["body"], "synthetic-subject");
+    assert_eq!(item.deliveries[0].body, "synthetic-subject");
 }
 
 #[tokio::test]
@@ -334,6 +335,8 @@ async fn 电表错配和断网不改变告警状态且到期只提示一次() {
         ("other", 12, 0),
         ("room", 8, 0),
         ("room", 10, 0),
+        ("room", 9, 0),
+        ("room", 11, 0),
         ("room", 7, 1),
     ] {
         let result = poll(
@@ -368,55 +371,6 @@ async fn 电表错配和断网不改变告警状态且到期只提示一次() {
     ack(&root, &g, &result);
     assert_eq!(
         poll(&root, &g, expired, &Fake::default()).await.deliveries,
-        Vec::<Delivery>::new()
-    );
-}
-
-#[tokio::test]
-async fn 跨午夜安静时段结束后合并邮件并保留确认标识() {
-    let (root, _, mut g) = setup();
-    g.dnd_enabled = true;
-    let start = chrono::DateTime::parse_from_rfc3339("2027-01-02T23:00:00+08:00")
-        .unwrap()
-        .timestamp_millis();
-    poll(&root, &g, start - 1, &mail(10)).await;
-    g.dormitory.as_mut().unwrap().enabled = true;
-    let end = start + 510 * 60_000;
-    for (time, uid) in [(start, 11), (end - 1, 12)] {
-        assert_eq!(
-            poll(
-                &root,
-                &g,
-                time,
-                &Fake {
-                    meter: Some(("room", 5)),
-                    ..mail(uid)
-                }
-            )
-            .await
-            .deliveries,
-            Vec::<Delivery>::new()
-        );
-    }
-    let fake = Fake {
-        meter: Some(("room", 5)),
-        ..mail(13)
-    };
-    let flush = poll(&root, &g, end, &fake).await;
-    assert_eq!(flush.deliveries.len(), 2);
-    assert!(
-        flush
-            .deliveries
-            .iter()
-            .any(|d| d.title == "收到 3 封新邮件")
-    );
-    assert_eq!(
-        poll(&root, &g, end + 1, &fake).await.deliveries,
-        flush.deliveries
-    );
-    ack(&root, &g, &flush);
-    assert_eq!(
-        poll(&root, &g, end + 2, &fake).await.deliveries,
         Vec::<Delivery>::new()
     );
 }
@@ -465,7 +419,7 @@ async fn 提升代次保留同密钥水位和待投递项且换密钥后静默�
     let db = Connection::open(paths.notifications_db()).unwrap();
     db.execute(
         "INSERT INTO pending_foreground_events(id,source,payload_blob,created_at_ms)
-         SELECT id,channel,payload_blob,created_at_ms FROM pending_deliveries",
+         SELECT id,'mail',payload_blob,created_at_ms FROM pending_deliveries",
         [],
     )
     .unwrap();
@@ -506,28 +460,6 @@ fn 撤销删除授权备份和数据库旁文件并保留锁() {
     assert!(!paths.notification_grant_file().exists());
     assert!(files.iter().all(|path| !path.exists()));
     assert!(paths.notification_grant_lock().is_file());
-}
-
-#[tokio::test]
-async fn 安静时段内的两封邮件单独补发且后续不再参与合并() {
-    let (root, _, mut g) = setup();
-    g.dnd_enabled = true;
-    let end = chrono::DateTime::parse_from_rfc3339("2027-01-03T07:30:00+08:00")
-        .unwrap()
-        .timestamp_millis();
-    for uid in 1..=3 {
-        assert_eq!(
-            poll(&root, &g, end - 4 + i64::from(uid), &mail(uid))
-                .await
-                .deliveries,
-            Vec::<Delivery>::new()
-        );
-    }
-    let first = poll(&root, &g, end, &mail(3)).await;
-    assert_eq!(first.deliveries.len(), 2);
-    let retry = poll(&root, &g, end + 1, &mail(4)).await;
-    assert_eq!(retry.deliveries.len(), 3);
-    assert_eq!(retry.deliveries[..2], first.deliveries);
 }
 
 #[tokio::test]
@@ -578,7 +510,7 @@ async fn 后台渠道缺失取最近尝试且已有空最低版本不回退() {
 }
 
 #[tokio::test]
-async fn 授权在快照前替换时不建库不联网且旧摘要不能确认投递() {
+async fn 快照拒绝过期摘要但同密钥确认可跨授权刷新() {
     use sha2::{Digest, Sha256};
     let (root, paths, grant) = setup();
     let runner = BackgroundPollRunner::new(&root);
@@ -596,14 +528,21 @@ async fn 授权在快照前替换时不建库不联网且旧摘要不能确认�
     poll(&root, &grant, NOW, &fake).await;
     let result = poll(&root, &grant, NOW, &mail(2)).await;
     let ids = [result.deliveries[0].id.clone()];
-    assert!(matches!(
-        ack_deliveries(&root, &grant, expected, &ids),
-        Err(CacheError::Superseded)
-    ));
+    let mut next: NotificationGrant =
+        serde_json::from_value(serde_json::to_value(&grant).unwrap()).unwrap();
+    next.grant_generation += 1;
+    assert!(ack_deliveries(&root, &next, &ids).is_err());
+    poll(&root, &next, NOW, &mail(2)).await;
+    next.notifications_db_key[0] ^= 1;
+    assert!(ack_deliveries(&root, &next, &ids).is_err());
+    next.notifications_db_key[0] ^= 1;
+    ack_deliveries(&root, &grant, &ids).unwrap();
     assert_eq!(
-        poll(&root, &grant, NOW, &mail(2)).await.deliveries,
-        result.deliveries
+        poll(&root, &next, NOW, &mail(2)).await.deliveries,
+        Vec::<Delivery>::new()
     );
+    fs::remove_file(paths.notification_grant_file()).unwrap();
+    assert!(ack_deliveries(&root, &grant, &ids).is_err());
 }
 
 #[tokio::test]
@@ -717,7 +656,7 @@ fn 未初始化的通知库允许空消费并拒绝旧确认() {
         Vec::<crate::facade::GradeScoreNotice>::new()
     );
     assert!(matches!(
-        ack_deliveries(&root, &g, None, &[]),
+        ack_deliveries(&root, &g, &[]),
         Err(CacheError::Superseded)
     ));
     Store::new(&root, &g, None).unwrap().snapshot().unwrap();
@@ -733,4 +672,77 @@ fn 授权代次必须能写入有符号整数() {
         Store::new(&root, &g, None),
         Err(CacheError::InvalidInput)
     ));
+}
+
+#[tokio::test]
+async fn 主地址与静音发件人按任一邮箱匹配且先推进水位再汇总() {
+    let (root, _, mut g) = setup();
+    let grant = g.mail.as_mut().unwrap();
+    assert_eq!(grant.muted_senders, Vec::<String>::new());
+    grant.muted_senders.push(" muted@example.test ".into());
+    poll(&root, &g, NOW, &mail(1)).await;
+    for (highest, address) in [(4, " Muted@Example.test "), (7, "ME@buaa.edu.cn")] {
+        let fake = Fake {
+            extra_from: vec![MailAddress {
+                name: Some("教师".into()),
+                address: address.into(),
+            }],
+            ..mail(highest)
+        };
+        let result = poll(&root, &g, NOW, &fake).await;
+        assert_eq!(result.deliveries.len(), 2);
+        ack(&root, &g, &result);
+        assert_eq!(
+            poll(&root, &g, NOW, &mail(highest)).await.deliveries,
+            Vec::<Delivery>::new()
+        );
+    }
+    g.mail
+        .as_mut()
+        .unwrap()
+        .muted_senders
+        .resize(1025, String::new());
+    assert!(matches!(
+        Store::new(&root, &g, None),
+        Err(CacheError::InvalidInput)
+    ));
+}
+
+#[test]
+fn 电量阈值必须是有限正数() {
+    let (root, _, mut g) = setup();
+    for threshold in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        g.dormitory.as_mut().unwrap().low_threshold_kwh = threshold;
+        assert!(matches!(
+            Store::new(&root, &g, None),
+            Err(CacheError::InvalidInput)
+        ));
+    }
+}
+
+#[test]
+fn 密封授权原子替换和单独删除不清除通知库() {
+    let (root, paths, g) = setup();
+    let id = &g.account_id;
+    Store::new(&root, &g, None).unwrap().snapshot().unwrap();
+    write_sealed_grant(&root, id, b"new").unwrap();
+    assert_eq!(read_sealed_grant(&root, id).unwrap().unwrap(), b"new");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            paths
+                .notification_grant_file()
+                .metadata()
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+    }
+    delete_sealed_grant(&root, id).unwrap();
+    assert!(read_sealed_grant(&root, id).unwrap().is_none());
+    assert!(paths.notifications_db().is_file());
+    assert!(paths.notification_grant_lock().is_file());
 }

@@ -79,11 +79,13 @@ impl SsoAuthState {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Deserialize)]
 pub(super) struct SsoState {
     pub auth: Option<SsoAuthState>,
     pub session: Option<SessionSnapshot>,
     pub grades: Option<Vec<SeededGradeBaseline>>,
+    #[serde(default)]
+    pub seeded_generation: u64,
     pub spoc: Option<BTreeMap<String, BTreeSet<String>>>,
     pub judge: Option<BTreeSet<(String, String)>>,
 }
@@ -93,6 +95,7 @@ impl PartialEq for SsoState {
         self.session.as_ref().map(|s| s.revision) == other.session.as_ref().map(|s| s.revision)
             && self.auth == other.auth
             && self.grades == other.grades
+            && self.seeded_generation == other.seeded_generation
             && self.spoc == other.spoc
             && self.judge == other.judge
     }
@@ -207,6 +210,33 @@ fn coursework<T: Ord>(
 }
 
 impl SsoState {
+    pub(super) fn seed_grades(&mut self, grant: &NotificationGrant, pending: &[GradeEvent]) {
+        let Some(g) = grant.sso.as_ref().filter(|g| g.enabled && g.grades_enabled) else {
+            return;
+        };
+        let refresh = grant.grant_generation > self.seeded_generation;
+        for seed in g.seed_grade_baselines.iter().filter(|s| s.baseline.valid()) {
+            let terms = self.grades.get_or_insert_default();
+            let matches =
+                |degree, code: &str| degree == seed.degree && code == seed.baseline.term_code;
+            if let Some(term) = terms
+                .iter_mut()
+                .find(|b| matches(b.degree, &b.baseline.term_code))
+            {
+                if refresh
+                    && !pending
+                        .iter()
+                        .any(|e| matches(e.degree, &e.baseline.term_code))
+                {
+                    term.baseline.merge_scores(&seed.baseline, |_| true);
+                }
+            } else {
+                terms.push(seed.clone());
+            }
+        }
+        self.seeded_generation = grant.grant_generation;
+    }
+
     fn apply(&mut self, observation: Observation, alerts: &mut Vec<Alert>) -> Vec<GradeEvent> {
         let mut events = Vec::new();
         if let Some(grades) = observation.grades {
@@ -290,17 +320,6 @@ pub(super) async fn poll(
         .chain_update(g.password.as_bytes())
         .finalize()
         .into();
-    if g.grades_enabled {
-        for seed in g.seed_grade_baselines.iter().filter(|s| s.baseline.valid()) {
-            let terms = state.grades.get_or_insert_default();
-            if !terms
-                .iter()
-                .any(|b| b.degree == seed.degree && b.baseline.term_code == seed.baseline.term_code)
-            {
-                terms.push(seed.clone());
-            }
-        }
-    }
     let auth = state.auth.get_or_insert_default();
     if hash != auth.credential_hash {
         *auth = SsoAuthState {

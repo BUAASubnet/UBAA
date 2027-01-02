@@ -108,7 +108,7 @@ fn connect(path: &Path) -> Result<Connection, AiError> {
     )?;
     conn.busy_timeout(Duration::from_secs(3))?;
     conn.execute_batch(
-        "PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA secure_delete=ON;",
+        "PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA secure_delete=ON;",
     )?;
     Ok(conn)
 }

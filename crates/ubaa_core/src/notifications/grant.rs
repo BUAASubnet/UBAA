@@ -9,21 +9,9 @@ pub struct NotificationGrant {
     pub grant_generation: u64,
     #[serde(with = "key")]
     pub notifications_db_key: Zeroizing<[u8; 32]>,
-    pub hide_details_on_lock_screen: bool,
-    pub dnd_enabled: bool,
-    #[serde(default = "start")]
-    pub dnd_start_minutes: u16,
-    #[serde(default = "end")]
-    pub dnd_end_minutes: u16,
     pub mail: Option<MailPollGrant>,
     pub dormitory: Option<DormitoryPollGrant>,
     pub sso: Option<SsoPollGrant>,
-}
-const fn start() -> u16 {
-    1380
-}
-const fn end() -> u16 {
-    450
 }
 
 #[derive(Deserialize, Serialize)]
@@ -31,6 +19,8 @@ pub struct MailPollGrant {
     pub email: String,
     pub password: Zeroizing<String>,
     pub self_addresses: Vec<String>,
+    #[serde(default)]
+    pub muted_senders: Vec<String>,
     pub mail_binding_epoch: u64,
     pub enabled: bool,
 }
@@ -51,6 +41,8 @@ impl DormitoryPollGrant {
             _ => false,
         };
         distinct
+            && self.low_threshold_kwh.is_finite()
+            && self.low_threshold_kwh > 0.0
             && self
                 .bindings
                 .iter()
@@ -85,12 +77,19 @@ pub struct SsoPollGrant {
     pub enabled: bool,
     pub username: String,
     pub password: Zeroizing<String>,
+    #[serde(default = "default_true")]
     pub grades_enabled: bool,
+    #[serde(default = "default_true")]
     pub coursework_enabled: bool,
+    #[serde(default = "default_true")]
     pub allow_ocr: bool,
     pub campus_preference: Option<crate::domain::CampusPreference>,
     #[serde(default)]
     pub seed_grade_baselines: Vec<SeededGradeBaseline>,
+}
+
+const fn default_true() -> bool {
+    true
 }
 
 mod key {

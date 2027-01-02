@@ -246,9 +246,13 @@ impl UbaaClient {
             guard.with_account_identity(identity)
         });
         let changed = match (&current, &guard) {
-            (Some(current), Some(next)) => !current.same_account(next),
+            (Some(current), Some(next)) => {
+                !current.same_account(next)
+                    || (!current.same_scope(next) && self.is_session_conflicted())
+            }
             _ => true,
         };
+        let mut retention_conflict = false;
         if let Some(next) = &guard
             && !next.retains_session()
             && current
@@ -258,6 +262,8 @@ impl UbaaClient {
                 .with_current(|| self.sessions.stop_retaining())
                 .and_then(std::convert::identity)
         {
+            // 本次退出发现的冲突必须留给注销流程处理，不能在解绑时抹掉。
+            retention_conflict = self.sessions.is_conflicted();
             tracing::warn!(code=?error.code,"无法撤销本机持久会话材料");
         }
         if changed {
@@ -266,9 +272,16 @@ impl UbaaClient {
             let adopting_account = username
                 .as_deref()
                 .filter(|_| current.is_none() && guard.is_some());
-            if current.is_some() || guard.is_none() {
-                if let Err(error) = self.sessions.detach() {
-                    tracing::warn!(code=?error.code,"原账号会话已失效");
+            if current.is_some() || guard.is_none() || self.is_session_conflicted() {
+                if !retention_conflict {
+                    match self
+                        .sessions
+                        .detach()
+                        .and_then(|()| self.sync_session_revisions())
+                    {
+                        Ok(()) => self.session_conflict_seen.store(false, Ordering::Release),
+                        Err(error) => tracing::warn!(code=?error.code,"原账号会话已失效"),
+                    }
                 }
                 self.unbind_repository();
                 self.direct_state.clear_memory();

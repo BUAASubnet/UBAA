@@ -374,3 +374,36 @@ fn 统一账号库私有值拒绝换键且重置同步保留用户值() {
     .unwrap();
     assert_eq!(s.get_kv(private, "cgyy_defaults"), Err(CacheError::Corrupt));
 }
+
+#[test]
+fn 静音发件人只允许私密偏好中的去重小写地址() {
+    let (_root, s) = fixture();
+    let key = "mail_muted_senders";
+    let private = SyncDomain::PrivatePreferences;
+    let mut emails: Vec<_> = (0..200)
+        .map(|n| format!("sender{n}@example.test"))
+        .collect();
+    let valid = serde_json::to_string(&emails).unwrap();
+    assert!(s.set_kv(PREF, key, Some(valid.clone()), 1).is_err());
+    s.set_kv(private, key, Some(valid.clone()), 1).unwrap();
+    assert_eq!(
+        s.get_kv(private, key).unwrap().unwrap().value_json,
+        Some(valid)
+    );
+    emails.push("extra@example.test".into());
+    for invalid in [
+        serde_json::json!(emails),
+        serde_json::json!(["a@example.test", "a@example.test"]),
+        serde_json::json!(["NAME@example.test"]),
+        serde_json::json!(["name <a@example.test>"]),
+        serde_json::json!(["invalid"]),
+        serde_json::json!([1]),
+        serde_json::json!("a@example.test"),
+    ] {
+        assert!(
+            s.set_kv(private, key, Some(invalid.to_string()), 2)
+                .is_err()
+        );
+    }
+    s.set_kv(private, key, None, 3).unwrap();
+}

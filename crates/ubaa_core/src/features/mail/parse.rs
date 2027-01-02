@@ -49,6 +49,16 @@ pub(super) fn envelope(
     flagged: bool,
     has_attachments: bool,
 ) -> Result<MailEnvelope> {
+    if raw.trim_ascii().is_empty() {
+        return Ok(MailEnvelope {
+            target,
+            seen,
+            flagged,
+            has_attachments,
+            size_bytes,
+            ..Default::default()
+        });
+    }
     let m = MessageParser::new()
         .parse_headers(raw)
         .ok_or_else(invalid)?;

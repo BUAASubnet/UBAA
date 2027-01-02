@@ -13,7 +13,8 @@ pub use grant::{
 };
 pub(crate) use sso::GradeEvent;
 pub use store::{
-    MAX_GRANT_BYTES, ack_deliveries, consume_background_grade_events, revoke_notification_storage,
+    MAX_GRANT_BYTES, ack_deliveries, consume_background_grade_events, delete_sealed_grant,
+    read_sealed_grant, revoke_notification_storage, write_sealed_grant,
 };
 
 use crate::{
@@ -25,7 +26,6 @@ use crate::{
     features::{dormitory::fetch_public_meter_reading, mail::imap::IncrementalPoll},
     ports::ReqwestTransport,
 };
-use chrono::Timelike;
 use delivery::Alert;
 use serde::{Deserialize, Serialize};
 use std::{path::Path, time::Duration};
@@ -82,7 +82,10 @@ trait Sources: Sync {
     async fn meter(&self, binding: &CachedDormitoryMeter) -> crate::error::Result<f64>;
 }
 
-struct Network;
+#[derive(Default)]
+struct Network {
+    meters: ReqwestTransport,
+}
 #[async_trait::async_trait]
 impl Sources for Network {
     async fn sso(
@@ -113,26 +116,10 @@ impl Sources for Network {
             .await
     }
     async fn meter(&self, binding: &CachedDormitoryMeter) -> crate::error::Result<f64> {
-        Ok(
-            fetch_public_meter_reading(&ReqwestTransport::new(), binding)
-                .await?
-                .remaining_kwh,
-        )
+        Ok(fetch_public_meter_reading(&self.meters, binding)
+            .await?
+            .remaining_kwh)
     }
-}
-
-fn quiet_hours(g: &NotificationGrant, now: i64) -> CacheResult<bool> {
-    let local = chrono::DateTime::from_timestamp_millis(now)
-        .ok_or(CacheError::InvalidInput)?
-        .with_timezone(&chrono_tz::Asia::Shanghai);
-    let minutes = local.hour() * 60 + local.minute();
-    let (start, end) = (u32::from(g.dnd_start_minutes), u32::from(g.dnd_end_minutes));
-    Ok(g.dnd_enabled
-        && if start > end {
-            minutes >= start || minutes < end
-        } else {
-            (start..end).contains(&minutes)
-        })
 }
 
 async fn query<T>(
@@ -200,9 +187,10 @@ async fn poll_mail(
         .into_iter()
         .filter(|m| {
             !m.from.iter().any(|sender| {
-                g.self_addresses
-                    .iter()
-                    .any(|s| s.eq_ignore_ascii_case(&sender.address))
+                std::iter::once(&g.email)
+                    .chain(&g.self_addresses)
+                    .chain(&g.muted_senders)
+                    .any(|s| s.trim().eq_ignore_ascii_case(sender.address.trim()))
             })
         })
         .collect();
@@ -271,8 +259,10 @@ async fn poll_meter(
     let mut alerts = Vec::new();
     for (meter, reading) in state.meters.iter_mut().zip(readings) {
         let Ok(kwh) = reading else { continue };
-        let low = kwh < g.low_threshold_kwh;
-        if low && !meter.low_alert_active {
+        if kwh >= g.low_threshold_kwh + 1.0 {
+            meter.low_alert_active = false;
+        } else if kwh < g.low_threshold_kwh && !meter.low_alert_active {
+            meter.low_alert_active = true;
             alerts.push(Alert::Low {
                 kind: meter.binding.kind,
                 source: meter.binding.source,
@@ -280,7 +270,6 @@ async fn poll_meter(
                 kwh,
             });
         }
-        meter.low_alert_active = low;
     }
     alerts
 }
@@ -300,18 +289,18 @@ impl<'a> BackgroundPollRunner<'a> {
     pub async fn run_poll(
         &self,
         grant: &NotificationGrant,
-        expected_sealed_sha256: Option<[u8; 32]>,
+        expected_sealed_sha256: [u8; 32],
         now_ms: i64,
         budget_ms: u64,
         allow_ocr: bool,
     ) -> CacheResult<PollResult> {
         self.poll_with(
             grant,
-            expected_sealed_sha256,
+            Some(expected_sealed_sha256),
             now_ms,
             Duration::from_millis(budget_ms),
             allow_ocr,
-            &Network,
+            &Network::default(),
         )
         .await
     }
@@ -329,7 +318,6 @@ impl<'a> BackgroundPollRunner<'a> {
             .checked_add(budget)
             .ok_or(CacheError::InvalidInput)?;
         let store = Store::new(self.root, g, expected_sealed_sha256)?;
-        let quiet = quiet_hours(g, now)?;
         let gate = UpdateGate::open(self.root).map_err(|_| CacheError::Unavailable)?;
         if let Some(gate) = &gate
             && gate
@@ -344,6 +332,7 @@ impl<'a> BackgroundPollRunner<'a> {
         let result = async {
             let snapshot = store.snapshot()?;
             let mut next = snapshot.state.clone();
+            next.sso.seed_grades(g, &snapshot.pending_grades);
             let (sso, mut alerts, meter) = tokio::join!(
                 Box::pin(sso::poll(
                     sources,
@@ -366,7 +355,7 @@ impl<'a> BackgroundPollRunner<'a> {
             alerts.extend(meter);
             let (updates, events) = sso?;
             alerts.extend(updates);
-            store.commit(snapshot, &next, alerts, events, now, quiet)
+            store.commit(snapshot, &next, alerts, events, now)
         }
         .await;
         match result {

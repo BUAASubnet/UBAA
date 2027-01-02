@@ -102,6 +102,24 @@ impl GradeScoreBaseline {
         previous: Option<&Self>,
         route: ConnectionMode,
     ) -> Option<GradeScoreNotice> {
+        let previous = previous.filter(|b| b.term_code == self.term_code)?;
+        let changes: Vec<_> = self
+            .changed_scores(previous)
+            .into_iter()
+            .map(|(_, change)| change)
+            .collect();
+        (!changes.is_empty()).then(|| GradeScoreNotice {
+            term_code: self.term_code.clone(),
+            term_name: self.term_name.clone(),
+            route,
+            changes,
+        })
+    }
+
+    fn changed_scores<'a>(
+        &'a self,
+        previous: &Self,
+    ) -> Vec<(&'a GradeScoreEntry, ChangedGradeScore)> {
         fn grouped(entries: &[GradeScoreEntry]) -> BTreeMap<&str, Option<&GradeScoreEntry>> {
             let mut map = BTreeMap::new();
             for e in entries {
@@ -111,10 +129,9 @@ impl GradeScoreBaseline {
             }
             map
         }
-        let previous = previous.filter(|b| b.term_code == self.term_code)?;
         let old = grouped(&previous.scores);
         let latest = grouped(&self.scores);
-        let changes: Vec<_> = latest
+        latest
             .into_iter()
             .filter_map(|(key, current)| {
                 let current = current?;
@@ -134,19 +151,36 @@ impl GradeScoreBaseline {
                     .or_else(|| before?.course_code.as_ref())
                     .cloned()
                     .unwrap_or_else(|| "未命名课程".into());
-                Some(ChangedGradeScore {
-                    course_name,
-                    old_score,
-                    new_score: current.score.clone(),
-                })
+                Some((
+                    current,
+                    ChangedGradeScore {
+                        course_name,
+                        old_score,
+                        new_score: current.score.clone(),
+                    },
+                ))
             })
+            .collect()
+    }
+
+    // 仅更新能唯一定位且已有分数的课程，保留另一端独有的课程。
+    pub(crate) fn merge_scores(
+        &mut self,
+        latest: &Self,
+        mut accept: impl FnMut(&ChangedGradeScore) -> bool,
+    ) {
+        let mut updates: BTreeMap<_, _> = latest
+            .changed_scores(self)
+            .into_iter()
+            .filter(|(entry, change)| entry.score.is_some() && accept(change))
+            .map(|(entry, _)| (entry.key.as_str(), entry))
             .collect();
-        (!changes.is_empty()).then(|| GradeScoreNotice {
-            term_code: self.term_code.clone(),
-            term_name: self.term_name.clone(),
-            route,
-            changes,
-        })
+        for entry in &mut self.scores {
+            if let Some(new) = updates.remove(entry.key.as_str()) {
+                entry.clone_from(new);
+            }
+        }
+        self.scores.extend(updates.into_values().cloned());
     }
 }
 fn degree_key(degree: Option<GradeBaselineDegree>) -> &'static str {
@@ -223,18 +257,32 @@ impl UserDb {
             for event in events {
                 let degree = degree_key(Some(event.degree));
                 let latest = &event.baseline;
-                let current = read(self, tx, degree, &latest.term_code)?;
-                // 前台已经读到相同或更新的成绩时，不回退也不重复提示。
-                if let Some(current) = current
-                    && latest
-                        .compare_with(Some(&current), event.notice.route)
-                        .as_ref()
-                        != Some(&event.notice)
-                {
+                let Some(mut current) = read(self, tx, degree, &latest.term_code)? else {
+                    self.write_grade(tx, degree, latest)?;
+                    notices.push(event.notice);
                     continue;
+                };
+                let mut changes = Vec::new();
+                current.merge_scores(latest, |change| {
+                    // 前台已有不同的新分数时，旧事件不能覆盖它。
+                    let matches = event.notice.changes.iter().any(|reported| {
+                        reported.course_name == change.course_name
+                            && reported.new_score == change.new_score
+                            && (change.old_score.is_none()
+                                || reported.old_score == change.old_score)
+                    });
+                    if matches {
+                        changes.push(change.clone());
+                    }
+                    matches
+                });
+                if !changes.is_empty() {
+                    self.write_grade(tx, degree, &current)?;
+                    notices.push(GradeScoreNotice {
+                        changes,
+                        ..event.notice
+                    });
                 }
-                self.write_grade(tx, degree, latest)?;
-                notices.push(event.notice);
             }
             Ok(notices)
         })
