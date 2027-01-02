@@ -102,12 +102,14 @@ impl AccountPaths {
         fs::create_dir_all(&self.root).map_err(|_| session_error("无法创建配置目录"))?;
         validate_directory(&self.root)?;
         for dir in [self.root.join("accounts"), self.account_dir()] {
-            let mut builder = fs::DirBuilder::new();
+            let builder = fs::DirBuilder::new();
             #[cfg(unix)]
-            {
+            let builder = {
                 use std::os::unix::fs::DirBuilderExt;
+                let mut builder = builder;
                 builder.mode(0o700);
-            }
+                builder
+            };
             if let Err(e) = builder.create(&dir)
                 && e.kind() != std::io::ErrorKind::AlreadyExists
             {
