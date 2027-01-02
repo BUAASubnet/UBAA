@@ -816,7 +816,8 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         ? null
         : sync.busy
         ? '云盘同步中'
-        : syncHealth!.pendingCount > 0
+        : syncHealth!.pendingCount > 0 ||
+              (syncHealth.hasUnverified && sync.lastSuccessfulSyncAt == null)
         ? '云盘待同步'
         : '云盘已同步';
     if (notifActive && syncLabel != null) return '提醒已开启 · $syncLabel';

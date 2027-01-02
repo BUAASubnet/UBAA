@@ -309,13 +309,12 @@ extension _AgendaToolbar on AgendaViewState {
               if (!snapshot.masterEnabled) return const SizedBox.shrink();
               final health = summarizeCloudSync(snapshot);
               if (!health.needsAttention) return const SizedBox.shrink();
-              final msg = health.hasUnverified
-                  ? '当前处于强制 WebVPN 模式，暂无法直连云盘同步'
-                  : health.strayCount > 0 &&
-                        !health.hasOutcomeUnknown &&
-                        !health.hasFailed &&
-                        !health.hasConflict &&
-                        !health.needsVaultUnlock
+              final msg =
+                  health.strayCount > 0 &&
+                      !health.hasOutcomeUnknown &&
+                      !health.hasFailed &&
+                      !health.hasConflict &&
+                      !health.needsVaultUnlock
                   ? '同步目录中发现 ${health.strayCount} 个无关文件，点击查看'
                   : '${health.title}，点击前往云端同步处理';
               return Padding(

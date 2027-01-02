@@ -6,9 +6,8 @@ import 'package:ubaa_app/src/services/cloud_sync.dart';
 import '../../shared/sync_status.dart' show uiFormatSyncTime;
 import '../../theme.dart' show UbaaTheme;
 
-/// 强制 WebVPN 无法直连云盘时的统一准确提示文案（校内校外默认直连）。
-const cloudSyncWebVpnNotice =
-    '当前处于强制 WebVPN 模式，暂无法直连云盘；北航云盘校内校外均可直连，切换为自动连接即可继续同步';
+/// 北航云盘路线未验证时的提示文案（仅在底层实际返回未验证路线错误时展示）。
+const cloudSyncWebVpnNotice = '北航云盘当前仅支持直连，暂无法通过 WebVPN 同步';
 
 /// 格式化同步时间：1 分钟内显示「刚刚」，其余复用 [uiFormatSyncTime]。
 String cloudSyncFormatTime(int? epochMs, {DateTime? now}) {
@@ -73,7 +72,6 @@ final class CloudSyncHealth {
   bool get needsAttention =>
       hasOutcomeUnknown ||
       hasConflict ||
-      hasUnverified ||
       hasFailed ||
       needsVaultUnlock ||
       strayCount > 0;
@@ -178,23 +176,6 @@ CloudSyncHealth summarizeCloudSync(
     );
   }
 
-  if (hasUnverified) {
-    return CloudSyncHealth(
-      title: '同步未能完成',
-      subtitle: cloudSyncWebVpnNotice,
-      tone: CloudSyncTone.warning,
-      icon: Icons.wifi_tethering_error_outlined,
-      pendingCount: pendingCount,
-      strayCount: strayCount,
-      hasOutcomeUnknown: false,
-      hasConflict: hasConflict,
-      hasUnverified: true,
-      hasFailed: hasFailed,
-      needsVaultUnlock: false,
-      hasEncryptedEnabled: hasEncryptedEnabled,
-    );
-  }
-
   if (hasFailed) {
     return CloudSyncHealth(
       title: '同步未能完成',
@@ -205,7 +186,7 @@ CloudSyncHealth summarizeCloudSync(
       strayCount: strayCount,
       hasOutcomeUnknown: false,
       hasConflict: hasConflict,
-      hasUnverified: false,
+      hasUnverified: hasUnverified,
       hasFailed: true,
       needsVaultUnlock: false,
       hasEncryptedEnabled: hasEncryptedEnabled,
@@ -222,7 +203,7 @@ CloudSyncHealth summarizeCloudSync(
       strayCount: strayCount,
       hasOutcomeUnknown: false,
       hasConflict: true,
-      hasUnverified: false,
+      hasUnverified: hasUnverified,
       hasFailed: false,
       needsVaultUnlock: false,
       hasEncryptedEnabled: hasEncryptedEnabled,
@@ -239,7 +220,24 @@ CloudSyncHealth summarizeCloudSync(
       strayCount: strayCount,
       hasOutcomeUnknown: false,
       hasConflict: false,
-      hasUnverified: false,
+      hasUnverified: hasUnverified,
+      hasFailed: false,
+      needsVaultUnlock: false,
+      hasEncryptedEnabled: hasEncryptedEnabled,
+    );
+  }
+
+  if (hasUnverified && snapshot.lastSuccessfulSyncAt == null) {
+    return CloudSyncHealth(
+      title: '等待首次同步',
+      subtitle: '点击立即同步，或稍后自动同步到个人北航云盘',
+      tone: CloudSyncTone.neutral,
+      icon: Icons.cloud_sync_outlined,
+      pendingCount: 0,
+      strayCount: strayCount,
+      hasOutcomeUnknown: false,
+      hasConflict: false,
+      hasUnverified: true,
       hasFailed: false,
       needsVaultUnlock: false,
       hasEncryptedEnabled: hasEncryptedEnabled,
@@ -258,7 +256,7 @@ CloudSyncHealth summarizeCloudSync(
     strayCount: strayCount,
     hasOutcomeUnknown: false,
     hasConflict: false,
-    hasUnverified: false,
+    hasUnverified: hasUnverified,
     hasFailed: false,
     needsVaultUnlock: false,
     hasEncryptedEnabled: hasEncryptedEnabled,
@@ -325,7 +323,7 @@ String cloudSyncDomainStatusText(
     SyncStatus.pending => '${summary.pendingCount} 条待同步',
     SyncStatus.needsCreation => '等待首次创建',
     SyncStatus.locationUnknown => '待确认云端目录',
-    SyncStatus.unverified => '强制 WebVPN 暂无法直连',
+    SyncStatus.unverified => '尚未同步',
     SyncStatus.failed => '同步失败',
     SyncStatus.conflict => '远端有冲突',
     SyncStatus.outcomeUnknown => '结果待核对',

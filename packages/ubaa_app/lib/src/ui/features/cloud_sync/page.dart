@@ -332,10 +332,11 @@ class _CloudSyncPageState extends State<CloudSyncPage> {
               ],
             ),
             if (snapshot.masterEnabled &&
-                (health.hasUnverified ||
-                    health.hasFailed ||
+                (health.hasFailed ||
                     health.hasOutcomeUnknown ||
-                    health.needsVaultUnlock)) ...[
+                    health.needsVaultUnlock ||
+                    (health.hasUnverified &&
+                        snapshot.lastSuccessfulSyncAt == null))) ...[
               const SizedBox(height: 12),
               Text(
                 health.subtitle,

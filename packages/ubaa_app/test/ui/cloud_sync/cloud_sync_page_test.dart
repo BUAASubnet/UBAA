@@ -7,7 +7,6 @@ import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/services/cloud_sync.dart';
 import 'package:ubaa_app/src/ui/app/home.dart';
 import 'package:ubaa_app/src/ui/app/profile.dart';
-import 'package:ubaa_app/src/ui/features/cloud_sync/format.dart';
 import 'package:ubaa_app/src/ui/features/home/shortcuts.dart'
     show uiDefaultHomeState;
 import 'package:ubaa_app/ui.dart';
@@ -482,7 +481,9 @@ void main() {
     expect(backend.forceRepublished, [SyncDomain.preferences]);
   });
 
-  testWidgets('强制 WebVPN 状态展示准确直连提示文案', (tester) async {
+  testWidgets('未完成首次同步（SyncStatus.unverified）展示等待首次同步而非误报强制 WebVPN', (
+    tester,
+  ) async {
     final backend = _FakeCloudSyncBackend()..master = true;
     backend.setSummary(
       const SyncDomainSummary(
@@ -502,7 +503,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text(cloudSyncWebVpnNotice), findsOneWidget);
+    expect(find.text('等待首次同步'), findsOneWidget);
+    expect(find.text('尚未同步'), findsOneWidget);
+    expect(find.textContaining('强制 WebVPN'), findsNothing);
     expect(find.textContaining('请连接校园网环境'), findsNothing);
   });
 
