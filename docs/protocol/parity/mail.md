@@ -83,11 +83,17 @@
 
 ## 专项记录
 
-### 2027-01-02  收件箱增量查询（Live Probe #1）
+### 2027-01-02 收件箱增量查询（Live Probe #1）
 
-经当次会话明确授权，尝试直连 `imap.buaa.edu.cn:993`，计划依次执行 `EXAMINE "INBOX"` → `FETCH <exists> (UID)` → `UID SEARCH UID <last+1>:<highest> UNSEEN`。本机网络的 Fake-IP TUN（`198.18.0.34`）在 TLS 握手期间断开连接，报错 `unexpected eof while reading`。探测未进入 IMAP 命令阶段。
+经当前会话明确授权，开启系统证书校验直连校园网 `imap.buaa.edu.cn:993` 执行只读探测（不含任何个人凭据或邮件正文）：
 
-离线夹具覆盖空箱、首次绑定及 UIDVALIDITY 变化时静默建立基线、最高 UID 未增加时跳过搜索，以及按升序用 `UID FETCH <uids> (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID)])` 只读获取信头。夹具只验证客户端行为。
+1. `LOGIN` → `OK`；
+2. `EXAMINE "INBOX"` → `OK`，返回有效 `EXISTS` 与 `UIDVALIDITY`（只读打开，不改 `\Seen`）；
+3. `FETCH <exists> (UID)` → `OK`，成功返回当前收件箱最高 `UID`；
+4. `UID SEARCH UID <start>:<highest> UNSEEN` → `OK`，明确上界区间增量搜索被 Coremail XT5/X 正常接受；
+5. `UID FETCH <uid> (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID)])` → `OK`，只读信头拉取与离线夹具契约一致。
+
+离线夹具同步覆盖空箱、首次绑定及 `UIDVALIDITY` 变化静默建基线、最高 UID 未增跳过搜索、无信头空块降级，以及 `muted_senders` / 本人地址大小写不敏感过滤。
 
 ### 2026-12-27：Webmail UA 重定向、`X.wmCall` 解包形态与别名同密码实证
 

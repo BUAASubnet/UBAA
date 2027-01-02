@@ -126,11 +126,11 @@ Core 通过 [Repository](../../crates/ubaa_core/src/repository/) 统一读取持
 
 ### 后台通知轮询
 
-[BackgroundPollRunner](../../crates/ubaa_core/src/notifications/mod.rs) 在独立无头轮询中仅消费平台硬件密钥解封后的 `NotificationGrant` 内存字节，绝不打开前台 `user.sqlite`、`session.enc` 或 `flutter_secure_storage`：
+[BackgroundPollRunner](../../crates/ubaa_core/src/notifications/mod.rs) 在独立无头轮询中仅消费由平台安全存储保护的独立密钥解封后的 `NotificationGrant` 内存字节，绝不打开前台 `user.sqlite`、`session.enc` 或 `flutter_secure_storage`：
 
 - **跨进程锁与授权校验**：短临界区文件锁 `.notification-grant.lock` 仅包裹授权校验与本地提交（网络请求期间绝不持锁），校验 `grant_generation` 单调性与磁盘 `notification-grant.enc` 的 SHA-256 摘要，并受安装级只读 `UpdateGate` 约束（强制更新生效时返回 `blocked_update_required`）。
-- **隔离加密通知库**：`accounts/<id>/notifications.sqlite`（WAL、`busy_timeout=3000`、`secure_delete=1`）使用授权包携带的 32 字节专用密钥经 HKDF `Notifications` 域派生的 `AccountCipher` 加密所有轮询水位、待投递队列与待消费前台事件，单事务提交水位与投递记录；宿主展示成功后调用 `ack_deliveries` 确认，防重不漏。夜间免打扰仅延迟后台推送并在时段结束后折叠补发，绝不静音本地定时提醒。
-- **零 SSO 与普通 SSO 来源**：校园邮箱（直连 IMAP 明确上界增量查询，本机别名免打扰，`AUTHENTICATIONFAILED` 立即熔断）与宿舍低电量（独立公开电表读取，失败绝不当 0 度，30 天绑定过期暂停）不触发 SSO；普通 SSO 来源（`SsoPollGrant`，默认关闭）仅在持有有效学校凭据且用户显式开启时启用，以 `BackgroundIsolated` 跳过 i 北航检查成绩与 SPOC/希冀新作业（仅在扫描完整时推进基线），遇认证拒绝启动 24 小时熔断器。
+- **隔离加密通知库（schema v2）**：`accounts/<id>/notifications.sqlite`（WAL、`busy_timeout=3000`、`secure_delete=1`、`PRAGMA user_version=2`）使用授权包携带的 32 字节专用密钥经 HKDF `Notifications` 域派生的 `AccountCipher` 加密所有轮询水位、待投递队列与待消费前台事件，单事务提交水位与投递记录；宿主展示成功后调用 `ack_deliveries` 确认，防重不漏。v1 升级到 v2 时丢弃旧延迟标记队列并保留未领取的前台成绩事件。应用不内置夜间免打扰延迟投递或锁屏脱敏开关，锁屏隐私交由操作系统原生能力（Android `VISIBILITY_PRIVATE` + 通用 `publicVersion`、iOS `UNNotificationCategory.hiddenPreviewsBodyPlaceholder`、HarmonyOS 系统通知设置）。
+- **零 SSO 与普通 SSO 来源**：校园邮箱（直连 IMAP 明确上界增量查询，支持本机别名与 `mail_muted_senders` 静音发件人过滤，`AUTHENTICATIONFAILED` 立即熔断）与宿舍低电量（独立公开电表读取，失败绝不当 0 度，按阈值 + `1.0 kWh` 回差重新武装提醒，30 天绑定过期暂停）不触发 SSO；普通 SSO 来源（`SsoPollGrant`，默认开启，仅在授予系统通知权限且持有有效学校凭据时下发）以 `BackgroundIsolated` 跳过 i 北航检查成绩与 SPOC/希冀新作业（仅在扫描完整时推进基线），遇认证拒绝启动 24 小时熔断器。
 - **前台成绩合并与撤销**：后台发现的新成绩写入 `pending_foreground_events`，前台经 `consume_background_grade_events` 一次性合并入 `user.sqlite::grade_baselines` 并返回未读 `GradeScoreNotice`；关闭、退登、切号或清除账号时经 `revoke_notification_storage` 加锁删除 `notification-grant.enc` 及 `notifications.sqlite`（含 `-wal`/`-shm`）。
 
 ### 不变量

@@ -112,10 +112,10 @@ Linux 安全存储的依赖：
 
 - **课表小组件**：Android（`<noBackupFilesDir>/UBAA/schedule-widgets.json`）、iOS（App Group `group.cn.edu.ubaa/schedule-widgets.json`，排除备份并启用 `AfterFirstUnlock` 文件保护）与 HarmonyOS（`<filesDir>/UBAA/schedule-widgets.json` + 文件锁保护的 `home-card-forms.json`）统一使用沙盒原子纯 JSON 快照，不含账号凭据或共享钥匙串。
 - **本地定时提醒与防双响**：三端统一通过 `cn.edu.buaa.ubaa/notifications` 通道与无头原生 `NotificationPresenter` 提供 4 渠道通知（`schedule_exam` / `agenda_ddl` / `mail` / `campus_updates`）。Android 使用 `AlarmManager.setAndAllowWhileIdle`（不申请 `EXACT_ALARM`）+ 广播重装；iOS 使用 `UNUserNotificationCenter` Top-64 滚动排期；HarmonyOS 在具备 `PUBLISH_AGENT_REMINDER` ACL 时使用 `reminderAgentManager` Top-30，缺失 ACL 时自动降级为 CalendarKit 事件提醒；UBAA 本地定时提醒激活时自动静音系统日历重叠事件，避免双响。桌面端与纯内存临时模式安全降级为空操作。
-- **后台动态轮询与硬件密封授权**：三端独立的 `NotificationGrantStore`（AndroidKeyStore / iOS Runner 私有 Keychain / OHOS HUKS）将授权密封到 `accounts/<id>/notification-grant.enc`，由无头原生后台任务直接调用 Rust `BackgroundPollRunner`（不启动 FlutterEngine）：
+- **后台动态轮询与密封授权**：三端独立的 `NotificationGrantStore`（使用平台安全存储保护的独立密钥：AndroidKeyStore / iOS Runner 私有 Keychain / OHOS HUKS）将授权密封到 `accounts/<id>/notification-grant.enc`，由无头原生后台任务直接调用 Rust `BackgroundPollRunner`（不启动 FlutterEngine）；锁屏隐私与免打扰由系统原生通知设置管理（Android 使用 `VISIBILITY_PRIVATE` + 通用 `publicVersion`，iOS 使用 `hiddenPreviewsBodyPlaceholder`）：
   - Android：`WorkManager` `PeriodicWorkRequest`（`BackgroundPollWorker`）通过 JNI 调用 `BridgeRuntime.runBackgroundPoll`（`allowOcr = true`）。
   - iOS：`BGAppRefreshTask`（`cn.edu.ubaa.refresh`，`BackgroundPollManager`）通过静态导出的 C-FFI `ubaa_bg_*` 调用（`allowOcr = true`）。
-  - HarmonyOS：`WorkSchedulerExtensionAbility` 通过独立薄 C++ N-API 库 `libubaa_bg_napi.so` 动态加载 `libubaa_flutter_bridge.so` 执行（`allow_ocr = false`，受系统省电分组延迟约束）。
+  - HarmonyOS：`WorkSchedulerExtensionAbility` 通过独立薄 C++ N-API 库 `libubaa_bg_napi.so` 动态加载 `libubaa_flutter_bridge.so` 执行（`allow_ocr = true`，受系统省电分组延迟约束）。
 
 ### 助手的系统能力
 

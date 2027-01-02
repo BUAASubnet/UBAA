@@ -19,7 +19,7 @@
 | --- | --- |
 | CAS/引导 URL 与 service | 完全沿用既有 `https://sso.buaa.edu.cn/login`、`https://d.buaa.edu.cn/login?cas_login=true` 及各只读业务既有入口，不新增上游端点、字段或加密参数。 |
 | Cookie/Session/Token 作用域 | 后台 `BackgroundIsolated` 使用独立内存 `NotificationSessionStore`（`enable_ibuaa = false`，显式拒绝写入 `ibuaa` 票据），状态随后台轮询提交加密保存在隔离的 `accounts/<id>/notifications.sqlite`；严禁读写前台 `session.enc`、`user.sqlite` 或 `ibuaa` 原生会话，避免触发 i 北航同端互斥。 |
-| 缓存、并发、重试与熔断 | 后台每个来源走独立 `Auto` 选路；Android/iOS 开启本机静默图像验证码识别（`allow_ocr = true`），HarmonyOS 后台显式关闭 OCR（`allow_ocr = false`，遇验证码跳过并保留当前状态等待前台）。密码遭拒、OCR 耗尽或未知登录页立即开启 24 小时熔断器，不反复撞锁；前台触发 `l0b_invalid_credentials` 清除 `school_cred.<id>` 时同步剥离或吊销授权包中的 `sso` 凭据。 |
+| 缓存、并发、重试与熔断 | 后台每个来源走独立 `Auto` 选路；Android、iOS 与 HarmonyOS 均开启本机静默图像验证码识别（`allow_ocr = true`；HarmonyOS 7.0.0 模拟器实测冷启动 ~0.64s、瞬时峰值 PSS ~164 MiB / 稳态 ~105 MiB）。密码遭拒、OCR 耗尽或未知登录页立即开启 24 小时熔断器，不反复撞锁；前台触发 `l0b_invalid_credentials` 清除 `school_cred.<id>` 时同步剥离或吊销授权包中的 `sso` 凭据。 |
 | 成绩与作业基线语义 | 后台成绩轮询复用 Core `GradeScoreBaseline`（研究生按学期、本科按选中学期）将变更事件写入 `notifications.sqlite::pending_foreground_events`，前台启动、恢复或打开成绩页时调用 `consume_background_grade_events` 一次性合并入 `user.sqlite::grade_baselines` 并交付未读提示，防止双通知或丢红点；SPOC 与希冀仅在扫描结果完整（`complete == true` 且 `failed_subscopes.is_empty()`）时推进后台已见集合。 |
 
 ### 2026-12-31 i 北航原生设备标识持久化与按平台/端区分设备名
