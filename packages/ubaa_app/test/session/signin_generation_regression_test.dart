@@ -127,7 +127,7 @@ void main() {
           await accounts.activate('fixture-user', 'updated');
         }
         final changed = change != '未变化';
-        expect(accounts.sessionEpoch, before + (changed ? 1 : 0));
+        expect(accounts.sessionEpoch, before + (change == '同号重登' ? 1 : 0));
         client.waiting.release();
         if (changed) {
           await expectLater(

@@ -166,6 +166,8 @@ final class AccountSecretBox {
   final LocalAccountStore accounts;
   final String accountId;
   final int sessionEpoch;
+  // 同号重认证更新 Bridge 授权，保留账号存储代次和在途密钥编辑。
+  late int authGeneration = sessionEpoch;
   SecureStorage get _storage => accounts.storage;
   void check() {
     if (accounts.activeAccountId != accountId ||
@@ -269,12 +271,6 @@ final class AccountSecretBox {
       // 损坏密钥视为不可用。
     }
     return null;
-  });
-
-  Future<void> clearNotificationKey() => _edit(() async {
-    check();
-    await _storage.delete('notif_key.$accountId');
-    check();
   });
 
   static Future<Uint8List> readKey(SecureStorage storage, String id) async {
@@ -713,68 +709,34 @@ final class AiProfile {
     AiProfile? existing,
   }) {
     if (rawTemplate is! Map<String, Object?>) return null;
-    final id = rawTemplate['id'];
-    final name = rawTemplate['name'];
-    final baseUrl = rawTemplate['baseUrl'];
-    final model = rawTemplate['model'];
-    if (id is! String ||
-        name is! String ||
-        baseUrl is! String ||
-        model is! String) {
-      return null;
-    }
-    final protocol = AiProtocol.values
-        .where((item) => item.name == (rawTemplate['protocol'] ?? 'openAiChat'))
-        .firstOrNull;
-    if (protocol == null) return null;
-    final rawDialect = rawTemplate['dialect'];
-    final dialect = rawDialect == null
-        ? AiDialect.auto
-        : AiDialect.values.where((item) => item.name == rawDialect).firstOrNull;
-    if (dialect == null) return null;
-    final rawReasoning = rawTemplate['reasoningEffort'];
-    final reasoningEffort = rawReasoning == null
-        ? AiReasoningEffort.auto
-        : AiReasoningEffort.values
-              .where((item) => item.name == rawReasoning)
-              .firstOrNull;
-    if (reasoningEffort == null) return null;
-    final effectiveKey = apiKey.trim();
-    if (!validAiEndpoint(baseUrl) ||
-        (effectiveKey.isEmpty && aiEndpointRequiresKey(baseUrl))) {
-      return null;
-    }
-    final sameConnection =
-        existing != null &&
-        sameAiRecipient(
-          existing.baseUrl,
-          baseUrl,
-          previous: existing.protocol,
-          protocol: protocol,
-        ) &&
-        existing.model == model &&
-        existing.protocol == protocol &&
-        existing.dialect == dialect &&
-        existing.apiKey == effectiveKey;
-    final candidate = AiProfile(
-      id: id,
-      name: name,
-      baseUrl: baseUrl,
-      model: model,
-      apiKey: effectiveKey,
-      protocol: protocol,
-      protocolLocked: rawTemplate['protocolLocked'] == true,
-      dialect: dialect,
-      reasoningEffort: reasoningEffort,
-      // 强制护栏：远端导入的新配置必须重置 consentConfirmed=false 与 probe=null！
-      consentConfirmed: sameConnection ? existing.consentConfirmed : false,
-      probe: sameConnection ? existing.probe : null,
-      webSearchDisabled: sameConnection ? existing.webSearchDisabled : false,
-    );
     try {
-      candidate._validate();
-      return candidate;
-    } on SecureMaterialException {
+      final candidate = AiProfile._decode({
+        ...rawTemplate,
+        'apiKey': apiKey.trim(),
+        'consentConfirmed': false,
+        'probe': null,
+        'webSearchDisabled': false,
+      });
+      if (existing == null ||
+          existing.protocol != candidate.protocol ||
+          !existing._matchesConnection(candidate, candidate.protocol)) {
+        return candidate;
+      }
+      return AiProfile(
+        id: candidate.id,
+        name: candidate.name,
+        baseUrl: candidate.baseUrl,
+        model: candidate.model,
+        apiKey: candidate.apiKey,
+        dialect: candidate.dialect,
+        protocol: candidate.protocol,
+        protocolLocked: candidate.protocolLocked,
+        reasoningEffort: candidate.reasoningEffort,
+        consentConfirmed: existing.consentConfirmed,
+        probe: existing.probe,
+        webSearchDisabled: existing.webSearchDisabled,
+      );
+    } on SecureMaterialDataException {
       return null;
     }
   }
@@ -1115,19 +1077,14 @@ final class AiProfileStore {
         existing: existing,
       );
       if (merged == null) continue;
+      // 探测结果是嵌套对象，按记录值比较，其余字段均为标量。
       final identicalToExisting =
           existing != null &&
-          existing.name == merged.name &&
-          existing.baseUrl == merged.baseUrl &&
-          existing.model == merged.model &&
-          existing.apiKey == merged.apiKey &&
-          existing.protocol == merged.protocol &&
-          existing.protocolLocked == merged.protocolLocked &&
-          existing.dialect == merged.dialect &&
-          existing.reasoningEffort == merged.reasoningEffort &&
-          existing.consentConfirmed == merged.consentConfirmed &&
           existing.probe == merged.probe &&
-          existing.webSearchDisabled == merged.webSearchDisabled;
+          mapEquals(
+            existing._encode()..remove('probe'),
+            merged._encode()..remove('probe'),
+          );
       if (!identicalToExisting) {
         byId[id] = merged;
         changed++;

@@ -540,7 +540,12 @@ final class LoginContext {
       if (!_isDisposed() && (!inPlace || identical(scope, _activeScope()))) {
         _record(error, stack, inPlace);
         if (inPlace && scope != null) {
-          await _clearRejectedCredential(scope, snapshot, error);
+          await _clearRejectedCredential(
+            scope,
+            snapshot,
+            error,
+            attempted: input.password,
+          );
         } else if (!inPlace) {
           await _rejectSavedCredentialIfInvalid(input, error);
         }
@@ -614,7 +619,12 @@ final class LoginContext {
       if (!isCurrent()) return;
       task?.cancel();
       _record(error, stack, true);
-      await _clearRejectedCredential(scope, snapshot, error);
+      await _clearRejectedCredential(
+        scope,
+        snapshot,
+        error,
+        attempted: effectiveInput.password,
+      );
       rethrow;
     }
   }
@@ -645,13 +655,14 @@ final class LoginContext {
   Future<void> _clearRejectedCredential(
     AuthenticatedSession scope,
     int? snapshot,
-    Object error,
-  ) async {
+    Object error, {
+    required String attempted,
+  }) async {
     if (error is BackendException &&
         error.code == UbaaErrorCode.invalidCredentials &&
         scope.isActive &&
         snapshot == scope.sessionEpoch) {
-      await scope.rejectPassword();
+      await scope.rejectPassword(attempted: attempted);
     }
   }
 
@@ -682,28 +693,21 @@ final class LoginContext {
     }
     scope.reauthenticatingInPlace = true;
     scope.deferredInvalidationReason = null;
-    var rebound = false;
     try {
       if (!isCurrent()) return;
-      await _localAccountStore.activate(
-        scope.account.username,
+      final updated = await _localAccountStore.updateActiveLogin(
+        scope.account.id,
         input.password,
         displayName: mappedProfile?.displayName,
       );
       if (!isCurrent()) return;
-      scope.client.bindAccountGeneration(
-        generation: _localAccountStore.sessionEpoch,
-        retainSession: !_localAccountStore.ephemeral,
-        expectedUsername: scope.account.username,
-      );
+      scope.account = updated;
       scope.rebindAfterReauth(task: task);
-      rebound = true;
-      await scope.restoreAssistant();
     } finally {
       scope.reauthenticatingInPlace = false;
       final deferred = scope.deferredInvalidationReason;
       scope.deferredInvalidationReason = null;
-      if (!rebound && deferred != null && scope.isActive) {
+      if (deferred != null && scope.isActive) {
         unawaited(_onDeferredInvalidation(scope, deferred));
       }
     }

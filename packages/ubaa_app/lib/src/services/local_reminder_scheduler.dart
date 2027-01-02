@@ -28,9 +28,8 @@ final class _ScheduledCandidate {
 
 /// 将 Core 投影的全部 11 类本地提醒条目转换为待排期载荷：
 /// 1. 按渠道开关过滤并计算 `fireAtMs = eventAt - leadMinutes`，剔除已过期项；
-/// 2. 严格遵守不变量：免打扰时段绝不静音本地定时提醒（`schedule_exam`/`agenda_ddl`）；
-/// 3. 同渠道 5 分钟窗口合并防刷屏，并生成不含个人隐私的锁屏脱敏文案；
-/// 4. 按触发时间升序滚动裁剪至平台配额上限（iOS: 64 / OHOS: 30 / Android: 64）。
+/// 2. 同渠道 5 分钟窗口合并防刷屏；
+/// 3. 按触发时间升序滚动裁剪至平台配额上限（iOS: 64 / OHOS: 30 / Android: 64）。
 List<LocalReminderPayload> buildLocalReminderPayloads({
   required List<BridgeLocalReminderItem> items,
   required NotificationSettings settings,
@@ -137,8 +136,6 @@ NotificationChannelId _mapChannel(ReminderChannel channel) => switch (channel) {
 
 LocalReminderPayload _singlePayload(_ScheduledCandidate candidate) {
   final item = candidate.item;
-  final isScheduleExam =
-      candidate.channel == NotificationChannelId.scheduleExam;
   final title = item.title.trim().isEmpty
       ? candidate.channel.label
       : item.title.trim();
@@ -155,8 +152,6 @@ LocalReminderPayload _singlePayload(_ScheduledCandidate candidate) {
     channel: candidate.channel,
     title: title,
     body: bodyParts.join(' · '),
-    redactedTitle: candidate.channel.label,
-    redactedBody: isScheduleExam ? '有一项课程或考试即将开始，解锁查看详情' : '有一项日程或待办提醒，解锁查看详情',
     fireAtMs: candidate.fireAtMs,
     deepLink: candidate.deepLink,
   );
@@ -198,10 +193,6 @@ LocalReminderPayload _coalescedPayload({
     channel: channel,
     title: title,
     body: '$preview$overflow',
-    redactedTitle: channel.label,
-    redactedBody: isScheduleExam
-        ? '有 ${group.length} 项课程或考试即将开始，解锁查看详情'
-        : '有 ${group.length} 项日程或待办提醒，解锁查看详情',
     fireAtMs: first.fireAtMs,
     deepLink: deepLink,
   );

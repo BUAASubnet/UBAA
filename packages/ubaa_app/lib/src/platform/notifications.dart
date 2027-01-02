@@ -7,14 +7,9 @@ import 'package:ubaa_app/domain.dart';
 abstract interface class NotificationGateway {
   Future<NotificationCapabilities> getCapabilities();
   Future<bool> requestPermission();
-  Future<void> syncLocalReminders({
+  Future<int> syncLocalReminders({
     required String accountId,
-    required bool hideDetailsOnLockScreen,
     required List<LocalReminderPayload> items,
-  });
-  Future<void> showImmediate({
-    required LocalReminderPayload item,
-    required bool hideDetailsOnLockScreen,
   });
   Future<void> cancelAll();
   Future<bool> syncBackgroundGrant({
@@ -63,34 +58,22 @@ final class MethodChannelNotificationGateway implements NotificationGateway {
   }
 
   @override
-  Future<void> syncLocalReminders({
+  Future<int> syncLocalReminders({
     required String accountId,
-    required bool hideDetailsOnLockScreen,
     required List<LocalReminderPayload> items,
   }) async {
     try {
-      await _channel.invokeMethod<void>('syncLocalReminders', {
-        'accountId': accountId,
-        'hideDetailsOnLockScreen': hideDetailsOnLockScreen,
-        'items': [for (final item in items) item.toWireMap()],
-      });
+      final result = await _channel.invokeMethod<Object?>(
+        'syncLocalReminders',
+        {
+          'accountId': accountId,
+          'items': [for (final item in items) item.toWireMap()],
+        },
+      );
+      return result is int ? result : items.length;
     } on MissingPluginException {
       // 桌面端或未注册通道时静默降级。
-    }
-  }
-
-  @override
-  Future<void> showImmediate({
-    required LocalReminderPayload item,
-    required bool hideDetailsOnLockScreen,
-  }) async {
-    try {
-      await _channel.invokeMethod<void>('showImmediate', {
-        ...item.toWireMap(),
-        'hideDetailsOnLockScreen': hideDetailsOnLockScreen,
-      });
-    } on MissingPluginException {
-      // 桌面端或未注册通道时静默降级。
+      return 0;
     }
   }
 

@@ -57,10 +57,18 @@ final class MailAccess {
     String? defaultSenderName,
     String? Function()? defaultSenderNameResolver,
     this.onMailboxMutated,
+    this.boundListenable,
+    bool Function()? canMuteSenders,
+    bool Function(String address)? isSenderMuted,
+    Future<bool> Function(String address, {required bool muted})?
+    setSenderMuted,
   }) : _defaultEmail = defaultEmail,
        _defaultEmailResolver = defaultEmailResolver,
        _defaultSenderName = defaultSenderName,
-       _defaultSenderNameResolver = defaultSenderNameResolver;
+       _defaultSenderNameResolver = defaultSenderNameResolver,
+       _canMuteSenders = canMuteSenders,
+       _isSenderMuted = isSenderMuted,
+       _setSenderMuted = setSenderMuted;
 
   final MailService service;
 
@@ -109,4 +117,28 @@ final class MailAccess {
 
   /// 发信、标已读等可能影响未读数的操作完成后的轻量通知。
   final VoidCallback? onMailboxMutated;
+
+  /// 当前邮箱是否已完成绑定的只读状态提示（供首页引导条无额外 I/O 判断）。
+  final ValueListenable<bool>? boundListenable;
+
+  final bool Function()? _canMuteSenders;
+  final bool Function(String address)? _isSenderMuted;
+  final Future<bool> Function(String address, {required bool muted})?
+  _setSenderMuted;
+
+  /// 是否已接入发件人提醒静音能力。
+  bool get canMuteSenders =>
+      (_canMuteSenders?.call() ?? true) &&
+      _isSenderMuted != null &&
+      _setSenderMuted != null;
+
+  /// 判断指定发件人地址是否已静音新邮件提醒。
+  bool isSenderMuted(String address) => _isSenderMuted?.call(address) ?? false;
+
+  /// 静音或取消静音指定发件人地址的新邮件提醒；静音达到上限时返回 `false`。
+  Future<bool> setSenderMuted(String address, {required bool muted}) async {
+    final setter = _setSenderMuted;
+    if (setter == null) return false;
+    return setter(address, muted: muted);
+  }
 }

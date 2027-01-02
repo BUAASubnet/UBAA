@@ -75,8 +75,29 @@ void main() {
     expect(fakeMail.restoredCredentials.single.password, 'fixture-secret-pwd');
     expect(fakeMail.restoredCredentials.single.aliases, ['alias@buaa.edu.cn']);
 
+    // 冷启动已恢复邮箱凭据时，HostFeatureAccess 应立即同步 boundListenable 为 true。
+    final bindings = HostSessionBindings(session: session);
+    final features = HostFeatureAccess(
+      session: session,
+      bindings: bindings,
+      onTaskLogin: (_, _) {},
+      inputs: () => HostFeatureInputs(
+        media: const UbaaHostMedia(),
+        agendaFileSaver: const SystemAgendaFileSaver(),
+        bhpanFilePicker: const SystemBhpanFilePicker(),
+        bhpanFileSaver: const SystemBhpanFileSaver(),
+        bhpanFilePreviewer: const SystemBhpanFilePreviewer(),
+        appInformation: null,
+        urlOpener: null,
+        openExternalUrl: (_) async => true,
+      ),
+    );
+    expect(features.mailAccess!.boundListenable!.value, isTrue);
+    features.dispose();
+    bindings.dispose();
+
     var webViewCleared = 0;
-    session.clearPlatformState = (_) async {
+    session.clearPlatformState = (_, {accountId}) async {
       webViewCleared++;
     };
 
@@ -142,7 +163,24 @@ void main() {
     );
     addTearDown(features.dispose);
 
-    await features.mailAccess!.unbind();
+    expect(await mailTmp.exists(), isFalse);
+    await mailTmp.create();
+    await File('${mailTmp.path}/sample.pdf').writeAsString('data');
+    final mailAccess = features.mailAccess!;
+    expect(
+      await mailAccess.setSenderMuted('外部 <Notice@Example.test>', muted: true),
+      isTrue,
+    );
+    expect(mailAccess.isSenderMuted('notice@example.test'), isTrue);
+    expect(features.notificationAccess.mailMutedSenders, [
+      'notice@example.test',
+    ]);
+    expect(
+      await mailAccess.setSenderMuted('notice@example.test', muted: false),
+      isTrue,
+    );
+    expect(features.notificationAccess.mailMutedSenders, isEmpty);
+    await mailAccess.unbind();
     expect(fakeMail.clearCalls, 1);
     expect(await mailTmp.exists(), isFalse);
   });
@@ -166,6 +204,7 @@ void main() {
       final fakeMail = _RecordingMailService();
       final session = AppSession(
         configDir: root.path,
+        temporaryDirectory: root,
         bridge: FakeBridgeAdapter(
           accountClientFactory: (id, identity) =>
               FakeBridgeSessionClient(accountId: identity)
@@ -177,6 +216,7 @@ void main() {
       await session.bootstrap(triggerStartupRevalidation: false);
 
       final auth = session.current;
+      final attachments = await createMailTemporaryDirectory(root: root);
       final boundEpoch = auth.activeMailBindingEpoch!;
       expect(boundEpoch, 1);
 
@@ -186,6 +226,7 @@ void main() {
       await auth.clearStoredMailIfStale(failedBindingEpoch: boundEpoch);
       expect(await accounts.secrets.readMail(), isNull);
       expect(auth.backgroundGrantRevision.value, greaterThan(revBefore));
+      expect(await attachments.exists(), isFalse);
 
       // 2. 并发换绑保护：新凭据已绑定到 epoch=3，旧请求携带 epoch=1 失败不得误删新凭据。
       await accounts.secrets.saveMail(

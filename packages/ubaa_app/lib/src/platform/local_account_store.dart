@@ -69,7 +69,6 @@ class LocalAccountStore {
     _accounts.clear();
     _activeAccountId = null;
     _memory.clear();
-    _mailEpochs.clear();
     _loaded = true;
     _ephemeral = false;
     _resetAndroid = null;
@@ -91,7 +90,6 @@ class LocalAccountStore {
   Future<void> Function(String)? onRevokeSso;
   BridgeSyncStore? _db;
   final _memory = <(String, ValueDomain, String), String>{};
-  final _mailEpochs = <String, int>{};
   Map<String, String> initialPrefs = const {};
   AccountSecretBox? _currentSecrets;
   late AccountSecretBox secrets;
@@ -123,10 +121,15 @@ class LocalAccountStore {
       AccountSecretBox.school(storage, id);
   Future<Uint8List> accountKey(String id) =>
       AccountSecretBox.readKey(storage, id);
-  Future<void> rejectPassword(String id, {String? attempted}) async {
+  Future<void> rejectPassword(
+    String id, {
+    String? attempted,
+    void Function()? onRejected,
+  }) async {
     final epoch = sessionEpoch;
     if (attempted != null && await schoolPassword(id) != attempted) return;
     if (epoch != sessionEpoch) return;
+    onRejected?.call();
     try {
       await AccountSecretBox.setSchool(storage, id, null);
     } finally {
@@ -155,26 +158,64 @@ class LocalAccountStore {
     if (old == null && !ephemeral) {
       await AccountSecretBox.createKey(storage, id);
     }
-    final account = LocalAccount(
-      id: id,
-      username: username.trim(),
-      displayName: displayName ?? old?.displayName ?? '',
-      lastActiveAt: DateTime.now().millisecondsSinceEpoch,
+    final account = await _saveLogin(
+      id,
+      username,
+      password,
+      displayName ?? old?.displayName,
     );
-    if (password.isNotEmpty) {
-      await AccountSecretBox.setSchool(storage, id, password);
-    }
-    final next = [account, ..._accounts.where((a) => a.id != id)];
-    await AccountSecretBox.writeIndex(storage, id, next);
-    _accounts
-      ..clear()
-      ..addAll(next);
     _activeAccountId = id;
     _epoch++;
     return account;
   }
 
-  void rebind({BridgeClient? client}) {
+  Future<LocalAccount> updateActiveLogin(
+    String id,
+    String password, {
+    String? displayName,
+  }) {
+    final current = activeAccount;
+    if (current == null || current.id != id) throw const LocalAccountConflict();
+    return _saveLogin(
+      id,
+      current.username,
+      password,
+      displayName ?? current.displayName,
+    );
+  }
+
+  Future<LocalAccount> _saveLogin(
+    String id,
+    String username,
+    String password,
+    String? displayName,
+  ) async {
+    final epoch = sessionEpoch;
+    final account = LocalAccount(
+      id: id,
+      username: username.trim(),
+      displayName: displayName ?? '',
+      lastActiveAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    if (password.isNotEmpty) {
+      await AccountSecretBox.setSchool(storage, id, password);
+    }
+    if (epoch != sessionEpoch) throw const LocalAccountConflict();
+    final next = [account, ..._accounts.where((a) => a.id != id)];
+    await AccountSecretBox.writeIndex(storage, id, next);
+    if (epoch != sessionEpoch) throw const LocalAccountConflict();
+    _accounts
+      ..clear()
+      ..addAll(next);
+    return account;
+  }
+
+  // Bridge 重新授权会撤销旧账号凭据。复用同一 UserDb 连接，保留在途调用持有的句柄。
+  void refreshDatabaseAuthorization(BridgeClient client) {
+    _db = _db?.bindClient(client: client);
+  }
+
+  void _bind({BridgeClient? client}) {
     if (client != null && !ephemeral) {
       final db = BridgeSyncStore.fromClient(client: client);
       _db?.dispose();
@@ -195,7 +236,7 @@ class LocalAccountStore {
     if (activeAccountId != account.id) throw const LocalAccountConflict();
 
     this.initialPrefs = initialPrefs;
-    rebind(client: client);
+    _bind(client: client);
     if (!ephemeral) {
       await StorageCutover.consume(
         storage,
@@ -214,7 +255,6 @@ class LocalAccountStore {
     notifySecretChanged = null;
     onValueChanged = null;
     onMailSecretChanged = null;
-    onRevokeSso = null;
   }
 
   Future<void> recordSecret(String key, bool present) async {
@@ -253,7 +293,11 @@ class LocalAccountStore {
           }
         }
         await Future.wait([
-          _bumpNotificationGenerationDirect(id, db).catchError((Object _) {}),
+          _bumpGeneration(
+            id,
+            db,
+            logout: true,
+          ).then<void>((_) {}).catchError((Object _) {}),
           AccountSecretBox.deleteNotificationKey(storage, id).catchError((
             Object error,
             StackTrace stack,
@@ -271,36 +315,32 @@ class LocalAccountStore {
     }
   }
 
-  Future<void> _bumpNotificationGenerationDirect(
+  Future<int> _bumpGeneration(
     String id,
-    BridgeSyncStore? db,
-  ) async {
+    BridgeSyncStore? db, {
+    required bool logout,
+  }) async {
     const sessionKey = 'notifications.generation';
     const grantKey = 'notifications.grant_generation';
     const domain = ValueDomain.localOnly;
-    int parseGen(String? raw) {
-      final decoded = raw == null ? null : jsonDecode(raw);
-      return decoded is int && decoded >= 1 ? decoded : 1;
+    final epoch = sessionEpoch;
+    Future<int> read(String key) async {
+      final raw = db == null
+          ? _memory[(id, domain, key)]
+          : await db.readValue(domain: domain, key: key);
+      final value = raw == null ? null : jsonDecode(raw);
+      return value is int && value >= 1 ? value : 1;
     }
 
-    final int currentSession;
-    final int currentGrant;
-    if (db == null) {
-      currentSession = parseGen(_memory[(id, domain, sessionKey)]);
-      currentGrant = parseGen(_memory[(id, domain, grantKey)]);
-    } else {
-      final values = await Future.wait([
-        db.readValue(domain: domain, key: sessionKey),
-        db.readValue(domain: domain, key: grantKey),
-      ]);
-      currentSession = parseGen(values[0]);
-      currentGrant = parseGen(values[1]);
-    }
-    final base = currentSession > currentGrant ? currentSession : currentGrant;
-    final next = base + 1;
-    if (db == null) {
+    final (session, grant) = await (read(sessionKey), read(grantKey)).wait;
+    final next = max(session, grant) + 1;
+    if (!logout) {
+      if (epoch != sessionEpoch) throw const LocalAccountConflict();
+      await writeValue(grantKey, next, domain: domain);
+    } else if (db == null) {
       _memory[(id, domain, sessionKey)] = jsonEncode(next);
     } else {
+      // 退出时当前账号已解绑，使用退出前保留的数据库。
       await db.writeValue(
         domain: domain,
         key: sessionKey,
@@ -308,6 +348,7 @@ class LocalAccountStore {
         nowMs: DateTime.now().millisecondsSinceEpoch,
       );
     }
+    return next;
   }
 
   Future<void> removeAccount(String id) async {
@@ -321,7 +362,6 @@ class LocalAccountStore {
     if (removingActive) _activeAccountId = null;
     _accounts.removeWhere((a) => a.id == id);
     _memory.removeWhere((k, _) => k.$1 == id);
-    _mailEpochs.remove(id);
   }
 
   String get _id => activeAccountId ?? (throw const LocalAccountConflict());
@@ -359,6 +399,15 @@ class LocalAccountStore {
     Object? value, {
     ValueDomain domain = ValueDomain.preferences,
   }) async {
+    await _writeValue(key, value, domain);
+    onValueChanged?.call(domain);
+  }
+
+  Future<void> _writeValue(
+    String key,
+    Object? value,
+    ValueDomain domain,
+  ) async {
     final id = _id;
     final db = _db;
     final epoch = sessionEpoch;
@@ -380,14 +429,17 @@ class LocalAccountStore {
       );
     }
     if (epoch != sessionEpoch) throw const LocalAccountConflict();
-    onValueChanged?.call(domain);
   }
 
-  Future<int> mailBindingEpoch() async =>
-      _db?.mailBindingEpoch() ?? (_mailEpochs[_id] ?? 0);
-  Future<int> incrementMailBindingEpoch() async =>
-      _db?.incrementMailBindingEpoch() ??
-      _mailEpochs.update(_id, (v) => v + 1, ifAbsent: () => 1);
+  Future<void> _savePreferences(Map<String, Object?> values) async {
+    await Future.wait([
+      for (final entry in values.entries)
+        _writeValue(entry.key, entry.value, ValueDomain.preferences),
+    ]);
+    onValueChanged?.call(ValueDomain.preferences);
+  }
+
+  Future<int> mailBindingEpoch() async => _db?.mailBindingEpoch() ?? 0;
 
   Map<String, String> initialPlaces(Set<String> allowed) {
     final places = <String, String>{};
@@ -508,17 +560,73 @@ class LocalAccountStore {
     );
   }
 
-  Future<void> saveReminder(YgdkReminderSettings v) async {
-    await Future.wait([
-      writeValue('reminders.enabled', v.enabled),
-      writeValue('reminders.manual_enabled', v.manualEnabled),
-      writeValue('reminders.week_done_key', v.weekDoneKey),
-      writeValue('reminders.term_done_key', v.termDoneKey),
-    ]);
+  Future<void> saveReminder(YgdkReminderSettings v) => _savePreferences({
+    'reminders.enabled': v.enabled,
+    'reminders.manual_enabled': v.manualEnabled,
+    'reminders.week_done_key': v.weekDoneKey,
+    'reminders.term_done_key': v.termDoneKey,
+  });
+
+  Future<List<String>> readMailMutedSenders() async {
+    final value = await readValue(
+      'mail_muted_senders',
+      domain: ValueDomain.privatePreferences,
+    );
+    return value == null ? const [] : normalizeMailMutedSenders(value as List);
   }
 
-  NotificationSettings initialNotificationSettings() =>
-      const NotificationSettings();
+  Future<void> saveMailMutedSenders(Iterable<String> senders) => writeValue(
+    'mail_muted_senders',
+    normalizeMailMutedSenders(senders),
+    domain: ValueDomain.privatePreferences,
+  );
+
+  Future<OnboardingHints> readOnboardingHints() async {
+    final (notif, cloud) = await (
+      readValue(
+        'hints.notif_permission_dismissed',
+        domain: ValueDomain.localOnly,
+      ),
+      readValue(
+        'hints.cloud_sync_nudge_dismissed',
+        domain: ValueDomain.localOnly,
+      ),
+    ).wait;
+    return OnboardingHints(
+      notifPermissionDismissed: notif == true,
+      cloudSyncNudgeDismissed: cloud == true,
+    );
+  }
+
+  Future<void> dismissNotifPermission() => writeValue(
+    'hints.notif_permission_dismissed',
+    true,
+    domain: ValueDomain.localOnly,
+  );
+  Future<void> dismissCloudSyncNudge() => writeValue(
+    'hints.cloud_sync_nudge_dismissed',
+    true,
+    domain: ValueDomain.localOnly,
+  );
+
+  Future<bool> markNotificationPermissionPrompted() async {
+    const key = 'notifications.permission_prompted';
+    if (await readValue(key, domain: ValueDomain.localOnly) == true) {
+      return false;
+    }
+    await writeValue(key, true, domain: ValueDomain.localOnly);
+    return true;
+  }
+
+  Future<String> ensureIssueScope(String fallback) async {
+    const key = 'diagnostics.issue_scope';
+    final value = await readValue(key, domain: ValueDomain.localOnly);
+    if (value is String && RegExp(r'^local-[a-z0-9-]{1,64}$').hasMatch(value)) {
+      return value;
+    }
+    await writeValue(key, fallback, domain: ValueDomain.localOnly);
+    return fallback;
+  }
 
   Future<NotificationSettings> readNotificationSettings() async {
     final value = await readValue(
@@ -543,40 +651,12 @@ class LocalAccountStore {
     return value is int && value >= 1 ? value : 1;
   }
 
-  Future<int> readBackgroundGrantGeneration() async {
-    final value = await readValue(
-      'notifications.grant_generation',
-      domain: ValueDomain.localOnly,
-    );
-    return value is int && value >= 1 ? value : 1;
-  }
-
-  Future<int> bumpBackgroundGrantGeneration() async {
-    final currentGrant = await readBackgroundGrantGeneration();
-    final currentSession = await readNotificationGeneration();
-    final base = currentGrant > currentSession ? currentGrant : currentSession;
-    final next = base + 1;
-    await writeValue(
-      'notifications.grant_generation',
-      next,
-      domain: ValueDomain.localOnly,
-    );
-    return next;
-  }
+  Future<int> bumpBackgroundGrantGeneration() =>
+      _bumpGeneration(_id, _db, logout: false);
 
   Future<void> clearNotificationKey(String id) async {
     if (ephemeral) return;
     await AccountSecretBox.deleteNotificationKey(storage, id);
-  }
-
-  Future<int> bumpNotificationGeneration() async {
-    final next = (await readNotificationGeneration()) + 1;
-    await writeValue(
-      'notifications.generation',
-      next,
-      domain: ValueDomain.localOnly,
-    );
-    return next;
   }
 
   Future<BykcCourseFilters?> readBykcFilters() async {
@@ -593,12 +673,10 @@ class LocalAccountStore {
     });
   }
 
-  Future<void> saveBykcFilters(BykcCourseFilters value) async {
-    await Future.wait([
-      for (final e in _encodeFilters(value).entries)
-        writeValue('bykc.${e.key}', value.isDefault ? null : e.value),
-    ]);
-  }
+  Future<void> saveBykcFilters(BykcCourseFilters value) => _savePreferences({
+    for (final e in _encodeFilters(value).entries)
+      'bykc.${e.key}': value.isDefault ? null : e.value,
+  });
 
   static SystemCalendarSyncSettings _calendar(Object? value) {
     if (value is! Map<String, dynamic> ||

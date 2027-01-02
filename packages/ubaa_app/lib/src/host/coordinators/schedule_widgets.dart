@@ -58,8 +58,6 @@ final class ScheduleWidgetCoordinator {
 
   bool _tookColdLink = false;
   String? _pendingLink;
-  int _lastLocalLaunchGeneration = -1;
-  int _lastBackgroundLaunchGeneration = -1;
   int? _minSessionGeneration;
   String? _lastLaunchRaw;
   DateTime? _lastLaunchAt;
@@ -126,23 +124,12 @@ final class ScheduleWidgetCoordinator {
     if (target.generation case final gen?) {
       final minSessionGen = await _readMinSessionGeneration();
       if (!_active) return;
-      final lastGen = target.forceRefresh
-          ? _lastBackgroundLaunchGeneration
-          : _lastLocalLaunchGeneration;
-      // 拒绝退登前旧会话代次或同通道内严格落后的代次；
-      // 后台授权代次（forceRefresh=true）与本地提醒会话代次独立演进，互不误伤同会话提醒。
-      if (gen < minSessionGen || gen < lastGen) return;
+      if (gen < minSessionGen) return;
       final now = clock.now();
-      if (gen == lastGen &&
-          raw == _lastLaunchRaw &&
+      if (raw == _lastLaunchRaw &&
           _lastLaunchAt != null &&
           now.difference(_lastLaunchAt!) < _duplicateTapWindow) {
         return;
-      }
-      if (target.forceRefresh) {
-        _lastBackgroundLaunchGeneration = gen;
-      } else {
-        _lastLocalLaunchGeneration = gen;
       }
       _lastLaunchRaw = raw;
       _lastLaunchAt = now;

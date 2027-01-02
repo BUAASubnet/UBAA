@@ -21,6 +21,7 @@ class AuthenticatedHost extends StatefulWidget {
     this.gateway,
     this.systemCalendarGateway,
     this.notificationGateway,
+    this.preferenceValues,
     required this.inputs,
     required this.login,
     required this.popups,
@@ -40,6 +41,7 @@ class AuthenticatedHost extends StatefulWidget {
   final ScheduleWidgetGateway? gateway;
   final SystemCalendarGateway? systemCalendarGateway;
   final NotificationGateway? notificationGateway;
+  final PreferenceValues? preferenceValues;
   final HostFeatureInputs inputs;
   final HostLoginPresenter login;
   final HostAppServicePopups popups;
@@ -122,6 +124,8 @@ class _AuthenticatedHostState extends State<AuthenticatedHost> {
 
   void _installFeatures() {
     _features = HostFeatureAccess(
+      beforeBackgroundSync: () =>
+          _gradeWatch?.consumeBackgroundEvents() ?? Future<void>.value(),
       onTaskLogin: (context, task) =>
           widget.login.showInPlaceLogin(context, task: task),
       session: _session,
@@ -133,6 +137,7 @@ class _AuthenticatedHostState extends State<AuthenticatedHost> {
       notificationGateway: _auth.accounts.ephemeral
           ? null
           : widget.notificationGateway,
+      preferenceValues: widget.preferenceValues,
     );
     _widgets = ScheduleWidgetCoordinator(
       session: _session,
@@ -198,7 +203,6 @@ class _AuthenticatedHostState extends State<AuthenticatedHost> {
     if (_disposed || !_auth.isActive) return;
     _widgets?.onResumed();
     _features.onAppResumed();
-    unawaited(_gradeWatch?.consumeBackgroundEvents() ?? Future<void>.value());
   }
 
   @override

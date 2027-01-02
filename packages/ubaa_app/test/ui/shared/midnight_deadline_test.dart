@@ -2,7 +2,6 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_app/src/ui/app/profile.dart';
 import 'package:ubaa_app/src/ui/features/agenda/calendar_values.dart';
 import 'package:ubaa_app/src/ui/features/agenda/format.dart';
@@ -105,16 +104,6 @@ void main() {
     );
     expect(byDay[DateTime.utc(2026, 4, 10)], [entry]);
     expect(byDay[DateTime.utc(2026, 4, 11)], isNull);
-  });
-
-  test('DevicePreferences 持久化读写 00:00 截止显示偏好', () async {
-    final values = MemoryPreferenceValues();
-    final store = DevicePreferences(values: values);
-    expect(await store.readAdjustMidnightDeadline(), isFalse);
-    await store.writeAdjustMidnightDeadline(true);
-    expect(await store.readAdjustMidnightDeadline(), isTrue);
-    await store.writeAdjustMidnightDeadline(false);
-    expect(await store.readAdjustMidnightDeadline(), isFalse);
   });
 
   testWidgets('作业卡片与首页待办随 UiDisplayPreferencesScope 立即更新 00:00 显示', (

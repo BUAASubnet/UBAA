@@ -28,6 +28,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
 
     AccountAssistant? assistant,
     required this.accounts,
+    this.clearMailTemp,
     AccountAssistant Function(AiProfileStore)? createAssistant,
     void Function()? onAssistantChanged,
   }) : _createAssistant = createAssistant,
@@ -132,7 +133,10 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     );
   }
 
-  final LocalAccount account;
+  LocalAccount account;
+  final Future<void> Function()? clearMailTemp;
+  Future<void> Function()? onRevokeSso;
+  int get authGeneration => accounts.secrets.authGeneration;
   final AccountAssistant Function(AiProfileStore)? _createAssistant;
   final void Function()? _onAssistantChanged;
   final _assistant = ValueNotifier<AccountAssistant?>(null);
@@ -144,12 +148,15 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   final ResourceStore store;
   bool autoLoginAllowed;
   final LocalAccountStore accounts;
-  late int sessionEpoch;
+  late final int sessionEpoch;
   Future<void> rejectPassword({String? attempted}) async {
     if (!isActive || sessionEpoch != accounts.sessionEpoch) return;
-    autoLoginAllowed = false;
     try {
-      await accounts.rejectPassword(account.id, attempted: attempted);
+      await accounts.rejectPassword(
+        account.id,
+        attempted: attempted,
+        onRejected: () => autoLoginAllowed = false,
+      );
     } on Object catch (error, stack) {
       diagnostics.capture(
         DiagnosticOperation.reauthentication,
@@ -190,6 +197,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     _mailCredentials = accounts.secrets;
   }
 
+  @override
   void markBackgroundGrantDirty() {
     if (!isActive || _disposed) return;
     backgroundGrantRevision.value++;
@@ -217,6 +225,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   }
 
   Future<void> _applyRemoteMailCredential(MailCredential? credential) async {
+    if (credential == null && isActive) await clearMailTemp?.call();
     final mailService = client.mail;
     if (mailService == null || !isActive) return;
     try {
@@ -280,6 +289,8 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
       if (!isActive || !identical(store, _mailCredentials)) return;
       if (cleared) {
         _activeCoreMail = null;
+        await clearMailTemp?.call();
+        if (!isActive) return;
         try {
           await mailService.clearCredential();
         } on Object {
@@ -416,12 +427,16 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   /// 同号重认证保留宿主能力，旧请求和授权不能沿用新快照。
   void rebindAfterReauth({AiTaskAuthentication? task}) {
     checkCurrent();
-    accounts.rebind(
-      client: client is LiveBridgeSessionClient
-          ? (client as LiveBridgeSessionClient).agentClient
-          : null,
+    final next = authGeneration + 1;
+    client.bindAccountGeneration(
+      generation: next,
+      retainSession: !accounts.ephemeral,
+      expectedUsername: account.username,
     );
-    _bindProfiles();
+    accounts.secrets.authGeneration = next;
+    if (client case final LiveBridgeSessionClient live) {
+      accounts.refreshDatabaseAuthorization(live.agentClient);
+    }
     _replaceAssistant(task: task);
   }
 

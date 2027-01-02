@@ -50,17 +50,29 @@ final class HostFeatureAccess {
     required HostFeatureInputs Function() inputs,
     SystemCalendarGateway? systemCalendarGateway,
     NotificationGateway? notificationGateway,
+    PreferenceValues? preferenceValues,
+    this.beforeBackgroundSync,
   }) : _session = session,
        _bindings = bindings,
        _auth = session.current,
        _inputs = inputs,
        _systemCalendarGateway = systemCalendarGateway,
        _notificationGateway = notificationGateway,
+       _devicePreferences = preferenceValues == null
+           ? null
+           : DevicePreferences(values: preferenceValues),
        _grades = HostGradesAccess(session.current) {
     // 立即挂载通知与系统日历监听，保持防双响与自动重排同步。
     _notifications;
     if (_systemCalendarGateway != null) {
       _notifications.attachCalendarState(_systemCalendar.stateListenable);
+    }
+    if (_auth.mail != null) {
+      if (_auth.activeMailBindingEpoch != null) {
+        _mailBound.value = true;
+      } else {
+        unawaited(_syncInitialMailBound());
+      }
     }
   }
 
@@ -71,6 +83,8 @@ final class HostFeatureAccess {
   final HostFeatureInputs Function() _inputs;
   final SystemCalendarGateway? _systemCalendarGateway;
   final NotificationGateway? _notificationGateway;
+  final DevicePreferences? _devicePreferences;
+  final Future<void> Function()? beforeBackgroundSync;
   final HostGradesAccess _grades;
   bool _disposed = false;
   late final HostAgendaAccess _agenda = HostAgendaAccess(
@@ -84,6 +98,7 @@ final class HostFeatureAccess {
   late final NotificationCoordinator _notifications = NotificationCoordinator(
     session: _session,
     gateway: _notificationGateway,
+    beforeBackgroundSync: beforeBackgroundSync,
     agendaLiveState: _agenda.liveState,
     ygdkReminder: widgetReminder,
     setYgdkReminderEnabled: setYgdkReminderEnabled,
@@ -96,6 +111,7 @@ final class HostFeatureAccess {
         agendaLiveState: _agenda.liveState,
         reminder: widgetReminder,
         reminderPolicy: _notifications.calendarReminderPolicy,
+        preferences: _devicePreferences,
         isDisposed: () => _disposed,
       );
 
@@ -109,6 +125,25 @@ final class HostFeatureAccess {
             : const YgdkReminderSettings(enabled: false),
       ));
   late final scheduleImports = HostScheduleImports(_auth);
+  final _mailBound = ValueNotifier<bool>(false);
+
+  void _setMailBound(bool bound) {
+    if (!_disposed && _mailBound.value != bound) {
+      _mailBound.value = bound;
+    }
+  }
+
+  Future<void> _syncInitialMailBound() async {
+    try {
+      final restored = await _auth.restoreMailCredential();
+      if (_disposed || !_auth.isActive) return;
+      if (restored != null) {
+        _setMailBound(restored.bound);
+      }
+    } on Object {
+      // 忽略冷启动邮箱绑定态探测失败，不阻断主页渲染。
+    }
+  }
 
   void onAppResumed() {
     unawaited(_systemCalendar.onAppResumed());
@@ -120,6 +155,7 @@ final class HostFeatureAccess {
     _systemCalendar.dispose();
     _notifications.dispose();
     _agenda.dispose();
+    _mailBound.dispose();
     widgetReminder.dispose();
     scheduleImports.dispose();
   }
@@ -508,12 +544,13 @@ final class HostFeatureAccess {
   MailAccess? _buildMailAccess() {
     final service = _auth.mail;
     if (service == null) return null;
-    return MailAccess(
+    final access = MailAccess(
       service: service,
       ensureRestored: () async {
         final restored = await _auth.restoreMailCredential();
-        if (restored != null) return restored;
-        return service.bindingStatus();
+        final status = restored ?? await service.bindingStatus();
+        _setMailBound(status.bound);
+        return status;
       },
       bind: (email, password) async {
         _auth.checkCurrent();
@@ -552,6 +589,7 @@ final class HostFeatureAccess {
           email: resolvedEmail,
           password: password,
         );
+        _setMailBound(status.bound);
         return status;
       },
       addAlias: (alias) async {
@@ -652,6 +690,7 @@ final class HostFeatureAccess {
           }
         }
         _auth.clearCoreMailBinding();
+        _setMailBound(false);
         try {
           await service.clearCredential();
         } on Object {
@@ -662,14 +701,7 @@ final class HostFeatureAccess {
         } on Object {
           // 忽略 WebView 清理异常。
         }
-        try {
-          final dir = await mailTemporaryDirectory(
-            root: _session.temporaryDirectory,
-          );
-          if (await dir.exists()) await dir.delete(recursive: true);
-        } on Object {
-          // 忽略邮件临时附件目录清理异常。
-        }
+        await _auth.clearMailTemp?.call();
       },
       clearStoredCredential: ({int? failedBindingEpoch}) =>
           _auth.clearStoredMailIfStale(failedBindingEpoch: failedBindingEpoch),
@@ -694,7 +726,18 @@ final class HostFeatureAccess {
           _auth.store.campusMetrics.markStale();
         }
       },
+      boundListenable: _mailBound,
+      canMuteSenders: () => !notificationAccess.state.value.ephemeralDisabled,
+      isSenderMuted: (address) => notificationAccess.isMailSenderMuted(address),
+      setSenderMuted: (address, {required muted}) async {
+        if (muted) {
+          return notificationAccess.muteMailSender(address);
+        }
+        await notificationAccess.unmuteMailSender(address);
+        return true;
+      },
     );
+    return access;
   }
 
   Future<BhpanLocalFile?> pickBhpanFile() => _inputs().bhpanFilePicker.pick();

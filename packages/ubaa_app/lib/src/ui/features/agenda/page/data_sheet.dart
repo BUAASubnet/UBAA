@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
@@ -22,6 +23,9 @@ class AgendaDataSheet extends StatelessWidget {
     required this.onImportSchedule,
     this.syncStatus,
     this.systemCalendar,
+    this.onOpenNotifications,
+    this.notificationsState,
+    this.antiDoubleRingActive = false,
   });
 
   final AgendaQueryResult? data;
@@ -32,6 +36,9 @@ class AgendaDataSheet extends StatelessWidget {
   final VoidCallback onImportSchedule;
   final Widget? syncStatus;
   final SystemCalendarSyncAccess? systemCalendar;
+  final VoidCallback? onOpenNotifications;
+  final ValueListenable<NotificationState>? notificationsState;
+  final bool antiDoubleRingActive;
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +62,12 @@ class AgendaDataSheet extends StatelessWidget {
         if (syncStatus case final card?) ...[section('云端同步'), card],
         if (systemCalendar case final cal?) ...[
           section('系统日历'),
-          AgendaSystemCalendarCard(access: cal),
+          AgendaSystemCalendarCard(
+            access: cal,
+            onOpenNotifications: onOpenNotifications,
+            notificationsState: notificationsState,
+            antiDoubleRingActive: antiDoubleRingActive,
+          ),
         ],
         if (data != null &&
             data.sources.every((s) => s.observations.isEmpty)) ...[

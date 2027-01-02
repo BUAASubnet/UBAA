@@ -89,11 +89,12 @@ Future<SigninScanHandle> prepareSigninScanWithRecovery({
   required bool Function() isCurrent,
 }) async {
   final snapshot = scope.sessionEpoch;
+  final revision = scope.authGeneration;
   final client = scope.client;
 
   Future<void> check({bool restoring = false}) async {
     if (!isCurrent() ||
-        scope.sessionEpoch != snapshot ||
+        scope.authGeneration != revision ||
         accounts.sessionEpoch != snapshot ||
         (restoring && !scope.autoLoginAllowed)) {
       throw const BackendException(UbaaErrorCode.operationConflict);
@@ -135,7 +136,7 @@ Future<SigninScanHandle> prepareSigninScanWithRecovery({
       } on BackendException catch (reauthError) {
         if (reauthError.code == UbaaErrorCode.invalidCredentials &&
             isCurrent() &&
-            scope.sessionEpoch == snapshot &&
+            scope.authGeneration == revision &&
             accounts.sessionEpoch == snapshot) {
           await scope.rejectPassword(attempted: password);
         }
@@ -176,6 +177,7 @@ Future<void> replyL0bCredentialRequest({
 }) async {
   final client = scope.client;
   final snapshot = scope.sessionEpoch;
+  final revision = scope.authGeneration;
   try {
     final password = scope.autoLoginAllowed
         ? await accounts.schoolPassword(scope.account.id)
@@ -183,7 +185,7 @@ Future<void> replyL0bCredentialRequest({
     if (!isCurrent()) return;
     if (password == null ||
         password.isEmpty ||
-        scope.sessionEpoch != snapshot ||
+        scope.authGeneration != revision ||
         accounts.sessionEpoch != snapshot ||
         !scope.autoLoginAllowed) {
       client.declineL0bCredential(requestId);

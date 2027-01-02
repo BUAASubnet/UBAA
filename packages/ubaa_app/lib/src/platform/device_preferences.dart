@@ -84,15 +84,15 @@ final class PluginPreferenceValues implements PreferenceValues {
 /// 外观设置与冷启动投影存储。
 ///
 /// `theme` 属于设备级设置（默认不随账号同步，可在同步中心显式开启）；
-/// `accent` 与 `adjust_midnight_deadline` 支持账号级存储并回写冷启动投影（未登录回退默认）。
+/// `accent` 支持账号级存储并回写冷启动投影（未登录回退默认）。
 final class DevicePreferences {
   DevicePreferences({PreferenceValues? values})
     : _values = values ?? PluginPreferenceValues();
   final PreferenceValues _values;
   static const _key = 'flutter.ubaa.preferences.theme';
   static const _accentKey = 'flutter.ubaa.preferences.accent';
-  static const _adjustMidnightDeadlineKey =
-      'flutter.ubaa.preferences.adjust_midnight_deadline';
+  static const _calendarOwnerKey =
+      'flutter.ubaa.preferences.system_calendar_owner';
   static const _modes = {'system', 'light', 'dark'};
   // 平台层不认识具体预设，只校验标识形状；未知预设由界面回落默认。
   static final _accentName = RegExp(r'^[a-z]{1,32}$');
@@ -131,21 +131,25 @@ final class DevicePreferences {
     return _enqueue(_accentKey, name);
   }
 
-  /// 是否将 00:00 截止时间按前一天 23:59 显示；缺失或异常时默认关闭。
-  Future<bool> readAdjustMidnightDeadline() async {
+  /// 当前托管系统日历归属账号 ID；未记录或读取失败时为 null。
+  Future<String?> readCalendarOwnerAccountId() async {
     try {
-      return await _values.read(_adjustMidnightDeadlineKey) == 'true';
+      final value = await _values.read(_calendarOwnerKey);
+      final trimmed = value?.trim();
+      return trimmed != null && trimmed.isNotEmpty ? trimmed : null;
     } on Exception catch (error) {
-      debugPrint('adjustMidnightDeadline read failed: ${error.runtimeType}');
-      return false;
+      debugPrint('calendar owner read failed: ${error.runtimeType}');
+      return null;
     }
   }
 
-  Future<void> writeAdjustMidnightDeadline(bool value) {
-    final encoded = value ? 'true' : 'false';
-
-    return _enqueue(_adjustMidnightDeadlineKey, encoded);
+  Future<void> writeCalendarOwnerAccountId(String accountId) {
+    final trimmed = accountId.trim();
+    if (trimmed.isEmpty) return clearCalendarOwnerAccountId();
+    return _enqueue(_calendarOwnerKey, trimmed);
   }
+
+  Future<void> clearCalendarOwnerAccountId() => _clearKey(_calendarOwnerKey);
 
   Future<void> _clearKey(String key) {
     final next = _tail.then((_) => _values.remove(key));
@@ -153,9 +157,12 @@ final class DevicePreferences {
     return next;
   }
 
-  Future<void> clearMirror() async {
+  Future<void> clearMirror({bool clearCalendarOwner = false}) async {
     await _clearKey(_accentKey);
-    await _clearKey(_adjustMidnightDeadlineKey);
+    await _clearKey('flutter.ubaa.preferences.adjust_midnight_deadline');
+    if (clearCalendarOwner) {
+      await _clearKey(_calendarOwnerKey);
+    }
   }
 
   Future<void> _enqueue(String key, String value) {

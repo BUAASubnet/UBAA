@@ -32,7 +32,7 @@ void main() {
     final host = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell)).host;
     expect(host.placePreferences, {UiPlaceKeys.libbookLibrary: '合成馆'});
     expect(host.appearance.themeMode, ThemeMode.dark);
-    expect(await device.readAdjustMidnightDeadline(), isTrue);
+    expect(host.appearance.adjustMidnightDeadline, isTrue);
     expect(await device.readAccent(), 'teal');
     await host.savePlacePreference!(UiPlaceKeys.libbookArea, '合成分区');
     expect(await accounts.readValue('places.libbook'), {
@@ -45,7 +45,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(await device.read(), 'dark');
     expect(await device.readAccent(), isNull);
-    expect(await device.readAdjustMidnightDeadline(), isFalse);
+    expect(
+      await preferences.read(
+        'flutter.ubaa.preferences.adjust_midnight_deadline',
+      ),
+      isNull,
+    );
     await host.savePlacePreference!(UiPlaceKeys.libbookArea, '过期');
     await accounts.activate('fixture-user', 'pw');
     expect(await accounts.readValue('places.libbook'), {

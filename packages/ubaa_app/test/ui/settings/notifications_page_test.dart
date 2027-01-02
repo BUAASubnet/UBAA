@@ -8,43 +8,93 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/src/ui/app/profile.dart' show ProfileView;
+import 'package:ubaa_app/src/ui/features/agenda/format.dart'
+    show SystemCalendarSyncAccess;
+import 'package:ubaa_app/src/ui/features/agenda/page/system_calendar_card.dart'
+    show AgendaSystemCalendarCard;
 
 const _visualFontFamily = 'UbaaVisualSans';
 
-NotificationAccess _fakeAccess(ValueNotifier<NotificationState> state) =>
-    NotificationAccess(
-      state: state,
-      requestPermission: () async {
-        final caps = state.value.capabilities;
-        state.value = state.value.copyWith(
-          capabilities: NotificationCapabilities(
-            supported: caps.supported,
-            permissionStatus: NotificationPermissionStatus.granted,
-            canScheduleLocal: caps.canScheduleLocal,
-            supportsAgentReminder: caps.supportsAgentReminder,
-            supportsBackgroundPoll: caps.supportsBackgroundPoll,
-          ),
-        );
-        return true;
-      },
-      setEnabled: (enabled) async {
-        state.value = state.value.copyWith(
-          settings: state.value.settings.copyWith(enabled: enabled),
-        );
-      },
-      updateSettings: (next) async {
+NotificationAccess _fakeAccess(
+  ValueNotifier<NotificationState> state, {
+  Future<void> Function(NotificationSettings next)? onUpdateSettings,
+}) => NotificationAccess(
+  state: state,
+  setMailMutedSenders: (senders) async {
+    state.value = state.value.copyWith(
+      mailMutedSenders: normalizeMailMutedSenders(senders),
+    );
+  },
+  muteMailSender: (raw) async {
+    final normalized = normalizeMutedSenderAddress(raw);
+    if (normalized == null) return false;
+    if (state.value.mailMutedSenders.contains(normalized)) return true;
+    if (state.value.mailMutedSenders.length >= 200) return false;
+    final next = {...state.value.mailMutedSenders, normalized};
+    state.value = state.value.copyWith(
+      mailMutedSenders: List.unmodifiable(next),
+    );
+    return true;
+  },
+  unmuteMailSender: (raw) async {
+    final normalized =
+        normalizeMutedSenderAddress(raw) ?? raw.trim().toLowerCase();
+    final next = state.value.mailMutedSenders
+        .where((s) => s != normalized)
+        .toList(growable: false);
+    state.value = state.value.copyWith(mailMutedSenders: next);
+  },
+  dismissNotifPermission: () async {
+    final hints = state.value.onboardingHints ?? const OnboardingHints();
+    state.value = state.value.copyWith(
+      onboardingHints: OnboardingHints(
+        notifPermissionDismissed: true,
+        cloudSyncNudgeDismissed: hints.cloudSyncNudgeDismissed,
+      ),
+    );
+  },
+  dismissCloudSyncNudge: () async {
+    final hints = state.value.onboardingHints ?? const OnboardingHints();
+    state.value = state.value.copyWith(
+      onboardingHints: OnboardingHints(
+        notifPermissionDismissed: hints.notifPermissionDismissed,
+        cloudSyncNudgeDismissed: true,
+      ),
+    );
+  },
+  requestPermission: () async {
+    final caps = state.value.capabilities;
+    state.value = state.value.copyWith(
+      capabilities: NotificationCapabilities(
+        supported: caps.supported,
+        permissionStatus: NotificationPermissionStatus.granted,
+        canScheduleLocal: caps.canScheduleLocal,
+        supportsAgentReminder: caps.supportsAgentReminder,
+        supportsBackgroundPoll: caps.supportsBackgroundPoll,
+      ),
+    );
+    return true;
+  },
+  setEnabled: (enabled) async {
+    state.value = state.value.copyWith(
+      settings: state.value.settings.copyWith(enabled: enabled),
+    );
+  },
+  updateSettings:
+      onUpdateSettings ??
+      (next) async {
         state.value = state.value.copyWith(settings: next);
       },
-      setYgdkReminderEnabled: (enabled) async {
-        state.value = state.value.copyWith(
-          ygdkReminder: state.value.ygdkReminder.copyWith(
-            enabled: enabled,
-            manualEnabled: enabled,
-          ),
-        );
-      },
-      resync: () async {},
+  setYgdkReminderEnabled: (enabled) async {
+    state.value = state.value.copyWith(
+      ygdkReminder: state.value.ygdkReminder.copyWith(
+        enabled: enabled,
+        manualEnabled: enabled,
+      ),
     );
+  },
+  resync: () async {},
+);
 
 Future<void> _loadRealFonts(WidgetTester tester) async {
   final home = Platform.environment['HOME'] ?? '';
@@ -85,7 +135,8 @@ Future<void> _loadRealFonts(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('通知设置页交互：权限引导、提前量切换、YGDK 同步与免打扰说明', (tester) async {
+  testWidgets('通知设置页交互：权限引导、精简文案、滑动条预览与单次提交、无回弹与 YGDK 同步', (tester) async {
+    final updates = <NotificationSettings>[];
     final state = ValueNotifier<NotificationState>(
       const NotificationState(
         supportedOnPlatform: true,
@@ -105,7 +156,13 @@ void main() {
       ),
     );
     addTearDown(state.dispose);
-    final access = _fakeAccess(state);
+    final access = _fakeAccess(
+      state,
+      onUpdateSettings: (next) async {
+        updates.add(next);
+        // 故意不立即写回 state，用于验证抬手后不会回弹闪烁。
+      },
+    );
 
     await tester.pumpWidget(
       MaterialApp(
@@ -115,7 +172,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 权限横幅出现，点击「请求通知权限」后横幅消失。
+    // 权限横幅出现，点击「开启通知权限」后横幅消失。
     expect(
       find.byKey(const ValueKey('notifications-permission-banner')),
       findsOneWidget,
@@ -129,16 +186,72 @@ void main() {
       findsNothing,
     );
 
-    // 防双响提示卡片可见。
+    // 正常状态常驻的防双响卡片已移除。
     expect(
       find.byKey(const ValueKey('notifications-anti-double-ring-banner')),
+      findsNothing,
+    );
+    expect(find.text('已排期 12 条提醒'), findsOneWidget);
+
+    // 拖动课程提前时间滑动条：拖动中只更新本地徽章预览，不触发提交；抬手单次提交且不回弹。
+    final sliderRow = find.byKey(
+      const ValueKey('notifications-schedule-lead-slider'),
+    );
+    final sliderFinder = find.descendant(
+      of: sliderRow,
+      matching: find.byType(Slider),
+    );
+    expect(
+      find.descendant(of: sliderRow, matching: find.text('15 分钟')),
       findsOneWidget,
     );
+    final rect = tester.getRect(sliderFinder);
+    final startOffset = Offset(
+      rect.left + rect.width * ((15 - 5) / 55),
+      rect.center.dy,
+    );
+    final endOffset = Offset(
+      rect.left + rect.width * ((40 - 5) / 55),
+      rect.center.dy,
+    );
+    final gesture = await tester.startGesture(startOffset);
+    await gesture.moveTo(
+      Offset(rect.left + rect.width * ((30 - 5) / 55), rect.center.dy),
+    );
+    await tester.pump();
+    // 拖动过程中不写回，徽章已实时刷新。
+    expect(updates, isEmpty);
+    expect(
+      find.descendant(of: sliderRow, matching: find.text('15 分钟')),
+      findsNothing,
+    );
 
-    // 切换课程提前量为 30 分钟。
-    await tester.tap(find.text('30 分钟').first);
+    await gesture.moveTo(endOffset);
+    await tester.pump();
+    expect(updates, isEmpty);
+
+    await gesture.up();
+    await tester.pump();
+    expect(updates, hasLength(1));
+    final committed = updates.single.scheduleLeadMinutes;
+    expect(committed, inInclusiveRange(35, 45));
+    // 异步回流前仍显示已提交值，不会回弹到 15 分钟。
+    expect(
+      find.descendant(of: sliderRow, matching: find.text('$committed 分钟')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: sliderRow, matching: find.text('15 分钟')),
+      findsNothing,
+    );
+
+    // 异步回流写入新值后保持一致。
+    state.value = state.value.copyWith(settings: updates.single);
     await tester.pumpAndSettle();
-    expect(state.value.settings.scheduleLeadMinutes, 30);
+    expect(
+      find.descendant(of: sliderRow, matching: find.text('$committed 分钟')),
+      findsOneWidget,
+    );
 
     // 切换 YGDK 唯一权威开关。
     final ygdkSwitch = find.byKey(const ValueKey('notifications-ygdk-switch'));
@@ -146,11 +259,6 @@ void main() {
     await tester.tap(ygdkSwitch);
     await tester.pumpAndSettle();
     expect(state.value.ygdkReminder.enabled, isFalse);
-
-    // 免打扰明确说明绝不静音本地定时提醒。
-    final dndSwitch = find.byKey(const ValueKey('notifications-dnd-switch'));
-    await tester.ensureVisible(dndSwitch);
-    expect(find.textContaining('绝不静音课程、考试和日程 DDL 等本地定时提醒'), findsOneWidget);
   });
 
   testWidgets('桌面端显示优雅不支持提示且禁用开关', (tester) async {
@@ -179,7 +287,7 @@ void main() {
     expect(master.onChanged, isNull);
   });
 
-  testWidgets('OHOS 无代理提醒 ACL 场景显示 CalendarKit 降级横幅', (tester) async {
+  testWidgets('OHOS 无代理提醒 ACL 场景显示系统日历降级横幅且无彩色延迟大卡片', (tester) async {
     final state = ValueNotifier<NotificationState>(
       const NotificationState(
         supportedOnPlatform: true,
@@ -214,13 +322,18 @@ void main() {
       find.byKey(const ValueKey('notifications-ohos-calendar-fallback-banner')),
       findsOneWidget,
     );
+    expect(
+      find.byKey(const ValueKey('notifications-ohos-delay-banner')),
+      findsNothing,
+    );
+    expect(find.text('已开启 · 系统日历提醒'), findsOneWidget);
   });
 
   // 官方 SDK 无 ohos 枚举，鸿蒙 SDK 同时运行正反两组平台用例。
   for (final platform in TargetPlatform.values.where(
     (p) => p.name == 'ohos' || p == TargetPlatform.android,
   )) {
-    testWidgets('仅鸿蒙后台轮询可用时说明系统调度间隔 ${platform.name}', (tester) async {
+    testWidgets('动态推送底部脚注区分平台 ${platform.name}', (tester) async {
       debugDefaultTargetPlatformOverride = platform;
       try {
         final state = ValueNotifier<NotificationState>(
@@ -241,30 +354,41 @@ void main() {
             home: NotificationsSettingsPage(access: _fakeAccess(state)),
           ),
         );
-        await tester.scrollUntilVisible(find.text('后台动态推送'), 200);
-        final notice = find.textContaining('活跃应用 ≥2 小时、常用 ≥4 小时、普通 ≥24 小时');
-        expect(notice, platform.name == 'ohos' ? findsOneWidget : findsNothing);
-        final ohosOcrNote = find.textContaining('鸿蒙后台不启用验证码识别');
+        await tester.scrollUntilVisible(find.text('动态推送'), 200);
+        expect(
+          find.byKey(const ValueKey('notifications-ohos-delay-banner')),
+          findsNothing,
+        );
+        final ohosNote = find.textContaining('受系统省电策略限制，动态推送可能延迟');
+        final mobileNote = find.textContaining('后台定期检查，成绩与作业使用本机凭据静默刷新');
         await tester.scrollUntilVisible(
           find.byKey(const ValueKey('notifications-sso-updates-switch')),
           200,
         );
+        // 继续小步滚动确保 ListView 底部脚注进入视口。
+        await tester.drag(find.byType(ListView), const Offset(0, -160));
+        await tester.pumpAndSettle();
         expect(
-          ohosOcrNote,
+          ohosNote,
           platform.name == 'ohos' ? findsOneWidget : findsNothing,
+        );
+        expect(
+          mobileNote,
+          platform.name == 'ohos' ? findsNothing : findsOneWidget,
         );
         state.value = state.value.copyWith(
           capabilities: NotificationCapabilities.unsupported,
         );
         await tester.pumpAndSettle();
-        expect(notice, findsNothing);
+        expect(ohosNote, findsNothing);
+        expect(mobileNote, findsNothing);
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
     });
   }
 
-  testWidgets('supportsBackgroundPoll=false 时后台推送开关禁用并显示即将支持提示', (
+  testWidgets('supportsBackgroundPoll=false 时后台推送开关禁用并显示暂不支持提示', (
     tester,
   ) async {
     final state = ValueNotifier<NotificationState>(
@@ -297,7 +421,7 @@ void main() {
     );
     expect(scheduleSwitch.onChanged, isNotNull);
 
-    // 后台动态推送区域显示即将支持提示，且三个后台开关均禁用。
+    // 动态推送区域显示暂不支持提示，且三个后台开关均禁用。
     final upcomingBanner = find.byKey(
       const ValueKey('notifications-background-upcoming-banner'),
     );
@@ -313,12 +437,21 @@ void main() {
       await tester.scrollUntilVisible(tileFinder, 200);
       final tile = tester.widget<SwitchListTile>(tileFinder);
       expect(tile.onChanged, isNull, reason: key);
+      expect(tile.subtitle, isNull, reason: '$key should not repeat 暂不支持');
     }
+    expect(find.text('暂不支持'), findsNothing);
+    expect(find.text('隐私与免打扰'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('notifications-lock-screen-privacy-switch')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('notifications-dnd-switch')),
+      findsNothing,
+    );
   });
 
-  testWidgets('supportsBackgroundPoll=true 时解锁邮箱、宿舍低电量与普通 SSO 成绩/作业开关', (
-    tester,
-  ) async {
+  testWidgets('supportsBackgroundPoll=true 时解锁动态推送并显示凭据失效错误提示', (tester) async {
     final state = ValueNotifier<NotificationState>(
       const NotificationState(
         supportedOnPlatform: true,
@@ -329,7 +462,12 @@ void main() {
           supportsAgentReminder: true,
           supportsBackgroundPoll: true,
         ),
-        settings: NotificationSettings(enabled: true),
+        settings: NotificationSettings(
+          enabled: true,
+          mailEnabled: false,
+          dormitoryEnabled: false,
+          ssoUpdatesEnabled: false,
+        ),
         ygdkVisible: true,
       ),
     );
@@ -346,6 +484,8 @@ void main() {
     final mailFinder = find.byKey(const ValueKey('notifications-mail-switch'));
     await tester.scrollUntilVisible(mailFinder, 200);
     expect(tester.widget<SwitchListTile>(mailFinder).onChanged, isNotNull);
+    await tester.ensureVisible(mailFinder);
+    await tester.pumpAndSettle();
     await tester.tap(mailFinder);
     await tester.pumpAndSettle();
     expect(state.value.settings.mailEnabled, isTrue);
@@ -354,10 +494,16 @@ void main() {
       const ValueKey('notifications-dormitory-switch'),
     );
     await tester.scrollUntilVisible(dormFinder, 200);
+    expect(find.text('低于 20 度时提醒'), findsOneWidget);
     expect(tester.widget<SwitchListTile>(dormFinder).onChanged, isNotNull);
     await tester.tap(dormFinder);
     await tester.pumpAndSettle();
     expect(state.value.settings.dormitoryEnabled, isTrue);
+    expect(find.text('低于 20 度时提醒'), findsNothing);
+    expect(find.text('10度'), findsOneWidget);
+    expect(find.text('20度'), findsOneWidget);
+    expect(find.text('30度'), findsOneWidget);
+    expect(find.text('50度'), findsOneWidget);
 
     final ssoFinder = find.byKey(
       const ValueKey('notifications-sso-updates-switch'),
@@ -366,21 +512,19 @@ void main() {
     final ssoTile = tester.widget<SwitchListTile>(ssoFinder);
     expect(ssoTile.onChanged, isNotNull);
     expect(ssoTile.value, isFalse);
-    expect(
-      find.textContaining('使用本机已保存的学校账号凭据，以普通 SSO 在后台静默刷新'),
-      findsOneWidget,
-    );
+    expect(find.text('新出成绩与作业更新'), findsOneWidget);
     await tester.tap(ssoFinder);
     await tester.pumpAndSettle();
     expect(state.value.settings.ssoUpdatesEnabled, isTrue);
 
-    // 凭据失效后，开关副标题提示重新登录后恢复。
+    // 凭据失效后，开关副标题以 error 色提示重新登录后恢复。
     state.value = state.value.copyWith(ssoCredentialInvalidated: true);
     await tester.pumpAndSettle();
-    expect(find.textContaining('凭据已失效，重新登录后恢复'), findsOneWidget);
+    final invalidText = tester.widget<Text>(find.text('登录凭据已失效，重新登录后恢复'));
+    expect(invalidText.style?.color, UbaaTheme.light().colorScheme.error);
   });
 
-  testWidgets('能力探测失败与临时模式在 ProfileView 与设置页显示准确文案', (tester) async {
+  testWidgets('ProfileView 与设置页显示精简通知状态文案', (tester) async {
     final state = ValueNotifier<NotificationState>(
       const NotificationState(
         supportedOnPlatform: false,
@@ -405,20 +549,119 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('通知能力探测失败，请稍后重试'), findsOneWidget);
-    expect(find.text('当前桌面平台暂不支持'), findsNothing);
+    expect(find.byKey(const ValueKey('settings-notifications')), findsNothing);
+    expect(find.text('提醒与同步'), findsNothing);
 
     state.value = const NotificationState(
-      supportedOnPlatform: false,
+      supportedOnPlatform: true,
       ephemeralDisabled: true,
     );
     await tester.pumpAndSettle();
-    expect(find.text('临时模式下已停用通知'), findsOneWidget);
+    expect(find.text('提醒与同步'), findsOneWidget);
+    expect(find.text('临时模式下不可用'), findsOneWidget);
 
-    // 打开设置页验证探测失败横幅。
     state.value = const NotificationState(
-      supportedOnPlatform: false,
+      supportedOnPlatform: true,
       capabilityProbeFailed: true,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('无法读取通知状态'), findsOneWidget);
+
+    state.value = const NotificationState(
+      supportedOnPlatform: true,
+      capabilities: NotificationCapabilities(
+        supported: true,
+        permissionStatus: NotificationPermissionStatus.denied,
+        canScheduleLocal: true,
+        supportsAgentReminder: true,
+        supportsBackgroundPoll: true,
+      ),
+      settings: NotificationSettings(enabled: true),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('未开启系统通知权限'), findsOneWidget);
+
+    state.value = const NotificationState(
+      supportedOnPlatform: true,
+      capabilities: NotificationCapabilities(
+        supported: true,
+        permissionStatus: NotificationPermissionStatus.granted,
+        canScheduleLocal: true,
+        supportsAgentReminder: true,
+        supportsBackgroundPoll: true,
+      ),
+      settings: NotificationSettings(enabled: true),
+      syncing: true,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('正在同步提醒…'), findsOneWidget);
+
+    state.value = const NotificationState(
+      supportedOnPlatform: true,
+      capabilities: NotificationCapabilities(
+        supported: true,
+        permissionStatus: NotificationPermissionStatus.granted,
+        canScheduleLocal: false,
+        supportsAgentReminder: false,
+        supportsBackgroundPoll: true,
+      ),
+      settings: NotificationSettings(enabled: true),
+      calendarFallbackActive: true,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('需开启系统日历同步'), findsOneWidget);
+
+    state.value = state.value.copyWith(calendarSyncEnabled: true);
+    await tester.pumpAndSettle();
+    expect(find.text('已开启 · 系统日历提醒'), findsOneWidget);
+
+    state.value = const NotificationState(
+      supportedOnPlatform: true,
+      capabilities: NotificationCapabilities(
+        supported: true,
+        permissionStatus: NotificationPermissionStatus.granted,
+        canScheduleLocal: true,
+        supportsAgentReminder: true,
+        supportsBackgroundPoll: true,
+      ),
+      settings: NotificationSettings(enabled: true),
+      scheduledCount: 5,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('已开启 · 已排期 5 条'), findsOneWidget);
+
+    state.value = const NotificationState(
+      supportedOnPlatform: true,
+      capabilities: NotificationCapabilities(
+        supported: true,
+        permissionStatus: NotificationPermissionStatus.granted,
+        canScheduleLocal: true,
+        supportsAgentReminder: true,
+        supportsBackgroundPoll: true,
+      ),
+      settings: NotificationSettings(enabled: true),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('已开启'), findsOneWidget);
+
+    state.value = const NotificationState(
+      supportedOnPlatform: true,
+      settings: NotificationSettings(enabled: false),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('已关闭'), findsOneWidget);
+
+    // 设置页在开启但未授权系统通知权限且无系统日历降级时显示「未开启系统通知权限」。
+    state.value = const NotificationState(
+      supportedOnPlatform: true,
+      capabilities: NotificationCapabilities(
+        supported: true,
+        permissionStatus: NotificationPermissionStatus.denied,
+        canScheduleLocal: true,
+        supportsAgentReminder: true,
+        supportsBackgroundPoll: true,
+      ),
+      settings: NotificationSettings(enabled: true),
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -427,22 +670,305 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('未开启系统通知权限'), findsOneWidget);
+
+    // 打开设置页验证探测失败横幅。
+    state.value = const NotificationState(
+      supportedOnPlatform: false,
+      capabilityProbeFailed: true,
+    );
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('notifications-probe-failed-banner')),
       findsOneWidget,
     );
   });
 
-  testWidgets('无头视觉自检出图（仅在 UBAA_VISUAL_DUMP_DIR 指定时落盘）', (tester) async {
-    final dumpDir = Platform.environment['UBAA_VISUAL_DUMP_DIR'];
-    if (dumpDir == null || dumpDir.trim().isEmpty) return;
+  testWidgets('发件人免打扰子行与弹窗支持外部域名、校验、去重与上限', (tester) async {
+    final state = ValueNotifier<NotificationState>(
+      const NotificationState(
+        supportedOnPlatform: true,
+        capabilities: NotificationCapabilities(
+          supported: true,
+          permissionStatus: NotificationPermissionStatus.granted,
+          canScheduleLocal: true,
+          supportsAgentReminder: true,
+          supportsBackgroundPoll: true,
+        ),
+        settings: NotificationSettings(enabled: true, mailEnabled: true),
+        mailMutedSenders: ['digest@example.com'],
+      ),
+    );
+    addTearDown(state.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: NotificationsSettingsPage(access: _fakeAccess(state)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final row = find.byKey(const ValueKey('notifications-mail-muted-senders'));
+    await tester.scrollUntilVisible(row, 200);
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    expect(find.text('已屏蔽 1 个'), findsOneWidget);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('mail-muted-senders-dialog')),
+      findsOneWidget,
+    );
+    expect(find.text('digest@example.com'), findsOneWidget);
+
+    // 非法输入
+    await tester.enterText(
+      find.byKey(const ValueKey('mail-muted-input')),
+      'not-an-email',
+    );
+    await tester.tap(find.byKey(const ValueKey('mail-muted-add')));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入有效的邮箱地址'), findsOneWidget);
+
+    // 重复输入
+    await tester.enterText(
+      find.byKey(const ValueKey('mail-muted-input')),
+      'DIGEST@example.com',
+    );
+    await tester.tap(find.byKey(const ValueKey('mail-muted-add')));
+    await tester.pumpAndSettle();
+    expect(find.text('该发件人已在免打扰名单中'), findsOneWidget);
+
+    // 添加外部域名邮箱
+    await tester.enterText(
+      find.byKey(const ValueKey('mail-muted-input')),
+      'NoReply@Newsletter.org',
+    );
+    await tester.tap(find.byKey(const ValueKey('mail-muted-add')));
+    await tester.pumpAndSettle();
+    expect(state.value.mailMutedSenders, [
+      'digest@example.com',
+      'noreply@newsletter.org',
+    ]);
+
+    // 移除一条
+    await tester.tap(
+      find.byKey(const ValueKey('mail-muted-remove-digest@example.com')),
+    );
+    await tester.pumpAndSettle();
+    expect(state.value.mailMutedSenders, ['noreply@newsletter.org']);
+
+    // 200 上限校验
+    state.value = state.value.copyWith(
+      mailMutedSenders: [for (var i = 0; i < 200; i++) 's$i@example.com'],
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('mail-muted-input')),
+      'extra@example.com',
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('mail-muted-add')));
+    await tester.tap(find.byKey(const ValueKey('mail-muted-add')));
+    await tester.pumpAndSettle();
+    expect(find.text('最多可屏蔽 200 个发件人'), findsOneWidget);
+
+    // 畸形邮箱地址在 Dart 层即校验拦截，避免透传后端报通用保存失败。
+    for (final invalid in const [
+      'user@a..b',
+      'user@:bad',
+      '.user@a.com',
+      'user@.a.com',
+      'user@测试.com',
+    ]) {
+      await tester.enterText(
+        find.byKey(const ValueKey('mail-muted-input')),
+        invalid,
+      );
+      await tester.tap(find.byKey(const ValueKey('mail-muted-add')));
+      await tester.pumpAndSettle();
+      expect(find.text('请输入有效的邮箱地址'), findsOneWidget, reason: invalid);
+    }
+
+    await tester.tap(find.byKey(const ValueKey('mail-muted-done')));
+    await tester.pumpAndSettle();
+    expect(find.text('已屏蔽 200 个'), findsOneWidget);
+  });
+
+  testWidgets('OHOS 无代理提醒 ACL 场景区分系统日历关闭、权限拒绝与就绪状态', (tester) async {
+    final notifyState = ValueNotifier<NotificationState>(
+      const NotificationState(
+        supportedOnPlatform: true,
+        capabilities: NotificationCapabilities(
+          supported: true,
+          permissionStatus: NotificationPermissionStatus.granted,
+          canScheduleLocal: false,
+          supportsAgentReminder: false,
+          supportsBackgroundPoll: true,
+        ),
+        settings: NotificationSettings(enabled: true),
+        calendarSyncEnabled: false,
+        calendarFallbackActive: true,
+      ),
+    );
+    final calState = ValueNotifier<SystemCalendarSyncState>(
+      const SystemCalendarSyncState(
+        settings: SystemCalendarSyncSettings(enabled: false),
+      ),
+    );
+    addTearDown(() {
+      notifyState.dispose();
+      calState.dispose();
+    });
+    final calAccess = SystemCalendarSyncAccess(
+      state: calState,
+      setEnabled: (_) async {},
+      updateSources: (_) async {},
+      setIncludeCompleted: (_) async {},
+      syncNow: () async {},
+      openAppSettings: () async {},
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: NotificationsSettingsPage(
+          access: _fakeAccess(notifyState),
+          systemCalendar: calAccess,
+          onOpenSystemCalendar: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 日历同步关闭时，不得误报「已开启 · 系统日历提醒」。
+    expect(find.text('需开启系统日历同步以接收定时提醒'), findsOneWidget);
+    expect(find.text('当前系统不支持后台代理提醒，开启系统日历同步后将通过日历触发课前与待办提醒。'), findsOneWidget);
+    expect(find.text('开启系统日历同步'), findsOneWidget);
+    expect(find.text('需开启系统日历同步'), findsOneWidget);
+    expect(find.text('已开启 · 系统日历提醒'), findsNothing);
+    expect(find.text('已改用系统日历提醒'), findsNothing);
+
+    // 权限拒绝时显示「日历权限未开启」。
+    calState.value = const SystemCalendarSyncState(
+      settings: SystemCalendarSyncSettings(enabled: true),
+      phase: SystemCalendarSyncPhase.permissionDenied,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('日历权限未开启'), findsAtLeastNWidgets(1));
+    expect(find.text('已开启 · 系统日历提醒'), findsNothing);
+
+    // 开启且同步成功时切换为「已改用系统日历提醒」与「已开启 · 系统日历提醒」。
+    calState.value = const SystemCalendarSyncState(
+      settings: SystemCalendarSyncSettings(enabled: true),
+      phase: SystemCalendarSyncPhase.synced,
+      syncedCount: 5,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('已改用系统日历提醒'), findsOneWidget);
+    expect(find.text('已开启 · 系统日历提醒'), findsOneWidget);
+  });
+
+  testWidgets('通知设置页与系统日历卡片双向互链，防双响文案随通知状态实时更新', (tester) async {
+    var calendarOpens = 0;
+    var notifOpens = 0;
+    final state = ValueNotifier<NotificationState>(
+      const NotificationState(
+        supportedOnPlatform: true,
+        capabilities: NotificationCapabilities(
+          supported: true,
+          permissionStatus: NotificationPermissionStatus.granted,
+          canScheduleLocal: false,
+          supportsAgentReminder: false,
+          supportsBackgroundPoll: true,
+        ),
+        settings: NotificationSettings(enabled: true),
+        calendarSyncEnabled: false,
+        calendarFallbackActive: true,
+      ),
+    );
+    addTearDown(state.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: NotificationsSettingsPage(
+          access: _fakeAccess(state),
+          onOpenSystemCalendar: () => calendarOpens++,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('notifications-fallback-open-calendar')),
+    );
+    await tester.pumpAndSettle();
+    expect(calendarOpens, 1);
+
+    final footer = find.byKey(
+      const ValueKey('notifications-open-system-calendar'),
+    );
+    await tester.scrollUntilVisible(footer, 200);
+    await tester.ensureVisible(footer);
+    await tester.pumpAndSettle();
+    await tester.tap(footer);
+    await tester.pumpAndSettle();
+    expect(calendarOpens, 2);
+
+    // 验证 AgendaSystemCalendarCard 反向链接与 notificationsState 响应式更新
+    final calState = ValueNotifier<SystemCalendarSyncState>(
+      const SystemCalendarSyncState(
+        settings: SystemCalendarSyncSettings(enabled: true),
+        phase: SystemCalendarSyncPhase.synced,
+        syncedCount: 6,
+      ),
+    );
+    addTearDown(calState.dispose);
+    state.value = state.value.copyWith(antiDoubleRingActive: false);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: Scaffold(
+          body: AgendaSystemCalendarCard(
+            access: SystemCalendarSyncAccess(
+              state: calState,
+              setEnabled: (_) async {},
+              updateSources: (_) async {},
+              setIncludeCompleted: (_) async {},
+              syncNow: () async {},
+              openAppSettings: () async {},
+            ),
+            notificationsState: state,
+            onOpenNotifications: () => notifOpens++,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('UBAA 本地提醒已开启，日历事件已自动静音防双响'), findsNothing);
+    state.value = state.value.copyWith(antiDoubleRingActive: true);
+    await tester.pumpAndSettle();
+    expect(find.text('UBAA 本地提醒已开启，日历事件已自动静音防双响'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('system-calendar-open-notifications')),
+    );
+    await tester.pumpAndSettle();
+    expect(notifOpens, 1);
+  });
+
+  testWidgets('无头视觉自检出图（默认不落盘，需设置 UBAA_VISUAL_DUMP_DIR）', (tester) async {
+    final explicitDir = Platform.environment['UBAA_VISUAL_DUMP_DIR']?.trim();
+    if (explicitDir == null || explicitDir.isEmpty) {
+      return;
+    }
+    final dumpDir = explicitDir;
 
     await _loadRealFonts(tester);
     final previousShadows = debugDisableShadows;
     debugDisableShadows = false;
     UbaaTheme.debugFontFamily = _visualFontFamily;
     tester.view.devicePixelRatio = 2;
-    tester.view.physicalSize = const Size(393 * 2, 1520 * 2);
+    tester.view.physicalSize = const Size(393 * 2, 1240 * 2);
     final padding = const FakeViewPadding(top: 44 * 2, bottom: 24 * 2);
     tester.view.padding = padding;
     tester.view.viewPadding = padding;
@@ -499,72 +1025,42 @@ void main() {
         }
       }
 
-      // 1. Mobile light enabled state (anti-double-ring + local + DND + background)
-      await capture(
-        'notifications_settings_light.png',
-        UbaaTheme.light(),
-        const NotificationState(
-          supportedOnPlatform: true,
-          capabilities: NotificationCapabilities(
-            supported: true,
-            permissionStatus: NotificationPermissionStatus.granted,
-            canScheduleLocal: true,
-            supportsAgentReminder: true,
-            supportsBackgroundPoll: true,
-          ),
-          settings: NotificationSettings(
-            enabled: true,
-            scheduleExamEnabled: true,
-            scheduleLeadMinutes: 15,
-            agendaDdlEnabled: true,
-            ddlLeadMinutes: 30,
-            hideDetailsOnLockScreen: true,
-            dndEnabled: true,
-            mailEnabled: true,
-            dormitoryEnabled: true,
-            dormitoryLowThreshold: 20.0,
-            ssoUpdatesEnabled: false,
-          ),
-          calendarSyncEnabled: true,
-          antiDoubleRingActive: true,
-          scheduledCount: 18,
-          ygdkVisible: true,
-          ygdkReminder: YgdkReminderSettings(enabled: true),
+      const defaultEnabledState = NotificationState(
+        supportedOnPlatform: true,
+        capabilities: NotificationCapabilities(
+          supported: true,
+          permissionStatus: NotificationPermissionStatus.granted,
+          canScheduleLocal: true,
+          supportsAgentReminder: true,
+          supportsBackgroundPoll: true,
         ),
+        settings: NotificationSettings(
+          enabled: true,
+          scheduleExamEnabled: true,
+          scheduleLeadMinutes: 15,
+          agendaDdlEnabled: true,
+          ddlLeadMinutes: 30,
+          mailEnabled: true,
+          dormitoryEnabled: true,
+          dormitoryLowThreshold: 20.0,
+          ssoUpdatesEnabled: true,
+        ),
+        calendarSyncEnabled: true,
+        antiDoubleRingActive: true,
+        scheduledCount: 18,
+        ygdkVisible: true,
+        ygdkReminder: YgdkReminderSettings(enabled: true),
       );
 
-      // 2. OHOS no-ACL CalendarKit fallback / dark mode state (background polling disabled)
       await capture(
-        'notifications_settings_ohos_dark.png',
+        'notifications_light.png',
+        UbaaTheme.light(),
+        defaultEnabledState,
+      );
+      await capture(
+        'notifications_dark.png',
         UbaaTheme.dark(),
-        const NotificationState(
-          supportedOnPlatform: true,
-          capabilities: NotificationCapabilities(
-            supported: true,
-            permissionStatus: NotificationPermissionStatus.notDetermined,
-            canScheduleLocal: false,
-            supportsAgentReminder: false,
-            supportsBackgroundPoll: false,
-          ),
-          settings: NotificationSettings(
-            enabled: true,
-            scheduleExamEnabled: true,
-            scheduleLeadMinutes: 15,
-            agendaDdlEnabled: true,
-            ddlLeadMinutes: 30,
-            hideDetailsOnLockScreen: false,
-            dndEnabled: true,
-            mailEnabled: false,
-            dormitoryEnabled: false,
-            dormitoryLowThreshold: 20.0,
-            ssoUpdatesEnabled: false,
-          ),
-          calendarSyncEnabled: true,
-          calendarFallbackActive: true,
-          scheduledCount: 0,
-          ygdkVisible: true,
-          ygdkReminder: YgdkReminderSettings(enabled: true),
-        ),
+        defaultEnabledState,
       );
     } finally {
       debugDisableShadows = previousShadows;

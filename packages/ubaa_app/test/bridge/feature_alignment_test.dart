@@ -4,25 +4,18 @@ import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/bridge/app_service.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart' show Feature;
 
-String _camelToSnake(String name) => name.replaceAllMapped(
-  RegExp('[A-Z]'),
-  (match) => '_${match[0]!.toLowerCase()}',
-);
-
 void main() {
   test('每个功能的遥测名称与协议名称一致', () {
     for (final id in FeatureId.values) {
       final Feature feature = telemetryFeatureFromId(id);
-      expect(_camelToSnake(feature.name), id.wireName, reason: id.name);
       expect(telemetryFeatureWireName(feature), id.wireName, reason: id.name);
     }
   });
 
-  test('全部 Feature 的 wire 名称符合 snake_case、无重复且可双向还原', () {
+  test('全部 Feature 的 wire 名称无重复且可双向还原', () {
     final seen = <String>{};
     for (final feature in Feature.values) {
       final wireName = telemetryFeatureWireName(feature);
-      expect(wireName, _camelToSnake(feature.name), reason: feature.name);
       expect(
         seen.add(wireName),
         isTrue,

@@ -568,6 +568,56 @@ void main() {
     }
   });
 
+  test('截止事件在 5/15/30/45/60 分钟提醒下实际触发时刻精确等于 due - configured', () {
+    final due = DateTime(2026, 11, 3, 23, 0);
+    final data = AgendaQueryResult(
+      entries: [
+        _schoolEntry(
+          feature: AgendaFeature.spoc,
+          upstreamId: 'hw-ddl',
+          title: '课程作业',
+          timing: AgendaTiming(
+            kind: AgendaTimingKind.deadline,
+            due: AgendaTime(
+              rfc3339: '2026-11-03T23:00:00+08:00',
+              timezone: 'Asia/Shanghai',
+            ),
+          ),
+        ),
+      ],
+      sources: const [],
+    );
+    const settings = SystemCalendarSyncSettings(enabled: true);
+
+    for (final configured in const [5, 15, 30, 45, 60]) {
+      final projection = projectSystemCalendarEvents(
+        data,
+        settings,
+        reminderPolicy: SystemCalendarReminderPolicy(
+          agendaDdlMinutes: configured,
+        ),
+      );
+      final event = projection.events.single;
+      final expectedDuration = Duration(
+        minutes: configured < 30 ? configured : 30,
+      );
+      expect(event.end, due, reason: 'configured=$configured');
+      expect(
+        event.end.difference(event.start),
+        expectedDuration,
+        reason: 'configured=$configured',
+      );
+      final actualFireAt = event.start.subtract(
+        Duration(minutes: event.reminderMinutes!),
+      );
+      expect(
+        actualFireAt,
+        due.subtract(Duration(minutes: configured)),
+        reason: 'configured=$configured',
+      );
+    }
+  });
+
   test('CalendarKit 降级跳过已取消/驳回预约及已完成事项闹钟，同时保留展示事件', () {
     final query = AgendaQueryResult(
       entries: [
@@ -715,10 +765,15 @@ void main() {
       const SystemCalendarSyncSettings(enabled: true, includeCompleted: true),
       reminderPolicy: const SystemCalendarReminderPolicy(
         scheduleExamMinutes: 15,
-        agendaDdlMinutes: 30,
+        agendaDdlMinutes: 15,
       ),
     );
     expect(projection.events, hasLength(4));
+    final completed = projection.events.singleWhere((e) => e.title == '已提交作业');
+    expect(
+      completed.end.difference(completed.start),
+      const Duration(minutes: 15),
+    );
     expect(
       projection.events.singleWhere((e) => e.title == '已取消研讨室').reminderMinutes,
       isNull,
@@ -735,7 +790,7 @@ void main() {
     );
     expect(
       projection.events.singleWhere((e) => e.title == '待使用研讨室').reminderMinutes,
-      30,
+      15,
     );
   });
 

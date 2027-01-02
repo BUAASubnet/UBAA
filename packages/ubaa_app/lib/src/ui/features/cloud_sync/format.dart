@@ -346,6 +346,8 @@ class CloudSyncWeakBanner extends StatelessWidget {
     required this.onTap,
     this.actionLabel,
     this.warning = false,
+    this.onDismiss,
+    this.dismissKey,
   });
 
   final IconData icon;
@@ -353,6 +355,8 @@ class CloudSyncWeakBanner extends StatelessWidget {
   final VoidCallback onTap;
   final String? actionLabel;
   final bool warning;
+  final VoidCallback? onDismiss;
+  final Key? dismissKey;
 
   @override
   Widget build(BuildContext context) {
@@ -372,7 +376,7 @@ class CloudSyncWeakBanner extends StatelessWidget {
         borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: EdgeInsets.fromLTRB(12, 8, onDismiss == null ? 12 : 4, 8),
           child: Row(
             children: [
               Icon(icon, size: 16, color: accent),
@@ -394,12 +398,31 @@ class CloudSyncWeakBanner extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-              ] else
+              ] else if (onDismiss == null)
                 Icon(
                   Icons.chevron_right,
                   size: 18,
                   color: colors.onSurfaceVariant,
                 ),
+              if (onDismiss case final dismiss?) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  key: dismissKey,
+                  onPressed: dismiss,
+                  tooltip: '关闭',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -490,16 +513,18 @@ class CloudSyncRestoreBanner extends StatelessWidget {
   }
 }
 
-/// 设置页「云端同步」一级入口行。
+/// 设置页「北航云盘同步」入口行。
 class CloudSyncSettingsTile extends StatelessWidget {
   const CloudSyncSettingsTile({
     super.key,
     required this.service,
     required this.onTap,
+    this.title = '北航云盘同步',
   });
 
   final CloudSyncService service;
   final VoidCallback onTap;
+  final String title;
 
   @override
   Widget build(BuildContext context) =>
@@ -540,7 +565,7 @@ class CloudSyncSettingsTile extends StatelessWidget {
                   ),
               ],
             ),
-            title: const Text('云端同步'),
+            title: Text(title),
             subtitle: Text(
               health.subtitle,
               maxLines: 2,

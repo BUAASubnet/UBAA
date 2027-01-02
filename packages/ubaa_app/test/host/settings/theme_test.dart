@@ -269,7 +269,7 @@ void main() {
     );
   });
 
-  testWidgets('临时纯内存模式下禁用系统日历且不向磁盘写入主题色/午夜截止投影', (tester) async {
+  testWidgets('临时纯内存模式下禁用系统日历且不向磁盘写入主题色投影', (tester) async {
     _setSize(tester);
     final preferences = acceptedPrivacyPreferences();
     final calendar = _SpySystemCalendarGateway();
@@ -295,10 +295,6 @@ void main() {
       UbaaTheme.light(accent: UbaaAccent.teal).colorScheme.primary,
     );
     expect(await DevicePreferences(values: preferences).readAccent(), isNull);
-    expect(
-      await DevicePreferences(values: preferences).readAdjustMidnightDeadline(),
-      isFalse,
-    );
     expect(calendar.calls, 0);
   });
 }

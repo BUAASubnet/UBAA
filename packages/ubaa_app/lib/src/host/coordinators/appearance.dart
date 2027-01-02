@@ -22,13 +22,11 @@ final class HostAppearance {
   HostAppearance({
     required ThemeMode initialThemeMode,
     required UbaaAccent initialAccent,
-    bool initialAdjustMidnightDeadline = false,
     required NativeThemeSync nativeTheme,
     required bool Function() isDisposed,
     required VoidCallback onChanged,
   }) : _themeMode = initialThemeMode,
        _accent = initialAccent,
-       _adjustMidnightDeadline = initialAdjustMidnightDeadline,
        _nativeTheme = nativeTheme,
        _isDisposed = isDisposed,
        _onChanged = onChanged;
@@ -44,8 +42,7 @@ final class HostAppearance {
   ThemeMode _themeMode;
   int _accentRevision = 0;
   UbaaAccent _accent;
-  int _midnightRevision = 0;
-  bool _adjustMidnightDeadline;
+  bool _adjustMidnightDeadline = false;
 
   ThemeMode get themeMode => _themeMode;
   UbaaAccent get accent => _accent;
@@ -56,7 +53,6 @@ final class HostAppearance {
     if (!startupResolved) {
       unawaited(_restoreTheme());
       unawaited(_restoreAccent());
-      unawaited(_restoreAdjustMidnightDeadline());
     } else {
       unawaited(_nativeTheme.apply(_themeMode.name));
     }
@@ -72,7 +68,6 @@ final class HostAppearance {
     _accounts = accounts;
     _cloudSync = cloudSync;
     _accentRevision++;
-    _midnightRevision++;
     final prefs = accounts?.initialPrefs;
     final syncTheme = prefs?['sync_theme_mode'] == 'true';
     applySyncedPreferences({
@@ -112,16 +107,8 @@ final class HostAppearance {
       final raw = applied['adjust_midnight_deadline'];
       final value = raw != null && _decodeJsonBool(raw) == true;
       if (value != _adjustMidnightDeadline) {
-        _midnightRevision++;
         _adjustMidnightDeadline = value;
         changed = true;
-      }
-      if (_canWriteAccountMirror) {
-        unawaited(
-          _themeStore
-              .writeAdjustMidnightDeadline(value)
-              .catchError((Object _) {}),
-        );
       }
     }
     if ((forceSyncTheme || _cloudSync?.value.syncThemeMode == true) &&
@@ -193,33 +180,14 @@ final class HostAppearance {
 
   void setAdjustMidnightDeadline(bool value) {
     if (value == _adjustMidnightDeadline) return;
-    _midnightRevision++;
     _adjustMidnightDeadline = value;
     _onChanged();
-    if (_canWriteAccountMirror) {
-      unawaited(
-        _themeStore
-            .writeAdjustMidnightDeadline(value)
-            .catchError((Object _) {}),
-      );
-    }
     unawaited(
       _accounts
               ?.writeValue('adjust_midnight_deadline', value)
               .catchError((Object _) {}) ??
           Future<void>.value(),
     );
-  }
-
-  Future<void> _restoreAdjustMidnightDeadline() async {
-    final revision = _midnightRevision;
-    final value = await _themeStore.readAdjustMidnightDeadline();
-    if (!_isDisposed() &&
-        revision == _midnightRevision &&
-        value != _adjustMidnightDeadline) {
-      _adjustMidnightDeadline = value;
-      _onChanged();
-    }
   }
 
   Future<void> _restoreAccent() async {
@@ -246,13 +214,13 @@ final class HostAppearance {
   }
 }
 
-Future<(ThemeMode, UbaaAccent, bool, bool)> readStartupAppearance(
+Future<(ThemeMode, UbaaAccent, bool)> readStartupAppearance(
   PreferenceValues preferences,
   Future<ThemeMode> Function()? readThemeMode,
   Future<UbaaAccent> Function()? readAccent,
 ) async {
   final themeStore = DevicePreferences(values: preferences);
-  final (theme, accent, midnight) = await (
+  final (theme, accent) = await (
     _readStartupPreference(
       readThemeMode ??
           () async => ThemeMode.values.byName(await themeStore.read()),
@@ -262,14 +230,8 @@ Future<(ThemeMode, UbaaAccent, bool, bool)> readStartupAppearance(
       readAccent ?? () async => UbaaAccent.parse(await themeStore.readAccent()),
       UbaaAccent.blue,
     ),
-    _readStartupPreference(themeStore.readAdjustMidnightDeadline, false),
   ).wait;
-  return (
-    theme.value,
-    accent.value,
-    midnight.value,
-    theme.resolved && accent.resolved && midnight.resolved,
-  );
+  return (theme.value, accent.value, theme.resolved && accent.resolved);
 }
 
 Future<({T value, bool resolved})> _readStartupPreference<T>(

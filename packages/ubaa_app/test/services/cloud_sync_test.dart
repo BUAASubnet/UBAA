@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:ubaa_bindings/ubaa_bindings.dart' show ValueDomain;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -36,7 +37,10 @@ void main() {
       ),
       notify: false,
     );
+    final temp = await Directory.systemTemp.createTemp('mail-sync-');
+    addTearDown(() => temp.delete(recursive: true));
     final session = AppSession(
+      temporaryDirectory: temp,
       configDir: 'fixture',
       localAccountStore: accounts,
       bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
@@ -47,6 +51,7 @@ void main() {
 
     expect(fakeMail.setCalls, hasLength(1));
     expect(fakeMail.setCalls.last.password, 'pass_v1');
+    final attachments = await createMailTemporaryDirectory(root: temp);
     final oldEpoch = (await fakeMail.bindingStatus()).bindingEpoch;
 
     final sync = session.current.cloudSync!;
@@ -84,6 +89,7 @@ void main() {
     await session.current.clearStoredMailIfStale(failedBindingEpoch: oldEpoch);
     expect((await accounts.secrets.readMail())?.password, 'pass_v2');
     expect(backend.changed, isEmpty);
+    expect(await attachments.exists(), isTrue);
     expect((await fakeMail.bindingStatus()).bound, isTrue);
 
     // 3. 远端仅更新 mail_aliases（私密偏好）：即时刷新 Core 内存别名
@@ -110,6 +116,7 @@ void main() {
     await sync.pullAll(background: false);
     expect(await accounts.secrets.readMail(), isNull);
     expect(fakeMail.clearCalls, 1);
+    expect(await attachments.exists(), isFalse);
     expect((await fakeMail.bindingStatus()).bound, isFalse);
   });
 

@@ -5,71 +5,78 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../common/section.dart';
+import '../features/agenda/format.dart' show SystemCalendarSyncAccess;
 import '../shared/feedback.dart';
 import '../shared/layout/sub_page_scaffold.dart';
 import '../theme.dart';
+import 'mail_muted_senders_dialog.dart';
 
-/// 通知与提醒设置页（本地定时提醒、隐私与免打扰、日历防双响/降级状态与后台推送偏好）。
+/// 通知与提醒设置页（定时提醒、动态推送偏好与发件人免打扰）。
 class NotificationsSettingsPage extends StatelessWidget {
-  const NotificationsSettingsPage({super.key, required this.access});
+  const NotificationsSettingsPage({
+    super.key,
+    required this.access,
+    this.systemCalendar,
+    this.onOpenSystemCalendar,
+  });
 
   final NotificationAccess access;
+  final SystemCalendarSyncAccess? systemCalendar;
+  final VoidCallback? onOpenSystemCalendar;
 
   @override
   Widget build(BuildContext context) {
+    final listenable = systemCalendar == null
+        ? access.state
+        : Listenable.merge([access.state, systemCalendar!.state]);
     return UiSubPageScaffold(
       topFeedbackHost: true,
       appBar: AppBar(title: const Text('通知与提醒')),
-      body: ValueListenableBuilder<NotificationState>(
-        valueListenable: access.state,
-        builder: (context, state, _) =>
-            _NotificationsBody(state: state, access: access),
+      body: ListenableBuilder(
+        listenable: listenable,
+        builder: (context, _) => _NotificationsBody(
+          state: access.state.value,
+          calendarState: systemCalendar?.state.value,
+          access: access,
+          onOpenSystemCalendar: onOpenSystemCalendar,
+        ),
       ),
     );
   }
 }
 
 class _NotificationsBody extends StatelessWidget {
-  const _NotificationsBody({required this.state, required this.access});
+  const _NotificationsBody({
+    required this.state,
+    this.calendarState,
+    required this.access,
+    this.onOpenSystemCalendar,
+  });
 
   final NotificationState state;
+  final SystemCalendarSyncState? calendarState;
   final NotificationAccess access;
+  final VoidCallback? onOpenSystemCalendar;
 
   bool get _canEdit => state.supportedOnPlatform && !state.ephemeralDisabled;
 
-  bool get _controlsEnabled => _canEdit && state.settings.enabled;
+  bool get _controlsEnabled => _canEdit && state.enabled;
 
   bool get _backgroundControlsEnabled =>
       _controlsEnabled && state.capabilities.supportsBackgroundPoll;
 
-  Future<void> _pickQuietTime(
-    BuildContext context, {
-    required bool isStart,
-  }) async {
-    final currentMinutes = isStart
-        ? state.settings.dndStartMinutes
-        : state.settings.dndEndMinutes;
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(
-        hour: currentMinutes ~/ 60,
-        minute: currentMinutes % 60,
-      ),
-      helpText: isStart ? '选择免打扰开始时间' : '选择免打扰结束时间',
-    );
-    if (picked == null || !context.mounted) return;
-    final nextMinutes = picked.hour * 60 + picked.minute;
-    final next = isStart
-        ? state.settings.copyWith(dndStartMinutes: nextMinutes)
-        : state.settings.copyWith(dndEndMinutes: nextMinutes);
-    await access.updateSettings(next);
-  }
-
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final settings = state.settings;
     final caps = state.capabilities;
     final showPermissionBanner = _canEdit && !caps.permissionGranted;
+    final isOhos = defaultTargetPlatform.name == 'ohos';
+    final calReady = _isCalendarFallbackReady(state, calendarState);
+    final calPermissionDenied = _isCalendarPermissionDenied(calendarState);
+    final calEnabled =
+        calendarState?.settings.enabled ?? state.calendarSyncEnabled;
 
     return ListView(
       key: const PageStorageKey<String>('notifications-settings-page'),
@@ -80,23 +87,23 @@ class _NotificationsBody extends StatelessWidget {
             key: ValueKey('notifications-ephemeral-banner'),
             icon: Icons.shield_outlined,
             title: '临时模式已停用通知',
-            message: '当前处于纯内存临时会话模式，不落盘通知设置，也不调度本地或后台提醒。',
+            message: '临时会话不保存通知设置，也不会发送提醒。',
             tone: _BannerTone.neutral,
           )
         else if (state.capabilityProbeFailed)
           const _StatusBanner(
             key: ValueKey('notifications-probe-failed-banner'),
             icon: Icons.warning_amber_outlined,
-            title: '通知能力探测失败',
-            message: '暂时无法读取当前设备的系统通知能力，请检查系统设置后重新进入页面或恢复前台重试。',
+            title: '无法读取通知状态',
+            message: '暂时无法获取系统通知能力，请稍后重试。',
             tone: _BannerTone.warning,
           )
         else if (!state.supportedOnPlatform)
           const _StatusBanner(
             key: ValueKey('notifications-unsupported-banner'),
             icon: Icons.desktop_windows_outlined,
-            title: '当前平台暂不支持系统通知',
-            message: '本地定时提醒与后台推送仅在移动端（Android、iOS、HarmonyOS）可用，桌面端保持静默运行。',
+            title: '当前平台不支持系统通知',
+            message: '通知与提醒仅在移动端可用。',
             tone: _BannerTone.neutral,
           ),
 
@@ -122,7 +129,7 @@ class _NotificationsBody extends StatelessWidget {
           _StatusBanner(
             key: const ValueKey('notifications-error-banner'),
             icon: Icons.error_outline,
-            title: '提醒同步遇到问题',
+            title: '提醒同步失败',
             message: error,
             tone: _BannerTone.warning,
           ),
@@ -134,8 +141,8 @@ class _NotificationsBody extends StatelessWidget {
             key: const ValueKey('notifications-master-switch'),
             secondary: const Icon(Icons.notifications_active_outlined),
             title: const Text('开启通知与提醒'),
-            subtitle: Text(_masterSubtitle(state)),
-            value: settings.enabled,
+            subtitle: Text(_masterSubtitle(state, calendarState)),
+            value: state.enabled,
             onChanged: _canEdit
                 ? (value) => unawaited(access.setEnabled(value))
                 : null,
@@ -146,34 +153,38 @@ class _NotificationsBody extends StatelessWidget {
           const SizedBox(height: 12),
           _StatusBanner(
             key: const ValueKey('notifications-ohos-calendar-fallback-banner'),
-            icon: Icons.event_available_outlined,
-            title: '已启用系统日历降级提醒（CalendarKit）',
-            message: state.calendarSyncEnabled
-                ? '当前设备未授予后台代理提醒权限，已自动将课程、考试与日程提前提醒写入同步的系统日历事件，避免漏响。'
-                : '当前设备未授予后台代理提醒权限。请在「日程 → 数据与同步」中开启单向同步到系统日历，UBAA 将自动写入事件提醒作为无缝降级方案。',
-            tone: _BannerTone.info,
-          ),
-        ] else if (state.antiDoubleRingActive) ...[
-          const SizedBox(height: 12),
-          const _StatusBanner(
-            key: ValueKey('notifications-anti-double-ring-banner'),
-            icon: Icons.notifications_paused_outlined,
-            title: '已开启系统日历防双响协调',
-            message: 'UBAA 本地定时提醒生效期间，同步到系统日历的重叠事件已自动静音，避免同一事项重复响铃。',
-            tone: _BannerTone.info,
+            icon: calReady
+                ? Icons.event_available_outlined
+                : Icons.event_busy_outlined,
+            title: calReady ? '已改用系统日历提醒' : '需开启系统日历同步以接收定时提醒',
+            message: calReady
+                ? '当前设备无法直接发送定时提醒，已将提前提醒写入系统日历。'
+                : '当前系统不支持后台代理提醒，开启系统日历同步后将通过日历触发课前与待办提醒。',
+            tone: calReady ? _BannerTone.info : _BannerTone.warning,
+            action: onOpenSystemCalendar == null
+                ? null
+                : TextButton(
+                    key: const ValueKey('notifications-fallback-open-calendar'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(0, 32),
+                    ),
+                    onPressed: onOpenSystemCalendar,
+                    child: Text(calReady ? '前往系统日历同步' : '开启系统日历同步'),
+                  ),
           ),
         ],
 
         const SizedBox(height: 16),
-        const UiSectionTitle('本地定时提醒'),
+        const UiSectionTitle('定时提醒'),
         Card(
           child: Column(
             children: [
               SwitchListTile(
                 key: const ValueKey('notifications-schedule-exam-switch'),
                 secondary: const Icon(Icons.school_outlined),
-                title: const Text('课程与考试提醒'),
-                subtitle: const Text('课前与考试开始前按提前量发送本地提醒'),
+                title: const Text('课程与考试'),
                 value: settings.scheduleExamEnabled,
                 onChanged: _controlsEnabled
                     ? (value) => unawaited(
@@ -184,13 +195,11 @@ class _NotificationsBody extends StatelessWidget {
                     : null,
               ),
               if (settings.scheduleExamEnabled)
-                _LeadTimePickerRow(
-                  key: const ValueKey('notifications-schedule-lead-picker'),
-                  label: '提前提醒',
-                  options: NotificationSettings.scheduleLeadOptions,
-                  selected: settings.scheduleLeadMinutes,
+                _LeadTimeSliderRow(
+                  key: const ValueKey('notifications-schedule-lead-slider'),
+                  value: settings.scheduleLeadMinutes,
                   enabled: _controlsEnabled,
-                  onSelected: (minutes) => unawaited(
+                  onChanged: (minutes) => unawaited(
                     access.updateSettings(
                       settings.copyWith(scheduleLeadMinutes: minutes),
                     ),
@@ -200,8 +209,8 @@ class _NotificationsBody extends StatelessWidget {
               SwitchListTile(
                 key: const ValueKey('notifications-agenda-ddl-switch'),
                 secondary: const Icon(Icons.checklist_outlined),
-                title: const Text('日程与待办提醒'),
-                subtitle: const Text('覆盖自建日程、SPOC/希冀作业、博雅、研讨室、图书馆座位与借阅'),
+                title: const Text('日程与待办'),
+                subtitle: const Text('作业、博雅、预约与自建日程'),
                 value: settings.agendaDdlEnabled,
                 onChanged: _controlsEnabled
                     ? (value) => unawaited(
@@ -212,13 +221,11 @@ class _NotificationsBody extends StatelessWidget {
                     : null,
               ),
               if (settings.agendaDdlEnabled)
-                _LeadTimePickerRow(
-                  key: const ValueKey('notifications-ddl-lead-picker'),
-                  label: '提前提醒',
-                  options: NotificationSettings.ddlLeadOptions,
-                  selected: settings.ddlLeadMinutes,
+                _LeadTimeSliderRow(
+                  key: const ValueKey('notifications-ddl-lead-slider'),
+                  value: settings.ddlLeadMinutes,
                   enabled: _controlsEnabled,
-                  onSelected: (minutes) => unawaited(
+                  onChanged: (minutes) => unawaited(
                     access.updateSettings(
                       settings.copyWith(ddlLeadMinutes: minutes),
                     ),
@@ -229,8 +236,8 @@ class _NotificationsBody extends StatelessWidget {
                 SwitchListTile(
                   key: const ValueKey('notifications-ygdk-switch'),
                   secondary: const Icon(Icons.directions_run_rounded),
-                  title: const Text('阳光打卡提醒'),
-                  subtitle: const Text('与首页和阳光打卡页共用同一开关，切换即时同步'),
+                  title: const Text('阳光打卡'),
+                  subtitle: const Text('未达标时提醒'),
                   value: state.ygdkReminder.enabled,
                   onChanged: !state.ephemeralDisabled
                       ? (value) =>
@@ -238,107 +245,40 @@ class _NotificationsBody extends StatelessWidget {
                       : null,
                 ),
               ],
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 16),
-        const UiSectionTitle('隐私与免打扰'),
-        Card(
-          child: Column(
-            children: [
-              SwitchListTile(
-                key: const ValueKey('notifications-lock-screen-privacy-switch'),
-                secondary: const Icon(Icons.lock_outline),
-                title: const Text('锁屏隐藏详情'),
-                subtitle: const Text('锁屏时仅显示通用提醒标题，隐藏课程名、地点、邮件主题与电量等详情'),
-                value: settings.hideDetailsOnLockScreen,
-                onChanged: _controlsEnabled
-                    ? (value) => unawaited(
-                        access.updateSettings(
-                          settings.copyWith(hideDetailsOnLockScreen: value),
-                        ),
-                      )
-                    : null,
-              ),
-              const Divider(height: 1, indent: 16),
-              SwitchListTile(
-                key: const ValueKey('notifications-dnd-switch'),
-                secondary: const Icon(Icons.bedtime_outlined),
-                title: const Text('夜间免打扰'),
-                subtitle: Text(
-                  '时段 ${formatNotificationMinutesOfDay(settings.dndStartMinutes)}–'
-                  '${formatNotificationMinutesOfDay(settings.dndEndMinutes)} · '
-                  '仅暂停后台邮件与校园动态推送，绝不静音课程、考试和日程 DDL 等本地定时提醒',
-                ),
-                value: settings.dndEnabled,
-                onChanged: _controlsEnabled
-                    ? (value) => unawaited(
-                        access.updateSettings(
-                          settings.copyWith(dndEnabled: value),
-                        ),
-                      )
-                    : null,
-              ),
-              if (settings.dndEnabled)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(56, 0, 16, 12),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      ActionChip(
-                        key: const ValueKey('notifications-dnd-start-chip'),
-                        avatar: const Icon(Icons.schedule, size: 16),
-                        label: Text(
-                          '开始 ${formatNotificationMinutesOfDay(settings.dndStartMinutes)}',
-                        ),
-                        onPressed: _controlsEnabled
-                            ? () => unawaited(
-                                _pickQuietTime(context, isStart: true),
-                              )
-                            : null,
-                      ),
-                      ActionChip(
-                        key: const ValueKey('notifications-dnd-end-chip'),
-                        avatar: const Icon(Icons.wb_sunny_outlined, size: 16),
-                        label: Text(
-                          '结束 ${formatNotificationMinutesOfDay(settings.dndEndMinutes)}',
-                        ),
-                        onPressed: _controlsEnabled
-                            ? () => unawaited(
-                                _pickQuietTime(context, isStart: false),
-                              )
-                            : null,
-                      ),
-                    ],
+              if (onOpenSystemCalendar case final openCalendar?) ...[
+                const Divider(height: 1, indent: 16),
+                ListTile(
+                  key: const ValueKey('notifications-open-system-calendar'),
+                  dense: true,
+                  leading: const Icon(Icons.event_note_outlined),
+                  title: const Text('系统日历同步'),
+                  subtitle: Text(
+                    state.antiDoubleRingActive
+                        ? '已开启 · 已自动静音重叠提醒'
+                        : state.calendarFallbackActive && calReady
+                        ? '已作为提醒通道'
+                        : state.calendarFallbackActive && calPermissionDenied
+                        ? '日历权限未开启'
+                        : calEnabled
+                        ? '已开启 · 单向写入「UBAA 日程」'
+                        : '单向写入「UBAA 日程」',
                   ),
+                  trailing: const Icon(Icons.chevron_right, size: 20),
+                  onTap: openCalendar,
                 ),
+              ],
             ],
           ),
         ),
 
         const SizedBox(height: 16),
-        const UiSectionTitle('后台动态推送'),
-        if (caps.supportsBackgroundPoll &&
-            defaultTargetPlatform.name == 'ohos') ...[
-          const _StatusBanner(
-            key: ValueKey('notifications-ohos-delay-banner'),
-            icon: Icons.schedule_outlined,
-            title: '动态推送可能延迟',
-            message:
-                '鸿蒙系统根据省电策略和应用使用频率安排后台任务。'
-                '检查间隔为活跃应用 ≥2 小时、常用 ≥4 小时、普通 ≥24 小时。',
-            tone: _BannerTone.info,
-          ),
-          const SizedBox(height: 12),
-        ],
+        const UiSectionTitle('动态推送'),
         if (_canEdit && !caps.supportsBackgroundPoll) ...[
           const _StatusBanner(
             key: ValueKey('notifications-background-upcoming-banner'),
             icon: Icons.schedule_send_outlined,
-            title: '后台动态推送即将支持',
-            message: '当前版本已启用本地定时提醒；邮箱新邮件、宿舍低电量及成绩/作业后台静默轮询将在后续原生通道开放后自动解锁。',
+            title: '暂不支持后台推送',
+            message: '新邮件、低电量与成绩作业动态将在后续版本开放。',
             tone: _BannerTone.neutral,
           ),
           const SizedBox(height: 12),
@@ -350,11 +290,6 @@ class _NotificationsBody extends StatelessWidget {
                 key: const ValueKey('notifications-mail-switch'),
                 secondary: const Icon(Icons.mail_outline),
                 title: const Text('校园邮箱新邮件'),
-                subtitle: Text(
-                  caps.supportsBackgroundPoll
-                      ? '后台直连校园邮箱检查新邮件，无需触发校园 SSO 登录'
-                      : '即将支持 · 后台直连校园邮箱检查新邮件，无需触发校园 SSO 登录',
-                ),
                 value: settings.mailEnabled,
                 onChanged: _backgroundControlsEnabled
                     ? (value) => unawaited(
@@ -364,16 +299,38 @@ class _NotificationsBody extends StatelessWidget {
                       )
                     : null,
               ),
+              if (settings.mailEnabled && caps.supportsBackgroundPoll)
+                Padding(
+                  padding: const EdgeInsets.only(left: 40),
+                  child: ListTile(
+                    key: const ValueKey('notifications-mail-muted-senders'),
+                    dense: true,
+                    title: const Text('发件人免打扰'),
+                    subtitle: Text(
+                      state.mailMutedSenders.isEmpty
+                          ? '未设置'
+                          : '已屏蔽 ${state.mailMutedSenders.length} 个',
+                    ),
+                    trailing: const Icon(Icons.chevron_right, size: 20),
+                    enabled: _backgroundControlsEnabled,
+                    onTap: _backgroundControlsEnabled
+                        ? () => unawaited(
+                            showMailMutedSendersDialog(context, access: access),
+                          )
+                        : null,
+                  ),
+                ),
               const Divider(height: 1, indent: 16),
               SwitchListTile(
                 key: const ValueKey('notifications-dormitory-switch'),
                 secondary: const Icon(Icons.bolt_outlined),
-                title: const Text('宿舍低电量提醒'),
-                subtitle: Text(
-                  caps.supportsBackgroundPoll
-                      ? '剩余电量低于 ${settings.dormitoryLowThreshold.toStringAsFixed(0)} 度时提醒一次，无需校园 SSO'
-                      : '即将支持 · 剩余电量低于 ${settings.dormitoryLowThreshold.toStringAsFixed(0)} 度时提醒一次，无需校园 SSO',
-                ),
+                title: const Text('宿舍低电量'),
+                subtitle:
+                    !caps.supportsBackgroundPoll || settings.dormitoryEnabled
+                    ? null
+                    : Text(
+                        '低于 ${settings.dormitoryLowThreshold.toStringAsFixed(0)} 度时提醒',
+                      ),
                 value: settings.dormitoryEnabled,
                 onChanged: _backgroundControlsEnabled
                     ? (value) => unawaited(
@@ -385,54 +342,46 @@ class _NotificationsBody extends StatelessWidget {
               ),
               if (settings.dormitoryEnabled)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  child: Row(
-                    children: [
-                      const SizedBox(width: 40),
-                      Expanded(
-                        child: SegmentedButton<double>(
-                          showSelectedIcon: false,
-                          segments: [
-                            for (final kwh
-                                in NotificationSettings
-                                    .dormitoryThresholdOptions)
-                              ButtonSegment<double>(
-                                value: kwh,
-                                label: Text('${kwh.toInt()}度'),
+                  padding: const EdgeInsets.fromLTRB(56, 0, 16, 12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<double>(
+                      showSelectedIcon: false,
+                      segments: [
+                        for (final kwh
+                            in NotificationSettings.dormitoryThresholdOptions)
+                          ButtonSegment<double>(
+                            value: kwh,
+                            label: Text('${kwh.toInt()}度'),
+                          ),
+                      ],
+                      selected: {settings.dormitoryLowThreshold},
+                      onSelectionChanged: _backgroundControlsEnabled
+                          ? (values) => unawaited(
+                              access.updateSettings(
+                                settings.copyWith(
+                                  dormitoryLowThreshold: values.single,
+                                ),
                               ),
-                          ],
-                          selected: {settings.dormitoryLowThreshold},
-                          onSelectionChanged: _backgroundControlsEnabled
-                              ? (values) => unawaited(
-                                  access.updateSettings(
-                                    settings.copyWith(
-                                      dormitoryLowThreshold: values.single,
-                                    ),
-                                  ),
-                                )
-                              : null,
-                        ),
-                      ),
-                    ],
+                            )
+                          : null,
+                    ),
                   ),
                 ),
               const Divider(height: 1, indent: 16),
               SwitchListTile(
                 key: const ValueKey('notifications-sso-updates-switch'),
                 secondary: const Icon(Icons.grade_outlined),
-                title: const Text('新出成绩与作业动态'),
-                subtitle: Text(
-                  !caps.supportsBackgroundPoll
-                      ? '即将支持 · 默认关闭。开启后将使用本机已保存的学校账号凭据，以普通 SSO 在后台静默刷新成绩与 SPOC/希冀作业动态'
-                      : settings.ssoUpdatesEnabled &&
-                            state.ssoCredentialInvalidated
-                      ? defaultTargetPlatform.name == 'ohos'
-                            ? '凭据已失效，重新登录后恢复。默认关闭。开启后将使用本机已保存的学校账号凭据，以普通 SSO 在后台静默刷新成绩与 SPOC/希冀作业动态；鸿蒙后台不启用验证码识别，遇验证码时将暂停直至回到前台登录'
-                            : '凭据已失效，重新登录后恢复。默认关闭。开启后将使用本机已保存的学校账号凭据，以普通 SSO 在后台静默刷新成绩与 SPOC/希冀作业动态'
-                      : defaultTargetPlatform.name == 'ohos'
-                      ? '默认关闭。开启后将使用本机已保存的学校账号凭据，以普通 SSO 在后台静默刷新成绩与 SPOC/希冀作业动态；鸿蒙后台不启用验证码识别，遇验证码时将暂停直至回到前台登录'
-                      : '默认关闭。开启后将使用本机已保存的学校账号凭据，以普通 SSO 在后台静默刷新成绩与 SPOC/希冀作业动态',
-                ),
+                title: const Text('成绩与作业动态'),
+                subtitle: !caps.supportsBackgroundPoll
+                    ? null
+                    : settings.ssoUpdatesEnabled &&
+                          state.ssoCredentialInvalidated
+                    ? Text(
+                        '登录凭据已失效，重新登录后恢复',
+                        style: TextStyle(color: colors.error),
+                      )
+                    : const Text('新出成绩与作业更新'),
                 value: settings.ssoUpdatesEnabled,
                 onChanged: _backgroundControlsEnabled
                     ? (value) => unawaited(
@@ -445,70 +394,201 @@ class _NotificationsBody extends StatelessWidget {
             ],
           ),
         ),
+        if (caps.supportsBackgroundPoll)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(
+              isOhos
+                  ? '受系统省电策略限制，动态推送可能延迟；成绩与作业使用本机凭据静默刷新。'
+                  : '后台定期检查，成绩与作业使用本机凭据静默刷新。',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.onSurfaceVariant.withValues(alpha: 0.78),
+              ),
+            ),
+          ),
         const SizedBox(height: 12),
       ],
     );
   }
 
-  static String _masterSubtitle(NotificationState state) {
-    if (state.ephemeralDisabled) return '纯内存临时模式下不可用';
-    if (state.capabilityProbeFailed) return '通知能力探测失败，请稍后重试';
-    if (!state.supportedOnPlatform) return '当前桌面平台暂不支持';
-    if (!state.settings.enabled) return '开启后可接收课前、考试、待办截止与后台校园提醒';
-    if (state.syncing) return '正在同步本地定时提醒…';
-    if (state.calendarFallbackActive) return '已开启（本地定时将通过系统日历降级提醒）';
-    if (state.scheduledCount > 0) {
-      return '已排期未来 ${state.scheduledCount} 条本地定时提醒';
+  static bool _isCalendarPermissionDenied(
+    SystemCalendarSyncState? calendarState,
+  ) => calendarState?.phase == SystemCalendarSyncPhase.permissionDenied;
+
+  static bool _isCalendarFallbackReady(
+    NotificationState state,
+    SystemCalendarSyncState? calendarState,
+  ) {
+    if (calendarState == null) return state.calendarSyncEnabled;
+    return calendarState.settings.enabled &&
+        calendarState.phase != SystemCalendarSyncPhase.permissionDenied &&
+        calendarState.phase != SystemCalendarSyncPhase.error &&
+        calendarState.errorMessage == null;
+  }
+
+  static String _masterSubtitle(
+    NotificationState state,
+    SystemCalendarSyncState? calendarState,
+  ) {
+    if (state.ephemeralDisabled) return '临时模式下不可用';
+    if (state.capabilityProbeFailed) return '无法读取通知状态';
+    if (!state.supportedOnPlatform) return '仅移动端支持';
+    if (!state.enabled) return '已关闭';
+    if (state.syncing) return '正在同步提醒…';
+    if (state.calendarFallbackActive) {
+      if (_isCalendarFallbackReady(state, calendarState)) {
+        return '已开启 · 系统日历提醒';
+      }
+      return _isCalendarPermissionDenied(calendarState)
+          ? '日历权限未开启'
+          : '需开启系统日历同步';
     }
-    return '已开启，随课表与日程更新自动刷新排期';
+    if (!state.capabilities.permissionGranted) return '未开启系统通知权限';
+    if (state.scheduledCount > 0) {
+      return '已排期 ${state.scheduledCount} 条提醒';
+    }
+    return '已开启';
   }
 }
 
-class _LeadTimePickerRow extends StatelessWidget {
-  const _LeadTimePickerRow({
+class _LeadTimeSliderRow extends StatefulWidget {
+  const _LeadTimeSliderRow({
     super.key,
-    required this.label,
-    required this.options,
-    required this.selected,
+    required this.value,
     required this.enabled,
-    required this.onSelected,
+    required this.onChanged,
   });
 
-  final String label;
-  final List<int> options;
-  final int selected;
+  final int value;
   final bool enabled;
-  final ValueChanged<int> onSelected;
+  final ValueChanged<int> onChanged;
+
+  @override
+  State<_LeadTimeSliderRow> createState() => _LeadTimeSliderRowState();
+}
+
+class _LeadTimeSliderRowState extends State<_LeadTimeSliderRow> {
+  int? _draftMinutes;
+  int? _pendingMinutes;
+
+  int get _displayMinutes =>
+      (_draftMinutes ?? _pendingMinutes ?? widget.value).clamp(
+        NotificationSettings.minLeadMinutes,
+        NotificationSettings.maxLeadMinutes,
+      );
+
+  @override
+  void didUpdateWidget(covariant _LeadTimeSliderRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled && oldWidget.enabled) {
+      _draftMinutes = null;
+      _pendingMinutes = null;
+    } else if (widget.value != oldWidget.value ||
+        widget.value == _pendingMinutes) {
+      _pendingMinutes = null;
+    }
+  }
+
+  int _normalize(double raw) => raw.round().clamp(
+    NotificationSettings.minLeadMinutes,
+    NotificationSettings.maxLeadMinutes,
+  );
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final displayMinutes = _displayMinutes;
+    final scaleStyle = theme.textTheme.labelSmall?.copyWith(
+      color: colors.onSurfaceVariant.withValues(alpha: 0.65),
+    );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(56, 0, 16, 12),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(56, 0, 16, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            label,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: SegmentedButton<int>(
-              showSelectedIcon: false,
-              segments: [
-                for (final minutes in options)
-                  ButtonSegment<int>(
-                    value: minutes,
-                    label: Text('$minutes 分钟'),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '提前提醒',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: widget.enabled
+                      ? colors.primaryContainer
+                      : colors.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '$displayMinutes 分钟',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: widget.enabled
+                        ? colors.onPrimaryContainer
+                        : colors.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
-              ],
-              selected: {selected},
-              onSelectionChanged: enabled
-                  ? (values) => onSelected(values.single)
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 4,
+              tickMarkShape: SliderTickMarkShape.noTickMark,
+              showValueIndicator: ShowValueIndicator.never,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+            ),
+            child: Slider(
+              min: NotificationSettings.minLeadMinutes.toDouble(),
+              max: NotificationSettings.maxLeadMinutes.toDouble(),
+              divisions:
+                  NotificationSettings.maxLeadMinutes -
+                  NotificationSettings.minLeadMinutes,
+              padding: EdgeInsets.zero,
+              value: displayMinutes.toDouble(),
+              onChanged: widget.enabled
+                  ? (raw) {
+                      final next = _normalize(raw);
+                      if (next != _draftMinutes) {
+                        setState(() => _draftMinutes = next);
+                      }
+                    }
+                  : null,
+              onChangeEnd: widget.enabled
+                  ? (raw) {
+                      final committed = _normalize(raw);
+                      setState(() {
+                        _draftMinutes = null;
+                        _pendingMinutes = committed == widget.value
+                            ? null
+                            : committed;
+                      });
+                      if (committed != widget.value) {
+                        widget.onChanged(committed);
+                      }
+                    }
                   : null,
             ),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '${NotificationSettings.minLeadMinutes} 分钟',
+                style: scaleStyle,
+              ),
+              Text(
+                '${NotificationSettings.maxLeadMinutes} 分钟',
+                style: scaleStyle,
+              ),
+            ],
           ),
         ],
       ),
@@ -550,7 +630,7 @@ class _PermissionBanner extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    denied ? '系统通知权限未开启' : '尚未授予系统通知权限',
+                    denied ? '系统通知权限未开启' : '尚未授予通知权限',
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w600,
                       color: colors.onSecondaryContainer,
@@ -558,9 +638,7 @@ class _PermissionBanner extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    denied
-                        ? '请授予通知权限或在系统设置中允许 UBAA 发送通知，否则定时提醒将无法送达。'
-                        : '开启通知前需要向系统申请通知权限。',
+                    denied ? '请在系统设置中允许通知，否则提醒无法送达。' : '授权后即可接收课程、待办与校园动态提醒。',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSecondaryContainer,
                     ),
@@ -570,7 +648,7 @@ class _PermissionBanner extends StatelessWidget {
                     key: const ValueKey('notifications-request-permission-btn'),
                     onPressed: () => unawaited(onRequest()),
                     icon: const Icon(Icons.check_circle_outline, size: 18),
-                    label: const Text('请求通知权限'),
+                    label: const Text('开启通知权限'),
                   ),
                 ],
               ),
@@ -591,12 +669,14 @@ class _StatusBanner extends StatelessWidget {
     required this.title,
     required this.message,
     required this.tone,
+    this.action,
   });
 
   final IconData icon;
   final String title;
   final String message;
   final _BannerTone tone;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -641,6 +721,10 @@ class _StatusBanner extends StatelessWidget {
                     message,
                     style: theme.textTheme.bodySmall?.copyWith(color: fg),
                   ),
+                  if (action case final button?) ...[
+                    const SizedBox(height: 6),
+                    button,
+                  ],
                 ],
               ),
             ),

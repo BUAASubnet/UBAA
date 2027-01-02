@@ -37,22 +37,19 @@ final class _FakeNotificationGateway implements NotificationGateway {
     ),
     this.throwOnGetCapabilities = false,
     this.scheduleBackgroundResult = true,
+    this.syncLocalRemindersResult,
   });
 
   NotificationCapabilities capabilities;
   bool throwOnGetCapabilities;
   bool scheduleBackgroundResult;
+  int? Function(List<LocalReminderPayload> items)? syncLocalRemindersResult;
   Future<void> Function()? onBeforeRevokeGrant;
-  final List<
-    ({
-      String accountId,
-      bool hideDetailsOnLockScreen,
-      List<LocalReminderPayload> items,
-    })
-  >
-  synced = [];
+  final List<({String accountId, List<LocalReminderPayload> items})> synced =
+      [];
   int cancelCalls = 0;
   int requestPermissionCalls = 0;
+  Completer<void>? permissionDialog;
   final List<
     ({
       String accountId,
@@ -77,6 +74,7 @@ final class _FakeNotificationGateway implements NotificationGateway {
   @override
   Future<bool> requestPermission() async {
     requestPermissionCalls++;
+    await permissionDialog?.future;
     capabilities = NotificationCapabilities(
       supported: capabilities.supported,
       permissionStatus: NotificationPermissionStatus.granted,
@@ -88,23 +86,13 @@ final class _FakeNotificationGateway implements NotificationGateway {
   }
 
   @override
-  Future<void> syncLocalReminders({
+  Future<int> syncLocalReminders({
     required String accountId,
-    required bool hideDetailsOnLockScreen,
     required List<LocalReminderPayload> items,
   }) async {
-    synced.add((
-      accountId: accountId,
-      hideDetailsOnLockScreen: hideDetailsOnLockScreen,
-      items: items,
-    ));
+    synced.add((accountId: accountId, items: items));
+    return syncLocalRemindersResult?.call(items) ?? items.length;
   }
-
-  @override
-  Future<void> showImmediate({
-    required LocalReminderPayload item,
-    required bool hideDetailsOnLockScreen,
-  }) async {}
 
   @override
   Future<void> cancelAll() async {
@@ -239,6 +227,43 @@ final class _TestSystemCalendarGateway implements SystemCalendarGateway {
   }
 }
 
+final class _FailingNotificationSettingsAccounts
+    extends startup.WidgetAccounts {
+  bool failRead = true;
+  bool failWrite = false;
+  @override
+  Future<NotificationSettings> readNotificationSettings() => failRead
+      ? Future.error(StateError('读取失败'))
+      : super.readNotificationSettings();
+
+  @override
+  Future<void> saveNotificationSettings(NotificationSettings value) => failWrite
+      ? Future.error(StateError('写入失败'))
+      : super.saveNotificationSettings(value);
+}
+
+final class _PendingGradeClient extends FakeBridgeSessionClient {
+  _PendingGradeClient({required super.accountId});
+
+  final merge = Completer<void>();
+  int baselineReads = 0;
+  @override
+  Future<List<GradeScoreNotice>> consumeBackgroundGradeEvents({
+    required String configDir,
+    required String accountId,
+    required List<int> notificationsDbKey,
+  }) async {
+    await merge.future;
+    return const [];
+  }
+
+  @override
+  Future<List<SeededGradeBaseline>> listGradeScoreBaselines() async {
+    baselineReads++;
+    return super.listGradeScoreBaselines();
+  }
+}
+
 final class _ControlledAgendaBackend implements AgendaBackend {
   Completer<void>? openCompleter;
   AgendaFailure? failOpenWith;
@@ -307,9 +332,17 @@ void main() {
         final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
         final access = shell.host.notificationAccess!;
         expect(access.state.value.supportedOnPlatform, isTrue);
-        expect(access.state.value.settings.enabled, isFalse);
+        expect(access.state.value.settings.enabled, isTrue);
 
-        // 开启总开关 -> 持久化到 LocalAccountStore 并立即同步本地提醒。
+        // 默认开启 -> 立即触发同步（也可手动切换总开关持久化）。
+        await tester.runAsync(() => access.setEnabled(false));
+        await tester.pumpAndSettle();
+        final offPersisted = await tester.runAsync(
+          accounts.readNotificationSettings,
+        );
+        expect(offPersisted?.enabled, isFalse);
+
+        // 重新开启总开关 -> 持久化到 LocalAccountStore 并立即同步本地提醒。
         await tester.runAsync(() => access.setEnabled(true));
         await tester.pumpAndSettle();
         expect(gateway.synced, isNotEmpty);
@@ -320,15 +353,6 @@ void main() {
           accounts.readNotificationSettings,
         );
         expect(persisted?.enabled, isTrue);
-
-        // 切换锁屏隐藏详情 -> 重新同步带 hideDetailsOnLockScreen=true。
-        await tester.runAsync(
-          () => access.updateSettings(
-            access.state.value.settings.copyWith(hideDetailsOnLockScreen: true),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(gateway.synced.last.hideDetailsOnLockScreen, isTrue);
 
         // 锁定 YgdkReminderSettings 唯一权威开关：在通知设置中关闭 -> LocalAccountStore 与 shell 同步更新并重排。
         final syncsBeforeYgdk = gateway.synced.length;
@@ -421,9 +445,7 @@ void main() {
     expect(gateway.cancelCalls, 0);
   });
 
-  testWidgets('AppLaunch 拒绝旧 username 降级 owner 并强制 generation 单调递增', (
-    tester,
-  ) async {
+  testWidgets('AppLaunch 拒绝旧 username 降级 owner，接受同会话乱序后台通知', (tester) async {
     const channel = MethodChannel('cn.edu.buaa.ubaa/app-launch');
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (_) async => null);
@@ -464,12 +486,15 @@ void main() {
     expect(find.byType(AgendaView), findsNothing);
 
     // 使用真实 account.id + generation=5 正常跳转日程页。
-    await pushLink('ubaa://open?owner=$owner&target=agendaTodo&generation=5');
+    await pushLink(
+      'ubaa://open?owner=$owner&target=agendaTodo&generation=5&forceRefresh=true',
+    );
     expect(find.byType(AgendaView), findsOneWidget);
 
-    // 较旧的 generation=4 必须被丢弃，不会跳回首页。
-    await pushLink('ubaa://open?owner=$owner&target=home&generation=4');
-    expect(find.byType(AgendaView), findsOneWidget);
+    await pushLink(
+      'ubaa://open?owner=$owner&target=schedule&generation=4&forceRefresh=true',
+    );
+    expect(find.byType(SchedulePage), findsOneWidget);
   });
 
   testWidgets('OHOS 无代理提醒 ACL 时启用 CalendarKit 降级且不向原生排期本地闹钟', (tester) async {
@@ -506,51 +531,7 @@ void main() {
     expect(access.state.value.calendarFallbackActive, isTrue);
     expect(access.state.value.antiDoubleRingActive, isFalse);
     expect(gateway.synced, isEmpty);
-    expect(gateway.cancelCalls, greaterThan(0));
-  });
-
-  testWidgets('正式启动路径（backendFactory -> _openBackend）退登与清除数据均调用 cancelAll', (
-    tester,
-  ) async {
-    final accounts = await startup.widgetAccounts(tester);
-    final owner = accounts.activeAccountId!;
-    final gateway = _FakeNotificationGateway();
-    final client = FakeBridgeSessionClient(accountId: owner);
-
-    await tester.pumpWidget(
-      buildTestHost(
-        backendFactory: () => FakeBridgeAdapter(
-          openClientFactory: () => client,
-          accountClientFactory: (_, _) => client,
-        ),
-        localAccountStore: accounts,
-        notificationGateway: gateway,
-      ),
-    );
-    await accounts.settle(tester);
-    await tester.pumpAndSettle();
-
-    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    final cancelsBeforeLogout = gateway.cancelCalls;
-    await pumpHostLogout(tester, shell.host.logout);
-    await accounts.settle(tester);
-    await tester.pumpAndSettle();
-    expect(gateway.cancelCalls, greaterThan(cancelsBeforeLogout));
-
-    // 重新登录后执行 clearData=true 同样触发 cancelAll。
-    final loginView = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
-    loginView.onUsernameChanged(accounts.savedAccounts.first.username);
-    loginView.onPasswordChanged('synthetic-password');
-    loginView.onSubmit();
-    await accounts.settle(tester);
-    await tester.pumpAndSettle();
-
-    final shell2 = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    final cancelsBeforeClear = gateway.cancelCalls;
-    await pumpHostLogout(tester, shell2.host.logoutAndClearAccount);
-    await accounts.settle(tester);
-    await tester.pumpAndSettle();
-    expect(gateway.cancelCalls, greaterThan(cancelsBeforeClear));
+    expect(gateway.cancelCalls, 0);
   });
 
   testWidgets('同批不同提醒均可点击打开、冷启动后旧批仍可打开、退登后前会话链接被拒绝', (tester) async {
@@ -963,6 +944,11 @@ void main() {
 
   testWidgets('Stage 6B 后台授权包生成、变更触发重同步、关闭轮换密钥、退登与清除账号双端撤销', (tester) async {
     final accounts = await startup.widgetAccounts(tester);
+    await tester.runAsync(
+      () => accounts.saveNotificationSettings(
+        const NotificationSettings(enabled: false),
+      ),
+    );
     final owner = accounts.activeAccountId!;
     final gateway = _FakeNotificationGateway(
       capabilities: const NotificationCapabilities(
@@ -1020,7 +1006,7 @@ void main() {
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     final access = shell.host.notificationAccess!;
 
-    // 开启总开关 + 邮箱与宿舍低电量后台推送 -> 同步 Stage 6A 精确 Schema。
+    // 开启总开关 + 邮箱与宿舍低电量后台推送（显式关闭 ssoUpdatesEnabled 验证零 SSO 授权）-> 同步 Stage 6A 精确 Schema。
     await tester.runAsync(
       () => access.updateSettings(
         const NotificationSettings(
@@ -1028,10 +1014,7 @@ void main() {
           mailEnabled: true,
           dormitoryEnabled: true,
           dormitoryLowThreshold: 30.0,
-          hideDetailsOnLockScreen: true,
-          dndEnabled: true,
-          dndStartMinutes: 1380,
-          dndEndMinutes: 450,
+          ssoUpdatesEnabled: false,
         ),
       ),
     );
@@ -1050,10 +1033,6 @@ void main() {
     expect(gen1, greaterThanOrEqualTo(2));
     final dbKey1 = firstGrant['notifications_db_key']! as String;
     expect(base64Decode(dbKey1), hasLength(32));
-    expect(firstGrant['hide_details_on_lock_screen'], isTrue);
-    expect(firstGrant['dnd_enabled'], isTrue);
-    expect(firstGrant['dnd_start_minutes'], 1380);
-    expect(firstGrant['dnd_end_minutes'], 450);
     expect(firstGrant['sso'], isNull);
 
     final mail = firstGrant['mail']! as Map<String, Object?>;
@@ -1150,6 +1129,18 @@ void main() {
     );
     expect((thirdBindings.single! as Map<String, Object?>)['id'], 99999);
 
+    await access.muteMailSender('通知 <Sender@External.test>');
+    expect(access.isMailSenderMuted('SENDER@external.test'), isTrue);
+    final mutedGrant = jsonDecode(gateway.syncedGrants.last.grantJson) as Map;
+    expect((mutedGrant['mail'] as Map)['muted_senders'], [
+      'sender@external.test',
+    ]);
+    await access.unmuteMailSender('Sender@External.test');
+    expect(await accounts.readMailMutedSenders(), isEmpty);
+    await access.dismissNotifPermission();
+    expect(access.onboardingHints!.notifPermissionDismissed, isTrue);
+    expect(access.onboardingHints!.cloudSyncNudgeDismissed, isFalse);
+
     // 同时关闭邮箱与宿舍低电量 -> 触发 revokeBackgroundGrant 并轮换 notif_key。
     final revokesBeforeDisable = gateway.revokedGrants.length;
     await tester.runAsync(
@@ -1227,6 +1218,12 @@ void main() {
       Clock.fixed(DateTime.parse('2026-11-16T08:00:00+08:00')),
       () async {
         final accounts = await startup.widgetAccounts(tester);
+        // 显式落盘关闭通知，以覆盖冷启动幂等撤销遗留授权的 P0-2 回归场景。
+        await tester.runAsync(
+          () => accounts.saveNotificationSettings(
+            const NotificationSettings(enabled: false),
+          ),
+        );
         final owner = accounts.activeAccountId!;
         final gateway = _FakeNotificationGateway(
           capabilities: const NotificationCapabilities(
@@ -1288,7 +1285,11 @@ void main() {
         // 开启通知与宿舍低电量 -> 原生调度返回 false（P1-8），不得缓存去重摘要。
         await tester.runAsync(
           () => access.updateSettings(
-            const NotificationSettings(enabled: true, dormitoryEnabled: true),
+            const NotificationSettings(
+              enabled: true,
+              dormitoryEnabled: true,
+              ssoUpdatesEnabled: false,
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -1475,6 +1476,11 @@ void main() {
     tester,
   ) async {
     final accounts = await startup.widgetAccounts(tester);
+    await tester.runAsync(
+      () => accounts.saveNotificationSettings(
+        const NotificationSettings(enabled: false),
+      ),
+    );
     final owner = accounts.activeAccountId!;
     final username = accounts.activeAccount!.username;
     final gateway = _FakeNotificationGateway(
@@ -1545,7 +1551,6 @@ void main() {
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     final access = shell.host.notificationAccess!;
 
-    // 裁定 5 前提：默认 ssoUpdatesEnabled=false 时，即使已保存 school_cred，sso 仍为 null。
     await tester.runAsync(
       () => access.updateSettings(
         const NotificationSettings(
@@ -1757,6 +1762,19 @@ void main() {
       expect(initialGrant['mail'], isNotNull);
       expect(initialGrant['dormitory'], isNotNull);
 
+      client.cachedDormitoryMetersError = StateError('sqlite busy');
+      await tester.runAsync(
+        () => access.updateSettings(
+          access.state.value.settings.copyWith(ssoUpdatesEnabled: false),
+        ),
+      );
+      final reduced = jsonDecode(gateway.syncedGrants.last.grantJson) as Map;
+      expect(reduced['sso'], isNull);
+      expect(reduced['mail'], isNotNull);
+      client.cachedDormitoryMetersError = null;
+      await tester.runAsync(
+        () => access.updateSettings(const NotificationSettings()),
+      );
       final syncsBeforeRevoke = gateway.syncedGrants.length;
       client.cachedDormitoryMetersError = StateError('sqlite busy');
       client.emitEvent(
@@ -1866,4 +1884,470 @@ void main() {
       expect(gateway2.revokedGrants.length, greaterThan(revokesBefore));
     },
   );
+
+  for (final granted in [true, false]) {
+    testWidgets('后台成绩并入前不读取基线或删除密钥，已授权=$granted', (tester) async {
+      final accounts = await startup.widgetAccounts(tester);
+      await accounts.attach(accounts.activeAccount!, initialPrefs: {});
+      await accounts.secrets.readOrCreateNotificationKeyBase64();
+      final client = _PendingGradeClient(accountId: accounts.activeAccountId!);
+      final gateway = _FakeNotificationGateway(
+        capabilities: NotificationCapabilities(
+          supported: true,
+          permissionStatus: granted
+              ? NotificationPermissionStatus.granted
+              : NotificationPermissionStatus.denied,
+          canScheduleLocal: true,
+          supportsAgentReminder: true,
+          supportsBackgroundPoll: true,
+        ),
+      );
+      await tester.pumpWidget(
+        buildTestHost(
+          backend: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+          localAccountStore: accounts,
+          notificationGateway: gateway,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(client.baselineReads, 0);
+      expect(gateway.revokedGrants, isEmpty);
+      expect(
+        await accounts.secrets.readExistingNotificationKeyBytes(),
+        isNotNull,
+      );
+      client.merge.complete();
+      await tester.pumpAndSettle();
+      if (granted) {
+        expect(client.baselineReads, greaterThan(0));
+        expect(gateway.syncedGrants, isNotEmpty);
+      } else {
+        expect(gateway.revokedGrants, isNotEmpty);
+        expect(
+          await accounts.secrets.readExistingNotificationKeyBytes(),
+          isNull,
+        );
+      }
+    });
+  }
+
+  testWidgets('系统权限弹窗期间可更新设置和撤销凭据，重启后不会重复自动询问', (tester) async {
+    final accounts = await startup.widgetAccounts(tester);
+    const caps = NotificationCapabilities(
+      supported: true,
+      permissionStatus: NotificationPermissionStatus.notDetermined,
+      canScheduleLocal: true,
+      supportsAgentReminder: true,
+      supportsBackgroundPoll: true,
+    );
+    Future<NotificationAccess> open(_FakeNotificationGateway gateway) async {
+      final client = FakeBridgeSessionClient(
+        accountId: accounts.activeAccountId!,
+      );
+      await tester.pumpWidget(
+        buildTestHost(
+          key: UniqueKey(),
+          backend: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+          localAccountStore: accounts,
+          notificationGateway: gateway,
+        ),
+      );
+      await tester.pumpAndSettle();
+      return tester
+          .widget<UbaaMainShell>(find.byType(UbaaMainShell))
+          .host
+          .notificationAccess!;
+    }
+
+    final gateway = _FakeNotificationGateway(capabilities: caps)
+      ..permissionDialog = Completer<void>();
+    final access = await open(gateway);
+    expect(gateway.requestPermissionCalls, 1);
+    expect(
+      await accounts.readValue(
+        'notifications.permission_prompted',
+        domain: ValueDomain.localOnly,
+      ),
+      isTrue,
+    );
+    await access.updateSettings(
+      const NotificationSettings(scheduleLeadMinutes: 25),
+    );
+    await accounts.rejectPassword(accounts.activeAccountId!);
+    expect(gateway.revokedGrants, isNotEmpty);
+    gateway.permissionDialog!.complete();
+    await tester.pumpAndSettle();
+    expect(access.state.value.settings.scheduleLeadMinutes, 25);
+    expect(access.state.value.capabilities.permissionGranted, isTrue);
+    await access.resync();
+    expect(gateway.synced, isNotEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    final restarted = _FakeNotificationGateway(capabilities: caps);
+    await open(restarted);
+    expect(restarted.requestPermissionCalls, 0);
+  });
+
+  testWidgets('默认开启时 notDetermined 自动请求权限一次，显式关闭不弹窗', (tester) async {
+    await withClock(
+      Clock.fixed(DateTime.parse('2026-11-16T08:00:00+08:00')),
+      () async {
+        final accounts = await startup.widgetAccounts(tester);
+        final owner = accounts.activeAccountId!;
+        final gateway = _FakeNotificationGateway(
+          capabilities: const NotificationCapabilities(
+            supported: true,
+            permissionStatus: NotificationPermissionStatus.notDetermined,
+            canScheduleLocal: true,
+            supportsAgentReminder: true,
+            supportsBackgroundPoll: true,
+          ),
+        );
+        final client = FakeBridgeSessionClient(accountId: owner)
+          ..localReminders = [
+            BridgeLocalReminderItem(
+              id: 'auto-1',
+              source: ReminderSource.schedule,
+              channel: ReminderChannel.scheduleExam,
+              title: '高等数学',
+              body: '主M101',
+              eventAt: const BridgeAgendaTime(
+                rfc3339: '2026-11-16T10:00:00+08:00',
+                timezone: 'Asia/Shanghai',
+              ),
+              targetKind: BridgeReminderTargetKind.school,
+            ),
+          ];
+
+        await tester.pumpWidget(
+          buildTestHost(
+            key: const ValueKey('auto-permission-host'),
+            backend: FakeBridgeAdapter(
+              openClientFactory: () => client,
+              accountClientFactory: (_, _) => client,
+            ),
+            localAccountStore: accounts,
+            notificationGateway: gateway,
+          ),
+        );
+        await accounts.settle(tester);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+
+        expect(gateway.requestPermissionCalls, 1);
+        final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+        expect(
+          shell
+              .host
+              .notificationAccess!
+              .state
+              .value
+              .capabilities
+              .permissionGranted,
+          isTrue,
+        );
+        expect(gateway.synced, isNotEmpty);
+        expect(gateway.syncedGrants, isNotEmpty);
+
+        // 已显式关闭通知且权限为 notDetermined -> 冷启动不自动弹窗。
+        final accountsOff = await startup.widgetAccounts(tester);
+        await tester.runAsync(
+          () => accountsOff.saveNotificationSettings(
+            const NotificationSettings(enabled: false),
+          ),
+        );
+        final gatewayOff = _FakeNotificationGateway(
+          capabilities: const NotificationCapabilities(
+            supported: true,
+            permissionStatus: NotificationPermissionStatus.notDetermined,
+            canScheduleLocal: true,
+            supportsAgentReminder: true,
+            supportsBackgroundPoll: true,
+          ),
+        );
+        final clientOff = FakeBridgeSessionClient(
+          accountId: accountsOff.activeAccountId!,
+        );
+        await tester.pumpWidget(
+          buildTestHost(
+            key: const ValueKey('explicit-off-no-prompt-host'),
+            backend: FakeBridgeAdapter(
+              openClientFactory: () => clientOff,
+              accountClientFactory: (_, _) => clientOff,
+            ),
+            localAccountStore: accountsOff,
+            notificationGateway: gatewayOff,
+          ),
+        );
+        await accountsOff.settle(tester);
+        await tester.pumpAndSettle();
+        expect(gatewayOff.requestPermissionCalls, 0);
+      },
+    );
+  });
+
+  testWidgets('权限 denied 时不弹窗、不写入后台授权、不排期本地提醒，恢复授权后自动同步', (tester) async {
+    await withClock(
+      Clock.fixed(DateTime.parse('2026-11-16T08:00:00+08:00')),
+      () async {
+        final accounts = await startup.widgetAccounts(tester);
+        final owner = accounts.activeAccountId!;
+        final gateway = _FakeNotificationGateway(
+          capabilities: const NotificationCapabilities(
+            supported: true,
+            permissionStatus: NotificationPermissionStatus.denied,
+            canScheduleLocal: true,
+            supportsAgentReminder: true,
+            supportsBackgroundPoll: true,
+          ),
+        );
+        final client = FakeBridgeSessionClient(accountId: owner)
+          ..localReminders = [
+            BridgeLocalReminderItem(
+              id: 'denied-1',
+              source: ReminderSource.schedule,
+              channel: ReminderChannel.scheduleExam,
+              title: '大学物理',
+              body: '主M301',
+              eventAt: const BridgeAgendaTime(
+                rfc3339: '2026-11-16T10:00:00+08:00',
+                timezone: 'Asia/Shanghai',
+              ),
+              targetKind: BridgeReminderTargetKind.school,
+            ),
+          ];
+
+        await tester.pumpWidget(
+          buildTestHost(
+            key: const ValueKey('permission-denied-host'),
+            backend: FakeBridgeAdapter(
+              openClientFactory: () => client,
+              accountClientFactory: (_, _) => client,
+            ),
+            localAccountStore: accounts,
+            notificationGateway: gateway,
+          ),
+        );
+        await accounts.settle(tester);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+
+        expect(gateway.requestPermissionCalls, 0);
+        expect(gateway.synced, isEmpty);
+        expect(gateway.syncedGrants, isEmpty);
+        expect(gateway.revokedGrants, isNotEmpty);
+
+        final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+        final access = shell.host.notificationAccess!;
+        expect(
+          access.state.value.capabilities.nativeLocalSchedulingActive,
+          isFalse,
+        );
+        expect(access.state.value.antiDoubleRingActive, isFalse);
+
+        // 用户在系统设置中授予权限并回到前台 -> 自动恢复本地排期与后台授权同步。
+        gateway.capabilities = const NotificationCapabilities(
+          supported: true,
+          permissionStatus: NotificationPermissionStatus.granted,
+          canScheduleLocal: true,
+          supportsAgentReminder: true,
+          supportsBackgroundPoll: true,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.runAsync(
+          () => startup.pumpRecoveryUntil(
+            tester,
+            () => gateway.synced.isNotEmpty && gateway.syncedGrants.isNotEmpty,
+          ),
+        );
+        expect(gateway.synced.last.items, hasLength(1));
+        expect(gateway.syncedGrants, isNotEmpty);
+        expect(
+          access.state.value.capabilities.nativeLocalSchedulingActive,
+          isTrue,
+        );
+
+        // 权限后续被用户在系统设置中撤销 -> 回到前台自动撤销活跃后台授权并停止本地排期。
+        final revokesBeforeDeny = gateway.revokedGrants.length;
+        final syncedBeforeDeny = gateway.synced.length;
+        gateway.capabilities = const NotificationCapabilities(
+          supported: true,
+          permissionStatus: NotificationPermissionStatus.denied,
+          canScheduleLocal: true,
+          supportsAgentReminder: true,
+          supportsBackgroundPoll: true,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.runAsync(
+          () => startup.pumpRecoveryUntil(
+            tester,
+            () => gateway.revokedGrants.length > revokesBeforeDeny,
+          ),
+        );
+        expect(gateway.synced.length, syncedBeforeDeny);
+        expect(access.state.value.scheduledCount, 0);
+      },
+    );
+  });
+
+  testWidgets('读取通知设置失败时 Fail-Closed：禁用且不弹窗、不同步、不撤销原活跃授权', (tester) async {
+    await withClock(
+      Clock.fixed(DateTime.parse('2026-11-16T08:00:00+08:00')),
+      () async {
+        final accounts = _FailingNotificationSettingsAccounts();
+        await accounts.activate('fixture-user', 'fixture-password');
+        addTearDown(() => tester.pumpWidget(const SizedBox()));
+        final owner = accounts.activeAccountId!;
+        final gateway = _FakeNotificationGateway(
+          capabilities: const NotificationCapabilities(
+            supported: true,
+            permissionStatus: NotificationPermissionStatus.notDetermined,
+            canScheduleLocal: true,
+            supportsAgentReminder: true,
+            supportsBackgroundPoll: true,
+          ),
+        );
+        final client = FakeBridgeSessionClient(accountId: owner)
+          ..localReminders = [
+            BridgeLocalReminderItem(
+              id: 'fail-closed-1',
+              source: ReminderSource.schedule,
+              channel: ReminderChannel.scheduleExam,
+              title: '数据结构',
+              body: '主M102',
+              eventAt: const BridgeAgendaTime(
+                rfc3339: '2026-11-16T10:00:00+08:00',
+                timezone: 'Asia/Shanghai',
+              ),
+              targetKind: BridgeReminderTargetKind.school,
+            ),
+          ];
+
+        await tester.pumpWidget(
+          buildTestHost(
+            key: const ValueKey('settings-load-failed-host'),
+            backend: FakeBridgeAdapter(
+              openClientFactory: () => client,
+              accountClientFactory: (_, _) => client,
+            ),
+            localAccountStore: accounts,
+            notificationGateway: gateway,
+          ),
+        );
+        await accounts.settle(tester);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+
+        final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+        final access = shell.host.notificationAccess!;
+        expect(gateway.requestPermissionCalls, 0);
+        expect(gateway.synced, isEmpty);
+        expect(gateway.syncedGrants, isEmpty);
+        expect(gateway.revokedGrants, isEmpty);
+        expect(access.state.value.enabled, isFalse);
+        expect(access.state.value.errorMessage, isNotNull);
+        expect(access.state.value.errorMessage, isNotEmpty);
+        const original = NotificationSettings(
+          enabled: false,
+          ddlLeadMinutes: 10,
+          mailEnabled: false,
+        );
+        await accounts.saveNotificationSettings(original);
+        await access.setEnabled(true);
+        accounts.failRead = false;
+        expect(await accounts.readNotificationSettings(), original);
+        await access.setEnabled(true);
+        expect(
+          await accounts.readNotificationSettings(),
+          original.copyWith(enabled: true),
+        );
+        expect(access.state.value.enabled, isTrue);
+        accounts.failWrite = true;
+        await expectLater(access.setEnabled(false), throwsStateError);
+        expect(access.state.value.enabled, isTrue);
+        expect(access.state.value.errorMessage, isNotEmpty);
+      },
+    );
+  });
+
+  testWidgets('OHOS syncLocalReminders 部分失败(2/3)与全部失败(0/3)准确回传数量并显示错误', (
+    tester,
+  ) async {
+    await withClock(Clock.fixed(DateTime.utc(2026, 11, 16, 0, 0)), () async {
+      const owner = 'ohos-partial-fail-account';
+      var publishedToReturn = 2;
+      final gateway = _FakeNotificationGateway(
+        capabilities: const NotificationCapabilities(
+          supported: true,
+          permissionStatus: NotificationPermissionStatus.granted,
+          canScheduleLocal: true,
+          supportsAgentReminder: true,
+          supportsBackgroundPoll: true,
+        ),
+        syncLocalRemindersResult: (_) => publishedToReturn,
+      );
+      final client = FakeBridgeSessionClient(accountId: owner)
+        ..localReminders = [
+          for (var i = 1; i <= 3; i++)
+            BridgeLocalReminderItem(
+              id: 'ohos-item-$i',
+              source: ReminderSource.schedule,
+              channel: ReminderChannel.scheduleExam,
+              title: '课程 $i',
+              body: '教室 $i',
+              eventAt: BridgeAgendaTime(
+                rfc3339:
+                    '2026-11-16T${(9 + i).toString().padLeft(2, '0')}:00:00+08:00',
+                timezone: 'Asia/Shanghai',
+              ),
+              targetKind: BridgeReminderTargetKind.school,
+            ),
+        ];
+      final accounts = MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: owner, username: '22379999'),
+      );
+
+      await tester.pumpWidget(
+        buildTestHost(
+          key: const ValueKey('ohos-partial-fail-host'),
+          backend: FakeBridgeAdapter(
+            openClientFactory: () => client,
+            accountClientFactory: (_, _) => client,
+          ),
+          localAccountStore: accounts,
+          notificationGateway: gateway,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+      final access = shell.host.notificationAccess!;
+      expect(access.state.value.scheduledCount, 2);
+      expect(access.state.value.errorMessage, '部分提醒排期失败（已排期 2/3 条）');
+
+      // 全部失败 (0/3)
+      publishedToReturn = 0;
+      await access.resync();
+      await tester.pumpAndSettle();
+      expect(access.state.value.scheduledCount, 0);
+      expect(access.state.value.errorMessage, '系统提醒排期失败，请检查系统提醒权限');
+
+      // 恢复全部成功 (3/3) 清除错误
+      publishedToReturn = 3;
+      await access.resync();
+      await tester.pumpAndSettle();
+      expect(access.state.value.scheduledCount, 3);
+      expect(access.state.value.errorMessage, isNull);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
 }

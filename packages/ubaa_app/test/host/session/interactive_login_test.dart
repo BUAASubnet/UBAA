@@ -333,7 +333,7 @@ void main() {
       );
       expect(accounts.activeAccountId, before.id);
       expect(await accounts.accountKey(before.id), originalKey);
-      expect(accounts.sessionEpoch, greaterThan(epoch));
+      expect(accounts.sessionEpoch, epoch);
       expect(await accounts.schoolPassword(before.id), 'synthetic-password');
       expect(tester.takeException(), isNull);
     });

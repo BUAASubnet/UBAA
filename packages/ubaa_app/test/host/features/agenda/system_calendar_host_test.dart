@@ -324,4 +324,92 @@ void main() {
       expect(sink.records.last.properties['route'], 'none');
     },
   );
+
+  testWidgets('跨账号系统日历归属：移除账号 B 保留账号 A 的系统日历，移除账号 A 时清理', (tester) async {
+    final gateway = _FakeGateway();
+    final prefs = acceptedPrivacyPreferences();
+    final accounts = MemoryLocalAccountStore();
+    final savedA = await accounts.activate('22370001', 'pw-a');
+    await accounts.signOut();
+    final savedB = await accounts.activate('22370002', 'pw-b');
+    await accounts.signOut();
+    // 激活账号 A 作为当前登录账号。
+    final activeA = await accounts.activate(savedA.username, 'pw-a');
+    expect(activeA.id, savedA.id);
+    expect(savedB.id, isNot(savedA.id));
+
+    final clientA = FakeBridgeSessionClient(accountId: activeA.id)
+      ..savedSession = true
+      ..fakeAgendaBackend = _HostAgendaBackend()
+      ..localCoreData[CoreSlotId.scheduleTerms] = const ReadResult<List<Term>>(
+        data: [
+          Term(
+            itemCode: '2026-2027-1',
+            itemName: '2026年秋季',
+            selected: true,
+            itemIndex: 0,
+          ),
+        ],
+      );
+
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: FakeBridgeAdapter(
+          openClientFactory: () => clientA,
+          accountClientFactory: (_, _) => clientA,
+        ),
+        localAccountStore: accounts,
+        preferenceValues: prefs,
+        initialDestination: UiDestination.agenda,
+        systemCalendarGateway: gateway,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    final calAccess = shell.host.agenda.systemCalendar!;
+    await calAccess.setEnabled(true);
+    await tester.pumpAndSettle();
+
+    final ubaaCalId = calAccess.state.value.settings.calendarId;
+    expect(ubaaCalId, isNotNull);
+    expect(gateway.calendars.containsKey(ubaaCalId), isTrue);
+    expect(
+      await DevicePreferences(values: prefs).readCalendarOwnerAccountId(),
+      activeA.id,
+    );
+
+    // 账号 A 普通退出登录：保留系统日历与归属记录。
+    await pumpHostLogout(tester, shell.host.logout);
+    await tester.pumpAndSettle();
+    expect(gateway.calendars.containsKey(ubaaCalId), isTrue);
+    expect(
+      await DevicePreferences(values: prefs).readCalendarOwnerAccountId(),
+      activeA.id,
+    );
+
+    // 在登录页移除已保存账号 B：不得删除账号 A 的系统日历与归属记录。
+    final loginView = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
+    await pumpHostLogout(tester, () => loginView.onRemove!(savedB));
+    await tester.pumpAndSettle();
+    expect(gateway.calendars.containsKey(ubaaCalId), isTrue);
+    expect(
+      await DevicePreferences(values: prefs).readCalendarOwnerAccountId(),
+      activeA.id,
+    );
+
+    // 在登录页移除账号 A：清理其托管系统日历并清除归属记录。
+    final loginViewAfterB = tester.widget<UbaaLoginView>(
+      find.byType(UbaaLoginView),
+    );
+    await pumpHostLogout(tester, () => loginViewAfterB.onRemove!(activeA));
+    await tester.pumpAndSettle();
+    expect(gateway.calendars.keys, ['personal']);
+    expect(
+      await DevicePreferences(values: prefs).readCalendarOwnerAccountId(),
+      isNull,
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
 }

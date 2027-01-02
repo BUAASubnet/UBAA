@@ -237,6 +237,37 @@ class _MailDetailPageState extends State<MailDetailPage> {
     return true;
   }
 
+  Future<void> _toggleSenderMute(String senderAddress) async {
+    if (_busyAction) return;
+    final nextMuted = !widget.access.isSenderMuted(senderAddress);
+    setState(() => _busyAction = true);
+    try {
+      final applied = await widget.access.setSenderMuted(
+        senderAddress,
+        muted: nextMuted,
+      );
+      if (!mounted) return;
+      if (!applied && nextMuted) {
+        UbaaFeedback.show(
+          _toastContext,
+          '发件人免打扰最多支持 200 个',
+          kind: UbaaFeedbackKind.warning,
+        );
+        return;
+      }
+      UbaaFeedback.show(
+        _toastContext,
+        nextMuted ? '已静音来自 $senderAddress 的提醒' : '已恢复来自 $senderAddress 的提醒',
+        kind: UbaaFeedbackKind.success,
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      UbaaFeedback.showError(_toastContext, '更新发件人提醒设置失败，请重试', error);
+    } finally {
+      if (mounted) setState(() => _busyAction = false);
+    }
+  }
+
   Future<void> _toggleSeen() async {
     if (_busyAction) return;
     final nextSeen = !_envelope.seen;
@@ -848,6 +879,17 @@ class _MailDetailPageState extends State<MailDetailPage> {
         : detail.attachments.where((a) => !a.isInline).toList(growable: false);
     final isDraft = widget.folderKind == MailFolderKind.drafts;
     final isTrash = widget.folderKind == MailFolderKind.trash;
+    final isSent = widget.folderKind == MailFolderKind.sent;
+    final senderAddress = _envelope.from.firstOrNull?.address
+        .trim()
+        .toLowerCase();
+    final canMuteSender =
+        widget.access.canMuteSenders &&
+        !isDraft &&
+        !isTrash &&
+        !isSent &&
+        senderAddress != null &&
+        senderAddress.isNotEmpty;
 
     return UiSubPageScaffold(
       topFeedbackHost: true,
@@ -879,6 +921,39 @@ class _MailDetailPageState extends State<MailDetailPage> {
               tooltip: '移至回收站',
               onPressed: _busyAction ? null : _moveToTrash,
               icon: const Icon(Icons.delete_outline),
+            ),
+          if (canMuteSender)
+            PopupMenuButton<String>(
+              key: const ValueKey('mail-detail-more-menu'),
+              tooltip: '更多操作',
+              enabled: !_busyAction,
+              onSelected: (action) {
+                if (action == 'toggle-mute') {
+                  unawaited(_toggleSenderMute(senderAddress));
+                }
+              },
+              itemBuilder: (_) {
+                final muted = widget.access.isSenderMuted(senderAddress);
+                return [
+                  PopupMenuItem<String>(
+                    key: const ValueKey('mail-detail-toggle-mute'),
+                    value: 'toggle-mute',
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          muted
+                              ? Icons.notifications_active_outlined
+                              : Icons.notifications_off_outlined,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 12),
+                        Text(muted ? '取消静音此发件人提醒' : '静音此发件人提醒'),
+                      ],
+                    ),
+                  ),
+                ];
+              },
             ),
         ],
       ),

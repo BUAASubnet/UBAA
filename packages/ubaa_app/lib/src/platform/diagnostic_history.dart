@@ -2,7 +2,7 @@ part of 'diagnostics.dart';
 
 final class _IssueScope {
   _IssueScope(this.tag);
-  String tag;
+  final String tag;
 }
 
 /// 最近问题只从已通过白名单的摘要重建，不保存界面文案或业务目标。
@@ -160,6 +160,20 @@ extension DiagnosticHistory on LocalDiagnostics {
 
   Future<void> _restore() async {
     if (_storage == null) return;
+    try {
+      final pattern = RegExp(r'^ubaa\.preferences\.(.+)\.issueScope$');
+      for (final key in await _storage.keys()) {
+        final alias = pattern.firstMatch(key)?[1];
+        if (alias == null) continue;
+        final tag = await _storage.read(key);
+        if (tag != null && RegExp(r'^local-[a-z0-9-]{1,64}$').hasMatch(tag)) {
+          _legacyTags[alias] = tag;
+        }
+        await _storage.remove(key);
+      }
+    } on Object {
+      // 旧偏好清理失败不影响读取诊断记录。
+    }
     try {
       final text = await _storage.read(LocalDiagnostics._storageKey);
       if (text == null || text.length > 256 * 1024) return;

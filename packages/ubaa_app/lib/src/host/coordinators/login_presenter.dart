@@ -97,7 +97,6 @@ final class HostLoginPresenter {
     } on Object {
       _pendingSavedUsername = null;
       if (_session.error.value?.code == UbaaErrorCode.invalidCredentials) {
-        await _session.accounts.rejectPassword(account.id, attempted: password);
         return false;
       }
     }

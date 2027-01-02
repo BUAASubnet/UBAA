@@ -36,7 +36,7 @@ void main() {
     expect(directory.resolve(), '${support.path}${Platform.pathSeparator}UBAA');
   });
 
-  test('macOS 在当前目录不存在且旧 Containers 目录存在时沿用旧目录，否则使用当前目录', () async {
+  test('macOS 始终解析新目录并单独提供旧 Containers 路径', () async {
     final home = await Directory.systemTemp.createTemp('ubaa-macos-home-');
     addTearDown(() => home.delete(recursive: true));
     final support = Directory(
@@ -62,7 +62,8 @@ void main() {
       supportDirectory: () async => support,
     );
     await migrated.initialize();
-    expect(migrated.resolve(), legacy.path);
+    expect(migrated.resolve(), current.path);
+    expect(migrated.legacyDesktopDirectory(), legacy.path);
 
     await current.create(recursive: true);
     final preferred = PrivateConfigDirectory(
@@ -74,7 +75,7 @@ void main() {
     expect(preferred.resolve(), current.path);
   });
 
-  test('Linux 在当前目录不存在且旧 ubaa_flutter 目录存在时沿用旧目录，否则使用当前目录', () async {
+  test('Linux 始终解析新目录并单独提供旧路径', () async {
     final xdgData = await Directory.systemTemp.createTemp('ubaa-linux-data-');
     addTearDown(() => xdgData.delete(recursive: true));
     final support = Directory('${xdgData.path}/cn.edu.ubaa');
@@ -96,7 +97,8 @@ void main() {
       supportDirectory: () async => support,
     );
     await migrated.initialize();
-    expect(migrated.resolve(), legacy.path);
+    expect(migrated.resolve(), current.path);
+    expect(migrated.legacyDesktopDirectory(), legacy.path);
 
     await current.create(recursive: true);
     final preferred = PrivateConfigDirectory(

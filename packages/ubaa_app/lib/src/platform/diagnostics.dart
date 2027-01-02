@@ -190,44 +190,22 @@ final class LocalDiagnostics {
     _lastExitedScope = null;
   }
 
-  /// 本机随机账号别名只用于定位偏好，不进入事件。无持久账号时仅在内存中绑定。
-  void bindAccount(String? alias, {bool persistent = true}) {
+  final _legacyTags = <String, String>{};
+
+  String issueScopeTag(String alias) =>
+      _legacyTags[alias] ?? 'local-$_runId-${++_sequence}';
+
+  void bindAccount(String? alias, {String? persistedTag}) {
     if (alias == null) {
       if (_scope != _guest) _lastExitedScope = _scope;
       _scope = _guest;
       return;
     }
     _lastExitedScope = null;
-    _scope = _accounts.putIfAbsent(alias, () {
-      final scope = _IssueScope('local-$_runId-${++_sequence}');
-      final storage = _storage;
-      if (storage != null && persistent) {
-        _saved = _saved
-            .then((_) async {
-              final key = 'ubaa.preferences.$alias.issueScope';
-              final saved = await storage.read(key);
-              if (saved != null &&
-                  RegExp(r'^local-[a-z0-9-]{1,64}$').hasMatch(saved)) {
-                scope.tag = saved;
-              } else {
-                await storage.write(key, scope.tag);
-              }
-            })
-            .catchError((Object _) {});
-      }
-      return scope;
-    });
-  }
-
-  Future<void> clearAccountScope(String alias) async {
-    _accounts.remove(alias);
-    final storage = _storage;
-    if (storage == null) return;
-    try {
-      await storage.remove('ubaa.preferences.$alias.issueScope');
-    } on Object {
-      // 忽略单条诊断作用域清理失败，不阻断账号移除。
-    }
+    _scope = _accounts.putIfAbsent(
+      alias,
+      () => _IssueScope(persistedTag ?? issueScopeTag(alias)),
+    );
   }
 
   bool _visible(Object? tag) =>

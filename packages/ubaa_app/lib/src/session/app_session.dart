@@ -66,6 +66,7 @@ final class AppSession {
        _createAssistant = createAssistant,
        diagnostics =
            diagnostics ?? telemetry?.diagnostics ?? LocalDiagnostics() {
+    accounts.onRevokeSso ??= _onRevokeSso;
     this.diagnostics.sessionSnapshot = () => (
       phase: _phase.value,
       scope: _accountScope.value,
@@ -92,7 +93,8 @@ final class AppSession {
   final Directory? temporaryDirectory;
   final Future<void> Function(String accountId)? cleanupNotifications;
   final Future<void> Function()? reconcileStaleNotifications;
-  Future<void> Function(bool clearData)? clearPlatformState;
+  Future<void> Function(bool clearData, {String? accountId})?
+  clearPlatformState;
 
   final Stream<bool>? _networkChanges;
   BridgeAppService? _appService;
@@ -202,6 +204,23 @@ final class AppSession {
   }
 
   /// 冷启动引导：有本地可用账号与密钥时同步灌入 [BootstrapData] 后零帧切入主页；
+  Future<void>? _startupMailCleanup;
+
+  Future<void> _clearMailTemp() async {
+    if (temporaryDirectory == null && _bridge is! LiveBridgeAdapter) return;
+    try {
+      final dir = await mailTemporaryDirectory(root: temporaryDirectory);
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } on Object catch (error, stack) {
+      diagnostics.capture(
+        DiagnosticOperation.initialization,
+        error,
+        stack,
+        background: true,
+      );
+    }
+  }
+
   /// 存储锁定或无账号时安全进入登录页。
   Future<void> bootstrap({
     bool triggerStartupRevalidation = true,
@@ -209,6 +228,7 @@ final class AppSession {
   }) async {
     if (_disposed || _activeScope != null) return;
     _phase.value = AppPhase.checkingSession;
+    await (_startupMailCleanup ??= _clearMailTemp());
     await diagnostics.flushed;
     if (_disposed) return;
     _error.value = null;
@@ -237,20 +257,27 @@ final class AppSession {
         accounts.useMemory(error);
       }
     }
-    if (!accounts.ephemeral) {
-      if (failedAccount != null) {
-        await _revokeReplacedAccountNotifications(failedAccount.id);
-      }
-      if (restore || accounts.activeAccount == null) {
-        try {
-          await reconcileStaleNotifications?.call();
-        } on Object {
-          // 尽力核销冷启动遗留的原生活跃后台授权，不阻断进入登录页。
-        }
+    if (failedAccount != null) {
+      await _revokeReplacedAccountNotifications(failedAccount.id);
+    }
+    if (!restore || !accounts.ephemeral) {
+      try {
+        await reconcileStaleNotifications?.call();
+      } on Object {
+        // 冷启动清理失败不阻断进入登录页。
       }
     }
     await _auth.prepare();
     if (!_disposed) _phase.value = AppPhase.login;
+  }
+
+  Future<void> _onRevokeSso(String id) async {
+    final scope = _activeScope;
+    if (scope != null && scope.account.id == id && scope.onRevokeSso != null) {
+      await scope.onRevokeSso!();
+    } else {
+      await _revokeReplacedAccountNotifications(id);
+    }
   }
 
   Future<void> _revokeReplacedAccountNotifications(String accountId) async {
@@ -345,7 +372,6 @@ final class AppSession {
       return;
     }
 
-    diagnostics.bindAccount(account.id, persistent: !accounts.ephemeral);
     await diagnostics.flushed;
     if (_disposed) {
       await client.dispose();
@@ -361,11 +387,22 @@ final class AppSession {
       accounts.detach();
       rethrow;
     }
+    String? tag;
+    if (!_disposed && !accounts.ephemeral) {
+      try {
+        tag = await accounts.ensureIssueScope(
+          diagnostics.issueScopeTag(account.id),
+        );
+      } on Object {
+        // 诊断标识暂不可用时保留本次会话的内存隔离。
+      }
+    }
     if (_disposed) {
       accounts.detach();
       await client.dispose();
       return;
     }
+    diagnostics.bindAccount(account.id, persistedTag: tag);
     final resources =
         ResourceStore(
             telemetry: telemetry,
@@ -409,6 +446,7 @@ final class AppSession {
     scope = AuthenticatedSession(
       accounts: accounts,
       onAssistantChanged: _publishAssistant,
+      clearMailTemp: _clearMailTemp,
       createAssistant: (profiles) {
         final business = AssistantBusiness(client, scope);
         final campus = client is LiveBridgeSessionClient
@@ -576,7 +614,9 @@ final class AppSession {
   /// Android 用户确认丢弃不可解密材料后，清理本机残留、重置存储并立即恢复持久登录能力。
   Future<void> resetConfirmedAndroidStorage() async {
     if (_disposed || _activeScope != null) return;
+    if (accounts.resetAndroid == null) return;
     cancelLoginCaptcha();
+    await reconcileStaleNotifications?.call();
     await accounts.resetConfirmedAndroid(
       cleanup: () async {
         if (_configDir.isNotEmpty && path.isAbsolute(_configDir)) {
@@ -589,18 +629,7 @@ final class AppSession {
             // 忽略单个本机账户目录清理失败。
           }
         }
-        if (temporaryDirectory != null || _bridge is LiveBridgeAdapter) {
-          try {
-            final mailDir = await mailTemporaryDirectory(
-              root: temporaryDirectory,
-            );
-            if (await mailDir.exists()) {
-              await mailDir.delete(recursive: true);
-            }
-          } on Object {
-            // 忽略临时邮件目录清理失败。
-          }
-        }
+        await _clearMailTemp();
         if (clearPlatformState case final clear?) {
           try {
             await clear(true);
@@ -759,14 +788,9 @@ final class AppSession {
       await _disposeAccount(scope);
     }
     if (clearPlatformState != null) {
-      await attempt(() => clearPlatformState!(clearData));
+      await attempt(() => clearPlatformState!(clearData, accountId: id));
     }
-    if (temporaryDirectory != null || _bridge is LiveBridgeAdapter) {
-      await attempt(() async {
-        final dir = await mailTemporaryDirectory(root: temporaryDirectory);
-        if (await dir.exists()) await dir.delete(recursive: true);
-      });
-    }
+    await _clearMailTemp();
     if (!accounts.ephemeral) {
       await attempt(
         () => _bridge.revokeNotificationStorage(
@@ -779,7 +803,6 @@ final class AppSession {
         await attempt(
           () => _bridge.clearAccountData(configDir: _configDir, accountId: id),
         );
-        await attempt(() => diagnostics.clearAccountScope(id));
       } else if (_bridge is LiveBridgeAdapter) {
         await attempt(
           () => BridgeAiHistory.closeAccount(
@@ -837,9 +860,9 @@ final class AppSession {
         final isNew = _needsInteraction.value == null;
         if (!isNew && _needsInteractionRawReason == event.reason) return;
         if (event.reason == 'l0b_invalid_credentials') {
-          final epoch = scope.sessionEpoch;
+          final revision = scope.authGeneration;
           await scope.rejectPassword();
-          if (!scope.isActive || epoch != scope.sessionEpoch) return;
+          if (!scope.isActive || revision != scope.authGeneration) return;
         }
         if (isNew) telemetry?.expired();
         _auth.recoveryOrigin = diagnostics
@@ -890,7 +913,9 @@ final class AppSession {
       return;
     }
     if (scope.reauthenticatingInPlace) {
-      scope.deferredInvalidationReason ??= reason;
+      if (reason != 'account_superseded') {
+        scope.deferredInvalidationReason ??= reason;
+      }
       return;
     }
     if (!forceClose &&
@@ -1093,6 +1118,7 @@ final class AppSession {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    if (accounts.onRevokeSso == _onRevokeSso) accounts.onRevokeSso = null;
     diagnostics.sessionSnapshot = null;
     _auth.invalidateAttempt();
     final exit = _signingOut;

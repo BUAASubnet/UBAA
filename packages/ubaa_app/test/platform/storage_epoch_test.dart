@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart' show ValueDomain;
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:shared_preferences_platform_interface/types.dart';
 import 'package:ubaa_app/ubaa_app.dart';
@@ -30,6 +31,83 @@ class _Transport implements SecureStorageTransport {
 }
 
 void main() {
+  test('已经换代的桌面端整组迁移 SQLite、WAL、共享内存及账号目录', () async {
+    final root = await Directory.systemTemp.createTemp();
+    addTearDown(() => root.delete(recursive: true));
+    final old = Directory('${root.path}/old');
+    final current = Directory('${root.path}/new/UBAA');
+    await Directory('${old.path}/accounts/test').create(recursive: true);
+    const names = [
+      'app_service.sqlite3',
+      'app_service.sqlite3-wal',
+      'app_service.sqlite3-shm',
+      'accounts/test/user.sqlite',
+    ];
+    for (final name in names) {
+      await File('${old.path}/$name').writeAsString(name);
+    }
+    final prefs = MemoryPreferenceValues();
+    await prefs.write(StorageCutover.epochKey, '3');
+    final cut = StorageCutover(
+      SecureStorage(transport: _Transport()),
+      prefs,
+      current.path,
+    );
+    await cut.ensureEpoch3(legacyDir: old.path);
+    expect(old.existsSync(), isFalse);
+    expect(current.statSync().mode & 0x1ff, 0x1c0);
+    for (final name in names) {
+      expect(await File('${current.path}/$name').readAsString(), name);
+    }
+    await old.create();
+    await cut.ensureEpoch3(legacyDir: old.path);
+    expect(old.existsSync(), isTrue);
+  }, skip: Platform.isWindows);
+
+  test('导入中断时保留交接数据，下次成功后仅删除当前账号', () async {
+    final storage = SecureStorage(transport: _Transport());
+    await storage.write(
+      'v2_handoff',
+      jsonEncode({
+        'a': {'ai-enabled': '1'},
+        'b': {'ai-enabled': '0'},
+      }),
+    );
+    await expectLater(
+      StorageCutover.consume(storage, 'A', (_) async {
+        throw const LocalAccountConflict();
+      }),
+      throwsA(isA<LocalAccountConflict>()),
+    );
+    final imported = <String, String>{};
+    await StorageCutover.consume(
+      storage,
+      'a',
+      (data) async => imported.addAll(data),
+    );
+    expect(imported['ai-enabled'], '1');
+    expect((jsonDecode((await storage.read('v2_handoff'))!) as Map).keys, [
+      'b',
+    ]);
+  });
+
+  test('隐私更新未同意时停止后台任务，登录页拒绝已保存密码时撤销对应授权', () async {
+    final accounts = await savedAccounts();
+    final id = accounts.activeAccountId!;
+    final revoked = <String>[];
+    final session = AppSession(
+      configDir: 'fixture',
+      bridge: FakeBridgeAdapter(),
+      localAccountStore: accounts,
+      reconcileStaleNotifications: () async => revoked.add('*'),
+      cleanupNotifications: (id) async => revoked.add(id),
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(restore: false);
+    await accounts.rejectPassword(id);
+    expect(revoked, ['*', id]);
+  });
+
   test('换代仅扫描一次，按学号分发邮箱和助手密钥，保留无关材料', () async {
     final root = await Directory.systemTemp.createTemp();
     addTearDown(() => root.delete(recursive: true));
@@ -149,9 +227,13 @@ void main() {
     final storage = SecureStorage(transport: t);
     final prefs = MemoryPreferenceValues();
     await prefs.write('ubaa.preferences.old-id.issueScope', 'local-old-1');
-    await prefs.write('ubaa.diagnostics.v3', 'keep');
+    await prefs.write(
+      'flutter.ubaa.preferences.adjust_midnight_deadline',
+      'true',
+    );
 
     await StorageCutover(storage, prefs, root.path).ensureEpoch3();
+    await LocalDiagnostics(storage: prefs).flushed;
 
     expect(await prefs.read(StorageCutover.epochKey), '3');
     expect(await Directory('${root.path}/agenda_sync').exists(), isFalse);
@@ -159,7 +241,10 @@ void main() {
     expect(await File('${root.path}/.session.lock').exists(), isFalse);
     expect(await File('${root.path}/.business_session.lock').exists(), isFalse);
     expect(await prefs.read('ubaa.preferences.old-id.issueScope'), isNull);
-    expect(await prefs.read('ubaa.diagnostics.v3'), 'keep');
+    expect(
+      await prefs.read('flutter.ubaa.preferences.adjust_midnight_deadline'),
+      isNull,
+    );
     expect(await storage.read('v2_handoff'), isNull);
   });
 
@@ -196,45 +281,47 @@ void main() {
     },
   );
 
-  test(
-    'OHOS PluginPreferenceValues.keys 使用空前缀过滤器，移除账号同步清理 issueScope',
-    () async {
-      final original = SharedPreferencesStorePlatform.instance;
-      final fakeStore = _FakeOhosPrefsStore({
-        'ubaa.preferences.acc1.issueScope': 'local-1',
-        'custom.key': 'v',
-      });
-      SharedPreferencesStorePlatform.instance = fakeStore;
-      addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+  test('OHOS PluginPreferenceValues.keys 使用空前缀过滤器，诊断标识迁入账号本地存储', () async {
+    final original = SharedPreferencesStorePlatform.instance;
+    final fakeStore = _FakeOhosPrefsStore({
+      'ubaa.preferences.acc1.issueScope': 'local-1',
+      'custom.key': 'v',
+    });
+    SharedPreferencesStorePlatform.instance = fakeStore;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
 
-      final ohosPrefs = PluginPreferenceValues(isOhos: true);
-      final keys = await ohosPrefs.keys();
-      expect(fakeStore.lastPrefix, '');
-      expect(
-        keys,
-        containsAll(['ubaa.preferences.acc1.issueScope', 'custom.key']),
-      );
+    final ohosPrefs = PluginPreferenceValues(isOhos: true);
+    final keys = await ohosPrefs.keys();
+    expect(fakeStore.lastPrefix, '');
+    expect(
+      keys,
+      containsAll(['ubaa.preferences.acc1.issueScope', 'custom.key']),
+    );
 
-      final prefs = MemoryPreferenceValues();
-      final diagnostics = LocalDiagnostics(storage: prefs);
-      final accounts = await savedAccounts();
-      final id = accounts.activeAccountId!;
-      diagnostics.bindAccount(id);
-      await diagnostics.flushed;
-      expect(await prefs.read('ubaa.preferences.$id.issueScope'), isNotNull);
-
-      final session = AppSession(
-        configDir: 'fixture',
-        diagnostics: diagnostics,
-        bridge: FakeBridgeAdapter(),
-        localAccountStore: accounts,
-      );
-      addTearDown(session.dispose);
-      await session.bootstrap(triggerStartupRevalidation: false);
-      await session.logout(clearAccount: true);
-      expect(await prefs.read('ubaa.preferences.$id.issueScope'), isNull);
-    },
-  );
+    final prefs = MemoryPreferenceValues();
+    final accounts = await savedAccounts();
+    final id = accounts.activeAccountId!;
+    await prefs.write('ubaa.preferences.$id.issueScope', 'local-legacy');
+    final diagnostics = LocalDiagnostics(storage: prefs);
+    final session = AppSession(
+      configDir: 'fixture',
+      diagnostics: diagnostics,
+      bridge: FakeBridgeAdapter(),
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    expect(
+      await accounts.readValue(
+        'diagnostics.issue_scope',
+        domain: ValueDomain.localOnly,
+      ),
+      'local-legacy',
+    );
+    expect(await prefs.read('ubaa.preferences.$id.issueScope'), isNull);
+    await session.logout(clearAccount: true);
+    expect(await prefs.read('ubaa.preferences.$id.issueScope'), isNull);
+  });
 
   test('Android 确认重置清理 accounts 目录、邮件临时目录、小组件与外观投影并立即恢复持久存储', () async {
     final configDir = await Directory.systemTemp.createTemp(
@@ -257,6 +344,7 @@ void main() {
     await DevicePreferences(values: prefs).writeAccent('teal');
     var androidDeleteAllCalls = 0;
     var platformCleared = false;
+    var revokedBeforeReset = false;
 
     final accounts = LocalAccountStore.ephemeral(
       persistentStorage: SecureStorage(transport: persistent),
@@ -268,10 +356,14 @@ void main() {
     final session = AppSession(
       configDir: configDir.path,
       temporaryDirectory: tempDir,
+      reconcileStaleNotifications: () async {
+        revokedBeforeReset =
+            androidDeleteAllCalls == 0 && staleAccountDir.existsSync();
+      },
       bridge: FakeBridgeAdapter(),
       localAccountStore: accounts,
     );
-    session.clearPlatformState = (clearData) async {
+    session.clearPlatformState = (clearData, {accountId}) async {
       if (clearData) platformCleared = true;
     };
     addTearDown(session.dispose);
@@ -279,8 +371,10 @@ void main() {
     await session.bootstrap(triggerStartupRevalidation: false);
     expect(accounts.ephemeral, isTrue);
 
+    expect(await mailTmp.exists(), isFalse);
     await session.resetConfirmedAndroidStorage();
 
+    expect(revokedBeforeReset, isTrue);
     expect(androidDeleteAllCalls, 1);
     expect(platformCleared, isTrue);
     expect(accounts.ephemeral, isFalse);

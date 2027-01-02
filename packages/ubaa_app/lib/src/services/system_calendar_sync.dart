@@ -2,6 +2,7 @@ import 'dart:convert' show utf8;
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart' show DevicePreferences;
 
 /// 系统日历单向同步专属日历名称与账号标识。
 const systemCalendarDisplayName = 'UBAA 日程';
@@ -124,14 +125,15 @@ int? _computeCalendarReminderMinutes({
   required SystemCalendarSource source,
   required bool isAllDay,
   required SystemCalendarReminderPolicy reminderPolicy,
+  required int eventDurationMinutes,
 }) {
   if (isAllDay || !_isCalendarReminderEligible(entry)) return null;
   final configured = reminderPolicy.minutesFor(source);
   if (configured == null) return null;
   if (entry.timing.kind == AgendaTimingKind.deadline) {
-    // 截止事件表示为 [due - 30m, due]，而系统日历按事件开始时间倒推提前量；
-    // 扣除 30m 事件时长以对齐真实截止时间（30m -> 0m 即 due - 30m；60m -> 30m 即 due - 60m）。
-    final relativeToStart = configured - _deadlineDuration.inMinutes;
+    // 截止事件表示为 [due - effectiveDuration, due]，而系统日历按事件开始时间倒推提前量；
+    // 扣除实际事件时长以对齐真实截止时间（5–29m -> 0m 即 due - configured；>=30m -> configured - 30m）。
+    final relativeToStart = configured - eventDurationMinutes;
     return relativeToStart < 0 ? 0 : relativeToStart;
   }
   return configured;
@@ -227,8 +229,13 @@ SystemCalendarProjection projectSystemCalendarEvents(
           span = null;
         } else {
           descriptionLines.insert(0, '截止提醒');
+          final configured = reminderPolicy.minutesFor(source);
+          final effectiveDuration =
+              configured != null && configured < _deadlineDuration.inMinutes
+              ? Duration(minutes: configured)
+              : _deadlineDuration;
           span = (
-            start: due.subtract(_deadlineDuration),
+            start: due.subtract(effectiveDuration),
             end: due,
             isAllDay: false,
           );
@@ -250,6 +257,7 @@ SystemCalendarProjection projectSystemCalendarEvents(
       source: source,
       isAllDay: span.isAllDay,
       reminderPolicy: reminderPolicy,
+      eventDurationMinutes: span.end.difference(span.start).inMinutes,
     );
 
     events.add(
@@ -304,9 +312,13 @@ bool _matchesExisting(
 
 /// 将投影结果单向同步到 UBAA 专属系统日历。
 final class SystemCalendarSyncEngine {
-  const SystemCalendarSyncEngine(this._gateway);
+  const SystemCalendarSyncEngine(
+    this._gateway, {
+    DevicePreferences? preferences,
+  }) : _preferences = preferences;
 
   final SystemCalendarGateway _gateway;
+  final DevicePreferences? _preferences;
 
   Future<String> _ensureCalendar(String? preferredId) async {
     final calendars = await _gateway.listCalendars();
@@ -345,6 +357,7 @@ final class SystemCalendarSyncEngine {
     required DateTime windowStart,
     required DateTime windowEnd,
     required bool Function() isCurrent,
+    String? accountId,
     SystemCalendarReminderPolicy reminderPolicy =
         SystemCalendarReminderPolicy.none,
   }) async {
@@ -363,6 +376,13 @@ final class SystemCalendarSyncEngine {
         updatedCount: 0,
         deletedCount: 0,
       );
+    }
+    if (accountId != null && accountId.isNotEmpty) {
+      try {
+        await _preferences?.writeCalendarOwnerAccountId(accountId);
+      } on Object {
+        // 忽略日历归属标识写入失败，不阻断事件同步。
+      }
     }
 
     // 放宽 1 天缓冲读取窗口，避免跨时区全天事件边界遗漏。
@@ -512,23 +532,31 @@ final class SystemCalendarSyncEngine {
   /// 清理 UBAA 专属日历（退出登录、切号或关闭同步时调用）。
   /// 未获得权限时不弹窗请求，直接跳过。
   Future<void> clearManagedCalendars({String? preferredId}) async {
-    final permission = await _gateway.permissionStatus();
-    if (permission != SystemCalendarPermissionStatus.granted) return;
+    try {
+      final permission = await _gateway.permissionStatus();
+      if (permission != SystemCalendarPermissionStatus.granted) return;
 
-    final calendars = await _gateway.listCalendars();
-    final idsToDelete = <String>{};
-    for (final calendar in calendars) {
-      if (calendar.readOnly) continue;
-      if ((preferredId != null && calendar.id == preferredId) ||
-          _isManagedCalendar(calendar)) {
-        idsToDelete.add(calendar.id);
+      final calendars = await _gateway.listCalendars();
+      final idsToDelete = <String>{};
+      for (final calendar in calendars) {
+        if (calendar.readOnly) continue;
+        if ((preferredId != null && calendar.id == preferredId) ||
+            _isManagedCalendar(calendar)) {
+          idsToDelete.add(calendar.id);
+        }
       }
-    }
-    for (final id in idsToDelete) {
+      for (final id in idsToDelete) {
+        try {
+          await _gateway.deleteCalendar(id);
+        } on Object {
+          // 日历可能已被系统或用户提前移除，忽略单条清理失败。
+        }
+      }
+    } finally {
       try {
-        await _gateway.deleteCalendar(id);
+        await _preferences?.clearCalendarOwnerAccountId();
       } on Object {
-        // 日历可能已被系统或用户提前移除，忽略单条清理失败。
+        // 忽略日历归属标识清理失败。
       }
     }
   }

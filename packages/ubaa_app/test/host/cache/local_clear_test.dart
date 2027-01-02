@@ -20,7 +20,7 @@ void main() {
         notifications.add(id);
       },
     );
-    session.clearPlatformState = (clear) async {
+    session.clearPlatformState = (clear, {accountId}) async {
       cleanup.add(clear);
     };
     addTearDown(session.dispose);

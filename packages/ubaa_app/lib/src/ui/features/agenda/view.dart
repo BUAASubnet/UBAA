@@ -3,6 +3,7 @@ import '../../shared/dialogs/sheet.dart'
     show showUiSheet, UiSheetBody, UiInfoRow;
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import '../../common/chip_strip.dart';
@@ -63,6 +64,9 @@ class AgendaView extends StatefulWidget {
     required this.onOpenSchool,
     this.onSaveFile,
     this.systemCalendar,
+    this.onOpenNotifications,
+    this.notificationsState,
+    this.antiDoubleRingActive = false,
     this.onChanged,
     this.reminder,
     this.display = const AgendaDisplayOptions(),
@@ -78,6 +82,9 @@ class AgendaView extends StatefulWidget {
   final ValueChanged<FeatureNavigationTarget> onOpenSchool;
   final AgendaSaveFile? onSaveFile;
   final SystemCalendarSyncAccess? systemCalendar;
+  final VoidCallback? onOpenNotifications;
+  final ValueListenable<NotificationState>? notificationsState;
+  final bool antiDoubleRingActive;
   final VoidCallback? onChanged;
   final YgdkReminderSettings? reminder;
   final AgendaDisplayOptions display;
@@ -816,7 +823,7 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
 
   Future<void> dataSheet() => showUiSheet<void>(
     context,
-    builder: (_) => bound(
+    builder: (sheetContext) => bound(
       // 跟随日程页重建，刷新完成后面板内容同步更新。
       ValueListenableBuilder<int>(
         valueListenable: sheetTick,
@@ -826,6 +833,14 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
               ? _syncStatusCard()
               : null,
           systemCalendar: widget.systemCalendar,
+          onOpenNotifications: widget.onOpenNotifications == null
+              ? null
+              : () {
+                  Navigator.of(sheetContext).pop();
+                  widget.onOpenNotifications!();
+                },
+          notificationsState: widget.notificationsState,
+          antiDoubleRingActive: widget.antiDoubleRingActive,
           now: agendaTime(now),
           available: available,
           schoolRefreshing: schoolRefreshing,

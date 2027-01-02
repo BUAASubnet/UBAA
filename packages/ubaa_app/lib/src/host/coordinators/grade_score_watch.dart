@@ -94,18 +94,11 @@ final class HostGradeScoreWatch {
     if (_disposed || !_auth.isActive || _auth.accounts.ephemeral) {
       return Future<void>.value();
     }
-    if (_bgConsumePending case final pending?) return pending;
-    final completer = Completer<void>();
-    _bgConsumePending = completer.future;
-    unawaited(
-      _performConsumeBackgroundEvents().whenComplete(() {
-        if (identical(_bgConsumePending, completer.future)) {
-          _bgConsumePending = null;
-        }
-        completer.complete();
-      }),
+    return _bgConsumePending ??= _performConsumeBackgroundEvents().whenComplete(
+      () {
+        _bgConsumePending = null;
+      },
     );
-    return completer.future;
   }
 
   Future<void> _performConsumeBackgroundEvents() async {
@@ -130,8 +123,8 @@ final class HostGradeScoreWatch {
       }
       if (added) {
         _onChanged();
+        _auth.markBackgroundGrantDirty();
       }
-      _auth.markBackgroundGrantDirty();
     } on Object catch (error, stack) {
       if (!_disposed && _auth.isActive) {
         _session.diagnostics.capture(

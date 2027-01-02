@@ -17,7 +17,21 @@ final class StorageCutover {
   static const _legacy = 'ubaa.material.v2.';
   static const _handoff = 'v2_handoff';
 
-  Future<void> ensureEpoch3() async {
+  Future<void> ensureEpoch3({String? legacyDir}) async {
+    if (directory.isNotEmpty &&
+        !Directory(directory).existsSync() &&
+        legacyDir != null &&
+        Directory(legacyDir).existsSync()) {
+      await _moveDesktopData(Directory(legacyDir));
+    }
+    const oldMirror = 'flutter.ubaa.preferences.adjust_midnight_deadline';
+    try {
+      if (await preferences.read(oldMirror) != null) {
+        await preferences.remove(oldMirror);
+      }
+    } on Object {
+      // 旧版外观投影清理失败不影响账号存储。
+    }
     if ((int.tryParse(await preferences.read(epochKey) ?? '') ?? 0) >= 3) {
       return;
     }
@@ -82,9 +96,7 @@ final class StorageCutover {
     }
     try {
       for (final key in await preferences.keys()) {
-        if (key.startsWith('flutter.ubaa.preferences.v2.') ||
-            (key.startsWith('ubaa.preferences.') &&
-                key.endsWith('.issueScope'))) {
+        if (key.startsWith('flutter.ubaa.preferences.v2.')) {
           try {
             await preferences.remove(key);
           } on Object {
@@ -131,6 +143,37 @@ final class StorageCutover {
     await preferences.write(epochKey, '3');
   }
 
+  // 同一父目录下先准备完整副本，再一次重命名，避免中断后只打开主库而遗漏 WAL。
+  Future<void> _moveDesktopData(Directory legacy) async {
+    final parent = await Directory(directory).parent.create(recursive: true);
+    final staging = await parent.createTemp('.ubaa-');
+    try {
+      final sources = [
+        for (final name in [
+          'app_service.sqlite3',
+          'app_service.sqlite3-wal',
+          'app_service.sqlite3-shm',
+          'accounts',
+        ])
+          if (FileSystemEntity.typeSync(path.join(legacy.path, name)) !=
+              FileSystemEntityType.notFound)
+            path.join(legacy.path, name),
+      ];
+      if (sources.isNotEmpty) {
+        final result = await Process.run('/bin/cp', [
+          '-Rp',
+          ...sources,
+          staging.path,
+        ]);
+        if (result.exitCode != 0) throw const FileSystemException('迁移旧版数据失败');
+      }
+      await staging.rename(directory);
+    } finally {
+      if (await staging.exists()) await staging.delete(recursive: true);
+    }
+    await legacy.delete(recursive: true);
+  }
+
   static Future<Map<String, dynamic>> _entries(SecureStorage storage) async {
     final raw = await storage.read(_handoff);
     if (raw == null) return <String, dynamic>{};
@@ -160,20 +203,19 @@ final class StorageCutover {
     final entries = await _entries(storage);
     final key = normalizedUsername(username);
     if (!entries.containsKey(key)) return;
-    final entry = entries.remove(key);
-    // 先移除并持久化剩余交接表，防止单条坏数据反复阻断登录或触发临时模式。
+    if (entries[key] case final Map entry) {
+      final payload = <String, String>{
+        for (final item in entry.entries)
+          if (item.key is String && item.value is String)
+            item.key as String: item.value as String,
+      };
+      if (payload.isNotEmpty) await apply(payload);
+    }
+    entries.remove(key);
     if (entries.isEmpty) {
       await storage.delete(_handoff);
     } else {
       await storage.write(_handoff, jsonEncode(entries));
     }
-    if (entry is! Map) return;
-    final payload = <String, String>{
-      for (final item in entry.entries)
-        if (item.key is String && item.value is String)
-          item.key as String: item.value as String,
-    };
-    if (payload.isEmpty) return;
-    await apply(payload);
   }
 }

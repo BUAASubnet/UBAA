@@ -51,9 +51,11 @@ Future<SessionPlatformCapabilities> createDefaultSessionPlatformCapabilities({
   PreferenceValues? preferences,
   Future<void> Function()? resetAndroidStorage,
 }) async {
+  String? legacyDir;
   if (configDirectory == null && transport == null) {
     await initializePrivateDirectory();
     configDirectory = defaultConfigDirectory();
+    legacyDir = legacyDesktopDirectory();
   }
   final resolvedDirectory = configDirectory ?? '';
   final resolvedPreferences = preferences ?? PluginPreferenceValues();
@@ -63,7 +65,7 @@ Future<SessionPlatformCapabilities> createDefaultSessionPlatformCapabilities({
       storage,
       resolvedPreferences,
       resolvedDirectory,
-    ).ensureEpoch3();
+    ).ensureEpoch3(legacyDir: legacyDir);
     final store = LocalAccountStore(storage);
     await store.load();
     return SessionPlatformCapabilities(store);
@@ -115,7 +117,9 @@ Future<void> _wipeResetArtifacts({
     // 忽略临时邮件目录清理失败。
   }
   try {
-    await DevicePreferences(values: preferences).clearMirror();
+    await DevicePreferences(
+      values: preferences,
+    ).clearMirror(clearCalendarOwner: true);
   } on Object {
     // 忽略冷启动外观投影清理失败。
   }

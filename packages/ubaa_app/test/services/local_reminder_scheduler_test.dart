@@ -43,7 +43,7 @@ void main() {
   const owner = '0123456789abcdef0123456789abcdef';
   final now = DateTime.parse('2026-11-16T08:00:00+08:00');
 
-  test('覆盖全部 11 类本地提醒源并生成可解析深链与安全锁屏脱敏文案', () {
+  test('覆盖全部 11 类本地提醒源并生成可解析深链', () {
     final items = <BridgeLocalReminderItem>[
       _reminder(
         id: 'sch-1',
@@ -172,11 +172,6 @@ void main() {
       final parsed = parseAppLaunch(p.deepLink, owner: owner);
       expect(parsed, isNotNull, reason: '${p.id} -> ${p.deepLink}');
       expect(parsed!.generation, 9);
-      // 锁屏脱敏文案不得泄露原始课程名或地点。
-      expect(p.redactedTitle, isNot(contains(p.title)));
-      expect(p.redactedBody, isNot(contains('主M101')));
-      expect(p.redactedBody, isNot(contains('新主楼')));
-      expect(p.redactedBody, isNot(contains('深入理解计算机系统')));
     }
 
     // 校验图书借阅深链指向 utility=libraryLoans，杭州研讨室指向 hangzhouCgyy。
@@ -250,8 +245,6 @@ void main() {
     expect(grouped.title, contains('2 项即将开始'));
     expect(grouped.body, contains('高等数学'));
     expect(grouped.body, contains('英语听力测验'));
-    expect(grouped.redactedBody, contains('2 项'));
-    expect(grouped.redactedBody, isNot(contains('高等数学')));
     expect(parseAppLaunch(grouped.deepLink, owner: owner), isNotNull);
   });
 
@@ -302,69 +295,7 @@ void main() {
     expect(ohosPayloads.last.id, 'item-029');
   });
 
-  test('免打扰（23:00–07:30）仅静音后台推送渠道，绝不静音本地定时提醒', () {
-    const settings = NotificationSettings(
-      enabled: true,
-      dndEnabled: true,
-      dndStartMinutes: 23 * 60,
-      dndEndMinutes: 7 * 60 + 30,
-    );
-    final midnight = DateTime(2026, 11, 16, 1, 30);
-    final lateNight = DateTime(2026, 11, 16, 23, 15);
-    final daytime = DateTime(2026, 11, 16, 9, 0);
-
-    expect(settings.isInQuietHours(midnight), isTrue);
-    expect(settings.isInQuietHours(lateNight), isTrue);
-    expect(settings.isInQuietHours(daytime), isFalse);
-
-    // 严格不变量：本地定时渠道永不被免打扰静音。
-    for (final t in [midnight, lateNight, daytime]) {
-      expect(
-        settings.isChannelMutedByDnd(NotificationChannelId.scheduleExam, t),
-        isFalse,
-      );
-      expect(
-        settings.isChannelMutedByDnd(NotificationChannelId.agendaDdl, t),
-        isFalse,
-      );
-    }
-    // 后台推送渠道在夜间免打扰时段被静音，白天正常推送。
-    expect(
-      settings.isChannelMutedByDnd(NotificationChannelId.mail, midnight),
-      isTrue,
-    );
-    expect(
-      settings.isChannelMutedByDnd(
-        NotificationChannelId.campusUpdates,
-        lateNight,
-      ),
-      isTrue,
-    );
-    expect(
-      settings.isChannelMutedByDnd(NotificationChannelId.mail, daytime),
-      isFalse,
-    );
-
-    // 凌晨 00:15 的本地 DDL 仍照常排期，不受免打扰影响。
-    final nightPayloads = buildLocalReminderPayloads(
-      items: [
-        _reminder(
-          id: 'night-ddl',
-          source: ReminderSource.spoc,
-          channel: ReminderChannel.agendaDdl,
-          title: '午夜截止作业',
-          rfc3339: '2026-11-17T00:15:00+08:00',
-        ),
-      ],
-      settings: settings,
-      accountId: owner,
-      now: now,
-      maxPending: 64,
-    );
-    expect(nightPayloads, hasLength(1));
-  });
-
-  test('MethodChannelNotificationGateway 严格匹配锁定的原生通道契约，桌面端返回 null', () async {
+  test('MethodChannelNotificationGateway 读取平台能力并解析布尔和字典调度结果', () async {
     for (final os in ['macos', 'linux', 'windows']) {
       expect(platformNotificationGateway(os), isNull);
     }
@@ -375,9 +306,9 @@ void main() {
     const channel = MethodChannel('cn.edu.buaa.ubaa/notifications');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final calls = <MethodCall>[];
+    Object result = false;
+    Object? localSyncResult;
     messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
       return switch (call.method) {
         'getCapabilities' => {
           'supported': true,
@@ -387,7 +318,8 @@ void main() {
           'supportsBackgroundPoll': true,
         },
         'requestPermission' => true,
-        'syncBackgroundGrant' => false,
+        'syncBackgroundGrant' => result,
+        'syncLocalReminders' => localSyncResult,
         _ => null,
       };
     });
@@ -401,67 +333,40 @@ void main() {
     expect(caps.supportsAgentReminder, isTrue);
     expect(caps.supportsBackgroundPoll, isTrue);
 
-    expect(await gateway.requestPermission(), isTrue);
+    final sampleItems = [
+      for (var i = 0; i < 3; i++)
+        LocalReminderPayload(
+          id: 'item-$i',
+          channel: NotificationChannelId.scheduleExam,
+          title: '课程 $i',
+          body: '教室',
+          fireAtMs: 1800000000000 + i * 60000,
+          deepLink: 'ubaa://schedule',
+        ),
+    ];
+    localSyncResult = null;
+    expect(
+      await gateway.syncLocalReminders(accountId: owner, items: sampleItems),
+      3,
+    );
+    localSyncResult = 2;
+    expect(
+      await gateway.syncLocalReminders(accountId: owner, items: sampleItems),
+      2,
+    );
 
-    const payload = LocalReminderPayload(
-      id: 'r1',
-      channel: NotificationChannelId.scheduleExam,
-      title: '高数',
-      body: '15 分钟后上课',
-      redactedTitle: '课程与考试提醒',
-      redactedBody: '有一项课程或考试即将开始，解锁查看详情',
-      fireAtMs: 1700000000000,
-      deepLink: 'ubaa://open?owner=$owner&target=home',
-    );
-    await gateway.syncLocalReminders(
-      accountId: owner,
-      hideDetailsOnLockScreen: true,
-      items: const [payload],
-    );
-    await gateway.showImmediate(item: payload, hideDetailsOnLockScreen: true);
-    await gateway.cancelAll();
-    final scheduled = await gateway.syncBackgroundGrant(
+    Future<bool> schedule() => gateway.syncBackgroundGrant(
       accountId: owner,
       configDir: '/tmp/ubaa',
-      grantJson: '{"version":1}',
+      grantJson: '{}',
       enabled: true,
       intervalMinutes: 30,
     );
-    expect(scheduled, isFalse);
-    await gateway.revokeBackgroundGrant(
-      accountId: owner,
-      configDir: '/tmp/ubaa',
-      clearForeignActive: true,
-    );
-
-    expect(calls.map((c) => c.method), [
-      'getCapabilities',
-      'requestPermission',
-      'syncLocalReminders',
-      'showImmediate',
-      'cancelAll',
-      'syncBackgroundGrant',
-      'revokeBackgroundGrant',
-    ]);
-    final revokeArgs = calls[6].arguments as Map;
-    expect(revokeArgs['clearForeignActive'], isTrue);
-    final syncArgs = calls[2].arguments as Map;
-    expect(syncArgs['accountId'], owner);
-    expect(syncArgs['hideDetailsOnLockScreen'], isTrue);
-    final wireItems = syncArgs['items'] as List;
-    expect(wireItems.single, {
-      'id': 'r1',
-      'channel': 'schedule_exam',
-      'title': '高数',
-      'body': '15 分钟后上课',
-      'redactedTitle': '课程与考试提醒',
-      'redactedBody': '有一项课程或考试即将开始，解锁查看详情',
-      'fireAtMs': 1700000000000,
-      'deepLink': 'ubaa://open?owner=$owner&target=home',
-    });
-    final immediateArgs = calls[3].arguments as Map;
-    expect(immediateArgs['hideDetailsOnLockScreen'], isTrue);
-    expect(immediateArgs['channel'], 'schedule_exam');
+    expect(await schedule(), isFalse);
+    result = {'scheduled': true};
+    expect(await schedule(), isTrue);
+    result = {'scheduled': false};
+    expect(await schedule(), isFalse);
   });
 
   test('三端真实 NotificationCapabilities 能力矩阵与防双响/CalendarKit 降级判定', () {
@@ -517,5 +422,102 @@ void main() {
       ),
       SystemCalendarReminderPolicy.none,
     );
+
+    // 未获得系统通知权限时不得误报本地定时提醒已激活，也不抑制系统日历防双响判定。
+    for (final status in [
+      NotificationPermissionStatus.denied,
+      NotificationPermissionStatus.notDetermined,
+    ]) {
+      final ungranted = NotificationCapabilities(
+        supported: true,
+        permissionStatus: status,
+        canScheduleLocal: true,
+        supportsAgentReminder: true,
+        supportsBackgroundPoll: true,
+      );
+      expect(ungranted.nativeLocalSchedulingActive, isFalse);
+      expect(
+        computeSystemCalendarReminderPolicy(
+          settings: enabled,
+          capabilities: NotificationCapabilities(
+            supported: true,
+            permissionStatus: status,
+            canScheduleLocal: false,
+            supportsAgentReminder: false,
+            supportsBackgroundPoll: true,
+          ),
+        ),
+        SystemCalendarReminderPolicy.none,
+      );
+    }
+  });
+
+  test('NotificationSettings 默认全开、保留显式 false 并校验 5–60 提前量边界', () {
+    const defaults = NotificationSettings();
+    expect(defaults.enabled, isTrue);
+    expect(defaults.scheduleExamEnabled, isTrue);
+    expect(defaults.agendaDdlEnabled, isTrue);
+    expect(defaults.mailEnabled, isTrue);
+    expect(defaults.dormitoryEnabled, isTrue);
+    expect(defaults.ssoUpdatesEnabled, isTrue);
+    expect(defaults.dormitoryLowThreshold, 20.0);
+    expect(defaults.scheduleLeadMinutes, 15);
+    expect(defaults.ddlLeadMinutes, 30);
+
+    // 缺失键回退全开默认值。
+    final fromEmpty = NotificationSettings.fromJson(<String, Object?>{});
+    expect(fromEmpty, defaults);
+
+    // 已显式落盘的 false 必须保持 false。
+    final explicitFalse = NotificationSettings.fromJson(<String, Object?>{
+      'enabled': false,
+      'scheduleExamEnabled': false,
+      'agendaDdlEnabled': false,
+      'mailEnabled': false,
+      'dormitoryEnabled': false,
+      'ssoUpdatesEnabled': false,
+    });
+    expect(explicitFalse.enabled, isFalse);
+    expect(explicitFalse.scheduleExamEnabled, isFalse);
+    expect(explicitFalse.agendaDdlEnabled, isFalse);
+    expect(explicitFalse.mailEnabled, isFalse);
+    expect(explicitFalse.dormitoryEnabled, isFalse);
+    expect(explicitFalse.ssoUpdatesEnabled, isFalse);
+
+    // 合法整数（5 / 12 / 45 / 60）保留，非法或越界值（4 / 61 / 非整数）回退默认值。
+    final validLeads = NotificationSettings.fromJson(<String, Object?>{
+      'scheduleLeadMinutes': 5,
+      'ddlLeadMinutes': 60,
+    });
+    expect(validLeads.scheduleLeadMinutes, 5);
+    expect(validLeads.ddlLeadMinutes, 60);
+
+    final midLeads = NotificationSettings.fromJson(<String, Object?>{
+      'scheduleLeadMinutes': 12,
+      'ddlLeadMinutes': 45,
+    });
+    expect(midLeads.scheduleLeadMinutes, 12);
+    expect(midLeads.ddlLeadMinutes, 45);
+
+    final invalidLow = NotificationSettings.fromJson(<String, Object?>{
+      'scheduleLeadMinutes': 4,
+      'ddlLeadMinutes': 4,
+    });
+    expect(invalidLow.scheduleLeadMinutes, 15);
+    expect(invalidLow.ddlLeadMinutes, 30);
+
+    final invalidHigh = NotificationSettings.fromJson(<String, Object?>{
+      'scheduleLeadMinutes': 61,
+      'ddlLeadMinutes': 61,
+    });
+    expect(invalidHigh.scheduleLeadMinutes, 15);
+    expect(invalidHigh.ddlLeadMinutes, 30);
+
+    final invalidType = NotificationSettings.fromJson(<String, Object?>{
+      'scheduleLeadMinutes': 12.5,
+      'ddlLeadMinutes': '30',
+    });
+    expect(invalidType.scheduleLeadMinutes, 15);
+    expect(invalidType.ddlLeadMinutes, 30);
   });
 }

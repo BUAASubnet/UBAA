@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
@@ -9,17 +10,33 @@ import '../format.dart' show SystemCalendarSyncAccess;
 
 /// 移动端「数据与同步」中的系统日历单向同步控制卡片。
 class AgendaSystemCalendarCard extends StatelessWidget {
-  const AgendaSystemCalendarCard({super.key, required this.access});
+  const AgendaSystemCalendarCard({
+    super.key,
+    required this.access,
+    this.onOpenNotifications,
+    this.notificationsState,
+    this.antiDoubleRingActive = false,
+  });
 
   final SystemCalendarSyncAccess access;
+  final VoidCallback? onOpenNotifications;
+  final ValueListenable<NotificationState>? notificationsState;
+  final bool antiDoubleRingActive;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return ValueListenableBuilder<SystemCalendarSyncState>(
-      valueListenable: access.state,
-      builder: (context, state, _) {
+    final listenable = notificationsState == null
+        ? access.state
+        : Listenable.merge([access.state, notificationsState!]);
+    return ListenableBuilder(
+      listenable: listenable,
+      builder: (context, _) {
+        final state = access.state.value;
+        final effectiveAntiDoubleRing =
+            notificationsState?.value.antiDoubleRingActive ??
+            antiDoubleRingActive;
         final settings = state.settings;
         final enabled = settings.enabled;
         final busy = state.busy;
@@ -183,6 +200,43 @@ class AgendaSystemCalendarCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (onOpenNotifications case final openNotifications?) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.notifications_active_outlined,
+                        size: 15,
+                        color: colors.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          effectiveAntiDoubleRing
+                              ? 'UBAA 本地提醒已开启，日历事件已自动静音防双响'
+                              : '管理 UBAA 提醒',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        key: const ValueKey(
+                          'system-calendar-open-notifications',
+                        ),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(0, 32),
+                        ),
+                        onPressed: openNotifications,
+                        child: const Text('管理提醒'),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ],
           ),

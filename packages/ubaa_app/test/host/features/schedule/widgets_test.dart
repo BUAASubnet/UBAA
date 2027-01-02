@@ -57,7 +57,7 @@ void main() {
       agendaRevision: bindings.agendaRevision,
       reminder: reminder,
     );
-    session.clearPlatformState = (_) => coordinator.revoke();
+    session.clearPlatformState = (_, {accountId}) => coordinator.revoke();
     addTearDown(coordinator.dispose);
 
     final today = agendaDay(campusDate(DateTime.now()));

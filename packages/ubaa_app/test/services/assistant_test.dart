@@ -458,7 +458,7 @@ void main() {
         )
         .toList();
     await turn.started.future;
-    await accounts.activate(account.username, 'fixture-password');
+    await accounts.updateActiveLogin(account.id, 'fixture-password');
     scope.rebindAfterReauth();
     expect(scope.assistant!.open, same(service.open));
     expect(turn.cancelled, isTrue);

@@ -76,7 +76,7 @@ void main() {
     bool? storeDisposedDuringClear;
     bool? backendOpenedDuringClear;
     Object? reopenErrorDuringClear;
-    session.clearPlatformState = (_) async {
+    session.clearPlatformState = (_, {accountId}) async {
       phaseDuringClear = session.phase.value;
       logoutCallsDuringClear = client.logoutCalls;
       disposeCallsDuringClear = client.disposeCalls;

@@ -97,6 +97,19 @@ void main() {
       '已缓存今日课表',
     );
 
+    client.requireCaptcha = true;
+    await session.reauthenticateInPlace(
+      const LoginInput(username: '20200002', password: 'wrong'),
+    );
+    session.setLoginCaptchaAnswer(ConnectionMode.direct, 'ABCD');
+    await expectLater(
+      session.submitLoginCaptcha(),
+      throwsA(isA<BackendException>()),
+    );
+    client.requireCaptcha = false;
+    expect(await accounts.schoolPassword(session.localAccountId!), 'secret');
+    expect(session.current.autoLoginAllowed, isTrue);
+    final epoch = accounts.sessionEpoch;
     // 3. 正确凭证原地重认证成功，清除横幅且不丢缓存
     client.failComplete = false;
     await session.reauthenticateInPlace(
@@ -108,7 +121,35 @@ void main() {
       session.store.scheduleToday.value.data?.data.classes.single.bizName,
       '已缓存今日课表',
     );
+    expect(accounts.sessionEpoch, epoch);
     expect(await accounts.schoolPassword(session.localAccountId!), "secret");
+  });
+
+  test('原地重认证期间的账号失效即使紧随代次替换事件也会退出', () async {
+    final client = FakeBridgeSessionClient();
+    final vault = _ReauthVault();
+    final accounts = MemoryLocalAccountStore(transport: vault);
+    await accounts.activate('fixture-user', 'saved');
+    final session = AppSession(
+      configDir: 'fixture',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    vault.onWrite = () {
+      vault.onWrite = null;
+      client.emitEvent(
+        const AccountInvalidatedEvent(reason: 'account_superseded'),
+      );
+      client.emitEvent(const AccountInvalidatedEvent(reason: '身份版本已撤销'));
+    };
+    await session.reauthenticateInPlace(
+      const LoginInput(username: 'fixture-user', password: 'updated'),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(session.phase.value, AppPhase.login);
+    expect(session.needsInteraction.value, '身份版本已撤销');
   });
 
   test('登录返回其他账号时不登记账号、不保存密码且不激活缓存', () async {
@@ -204,4 +245,14 @@ void main() {
     expect(requiredBlocked.needsCaptcha, isTrue);
     expect(requiredBlocked.isReady, isFalse);
   });
+}
+
+final class _ReauthVault extends MemorySecureStorageTransport {
+  void Function()? onWrite;
+
+  @override
+  Future<void> write(String key, String value) async {
+    onWrite?.call();
+    await super.write(key, value);
+  }
 }

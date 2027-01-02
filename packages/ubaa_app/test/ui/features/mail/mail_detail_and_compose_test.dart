@@ -290,6 +290,9 @@ MailAccess _makeAccess(
   _FakeMailService service, {
   List<Uri>? openedUrls,
   String? defaultSenderName,
+  bool Function()? canMuteSenders,
+  bool Function(String address)? isSenderMuted,
+  Future<bool> Function(String address, {required bool muted})? setSenderMuted,
 }) => MailAccess(
   service: service,
   ensureRestored: () async => service.status,
@@ -302,6 +305,9 @@ MailAccess _makeAccess(
     bindingEpoch: service.status.bindingEpoch,
     alias: alias,
   ),
+  canMuteSenders: canMuteSenders,
+  isSenderMuted: isSenderMuted,
+  setSenderMuted: setSenderMuted,
   openExternalUrl: (uri) async {
     openedUrls?.add(uri);
     return true;
@@ -1281,5 +1287,142 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(MailComposePage), findsOneWidget);
     expect(find.byType(MailDetailPage, skipOffstage: false), findsNothing);
+  });
+
+  testWidgets('邮件详情页顶栏更多菜单支持一键静音/取消静音发件人，已发送/草稿/回收站不显示', (tester) async {
+    final env = _sampleEnvelope();
+    final service = _FakeMailService(
+      detailBuilder: (target, _) => MailDetail(
+        envelope: env,
+        cc: const [],
+        replyTo: const [],
+        plainText: '正文内容',
+        textBody: '正文内容',
+        htmlBody: null,
+        inlineAssets: const [],
+        attachments: const [],
+        truncatedDueToSize: false,
+        rawSizeBytes: 256,
+      ),
+    );
+    final mutedSenders = <String>{};
+    final access = _makeAccess(
+      service,
+      isSenderMuted: (addr) => mutedSenders.contains(addr.trim().toLowerCase()),
+      setSenderMuted: (addr, {required muted}) async {
+        final key = addr.trim().toLowerCase();
+        if (muted) {
+          mutedSenders.add(key);
+        } else {
+          mutedSenders.remove(key);
+        }
+        return true;
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: MailDetailPage(
+          access: access,
+          binding: _boundStatus,
+          envelope: env,
+          folderKind: MailFolderKind.inbox,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 首次点击：显示「静音此发件人提醒」
+    await tester.tap(find.byKey(const ValueKey('mail-detail-more-menu')));
+    await tester.pumpAndSettle();
+    expect(find.text('静音此发件人提醒'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mail-detail-toggle-mute')));
+    await tester.pumpAndSettle();
+    expect(mutedSenders, {'jwc@buaa.edu.cn'});
+    expect(find.text('已静音来自 jwc@buaa.edu.cn 的提醒'), findsOneWidget);
+
+    // 再次打开：动态切换为「取消静音此发件人提醒」
+    await tester.tap(find.byKey(const ValueKey('mail-detail-more-menu')));
+    await tester.pumpAndSettle();
+    expect(find.text('取消静音此发件人提醒'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mail-detail-toggle-mute')));
+    await tester.pumpAndSettle();
+    expect(mutedSenders, isEmpty);
+    expect(find.text('已恢复来自 jwc@buaa.edu.cn 的提醒'), findsOneWidget);
+
+    // 已发送、草稿、回收站隐藏该菜单
+    for (final kind in const [
+      MailFolderKind.sent,
+      MailFolderKind.drafts,
+      MailFolderKind.trash,
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UbaaTheme.light(),
+          home: MailDetailPage(
+            key: ValueKey('detail-${kind.name}'),
+            access: access,
+            binding: _boundStatus,
+            envelope: env,
+            folderKind: kind,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('mail-detail-more-menu')),
+        findsNothing,
+        reason: kind.name,
+      );
+    }
+
+    // 达到 200 上限时显示警告提示而非成功提示。
+    final cappedAccess = _makeAccess(
+      service,
+      isSenderMuted: (_) => false,
+      setSenderMuted: (_, {required muted}) async => false,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: MailDetailPage(
+          key: const ValueKey('detail-capped'),
+          access: cappedAccess,
+          binding: _boundStatus,
+          envelope: env,
+          folderKind: MailFolderKind.inbox,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mail-detail-more-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mail-detail-toggle-mute')));
+    await tester.pumpAndSettle();
+    expect(find.text('发件人免打扰最多支持 200 个'), findsOneWidget);
+    expect(find.text('已静音来自 jwc@buaa.edu.cn 的提醒'), findsNothing);
+
+    // 临时模式（canMuteSenders == false）隐藏静音菜单。
+    final ephemeralAccess = _makeAccess(
+      service,
+      canMuteSenders: () => false,
+      isSenderMuted: (_) => false,
+      setSenderMuted: (_, {required muted}) async => false,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: MailDetailPage(
+          key: const ValueKey('detail-ephemeral'),
+          access: ephemeralAccess,
+          binding: _boundStatus,
+          envelope: env,
+          folderKind: MailFolderKind.inbox,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mail-detail-more-menu')), findsNothing);
   });
 }

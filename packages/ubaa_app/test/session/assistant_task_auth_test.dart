@@ -159,7 +159,7 @@ void main() {
       expect(writes.sent, isEmpty);
 
       if (outcome == '成功') {
-        expect(accounts.sessionEpoch, greaterThan(previous));
+        expect(accounts.sessionEpoch, previous);
         expect(request.continuesWith(scope.assistant!), isTrue);
         expect(memoryOpens, 2);
         expect(histories, hasLength(2));
@@ -169,7 +169,8 @@ void main() {
           scope.assistant!.business!.client,
           same(store.activeBridgeClient),
         );
-        expect(turn.generation, accounts.sessionEpoch);
+        expect(turn.generation, greaterThan(previous));
+        expect(turn.generation, client.boundGeneration);
         expect(turn.tickets, [1]);
       } else {
         expect(turn.generation, isNull);

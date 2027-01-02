@@ -36,7 +36,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   late final _appearance = HostAppearance(
     initialThemeMode: widget.initialThemeMode,
     initialAccent: widget.initialAccent,
-    initialAdjustMidnightDeadline: widget.initialAdjustMidnightDeadline,
     nativeTheme: widget.nativeThemeSync ?? NativeThemeSync(),
     isDisposed: () => _disposed,
     onChanged: () {
@@ -211,16 +210,18 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
                 ? 'synthetic'
                 : defaultConfigDirectory(),
           );
-    _session.clearPlatformState = (clearData) async {
+    _session.clearPlatformState = (clearData, {accountId}) async {
       await Future.wait([
         if (_widgets case final gateway?)
           gateway.begin(null).then<void>((_) {}),
         if (_calendar case final calendar?)
           clearData
-              ? SystemCalendarSyncEngine(calendar).clearManagedCalendars()
-              : _clearFallbackCalendarReminders(calendar),
+              ? _clearManagedCalendarsForAccount(calendar, accountId: accountId)
+              : _clearFallbackCalendarReminders(calendar, accountId: accountId),
         if (clearData && _session.authenticated == null)
-          DevicePreferences(values: _preferences).clearMirror(),
+          DevicePreferences(
+            values: _preferences,
+          ).clearMirror(clearCalendarOwner: accountId == null),
         widget.media.webView.clearAllData(),
       ]);
     };
@@ -258,24 +259,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _reconcileStaleNotifications() async {
-    final gateway = _notifications;
-    if (gateway == null) return;
-    try {
-      await gateway.revokeBackgroundGrant(
-        accountId: '',
-        configDir: _session.configDir,
-        clearForeignActive: true,
-      );
-    } on Object {
-      // 尽力清理冷启动残留的原生活跃后台授权。
-    }
-    try {
-      await gateway.cancelAll();
-    } on Object {
-      // 尽力清理残留本地提醒。
-    }
-  }
+  Future<void> _reconcileStaleNotifications() => _cleanupNotifications('');
 
   Future<void> _cleanupNotifications(String accountId) async {
     final gateway = _notifications;
@@ -285,6 +269,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       await gateway.revokeBackgroundGrant(
         accountId: accountId,
         configDir: _session.configDir,
+        clearForeignActive: accountId.isEmpty,
       );
     } on Object catch (error, stack) {
       failure ??= (error, stack);
@@ -299,12 +284,34 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _clearManagedCalendarsForAccount(
+    SystemCalendarGateway calendar, {
+    required String? accountId,
+  }) async {
+    final prefs = DevicePreferences(values: _preferences);
+    if (accountId != null) {
+      final owner = await prefs.readCalendarOwnerAccountId();
+      if (owner != null && owner != accountId) return;
+    }
+    await SystemCalendarSyncEngine(
+      calendar,
+      preferences: prefs,
+    ).clearManagedCalendars();
+  }
+
   Future<void> _clearFallbackCalendarReminders(
-    SystemCalendarGateway calendar,
-  ) async {
+    SystemCalendarGateway calendar, {
+    required String? accountId,
+  }) async {
     if (_accounts?.ephemeral == true) return;
     final gateway = _notifications;
     if (gateway == null) return;
+    if (accountId != null) {
+      final owner = await DevicePreferences(
+        values: _preferences,
+      ).readCalendarOwnerAccountId();
+      if (owner != null && owner != accountId) return;
+    }
     final NotificationCapabilities capabilities;
     try {
       capabilities = await gateway.getCapabilities();
@@ -442,6 +449,11 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
         final cloudSync = auth.cloudSync;
         cloudSync?.setRemotePreferenceCallbacks(
           onPreferences: _appearance.applySyncedPreferences,
+          onPrivatePreferences: (applied) {
+            if (applied.containsKey('mail_muted_senders')) {
+              auth.accounts.onMailSecretChanged?.call();
+            }
+          },
         );
         _appearance.attachAccount(auth.accounts, cloudSync: cloudSync);
       }

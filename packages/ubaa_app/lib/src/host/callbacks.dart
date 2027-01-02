@@ -34,6 +34,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
                       gateway: _widgets,
                       systemCalendarGateway: _calendar,
                       notificationGateway: _notifications,
+                      preferenceValues: _preferences,
                       inputs: HostFeatureInputs(
                         media: widget.media,
                         agendaFileSaver: widget.agendaFileSaver,

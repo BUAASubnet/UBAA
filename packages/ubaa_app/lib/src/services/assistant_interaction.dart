@@ -214,7 +214,7 @@ extension _Interaction on _AssistantChat {
             access: BridgeAgentAccess(
               offline: offline,
               accountId: binding.accountId,
-              authGeneration: binding.sessionEpoch,
+              authGeneration: binding.authGeneration,
             ),
           ),
         );

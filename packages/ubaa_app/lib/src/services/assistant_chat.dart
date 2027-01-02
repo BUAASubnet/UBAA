@@ -437,7 +437,7 @@ final class _AssistantChat {
     tools.agenda?.session,
     profile.id,
     profile.protocol,
-    binding.sessionEpoch,
+    binding.authGeneration,
     agentCampus(owner.service.resources),
     agentAcademic(owner.service.resources),
   );
@@ -469,7 +469,7 @@ final class _AssistantChat {
     if (!current) return;
     final config = BridgeAgentConfig(
       accountId: binding.accountId,
-      authGeneration: binding.sessionEpoch,
+      authGeneration: binding.authGeneration,
       sessionId: id,
       baseUrl: saved.baseUrl.trim(),
       model: saved.model,

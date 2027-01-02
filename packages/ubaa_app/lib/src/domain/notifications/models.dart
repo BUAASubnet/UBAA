@@ -1,4 +1,4 @@
-/// 跨端统一通知领域模型、渠道枚举、设置持久化与免打扰/防双响规则。
+/// 跨端统一通知领域模型、渠道枚举、设置持久化与防双响规则。
 library;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -8,22 +8,15 @@ import '../agenda/system_calendar.dart' show SystemCalendarReminderPolicy;
 
 /// 通知渠道标识（与 Android NotificationChannel / iOS / OHOS 原生契约严格一致）。
 enum NotificationChannelId {
-  scheduleExam('schedule_exam', '课程与考试提醒', isLocalTimed: true),
-  agendaDdl('agenda_ddl', '日程与待办提醒', isLocalTimed: true),
-  mail('mail', '校园邮箱新邮件', isLocalTimed: false),
-  campusUpdates('campus_updates', '校园动态与低电量', isLocalTimed: false);
+  scheduleExam('schedule_exam', '课程与考试提醒'),
+  agendaDdl('agenda_ddl', '日程与待办提醒'),
+  mail('mail', '校园邮箱新邮件'),
+  campusUpdates('campus_updates', '校园动态与低电量');
 
-  const NotificationChannelId(
-    this.wireName,
-    this.label, {
-    required this.isLocalTimed,
-  });
+  const NotificationChannelId(this.wireName, this.label);
 
   final String wireName;
   final String label;
-
-  /// 是否属于本地定时提醒渠道（免打扰规则绝不静音本地定时提醒）。
-  final bool isLocalTimed;
 
   static NotificationChannelId? fromWireName(String? raw) {
     for (final item in values) {
@@ -79,12 +72,17 @@ final class NotificationCapabilities {
   bool get permissionGranted =>
       permissionStatus == NotificationPermissionStatus.granted;
 
-  /// 原生本地定时提醒处于可用状态（Android/iOS 常态为 true；OHOS 仅在具备代理提醒 ACL 时为 true）。
+  /// 原生本地定时提醒处于可用状态（Android/iOS 获权限后为 true；OHOS 还需具备代理提醒 ACL）。
   bool get nativeLocalSchedulingActive =>
-      supported && canScheduleLocal && supportsAgentReminder;
+      supported &&
+      canScheduleLocal &&
+      supportsAgentReminder &&
+      permissionGranted;
 
   /// 是否处于 OHOS 无代理提醒 ACL 场景，需要自动降级到系统日历提醒。
   bool get needsCalendarKitFallback => supported && !supportsAgentReminder;
+  bool get calendarFallbackActive =>
+      needsCalendarKitFallback && permissionGranted;
 
   factory NotificationCapabilities.fromMap(Map<Object?, Object?>? raw) {
     if (raw == null) return unsupported;
@@ -121,29 +119,23 @@ final class NotificationCapabilities {
 /// 每账号持久化于 `user.sqlite` `LocalOnly` 域的设备级通知偏好（绝不写入 SharedPreferences，也不跨设备云同步）。
 final class NotificationSettings {
   const NotificationSettings({
-    this.enabled = false,
+    this.enabled = true,
     this.scheduleExamEnabled = true,
     this.scheduleLeadMinutes = defaultScheduleLeadMinutes,
     this.agendaDdlEnabled = true,
     this.ddlLeadMinutes = defaultDdlLeadMinutes,
-    this.mailEnabled = false,
-    this.dormitoryEnabled = false,
+    this.mailEnabled = true,
+    this.dormitoryEnabled = true,
     this.dormitoryLowThreshold = defaultDormitoryLowThreshold,
-    this.ssoUpdatesEnabled = false,
-    this.hideDetailsOnLockScreen = false,
-    this.dndEnabled = true,
-    this.dndStartMinutes = defaultDndStartMinutes,
-    this.dndEndMinutes = defaultDndEndMinutes,
+    this.ssoUpdatesEnabled = true,
   });
 
   static const defaultScheduleLeadMinutes = 15;
   static const defaultDdlLeadMinutes = 30;
   static const defaultDormitoryLowThreshold = 20.0;
-  static const defaultDndStartMinutes = 23 * 60; // 23:00
-  static const defaultDndEndMinutes = 7 * 60 + 30; // 07:30
 
-  static const scheduleLeadOptions = <int>[10, 15, 30];
-  static const ddlLeadOptions = <int>[15, 30, 60];
+  static const minLeadMinutes = 5;
+  static const maxLeadMinutes = 60;
   static const dormitoryThresholdOptions = <double>[10.0, 20.0, 30.0, 50.0];
 
   final bool enabled;
@@ -155,28 +147,6 @@ final class NotificationSettings {
   final bool dormitoryEnabled;
   final double dormitoryLowThreshold;
   final bool ssoUpdatesEnabled;
-  final bool hideDetailsOnLockScreen;
-  final bool dndEnabled;
-  final int dndStartMinutes;
-  final int dndEndMinutes;
-
-  /// 判断指定本地时间是否落在免打扰时段内（支持跨午夜，例如 `23:00–07:30`）。
-  bool isInQuietHours(DateTime localTime) {
-    if (!dndEnabled) return false;
-    final minutes = localTime.hour * 60 + localTime.minute;
-    if (dndStartMinutes == dndEndMinutes) return false;
-    if (dndStartMinutes < dndEndMinutes) {
-      return minutes >= dndStartMinutes && minutes < dndEndMinutes;
-    }
-    return minutes >= dndStartMinutes || minutes < dndEndMinutes;
-  }
-
-  /// 严格不变量：免打扰仅作用于后台推送渠道（`mail`/`campus_updates`），
-  /// 绝不静音本地定时提醒（`schedule_exam`/`agenda_ddl`）。
-  bool isChannelMutedByDnd(NotificationChannelId channel, DateTime localTime) {
-    if (channel.isLocalTimed) return false;
-    return isInQuietHours(localTime);
-  }
 
   NotificationSettings copyWith({
     bool? enabled,
@@ -188,10 +158,6 @@ final class NotificationSettings {
     bool? dormitoryEnabled,
     double? dormitoryLowThreshold,
     bool? ssoUpdatesEnabled,
-    bool? hideDetailsOnLockScreen,
-    bool? dndEnabled,
-    int? dndStartMinutes,
-    int? dndEndMinutes,
   }) => NotificationSettings(
     enabled: enabled ?? this.enabled,
     scheduleExamEnabled: scheduleExamEnabled ?? this.scheduleExamEnabled,
@@ -202,11 +168,6 @@ final class NotificationSettings {
     dormitoryEnabled: dormitoryEnabled ?? this.dormitoryEnabled,
     dormitoryLowThreshold: dormitoryLowThreshold ?? this.dormitoryLowThreshold,
     ssoUpdatesEnabled: ssoUpdatesEnabled ?? this.ssoUpdatesEnabled,
-    hideDetailsOnLockScreen:
-        hideDetailsOnLockScreen ?? this.hideDetailsOnLockScreen,
-    dndEnabled: dndEnabled ?? this.dndEnabled,
-    dndStartMinutes: dndStartMinutes ?? this.dndStartMinutes,
-    dndEndMinutes: dndEndMinutes ?? this.dndEndMinutes,
   );
 
   Map<String, Object?> toJson() => {
@@ -219,24 +180,17 @@ final class NotificationSettings {
     'dormitoryEnabled': dormitoryEnabled,
     'dormitoryLowThreshold': dormitoryLowThreshold,
     'ssoUpdatesEnabled': ssoUpdatesEnabled,
-    'hideDetailsOnLockScreen': hideDetailsOnLockScreen,
-    'dndEnabled': dndEnabled,
-    'dndStartMinutes': dndStartMinutes,
-    'dndEndMinutes': dndEndMinutes,
   };
 
   factory NotificationSettings.fromJson(Object? raw) {
     if (raw is! Map) return const NotificationSettings();
     bool flag(String key, bool fallback) =>
         raw[key] is bool ? raw[key] as bool : fallback;
-    int lead(String key, List<int> allowed, int fallback) {
+    int lead(String key, int fallback) {
       final v = raw[key];
-      return v is int && allowed.contains(v) ? v : fallback;
-    }
-
-    int minuteOfDay(String key, int fallback) {
-      final v = raw[key];
-      return v is int && v >= 0 && v < 24 * 60 ? v : fallback;
+      return v is int && v >= minLeadMinutes && v <= maxLeadMinutes
+          ? v
+          : fallback;
     }
 
     double threshold(String key, double fallback) {
@@ -246,30 +200,21 @@ final class NotificationSettings {
     }
 
     return NotificationSettings(
-      enabled: flag('enabled', false),
+      enabled: flag('enabled', true),
       scheduleExamEnabled: flag('scheduleExamEnabled', true),
       scheduleLeadMinutes: lead(
         'scheduleLeadMinutes',
-        scheduleLeadOptions,
         defaultScheduleLeadMinutes,
       ),
       agendaDdlEnabled: flag('agendaDdlEnabled', true),
-      ddlLeadMinutes: lead(
-        'ddlLeadMinutes',
-        ddlLeadOptions,
-        defaultDdlLeadMinutes,
-      ),
-      mailEnabled: flag('mailEnabled', false),
-      dormitoryEnabled: flag('dormitoryEnabled', false),
+      ddlLeadMinutes: lead('ddlLeadMinutes', defaultDdlLeadMinutes),
+      mailEnabled: flag('mailEnabled', true),
+      dormitoryEnabled: flag('dormitoryEnabled', true),
       dormitoryLowThreshold: threshold(
         'dormitoryLowThreshold',
         defaultDormitoryLowThreshold,
       ),
-      ssoUpdatesEnabled: flag('ssoUpdatesEnabled', false),
-      hideDetailsOnLockScreen: flag('hideDetailsOnLockScreen', false),
-      dndEnabled: flag('dndEnabled', true),
-      dndStartMinutes: minuteOfDay('dndStartMinutes', defaultDndStartMinutes),
-      dndEndMinutes: minuteOfDay('dndEndMinutes', defaultDndEndMinutes),
+      ssoUpdatesEnabled: flag('ssoUpdatesEnabled', true),
     );
   }
 
@@ -284,11 +229,7 @@ final class NotificationSettings {
       other.mailEnabled == mailEnabled &&
       other.dormitoryEnabled == dormitoryEnabled &&
       other.dormitoryLowThreshold == dormitoryLowThreshold &&
-      other.ssoUpdatesEnabled == ssoUpdatesEnabled &&
-      other.hideDetailsOnLockScreen == hideDetailsOnLockScreen &&
-      other.dndEnabled == dndEnabled &&
-      other.dndStartMinutes == dndStartMinutes &&
-      other.dndEndMinutes == dndEndMinutes;
+      other.ssoUpdatesEnabled == ssoUpdatesEnabled;
 
   @override
   int get hashCode => Object.hash(
@@ -301,10 +242,6 @@ final class NotificationSettings {
     dormitoryEnabled,
     dormitoryLowThreshold,
     ssoUpdatesEnabled,
-    hideDetailsOnLockScreen,
-    dndEnabled,
-    dndStartMinutes,
-    dndEndMinutes,
   );
 }
 
@@ -319,7 +256,7 @@ SystemCalendarReminderPolicy computeSystemCalendarReminderPolicy({
   if (capabilities.nativeLocalSchedulingActive) {
     return SystemCalendarReminderPolicy.none;
   }
-  if (capabilities.needsCalendarKitFallback) {
+  if (capabilities.calendarFallbackActive) {
     return SystemCalendarReminderPolicy(
       scheduleExamMinutes: settings.scheduleExamEnabled
           ? settings.scheduleLeadMinutes
@@ -332,15 +269,13 @@ SystemCalendarReminderPolicy computeSystemCalendarReminderPolicy({
   return SystemCalendarReminderPolicy.none;
 }
 
-/// 提交给原生 `syncLocalReminders` / `showImmediate` 的规范化本地提醒载荷。
+/// 提交给原生 `syncLocalReminders` 的规范化本地提醒载荷。
 final class LocalReminderPayload {
   const LocalReminderPayload({
     required this.id,
     required this.channel,
     required this.title,
     required this.body,
-    required this.redactedTitle,
-    required this.redactedBody,
     required this.fireAtMs,
     required this.deepLink,
   });
@@ -349,8 +284,6 @@ final class LocalReminderPayload {
   final NotificationChannelId channel;
   final String title;
   final String body;
-  final String redactedTitle;
-  final String redactedBody;
   final int fireAtMs;
   final String deepLink;
 
@@ -359,8 +292,6 @@ final class LocalReminderPayload {
     'channel': channel.wireName,
     'title': title,
     'body': body,
-    'redactedTitle': redactedTitle,
-    'redactedBody': redactedBody,
     'fireAtMs': fireAtMs,
     'deepLink': deepLink,
   };
@@ -372,28 +303,75 @@ final class LocalReminderPayload {
       other.channel == channel &&
       other.title == title &&
       other.body == body &&
-      other.redactedTitle == redactedTitle &&
-      other.redactedBody == redactedBody &&
       other.fireAtMs == fireAtMs &&
       other.deepLink == deepLink;
 
   @override
-  int get hashCode => Object.hash(
-    id,
-    channel,
-    title,
-    body,
-    redactedTitle,
-    redactedBody,
-    fireAtMs,
-    deepLink,
-  );
+  int get hashCode => Object.hash(id, channel, title, body, fireAtMs, deepLink);
+}
+
+final _mutedSenderLocalPattern = RegExp(
+  r"^[a-z0-9!#$%&'*+\-/=?^_`{|}~]+(?:\.[a-z0-9!#$%&'*+\-/=?^_`{|}~]+)*$",
+);
+final _mutedSenderDomainLabelPattern = RegExp(
+  r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$',
+);
+
+/// 接受纯地址或邮件头中的「姓名 <地址>」，不限发件人域名。
+String? normalizeMutedSenderAddress(String raw) {
+  final input = raw.trim();
+  final match = RegExp(r'^[^<>]*<([^<>]+)>$').firstMatch(input);
+  final address = (match?[1] ?? input).trim().toLowerCase();
+  if (address.isEmpty || address.length > 254) {
+    return null;
+  }
+  final parts = address.split('@');
+  if (parts.length != 2) return null;
+  final local = parts[0];
+  final domain = parts[1];
+  if (local.isEmpty ||
+      local.length > 64 ||
+      !_mutedSenderLocalPattern.hasMatch(local)) {
+    return null;
+  }
+  if (domain.isEmpty || domain.startsWith('.') || domain.endsWith('.')) {
+    return null;
+  }
+  final labels = domain.split('.');
+  if (labels.any((label) => !_mutedSenderDomainLabelPattern.hasMatch(label))) {
+    return null;
+  }
+  return address;
+}
+
+List<String> normalizeMailMutedSenders(Iterable<Object?> raw) {
+  final addresses = <String>{};
+  for (final item in raw.whereType<String>()) {
+    final address = normalizeMutedSenderAddress(item);
+    if (address != null) addresses.add(address);
+    if (addresses.length == 200) break;
+  }
+  return List.unmodifiable(addresses);
+}
+
+/// 当前设备上已关闭的首页提示。
+final class OnboardingHints {
+  const OnboardingHints({
+    this.notifPermissionDismissed = false,
+    this.cloudSyncNudgeDismissed = false,
+  });
+
+  final bool notifPermissionDismissed;
+  final bool cloudSyncNudgeDismissed;
 }
 
 /// 通知设置页消费的实时状态快照。
 final class NotificationState {
   const NotificationState({
     this.settings = const NotificationSettings(),
+    this.mailMutedSenders = const [],
+    this.onboardingHints,
+    this.settingsLoadFailed = false,
     this.capabilities = NotificationCapabilities.unsupported,
     this.supportedOnPlatform = false,
     this.capabilityProbeFailed = false,
@@ -411,6 +389,10 @@ final class NotificationState {
   });
 
   final NotificationSettings settings;
+  final List<String> mailMutedSenders;
+  final OnboardingHints? onboardingHints;
+  final bool settingsLoadFailed;
+  bool get enabled => !settingsLoadFailed && settings.enabled;
   final NotificationCapabilities capabilities;
   final bool supportedOnPlatform;
   final bool capabilityProbeFailed;
@@ -428,6 +410,9 @@ final class NotificationState {
 
   NotificationState copyWith({
     NotificationSettings? settings,
+    List<String>? mailMutedSenders,
+    OnboardingHints? onboardingHints,
+    bool? settingsLoadFailed,
     NotificationCapabilities? capabilities,
     bool? supportedOnPlatform,
     bool? capabilityProbeFailed,
@@ -446,6 +431,9 @@ final class NotificationState {
     YgdkReminderSettings? ygdkReminder,
   }) => NotificationState(
     settings: settings ?? this.settings,
+    mailMutedSenders: mailMutedSenders ?? this.mailMutedSenders,
+    onboardingHints: onboardingHints ?? this.onboardingHints,
+    settingsLoadFailed: settingsLoadFailed ?? this.settingsLoadFailed,
     capabilities: capabilities ?? this.capabilities,
     supportedOnPlatform: supportedOnPlatform ?? this.supportedOnPlatform,
     capabilityProbeFailed: capabilityProbeFailed ?? this.capabilityProbeFailed,
@@ -476,6 +464,11 @@ final class NotificationAccess {
     required this.updateSettings,
     required this.setYgdkReminderEnabled,
     required this.resync,
+    required this.setMailMutedSenders,
+    required this.muteMailSender,
+    required this.unmuteMailSender,
+    required this.dismissNotifPermission,
+    required this.dismissCloudSyncNudge,
   });
 
   final ValueListenable<NotificationState> state;
@@ -484,12 +477,13 @@ final class NotificationAccess {
   final Future<void> Function(NotificationSettings settings) updateSettings;
   final Future<void> Function(bool enabled) setYgdkReminderEnabled;
   final Future<void> Function() resync;
-}
-
-/// 格式化一天内的分钟数（如 `1380` -> `23:00`，`450` -> `07:30`）。
-String formatNotificationMinutesOfDay(int minutes) {
-  final clamped = minutes % (24 * 60);
-  final hour = (clamped ~/ 60).toString().padLeft(2, '0');
-  final minute = (clamped % 60).toString().padLeft(2, '0');
-  return '$hour:$minute';
+  List<String> get mailMutedSenders => state.value.mailMutedSenders;
+  bool isMailSenderMuted(String raw) =>
+      mailMutedSenders.contains(normalizeMutedSenderAddress(raw));
+  final Future<void> Function(Iterable<String> senders) setMailMutedSenders;
+  final Future<bool> Function(String address) muteMailSender;
+  final Future<void> Function(String address) unmuteMailSender;
+  OnboardingHints? get onboardingHints => state.value.onboardingHints;
+  final Future<void> Function() dismissNotifPermission;
+  final Future<void> Function() dismissCloudSyncNudge;
 }
